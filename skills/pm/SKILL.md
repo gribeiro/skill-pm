@@ -55,6 +55,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm run start SLUG [--model M] [--note TEXT] [--force]` | record that a worker started on a task (errors if a run is still open; `--force` abandons it) |
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
+| `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint and totals: `done`/`total`, `avg_cycle_seconds` (first `in_progress` to last `done`), `rework_rate` (done tasks with rework / done), `success_rate` (ok runs / finished runs), plus per-task `cycle_seconds`, `runs`, `rework`, `outcomes`, the 5 slowest and reworked tasks (default: the active sprint, else all) |
 | `pm board snapshot\|import\|export` | board sync (below) |
 
 `pm` works out the project from the repo's directory name (also from inside a worker's worktree); pass `-p NAME` if needed. Statuses: `backlog`, `in_progress`, `review`, `blocked`, `done`. Priorities: `P0` (blocking/urgent), `P1` (this round), `P2` (later). Owners: `pm`, `worker`, `you` (needs the user).
