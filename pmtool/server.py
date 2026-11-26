@@ -45,6 +45,13 @@ API (all JSON; errors are ``{"error": "..."}``)::
     POST /api/tasks/<project>/<slug>          {status, priority, owner, notes,
                                               sprint}; ``sprint`` "" = no
                                               sprint, unknown/closed -> 400
+    GET  /api/burnup?project=&sprint=         ``burnup.burnup`` (as ``pm stats
+                                              --burnup --json``): a sprint's
+                                              scope/started/completed series;
+                                              ``sprint`` defaults to the
+                                              active one; ``all`` or no
+                                              active sprint -> 400, unknown
+                                              project/sprint -> 404
 
 Security, since any web page the user visits can talk to localhost:
 
@@ -83,7 +90,7 @@ import types
 import urllib.parse
 import webbrowser
 
-from pmtool import cli, db, runs, squads, stats
+from pmtool import burnup, cli, db, runs, squads, stats
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
@@ -385,6 +392,8 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 return _squads(conn, parts, query)
             if parts[0] == "stats":
                 return _stats(conn, query)
+            if parts[0] == "burnup":
+                return _burnup(conn, query)
             return _events(conn, query)
         finally:
             conn.close()
@@ -450,7 +459,8 @@ def _route_exists(parts):
     return ((parts[0] == "projects" and len(parts) in (1, 2))
             or (parts[0] in ("tasks", "squads") and len(parts) in (1, 3))
             or (parts[0] in ("events", "sprints", "stats", "info")
-                and len(parts) == 1))
+                and len(parts) == 1)
+            or (parts[0] == "burnup" and len(parts) == 1))
 
 
 def _is_page_route(path):
@@ -598,6 +608,17 @@ def _events(conn, query):
         events, more = newer[:limit], len(newer) > limit
     return {"project": project, "since": since, "latest_id": latest_id,
             "more": more, "events": events}
+
+
+def _burnup(conn, query):
+    """``/api/burnup?project=&sprint=``: the ``pm stats --burnup --json``
+    payload. Same sprint selector as ``/api/stats``, but per sprint only."""
+    project = _require_project(conn, query.get("project"), "burnup")
+    raw = query.get("sprint", "")
+    sel = (cli._sprint_selector(types.SimpleNamespace(sprint=raw))
+           if raw.strip() else None)
+    # ValueError ("all", no active sprint) -> 400, KeyError -> 404.
+    return burnup.burnup(conn, project, sel)
 
 
 def resolve_static(url_path, root=STATIC_DIR):

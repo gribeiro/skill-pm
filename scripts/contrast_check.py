@@ -62,6 +62,12 @@ PAIRS = [
     ("focus", "lane", UI, "focus ring on a lane's controls"),
     ("accent", "bg", UI, "pressed chip fill against the header"),
     ("live", "bg", UI, "live dot"),
+    # Burn-up graph lines on the sprint strip (burnup.js)
+    ("muted", "card", UI, "burn-up scope line"),
+    ("focus", "card", UI, "burn-up started line (dashed)"),
+    ("accent", "card", UI, "burn-up completed line"),
+    ("accent", "accent-soft", UI, "burn-up completed line on its area"),
+    ("border", "card", UI, "burn-up ideal line (dotted)"),
 ]
 
 ROOT_RE = re.compile(r":root\s*\{([^}]*)\}")
