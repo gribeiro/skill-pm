@@ -45,15 +45,46 @@ class TestLaneCss(unittest.TestCase):
         # Opaque, so cards scroll under it, and it follows the drop colour.
         self.assertEqual(decl(head, "background"), "inherit")
 
-    def test_board_is_a_size_container_and_empty_lanes_collapse_when_wide(self):
+    def test_board_is_a_size_container_and_empty_lanes_collapse_on_desktop(self):
         self.assertEqual(decl(rule(self.css, ".board"), "container-type"),
                          "inline-size")
-        m = re.search(r"@container\s*\(min-width:\s*1100px\)\s*\{(.*?)\n\}",
+        # Not tied to a wide board: empty lanes collapse at every desktop
+        # width (above the phone layout), so the lanes with cards get the
+        # room when it is tightest (1024 px, or beside the Activity rail).
+        self.assertNotRegex(self.css, r"@container\s*\(min-width:\s*1100px\)")
+        m = re.search(r"@media \(min-width: 641px\) \{\n  \.lane\.is-empty \{(.*?)\n\}",
                       self.css, re.S)
         self.assertIsNotNone(m)
-        self.assertRegex(m.group(1), r"\.lane\.is-empty\s*\{[^}]*flex:\s*0 0 \d+px")
+        self.assertRegex(m.group(1), r"^[^}]*flex:\s*0 0 \d+px")
         # The collapsed lane keeps its title (name and count) on screen.
         self.assertNotRegex(m.group(1), r"\.lane\.is-empty h2\s*\{[^}]*display:\s*none")
+
+    def test_five_lanes_fit_at_1024_and_beside_the_rail(self):
+        # 1024 px window: 992 px board; from 1280 px the 300 px Activity rail
+        # leaves 936 px. Five lanes and four 12 px gaps must fit either way.
+        board = rule(self.css, ".board")
+        self.assertEqual(decl(board, "--lane-min"), "170px")
+        self.assertEqual(decl(board, "gap"), "12px")
+        self.assertEqual(decl(rule(self.css, ".lane"), "min-width"), "var(--lane-min)")
+        self.assertLessEqual(5 * 170 + 4 * 12, 1280 - 32 - 12 - 300)
+        self.assertIn("@media (min-width: 1280px) {\n  .board-layout:has(> .activity:not([hidden]))"
+                      " { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px;",
+                      self.css)
+
+    def test_titles_wrap_between_words_in_narrow_lanes(self):
+        # break-word, not anywhere: anywhere lets a squeezed title wrap
+        # letter by letter. The button's max-width lets break-word apply.
+        self.assertEqual(decl(rule(self.css, ".card h3"), "overflow-wrap"), "break-word")
+        title = rule(self.css, ".card-title")
+        self.assertEqual(decl(title, "overflow-wrap"), "break-word")
+        self.assertEqual(decl(title, "max-width"), "100%")
+        self.assertNotIn("anywhere", rule(self.css, ".card h3"))
+        # Each lane is a named size container; in a narrow one the title
+        # takes a full line under the priority and badges.
+        self.assertEqual(decl(rule(self.css, ".lane"), "container"), "lane / inline-size")
+        m = re.search(r"@container lane \(max-width: [\d.]+px\) \{\n  \.card h3 \{ flex-basis: 100%; \}\n\}",
+                      self.css)
+        self.assertIsNotNone(m)
 
     def test_meta_text_is_at_least_12px(self):
         size = decl(rule(self.css, ".meta"), "font-size")

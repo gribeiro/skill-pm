@@ -49,6 +49,7 @@ In progress; nothing here is promised for a particular release.
 - Task notes say what happened: `pm task move --note TEXT` now sets the task's notes (shown on the board and read by squad leads) as well as logging a `note` event, `pm task update --append-notes TEXT` (and `pm task move --append-note TEXT`) adds TEXT on a new line instead of replacing the notes, and the sprint retro (`pm sprint close`/`show`) prints its average cycle time as `pm stats` does (`55s`, `2h 5m`) instead of `0.0h`.
 - `pm gc --squads [--apply]` removes merged, clean integration worktrees of existing squads with no work in progress, keeping the squads, their tasks and `squad/NAME` branches; `pm gc --apply` also removes the project's worktree directory once it is empty (`removed_root`).
 - Board polish: the theme switch is three icon buttons (the header is one row at 1024 px and up), nav links and squad cards keep the active search/quick filters in their hrefs (not the Squads link), a page opened at `//` path works, the Blocked lane label is red only when it has tasks, and the `?` dialog lists the Needs you keys.
+- Board lanes fit: five lanes with cards fit without sideways scrolling at a 1024 px window and beside the Activity rail from 1280 px (lanes at least 170 px; below 1024 px the lane row scrolls inside the board), empty lanes collapse at every desktop width, and card titles wrap between words (in narrow lanes on their own line under the priority).
 
 ### Removed
 
