@@ -7,6 +7,7 @@ import {
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
 import { taskMatches } from "/filter.js";
+import { moveButton } from "/keys.js";
 import { badge, needsReason, renderNeedsStrip } from "/needs.js";
 import { runChips, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
@@ -214,8 +215,9 @@ function card(t, deps) {
   c.dataset.slug = t.slug || "";
   c.tabIndex = 0;
   c.draggable = true;
-  c.setAttribute("role", "button");
-  c.setAttribute("aria-haspopup", "dialog");
+  // A group, not a button: it holds a real Move button (keys.js).
+  c.setAttribute("role", "group");
+  c.setAttribute("aria-keyshortcuts", "Enter Shift+ArrowLeft Shift+ArrowRight");
   var you = needsYou(t);
   if (you) c.classList.add("you");
   if (state.pending[t.id]) c.classList.add("saving");
@@ -247,6 +249,7 @@ function card(t, deps) {
     u.title = when(t.updated);
     meta.append(u);
   }
+  meta.append(moveButton(t));
   c.append(meta);
   c.setAttribute("aria-label", (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") +
                  ", " + (LANE_LABEL[t.status] || t.status) + ", owner " + t.owner +

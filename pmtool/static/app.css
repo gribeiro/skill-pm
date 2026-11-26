@@ -183,6 +183,31 @@ main .wrap { padding-block: 16px 40px; }
 .run-chip.failed { color: var(--error); background: var(--error-soft); border-color: currentColor; }
 .run-chip.rework { color: var(--p1); border-color: var(--line); font-weight: 500; }
 
+/* Moving cards without dragging (keys.js): Move button, menu, shortcuts */
+.card .meta { align-items: center; }
+.card .move { margin-left: auto; font-family: var(--font-body); font-size: 12px; line-height: 1.2; padding: 3px 8px; min-height: 26px; color: var(--muted); background: none; }
+.card .move:hover, .card .move[aria-expanded="true"] { color: var(--fg); border-color: var(--muted); background: var(--lane); }
+.card:focus-within .move { color: var(--fg); }
+.move-menu { position: fixed; z-index: 20; min-width: 160px; display: flex; flex-direction: column; padding: 4px; background: var(--card); color: var(--fg); border: 1px solid var(--muted); border-radius: var(--radius); box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
+.move-head { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); padding: 4px 8px 2px; }
+.move-item { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 4px; min-height: 32px; }
+.move-item:hover, .move-item:focus { background: var(--accent-soft); outline: none; }
+.move-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (max-width: 640px), (pointer: coarse) {
+  .card .move { min-height: 40px; min-width: 56px; font-size: 13px; }
+  .move-item { min-height: 44px; font-size: 14px; }
+}
+dialog#shortcuts { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); }
+dialog#shortcuts::backdrop { background: rgb(0 0 0 / 0.35); }
+.shortcuts { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.shortcuts .sheet-head { margin-bottom: 4px; }
+.shortcuts h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 8px 0 2px; }
+.keys { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
+.keys dt { white-space: nowrap; }
+.keys dd { margin: 0; }
+kbd { font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--lane); }
+@media (max-width: 480px) { .keys { grid-template-columns: 1fr; gap: 2px; } .keys dd { margin-bottom: 6px; } }
+
 /* "Needs you" strip above the lanes, ranked like `pm status` */
 .needs-strip { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--you); border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; box-shadow: var(--shadow); }
 .needs-strip-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--you); margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
