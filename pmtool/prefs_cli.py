@@ -50,7 +50,15 @@ def cmd_prefs_get(ctx, args):
     return view, "\n".join(lines) or "no prefs set"
 
 
+def _writable(key):
+    try:
+        return prefs.check_writable(key)
+    except PermissionError as e:
+        raise cli.PMError(str(e))
+
+
 def cmd_prefs_set(ctx, args):
+    _writable(args.key)
     scope, project = _scope(ctx, args)
     value = _parse_value(args.value)
     if value is None:
@@ -62,6 +70,7 @@ def cmd_prefs_set(ctx, args):
 
 
 def cmd_prefs_unset(ctx, args):
+    _writable(args.key)
     scope, project = _scope(ctx, args)
     removed = prefs.unset_pref(ctx.conn, scope, args.key, project)
     return ({"scope": scope, "project": project, "key": args.key,
