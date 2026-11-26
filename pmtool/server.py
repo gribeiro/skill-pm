@@ -737,6 +737,8 @@ def _healthy(host, port):
 
 
 def _port_in_use(addr, port):
+    if not 0 < port <= 65535:
+        return True  # not a usable port; bind() would raise OverflowError
     family = socket.AF_INET6 if ":" in addr else socket.AF_INET
     s = socket.socket(family, socket.SOCK_STREAM)
     try:
