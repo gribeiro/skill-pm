@@ -504,8 +504,81 @@ def delete_branch(repo, branch):
     _git(repo, ["branch", "-d", branch])
 
 
-def review(repo, base, branch, test_cmd=None, test_target="merge"):
+def _own_since(repo, branch, refs):
+    """Commit the branch's own changes are measured from, or None.
+
+    The newest commits ``branch`` shares with any of ``refs`` are the
+    independent merge bases of ``branch`` with each ref. A single one (the
+    usual case: cut from the base, or from the squad branch) is returned
+    as is. Several (the branch merged a ref the other ref lacks, or a
+    criss-cross) are folded into one unreferenced synthetic merge commit,
+    so ``diff <point> <branch>`` shows only what the branch adds on top of
+    all of them, conflict resolutions included. None when there is no
+    common history, or several points on a git without
+    ``merge-tree --write-tree`` (< 2.38).
+    """
+    tips = set()
+    for ref in refs:
+        proc = _git(repo, ["merge-base", "--all", ref, branch], check=False)
+        tips.update(proc.stdout.split())
+    if not tips:
+        return None
+    tips = run_git(repo, "merge-base", "--independent",
+                   *sorted(tips)).split()
+    if len(tips) == 1:
+        return tips[0]
+    if _git_version(repo) < (2, 38, 0):
+        return None
+    cur = tips[0]
+    for other in tips[1:]:
+        proc = _git(repo, ["merge-tree", "--write-tree", "--no-messages",
+                           cur, other], check=False)
+        if proc.returncode not in (0, 1) or not proc.stdout.strip():
+            raise GitError(["merge-tree", "--write-tree", cur, other],
+                           proc.returncode, proc.stderr)
+        tree = proc.stdout.split()[0]
+        cur = run_git(repo, "-c", "user.name=pm", "-c",
+                      "user.email=pm@localhost", "commit-tree", tree,
+                      "-p", cur, "-p", other,
+                      "-m", "pm review: synthetic base")
+    return cur
+
+
+def _sync_merges(repo, branch, refs, excl):
+    """Merge commits on ``branch`` (not in ``refs``) that pull a ref in.
+
+    A merge counts as a sync merge when one of its non-first parents is
+    reachable from one of ``refs`` (the worker merged the base or the
+    squad branch to catch up or resolve a conflict). Merges of other
+    work (a squad branch merging task branches) are not sync merges.
+    """
+    out = run_git(repo, "rev-list", "--merges", "--parents", branch, *excl)
+    sync = set()
+    for line in out.splitlines():
+        sha, _first, *others = line.split()
+        for p in others:
+            if any(_git(repo, ["merge-base", "--is-ancestor", p, ref],
+                        check=False).returncode == 0 for ref in refs):
+                sync.add(sha)
+                break
+    return sync
+
+
+def review(repo, base, branch, test_cmd=None, test_target="merge",
+           upstream=None):
     """Everything the PM needs to review ``branch`` against ``base``.
+
+    ``base`` is the merge target; ``upstream`` is the project's base
+    branch when the target is another branch (a squad branch), default
+    ``base``. The merge check and tests are against ``base``.
+    ``commits``, ``log``, ``files`` and ``diff_stat`` describe only the
+    branch's own work: its commits reachable from neither
+    ``base`` nor ``upstream``, and the diff from :func:`_own_since` to the
+    branch, so upstream commits the target lacks (and merges a worker made
+    to pull them in) are never attributed to the branch.
+    ``sync_merges`` counts those catch-up merges (:func:`_sync_merges`,
+    left out of ``commits`` and ``log``); ``base_commits`` counts the upstream commits the merge
+    would also bring into ``base`` (0 when they are the same branch).
 
     With ``test_cmd``, tests run on ``branch`` merged into ``base``
     (:func:`run_tests_on_merge`, falling back to the branch alone on
@@ -519,15 +592,46 @@ def review(repo, base, branch, test_cmd=None, test_target="merge"):
     elif test_cmd:
         tests = run_tests_in_worktree(repo, branch, test_cmd)
         tests["target"] = "branch"
-    log_out = run_git(repo, "log", "--oneline", "%s..%s" % (base, branch))
+    merge = merge_check(repo, base, branch)
+    refs = [base] if upstream in (None, base) else [base, upstream]
+    excl = ["--not"] + refs
+    ahead = run_git(repo, "rev-list", branch, *excl).split()
+    sync = _sync_merges(repo, branch, refs, excl)
+    own = [c for c in ahead if c not in sync]
+    base_commits = 0
+    if len(refs) > 1:
+        reach = int(run_git(repo, "rev-list", "--count", branch,
+                            "--not", base))
+        base_commits = reach - len(ahead)
+    log_out = run_git(repo, "log", "--oneline", branch, *excl)
+    log = [l for l in log_out.splitlines()
+           if l and not any(c.startswith(l.split()[0]) for c in sync)]
+    since = _own_since(repo, branch, refs)
+    if since is not None:
+        out = run_git(repo, "diff", "--name-only", since, branch)
+        files = [l for l in out.splitlines() if l]
+        stat = run_git(repo, "diff", "--stat", since, branch)
+    elif own:
+        # Several fork points on an old git: the files the own commits
+        # touch, with their diff from the target's fork point.
+        out = run_git(repo, "log", "--no-merges", "--name-only",
+                      "--format=", branch, *excl)  # sync merges skipped
+        files = sorted(set(l for l in out.splitlines() if l))
+        fork = run_git(repo, "merge-base", base, branch)
+        stat = run_git(repo, "diff", "--stat", fork, branch, "--", *files)
+    else:
+        files = changed_files(repo, base, branch)
+        stat = diff_stat(repo, base, branch)
     return {
         "branch": branch,
         "base": base,
-        "commits": branch_commits(repo, base, branch),
-        "log": [l for l in log_out.splitlines() if l],
-        "files": changed_files(repo, base, branch),
-        "diff_stat": diff_stat(repo, base, branch),
-        "merge": merge_check(repo, base, branch),
+        "commits": len(own),
+        "sync_merges": len(sync),
+        "base_commits": base_commits,
+        "log": log,
+        "files": files,
+        "diff_stat": stat,
+        "merge": merge,
         "tests": tests,
     }
 

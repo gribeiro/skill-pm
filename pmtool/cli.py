@@ -887,7 +887,7 @@ def cmd_review(ctx, args):
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
     test_target = "branch" if args.test_branch_only else "merge"
     r = gitops.review(root, target, branch, test_cmd=test_cmd,
-                      test_target=test_target)
+                      test_target=test_target, upstream=base)
     r["target"] = target
     r["base"] = base
     summary = {
@@ -903,6 +903,10 @@ def cmd_review(ctx, args):
                              else None),
         "test_target": r["tests"]["target"] if r["tests"] else None,
     }
+    if target != base:
+        summary["base_commits"] = r["base_commits"]
+    if r["sync_merges"]:
+        summary["sync_merges"] = r["sync_merges"]
     if r["tests"] and r["tests"].get("note"):
         summary["test_note"] = r["tests"]["note"]
     scope = _scope_check(ctx, t, r["files"])
@@ -926,6 +930,14 @@ def cmd_review(ctx, args):
              % (branch, target, r["commits"], len(r["files"]),
                 "clean" if r["merge"]["clean"] else "CONFLICTS", tests)]
     lines += ["  " + l for l in r["log"]]
+    if r["sync_merges"]:
+        lines.append("  (plus %d merge(s) of %s into the branch, not counted)"
+                     % (r["sync_merges"], " or ".join(
+                         [target] + ([base] if base != target else []))))
+    if r["base_commits"]:
+        lines.append("note: the merge also brings %d %s commit(s) into %s"
+                     " (not the branch's own)"
+                     % (r["base_commits"], base, target))
     if r["diff_stat"]:
         lines.append(r["diff_stat"])
     if r["merge"]["conflicts"]:
@@ -1262,7 +1274,8 @@ def register_git(sub):
     r.add_argument("--against", metavar="BRANCH",
                    help="check the merge against BRANCH (default: the "
                         "task's squad/NAME branch if it exists, else the "
-                        "base)")
+                        "base); own commits are those in neither BRANCH "
+                        "nor the base")
     m = add_command(sub, "merge", cmd_merge,
                     "merge a reviewed task branch into the base")
     m.add_argument("slug")
