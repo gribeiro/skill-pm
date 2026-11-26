@@ -457,6 +457,32 @@ def worktree_dirty(path):
     return proc.returncode != 0
 
 
+def worktree_changes(path):
+    """Paths with uncommitted or untracked changes in the worktree at
+    ``path`` (from ``git status --porcelain -z``), in git's order.
+
+    Untracked directories are listed as one ``dir/`` entry. If HEAD no
+    longer resolves, staged-only entries are left out (every tracked file
+    shows as staged then); see ``worktree_dirty`` for the yes/no answer.
+    """
+    out = _git(path, ["status", "--porcelain", "-z"]).stdout
+    head = _ref_exists(path, "HEAD")
+    parts = out.split("\0")
+    paths, i = [], 0
+    while i < len(parts):
+        entry = parts[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        xy, name = entry[:2], entry[3:]
+        if xy[0] in "RC":
+            i += 1  # the rename/copy source follows as its own field
+        if not head and xy != "??" and xy[1] == " ":
+            continue
+        paths.append(name)
+    return paths
+
+
 def remove_worktree(repo, path, force=False):
     """``git worktree remove path``.
 

@@ -35,6 +35,9 @@ You intervene through the local board or the chat. Board edits go straight into 
 | `/pm merge <task>` | merge a task now (for `review` tasks when `auto_merge` is off) |
 | `/pm drop <task>` | delete a task and its branch (asks first) |
 | `/pm stop` | stop starting new workers |
+| `/pm squad-lead <name>: <goal>` | run as a squad's lead (started headless by `pm squad launch`, not typed by you) |
+
+**Squads.** A small goal runs as above, with one PM. A large goal that splits along component boundaries (own paths, a small interface between them) gets squads: `/pm` becomes the **supervisor**. It creates the squads with their scopes, seeds each one's tasks, launches a headless lead per squad (`pm squad launch`), watches them (`pm status --squads`, `pm squad ps`), answers their escalations, and merges each squad's branch into the base (`pm squad integrate`). Each lead runs the normal sprint loop on its own squad's tasks, merges its workers into `squad/<name>` (never the base, never pushed), and escalates cross-squad needs to the supervisor as supervisor-level tasks in the DB. A walkthrough is in `docs/squad-skill-dry-run.md`.
 
 ## The `pm` CLI
 
@@ -56,7 +59,7 @@ You intervene through the local board or the chat. Board edits go straight into 
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint: done/total, average cycle time, rework rate, run success rate, then the slowest and reworked tasks (default: the active sprint, else all) |
 | `pm review SLUG` | commits, files, diff stat, merge check, and tests in a scratch worktree |
 | `pm merge SLUG [--no-tests] [--no-push] [--force]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree, mark the task done, and push the base if `auto_push` is on. Refuses if the checkout is dirty, not on the base, or the merge would conflict. Also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; closes the task's open worker run as `ok` |
-| `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
+| `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog. `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists. An unknown project gives an empty result |
 | `pm serve [--port N] [--open]` | serve the local board and its JSON API in the foreground; `--ensure` starts it detached (or reuses the running one) and prints its URL, `--status` and `--stop` manage that server |
 
 **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
@@ -113,3 +116,7 @@ This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bi
 The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It lists tasks by column with sprint and project filters, and lets you change a task's status, priority, owner and notes; those edits are written to the DB directly, so there is nothing to sync. It only listens on loopback and has no authentication.
 
 **Squad boards.** For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you (blocked, in review or owned by you, as in `pm status --all`) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter. The JSON behind them is `GET /api/squads?project=`, `GET /api/squads/<project>/<name>` and `GET /api/tasks?project=&squad=` (`(supervisor)` for tasks in no squad).
+
+## Development
+
+`scripts/check.sh` compiles the package, runs the unit tests and a CLI smoke test. `scripts/board_shots.py --out DIR` screenshots the board with headless Chrome and writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels). It serves a throwaway DB seeded with demo data (`--tasks N`, default 40) or, with `--db PATH`, a temp copy of that DB, which it never opens or writes. `--path /squads` (repeatable) adds the same four shots of another page, prefixed with its name (`squads-desk-light.png`), and `--project NAME` picks the project. It needs Chrome (`$CHROME`, the standard macOS location, or `google-chrome`/`chromium` on `PATH`) and exits with code 2 without it. It uses only the standard library, cleans up Chrome, the server and its temp files even when interrupted, and is not part of `scripts/check.sh`.

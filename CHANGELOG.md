@@ -20,7 +20,10 @@ In progress; nothing here is promised for a particular release.
 - Squad boards on the local board: a `/squads` overview (a card per squad with progress, needs-you count and running work), a Squad filter and `/squad/<name>` view of one squad's lanes, backed by `GET /api/squads` and `GET /api/tasks?squad=`.
 - Board API: `GET /api/stats?project=&sprint=` (the `pm stats --json` payload), runs and a run summary in `GET /api/tasks/<project>/<slug>`, and `GET /api/sprints` with `retro` as an object, ordered active, planned, then most recently closed.
 - Squad integration branches: `pm merge SLUG --into squad/NAME` merges a worker into its squad's branch (in a dedicated worktree, never pushed); `pm squad integrate NAME` reviews and tests the squad branch and merges it into the base; `pm review` flags files outside the task's squad scope.
+- `scripts/board_shots.py` to screenshot the board at desktop and phone widths in light and dark themes, from demo data or a copy of a DB (needs Chrome; not part of `scripts/check.sh`).
+- `/pm` skill: supervisor mode (split a large goal into squads, launch and watch headless leads, route escalations, integrate squad branches) and squad-lead mode (`/pm squad-lead NAME`: the sprint loop scoped to one squad, merging into `squad/NAME`, escalating through supervisor-level tasks); `docs/squad-skill-dry-run.md` records a two-squad dry run.
 - `pm merge` (with or without `--into`) refuses tasks the user is holding (owner `you`, `backlog`, `blocked`) or already done unless `--force`, and closes the task's open worker run as `ok` (`run_closed`).
+- `pm recover` hardening: an unknown project gives an empty result (exit 0); a task with no commits but uncommitted work in its worktree is `needs_resume` (with `worktree` and `dirty`) and never reset; `needs_review` tasks report `dirty` too; `--apply` on a reset closes the open run as `abandoned`, sets owner `pm` and clears a missing branch.
 
 ### Removed
 
