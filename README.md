@@ -69,6 +69,26 @@ You intervene through the board or the chat. The PM pulls the board before every
 
 Run the tests with `python3 -m unittest discover -s tests`.
 
+## Squad leads (headless sessions)
+
+A squad's lead PM can run as a detached headless Claude Code session (design: `docs/squads-spike.md`).
+
+| command | does |
+|---|---|
+| `pm squad launch NAME [--goal TEXT] [--model M] [--max-turns N] [--budget USD] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start `claude -p "/pm squad-lead NAME: <goal>"` detached in the repo root with a new `--session-id`, stream-json output and the same `PM_DB`; set the squad `running` with its session and pid. Refuses while the lead is alive. `--dry-run` prints the argv |
+| `pm squad ps` | each squad's status, pid (alive or dead), session, log, and the log's last `result` (subtype, turns, cost, permission denials). A `running` squad whose pid is gone becomes `stopped` |
+| `pm squad stop NAME` | SIGINT, then SIGTERM after 10 s (SIGKILL after 5 more); refuses unless the pid's command line contains `claude` |
+| `pm squad logs NAME [--lines N] [--raw]` | a readable summary of the stream (text, tool calls, tool output, results), or the raw jsonl tail |
+| `pm squad resume NAME [--message TEXT]` | relaunch with `--resume <session>` and the launch's flags (default prompt: "Continue: run pm recover and keep going") |
+
+Defaults: model = the squad's `worker_model`, `--max-turns 400`, no budget cap. The executable is `$PM_CLAUDE_BIN` (default `claude`). Logs and launch flags live in `$PM_HOME/squads/<project>/` (default: next to the DB): `<name>-<session>.jsonl` (stdout), `.err`, and `<name>.json`.
+
+**Permission profiles.** Every lead runs with `--permission-mode dontAsk` (passed explicitly, so it never inherits your default mode), `--strict-mcp-config` (no MCP servers) and `--tools Bash,Read,Write,Edit,Glob,Grep,Agent,Skill,ListAgents,SendMessage,TaskStop`. Anything not pre-approved is denied, never prompted. `--dangerously-skip-permissions` and `bypassPermissions` are never passed.
+
+- `tight` (default): `--allowedTools` = `Bash(git *)`, `Bash(pm *)`, `Bash(<test_cmd>*)` if the project has a `test_cmd`, and the non-Bash tools above.
+- `broad`: tight plus `Bash(python3 *)` (the spike's list). Note that this lets the lead run arbitrary Python.
+- `--allow PATTERN` adds entries to either, e.g. `--allow 'Bash(npm *)'`.
+
 ## Install
 
 ```sh

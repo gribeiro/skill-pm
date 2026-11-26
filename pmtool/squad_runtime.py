@@ -1,0 +1,587 @@
+"""``pm squad launch|ps|stop|logs|resume``: run squad leads as headless
+Claude Code sessions. Standard library only.
+
+Design (see ``docs/squads-spike.md``, Recommendation): each lead is a
+detached ``claude -p`` process with ``--output-format stream-json``, a
+session id chosen here before launch, ``--permission-mode dontAsk`` and an
+explicit tool allow-list. The squads table holds ``status``,
+``lead_session`` and ``lead_pid``; everything else (log paths, launch
+flags, run history) lives in ``<state>/squads/<project>/<name>.json``,
+where ``<state>`` is ``$PM_HOME`` if set, else the DB's directory.
+
+The ``claude`` executable is ``$PM_CLAUDE_BIN`` (default ``claude``), so
+tests can run a fake one.
+"""
+
+import json
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import time
+import uuid
+
+from pmtool import cli, db, squads
+
+DEFAULT_MAX_TURNS = 400
+DEFAULT_RESUME_MESSAGE = "Continue: run pm recover and keep going"
+STOP_GRACE = 10.0       # seconds to wait after SIGINT before SIGTERM
+TERM_GRACE = 5.0        # seconds to wait after SIGTERM before SIGKILL
+TAIL_BYTES = 2 * 1024 * 1024
+
+LEAD_TOOLS = ("Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent",
+              "Skill", "ListAgents", "SendMessage", "TaskStop")
+TRUST_PROFILES = ("tight", "broad")
+# Bash patterns per profile; the non-Bash tools in LEAD_TOOLS are always
+# pre-approved too. The project's test_cmd is added to both.
+_BASH_ALLOW = {
+    "tight": ("Bash(git *)", "Bash(pm *)"),
+    "broad": ("Bash(git *)", "Bash(python3 *)", "Bash(pm *)"),
+}
+# Never passed, whatever the caller asks for.
+FORBIDDEN_FLAGS = ("--dangerously-skip-permissions", "bypassPermissions")
+
+# Popen objects for leads started by this process, so they can be reaped.
+_CHILDREN = {}
+
+
+# ---------------------------------------------------------------- paths
+
+def claude_bin():
+    return os.environ.get("PM_CLAUDE_BIN") or "claude"
+
+
+def state_dir():
+    home = os.environ.get("PM_HOME")
+    if home:
+        return os.path.abspath(os.path.expanduser(home))
+    return os.path.dirname(os.path.abspath(str(db.db_path())))
+
+
+def squad_dir(project):
+    return os.path.join(state_dir(), "squads", project)
+
+
+def _state_file(project, name):
+    return os.path.join(squad_dir(project), name + ".json")
+
+
+def read_state(project, name):
+    try:
+        with open(_state_file(project, name)) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(project, name, data):
+    path = _state_file(project, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def log_paths(project, name, sid):
+    base = os.path.join(squad_dir(project), "%s-%s" % (name, sid))
+    return base + ".jsonl", base + ".err"
+
+
+# ---------------------------------------------------------------- processes
+
+def cmdline(pid):
+    """The process's command line (``ps -o command=``), or None."""
+    try:
+        r = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    out = r.stdout.strip()
+    return out or None
+
+
+def _reap(pid):
+    """True if ``pid`` has exited (reaping it if it is our child)."""
+    proc = _CHILDREN.get(pid)
+    if proc is not None:
+        if proc.poll() is None:
+            return False
+        _CHILDREN.pop(pid, None)
+        return True
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        if done == pid:
+            return True
+    except ChildProcessError:
+        pass
+    except OSError:
+        pass
+    return False
+
+
+def pid_exists(pid):
+    if not pid:
+        return False
+    if _reap(pid):
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def is_claude(pid):
+    cmd = cmdline(pid)
+    return bool(cmd) and "claude" in cmd and "<defunct>" not in cmd
+
+
+def lead_alive(pid):
+    """The pid exists and runs something called claude (guards pid reuse)."""
+    return pid_exists(pid) and is_claude(pid)
+
+
+def _wait_gone(pid, seconds):
+    deadline = time.monotonic() + seconds
+    while True:
+        if not pid_exists(pid):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+# ---------------------------------------------------------------- stream-json
+
+def _tail_lines(path, max_bytes=TAIL_BYTES):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - max_bytes))
+            data = f.read()
+    except OSError:
+        return []
+    lines = data.decode("utf-8", "replace").splitlines()
+    if size > max_bytes and lines:
+        lines = lines[1:]          # first line is probably cut
+    return lines
+
+
+def _events(lines):
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(ev, dict):
+            yield ev
+
+
+def last_result(path):
+    """Summary of the last ``result`` event in a stream-json log, or None."""
+    found = None
+    for ev in _events(_tail_lines(path)):
+        if ev.get("type") == "result":
+            found = ev
+    if found is None:
+        return None
+    denials = found.get("permission_denials") or []
+    return {"subtype": found.get("subtype"),
+            "is_error": found.get("is_error"),
+            "terminal_reason": found.get("terminal_reason"),
+            "cost_usd": found.get("total_cost_usd"),
+            "num_turns": found.get("num_turns"),
+            "permission_denials": len(denials)
+            if isinstance(denials, list) else 0}
+
+
+def _snip(text, n=160):
+    s = " ".join(str(text).split())
+    return s if len(s) <= n else s[:n - 3] + "..."
+
+
+def _content_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(c.get("text", "") for c in content
+                        if isinstance(c, dict))
+    return ""
+
+
+def summarize(lines):
+    """Readable lines for a stream-json log."""
+    out = []
+    for ev in _events(lines):
+        t = ev.get("type")
+        who = "sub " if ev.get("parent_tool_use_id") else ""
+        if t == "system":
+            st = ev.get("subtype")
+            if st == "init":
+                out.append("init  session %s  model %s  mode %s"
+                           % (ev.get("session_id"), ev.get("model"),
+                              ev.get("permissionMode")))
+            else:
+                extra = ev.get("description") or ev.get("status") or ""
+                out.append(("%sSYS %s %s" % (who, st, _snip(extra, 80)))
+                           .rstrip())
+        elif t == "assistant":
+            for c in (ev.get("message") or {}).get("content") or []:
+                if not isinstance(c, dict):
+                    continue
+                if c.get("type") == "text" and c.get("text", "").strip():
+                    out.append("%sSAY %s" % (who, _snip(c["text"])))
+                elif c.get("type") == "tool_use":
+                    out.append("%sCALL %s %s" % (
+                        who, c.get("name"),
+                        _snip(json.dumps(c.get("input"), sort_keys=True),
+                              120)))
+        elif t == "user":
+            for c in (ev.get("message") or {}).get("content") or []:
+                if isinstance(c, dict) and c.get("type") == "tool_result":
+                    tag = "ERROR" if c.get("is_error") else "OUT"
+                    out.append("%s%s %s" % (who, tag, _snip(
+                        _content_text(c.get("content")), 120)))
+        elif t == "result":
+            denials = ev.get("permission_denials") or []
+            out.append("RESULT %s  turns %s  cost $%s  denials %d  %s" % (
+                ev.get("subtype"), ev.get("num_turns"),
+                ev.get("total_cost_usd"), len(denials),
+                _snip(ev.get("result") or "", 120)))
+    return out
+
+
+# ---------------------------------------------------------------- argv
+
+def allow_list(trust="tight", test_cmd=None, extra=()):
+    if trust not in TRUST_PROFILES:
+        raise ValueError("invalid trust profile %r; expected one of: %s"
+                         % (trust, ", ".join(TRUST_PROFILES)))
+    out = list(_BASH_ALLOW[trust])
+    if test_cmd and test_cmd.strip():
+        out.append("Bash(%s*)" % test_cmd.strip())
+    out += [t for t in LEAD_TOOLS if t != "Bash"]
+    for a in extra or ():
+        a = (a or "").strip()
+        if not a:
+            continue
+        if any(f in a for f in FORBIDDEN_FLAGS):
+            raise ValueError("refusing allow entry %r" % a)
+        if a not in out:
+            out.append(a)
+    return out
+
+
+def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
+               resume=False):
+    argv = [claude_bin(), "-p", prompt]
+    argv += ["--resume", sid] if resume else ["--session-id", sid]
+    argv += ["--name", name, "--model", model,
+             "--max-turns", str(max_turns)]
+    if budget is not None:
+        argv += ["--max-budget-usd",
+                 ("%.4f" % budget).rstrip("0").rstrip(".")]
+    argv += ["--output-format", "stream-json", "--verbose",
+             "--permission-mode", "dontAsk", "--strict-mcp-config",
+             "--tools", ",".join(LEAD_TOOLS),
+             "--allowedTools"] + list(allowed)
+    for a in argv:
+        if any(f in a for f in FORBIDDEN_FLAGS):
+            raise ValueError("refusing to pass %r to claude" % a)
+    return argv
+
+
+def session_name(project, name):
+    return "squad-%s-%s" % (project, name)
+
+
+# ---------------------------------------------------------------- helpers
+
+def _require_squad(ctx, name):
+    ctx.require_project()
+    sq = squads.get_squad(ctx.conn, ctx.project, name)
+    if sq is None:
+        raise KeyError("no squad %r in project %r" % (name, ctx.project))
+    return sq
+
+
+def _mark_exited(ctx, sq, st, kind="squad_exit"):
+    """Set a squad whose lead is gone to stopped and log ``kind``."""
+    result = last_result(st["log"]) if st.get("log") else None
+    squads.update_squad(ctx.conn, ctx.project, sq["name"], status="stopped")
+    db.log_event(ctx.conn, ctx.project, kind, None,
+                 {"squad": sq["name"], "session": sq.get("lead_session"),
+                  "pid": sq.get("lead_pid"), "result": result})
+    return result
+
+
+def _refuse_if_running(ctx, sq):
+    if sq["status"] == "running" and sq.get("lead_pid"):
+        if lead_alive(sq["lead_pid"]):
+            raise cli.PMError(
+                "squad %r is already running (pid %s, session %s); stop it "
+                "with `pm squad stop %s`" % (sq["name"], sq["lead_pid"],
+                                             sq.get("lead_session"),
+                                             sq["name"]))
+        _mark_exited(ctx, sq, read_state(ctx.project, sq["name"]))
+
+
+def _spawn(argv, cwd, log, err):
+    exe = argv[0]
+    resolved = shutil.which(exe)
+    if resolved is None:
+        raise cli.PMError("claude executable %r not found (set PM_CLAUDE_BIN)"
+                          % exe)
+    env = dict(os.environ)
+    env["PM_DB"] = os.path.abspath(str(db.db_path()))
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(os.devnull, "rb") as stdin, open(log, "ab") as out, \
+            open(err, "ab") as errf:
+        proc = subprocess.Popen([resolved] + argv[1:], cwd=cwd, env=env,
+                                stdin=stdin, stdout=out, stderr=errf,
+                                start_new_session=True, close_fds=True)
+    _CHILDREN[proc.pid] = proc
+    return proc.pid
+
+
+def _run(ctx, sq, argv, sid, opts, kind, dry_run):
+    cwd = ctx.repo_root()
+    log, err = log_paths(ctx.project, sq["name"], sid)
+    info = {"squad": sq["name"], "session": sid, "argv": argv, "cwd": cwd,
+            "log": log, "err": err}
+    if dry_run:
+        info["dry_run"] = True
+        return info, shlex.join(argv)
+    pid = _spawn(argv, cwd, log, err)
+    ts = db.now()
+    st = read_state(ctx.project, sq["name"])
+    runs = st.get("runs") or []
+    runs.append({"kind": kind, "pid": pid, "started": ts})
+    st.update(opts)
+    st.update({"session": sid, "pid": pid, "log": log, "err": err,
+               "cwd": cwd, "argv": argv, "started": ts, "runs": runs})
+    write_state(ctx.project, sq["name"], st)
+    squads.update_squad(ctx.conn, ctx.project, sq["name"], status="running",
+                        lead_session=sid, lead_pid=pid)
+    db.log_event(ctx.conn, ctx.project, "squad_" + kind, None,
+                 {"squad": sq["name"], "session": sid, "pid": pid,
+                  "argv": argv, "cwd": cwd, "log": log})
+    info["pid"] = pid
+    return info, "%s squad %s: pid %d, session %s\n  log: %s" % (
+        "launched" if kind == "launch" else "resumed", sq["name"], pid, sid,
+        log)
+
+
+def _opts(ctx, sq, args, base=None):
+    base = base or {}
+    proj = db.get_project(ctx.conn, ctx.project) or {}
+    trust = args.trust or base.get("trust") or "tight"
+    allow = list(base.get("allow") or []) + list(args.allow or [])
+    model = args.model or base.get("model") or sq["worker_model"]
+    max_turns = args.max_turns if args.max_turns is not None else \
+        base.get("max_turns", DEFAULT_MAX_TURNS)
+    budget = args.budget if args.budget is not None else base.get("budget")
+    if max_turns < 1:
+        raise ValueError("--max-turns must be at least 1")
+    if budget is not None and budget <= 0:
+        raise ValueError("--budget must be positive")
+    allowed = allow_list(trust, proj.get("test_cmd"), allow)
+    return {"trust": trust, "allow": allow, "model": model,
+            "max_turns": max_turns, "budget": budget}, allowed
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_launch(ctx, args):
+    sq = _require_squad(ctx, args.name)
+    goal = (args.goal or sq.get("goal") or "").strip()
+    if not goal:
+        raise ValueError("no goal: pass --goal TEXT (the squad has none)")
+    if not args.dry_run:
+        _refuse_if_running(ctx, sq)
+    opts, allowed = _opts(ctx, sq, args)
+    opts["goal"] = goal
+    sid = str(uuid.uuid4())
+    argv = build_argv("/pm squad-lead %s: %s" % (sq["name"], goal), sid,
+                      session_name(ctx.project, sq["name"]), opts["model"],
+                      opts["max_turns"], opts["budget"], allowed)
+    return _run(ctx, sq, argv, sid, opts, "launch", args.dry_run)
+
+
+def cmd_resume(ctx, args):
+    sq = _require_squad(ctx, args.name)
+    sid = sq.get("lead_session")
+    if not sid:
+        raise cli.PMError("squad %r has no lead session to resume; use "
+                          "`pm squad launch`" % sq["name"])
+    if not args.dry_run:
+        _refuse_if_running(ctx, sq)
+    st = read_state(ctx.project, sq["name"])
+    opts, allowed = _opts(ctx, sq, args, base=st)
+    msg = (args.message or "").strip() or DEFAULT_RESUME_MESSAGE
+    argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
+                      opts["model"], opts["max_turns"], opts["budget"],
+                      allowed, resume=True)
+    return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run)
+
+
+def _squad_row(ctx, sq):
+    st = read_state(ctx.project, sq["name"])
+    pid = sq.get("lead_pid")
+    alive = bool(pid) and lead_alive(pid)
+    log = st.get("log")
+    if not log and sq.get("lead_session"):
+        log = log_paths(ctx.project, sq["name"], sq["lead_session"])[0]
+    result = last_result(log) if log else None
+    status = sq["status"]
+    exited = False
+    if status == "running" and not alive:
+        _mark_exited(ctx, sq, dict(st, log=log))
+        status, exited = "stopped", True
+    return {"name": sq["name"], "status": status, "pid": pid,
+            "alive": alive, "session": sq.get("lead_session"), "log": log,
+            "model": st.get("model"), "started": st.get("started"),
+            "result": result, "exited_now": exited}
+
+
+def fmt_row(r):
+    bits = [r["status"]]
+    if r["pid"]:
+        bits.append("pid %s %s" % (r["pid"], "alive" if r["alive"]
+                                   else "dead"))
+    if r["session"]:
+        bits.append("session " + r["session"])
+    line = "%s  (%s)" % (r["name"], "; ".join(bits))
+    res = r["result"]
+    if res:
+        line += "\n  last result: %s, %s turns, $%s, %d denials" % (
+            res["subtype"], res["num_turns"], res["cost_usd"],
+            res["permission_denials"])
+    if r["log"]:
+        line += "\n  log: " + r["log"]
+    return line
+
+
+def cmd_ps(ctx, args):
+    ctx.require_project()
+    rows = [_squad_row(ctx, sq)
+            for sq in squads.list_squads(ctx.conn, ctx.project)]
+    text = "\n".join(fmt_row(r) for r in rows) or "no squads"
+    return {"project": ctx.project, "squads": rows}, text
+
+
+def cmd_stop(ctx, args):
+    sq = _require_squad(ctx, args.name)
+    pid = sq.get("lead_pid")
+    st = read_state(ctx.project, sq["name"])
+    out = {"squad": sq["name"], "pid": pid, "signals": []}
+    if not pid or not pid_exists(pid):
+        out["result"] = _mark_exited(ctx, sq, st, kind="squad_stop")
+        out["was_running"] = False
+        return out, "squad %s was not running; marked stopped" % sq["name"]
+    cmd = cmdline(pid)
+    if not cmd or "claude" not in cmd:
+        raise cli.PMError("refusing to signal pid %s: its command line is "
+                          "not claude (%r); clear it with `pm squad update "
+                          "%s --clear-lead --status stopped`"
+                          % (pid, cmd, sq["name"]))
+    gone = False
+    for sig, grace in ((signal.SIGINT, STOP_GRACE),
+                       (signal.SIGTERM, TERM_GRACE),
+                       (signal.SIGKILL, TERM_GRACE)):
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            gone = True
+            break
+        out["signals"].append(signal.Signals(sig).name)
+        if _wait_gone(pid, grace):
+            gone = True
+            break
+    if not gone:
+        raise cli.PMError("pid %s did not exit after %s"
+                          % (pid, ", ".join(out["signals"])))
+    out["was_running"] = True
+    out["result"] = _mark_exited(ctx, sq, st, kind="squad_stop")
+    return out, "stopped squad %s (pid %s, %s)" % (
+        sq["name"], pid, " then ".join(out["signals"]))
+
+
+def cmd_logs(ctx, args):
+    sq = _require_squad(ctx, args.name)
+    st = read_state(ctx.project, sq["name"])
+    log = st.get("log")
+    if not log and sq.get("lead_session"):
+        log = log_paths(ctx.project, sq["name"], sq["lead_session"])[0]
+    if not log or not os.path.exists(log):
+        raise cli.PMError("no log for squad %r (launch it first)"
+                          % sq["name"])
+    if args.lines < 1:
+        raise ValueError("--lines must be at least 1")
+    raw = _tail_lines(log)
+    lines = raw if args.raw else summarize(raw)
+    lines = lines[-args.lines:]
+    return {"squad": sq["name"], "log": log, "raw": bool(args.raw),
+            "lines": lines}, "\n".join(lines) or "(log is empty)"
+
+
+# ---------------------------------------------------------------- parser
+
+def _run_options(p, launch):
+    p.add_argument("name")
+    if launch:
+        p.add_argument("--goal", help="the lead's goal (default: the "
+                                      "squad's goal)")
+    else:
+        p.add_argument("--message", help="prompt for the resumed session "
+                                         "(default: %r)"
+                       % DEFAULT_RESUME_MESSAGE)
+    p.add_argument("--model", help="lead model (default: the squad's "
+                                   "worker_model)")
+    p.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
+                   help="default %d" % DEFAULT_MAX_TURNS)
+    p.add_argument("--budget", type=float, metavar="USD",
+                   help="--max-budget-usd for the session")
+    p.add_argument("--trust", choices=TRUST_PROFILES,
+                   help="permission profile (default tight; broad adds "
+                        "Bash(python3 *))")
+    p.add_argument("--allow", action="extend", nargs="+", default=[],
+                   metavar="PATTERN",
+                   help="extra --allowedTools entry, e.g. 'Bash(npm *)' "
+                        "(repeatable)")
+    p.add_argument("--dry-run", dest="dry_run", action="store_true",
+                   help="print the claude argv and exit")
+
+
+def register(ssub):
+    """Add the runtime commands to the ``pm squad`` subparsers."""
+    p = cli.add_command(ssub, "launch", cmd_launch,
+                        "start a squad lead as a headless claude session")
+    _run_options(p, launch=True)
+
+    cli.add_command(ssub, "ps", cmd_ps, "squad leads: status, pid, last "
+                                        "result")
+
+    p = cli.add_command(ssub, "stop", cmd_stop,
+                        "stop a squad lead (SIGINT, then SIGTERM)")
+    p.add_argument("name")
+
+    p = cli.add_command(ssub, "logs", cmd_logs,
+                        "summary (or raw tail) of a lead's stream-json log")
+    p.add_argument("name")
+    p.add_argument("--lines", type=int, default=40, metavar="N")
+    p.add_argument("--raw", action="store_true", help="raw jsonl lines")
+
+    p = cli.add_command(ssub, "resume", cmd_resume,
+                        "relaunch a stopped lead with --resume")
+    _run_options(p, launch=False)
