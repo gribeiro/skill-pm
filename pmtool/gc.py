@@ -27,6 +27,9 @@ clean, and no task of the squad is ``in_progress`` or ``review``; otherwise
 ``reason`` says why it is kept. With ``--apply`` only the worktree goes: the
 squad, its tasks and the ``squad/NAME`` branch stay, and the next
 ``pm merge --into squad/NAME`` re-creates the worktree from the branch.
+The project's QA squad (``pm project set --qa``) is permanent: gc never
+removes the squad, and keeps its integration worktree (``reason``
+``permanent QA squad``) even with ``--squads``.
 Standard library only.
 """
 
@@ -95,6 +98,15 @@ def _busy_squads(ctx):
             if t.get("squad"):
                 busy.add(t["squad"])
     return busy
+
+
+def _qa_squad(ctx):
+    """The project's QA squad name while QA is on, else None."""
+    if db.get_project(ctx.conn, ctx.project) is None:
+        return None
+    from pmtool import qa
+    cfg = qa.settings(ctx.conn, ctx.project)
+    return cfg["squad"] if cfg["enabled"] else None
 
 
 def squad_retire_reasons(repo, base, wt, squad, busy_squads):
@@ -173,6 +185,7 @@ def cmd_gc(ctx, args):
     squad_names = _squad_names(ctx)
     with_squads = bool(getattr(args, "squads", False))
     busy = _busy_squads(ctx) if with_squads else set()
+    qa_squad = _qa_squad(ctx) if with_squads else None
 
     results = []
     for wt in entries[1:]:
@@ -188,6 +201,8 @@ def cmd_gc(ctx, args):
             if with_squads:
                 sq = squad_of(wt, squad_names)
                 reasons = squad_retire_reasons(main_wt, base, wt, sq, busy)
+                if sq == qa_squad:
+                    reasons.insert(0, "permanent QA squad")
                 item["squad"] = sq
                 item["retire"] = not reasons
                 item["reason"] = "; ".join(reasons) or None
