@@ -315,10 +315,12 @@ class TestActivityFeed(ServerTestCase):
                          r'"([a-z_]+)"\s*,', re.S)
         kinds = set()
         pkg = os.path.dirname(server.STATIC_DIR)
-        for f in os.listdir(pkg):
-            if f.endswith(".py"):
-                with open(os.path.join(pkg, f), encoding="utf-8") as fh:
-                    kinds.update(pat.findall(fh.read()))
+        for dirpath, dirnames, files in os.walk(pkg):  # routes/ too
+            dirnames[:] = [d for d in dirnames if d != "static"]
+            for f in files:
+                if f.endswith(".py"):
+                    with open(os.path.join(dirpath, f), encoding="utf-8") as fh:
+                        kinds.update(pat.findall(fh.read()))
         # Built from a variable: squad_runtime's "squad_" + kind, runs.py.
         kinds.update({"squad_launch", "squad_resume", "squad_exit",
                       "squad_stop", "run_start", "run_finish"})
