@@ -71,7 +71,8 @@ pmtool/plugins/api.py             PluginAPI, HookContext, Request objects
 pmtool/plugins/hooks.py           event observer + flush, before hooks (7.2)
 pmtool/plugins/builtin/<name>/    plugins shipped with pm (hooks-bridge, ...)
 pmtool/plugin_cli.py              `pm plugin ...`
-examples/plugins/freeze/          the minimal plugin of section 11
+examples/plugins/freeze/          the minimal plugin of section 11 (not written)
+examples/plugins/hello/           the example of docs/plugins/authoring.md
 tests/test_plugin_*.py            kernel, manifest, CLI, hooks, server tests
 ```
 
@@ -1216,9 +1217,9 @@ are against `2f00c57`.
    web page or an agent with `Bash(pm *)` could write the enable records.
    (`plugin.<name>.*` settings stay editable.) Alternatively enforce it in
    `prefs.set_pref` with an `allow_reserved=False` parameter the kernel
-   passes as True. *Approved* by the supervisor: the exact patch (a 400
-   from `PUT /api/prefs`, exit 2 from `pm prefs`) is patch 2 of
-   `docs/plugins/core-wiring.md`.
+   passes as True. *Approved* by the supervisor and applied (a 403 from
+   `PUT /api/prefs`, exit 2 from `pm prefs`; patch 2 of
+   `docs/plugins/core-wiring.md`).
 
 8. **Register `pm plugin`**: add `"pmtool.plugin_cli"` to `cli.PLUGINS`
    (line 37). And README: `tests/test_readme.py` requires every `docs/`
