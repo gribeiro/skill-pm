@@ -32,8 +32,8 @@ def project(req):
     return p
 
 
-@route("GET", "events", query="project=&since=&limit=",
-       doc="events with id > since")
+@route("GET", "events", query="project=&since=&limit=&skip=",
+       doc="events with id > since (``skip``: kinds to leave out, comma-separated)")
 def events(req):
     """Events with id > since, oldest first.
 
@@ -41,18 +41,24 @@ def events(req):
     oldest first), so a page can render recent history and then poll with
     ``since=latest_id``. ``more`` is true when events past the returned
     batch exist; poll again with ``since`` = the last returned id.
+    ``skip`` leaves out events of those kinds before ``limit`` applies, so
+    the Activity feed's page of 50 isn't eaten by preference writes;
+    ``latest_id`` still counts every event.
     """
     conn, query = req.conn, req.query
     project = query.get("project") or None
     limit = min(int_param(query, "limit", EVENTS_DEFAULT_LIMIT, 1),
                 EVENTS_MAX_LIMIT)
     since = int_param(query, "since", None)
+    skip = [k for k in (query.get("skip") or "").split(",") if k][:100]
     latest_id = db.latest_event_id(conn, project)
     if since is None:
-        events = db.list_events(conn, project, limit=limit)[::-1]
+        events = db.list_events(conn, project, limit=limit,
+                                skip_kinds=skip)[::-1]
         more = False
     else:
-        newer = db.list_events(conn, project, limit=limit + 1, since=since)
+        newer = db.list_events(conn, project, limit=limit + 1, since=since,
+                               skip_kinds=skip)
         events, more = newer[:limit], len(newer) > limit
     return {"project": project, "since": since, "latest_id": latest_id,
             "more": more, "events": events}
