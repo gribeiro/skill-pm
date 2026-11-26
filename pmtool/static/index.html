@@ -27,6 +27,10 @@
 <link rel="modulepreload" href="/keys.js">
 <link rel="modulepreload" href="/phone.js">
 <link rel="modulepreload" href="/reconcile.js">
+<link rel="modulepreload" href="/cmdk.js">
+<link rel="modulepreload" href="/code.js">
+<link rel="modulepreload" href="/undo.js">
+<link rel="modulepreload" href="/quick.js">
 <link rel="modulepreload" href="/labels.js">
 <link rel="modulepreload" href="/burnup.js">
 <link rel="modulepreload" href="/create.js">
@@ -56,6 +60,7 @@
     </label>
     <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">0</span></button>
     <button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity">Activity</button>
+    <button type="button" class="cmdk-open" id="cmdk-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" aria-label="Command menu" title="Command menu (Ctrl+K)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 4.5 6.5 8 3 11.5M8.5 11.5H13"/></svg><span class="cmdk-open-text">Command menu</span></button>
     <span class="live" id="live" data-state="connecting" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">connecting</span></span>
     <div class="theme-switch" id="theme-switch" role="group" aria-labelledby="theme-label">
       <span class="theme-label" id="theme-label">Theme</span>
@@ -207,6 +212,10 @@
       <h3>Runs</h3>
       <div class="runs-scroll" id="detail-runs"></div>
     </section>
+    <section id="detail-code-wrap" aria-labelledby="detail-code-h" hidden>
+      <h3 id="detail-code-h">Code</h3>
+      <div class="code-box" id="detail-code"></div>
+    </section>
     <section>
       <h3>Recent events</h3>
       <ol class="events" id="detail-events"></ol>
@@ -219,6 +228,12 @@
 </dialog>
 
 <div class="move-menu" id="move-menu" role="menu" hidden></div>
+<div class="move-menu quick-menu" id="quick-menu" role="menu" hidden></div>
+<div class="toast" id="undo-toast" hidden>
+  <span id="undo-text"></span>
+  <button type="button" id="undo-btn" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
+  <button type="button" class="icon" id="undo-close" aria-label="Dismiss">&times;</button>
+</div>
 
 <dialog id="shortcuts" aria-labelledby="shortcuts-title">
   <div class="shortcuts">
@@ -231,6 +246,7 @@
       <dt><kbd>/</kbd></dt><dd>Search tasks</dd>
       <dt><kbd>Esc</kbd></dt><dd>Clear the search box; close a dialog or menu</dd>
       <dt><kbd>?</kbd></dt><dd>Show these shortcuts</dd>
+      <dt><kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + <kbd>K</kbd></dt><dd>Open the command menu: search tasks and run commands</dd>
       <dt><kbd>C</kbd></dt><dd>New task (in Backlog)</dd>
     </dl>
     <h3>On a card</h3>
@@ -254,6 +270,37 @@
       <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>First or last task in the list</dd>
       <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Open the task</dd>
     </dl>
+    <h3>Command menu</h3>
+    <dl class="keys">
+      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Previous or next row</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Run the command or open the task</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close the menu and go back where you were</dd>
+    </dl>
+    <h3>Quick edits (the focused card, or the one under the mouse)</h3>
+    <dl class="keys">
+      <dt><kbd>S</kbd></dt><dd>Change the status</dd>
+      <dt><kbd>P</kbd></dt><dd>Change the priority</dd>
+      <dt><kbd>A</kbd></dt><dd>Change the owner</dd>
+      <dt><kbd>1</kbd>&ndash;<kbd>5</kbd></dt><dd>Pick that value (or <kbd>&uarr;</kbd> <kbd>&darr;</kbd> and <kbd>Enter</kbd>)</dd>
+      <dt><kbd>Shift</kbd> + <kbd>F10</kbd> or <kbd>Menu</kbd></dt><dd>Card menu: open, change status, priority or owner, copy slug</dd>
+      <dt>Right-click a card</dt><dd>The same card menu, at the pointer</dd>
+      <dt><kbd>Ctrl</kbd> or <kbd>&#8984;</kbd> + <kbd>Z</kbd></dt><dd>Undo the last change made on the board (also the Undo button in the message)</dd>
+    </dl>
+  </div>
+</dialog>
+
+<dialog id="cmdk" aria-labelledby="cmdk-title">
+  <div class="cmdk">
+    <h2 class="sr-only" id="cmdk-title">Command menu</h2>
+    <div class="cmdk-bar">
+      <input type="text" id="cmdk-q" role="combobox" aria-label="Search tasks and commands" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Type a command or a task" autocomplete="off" spellcheck="false">
+      <button type="button" class="icon" id="cmdk-close" aria-label="Close command menu">&times;</button>
+    </div>
+    <p class="cmdk-target" id="cmdk-target" hidden></p>
+    <div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Commands and tasks"></div>
+    <p class="cmdk-empty" id="cmdk-empty" hidden>No matches</p>
+    <p class="cmdk-foot" aria-hidden="true"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> choose &middot; <kbd>Enter</kbd> run &middot; <kbd>Esc</kbd> close</p>
+    <p class="sr-only" id="cmdk-status" role="status"></p>
   </div>
 </dialog>
 

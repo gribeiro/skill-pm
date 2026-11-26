@@ -75,6 +75,14 @@ API (all JSON; errors are ``{"error": "..."}``)::
                                               payload for that project. Bad
                                               scope/key/value -> 400,
                                               unknown project -> 404
+    GET  /api/code/<project>                  per-task card chips: {slug:
+                                              {merged, into} or {commits,
+                                              branch}} (``gitlinks``)
+    GET  /api/code/<project>/<slug>           the task's branch, ahead/behind,
+                                              commits, diff stat, merge and a
+                                              diff command; read-only git,
+                                              ``available``/``reason`` when
+                                              the repo can't be found
 
 Security, since any web page the user visits can talk to localhost:
 
@@ -114,6 +122,7 @@ import urllib.parse
 import webbrowser
 
 from pmtool import burnup, cli, db, prefs, runs, squads, stats
+from pmtool import gitlinks
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
@@ -196,6 +205,9 @@ class BoardServer(http.server.ThreadingHTTPServer):
         # The code this process runs (static files are read per request, so
         # this is the build the page should match).
         self.build = code_fingerprint()
+        # Where /api/code looks for the project's repository first (the
+        # CLI's --repo, else the working directory).
+        self.repo_hint = os.getcwd()
         super().__init__((addr, port), BoardHandler)
         self.addr = addr
         self.port = self.server_address[1]
@@ -443,6 +455,8 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 return _squads(conn, parts, query)
             if parts[0] == "stats":
                 return _stats(conn, query)
+            if parts[0] == "code":
+                return gitlinks.api(conn, parts, self.server.repo_hint)
             if parts[0] == "burnup":
                 return _burnup(conn, query)
             if parts[0] == "prefs":
@@ -609,6 +623,7 @@ def _route_exists(parts):
             or (parts[0] in ("tasks", "squads") and len(parts) in (1, 3))
             or (parts[0] in ("events", "sprints", "stats", "info")
                 and len(parts) == 1)
+            or (parts[0] == "code" and len(parts) in (2, 3))
             or (parts[0] == "burnup" and len(parts) == 1)
             or (parts[0] == "prefs" and len(parts) == 1))
 
@@ -1231,6 +1246,7 @@ def cmd_serve(ctx, args):
 
     server = BoardServer(args.host, args.port)
     server.quiet = ctx.json
+    server.repo_hint = os.path.abspath(ctx.repo)
     out = sys.stderr if ctx.json else sys.stdout
     out.write("pm: serving the local board at %s (Ctrl-C to stop)\n"
               % server.url)

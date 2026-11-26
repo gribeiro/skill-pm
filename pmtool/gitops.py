@@ -11,6 +11,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 
 __all__ = [
@@ -38,6 +39,7 @@ __all__ = [
     "merge_branch",
     "main_worktree",
     "worktree_for_branch",
+    "time_limit",
 ]
 
 OUTPUT_LIMIT = 20000
@@ -56,8 +58,34 @@ class GitError(Exception):
         super().__init__(msg)
 
 
-def _git(repo, args, check=True):
-    """Run git and return the CompletedProcess (stdout/stderr as text)."""
+_limits = threading.local()
+
+
+class time_limit:
+    """``with time_limit(5):`` gives every git call made by this thread
+    inside the block a timeout (seconds) unless it passes its own."""
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+
+    def __enter__(self):
+        self.prev = getattr(_limits, "seconds", None)
+        _limits.seconds = self.seconds
+        return self
+
+    def __exit__(self, *exc):
+        _limits.seconds = self.prev
+        return False
+
+
+def _git(repo, args, check=True, timeout=None):
+    """Run git and return the CompletedProcess (stdout/stderr as text).
+
+    ``timeout`` (seconds; default: the thread's :class:`time_limit`, else
+    none) raises :class:`GitError` when git takes longer.
+    """
+    if timeout is None:
+        timeout = getattr(_limits, "seconds", None)
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo)] + list(args),
@@ -67,7 +95,10 @@ def _git(repo, args, check=True):
             encoding="utf-8",
             errors="replace",
             stdin=subprocess.DEVNULL,
+            timeout=timeout,
         )
+    except subprocess.TimeoutExpired:
+        raise GitError(args, -1, "timed out after %s seconds" % timeout)
     except OSError as e:  # git missing, bad cwd, ...
         raise GitError(args, -1, str(e))
     if check and proc.returncode != 0:
@@ -75,9 +106,9 @@ def _git(repo, args, check=True):
     return proc
 
 
-def run_git(repo, *args, check=True):
+def run_git(repo, *args, check=True, timeout=None):
     """Run ``git -C repo *args`` and return stripped stdout."""
-    return _git(repo, args, check=check).stdout.strip()
+    return _git(repo, args, check=check, timeout=timeout).stdout.strip()
 
 
 def repo_root(path):

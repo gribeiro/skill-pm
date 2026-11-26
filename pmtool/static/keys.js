@@ -11,8 +11,9 @@
 // Moves go through detail.js's optimistic edit(). The board re-renders on
 // every poll, so the menu lives outside the board (at the end of <body>) and
 // re-anchors to the new Move button, and focus is put back by task id.
+// An accepted move is reported to ui.edited (undo.js: the toast and Undo).
 // filter.js owns `/` and Esc in the search box; this module handles neither.
-import { $, LANES, LANE_LABEL, boardEl, cssEscape, el, findTask, state } from "/core.js";
+import { $, LANES, LANE_LABEL, boardEl, cssEscape, el, findTask, state, ui } from "/core.js";
 import { edit } from "/detail.js";
 
 var menu = $("move-menu"), live = $("announcer"), help = $("shortcuts");
@@ -28,7 +29,7 @@ function laneIndex(status) {
   return -1;
 }
 
-function typing(t) {
+export function typing(t) {
   if (!t || !t.tagName) return false;
   return /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable;
 }
@@ -64,7 +65,7 @@ function focusTask(id, move) {
 export function moveTask(id, status, move) {
   var t = findTask(id);
   if (!t || laneOf(t) === status) return Promise.resolve();
-  var title = name(t), to = LANE_LABEL[status] || status;
+  var title = name(t), to = LANE_LABEL[status] || status, from = laneOf(t);
   // edit()'s error text, minus the prefix that names the field and task.
   var prefix = "Couldn't update status of “" + (t.title || t.slug) + "”: ";
   var done = edit(id, { status: status });
@@ -72,7 +73,10 @@ export function moveTask(id, status, move) {
   return done.then(function () {
     var err = state.errors[id];
     if (err) announce("Couldn't move " + title + ": " + (err.indexOf(prefix) === 0 ? err.slice(prefix.length) : err));
-    else announce("Moved " + title + " to " + to);
+    else {
+      announce("Moved " + title + " to " + to);
+      if (ui.edited) ui.edited(id, { status: from }, { status: status }, true); // undo.js
+    }
   });
 }
 
@@ -297,7 +301,7 @@ function afterRender() {
 
 // ------------------------------------------------------------ shortcuts
 
-function showHelp() {
+export function showHelp() {
   helpReturn = { node: document.activeElement, focus: lastFocus };
   help.showModal();
 }
