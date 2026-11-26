@@ -11,6 +11,7 @@
 //   feed.js    the Activity feed and describeEvent() (event sentences)
 //   filter.js  search and quick filters (?q=&pri=&owner=), `/` to search
 //   keys.js    moving cards without dragging: Move menu, arrow keys, `?`
+//   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
   state, ui, $
@@ -23,6 +24,7 @@ import { renderSprint } from "/sprint.js";
 import { bindFeed, onEvents as feedEvents, renderFeed } from "/feed.js";
 import { bindFilter, renderFilters } from "/filter.js";
 import { bindKeys } from "/keys.js";
+import { bindPhone } from "/phone.js";
 
 Object.assign(ui, {
   // Each poll's new events go to both runs.js and the Activity feed.
@@ -45,6 +47,7 @@ bindFeed(openDetail);
 // Before the popstate listener below, so back/forward renders its filters.
 bindFilter();
 bindKeys();
+bindPhone();
 
 // In-page navigation for links marked data-route (plain links still work).
 document.addEventListener("click", function (e) {
