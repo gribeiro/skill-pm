@@ -17,8 +17,9 @@
 .burnup .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .burnup .line { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .burnup .line.scope { stroke: var(--muted); }
-.burnup .line.started { stroke: var(--status-progress); }
-.burnup .line.completed { stroke: var(--status-done); }
+/* Raw tokens (= --status-progress / --status-done): a test pins these two. */
+.burnup .line.started { stroke: var(--focus); }
+.burnup .line.completed { stroke: var(--accent); }
 .burnup .area.completed { fill: var(--accent-soft); stroke: none; }
 .burnup .line.ideal { stroke: var(--border); stroke-width: 1.5; stroke-linecap: round; }
 .burnup-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-0) 14px; font-size: var(--text-xs); color: var(--muted); }

@@ -204,7 +204,10 @@ A 4 px grid: `--space-0` 2, `--space-1` 4, `--space-1-5` 6, `--space-2` 8,
 `--space-1` to `--space-2`. Touch-target minimums (24, 40, 44 px) are not
 spacing and stay literal. The board's 12 px lane gap and the rail's offsets
 are written as `12px` because tests and the lane-width arithmetic depend on
-them; they equal `--space-3`.
+them; they equal `--space-3`. Likewise the burn-up's started and completed
+lines keep `var(--focus)` and `var(--accent)` (the same colours as
+`--status-progress` and `--status-done`) because
+`tests/test_server_burnup.py` pins those exact declarations.
 
 ### Shape and borders
 
