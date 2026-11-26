@@ -1,0 +1,209 @@
+"""``pm squad ...`` commands and ``pm status --squads``.
+
+Registered through ``cli.PLUGINS``; the DB side lives in
+:mod:`pmtool.squads`.
+"""
+
+import os
+
+from pmtool import cli, db, squads
+
+
+def fmt_squad(sq):
+    bits = [sq["status"], "max %d workers" % sq["max_workers"],
+            sq["worker_model"]]
+    if sq.get("lead_pid"):
+        bits.append("lead pid %s" % sq["lead_pid"])
+    line = "%s  (%s)" % (sq["name"], "; ".join(bits))
+    if sq.get("goal"):
+        line += "  " + sq["goal"]
+    return line
+
+
+def fmt_squad_full(sq):
+    lines = ["squad: %s" % sq["name"],
+             "  status: %s  max_workers: %s  worker_model: %s"
+             % (sq["status"], sq["max_workers"], sq["worker_model"])]
+    if sq.get("goal"):
+        lines.append("  goal: %s" % sq["goal"])
+    lines.append("  scope: %s" % (", ".join(sq["scope"]) or "(none)"))
+    if sq.get("lead_session") or sq.get("lead_pid"):
+        lines.append("  lead: session %s  pid %s"
+                     % (sq.get("lead_session") or "-",
+                        sq.get("lead_pid") or "-"))
+    lines.append("  created: %s  updated: %s" % (sq["created"], sq["updated"]))
+    return "\n".join(lines)
+
+
+def fmt_rollup_row(r):
+    c = r["counts"]
+    head = r["name"] if r["supervisor"] else "%s [%s]" % (r["name"],
+                                                          r["status"])
+    line = "%s: %s; %d ready" % (head, cli._fmt_counts(c), len(r["ready"]))
+    if r["needs_you"]:
+        line += "; needs you %d (%s)" % (r["needs_you"],
+                                         ", ".join(r["needs_you_tasks"]))
+    if r["in_progress"]:
+        line += "; in progress: " + ", ".join(r["in_progress"])
+    return line
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_squad_add(ctx, args):
+    if db.get_project(ctx.conn, ctx.project) is None:
+        db.upsert_project(ctx.conn, ctx.project)
+    kw = {"goal": args.goal or "", "scope": args.scope or []}
+    if args.max_workers is not None:
+        kw["max_workers"] = args.max_workers
+    if args.worker_model is not None:
+        kw["worker_model"] = args.worker_model
+    sq = squads.add_squad(ctx.conn, ctx.project, args.name, **kw)
+    return sq, "added squad " + fmt_squad(sq)
+
+
+def cmd_squad_list(ctx, args):
+    ctx.require_project()
+    rows = squads.list_squads(ctx.conn, ctx.project)
+    text = "\n".join(fmt_squad(s) for s in rows) or "no squads"
+    return {"project": ctx.project, "squads": rows}, text
+
+
+def _require_squad(ctx, name):
+    sq = squads.get_squad(ctx.conn, ctx.project, name)
+    if sq is None:
+        raise KeyError("no squad %r in project %r" % (name, ctx.project))
+    return sq
+
+
+def cmd_squad_show(ctx, args):
+    ctx.require_project()
+    sq = _require_squad(ctx, args.name)
+    tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
+             if t.get("squad") == sq["name"]]
+    row = next(r for r in squads.rollup(ctx.conn, ctx.project)
+               if not r["supervisor"] and r["name"] == sq["name"])
+    out = dict(sq)
+    out["tasks"] = tasks
+    out["rollup"] = row
+    text = fmt_squad_full(sq) + "\n  " + fmt_rollup_row(row)
+    if tasks:
+        text += "\n  tasks:\n" + "\n".join(
+            "    " + cli.fmt_task(t, status=True) for t in tasks)
+    return out, text
+
+
+def cmd_squad_update(ctx, args):
+    ctx.require_project()
+    fields = {}
+    for k in ("goal", "status", "max_workers", "worker_model",
+              "lead_session", "lead_pid"):
+        v = getattr(args, k)
+        if v is not None:
+            fields[k] = v
+    if args.scope is not None:
+        fields["scope"] = args.scope
+    if args.clear_lead:
+        fields["lead_session"] = None
+        fields["lead_pid"] = None
+    if not fields:
+        raise ValueError("nothing to update; pass at least one field option")
+    sq = squads.update_squad(ctx.conn, ctx.project, args.name, **fields)
+    return sq, "updated squad " + fmt_squad(sq)
+
+
+def cmd_squad_remove(ctx, args):
+    ctx.require_project()
+    r = squads.remove_squad(ctx.conn, ctx.project, args.name,
+                            force=args.force)
+    text = "removed squad %s" % r["squad"]["name"]
+    if r["unassigned"]:
+        text += "; unassigned %s" % ", ".join(r["unassigned"])
+    return {"removed": True, "squad": r["squad"],
+            "unassigned": r["unassigned"]}, text
+
+
+def cmd_squad_assign(ctx, args):
+    ctx.require_project()
+    t = squads.assign(ctx.conn, ctx.project, args.slug, cli._squad_opt(args.squad))
+    where = t["squad"] or squads.SUPERVISOR
+    return t, "%s -> %s" % (t["slug"], where)
+
+
+def cmd_squad_which(ctx, args):
+    ctx.require_project()
+    path = args.path
+    if os.path.isabs(path):
+        root = ctx.repo_root()
+        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
+        if rel == ".." or rel.startswith(".." + os.sep):
+            raise ValueError("path %r is outside the repo %s" % (path, root))
+        path = rel
+    name = squads.squad_of_path(ctx.conn, ctx.project, path)
+    return ({"project": ctx.project, "path": squads._norm_path(path),
+             "squad": name}, name or squads.SUPERVISOR)
+
+
+def status_squads(ctx, args):
+    """``pm status --squads``: one line per squad, needs-you first."""
+    if getattr(args, "all", False):
+        raise cli.PMError("--squads cannot be combined with --all")
+    ctx.require_project()
+    rows = squads.rollup(ctx.conn, ctx.project)
+    rows.sort(key=lambda r: (-r["needs_you"], r["supervisor"], r["name"]))
+    lines = ["%s squads (%d):" % (ctx.project, len(rows) - 1)]
+    lines += ["  " + fmt_rollup_row(r) for r in rows]
+    return {"project": ctx.project, "order": list(cli.STATUS_ORDER),
+            "squads": rows}, "\n".join(lines)
+
+
+def register(sub):
+    p = cli.add_command(sub, "squad", None, "manage squads")
+    ssub = p.add_subparsers(dest="squad_cmd", metavar="COMMAND",
+                            required=True)
+
+    a = cli.add_command(ssub, "add", cmd_squad_add, "add a squad")
+    a.add_argument("name")
+    a.add_argument("--goal", default="")
+    a.add_argument("--scope", action="extend", nargs="+", default=[],
+                   metavar="GLOB",
+                   help="repo-relative path glob the squad owns (repeatable)")
+    a.add_argument("--max-workers", dest="max_workers", type=int,
+                   metavar="N", help="workers the squad runs at once "
+                                     "(default 3)")
+    a.add_argument("--worker-model", dest="worker_model", metavar="NAME",
+                   help="model for the squad's workers (default opus)")
+
+    cli.add_command(ssub, "list", cmd_squad_list, "list squads")
+
+    s = cli.add_command(ssub, "show", cmd_squad_show,
+                        "show a squad, its tasks and counts")
+    s.add_argument("name")
+
+    u = cli.add_command(ssub, "update", cmd_squad_update, "edit squad fields")
+    u.add_argument("name")
+    u.add_argument("--goal")
+    u.add_argument("--scope", nargs="*", metavar="GLOB",
+                   help="replace the scope (no globs clears it)")
+    u.add_argument("--status", choices=squads.SQUAD_STATUSES)
+    u.add_argument("--max-workers", dest="max_workers", type=int,
+                   metavar="N")
+    u.add_argument("--worker-model", dest="worker_model", metavar="NAME")
+    u.add_argument("--lead-session", dest="lead_session", metavar="ID")
+    u.add_argument("--lead-pid", dest="lead_pid", type=int, metavar="PID")
+    u.add_argument("--clear-lead", dest="clear_lead", action="store_true",
+                   help="clear lead_session and lead_pid")
+
+    r = cli.add_command(ssub, "remove", cmd_squad_remove, "delete a squad")
+    r.add_argument("name")
+    r.add_argument("--force", action="store_true",
+                   help="also when it has open tasks (they are unassigned)")
+
+    g = cli.add_command(ssub, "assign", cmd_squad_assign,
+                        "put a task in a squad (- for the supervisor)")
+    g.add_argument("slug")
+    g.add_argument("squad", metavar="NAME|-")
+
+    w = cli.add_command(ssub, "which", cmd_squad_which,
+                        "which squad owns a path")
+    w.add_argument("path")

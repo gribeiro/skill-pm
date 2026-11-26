@@ -37,6 +37,7 @@ PLUGINS = [
     "pmtool.board",
     "pmtool.gc",
     "pmtool.server",
+    "pmtool.squad_cli",
 ]
 
 # Columns in standup order.
@@ -200,6 +201,8 @@ def fmt_task(t, status=False):
         bits.append(t["branch"])
     if t.get("depends_on"):
         bits.append("deps: " + ",".join(t["depends_on"]))
+    if t.get("squad"):
+        bits.append("squad: " + t["squad"])
     return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
                                   "; ".join(bits))
 
@@ -212,6 +215,8 @@ def fmt_task_full(t):
         lines.append("  branch: %s" % t["branch"])
     if t.get("depends_on"):
         lines.append("  depends on: %s" % ", ".join(t["depends_on"]))
+    if t.get("squad"):
+        lines.append("  squad: %s" % t["squad"])
     if t.get("detail"):
         lines.append("  detail: %s" % t["detail"])
     if t.get("notes"):
@@ -300,7 +305,8 @@ def cmd_task_add(ctx, args):
     _check_deps_exist(ctx, deps)
     t = db.add_task(ctx.conn, ctx.project, args.slug, args.title,
                     detail=args.detail or "", priority=args.priority,
-                    owner=args.owner, depends_on=deps)
+                    owner=args.owner, depends_on=deps,
+                    squad=_squad_opt(args.squad))
     return t, "added " + fmt_task(t)
 
 
@@ -351,6 +357,8 @@ def cmd_task_update(ctx, args):
         v = getattr(args, k)
         if v is not None:
             fields[k] = v
+    if args.squad is not None:
+        fields["squad"] = _squad_opt(args.squad)
     if args.deps is not None:
         deps = _split_deps([args.deps])
         _check_deps_exist(ctx, deps)
@@ -359,6 +367,13 @@ def cmd_task_update(ctx, args):
         raise ValueError("nothing to update; pass at least one field option")
     t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
     return t, "updated " + fmt_task(t, status=True)
+
+
+def _squad_opt(value):
+    """--squad value: None if absent, "-" or "" means unassigned."""
+    if value is None:
+        return None
+    return value.strip() if value.strip() not in ("", "-") else None
 
 
 def cmd_task_drop(ctx, args):
@@ -382,6 +397,7 @@ def register_task(sub):
     a.add_argument("--owner", default="pm", choices=db.OWNERS)
     a.add_argument("--dep", action="extend", nargs="+", default=[],
                    metavar="SLUG", help="dependency (repeatable, or a,b)")
+    a.add_argument("--squad", metavar="NAME", help="owning squad")
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
@@ -408,6 +424,8 @@ def register_task(sub):
     u.add_argument("--notes")
     u.add_argument("--deps", metavar="SLUG,...",
                    help='replace dependencies; "" clears')
+    u.add_argument("--squad", metavar="NAME|-",
+                   help="move to a squad; - for supervisor-level")
 
     d = add_command(tsub, "drop", cmd_task_drop, "delete a task")
     d.add_argument("slug")
@@ -418,9 +436,19 @@ def register_task(sub):
 
 def cmd_next(ctx, args):
     ctx.require_project()
-    tasks = db.ready_tasks(ctx.conn, ctx.project)
+    squad = getattr(args, "squad", None)
+    if squad is not None:
+        squad = _squad_opt(squad) or ""
+        if squad:
+            from pmtool import squads
+            sq = squads.get_squad(ctx.conn, ctx.project, squad)
+            if sq is None:
+                raise KeyError("no squad %r in project %r"
+                               % (squad, ctx.project))
+            squad = sq["name"]
+    tasks = db.ready_tasks(ctx.conn, ctx.project, squad=squad)
     text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
-    return {"project": ctx.project, "tasks": tasks}, text
+    return {"project": ctx.project, "squad": squad, "tasks": tasks}, text
 
 
 def _status_data(ctx):
@@ -507,6 +535,9 @@ def _cmd_status_all(ctx, args):
 
 
 def cmd_status(ctx, args):
+    if getattr(args, "squads", False):
+        from pmtool import squad_cli
+        return squad_cli.status_squads(ctx, args)
     if getattr(args, "all", False):
         return _cmd_status_all(ctx, args)
     data = _status_data(ctx)
@@ -547,10 +578,14 @@ def cmd_log(ctx, args):
 
 
 def register_views(sub):
-    add_command(sub, "next", cmd_next, "list ready tasks")
+    nx = add_command(sub, "next", cmd_next, "list ready tasks")
+    nx.add_argument("--squad", metavar="NAME|-",
+                    help="only this squad's tasks; - for supervisor-level")
     st = add_command(sub, "status", cmd_status, "standup summary by column")
     st.add_argument("--all", action="store_true",
                     help="one standup across every project in the DB")
+    st.add_argument("--squads", action="store_true",
+                    help="one line per squad, needs-you first")
     lg = add_command(sub, "log", cmd_log, "recent events")
     lg.add_argument("--task", metavar="SLUG")
     lg.add_argument("--limit", type=int, default=20)
