@@ -1,0 +1,83 @@
+/* Transcript viewer (transcript.js), its card button and the detail sheet's
+   Transcript section (transcript-board.js). Structural; colours are the
+   board's tokens. */
+/* contrast: fg on card text: transcript prose and rows */
+/* contrast: muted on card text: transcript times, counts, cut notes */
+/* contrast: accent on accent-soft text: Live state, Transcript chip */
+/* contrast: error on error-soft text: Error and Failed labels */
+/* contrast: border on card ui: transcript row and button outlines */
+/* contrast: error on card ui: error row edge */
+/* contrast: accent-fg on accent text: Jump to latest */
+
+/* The card's button sits with the run chips. */
+.run-chip.tx-chip { color: var(--accent); background: var(--accent-soft); border-color: var(--border); font: inherit; font-size: 11px; font-weight: 600; min-height: 24px; padding: 1px 8px; cursor: pointer; }
+.run-chip.tx-chip:hover { border-color: currentColor; }
+
+/* The full-height panel. */
+dialog.tx-dialog { margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(920px, 100vw); max-width: 100vw; padding: 0; border: 0; border-left: 1px solid var(--line); background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); overflow: hidden; }
+dialog.tx-dialog[open] { animation: slide var(--t) ease-out; }
+.tx-panel { display: flex; flex-direction: column; height: 100%; min-width: 0; position: relative; }
+.tx-header { padding: 16px 16px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; flex: none; }
+.tx-header h2 { font-size: 17px; margin: 0; flex: 1; overflow-wrap: anywhere; }
+.tx-header h2:focus { outline: none; }
+.tx-header h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tx-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; }
+.tx-run { font-weight: 600; }
+.tx-runs { min-height: 28px; }
+.tx-state { font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tx-state[data-state="live"] { color: var(--accent); background: var(--accent-soft); border-color: currentColor; }
+.tx-state[data-state="missing"] { color: var(--error); background: var(--error-soft); border-color: currentColor; }
+.tx-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tx-q { flex: 1 1 200px; min-width: 0; min-height: 32px; font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 8px; }
+.tx-only { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tx-only button { min-height: 32px; }
+.tx-only button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.tx-msg { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+
+/* The conversation. */
+.tx-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px 16px 72px; overscroll-behavior: contain; }
+.tx-earlier { display: block; margin: 4px auto 10px; min-height: 32px; }
+.tx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tx-row { border: 1px solid transparent; border-left: 3px solid transparent; border-radius: var(--radius); padding: 4px 8px; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 40px; }
+.tx-row:hover { border-color: var(--line); }
+.tx-row:focus { outline: none; }
+.tx-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tx-row[data-kind="text"], .tx-row[data-kind="final"] { padding-top: 8px; padding-bottom: 8px; }
+.tx-row[data-kind="final"] { border-color: var(--border); }
+.tx-row[data-kind="system"], .tx-row[data-kind="tool_result"] { color: var(--muted); }
+.tx-row[data-error] { border-left-color: var(--error); }
+.tx-row[data-sub] { margin-left: 16px; }
+.tx-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tx-tag { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.tx-row[data-error] .tx-tag { color: var(--error); background: var(--error-soft); padding: 0 4px; border-radius: 4px; }
+.tx-row[data-kind="final"] .tx-tag { color: var(--accent); }
+.tx-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-row[data-kind="text"] .tx-line, .tx-row[data-kind="final"] .tx-line { display: none; }
+.tx-line.mono { font-family: var(--font-mono); font-size: 12px; }
+.tx-time { flex: none; margin-left: auto; color: var(--muted); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tx-actions { flex: none; display: inline-flex; gap: 4px; }
+.tx-actions button { font-size: 12px; min-height: 24px; min-width: 24px; padding: 1px 8px; }
+.tx-prose { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; color: var(--fg); }
+.tx-body { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.tx-block-label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px; }
+.tx-pre { margin: 0; padding: 6px 8px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); }
+.tx-cut { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.tx-empty { padding: 24px 0; text-align: center; }
+.tx-jump { position: absolute; right: 16px; bottom: 16px; min-height: 36px; font-weight: 600; background: var(--accent); color: var(--accent-fg); border-color: var(--accent); box-shadow: var(--shadow); }
+
+/* The detail sheet's section. */
+.tx-sheet-head { margin: 0 0 6px; font-size: 13px; }
+.tx-tail .tx-row { padding: 2px 0; content-visibility: visible; }
+.tx-tail .tx-row[data-kind="text"] .tx-line, .tx-tail .tx-row[data-kind="final"] .tx-line { display: block; }
+.tx-tail .tx-row[data-error] { padding-left: 6px; }
+.tx-sheet-acts { flex-wrap: wrap; gap: 6px; }
+.tx-open { min-height: 28px; }
+
+@media (max-width: 640px), (pointer: coarse) {
+  .run-chip.tx-chip, .tx-actions button, .tx-only button, .tx-q, .tx-open, .tx-earlier, .tx-runs { min-height: 44px; }
+  .tx-actions button, .tx-only button { min-width: 44px; }
+  .tx-head { flex-wrap: wrap; }
+  .tx-line { flex-basis: 100%; order: 3; white-space: normal; overflow-wrap: anywhere; }
+  .tx-time { margin-left: 0; }
+  .tx-actions { margin-left: auto; }
+}
