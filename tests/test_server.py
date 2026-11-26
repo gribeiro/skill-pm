@@ -498,7 +498,10 @@ class TestRouting(ServerTestCase):
         resp, data = self.request("GET", "/app.css")
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.getheader("Content-Type").startswith("text/css"))
-        self.assertIn(b"prefers-color-scheme: dark", data)
+        # Dark values: light-dark() tokens, switched by color-scheme
+        # (the OS, or data-theme from theme.js; tests/test_board_theme.py).
+        self.assertIn(b"color-scheme: light dark;", data)
+        self.assertIn(b"light-dark(", data)
         self.assertIn(b"prefers-reduced-motion", data)
         resp, data = self.request("GET", "/favicon.svg")
         self.assertEqual(resp.status, 200)
