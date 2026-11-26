@@ -630,6 +630,105 @@ CSS rules: selectors must be scoped under `.plugin-<name>` or
 properties rather than literal colours; `pm plugin check` warns about
 unscoped selectors. Plugin CSS is loaded after `app.css`.
 
+### 7.4a Board: as implemented
+
+The board task changed the sketch of 7.3 and 7.4 in a few places. Code:
+`pmtool/plugins/board.py` (logic), `pmtool/routes/plugins.py` (thin
+`@route` registrations), `pmtool/static/plugins.js` (loader and the board
+API below), `pmtool/static/plugins-settings.js` (Settings > Plugins),
+`pmtool/static/css/250-plugins.css`. Tests: `tests/test_plugin_board.py`.
+One core hook is still needed, for serving plugin files:
+`docs/plugins/core-wiring.md`.
+
+**Namespaces.** Plugin routes are `METHOD /api/x/<plugin>/<path>` and
+plugin files `GET /x/<plugin>/<file>` (not `/api/plugins/<name>/...` and
+`/plugins/<name>/...`), so a plugin can never shadow a core route or file,
+and `/api/plugins` stays free for the list and the toggle. Routes may have
+up to six segments after the plugin name (`pmtool/routes/plugins.py`
+registers one route per depth and method, GET/POST/PUT).
+
+**Routes.** The core's write guards apply to plugin writes: the Origin
+check, then *loopback clients only*, then the JSON-object body. A handler
+returns a JSON value (200) or `(status, value)`; `req` is a
+`pmtool.plugins.api.Request` whose `conn` is opened on first use and
+closed after the handler, plus `client_address`. `KeyError` is a 404,
+`ValueError` a 400, `HTTPError` as given; anything else (also
+`SystemExit`, a bad return value, or a value that isn't JSON) is a 500
+`{"error": "plugin NAME failed in route GET /path: TypeError", "plugin"}`
+with no traceback; the traceback goes to the plugins log and the message to
+the plugin's `error`. A wrong method on a plugin path is a 405 with the
+plugin's methods in `Allow`.
+
+**Files.** Only files a *mounted* plugin declares in `provides.static` or
+`provides.css` are served, re-checked with `server.resolve_static` against
+`<plugin>/static/` (no `..`, dotfiles, NUL, encoded separators, symlinks
+out). `.js`/`.mjs` go out as `text/javascript`, `.css` as `text/css`, with
+the core's CSP and `nosniff` headers.
+
+**`GET /api/plugins`** returns `{"plugins": [...], "safe_mode": bool}`,
+one row per installed plugin name (the copy that would mount): `name`,
+`version`, `origin`, `description`, `enabled` (as `pm plugin list`),
+`status` (the server's live state: `mounted`, `failed`, `blocked`, ...,
+else the resolved one: `available`, `disabled`, `changed`, `invalid`, ...),
+`error`, `can_enable` and `enable_note` (why the board can't enable it),
+and for mounted plugins `modules` and `css` (`/x/<name>/<file>` URLs). It
+forces a `boot.sync()`, so the list is never older than the enable state.
+
+**Settings toggle** (supervisor's decision: the user acting on the
+loopback board). `PUT /api/plugins/<name>` `{"enabled": bool}`, Origin
+checked and loopback only, answers `{"plugin", "enabled", "changed":
+[names], "plugins": [...]}`. It never runs plugin code and never uses
+`plugin_cli`'s TTY gate; it writes the same records through
+`state.enable`/`state.undisable`/`state.disable` (global scope):
+
+- enable: allowed for a built-in, for a user plugin (installed with
+  `pm plugin add`), and for any plugin whose enable record pins it with an
+  unchanged digest (then only `plugins.disabled` changes, the pin is kept).
+  Refused (400) for an invalid or incompatible plugin, a pinned plugin
+  whose files changed since it was enabled (re-trust with `pm plugin enable
+  NAME` in a terminal), and a project plugin with no record. The plugins it
+  `requires` are enabled too, by the same rules, dependencies first; a
+  missing or out-of-range dependency refuses the whole toggle before
+  anything is written.
+- disable: the enabled plugins that depend on it first (furthest first),
+  then the plugin; the enable record is kept.
+- adding plugins stays `pm plugin add PATH` (CLI only).
+
+**Mounting.** The server's kernel is mounted lazily by the first plugin
+request (`board.server_kernel()`) and re-synced at most every
+`boot.SYNC_INTERVAL` seconds by plugin routes and files; unmounting a
+plugin removes its routes and files at once. The board refetches
+`GET /api/plugins` when a poll brings a `pref_set`/`pref_unset` of a
+`plugins.*` key, every 30 s while the tab shows, and when Settings >
+Plugins opens; a plugin no longer `mounted` is unloaded (its `unmount`
+runs, its registrations and `<link>`s go).
+
+**Board API.** `plugins.js` (order 900, after every core module) imports
+each module URL with `import(url + "?v=<version>")` and calls its
+`mount(board)`. The import, its rejection, `mount()`, the returned
+`unmount()` and every callback below are wrapped: a failure shows a banner
+("Plugin NAME failed (...). The board works without it.", with a link to
+Settings > Plugins) and the board carries on. `board` has:
+
+| member | what |
+|---|---|
+| `board.name` | the plugin's name |
+| `board.api(method, path, body)` | `fetch` of `/api/x/<name>/<path>` with the board's JSON handling (`path` is not encoded; use `board.enc` on segments) |
+| `board.onEvents(fn)` | `fn(events)` with each poll's new events |
+| `board.command(spec)` | a command-menu row: `{id?, title, keywords?, hint?, when?(ctx), run(ctx)}` (`ctx.task` is the selected task), listed under "Plugin: NAME" |
+| `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit, no modifier, not while typing or with a dialog open; the board's own keys win. Listed under "Plugins" in the shortcuts dialog |
+| `board.detailSection(spec)` | `{title, render(box, task)}`: a section of the task sheet, before Recent events; `render` runs when the sheet opens or its task changes; returning `false` hides it |
+| `board.cardChip(fn)` | `fn(task)` returns `null`, a text, or `{text, title}`: a chip in the card's meta row. A chip function that throws is dropped until the plugin reloads |
+| `board.settingsSection(spec)` | `{title, build(box), render?(box)}`: a block under the list in Settings > Plugins; `build` once, `render` after every poll |
+| `board.el`, `board.enc`, `board.state`, `board.findTask` | the `core.js` helpers |
+
+Each `board.*` registration returns an `off()` function; all of a
+plugin's registrations are removed when it unloads. Bad arguments throw in
+`mount()` (so they show in the banner). Plugin modules may also
+`import ... from "/core.js"` and the other board modules, as core features
+do; that is unsupported across pm versions, like importing `pmtool`
+internals from Python.
+
 ### 7.5 Model runners
 
 `models.py` stores a `runner` per model (`^[a-z0-9._-]{0,32}$`; `agent` =
