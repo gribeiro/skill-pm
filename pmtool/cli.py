@@ -231,7 +231,8 @@ def fmt_event(e, prefix_len=0):
 
 def fmt_project(p):
     lines = ["project: %s" % p["name"]]
-    for k in ("goal", "base", "test_cmd", "conventions"):
+    for k in ("goal", "base", "test_cmd", "conventions", "max_workers",
+              "worker_model"):
         if p.get(k):
             lines.append("  %s: %s" % (k, p[k]))
     for k in db.BOOL_PROJECT_FIELDS:
@@ -280,6 +281,10 @@ def register_project(sub):
                    action=argparse.BooleanOptionalAction, default=None,
                    help="merge branches that pass review without asking "
                         "(default on)")
+    s.add_argument("--max-workers", dest="max_workers", type=int,
+                   metavar="N", help="workers to run at once (default 6)")
+    s.add_argument("--worker-model", dest="worker_model", metavar="NAME",
+                   help="model for worker agents (default opus)")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 

@@ -19,7 +19,8 @@ def tdoc(project, slug, version=1, **data):
 
 def pdoc(project, version=1, **data):
     d = {"goal": "", "base": "", "test_cmd": "", "conventions": "",
-         "prefers_pr": False, "auto_merge": True, "updated": OLD}
+         "prefers_pr": False, "auto_merge": True, "max_workers": 6,
+         "worker_model": "opus", "updated": OLD}
     d.update(data)
     return {"id": project, "data": d, "version": version}
 
@@ -256,6 +257,7 @@ class FreshImportTest(BoardTestCase):
             "fields": {"goal": "ship it", "base": "main",
                        "test_cmd": "make test", "conventions": "pep8",
                        "prefers_pr": True, "auto_merge": True,
+                       "max_workers": 6, "worker_model": "opus",
                        "updated": "2025-06-01T12:00:00Z"}})
         self.pm_fail(*self.P, "project", "show")  # dry run created nothing
         self.j(*self.P, "board", "import", f, "--apply")
@@ -405,3 +407,69 @@ class SnapshotTest(BoardTestCase):
         os.makedirs(os.path.join(d, "projects"))
         self.assertEqual(self.j("board", "snapshot", d),
                          {"tasks": [], "projects": []})
+
+
+class WorkerSettingsBoardTest(BoardTestCase):
+    def test_project_set_show(self):
+        p = self.j(*self.P, "project", "set", "--goal", "g")
+        self.assertEqual((p["max_workers"], p["worker_model"]), (6, "opus"))
+        p = self.j(*self.P, "project", "set", "--max-workers", "8",
+                   "--worker-model", "sonnet")
+        self.assertEqual((p["max_workers"], p["worker_model"]),
+                         (8, "sonnet"))
+        p = self.j(*self.P, "project", "show")
+        self.assertEqual((p["max_workers"], p["worker_model"], p["goal"]),
+                         (8, "sonnet", "g"))
+        text = self.ok(*self.P, "project", "show")
+        self.assertIn("max_workers: 8", text)
+        self.assertIn("worker_model: sonnet", text)
+
+    def test_project_set_invalid(self):
+        out, err = self.pm_fail(*self.P, "project", "set", "--max-workers", "0")
+        self.assertIn("max_workers", err)
+        out, err = self.pm_fail(*self.P, "project", "set", "--max-workers", "x")
+        out, err = self.pm_fail(*self.P, "project", "set", "--worker-model", " ")
+        self.assertIn("worker_model", err)
+
+    def test_export_includes_worker_settings(self):
+        self.ok(*self.P, "project", "set", "--max-workers", "3",
+                "--worker-model", "haiku")
+        out = self.j(*self.P, "board", "export")
+        proj = [w for w in self.writes(out) if w["collection"] == "projects"]
+        self.assertEqual(proj[0]["data"]["max_workers"], 3)
+        self.assertEqual(proj[0]["data"]["worker_model"], "haiku")
+
+    def test_import_creates_project_with_worker_settings(self):
+        f = self.write({"projects": [pdoc("demo", max_workers=2,
+                                          worker_model="sonnet")]})
+        out = self.j(*self.P, "board", "import", f, "--apply")
+        fields = out["changes"][0]["fields"]
+        self.assertEqual((fields["max_workers"], fields["worker_model"]),
+                         (2, "sonnet"))
+        p = self.j(*self.P, "project", "show")
+        self.assertEqual((p["max_workers"], p["worker_model"]), (2, "sonnet"))
+
+    def test_import_board_edit_newer(self):
+        self.ok(*self.P, "project", "set", "--goal", "g")
+        f = self.write({"projects": [pdoc("demo", max_workers=10,
+                                          worker_model="sonnet",
+                                          updated=FUTURE)]})
+        out = self.j(*self.P, "board", "import", f, "--apply")
+        self.assertEqual(out["changes"], [{
+            "doc_id": "demo", "action": "update_project",
+            "fields": {"max_workers": {"old": 6, "new": 10},
+                       "worker_model": {"old": "opus", "new": "sonnet"}}}])
+        p = self.j(*self.P, "project", "show")
+        self.assertEqual((p["max_workers"], p["worker_model"]),
+                         (10, "sonnet"))
+
+    def test_import_invalid_values_warn(self):
+        self.ok(*self.P, "project", "set", "--goal", "g")
+        f = self.write({"projects": [pdoc("demo", max_workers=0,
+                                          worker_model="", updated=FUTURE)]})
+        out = self.j(*self.P, "board", "import", f, "--apply")
+        self.assertEqual(out["changes"], [])
+        self.assertTrue(any("max_workers" in w for w in out["warnings"]))
+        self.assertTrue(any("worker_model" in w for w in out["warnings"]))
+        p = self.j(*self.P, "project", "show")
+        self.assertEqual((p["max_workers"], p["worker_model"]), (6, "opus"))

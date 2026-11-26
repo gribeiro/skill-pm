@@ -347,6 +347,8 @@ class TestMigrationV2(unittest.TestCase):
                 p = db.get_project(conn, "legacy")
                 self.assertEqual((p["goal"], p["prefers_pr"], p["auto_merge"]),
                                  ("keep me", 1, 1))
+                self.assertEqual((p["max_workers"], p["worker_model"]),
+                                 (6, "opus"))
                 self.assertEqual(db.get_task(conn, "legacy", "t")["title"], "T")
                 db.upsert_project(conn, "legacy", auto_merge=False)
                 self.assertEqual(db.get_project(conn, "legacy")["auto_merge"], 0)
@@ -360,6 +362,16 @@ class TestMigrationV2(unittest.TestCase):
                 self.assertEqual(db.upsert_project(conn, "p")["auto_merge"], 1)
                 self.assertEqual(db.upsert_project(
                     conn, "q", auto_merge=0)["auto_merge"], 0)
+                p = db.upsert_project(conn, "r", max_workers="3",
+                                      worker_model=" sonnet ")
+                self.assertEqual((p["max_workers"], p["worker_model"]),
+                                 (3, "sonnet"))
+                for bad in (0, -1, True, 2.5, "x", None):
+                    with self.assertRaises(ValueError):
+                        db.upsert_project(conn, "r", max_workers=bad)
+                for bad in ("", "  ", None, 3):
+                    with self.assertRaises(ValueError):
+                        db.upsert_project(conn, "r", worker_model=bad)
             finally:
                 conn.close()
 

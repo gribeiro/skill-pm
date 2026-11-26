@@ -4,7 +4,7 @@ An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git
 
 1. reads the repo and splits the goal into prioritized tasks with checkable done definitions,
 2. records them in a local task store (the `pm` CLI) and mirrors them to a shared kanban board (a claude.ai artifact),
-3. hands ready tasks to up to 4 worker agents, each in its own git worktree on a `pm/<task>` branch,
+3. hands ready tasks to worker agents (up to `max_workers` at once, default 6, on `worker_model`, default `opus`), each in its own git worktree on a `pm/<task>` branch,
 4. reviews each branch itself (diff, tests, merge check),
 5. merges branches that pass review (`auto_merge`, on by default) and starts whatever became ready,
 6. keeps going until the goal's tasks are done or nothing is ready, then reports.
@@ -42,7 +42,7 @@ You intervene through the board or the chat. The PM pulls the board before every
 | command | does |
 |---|---|
 | `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief |
-| `pm project set\|show\|list` | the project brief: `--goal`, `--base`, `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge` |
+| `pm project set\|show\|list` | the project brief: `--goal`, `--base`, `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--max-workers N`, `--worker-model NAME` |
 | `pm task add\|list\|show\|move\|update\|drop` | manage tasks (status, priority, owner, branch, notes, dependencies) |
 | `pm next` | ready tasks: backlog, dependencies done, owner not `you`, by priority |
 | `pm status` | standup summary by column |
@@ -51,10 +51,12 @@ You intervene through the board or the chat. The PM pulls the board before every
 | `pm merge SLUG [--no-tests]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree and mark the task done. Refuses if the checkout is dirty, not on the base, or the merge would conflict |
 | `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
 | `pm board snapshot DIR --version ID=N ... [-o FILE]` | build a board file from an ArtifactData listing saved to `DIR` (`tasks/<id>.json`, `projects/<id>.json`) plus the doc versions |
-| `pm board import FILE [--apply]` | carry board edits (status, priority, owner, auto_merge) into the DB |
+| `pm board import FILE [--apply]` | carry board edits (status, priority, owner; project auto_merge, max_workers, worker_model) into the DB |
 | `pm board export [--board FILE]` | ArtifactData batch writes that make the board match the DB |
 
 **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
+
+**`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`.
 
 **Database:** SQLite at `~/.claude/pm/pm.db`, created and migrated on first use. Set `PM_DB=/path/to/file.db` to use another one (the tests do this).
 
@@ -73,6 +75,6 @@ This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bi
 `board/pm-board.html` is the source of the board page. It's published as a claude.ai artifact with the `db` and `user` capabilities, and keeps two collections:
 
 - `tasks`: one document per task, id `<project>--<slug>`
-- `projects`: one brief per project (goal, base branch, test command, conventions, prefers_pr, auto_merge)
+- `projects`: one brief per project (goal, base branch, test command, conventions, prefers_pr, auto_merge, max_workers, worker_model)
 
 The DB is the source of truth; the PM pushes it to the board with `pm board export` and pulls your edits back with `pm board snapshot` and `pm board import`. The board URL is set in `skills/pm/SKILL.md`. It's private to its owner. To use your own board, publish `board/pm-board.html` as an artifact with `db` and `user` capabilities and put its URL in the skill.

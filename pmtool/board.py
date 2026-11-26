@@ -12,7 +12,7 @@ Board model
 ``tasks/<project>--<slug>``: project, title, detail, status, priority,
 depends_on (slugs), owner, branch, notes, updated.
 ``projects/<project>``: goal, base, test_cmd, conventions, prefers_pr,
-auto_merge, updated.
+auto_merge, max_workers, worker_model, updated.
 """
 
 import json
@@ -26,10 +26,16 @@ BATCH_LIMIT = 50
 TASK_DOC_FIELDS = ("project", "title", "detail", "status", "priority",
                    "depends_on", "owner", "branch", "notes", "updated")
 PROJECT_DOC_FIELDS = ("goal", "base", "test_cmd", "conventions",
-                      "prefers_pr", "auto_merge", "updated")
-# Project fields a user can change on the board that import carries back.
-BOARD_PROJECT_EDIT_FIELDS = ("auto_merge",)
-# Fields a user can change on the board that import carries back.
+                      "prefers_pr", "auto_merge", "max_workers",
+                      "worker_model", "updated")
+# Project fields a user can change on the board that import carries back,
+# each with a validator returning the DB value (or raising ValueError).
+BOARD_PROJECT_EDIT_FIELDS = {
+    "auto_merge": None,  # bool; checked in _board_project_value
+    "max_workers": db.check_max_workers,
+    "worker_model": db.check_worker_model,
+}
+# Task fields a user can change on the board that import carries back.
 BOARD_EDIT_FIELDS = ("status", "priority", "owner")
 
 _TS_RE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?"
@@ -92,6 +98,8 @@ def project_doc(p):
         "conventions": _s(p["conventions"]),
         "prefers_pr": bool(p["prefers_pr"]),
         "auto_merge": bool(p["auto_merge"]),
+        "max_workers": int(p["max_workers"]),
+        "worker_model": _s(p["worker_model"]),
         "updated": p["updated"],
     }
 
@@ -282,6 +290,13 @@ def plan_import(conn, project, board):
             for k in db.BOOL_PROJECT_FIELDS:
                 if k in data:
                     fields[k] = bool(data[k])
+            for k in ("max_workers", "worker_model"):
+                if k in data:
+                    try:
+                        fields[k] = _board_project_value(k, data[k])
+                    except ValueError as e:
+                        warnings.append("%s: ignored %s on the board: %s"
+                                        % (project, k, e))
             ts = parse_ts(data.get("updated"))
             if ts is not None:
                 fields["updated"] = fmt_ts(ts)
@@ -373,22 +388,36 @@ def plan_import(conn, project, board):
     return changes, warnings
 
 
+def _board_project_value(field, value):
+    """Validate a board project field; returns the value to store."""
+    if field == "auto_merge":
+        if not isinstance(value, bool):
+            raise ValueError("expected a boolean, got %r" % (value,))
+        return value
+    if field == "max_workers" and not (isinstance(value, int)
+                                       and not isinstance(value, bool)):
+        raise ValueError("expected a positive integer, got %r" % (value,))
+    return BOARD_PROJECT_EDIT_FIELDS[field](value)
+
+
 def _plan_project_update(conn, project, brief, changes, warnings):
-    """Carry board edits of the project brief (auto_merge) into the DB."""
+    """Carry board edits of the project settings into the DB."""
     if brief is None:
         return
     data = brief["data"]
-    current = db.get_project(conn, project)
+    current = project_doc(db.get_project(conn, project))
     diff = {}
     for k in BOARD_PROJECT_EDIT_FIELDS:
         if k not in data:
             continue
-        if not isinstance(data[k], bool):
-            warnings.append("%s: ignored non-boolean %s %r on the board"
-                            % (project, k, data[k]))
+        try:
+            value = _board_project_value(k, data[k])
+        except ValueError as e:
+            warnings.append("%s: ignored %s on the board: %s"
+                            % (project, k, e))
             continue
-        if data[k] != bool(current[k]):
-            diff[k] = {"old": bool(current[k]), "new": data[k]}
+        if value != current[k]:
+            diff[k] = {"old": current[k], "new": value}
     if not diff:
         return
     bts, dts = parse_ts(data.get("updated")), parse_ts(current["updated"])

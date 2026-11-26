@@ -35,8 +35,8 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | command | use |
 |---|---|
 | `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief and open counts |
-| `pm project set [--goal G] [--base B] [--test-cmd C] [--conventions T] [--auto-merge/--no-auto-merge] [--prefers-pr/--no-prefers-pr]` | create or update the brief |
-| `pm project show` | the brief, including `auto_merge` |
+| `pm project set [--goal G] [--base B] [--test-cmd C] [--conventions T] [--auto-merge/--no-auto-merge] [--max-workers N] [--worker-model NAME] [--prefers-pr/--no-prefers-pr]` | create or update the brief |
+| `pm project show` | the brief, including `auto_merge`, `max_workers`, `worker_model` |
 | `pm task add SLUG TITLE --detail D --priority P0\|P1\|P2 [--dep SLUG ...] [--owner pm\|worker\|you]` | add a task (status `backlog`) |
 | `pm task move SLUG STATUS [--owner O] [--branch B] [--note N]` | change status |
 | `pm task update SLUG [--title] [--detail] [--priority] [--owner] [--branch] [--notes] [--deps a,b]` | edit fields |
@@ -96,7 +96,7 @@ Then pull from the board, so you see what the user changed since last time.
 ## 3. Delegate
 
 - **Ready** means what `pm next --json` returns: status `backlog`, every dependency `done`, owner not `you`, already ordered P0, P1, P2. Take P2 only when no P0/P1 is ready.
-- Pull from the board first. Run at most **4 workers at once**. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Push to the board, then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"`. Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
+- Pull from the board first. Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Push to the board, then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
 - Workers run in the background and you're notified as each one finishes. Don't poll and don't wait idle.
 - Each worker's prompt must stand on its own, because the worker sees nothing else:
   - the project goal in one line, and this task's title, detail and done definition;
@@ -160,7 +160,7 @@ Keep it to a few lines, followed by the board link. When the goal is finished or
 1. Make a fresh scratch dir `DIR` (e.g. from `mktemp -d`), so no stale docs from an earlier pull are left in it.
 2. ArtifactData `list` collection `tasks`, then collection `projects`, both with `out_dir` set to `DIR`. The docs land as `DIR/tasks/<id>.json` and `DIR/projects/<id>.json`, holding only each doc's data; each doc's version is only in the tool's text reply.
 3. `pm board snapshot DIR --version <id>=<N> --version <id>=<N> ... -o DIR/board.json`, one `--version` per listed doc (it errors naming any doc you missed).
-4. `pm board import DIR/board.json --apply --json`. Its `changes` are the user's board edits (status, priority, owner, auto_merge); act on them as instructions. Note its `warnings`.
+4. `pm board import DIR/board.json --apply --json`. Its `changes` are the user's board edits (status, priority, owner, and the project's auto_merge, max_workers, worker_model); act on them as instructions. Note its `warnings`.
 
 **Push** (after changing state):
 1. Pull (steps 1-3) so `board.json` has current versions.

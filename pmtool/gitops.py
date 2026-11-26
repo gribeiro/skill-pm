@@ -27,10 +27,6 @@ __all__ = [
     "merge_check",
     "run_tests_in_worktree",
     "review",
-    "MergeError",
-    "main_worktree",
-    "worktree_for_branch",
-    "merge_branch",
 ]
 
 OUTPUT_LIMIT = 20000
@@ -47,17 +43,6 @@ class GitError(Exception):
         if self.stderr:
             msg += ": " + self.stderr
         super().__init__(msg)
-
-
-class MergeError(GitError):
-    """``merge_branch`` refused or rolled back; ``str(err)`` says why."""
-
-    def __init__(self, message, **info):
-        Exception.__init__(self, message)
-        self.git_args = ["merge"]
-        self.returncode = 1
-        self.stderr = message
-        self.info = info
 
 
 def _git(repo, args, check=True):
@@ -275,6 +260,84 @@ def _kill_group(proc):
             pass
 
 
+def run_tests_in_worktree(repo, branch, cmd, timeout=900):
+    """Run shell ``cmd`` in a temporary detached worktree of ``branch``.
+
+    Returns ``{returncode, output, seconds}``; ``output`` is combined
+    stdout+stderr truncated to the last 20000 characters. On timeout the
+    process group is killed and ``returncode`` is -1. The worktree is always
+    removed.
+    """
+    tmp = tempfile.mkdtemp(prefix="pm-test-")
+    wt = os.path.join(tmp, "wt")
+    start = time.monotonic()
+    try:
+        _git(repo, ["worktree", "add", "--detach", wt, branch])
+        popen_kw = {}
+        if os.name == "posix":
+            popen_kw["start_new_session"] = True
+        proc = subprocess.Popen(
+            cmd, shell=True, cwd=wt,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, **popen_kw)
+        try:
+            out, _ = proc.communicate(timeout=timeout)
+            returncode = proc.returncode
+            note = ""
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            try:
+                out, _ = proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                out = b""
+            returncode = -1
+            note = "\n[pm] test command timed out after %s seconds and was killed\n" % timeout
+        except BaseException:
+            _kill_group(proc)
+            proc.wait()
+            raise
+        output = (out or b"").decode("utf-8", errors="replace") + note
+        if len(output) > OUTPUT_LIMIT:
+            output = output[-OUTPUT_LIMIT:]
+        return {
+            "returncode": returncode,
+            "output": output,
+            "seconds": round(time.monotonic() - start, 3),
+        }
+    finally:
+        _remove_worktree(repo, wt)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def review(repo, base, branch, test_cmd=None):
+    """Everything the PM needs to review ``branch`` against ``base``."""
+    log_out = run_git(repo, "log", "--oneline", "%s..%s" % (base, branch))
+    return {
+        "branch": branch,
+        "base": base,
+        "commits": branch_commits(repo, base, branch),
+        "log": [l for l in log_out.splitlines() if l],
+        "files": changed_files(repo, base, branch),
+        "diff_stat": diff_stat(repo, base, branch),
+        "merge": merge_check(repo, base, branch),
+        "tests": (run_tests_in_worktree(repo, branch, test_cmd)
+                  if test_cmd else None),
+    }
+
+
+# ---------------------------------------------------------------- merge
+
+class MergeError(GitError):
+    """``merge_branch`` refused or rolled back; ``str(err)`` says why."""
+
+    def __init__(self, message, **info):
+        Exception.__init__(self, message)
+        self.git_args = ["merge"]
+        self.returncode = 1
+        self.stderr = message
+        self.info = info
+
+
 def _run_cmd(cwd, cmd, timeout=900, start=None):
     """Run shell ``cmd`` in ``cwd``; ``{returncode, output, seconds}``."""
     if start is None:
@@ -310,42 +373,6 @@ def _run_cmd(cwd, cmd, timeout=900, start=None):
         "output": output,
         "seconds": round(time.monotonic() - start, 3),
     }
-
-
-def run_tests_in_worktree(repo, branch, cmd, timeout=900):
-    """Run shell ``cmd`` in a temporary detached worktree of ``branch``.
-
-    Returns ``{returncode, output, seconds}``; ``output`` is combined
-    stdout+stderr truncated to the last 20000 characters. On timeout the
-    process group is killed and ``returncode`` is -1. The worktree is always
-    removed.
-    """
-    tmp = tempfile.mkdtemp(prefix="pm-test-")
-    wt = os.path.join(tmp, "wt")
-    start = time.monotonic()
-    try:
-        _git(repo, ["worktree", "add", "--detach", wt, branch])
-        return _run_cmd(wt, cmd, timeout, start)
-    finally:
-        _remove_worktree(repo, wt)
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def review(repo, base, branch, test_cmd=None):
-    """Everything the PM needs to review ``branch`` against ``base``."""
-    log_out = run_git(repo, "log", "--oneline", "%s..%s" % (base, branch))
-    return {
-        "branch": branch,
-        "base": base,
-        "commits": branch_commits(repo, base, branch),
-        "log": [l for l in log_out.splitlines() if l],
-        "files": changed_files(repo, base, branch),
-        "diff_stat": diff_stat(repo, base, branch),
-        "merge": merge_check(repo, base, branch),
-        "tests": (run_tests_in_worktree(repo, branch, test_cmd)
-                  if test_cmd else None),
-    }
-
 
 def _worktrees(repo):
     """``git worktree list --porcelain`` as a list of dicts (path, branch)."""
