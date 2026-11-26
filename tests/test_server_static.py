@@ -14,6 +14,7 @@ MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
            "feed.js",
            "deps.js",
            "filter.js",
+           "keys.js",
            "phone.js")
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js",)

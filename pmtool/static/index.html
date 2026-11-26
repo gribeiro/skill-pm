@@ -17,6 +17,7 @@
 <link rel="modulepreload" href="/board.js">
 <link rel="modulepreload" href="/feed.js">
 <link rel="modulepreload" href="/filter.js">
+<link rel="modulepreload" href="/keys.js">
 <link rel="modulepreload" href="/phone.js">
 </head>
 <body>
@@ -166,6 +167,39 @@
     </section>
   </div>
 </dialog>
+
+<div class="move-menu" id="move-menu" role="menu" hidden></div>
+
+<dialog id="shortcuts" aria-labelledby="shortcuts-title">
+  <div class="shortcuts">
+    <div class="sheet-head">
+      <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+      <button type="button" class="icon" id="shortcuts-close" aria-label="Close shortcuts">&times;</button>
+    </div>
+    <h3>Anywhere</h3>
+    <dl class="keys">
+      <dt><kbd>/</kbd></dt><dd>Search tasks</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Clear the search box; close a dialog or menu</dd>
+      <dt><kbd>?</kbd></dt><dd>Show these shortcuts</dd>
+    </dl>
+    <h3>On a card</h3>
+    <dl class="keys">
+      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Previous or next card in the lane</dd>
+      <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Card in the lane to the left or right</dd>
+      <dt><kbd>Shift</kbd> + <kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Move the card to the lane to the left or right</dd>
+      <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Open the card</dd>
+    </dl>
+    <h3>Move menu (the card&rsquo;s Move button)</h3>
+    <dl class="keys">
+      <dt><kbd>Enter</kbd>, <kbd>Space</kbd> or <kbd>&darr;</kbd></dt><dd>Open the menu on the Move button</dd>
+      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Choose a lane (or type its first letter)</dd>
+      <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Move the card there</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close the menu</dd>
+    </dl>
+  </div>
+</dialog>
+
+<div class="sr-only" id="announcer" role="status"></div>
 
 <script type="module" src="/app.js"></script>
 <script src="/stale.js"></script>
