@@ -8,7 +8,8 @@ import {
 import { edit, openDetail } from "/detail.js";
 import { taskMatches } from "/filter.js";
 import { moveButton } from "/keys.js";
-import { badge, needsReason, renderNeedsStrip } from "/needs.js";
+import { badge, needsReason, reasonKey, renderNeedsStrip } from "/needs.js";
+import { notifyBoard, syncChildren } from "/reconcile.js";
 import { runChips, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
 
@@ -118,35 +119,31 @@ export function render() {
   $("needs").setAttribute("aria-pressed", state.needsOnly ? "true" : "false");
   if (!missing && !noProjects) renderNeedsStrip(stripEl, needs, openDetail);
 
-  var counts = {};
-  var scrolls = laneScrolls();
+  var changed = false, cache = {};
   var deps = depIndex();
   var lanes = LANES.map(function (l) {
     var key = l[0];
     var items = shown.filter(function (t) { return (t.status || "backlog") === key; })
       .sort(key === "done" ? byUpdatedDesc : byPriorityThenUpdated);
-    counts[key] = items.length;
-    // A named region (its heading: name and count); tabindex -1 so the skip
-    // link (keys.js) can focus an empty lane.
-    var lane = el("section", "lane " + key + (items.length ? "" : " is-empty"));
-    lane.dataset.status = key;
-    lane.tabIndex = -1;
-    var h = el("h2", null);
-    h.id = "lane-" + key;
-    h.append(el("b", null, l[1]), el("span", null, items.length),
-             el("span", "sr-only", items.length === 1 ? " task" : " tasks"));
-    lane.setAttribute("role", "region");
-    lane.setAttribute("aria-labelledby", h.id);
-    lane.append(h);
-    if (!items.length) lane.append(el("div", "lane-empty", "Nothing here"));
+    var L = laneShell(l);
+    L.lane.classList.toggle("is-empty", !items.length);
+    if (L.count.textContent !== String(items.length)) {
+      L.count.textContent = String(items.length);
+      L.unit.textContent = items.length === 1 ? " task" : " tasks";
+      changed = true;
+    }
+    var want = [L.h];
+    if (!items.length) want.push(L.empty);
     var cut = key === "done" && !doneExpanded && items.length > DONE_SHOWN ? DONE_SHOWN : items.length;
-    items.slice(0, cut).forEach(function (t) { lane.append(card(t, deps)); });
-    if (key === "done" && items.length > DONE_SHOWN) lane.append(moreButton(items.length - DONE_SHOWN));
-    bindLaneDrop(lane);
-    return lane;
+    items.slice(0, cut).forEach(function (t) { want.push(cardNode(t, deps, cache)); });
+    if (key === "done" && items.length > DONE_SHOWN) want.push(moreButton(items.length - DONE_SHOWN));
+    changed = syncChildren(L.lane, want) || changed;
+    return L.lane;
   });
-  boardEl.replaceChildren.apply(boardEl, lanes);
-  lanes.forEach(function (lane) { lane.scrollTop = scrolls[lane.dataset.status] || 0; });
+  cards = cache;
+  // The lanes stay (and keep their scroll positions); a first render inserts
+  // them, which notifies #board's observers by itself.
+  if (!syncChildren(boardEl, lanes) && changed) notifyBoard();
 
   // The sprint and project goals are in the sprint strip (sprint.js).
   var goalEl = $("goal");
@@ -167,24 +164,64 @@ function byUpdatedDesc(a, b) {
   return String(b.updated || "").localeCompare(String(a.updated || ""));
 }
 
-// Each lane scrolls on its own; a re-render must not jump it back to the top.
-function laneScrolls() {
-  var out = {};
-  boardEl.querySelectorAll(".lane").forEach(function (l) { out[l.dataset.status] = l.scrollTop; });
-  return out;
+// One section per lane, kept across renders: a named region (its heading:
+// name and count); tabindex -1 so the skip link (keys.js) can focus an empty
+// lane. Each lane scrolls on its own, so keeping the node keeps its scroll.
+var shells = {};
+function laneShell(l) {
+  var key = l[0];
+  if (shells[key]) return shells[key];
+  var lane = el("section", "lane " + key);
+  lane.dataset.status = key;
+  lane.tabIndex = -1;
+  var h = el("h2", null), count = el("span", null, ""), unit = el("span", "sr-only", "");
+  h.id = "lane-" + key;
+  h.append(el("b", null, l[1]), count, unit);
+  lane.setAttribute("role", "region");
+  lane.setAttribute("aria-labelledby", h.id);
+  bindLaneDrop(lane);
+  shells[key] = { lane: lane, h: h, count: count, unit: unit, empty: el("div", "lane-empty", "Nothing here") };
+  return shells[key];
 }
 
+var more = null;
 function moreButton(hidden) {
-  var b = el("button", "lane-more", doneExpanded ? "Show fewer" : "Show " + hidden + " more");
-  b.type = "button";
-  b.id = MORE_ID;
-  b.setAttribute("aria-expanded", doneExpanded ? "true" : "false");
-  b.addEventListener("click", function () {
-    doneExpanded = !doneExpanded;
-    try { window.sessionStorage.setItem(DONE_KEY, doneExpanded ? "1" : ""); } catch (e) { /* ignore */ }
-    render();
-  });
-  return b;
+  if (!more) {
+    more = el("button", "lane-more");
+    more.type = "button";
+    more.id = MORE_ID;
+    more.addEventListener("click", function () {
+      doneExpanded = !doneExpanded;
+      try { window.sessionStorage.setItem(DONE_KEY, doneExpanded ? "1" : ""); } catch (e) { /* ignore */ }
+      render();
+    });
+  }
+  var text = doneExpanded ? "Show fewer" : "Show " + hidden + " more";
+  if (more.textContent !== text) more.textContent = text;
+  more.setAttribute("aria-expanded", doneExpanded ? "true" : "false");
+  return more;
+}
+
+// ------------------------------------------------------------ cards
+
+// task id -> {key, node} of the cards on the board. A card is rebuilt only
+// when its key changes: everything it shows, including what comes from
+// elsewhere (run chips, the needs-you reason, the "waits on" line from other
+// tasks' statuses, the board scope). The "ago" label is moved by tickAgo().
+var cards = {};
+
+function cardNode(t, deps, cache) {
+  var waits = waitsOn(t, deps);
+  var key = JSON.stringify([
+    t.updated, t.title, t.priority, t.notes, t.owner, t.branch, t.slug, t.status,
+    t.project, t.sprint, t.squad, !!state.pending[t.id], needsYou(t), needsReason(t),
+    reasonKey(t), runLabel(t), waits, state.project === ALL,
+    state.sprint === ALL && !!state.sprints.length, state.squad === ALL && hasSquads()
+  ]);
+  var c = cards[t.id];
+  if (!c || c.key !== key) c = { key: key, node: card(t, waits) };
+  cache[t.id] = c;
+  return c.node;
 }
 
 // project + slug -> status, for the "waits on" line.
@@ -218,7 +255,7 @@ var cardSeq = 0;
 // readers list each title as a heading); the button's name is the title,
 // and priority, lane, owner and runs are its description. Only one card's
 // title and Move button are in the Tab order at a time (keys.js).
-function card(t, deps) {
+function card(t, waits) {
   var c = el("article", "card");
   c.dataset.id = t.id;
   c.dataset.slug = t.slug || "";
@@ -252,7 +289,6 @@ function card(t, deps) {
   if (state.project === ALL && t.project) meta.append(el("span", "proj", t.project));
   if (t.owner) meta.append(el("span", t.owner === "you" ? "owner-you" : null, t.owner));
   if (t.branch && t.branch !== "pm/" + t.slug) meta.append(el("span", null, t.branch));
-  var waits = waitsOn(t, deps || depIndex());
   if (waits.length) {
     var blocked = waits.some(function (d) { return d[1] === "blocked"; });
     meta.append(el("span", "waits" + (blocked ? " blocked" : ""), "waits on " + waits.map(function (d) {
@@ -263,6 +299,7 @@ function card(t, deps) {
   if (t.squad && state.squad === ALL && hasSquads()) meta.append(el("span", "squad-tag", t.squad));
   if (t.updated) {
     var u = el("span", null, ago(t.updated));
+    u.dataset.ts = t.updated; // tickAgo() (reconcile.js) keeps it current
     u.title = when(t.updated);
     meta.append(u);
   }

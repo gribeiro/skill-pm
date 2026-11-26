@@ -12,19 +12,23 @@
 //   filter.js  search and quick filters (?q=&pri=&owner=), `/` to search
 //   keys.js    keyboard: Move menu, arrow keys, roving Tab stop, skip link, `?`
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
+//   reconcile.js  keeping nodes across renders; the "ago" labels
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
-  state, ui, $
+  ui, $
 } from "/core.js";
 import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/board.js";
-import { bindDetail, closeDetail, fetchDetail, openDetail, renderDetail } from "/detail.js";
+import {
+  applyDetail, bindDetail, closeDetail, detailLimit, fetchDetail, openDetail, renderDetail
+} from "/detail.js";
 import { bindSquads, renderSquadPicker } from "/squads.js";
-import { bindRuns, onEvents } from "/runs.js";
+import { bindRuns, noteRuns, onEvents } from "/runs.js";
 import { renderSprint } from "/sprint.js";
 import { bindFeed, onEvents as feedEvents, renderFeed } from "/feed.js";
 import { bindFilter, renderFilters } from "/filter.js";
 import { bindKeys } from "/keys.js";
 import { bindPhone } from "/phone.js";
+import { bindAgo } from "/reconcile.js";
 
 Object.assign(ui, {
   // Each poll's new events go to both runs.js and the Activity feed.
@@ -36,7 +40,11 @@ Object.assign(ui, {
   renderSquadPicker: renderSquadPicker,
   renderDetail: renderDetail,
   fetchDetail: fetchDetail,
-  closeDetail: closeDetail
+  closeDetail: closeDetail,
+  // poll.js's single-task refetches: their runs and the open sheet's events.
+  detailLimit: detailLimit,
+  applyDetail: applyDetail,
+  taskFetched: function (t, data) { noteRuns(t, data.runs); }
 });
 
 bindBoard();
@@ -60,8 +68,8 @@ document.addEventListener("click", function (e) {
 window.addEventListener("popstate", applyRoute);
 $("notice-close").addEventListener("click", clearNotice);
 bindVisibility();
-// Keep the "5m ago" labels honest while nothing changes.
-setInterval(function () { if (!document.hidden && state.ready) ui.render(); }, 60000);
+// Keep the "5m ago" labels honest while nothing changes, without a render.
+bindAgo();
 
 initRoute();
 setLive("connecting");

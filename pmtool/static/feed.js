@@ -258,6 +258,7 @@ function row(ev) {
   box.append(sentence("feed-text", ev, title));
   var tm = el("time", "feed-age");
   tm.dateTime = ev.ts || "";
+  tm.dataset.ts = ev.ts || ""; // tickAgo() (reconcile.js)
   tm.title = when(ev.ts);
   box.append(tm);
   if (t) {
