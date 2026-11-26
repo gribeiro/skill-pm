@@ -6,7 +6,8 @@
 //     api.js     api() and the status UI (live dot, notice bar)
 //     route.js   routing between /, /squads and /squad/<name>, routeUrl()
 //     poll.js    fetching tasks/sprints/projects, the events poll, visibility
-//   board.js   header pickers, lanes, cards, drag and drop
+//   board.js   header pickers, lanes, cards
+//   drag.js    drag and drop: the cards' grips, the lanes as drop targets
 //   detail.js  the task detail sheet and edit() (optimistic writes)
 //   squads.js  the /squads overview and the squad filter
 //   needs.js   needs-you reasons, the `pm status` ranking, the strip
@@ -26,7 +27,8 @@ import {
 } from "/core.js";
 import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/board.js";
 import {
-  applyDetail, bindDetail, closeDetail, detailLimit, fetchDetail, openDetail, renderDetail
+  applyDetail, bindDetail, closeDetail, detailLimit, fetchDetail, onEvents as detailEvents,
+  openDetail, renderDetail
 } from "/detail.js";
 import { bindSquads, renderSquadPicker } from "/squads.js";
 import { bindRuns, noteRuns, onEvents } from "/runs.js";
@@ -38,8 +40,8 @@ import { bindPhone } from "/phone.js";
 import { bindAgo } from "/reconcile.js";
 
 Object.assign(ui, {
-  // Each poll's new events go to both runs.js and the Activity feed.
-  onEvents: function (events) { onEvents(events); feedEvents(events); },
+  // Each poll's new events go to runs.js, the Activity feed and the sheet.
+  onEvents: function (events) { onEvents(events); feedEvents(events); detailEvents(events); },
   render: function () { render(); renderFeed(); renderFilters(); },
   renderSprint: renderSprint,
   renderProjectPicker: renderProjectPicker,

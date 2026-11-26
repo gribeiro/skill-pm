@@ -297,8 +297,6 @@ export function renderFeed() {
     list.replaceChildren.apply(list, next);
     if (had && active.isConnected) active.focus({ preventScroll: true });
   }
-  var head = document.querySelector("header.top");
-  if (head) aside.style.setProperty("--feed-top", head.offsetHeight + "px");
 }
 
 // ------------------------------------------------------------ the drawer

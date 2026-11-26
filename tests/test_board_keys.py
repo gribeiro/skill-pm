@@ -39,7 +39,7 @@ class TestKeysScript(unittest.TestCase):
 
     def test_cards_get_a_move_button_and_are_not_buttons(self):
         self.assertIn('import { moveButton } from "/keys.js";', self.board)
-        self.assertIn("meta.append(moveButton(t));", self.board)
+        self.assertIn("meta.append(dragHandle(t, c), moveButton(t));", self.board)
         # A role="button" card would hide the nested Move button; the card is
         # a plain <article> with no role, tab stop or overriding label.
         self.assertNotIn('c.setAttribute("role"', self.board)
@@ -60,9 +60,11 @@ class TestKeysScript(unittest.TestCase):
         self.assertIn('title.setAttribute("aria-describedby", "card-d" + n);', self.board)
         self.assertIn("desc.hidden = true;", self.board)
         self.assertIn('c.setAttribute("aria-labelledby", title.id);', self.board)
-        # Still draggable, and a click anywhere but another control opens it.
-        self.assertIn("c.draggable = true;", self.board)
+        # Dragged by its grip (drag.js), so its text selects; a click anywhere
+        # but another control (or the grip, or the end of a selection) opens it.
+        self.assertNotIn("c.draggable = true;", self.board)
         self.assertIn("if (ctl && ctl !== title) return;", self.board)
+        self.assertIn("if (selecting(c, e)) return;", self.board)
 
     def test_roving_tabindex(self):
         # board.js renders every title and Move button at -1; keys.js puts

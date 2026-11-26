@@ -32,14 +32,15 @@ class TestNeedsCapScript(unittest.TestCase):
 
     def test_hidden_rows_are_hidden_not_clipped(self):
         # [hidden] is display: none: not focusable, not announced.
-        self.assertIn("li.hidden = i >= shown;", self.js)
+        self.assertIn("r.li.hidden = i >= shown;", self.js)
         self.assertIn("[hidden] { display: none !important; }", read("app.css"))
 
     def test_show_all_button(self):
-        self.assertIn('el("button", "needs-more", expanded ? "Show fewer" : "Show all " + n)', self.js)
-        self.assertIn('m.type = "button";', self.js)
-        self.assertIn('m.setAttribute("aria-controls", "needs-list");', self.js)
-        self.assertIn('m.setAttribute("aria-expanded", expanded ? "true" : "false");', self.js)
+        self.assertIn('more = el("button", "needs-more");', self.js)
+        self.assertIn('var text = expanded ? "Show fewer" : "Show all " + n;', self.js)
+        self.assertIn('more.type = "button";', self.js)
+        self.assertIn('more.setAttribute("aria-controls", "needs-list");', self.js)
+        self.assertIn('more.setAttribute("aria-expanded", expanded ? "true" : "false");', self.js)
         self.assertIn('list.id = "needs-list";', self.js)
 
     def test_expanded_state_is_kept_for_the_session(self):
@@ -62,8 +63,22 @@ class TestNeedsCapScript(unittest.TestCase):
         self.assertIn("e.stopPropagation();", self.js)
 
     def test_focus_survives_a_rerender(self):
-        self.assertIn("var target = again || (moreFocused && more) || stop;", self.js)
-        self.assertIn(".needs-row[data-id=\"' + cssEscape(focusedId)", self.js)
+        self.assertIn("var target = again || (moreFocused && more.isConnected && more) || stop;", self.js)
+        self.assertIn("rows[focusedId].b", self.js)
+
+    def test_rows_are_reconciled_by_task_id(self):
+        # Unchanged rows keep their nodes (focus, hover): syncChildren, a
+        # per-row key, no wholesale rebuild of the strip.
+        self.assertIn('import { syncChildren } from "/reconcile.js";', self.js)
+        self.assertNotIn("replaceChildren", self.js)
+        self.assertIn("syncChildren(list, lis);", self.js)
+        self.assertIn("if (!r || r.key !== key) {", self.js)
+        body = self.js[self.js.index("function rowFor"):self.js.index("function label")]
+        for part in ("t.title", "t.priority", "t.status", "t.updated", "needsReason(t)",
+                     "!!state.pending[t.id]"):
+            self.assertIn(part, body)
+        # The hidden/shown cap is toggled on the kept <li>s.
+        self.assertIn("if (r.li.hidden !== (i >= shown)) r.li.hidden = i >= shown;", self.js)
 
     def test_strip_is_outside_the_board_keys_js_listens_on(self):
         # keys.js's card arrows listen on #board only, and only for card titles.
@@ -117,8 +132,10 @@ class TestShownCount(unittest.TestCase):
     def test_counts(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
-        src = read("needs.js").replace('from "/core.js"', 'from "./core.mjs"')
-        for name, text in (("needs.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN)):
+        src = read("needs.js").replace('from "/core.js"', 'from "./core.mjs"') \
+                              .replace('from "/reconcile.js"', 'from "./reconcile.mjs"')
+        for name, text in (("needs.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN),
+                           ("reconcile.mjs", "export function syncChildren() { return false; }\n")):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
                 f.write(text)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True,
