@@ -267,21 +267,35 @@ export function field(label, input, id) {
   return f;
 }
 
-// The newest requests (requests.js's rows) under the compose box.
+// The newest requests (requests.js's rows) under the compose box: four,
+// then "Show all" (on a phone this is the only list: the header has no room
+// for the Requests button).
 export function recentList(rows, onPick) {
-  rows = rows.slice(0, 4);
   if (!rows.length) return null;
   var s = el("section", "ask-recent"), ul = el("ul");
-  s.append(el("h3", null, "Recent requests"));
-  rows.forEach(function (r) {
+  s.append(el("h3", null, "Your requests"));
+  rows.forEach(function (r, i) {
     var b = el("button", "req-row"), li = el("li");
     b.type = "button";
     b.dataset.tone = r.phase;
-    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body));
+    b.dataset.key = r.project + "/" + r.id;
+    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body),
+             el("span", "req-meta", "#" + r.id + " · " + ago(r.created)));
     b.addEventListener("click", function () { onPick(r); });
+    li.hidden = i >= 4;
     li.append(b);
     ul.append(li);
   });
   s.append(ul);
+  if (rows.length > 4) {
+    var more = el("button", "link", "Show all " + rows.length + " requests");
+    more.type = "button";
+    more.addEventListener("click", function () {
+      ul.querySelectorAll("li[hidden]").forEach(function (li) { li.hidden = false; });
+      more.remove();
+      ul.children[4].querySelector("button").focus();
+    });
+    s.append(more);
+  }
   return s;
 }

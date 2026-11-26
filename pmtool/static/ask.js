@@ -141,6 +141,7 @@ function writeMyself() {
   var text = $("ask-text") ? $("ask-text").value.trim() : "";
   var back = returnTo;
   returnTo = null;
+  writeDraft(""); // it goes to the New task form instead
   dialog.close();
   openCreate(back, text);
 }

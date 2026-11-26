@@ -7,7 +7,7 @@
 // every few seconds while an assistant is running (each read lets the
 // server notice a finished run). When a run finishes while its request
 // isn't open, the change is announced.
-import { $, ALL, ago, api, el, enc, feature, state, ui } from "/core.js";
+import { $, ALL, ago, api, el, enc, eventKind, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
 
@@ -132,6 +132,14 @@ function paintButton() {
   count.textContent = n ? String(n) : "";
   btn.classList.toggle("is-working", working);
   btn.setAttribute("aria-label", "Requests" + (n ? ", " + n + " need you" : "") + (working ? ", assistant working" : ""));
+  // On a phone the header has no room: the Ask the PM button carries the count.
+  var fab = $("new-task-fab");
+  if (!fab) return;
+  var c = fab.querySelector(".count");
+  if (!c) { c = el("span", "count"); fab.append(c); }
+  c.hidden = !n;
+  c.textContent = n ? String(n) : "";
+  fab.setAttribute("aria-label", "Ask the PM" + (n ? ", " + n + " request" + (n === 1 ? "" : "s") + " need you" : ""));
 }
 
 function paintList() {
@@ -169,6 +177,25 @@ function paintList() {
 export function requestRows() { return rows; }
 
 // ------------------------------------------------------------ hooks
+
+// Activity feed sentences (the generic ones say "Request 3 updated").
+var STATUS_TEXT = { working: "the PM assistant is on it", "new": "waiting on the PM",
+                    planned: "tasks filed", answered: "answered", declined: "closed" };
+eventKind("request_update", { sentence: function (d) {
+  var c = d.changes || {};
+  if (c.status) return ["Request " + d.request + ": " + (STATUS_TEXT[c.status["new"]] || c.status["new"])];
+  if (c.reply) return ["The PM replied to request " + d.request];
+  return ["Request " + d.request + ": assistant run updated"];
+} });
+eventKind("request_message", { sentence: function (d) {
+  var p = String(d.preview || ""), k = (p.match(/"kind": "(\w+)"/) || [])[1];
+  var text = { questions: "The PM assistant asked you about request ", result: "The PM assistant finished request ",
+               failed: "The PM assistant failed on request ", answers: "You answered the questions on request ",
+               undo: "You undid the tasks of request " }[k];
+  if (text) return [text + d.request];
+  return [(d.author === "pm" ? "The PM replied on request " : "New message on request ") + d.request];
+} });
+
 
 function onEvents(events) {
   if (events.some(function (e) { return /^request_/.test(e.kind); })) load();

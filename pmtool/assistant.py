@@ -209,6 +209,8 @@ def _messages(conn, project, rid):
 
 
 def _say(conn, project, rid, author, data):
+    # "kind" first, so the event's preview shows it.
+    data = dict({"kind": data["kind"]}, **data)
     return rs.add_message(conn, project, rid,
                           json.dumps(data, ensure_ascii=False), author)
 
