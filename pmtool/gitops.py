@@ -34,6 +34,10 @@ __all__ = [
     "delete_branch",
     "review",
     "push_branch",
+    "ensure_worktree",
+    "merge_branch",
+    "main_worktree",
+    "worktree_for_branch",
 ]
 
 OUTPUT_LIMIT = 20000
@@ -584,84 +588,134 @@ def worktree_for_branch(repo, branch):
     return None
 
 
-def merge_branch(repo, base, branch, test_cmd=None, message=None,
-                 timeout=900):
-    """Merge ``branch`` into ``base`` in the main checkout (``--no-ff``).
+def ensure_worktree(repo, branch, path, start_point):
+    """A checkout of ``branch``, creating the branch and worktree if needed.
 
-    Refuses (raising :class:`MergeError`, changing nothing) unless the main
-    checkout is on ``base`` with no uncommitted changes to tracked files and
-    ``merge_check`` is clean. Runs ``test_cmd`` in the main checkout after
-    merging; if it fails, resets ``base`` to its pre-merge HEAD (undoing
-    only this merge) and raises with the output tail. On success removes a
-    worktree that has ``branch`` checked out (never forced) and deletes the
-    branch with ``git branch -d``.
+    If some worktree already has ``branch`` checked out, that one is used.
+    Otherwise ``branch`` is created from ``start_point`` when missing and
+    checked out at ``path`` (``git worktree add path branch``). Returns
+    ``{path, branch, created_branch, created_worktree}``.
     """
     root = main_worktree(repo)
-    for ref in (base, branch):
+    _git(root, ["worktree", "prune"], check=False)
+    created_branch = created_wt = False
+    wt = worktree_for_branch(root, branch)
+    if wt is None:
+        if not branch_exists(root, branch):
+            if not _ref_exists(root, start_point):
+                raise GitError(["rev-parse", "--verify", start_point], 128,
+                               "unknown revision: %s" % start_point)
+            _git(root, ["branch", branch, start_point])
+            created_branch = True
+        if os.path.exists(path) and os.listdir(path):
+            raise GitError(["worktree", "add", path, branch], 128,
+                           "%s exists and is not a worktree of %s; move it "
+                           "away first" % (path, branch))
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        _git(root, ["worktree", "add", path, branch])
+        created_wt = True
+        wt = worktree_for_branch(root, branch) or path
+    return {"path": wt, "branch": branch, "created_branch": created_branch,
+            "created_worktree": created_wt}
+
+
+def merge_branch(repo, base, branch, test_cmd=None, message=None,
+                 timeout=900, into=None, keep_branch=False):
+    """Merge ``branch`` into ``base`` (or ``into``) with ``--no-ff``.
+
+    By default the merge happens in the main checkout, into ``base``. With
+    ``into`` (a target branch other than ``base``) it happens instead in
+    the worktree that has ``into`` checked out (see :func:`ensure_worktree`);
+    the main checkout is not touched.
+
+    Refuses (raising :class:`MergeError`, changing nothing) unless that
+    checkout is on the target with no uncommitted changes to tracked files
+    and ``merge_check`` is clean. Runs ``test_cmd`` in that checkout after
+    merging; if it fails, resets the target to its pre-merge HEAD (undoing
+    only this merge) and raises with the output tail. On success removes a
+    worktree that has ``branch`` checked out (never forced) and deletes the
+    branch with ``git branch -d``, unless ``keep_branch``.
+    """
+    root = main_worktree(repo)
+    target = into or base
+    for ref in (target, branch):
         if not branch_exists(root, ref):
             raise MergeError("branch %r does not exist in %s" % (ref, root))
-    current = _current_branch(root)
-    if current != base:
-        raise MergeError("main checkout %s is on %s, not %s; check out %s "
-                         "first" % (root, current or "a detached HEAD",
-                                    base, base))
-    dirty = [l for l in _git(root, ["status", "--porcelain",
-                                    "--untracked-files=no"]).stdout
+    if target == base:
+        where = root
+        current = _current_branch(root)
+        if current != base:
+            raise MergeError("main checkout %s is on %s, not %s; check out "
+                             "%s first" % (root, current or
+                                           "a detached HEAD", base, base))
+        label = "main checkout"
+    else:
+        where = worktree_for_branch(root, target)
+        if where is None:
+            raise MergeError("no worktree has %s checked out; create one "
+                             "first" % target)
+        label = "%s worktree" % target
+    dirty = [l for l in _git(where, ["status", "--porcelain",
+                                     "--untracked-files=no"]).stdout
              .splitlines() if l.strip()]
     if dirty:
-        raise MergeError("main checkout %s has uncommitted changes (%s); "
+        raise MergeError("%s %s has uncommitted changes (%s); "
                          "commit or stash them first"
-                         % (root, ", ".join(l[3:] for l in dirty[:5])))
-    check = merge_check(root, base, branch)
+                         % (label, where, ", ".join(l[3:] for l in dirty[:5])))
+    check = merge_check(root, target, branch)
     if not check["clean"]:
         raise MergeError("merging %s into %s would conflict in: %s"
-                         % (branch, base, ", ".join(check["conflicts"])),
+                         % (branch, target, ", ".join(check["conflicts"])),
                          conflicts=check["conflicts"])
-    if branch_commits(root, base, branch) == 0:
+    if branch_commits(root, target, branch) == 0:
         raise MergeError("%s has no commits that are not on %s"
-                         % (branch, base))
+                         % (branch, target))
 
-    head = run_git(root, "rev-parse", "HEAD")
+    head = run_git(where, "rev-parse", "HEAD")
     msg = message or "Merge %s" % branch
-    proc = _git(root, ["merge", "--no-ff", "--no-edit", "-m", msg, branch],
+    proc = _git(where, ["merge", "--no-ff", "--no-edit", "-m", msg, branch],
                 check=False)
     if proc.returncode != 0:
-        _git(root, ["merge", "--abort"], check=False)
-        if run_git(root, "rev-parse", "HEAD") != head:
-            _git(root, ["reset", "--hard", head], check=False)
+        _git(where, ["merge", "--abort"], check=False)
+        if run_git(where, "rev-parse", "HEAD") != head:
+            _git(where, ["reset", "--hard", head], check=False)
         raise MergeError("git merge %s failed: %s"
                          % (branch, (proc.stderr or proc.stdout).strip()))
-    merge_sha = run_git(root, "rev-parse", "HEAD")
+    merge_sha = run_git(where, "rev-parse", "HEAD")
 
     tests = None
     if test_cmd:
-        tests = _run_cmd(root, test_cmd, timeout)
+        tests = _run_cmd(where, test_cmd, timeout)
         if tests["returncode"] != 0:
-            _git(root, ["reset", "--hard", head])
+            _git(where, ["reset", "--hard", head])
             tail = "\n".join(tests["output"].splitlines()[-30:])
             raise MergeError("tests failed after merging %s (rc %s); %s "
                              "reset to %s, branch kept. Test output tail:\n%s"
-                             % (branch, tests["returncode"], base,
+                             % (branch, tests["returncode"], target,
                                 head[:7], tail), tests=tests)
 
     warnings = []
-    wt = worktree_for_branch(root, branch)
-    removed = False
+    wt = None if keep_branch else worktree_for_branch(root, branch)
+    removed = deleted = False
     if wt is not None:
-        p = _git(root, ["worktree", "remove", wt], check=False)
+        p = _git(where, ["worktree", "remove", wt], check=False)
         removed = p.returncode == 0
         if not removed:
             warnings.append("could not remove worktree %s: %s"
                             % (wt, p.stderr.strip()))
-    p = _git(root, ["branch", "-d", branch], check=False)
-    deleted = p.returncode == 0
-    if not deleted:
-        warnings.append("could not delete branch %s: %s"
-                        % (branch, p.stderr.strip()))
+    if not keep_branch:
+        # Run from the target checkout so -d judges "merged" against it.
+        p = _git(where, ["branch", "-d", branch], check=False)
+        deleted = p.returncode == 0
+        if not deleted:
+            warnings.append("could not delete branch %s: %s"
+                            % (branch, p.stderr.strip()))
     return {
         "repo": root,
+        "checkout": where,
         "branch": branch,
         "base": base,
+        "target": target,
         "head_before": head,
         "merge_sha": merge_sha,
         "tests": tests,
