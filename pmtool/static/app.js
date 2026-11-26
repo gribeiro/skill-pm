@@ -10,7 +10,7 @@
 //   sprint.js  the sprint strip: progress bar, stats totals, retro
 //   feed.js    the Activity feed and describeEvent() (event sentences)
 //   filter.js  search and quick filters (?q=&pri=&owner=), `/` to search
-//   keys.js    moving cards without dragging: Move menu, arrow keys, `?`
+//   keys.js    keyboard: Move menu, arrow keys, roving Tab stop, skip link, `?`
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,

@@ -1,7 +1,7 @@
 // PM local board: the header pickers, the lanes, the cards and drag and drop.
 import {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, SPRINT_PREFIX, STATUS_LABEL, SUPERVISOR,
-  ago, boardEl, byPriorityThenUpdated, cssEscape, el, findTask, hasSquads,
+  ago, boardEl, byPriorityThenUpdated, el, findTask, hasSquads,
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
@@ -101,13 +101,12 @@ export function render() {
     $("squad-missing-text").textContent = state.squadMissing;
   }
   boardEl.hidden = squadsView || missing || noProjects;
+  $("skip-board").hidden = boardEl.hidden; // it targets a lane
   if (squadsView || missing || noProjects) renderNeedsStrip(stripEl, [], openDetail);
   ui.renderSprint(state.tasks.filter(sprintMatch), squadsView || missing || noProjects);
   if (squadsView) { renderSquads(); return; }
   syncRuns();
 
-  var focusedId = document.activeElement && document.activeElement.dataset
-    ? document.activeElement.dataset.id : null;
   var moreFocused = !!document.activeElement && document.activeElement.id === MORE_ID;
 
   // Search and quick filters (filter.js) narrow the lanes and the strip.
@@ -127,11 +126,17 @@ export function render() {
     var items = shown.filter(function (t) { return (t.status || "backlog") === key; })
       .sort(key === "done" ? byUpdatedDesc : byPriorityThenUpdated);
     counts[key] = items.length;
+    // A named region (its heading: name and count); tabindex -1 so the skip
+    // link (keys.js) can focus an empty lane.
     var lane = el("section", "lane " + key + (items.length ? "" : " is-empty"));
     lane.dataset.status = key;
-    lane.setAttribute("aria-label", l[1] + ", " + items.length + " tasks");
+    lane.tabIndex = -1;
     var h = el("h2", null);
-    h.append(el("b", null, l[1]), el("span", null, items.length));
+    h.id = "lane-" + key;
+    h.append(el("b", null, l[1]), el("span", null, items.length),
+             el("span", "sr-only", items.length === 1 ? " task" : " tasks"));
+    lane.setAttribute("role", "region");
+    lane.setAttribute("aria-labelledby", h.id);
     lane.append(h);
     if (!items.length) lane.append(el("div", "lane-empty", "Nothing here"));
     var cut = key === "done" && !doneExpanded && items.length > DONE_SHOWN ? DONE_SHOWN : items.length;
@@ -152,11 +157,8 @@ export function render() {
     goalEl.replaceChildren(el("b", null, "Squad goal: "), document.createTextNode(String(goalText)));
   }
 
+  // Focus on a card title or Move button is put back by keys.js.
   if (moreFocused && $(MORE_ID)) $(MORE_ID).focus({ preventScroll: true });
-  else if (focusedId) {
-    var again = boardEl.querySelector('.card[data-id="' + cssEscape(focusedId) + '"]');
-    if (again) again.focus({ preventScroll: true });
-  }
 }
 
 // ------------------------------------------------------------ lanes
@@ -209,22 +211,37 @@ function trackTopBar() {
   }).observe(bar);
 }
 
+// Ids for the title and description of each card, unique per page.
+var cardSeq = 0;
+
+// An <article> whose title is a real button inside its <h3> (so screen
+// readers list each title as a heading); the button's name is the title,
+// and priority, lane, owner and runs are its description. Only one card's
+// title and Move button are in the Tab order at a time (keys.js).
 function card(t, deps) {
   var c = el("article", "card");
   c.dataset.id = t.id;
   c.dataset.slug = t.slug || "";
-  c.tabIndex = 0;
   c.draggable = true;
-  // A group, not a button: it holds a real Move button (keys.js).
-  c.setAttribute("role", "group");
-  c.setAttribute("aria-keyshortcuts", "Enter Shift+ArrowLeft Shift+ArrowRight");
   var you = needsYou(t);
   if (you) c.classList.add("you");
   if (state.pending[t.id]) c.classList.add("saving");
 
+  var n = ++cardSeq;
+  var title = el("button", "card-title", t.title || "Untitled task");
+  title.type = "button";
+  title.id = "card-t" + n;
+  title.tabIndex = -1;
+  title.dataset.id = t.id;
+  title.setAttribute("aria-haspopup", "dialog");
+  title.setAttribute("aria-keyshortcuts", "Enter Shift+ArrowLeft Shift+ArrowRight");
+  title.setAttribute("aria-describedby", "card-d" + n);
+  c.setAttribute("aria-labelledby", title.id);
+  var h3 = el("h3", null);
+  h3.append(title);
   var head = el("div", "head");
   if (t.priority) head.append(el("span", "pri " + t.priority, t.priority));
-  head.append(el("h3", null, t.title || "Untitled task"));
+  head.append(h3);
   if (you) head.append(badge(t));
   c.append(head);
   if (t.notes) c.append(el("p", "note", t.notes));
@@ -250,15 +267,19 @@ function card(t, deps) {
     meta.append(u);
   }
   meta.append(moveButton(t));
-  c.append(meta);
-  c.setAttribute("aria-label", (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") +
-                 ", " + (LANE_LABEL[t.status] || t.status) + ", owner " + t.owner +
-                 (you ? ", needs you: " + needsReason(t) : "") + runLabel(t));
+  // Hidden, but still read as the title button's description.
+  var desc = el("span", null, (t.priority ? t.priority + ", " : "") + (LANE_LABEL[t.status] || t.status) +
+                ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : "") + runLabel(t));
+  desc.id = "card-d" + n;
+  desc.hidden = true;
+  c.append(meta, desc);
 
-  c.addEventListener("click", function () { openDetail(t.id); });
-  c.addEventListener("keydown", function (e) {
-    if (e.target !== c) return;
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(t.id); }
+  // The title button (click, Enter, Space) and a click anywhere else on the
+  // card that isn't another control open the sheet.
+  c.addEventListener("click", function (e) {
+    var ctl = e.target.closest ? e.target.closest("a, button, input, select, textarea") : null;
+    if (ctl && ctl !== title) return;
+    openDetail(t.id);
   });
   c.addEventListener("dragstart", function (e) {
     state.dragging = t.id;

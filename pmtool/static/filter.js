@@ -4,10 +4,16 @@
 // back/forward. board.js applies taskMatches() where it computes the visible
 // tasks; app.js calls renderFilters() after every render.
 import { $, OWNERS, PRIORITIES, needsYou, sprintMatch, state, ui } from "/core.js";
+import { announce } from "/keys.js";
 
 export var FILTER_KEYS = ["q", "pri", "owner"];
 var GROUPS = { pri: PRIORITIES, owner: OWNERS };
 var DEBOUNCE_MS = 150;
+// "Showing X of Y" is shown at once but announced (keys.js's role="status"
+// announcer) only after SAY_MS without typing or a change, so typing a word
+// doesn't read out a count per keystroke.
+var SAY_MS = 1000;
+var said = "", sayTimer = null;
 
 export var filters = { q: "", pri: [], owner: [] };
 var needle = "";
@@ -104,13 +110,22 @@ export function renderFilters() {
   var count = $("filter-count");
   $("filter-clear").hidden = !active;
   count.hidden = !active;
-  if (!active) { count.textContent = ""; return; }
+  if (!active) { count.textContent = ""; said = ""; clearTimeout(sayTimer); return; }
   // Y: what the board would show without these filters (sprint, squad and
   // the needs-you toggle still apply); X: what it shows.
   var base = state.tasks.filter(sprintMatch);
   if (state.needsOnly) base = base.filter(needsYou);
   var shown = base.filter(taskMatches).length;
-  count.textContent = "Showing " + shown + " of " + base.length;
+  var text = "Showing " + shown + " of " + base.length;
+  if (count.textContent !== text) { count.textContent = text; sayLater(); }
+}
+
+function sayLater() {
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(function () {
+    var text = $("filter-count").textContent;
+    if (text && text !== said) { said = text; announce(text); }
+  }, SAY_MS);
 }
 
 function typing(t) {
@@ -125,6 +140,7 @@ export function bindFilter() {
   // picker): keep the count in step with every render of the lanes.
   if (window.MutationObserver) new MutationObserver(renderFilters).observe($("board"), { childList: true });
   box.addEventListener("input", function () {
+    if (sayTimer) sayLater(); // still typing: wait for quiet
     if (timer) clearTimeout(timer);
     timer = setTimeout(apply, DEBOUNCE_MS);
   });
