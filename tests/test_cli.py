@@ -351,7 +351,8 @@ class GitCommandsTest(CLITestCase):
         self.assertEqual(d["summary"], {
             "branch": "pm/a", "base": "main", "commits": 1, "files": 1,
             "merge_clean": True, "conflicts": 0,
-            "test_cmd": "test -f f.txt", "tests_returncode": 0})
+            "test_cmd": "test -f f.txt", "tests_returncode": 0,
+            "test_target": "merge"})
         t = self.j(*self.G, "task", "show", "a")
         self.assertEqual(t["status"], "in_progress")  # unchanged
         self.assertEqual(t["events"][0]["kind"], "review")
@@ -361,6 +362,7 @@ class GitCommandsTest(CLITestCase):
         d = self.j(*self.G, "review", "a", "--no-tests")
         self.assertIsNone(d["review"]["tests"])
         self.assertIsNone(d["summary"]["tests_returncode"])
+        self.assertIsNone(d["summary"]["test_target"])
         self.assertIn("merge clean", self.ok(*self.G, "review", "a",
                                              "--no-tests"))
 
@@ -373,6 +375,37 @@ class GitCommandsTest(CLITestCase):
         d = self.j(*self.G, "review", "a")
         self.assertEqual(d["summary"]["base"], "develop")
         self.assertEqual(d["summary"]["branch"], "feature/a")
+
+    def test_review_tests_merge_by_default(self):
+        # The exact case: the branch predates the project's test script.
+        self.ok(*self.G, "task", "add", "a", "A")
+        self.branch_with_commit("pm/a")
+        commit(self.repo, "check.sh", "test -f f.txt\n", "add check")
+        self.ok(*self.G, "project", "set", "--test-cmd", "sh check.sh")
+        d = self.j(*self.G, "review", "a")
+        self.assertEqual(d["summary"]["tests_returncode"], 0)
+        self.assertEqual(d["summary"]["test_target"], "merge")
+        self.assertIn("tests passed on merge", self.ok(*self.G, "review", "a"))
+        t = self.j(*self.G, "task", "show", "a")
+        self.assertEqual(t["events"][0]["data"]["test_target"], "merge")
+
+        d = self.j(*self.G, "review", "a", "--test-branch-only")
+        self.assertEqual(d["summary"]["test_target"], "branch")
+        self.assertNotEqual(d["summary"]["tests_returncode"], 0)
+        self.assertIn("FAILED on branch alone",
+                      self.ok(*self.G, "review", "a", "--test-branch-only"))
+
+    def test_review_conflict_falls_back_with_note(self):
+        self.ok(*self.G, "project", "set", "--test-cmd", "true")
+        self.ok(*self.G, "task", "add", "a", "A")
+        self.branch_with_commit("pm/a", "README", "branch\n")
+        commit(self.repo, "README", "main\n", "main edit")
+        d = self.j(*self.G, "review", "a")
+        self.assertFalse(d["summary"]["merge_clean"])
+        self.assertEqual(d["summary"]["test_target"], "branch")
+        self.assertIn("conflicts in: README", d["summary"]["test_note"])
+        out = self.ok(*self.G, "review", "a")
+        self.assertIn("note: merging pm/a into main conflicts", out)
 
     def test_review_failing_tests_and_missing_branch(self):
         self.ok(*self.G, "project", "set", "--test-cmd", "exit 3")
