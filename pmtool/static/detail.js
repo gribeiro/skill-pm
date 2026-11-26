@@ -4,6 +4,7 @@ import {
   enc, findTask, needsYou, showNotice, state, ui, when
 } from "/core.js";
 import { needsReason, reasonKey } from "/needs.js";
+import { isAlert, sentence } from "/feed.js";
 import { isRunEvent, showRuns } from "/runs.js";
 
 var dialog = $("detail");
@@ -45,8 +46,10 @@ function onDialogClosed() {
   opener = null;
   if (id) {
     var sel = '[data-id="' + cssEscape(id) + '"]';
-    // Back to the strip row it came from (re-rendered since), else the card.
-    var c = (from && $("needs-strip").querySelector(".needs-row" + sel)) ||
+    // Back to the row it came from if it's still there (Activity feed rows are
+    // kept), else the strip row (re-rendered since), else the card.
+    var c = (from && from.isConnected ? from : null) ||
+            (from && $("needs-strip").querySelector(".needs-row" + sel)) ||
             boardEl.querySelector(".card" + sel);
     if (c) c.focus();
   }
@@ -124,32 +127,6 @@ export function renderDetail() {
   });
 }
 
-function describeEvent(ev) {
-  var d = ev.data;
-  if (!d || typeof d !== "object") return d ? String(d) : "";
-  var parts = [];
-  var rest = Object.assign({}, d);
-  if ("from" in rest && "to" in rest) {
-    parts.push(String(rest.from) + " → " + String(rest.to));
-    delete rest.from;
-    delete rest.to;
-  }
-  if (rest.fields && typeof rest.fields === "object") rest = rest.fields;
-  else if (rest.changes && typeof rest.changes === "object") rest = rest.changes;
-  Object.keys(rest).forEach(function (k) {
-    var v = rest[k];
-    if (v && typeof v === "object" && "old" in v && "new" in v) {
-      v = String(v.old) + " → " + String(v["new"]);
-    } else if (v !== null && typeof v === "object") {
-      v = JSON.stringify(v);
-    }
-    v = String(v);
-    if (v.length > 140) v = v.slice(0, 140) + "…";
-    parts.push(k + ": " + v);
-  });
-  return parts.join(" · ");
-}
-
 function renderDetailEvents() {
   var list = $("detail-events");
   list.textContent = "";
@@ -157,15 +134,16 @@ function renderDetailEvents() {
     list.append(el("li", "muted", "No events yet"));
     return;
   }
+  var t = findTask(state.openId);
   state.detailEvents.forEach(function (ev) {
+    // The same sentences as the Activity feed (feed.js).
     var li = el("li");
-    li.append(el("span", "kind", ev.kind));
+    if (isAlert(ev)) li.dataset.tone = "alert";
+    li.append(sentence("ev-text", ev, t && t.title));
     var tm = el("time", null, ago(ev.ts));
     tm.dateTime = ev.ts || "";
     tm.title = when(ev.ts);
     li.append(tm);
-    var text = describeEvent(ev);
-    if (text) li.append(el("span", "data", text));
     list.append(li);
   });
 }
