@@ -52,6 +52,8 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm merge SLUG [--no-tests]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree and mark the task `done` |
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
+| `pm status --all` / `pm status --squads` | one standup across every project (needs-you first) / one line per squad of this project |
+| `pm gc [--apply]` | list worker worktrees under `~/projects/.pm-worktrees/<project>/` that are merged or gone; `--apply` removes those (never unmerged, dirty or active ones) |
 | `pm run start SLUG [--model M] [--note TEXT] [--force]` | record that a worker started on a task (errors if a run is still open; `--force` abandons it) |
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
@@ -104,6 +106,8 @@ Then read `pm status --json` and `pm log --json` (board edits are logged with so
    - Keep each task to its own files where you can, so tasks run in parallel without conflicts. If two tasks must change the same file, make one depend on the other.
    - Give each task a done definition that can be checked. "Works" is not one; "`npm test` passes and the new endpoint returns 404 for unknown ids" is.
    - Don't duplicate open tasks; extend them instead.
+   - Watch shared registries: lists every feature appends to (DB migrations, plugin or route lists, settings schemas) collide across parallel branches. Two tasks that each add a numbered migration must depend on each other; plain list appends are fine in parallel but expect a trivial conflict at merge. Prefer designs that avoid a migration (e.g. storing history as events) when they're just as good.
+   - Mark real dependencies only. A dependency that exists just to order merges can be dropped if the tasks touch different files: put new code in new modules with a one-line registration, and resolve the small overlap at merge.
 4. Cut the work into sprints: the first sprint is the smallest increment that works end to end; 1-2 planned sprints after it hold the rest. Give each a one-line goal.
 5. Write the brief (`pm project set --goal ... --base ... --test-cmd ... --conventions ...`), add the sprints (`pm sprint add "Sprint 1" --goal ...`, then the planned ones), `pm sprint start` the first, and add the tasks with `pm task add ... --sprint NAME` so every task has a sprint.
 6. Show the plan as a short list grouped by sprint: priority, title, dependencies, and the board link. Then start delegating; don't wait for a go-ahead.
@@ -112,12 +116,15 @@ Then read `pm status --json` and `pm log --json` (board edits are logged with so
 
 - **Ready** means what `pm next --json` returns: status `backlog`, every dependency `done`, owner not `you`, in the active sprint, already ordered P0, P1, P2. Take P2 only when no P0/P1 is ready. Don't start tasks from other sprints; if one must happen now, move it into the active sprint first (`pm task update <slug> --sprint <active>`).
 - Re-read state first (`pm status --json`). Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Record each run with `pm run start <slug> --model <worker_model>` (add `--note` for a follow-up's purpose), then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
+- **Keep the slots full.** If fewer tasks are ready than `max_workers`, look for tasks that are blocked only by merge order (see step 2) or are ready in the next planned sprint, move them into the active sprint, and start them too.
 - Workers run in the background and you're notified as each one finishes. Don't poll and don't wait idle: groom the upcoming sprints while they run (see *Sprints*).
+- **Changing a running worker's scope:** if the user changes direction, or a task's scope changes while its worker runs, send that worker the change with `SendMessage` (its agent id from the launch) instead of waiting for it to finish the old brief.
 - Each worker's prompt must stand on its own, because the worker sees nothing else:
   - the project goal in one line, and this task's title, detail and done definition;
   - the relevant files, conventions and `test_cmd` from your look at the repo;
+  - what else is running: for each other in-progress task, which files or functions it is changing, and where this worker should put its code to stay clear of them (new modules, a one-line registration, an append at a stated place). Mention any shared list it will append to;
   - setup: "First create your own worktree and work only in it: `git -C <repo root> worktree add ~/projects/.pm-worktrees/<project>/<slug> -b pm/<slug> <base>`, then work in that directory. Don't touch the main checkout." For a follow-up on an existing branch: reuse its worktree if it still exists, else `git -C <repo root> worktree add ~/projects/.pm-worktrees/<project>/<slug> pm/<slug>`;
-  - "Commit all your work on `pm/<slug>` with clear messages, each ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Run `<test_cmd>` before finishing. Don't push, open PRs, merge, touch `<base>`, or remove your worktree. Stay inside this task's scope. If you find other problems, list them; don't fix them.";
+  - "Commit all your work on `pm/<slug>` with clear messages, each ending with these lines: <the commit attribution lines your own instructions currently require, copied exactly>. Run `<test_cmd>` before finishing. Don't push, open PRs, merge, touch `<base>`, or remove your worktree. Stay inside this task's scope. If you find other problems, list them; don't fix them.";
   - "Finish with: branch name, files changed, test output (pass/fail counts), and anything you left undone or are unsure about."
 
 ## 4. Review
@@ -142,7 +149,8 @@ Then pick one outcome and record it with `pm`, first closing the run with `pm ru
 - **Fixable:** start a new worker on the same branch with specific feedback ("on `pm/<slug>`, fix X in file:line"), or fix a trivial issue yourself in that branch's worktree and commit it.
 - **Wrong approach, or needs a decision:** `pm task move <slug> blocked --owner you`, and set notes to the exact question with the options. Keep working on other tasks.
 - **Worker made no commits:** move it back to `backlog` with a note saying why, and don't retry the same prompt unchanged.
-- **Conflicts:** resolve a trivial one yourself on the branch (merge `<base>` into it in its worktree, commit), then review again. If it isn't trivial, ask.
+- **Conflicts:** branches go stale while other work merges, so `pm merge` may refuse with a conflict that wasn't there at review. In the branch's worktree, merge `<base>` into it, resolve, run `test_cmd`, commit, then `pm merge` again. Resolve it yourself when both sides are independent additions (two entries appended to the same list, two rows added to a table). When both sides changed the same logic, abort your merge (`git merge --abort`) and send the branch to a worker with a brief describing both changes and how they must combine. Ask the user only if the right combination is a product decision.
+- **Migrations on user data:** before merging a branch that migrates data the user relies on (a database, config, stored files), back it up and say where the backup is.
 
 Issues a worker reported outside its scope become new `P2` backlog tasks (`pm task add ... --priority P2`).
 
