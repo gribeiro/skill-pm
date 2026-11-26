@@ -190,9 +190,10 @@ def _field_args(p, add):
     p.add_argument("--api-key-env", dest="api_key_env", metavar="VAR",
                    help="env var holding the key (wins over a stored key "
                         "when set)")
-    p.add_argument("--runner", metavar="CMD",
-                   help="how workers run it (agent = Claude Code's Agent "
-                        "tool)")
+    p.add_argument("--runner", metavar="KIND",
+                   help="how workers run it: agent (Claude Code's Agent "
+                        "tool), claude, codex or command (pm worker "
+                        "launch; empty = by provider)")
     p.add_argument("--option", action="append", metavar="KEY=VALUE",
                    help="extra setting (VALUE is JSON, else a string); "
                         "repeatable; never put a key here")

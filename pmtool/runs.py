@@ -103,9 +103,13 @@ def _finish(conn, project, t, run, outcome, verdict):
     return data
 
 
-def start_run(conn, project, slug, model=None, note=None, force=False):
+def start_run(conn, project, slug, model=None, note=None, force=False,
+              extra=None):
     """Log a ``run_start``; returns ``{run, model, note, abandoned}`` where
-    ``abandoned`` is the finish data logged for an open run (``force``)."""
+    ``abandoned`` is the finish data logged for an open run (``force``).
+    ``extra``: more event data (``pm worker launch`` adds ``runner``,
+    ``pid``, ``transcript``, ...); it can't replace ``run``, ``model`` or
+    ``note``."""
     t = _task(conn, project, slug)
     runs = list_runs(conn, project, t["slug"])
     abandoned = None
@@ -119,9 +123,10 @@ def start_run(conn, project, slug, model=None, note=None, force=False):
         abandoned = _finish(conn, project, t, open_run, "abandoned",
                             "abandoned by a forced new start")
     n = 1 + sum(1 for e in _run_events(conn, t["id"]) if e["kind"] == START)
-    data = {"run": n, "model": model, "note": note}
+    data = dict(extra or {})
+    data.update({"run": n, "model": model, "note": note})
     db.log_event(conn, project, START, t["id"], data)
-    return dict(data, abandoned=abandoned)
+    return {"run": n, "model": model, "note": note, "abandoned": abandoned}
 
 
 def finish_run(conn, project, slug, outcome, verdict=None):

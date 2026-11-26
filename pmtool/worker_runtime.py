@@ -1,0 +1,619 @@
+"""``pm worker launch|ps|logs|stop``: run task workers on registered
+models that Claude Code's Agent tool can't run (OpenAI, local servers,
+any CLI). Standard library only.
+
+A launch makes (or reuses) the task's worktree
+``~/projects/.pm-worktrees/<project>/<slug>`` on branch ``pm/<slug>``,
+writes the brief to a run directory next to the DB (never in the
+worktree), and starts the model's **runner** detached with cwd = the
+worktree and stdout+stderr in a transcript file. The runner runs under
+:mod:`pmtool.worker_wrap`, which records its exit code. The run is
+recorded as a ``run_start`` event with ``runner``, ``pid``,
+``transcript``, ``brief_file``, ``worktree`` and ``format`` added.
+
+Runner kinds (the model's ``runner`` column; ``""`` = by provider):
+
+* ``agent`` - Claude Code's Agent tool (the seeded Claude models); not
+  launched here.
+* ``claude`` - ``claude -p <brief>`` headless, stream-json, dontAsk, a
+  tight tool allow-list (default for provider ``anthropic``).
+* ``codex`` - ``codex exec ... -`` with the brief on stdin (default for
+  ``openai`` and ``openai-compatible``). Built from the Codex docs; not
+  tried against a real ``codex`` binary.
+* ``command`` - the argv template in ``options.command`` (default for
+  provider ``command``).
+
+``options`` settings: ``command`` (argv list, or a string split like a
+shell would, never run by one) overrides any kind's template;
+placeholders ``{worktree} {brief_file} {brief} {model} {base_url}
+{max_turns} {slug}``. ``stdin``: ``"brief"`` or ``"none"``. ``env``:
+``{"api_key": NAME | [NAMES], "base_url": NAME | [NAMES]}``, the variables
+the key and base URL go in. ``allow``: extra ``--allowedTools`` entries
+(``claude``).
+
+**The API key reaches the child only through its environment**: never
+argv, the brief, a file written here, the run record or an event. Dry
+runs and records show env var *names* only.
+
+State: ``<state>/workers/<project>/<slug>.json`` (the task's latest
+launch) and ``<state>/workers/<project>/<slug>/run-<n>/`` (``brief.md``,
+``transcript.log``, ``exit.json``), ``<state>`` as for squads. Exit is
+noticed lazily (``pm worker ps``, ``stop``, ``launch``, ``pm recover``).
+Exit 0 leaves the run open for the PM's review (``pm run finish``); any
+other end (non-zero, a signal, no exit record) is recorded once as a
+``run_finish`` with outcome ``failed`` and a verdict saying how, and
+``pm worker stop`` records one with outcome ``abandoned``. No new event
+kinds.
+"""
+
+import os
+import re
+import shlex
+import shutil
+import sys
+
+from pmtool import cli, db, gitops, model_registry, runs, secrets_store
+from pmtool import squad_runtime as sr
+
+KINDS = ("agent", "claude", "codex", "command")
+DEFAULT_KIND = {"anthropic": "claude", "openai": "codex",
+                "openai-compatible": "codex", "command": "command"}
+DEFAULT_MAX_TURNS = 200
+WORKER_TOOLS = ("Bash", "Read", "Write", "Edit", "Glob", "Grep")
+WRAP = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                    "worker_wrap.py")
+# Default env var names for the key and base URL, by provider; a model's
+# options.env overrides them.
+KEY_ENV = {"anthropic": ["ANTHROPIC_API_KEY"],
+           "openai": ["OPENAI_API_KEY"],
+           "openai-compatible": ["OPENAI_API_KEY"],
+           "command": ["PM_WORKER_API_KEY"]}
+BASE_ENV = {"anthropic": ["ANTHROPIC_BASE_URL"],
+            "openai": ["OPENAI_BASE_URL"],
+            "openai-compatible": ["OPENAI_BASE_URL"],
+            "command": ["PM_WORKER_BASE_URL"]}
+# codex exec authenticates with CODEX_API_KEY (its non-interactive docs).
+KIND_KEY_ENV = {"codex": ["CODEX_API_KEY"]}
+STOP_TEXT = {
+    "error": "exited with an error",
+    "interrupted": "ended by a signal",
+    "killed": "gone without an exit record (killed or crashed)",
+    "stopped": "stopped with pm worker stop",
+    "max_turns": "stopped at the turn cap (pass a higher --max-turns)",
+    "budget": "stopped at the budget cap",
+}
+_ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
+_PLACEHOLDER = re.compile(
+    r"\{(worktree|brief_file|brief|model|base_url|max_turns|slug)\}")
+
+
+def claude_bin():
+    return sr.claude_bin()
+
+
+def codex_bin():
+    return os.environ.get("PM_CODEX_BIN") or "codex"
+
+
+# ---------------------------------------------------------------- paths
+
+def worker_dir(project):
+    return os.path.join(sr.state_dir(), "workers", project)
+
+
+def state_file(project, slug):
+    return os.path.join(worker_dir(project), slug + ".json")
+
+
+def run_dir(project, slug, run):
+    return os.path.join(worker_dir(project), slug, "run-%d" % run)
+
+
+def worktree_path(project, slug):
+    from pmtool import gc  # gc imports cli; keep the import lazy
+    return os.path.join(gc.default_root(project), slug)
+
+
+def read_state(project, slug):
+    return sr.read_json(state_file(project, slug))
+
+
+def write_state(project, slug, data):
+    sr.write_json(state_file(project, slug), data)
+
+
+# ---------------------------------------------------------------- runner
+
+def runner_kind(m, override=None):
+    """The runner kind for model row ``m`` (``override`` wins)."""
+    kind = override or m.get("runner") or DEFAULT_KIND.get(m["provider"])
+    if kind not in KINDS:
+        raise ValueError("model %r has runner %r; pm worker knows %s (set "
+                         "it with `pm model update %s --runner KIND`)"
+                         % (m["name"], kind, ", ".join(KINDS), m["name"]))
+    if kind == "agent":
+        raise cli.PMError(
+            "model %r runs through Claude Code's Agent tool (runner agent); "
+            "start its worker with the Agent tool, or pass --runner claude "
+            "to run it headless" % m["name"])
+    return kind
+
+
+def _template(m, kind, allowed):
+    """``(argv template, stdin)`` for ``kind``; ``options.command``
+    overrides the template."""
+    opts = m.get("options") or {}
+    cmd = opts.get("command")
+    stdin = {"codex": "brief"}.get(kind, "none")
+    if cmd is not None:
+        if isinstance(cmd, str):
+            try:
+                cmd = shlex.split(cmd)
+            except ValueError as e:
+                raise ValueError("model %r options.command: %s"
+                                 % (m["name"], e))
+        if not (isinstance(cmd, list) and cmd
+                and all(isinstance(a, str) for a in cmd) and cmd[0]):
+            raise ValueError("model %r options.command must be a non-empty "
+                             "list of strings" % m["name"])
+        tpl = list(cmd)
+    elif kind == "claude":
+        tpl = [claude_bin(), "-p", "{brief}", "--model", "{model}",
+               "--max-turns", "{max_turns}", "--output-format",
+               "stream-json", "--verbose", "--permission-mode", "dontAsk",
+               "--strict-mcp-config", "--tools", ",".join(WORKER_TOOLS),
+               "--allowedTools"] + list(allowed)
+    elif kind == "codex":
+        tpl = [codex_bin(), "exec", "--model", "{model}", "--cd",
+               "{worktree}", "--sandbox", "workspace-write", "--json",
+               "--skip-git-repo-check", "-"]
+    else:
+        raise ValueError("model %r has runner command but no command: set "
+                         "one with `pm model update %s --option "
+                         "'command=[\"my-agent\", \"--prompt-file\", "
+                         "\"{brief_file}\"]'`" % (m["name"], m["name"]))
+    stdin = opts.get("stdin", stdin)
+    if stdin not in ("brief", "none"):
+        raise ValueError("model %r options.stdin must be \"brief\" or "
+                         "\"none\"" % m["name"])
+    return tpl, stdin
+
+
+def allow_list(test_cmd=None, extra=()):
+    """The ``claude`` runner's ``--allowedTools``: the squad's tight Bash
+    patterns (git, pm, the project's test_cmd) plus the file tools."""
+    out = list(sr._BASH_ALLOW["tight"])
+    if test_cmd and test_cmd.strip():
+        out.append("Bash(%s*)" % test_cmd.strip())
+    out += [t for t in WORKER_TOOLS if t != "Bash"]
+    for a in extra or ():
+        if not isinstance(a, str) or not a.strip():
+            continue
+        a = a.strip()
+        if any(f in a for f in sr.FORBIDDEN_FLAGS):
+            raise ValueError("refusing allow entry %r" % a)
+        if a not in out:
+            out.append(a)
+    return out
+
+
+def fill(tpl, values):
+    """Substitute placeholders in each argv element in one pass (so text
+    in a value is never substituted again)."""
+    return [_PLACEHOLDER.sub(lambda mt: values[mt.group(1)], a) for a in tpl]
+
+
+def _names(m, opt, defaults):
+    env = (m.get("options") or {}).get("env") or {}
+    if not isinstance(env, dict):
+        raise ValueError("model %r options.env must be an object"
+                         % m["name"])
+    names = env.get(opt, defaults)
+    if isinstance(names, str):
+        names = [names] if names else []
+    if not isinstance(names, list) or not all(
+            isinstance(n, str) and _ENV_NAME.match(n) for n in names):
+        raise ValueError("model %r options.env.%s must be env var names"
+                         % (m["name"], opt))
+    return list(names)
+
+
+def child_env(conn, m, kind, extra):
+    """``(env, set_names, dropped, has_key)``. ``env`` is the parent's
+    environment minus the Claude session's variables (as squad leads),
+    plus PM_DB/PM_HOME, ``extra`` and the model's base URL and API key in
+    their variables. Only names are returned besides ``env``."""
+    env, overrides, dropped = sr.lead_env()
+    names = set(overrides) | set(extra)
+    env.update(extra)
+    prov = m["provider"]
+    if m.get("base_url"):
+        for n in _names(m, "base_url", BASE_ENV.get(prov, [])):
+            env[n] = m["base_url"]
+            names.add(n)
+    key_names = _names(m, "api_key",
+                       KEY_ENV.get(prov, []) + KIND_KEY_ENV.get(kind, []))
+    key = model_registry.resolve_key(conn, m["name"])
+    if key:
+        for n in key_names:
+            env[n] = key
+            names.add(n)
+    return env, sorted(names), dropped, bool(key)
+
+
+def build(ctx, m, kind, slug, worktree, brief_file, brief, max_turns):
+    """``(argv, shown_argv, stdin)``: ``shown_argv`` has the brief text
+    replaced by a pointer to its file (what records and dry runs show)."""
+    proj = db.get_project(ctx.conn, ctx.project) or {}
+    allowed = allow_list(proj.get("test_cmd"),
+                         (m.get("options") or {}).get("allow") or ())
+    tpl, stdin = _template(m, kind, allowed)
+    values = {"worktree": worktree, "brief_file": brief_file,
+              "brief": brief, "model": m.get("model_id") or m["name"],
+              "base_url": m.get("base_url") or "",
+              "max_turns": str(max_turns), "slug": slug}
+    argv = fill(tpl, values)
+    shown = fill(tpl, dict(values, brief="<brief: %s>" % brief_file))
+    for a in argv:
+        if any(f in a for f in sr.FORBIDDEN_FLAGS):
+            raise ValueError("refusing to pass %r to the runner" % a)
+    return argv, shown, stdin
+
+
+# ---------------------------------------------------------------- liveness
+
+def wrapper_alive(pid):
+    """The pid exists and is a worker_wrap process (guards pid reuse)."""
+    if not sr.pid_exists(pid):
+        return False
+    cmd = sr.cmdline(pid)
+    return bool(cmd) and "worker_wrap" in cmd and "<defunct>" not in cmd
+
+
+def _exit_info(st):
+    return sr.read_json(st["exit_file"]) if st.get("exit_file") else {}
+
+
+def stop_reason(st, ex, totals=None):
+    """Why an ended worker ended, if not a clean exit 0; else None."""
+    if st.get("stopped"):
+        return "stopped"
+    if totals and totals.get("stop_reason") in ("max_turns", "budget"):
+        return totals["stop_reason"]
+    if not ex:
+        return "killed"
+    if ex.get("signal") or ex.get("signals_received"):
+        return "interrupted"
+    if ex.get("returncode") != 0:
+        return "error"
+    return None
+
+
+def _totals(st):
+    if st.get("format") != "stream-json":
+        return None
+    return sr.session_totals(st.get("transcript"))
+
+
+def refresh(ctx, slug, st=None):
+    """Read worker ``slug``'s state, noticing an exit. A clean exit (0)
+    leaves the run open for review; any other end closes it as
+    ``failed`` (a ``run_finish`` whose verdict says why), once. Returns the
+    state with ``alive`` set, or ``{}`` if the task never had a pm
+    worker."""
+    st = read_state(ctx.project, slug) if st is None else st
+    if not st:
+        return {}
+    alive = bool(st.get("pid")) and st.get("status") == "running" and \
+        wrapper_alive(st["pid"])
+    st["alive"] = alive
+    if alive or st.get("status") != "running":
+        return st
+    ex = _exit_info(st)
+    totals = _totals(st)
+    reason = stop_reason(st, ex, totals)
+    st.update({"status": "exited" if reason is None else "failed",
+               "exit_code": ex.get("returncode"), "signal": ex.get("signal"),
+               "ended": ex.get("ended") or db.now(), "stop_reason": reason})
+    if reason is not None:
+        st["run_closed"] = _close_run(ctx, slug, st, "failed")
+    _save(ctx, slug, st)
+    return st
+
+
+def _close_run(ctx, slug, st, outcome):
+    """Finish the worker's run (if it is still the task's open one) with
+    a verdict naming how the worker ended; returns the run number or
+    None."""
+    open_runs = [r for r in runs.list_runs(ctx.conn, ctx.project, slug)
+                 if r["finished"] is None]
+    if not open_runs or open_runs[-1]["run"] != st.get("run"):
+        return None
+    runs.finish_run(ctx.conn, ctx.project, slug, outcome,
+                    verdict="pm worker: " + exit_text(st))
+    return st.get("run")
+
+
+def _save(ctx, slug, st):
+    write_state(ctx.project, slug, {k: v for k, v in st.items()
+                                    if k != "alive"})
+
+
+def exit_text(st):
+    """How an ended worker ended, e.g. ``exited 0`` or ``exited with an
+    error (exit 3)``."""
+    reason = st.get("stop_reason")
+    if not reason:
+        return "exited 0"
+    text = STOP_TEXT.get(reason, reason)
+    if st.get("exit_code") not in (None, 0):
+        text += " (exit %s)" % st["exit_code"]
+    return text
+
+
+def recover_info(ctx, slug):
+    """For ``pm recover``: None if the task has no pm worker, else
+    ``{alive, status, pid, run, exit_code, stop_reason, transcript, model,
+    runner, run_closed}``."""
+    st = refresh(ctx, slug)
+    if not st:
+        return None
+    return {k: st.get(k) for k in ("alive", "status", "pid", "run",
+                                   "exit_code", "stop_reason", "transcript",
+                                   "model", "runner", "run_closed")}
+
+
+# ---------------------------------------------------------------- commands
+
+def _read_brief(args):
+    if args.brief:
+        with open(os.path.expanduser(args.brief), encoding="utf-8") as f:
+            text = f.read()
+    elif sys.stdin is None or sys.stdin.isatty():
+        raise ValueError("no brief: pass --brief FILE or pipe it on stdin")
+    else:
+        text = sys.stdin.read()
+    if not text.strip():
+        raise ValueError("the brief is empty")
+    return text
+
+
+def cmd_launch(ctx, args):
+    proj = ctx.require_project()
+    t = cli._get_task(ctx, args.slug)
+    slug = t["slug"]
+    if t["status"] == "done":
+        raise cli.PMError("task %s is done" % slug)
+    if t.get("owner") == "you":
+        raise cli.PMError("task %s is owned by you (the user is holding it)"
+                          % slug)
+    name = args.model or proj.get("worker_model") or "opus"
+    m = model_registry.get(ctx.conn, name)
+    if not m["enabled"]:
+        raise cli.PMError("model %r is disabled (pm model enable %s)"
+                          % (name, name))
+    kind = runner_kind(m, args.runner)
+    max_turns = args.max_turns if args.max_turns is not None \
+        else DEFAULT_MAX_TURNS
+    if max_turns < 1:
+        raise ValueError("--max-turns must be at least 1")
+    brief = _read_brief(args)
+
+    st = refresh(ctx, slug)
+    if st.get("alive"):
+        raise cli.PMError("a worker for %s is already running (pid %s); "
+                          "stop it with `pm worker stop %s`"
+                          % (slug, st["pid"], slug))
+    run_list = runs.list_runs(ctx.conn, ctx.project, slug)
+    open_runs = [r for r in run_list if r["finished"] is None]
+    if open_runs and not args.force and not args.dry_run:
+        raise ValueError(
+            "task %r has an unfinished run #%d (started %s); finish it with "
+            "`pm run finish` or pass --force to abandon it"
+            % (slug, open_runs[-1]["run"], open_runs[-1]["started"]))
+    n = len(run_list) + 1
+
+    root = gitops.main_worktree(ctx.repo_root())
+    base = cli._base_branch(ctx, root)
+    branch = t["branch"] or "pm/" + slug
+    wt = gitops.worktree_for_branch(root, branch) or \
+        worktree_path(ctx.project, slug)
+    rdir = run_dir(ctx.project, slug, n)
+    brief_file = os.path.join(rdir, "brief.md")
+    transcript = os.path.join(rdir, "transcript.log")
+    exit_file = os.path.join(rdir, "exit.json")
+    argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, brief,
+                               max_turns)
+    extra = {"PM_WORKER_TASK": slug, "PM_WORKER_RUN": str(n),
+             "PM_WORKER_BRIEF": brief_file,
+             "PM_WORKER_MODEL": m.get("model_id") or m["name"]}
+    env, env_set, dropped, has_key = child_env(ctx.conn, m, kind, extra)
+    opts = m.get("options") or {}
+    fmt = opts.get("format") or ("stream-json" if kind == "claude" and
+                                 "command" not in opts else "text")
+    if fmt not in ("stream-json", "text"):
+        raise ValueError("model %r options.format must be \"stream-json\" "
+                         "or \"text\"" % m["name"])
+    info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
+            "argv": shown, "cwd": wt, "worktree": wt, "branch": branch,
+            "base": base, "brief_file": brief_file, "transcript": transcript,
+            "stdin": stdin, "env_set": env_set, "env_dropped": dropped,
+            "has_key": has_key, "format": fmt}
+    exe = shutil.which(argv[0])
+    if args.dry_run:
+        info["dry_run"] = True
+        info["exe_found"] = exe is not None
+        lines = ["argv: " + shlex.join(shown),
+                 "cwd: %s%s" % (wt, "" if os.path.isdir(wt) else
+                                " (would be created: %s from %s)"
+                                % (branch, base)),
+                 "stdin: " + ("the brief file" if stdin == "brief"
+                              else "/dev/null"),
+                 "env set (names only): " + " ".join(env_set),
+                 "brief: %s" % brief_file, "transcript: %s" % transcript]
+        if dropped:
+            lines.append("env dropped: " + ", ".join(dropped))
+        if not has_key:
+            lines.append("note: no API key for model %s (pm model set-key "
+                         "%s%s)" % (m["name"], m["name"],
+                                    ", or set " + m["api_key_env"]
+                                    if m.get("api_key_env") else ""))
+        if exe is None:
+            lines.append("note: runner executable %r not found" % argv[0])
+        return info, "\n".join(lines)
+    if exe is None:
+        raise cli.PMError("runner executable %r not found on PATH (model "
+                          "%s, runner %s)" % (argv[0], m["name"], kind))
+
+    made = gitops.ensure_worktree(root, branch, wt, base)
+    wt = made["path"]
+    if wt != info["cwd"]:
+        argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file,
+                                   brief, max_turns)
+        info.update(argv=shown, cwd=wt, worktree=wt)
+    os.makedirs(rdir, exist_ok=True)
+    with open(brief_file, "w", encoding="utf-8") as f:
+        f.write(brief)
+    wrap = [sys.executable, "-I", WRAP, exit_file,
+            brief_file if stdin == "brief" else "-", "--", exe] + argv[1:]
+    try:
+        pid = sr._spawn(wrap, wt, transcript, transcript, env)
+    finally:
+        env = None
+    if t["status"] != "in_progress" or t["owner"] != "worker" or \
+            t["branch"] != branch:
+        db.update_task(ctx.conn, ctx.project, slug, status="in_progress",
+                       owner="worker", branch=branch)
+    rec = {"runner": kind, "pid": pid, "transcript": transcript,
+           "brief_file": brief_file, "worktree": wt, "format": fmt,
+           "argv": shown, "env_set": env_set}
+    started = runs.start_run(ctx.conn, ctx.project, slug, model=m["name"],
+                             note=args.note or "pm worker launch (%s)" % kind,
+                             force=args.force, extra=rec)
+    st = {"slug": slug, "run": started["run"], "model": m["name"],
+          "runner": kind, "pid": pid, "status": "running",
+          "started": db.now(), "transcript": transcript,
+          "brief_file": brief_file, "exit_file": exit_file, "worktree": wt,
+          "branch": branch, "argv": shown, "env_set": env_set,
+          "format": fmt, "max_turns": max_turns}
+    write_state(ctx.project, slug, st)
+    info.update(pid=pid, run=started["run"],
+                created_worktree=made["created_worktree"],
+                created_branch=made["created_branch"])
+    return info, ("launched worker %s on %s: pid %d, run #%d, runner %s\n"
+                  "  worktree: %s\n  transcript: %s"
+                  % (slug, m["name"], pid, started["run"], kind, wt,
+                     transcript))
+
+
+ROW_KEYS = ("slug", "run", "model", "runner", "status", "pid", "alive",
+            "exit_code", "signal", "stop_reason", "started", "ended",
+            "worktree", "branch", "transcript", "brief_file", "format",
+            "run_closed")
+
+
+def _row(ctx, slug):
+    st = refresh(ctx, slug)
+    row = {k: st.get(k) for k in ROW_KEYS}
+    row["alive"] = bool(st.get("alive"))
+    totals = _totals(st)
+    row["turns"] = totals["turns"] if totals else None
+    row["cost_usd"] = totals["cost_usd"] if totals else None
+    return row
+
+
+def fmt_row(r):
+    bits = [r["status"], "run #%s" % r["run"], r["model"], r["runner"]]
+    if r["pid"]:
+        bits.append("pid %s %s" % (r["pid"], "alive" if r["alive"]
+                                   else "dead"))
+    if r["exit_code"] is not None:
+        bits.append("exit %s" % r["exit_code"])
+    line = "%s  (%s)" % (r["slug"], "; ".join(str(b) for b in bits))
+    if r["stop_reason"]:
+        line += "\n  %s" % STOP_TEXT.get(r["stop_reason"], r["stop_reason"])
+    if r["turns"] is not None:
+        line += "\n  session: %s turns, $%s" % (r["turns"], r["cost_usd"])
+    line += "\n  transcript: %s" % r["transcript"]
+    return line
+
+
+def _slugs(project):
+    try:
+        names = os.listdir(worker_dir(project))
+    except OSError:
+        return []
+    return sorted(n[:-5] for n in names if n.endswith(".json"))
+
+
+def cmd_ps(ctx, args):
+    ctx.require_project()
+    rows = [_row(ctx, s) for s in _slugs(ctx.project)]
+    rows = [r for r in rows if r["slug"]]
+    text = "\n".join(fmt_row(r) for r in rows) or "no workers"
+    return {"project": ctx.project, "workers": rows}, text
+
+
+def _require_state(ctx, slug):
+    ctx.require_project()
+    slug = cli._get_task(ctx, slug)["slug"]
+    st = refresh(ctx, slug)
+    if not st:
+        raise cli.PMError("task %s has no pm worker (pm worker launch %s)"
+                          % (slug, slug))
+    return slug, st
+
+
+def cmd_stop(ctx, args):
+    slug, st = _require_state(ctx, args.slug)
+    pid = st.get("pid")
+    out = {"slug": slug, "pid": pid, "run": st.get("run"), "signals": []}
+    if not st.get("alive"):
+        out.update(was_running=False, status=st.get("status"),
+                   stop_reason=st.get("stop_reason"))
+        return out, "worker %s was not running (%s)" % (slug, st["status"])
+    st["stopped"] = True
+    _save(ctx, slug, st)
+    gone, out["signals"] = sr.terminate(pid, kill=os.killpg)
+    if not gone:
+        raise cli.PMError("worker pid %s did not exit after %s"
+                          % (pid, ", ".join(out["signals"])))
+    ex = _exit_info(st)
+    st.update({"status": "failed", "stop_reason": "stopped",
+               "exit_code": ex.get("returncode"), "signal": ex.get("signal"),
+               "ended": ex.get("ended") or db.now(), "alive": False})
+    st["run_closed"] = _close_run(ctx, slug, st, "abandoned")
+    _save(ctx, slug, st)
+    out.update(was_running=True, status="failed", stop_reason="stopped",
+               exit_code=st["exit_code"], run_closed=st["run_closed"])
+    return out, "stopped worker %s (pid %s, %s)%s" % (
+        slug, pid, " then ".join(out["signals"]),
+        "; run #%s abandoned" % st["run_closed"] if st["run_closed"]
+        else "")
+
+
+def _redact(conn, model, lines):
+    try:
+        key = model_registry.resolve_key(conn, model) if model else None
+    except (KeyError, OSError, ValueError):
+        key = None
+    if not key:
+        return lines
+    return [secrets_store.redact(x, key) for x in lines]
+
+
+def cmd_logs(ctx, args):
+    slug, st = _require_state(ctx, args.slug)
+    log = st.get("transcript")
+    if not log or not os.path.exists(log):
+        raise cli.PMError("no transcript for worker %s yet" % slug)
+    if args.lines < 1:
+        raise ValueError("--lines must be at least 1")
+    raw = sr._tail_lines(log)
+    lines = raw
+    if not args.raw and st.get("format") == "stream-json":
+        lines = sr.summarize(raw) or raw
+    lines = _redact(ctx.conn, st.get("model"), lines[-args.lines:])
+    return ({"slug": slug, "run": st.get("run"), "transcript": log,
+             "raw": bool(args.raw), "lines": lines},
+            "\n".join(lines) or "(transcript is empty)")
