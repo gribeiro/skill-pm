@@ -1165,9 +1165,11 @@ def log_event(conn, project, kind, task_id=None, data=None):
         return _log(conn, project, kind, task_id, data)
 
 
-def list_events(conn, project=None, task_id=None, limit=50, since=None):
+def list_events(conn, project=None, task_id=None, limit=50, since=None,
+                skip_kinds=()):
     """Events, newest first; or with ``since``, those with id > since,
-    oldest first (for polling). ``limit`` applies in SQL either way."""
+    oldest first (for polling). ``limit`` applies in SQL either way, after
+    leaving out events whose kind is in ``skip_kinds``."""
     if since is not None:
         if (isinstance(since, bool) or not isinstance(since, int)
                 or since < 0):
@@ -1183,6 +1185,9 @@ def list_events(conn, project=None, task_id=None, limit=50, since=None):
     if since is not None:
         where.append("id > ?")
         args.append(since)
+    if skip_kinds:
+        where.append("kind NOT IN (%s)" % ",".join("?" * len(skip_kinds)))
+        args.extend(skip_kinds)
     sql = "SELECT * FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)
