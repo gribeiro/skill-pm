@@ -15,7 +15,10 @@ class TestServicePMName(unittest.TestCase):
     def test_page_title_and_header(self):
         page = board_files.page()
         self.assertIn("<title>ServicePM</title>", page)
-        self.assertRegex(page, r'<h1><a href="/" data-route>ServicePM</a></h1>')
+        # The header link holds the logo mark (decorative svg) and the name
+        # (tests/test_servicepm_logo.py checks the link's accessible name).
+        self.assertRegex(page, r'<h1><a href="/" data-route><svg [^>]*aria-hidden="true"'
+                               r'.*?</svg><span class="brand-name">ServicePM</span></a></h1>')
         self.assertNotIn("PM Local Board", page)
         self.assertNotIn("PM Board", page)
 
@@ -27,7 +30,10 @@ class TestServicePMName(unittest.TestCase):
 
     def test_cli_help_and_readme(self):
         self.assertIn("ServicePM", cli.build_parser().description)
-        self.assertEqual((ROOT / "README.md").read_text().splitlines()[0], "# ServicePM")
+        # The README opens with the logo, whose alt text is the name.
+        first = (ROOT / "README.md").read_text().splitlines()[0]
+        self.assertTrue(first.startswith("<h1><picture>"), first)
+        self.assertIn('alt="ServicePM"', first)
 
     def test_internal_names_kept(self):
         self.assertEqual(secrets_store.SERVICE, "claude-pm")

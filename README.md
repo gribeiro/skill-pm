@@ -1,4 +1,4 @@
-# ServicePM
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="pmtool/static/logo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="pmtool/static/logo-light.svg"><img src="pmtool/static/logo-light.svg" alt="ServicePM" width="342" height="64"></picture></h1>
 
 ServicePM (`pm`) is an autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and Claude plans the goal into tasks, runs worker agents on them in their own git worktrees, reviews and merges their branches, and keeps going until the goal is done.
 
