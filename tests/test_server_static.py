@@ -12,7 +12,8 @@ MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
            "runs.js",
            "sprint.js",
            "feed.js",
-           "deps.js")
+           "deps.js",
+           "filter.js")
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js",)
 MAX_LINES = 400
