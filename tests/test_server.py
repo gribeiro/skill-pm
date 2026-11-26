@@ -361,7 +361,7 @@ class TestRouting(ServerTestCase):
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.getheader("Content-Type").startswith("text/html"))
         # Absolute asset paths, so /squad/<name> loads them too.
-        self.assertIn(b'<script src="/app.js"></script>', data)
+        self.assertIn(b'<script type="module" src="/app.js"></script>', data)
         self.assertIn(b'href="/app.css"', data)
         # CSP is default-src 'self': no inline scripts or styles.
         self.assertNotIn(b"<script>", data)
@@ -371,11 +371,14 @@ class TestRouting(ServerTestCase):
         self.assertEqual(resp.status, 200)
         resp, data = self.request("GET", "/app.js")
         self.assertEqual(resp.status, 200)
+        self.assertIn("javascript", resp.getheader("Content-Type"))
+        # The board script is split into modules (tests/test_server_static.py).
+        data = b"".join(self.request("GET", "/%s.js" % m)[1]
+                        for m in ("app", "core", "board", "detail", "squads"))
         for api in (b"/api/projects", b"/api/tasks", b"/api/events?since=",
                     b"/api/sprints"):
             self.assertIn(api, data)
         self.assertNotIn(b"innerHTML", data)
-        self.assertIn("javascript", resp.getheader("Content-Type"))
         resp, data = self.request("GET", "/app.css")
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.getheader("Content-Type").startswith("text/css"))
