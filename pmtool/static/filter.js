@@ -87,7 +87,7 @@ export function taskMatches(t) {
 
 var row = $("filter-row"), box = $("filter-q"), labelSel = $("filter-label");
 
-function boardView() { return state.view !== "squads"; }
+function boardView() { return state.view === "board"; }
 
 // location.pathname with leading slashes collapsed (as route.js's
 // pagePath()): replaceState() rejects a "//..." URL as another origin.

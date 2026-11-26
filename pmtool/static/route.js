@@ -1,4 +1,5 @@
-// PM local board: routing between /, /squads and /squad/<name>.
+// PM local board: routing between /, /squads, /squad/<name> and
+// /settings[/<section>] (settings.js; state.section is the section).
 
 import { showNotice } from "/api.js";
 import { refresh, switchProject } from "/poll.js";
@@ -16,6 +17,8 @@ function pagePath() {
 export function parseRoute() {
   var path = pagePath();
   if (/^\/squads\/?$/.test(path)) return { view: "squads", squad: ALL };
+  var s = /^\/settings(?:\/([a-z]+))?\/?$/.exec(path);
+  if (s) return { view: "settings", squad: ALL, section: s[1] || "" };
   var m = /^\/squad\/([^\/]+)\/?$/.exec(path);
   if (m) {
     var name;
@@ -29,9 +32,10 @@ export function parseRoute() {
 // active search/quick filters (filter.js registers ui.withFilters, so core
 // doesn't import filter.js); /squads never does, as its filter row is hidden.
 export function routeUrl(view, squad) {
-  var path = view === "squads" ? "/squads" : squad !== ALL ? "/squad/" + enc(squad) : "/";
+  var path = view === "squads" ? "/squads" : view === "settings" ? "/settings" + (state.section ? "/" + state.section : "")
+           : squad !== ALL ? "/squad/" + enc(squad) : "/";
   var search = state.project ? "?project=" + enc(state.project) : "";
-  if (view !== "squads" && ui.withFilters) search = ui.withFilters(search);
+  if (view === "board" && ui.withFilters) search = ui.withFilters(search);
   return path + search;
 }
 
@@ -48,6 +52,7 @@ export function applyRoute() {
   var squadChanged = r.squad !== state.squad;
   state.view = r.view;
   state.squad = r.squad;
+  state.section = r.section || "";
   state.squadMissing = null;
   var projectChanged = false;
   if (needsProject() && state.project === ALL && state.projects.length) {
@@ -76,6 +81,7 @@ export function initRoute() {
   var r = parseRoute();
   state.view = r.view;
   state.squad = r.squad;
+  state.section = r.section || "";
   var m = /[?&]project=([^&]*)/.exec(window.location.search);
   if (m) {
     try { state.urlProject = decodeURIComponent(m[1].replace(/\+/g, " ")); } catch (e) { /* ignore */ }

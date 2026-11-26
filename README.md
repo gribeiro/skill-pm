@@ -193,7 +193,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 **`pm recover`** checks which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog.
 
 - `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists.
-- Left alone: `starting` (no branch yet and a run started under 2 minutes ago) and `held` (owner `you`).
+- Left alone: `starting` (no branch yet and a run started under 2 minutes ago), `held` (owner `you`) and `running` (a live [`pm worker`](#workers-on-other-models) process).
 - `--squad` limits it to one squad's tasks (`-`: supervisor-level tasks). An unknown project gives an empty result.
 
 **`pm gc`** looks at every worktree of the repo under the worktree root (`--root`, default `~/projects/.pm-worktrees/<project>`) and classifies it: `active` (its task is `in_progress`), `squad` (a squad's integration worktree), `dirty`, `gone` (branch deleted or prunable), `merged` or `unmerged`.
@@ -290,7 +290,7 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 
 `?` opens the full list on the board.
 
-- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task).
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task); `G` then `S` opens [Settings](#settings).
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
@@ -314,18 +314,28 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 
 `/api/info` reports a `build` fingerprint of the code the server started with. `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and the page reloads itself when the build changes, or shows "The board server is out of date" when a route it needs is missing. If you see that banner, run `pm serve --ensure`.
 
+### Settings
+
+`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has four sections, each also at `/settings/<section>`:
+
+- **Project:** every `pm project set` field for the project picked in the header (goal, base branch, test command, conventions, merge without asking, push after each merge, pull requests, workers at once, worker model, and how many days done tasks stay before they are archived). Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions.
+- **Board:** the theme and "Show closed sprints" (the same choices as the header's, kept in this browser).
+- **Models:** the [model registry](#models-and-api-keys): each model's provider, model id, whether it is on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR") and the last Test result; add or edit one (provider picker, OpenAI / Ollama / LM Studio presets, Fetch models, an environment variable instead of a key), Test it, turn it on or off, remove it, or "Use for workers". The API key field is write-only: the key is sent once to `PUT /api/models/<name>/key`, the field is cleared, and only its last 4 characters are shown after that. The page says where it is stored (the macOS Keychain, or a private file next to the database).
+- **Server:** the address, database, build and process of the running `pm serve`, and where keys are stored.
+
 ### Squad pages
 
 For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you, its escalations (a count next to needs-you and a list that opens each task) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter.
 
 ### JSON API
 
-All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/squad/<name>` all serve the same page.
+All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>` and `/settings[/<section>]` all serve the same page.
 
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects |
 | `GET /api/projects/<name>` | one project |
+| `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
 | `GET /api/tasks?project=&status=&squad=` | tasks; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
 | `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
 | `GET /api/events?project=&since=&limit=` | events with id > `since` |
@@ -342,7 +352,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
 | `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
-| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}` |
+| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500) |
 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
@@ -426,6 +436,48 @@ Each squad collects its workers' work on its own branch, `squad/<name>`; the sup
 
 `pm gc --squads [--apply]` also removes the integration worktree of an existing squad when `squad/NAME` has no commits the base lacks, the worktree is clean, and no task of the squad is `in_progress` or `review`; anything else is kept with a reason (`ahead of <base> by N`, `dirty`, `squad has work in progress`). It removes only the worktree: the squad, its tasks and the `squad/NAME` branch stay, and the next `pm merge SLUG --into squad/NAME` re-creates the worktree from the branch (a branch left behind the base is fine; the worker branch brings the base's commits with it).
 
+## Workers on other models
+
+Claude Code's Agent tool only runs Claude models (the seeded `opus`, `sonnet` and `haiku`, runner `agent`). For any other registered model, `pm worker` starts the worker itself, as a detached process in the task's worktree.
+
+| command | does |
+|---|---|
+| `pm worker launch SLUG [--model NAME] [--runner claude\|codex\|command] [--brief FILE] [--max-turns N] [--note T] [--force] [--dry-run]` | make or reuse `~/projects/.pm-worktrees/<project>/<slug>` on `pm/<slug>` (from `<base>`), move the task to `in_progress` (owner `worker`), start the runner there, record a run; the brief comes from `--brief` or stdin |
+| `pm worker ps` | each task's latest worker: `status` (`running`, `exited`, `failed`), pid, `exit_code`, `stop_reason`, transcript path (turns and cost for `claude`) |
+| `pm worker logs SLUG [--lines N] [--raw]` | the transcript's tail (a readable summary for `claude`'s stream-json), with the model's key redacted |
+| `pm worker stop SLUG` | SIGINT, then SIGTERM, then SIGKILL to the worker's process group; its run is closed as `abandoned` |
+
+- **Where things go.** The brief, transcript and exit record are in `<state>/workers/<project>/<slug>/run-<n>/` (`brief.md`, `transcript.log`, `exit.json`; `<state>` is `$PM_HOME`, else the DB's directory), never in the worktree, so a worker can't commit them. The `run_start` event has `runner`, `pid`, `transcript`, `brief_file`, `worktree`, `format` (`stream-json` or `text`) and `argv` (with the brief shown as its path).
+- **On exit.** A worker that exits 0 leaves its run open for review: `pm recover` says `needs_review` once the branch has commits, then review and `pm run finish` as for any worker. Any other end (a non-zero exit, a signal, or no exit record: `stop_reason` `error`, `interrupted`, `killed`, or `max_turns`/`budget` from `claude`'s result) closes the run once as `failed`, with a verdict such as `pm worker: exited with an error (exit 3)`; `pm worker stop` closes it as `abandoned` (`stopped`). The branch is kept either way, so its commits can still be reviewed. Exits are noticed by `pm worker ps`, `pm recover` and the next launch; there is no notification. `pm recover` reports a live worker as `running` (never reset by `--apply`) and adds `worker` to each task it has one for.
+- **Runners.** The model's `runner` picks one; empty means `claude` for provider `anthropic`, `codex` for `openai` and `openai-compatible`, `command` for `command`. `--runner` overrides it (e.g. `--model sonnet --runner claude` runs a seeded model headless).
+  - `claude`: `claude -p <brief> --model <model_id> --max-turns N --output-format stream-json --verbose --permission-mode dontAsk --strict-mcp-config --tools Bash,Read,Write,Edit,Glob,Grep --allowedTools 'Bash(git *)' 'Bash(pm *)' 'Bash(<test_cmd>*)' Read Write Edit Glob Grep` (plus `options.allow`). `$PM_CLAUDE_BIN` overrides the executable.
+  - `codex`: `codex exec --model <model_id> --cd <worktree> --sandbox workspace-write --json --skip-git-repo-check -` with the brief on stdin. `$PM_CODEX_BIN` overrides the executable.
+  - `command`: the argv list in `options.command`, run without a shell. Placeholders: `{worktree}`, `{brief_file}`, `{brief}`, `{model}` (the model id), `{base_url}`, `{max_turns}`, `{slug}`. `options.command` also replaces the `claude` or `codex` template.
+  - Other options: `stdin` (`"brief"` or `"none"`), `env` (`{"api_key": NAME or [NAMES], "base_url": NAME or [NAMES]}`), `format` (`"stream-json"` or `"text"`).
+- **The API key** (from `--api-key-env`'s variable, else `pm model set-key`) goes to the child **only in its environment**, never on its command line, in the brief, in a file `pm` writes, in the run record or in an event. Default variables: `OPENAI_API_KEY` for `openai`/`openai-compatible` (plus `CODEX_API_KEY` for `codex`), `ANTHROPIC_API_KEY` for `anthropic`, `PM_WORKER_API_KEY` for `command`; the base URL goes in `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` or `PM_WORKER_BASE_URL`. With no key nothing is set (the CLI may use its own login). Every runner also gets `PM_DB`, `PM_WORKER_TASK`, `PM_WORKER_RUN`, `PM_WORKER_BRIEF` and `PM_WORKER_MODEL`, and loses the parent Claude session's variables, as squad leads do. `--dry-run` prints the argv, cwd and the *names* of the variables it would set.
+- **What was tried.** No runner CLI has been run with a real provider: the tests use fake runner scripts. `claude`'s flags are the ones `pm squad launch` uses (checked against Claude Code 2.1.332's `--help`). The `codex` template follows the Codex CLI's non-interactive docs (`codex exec`, `--json`, `--sandbox`, `--skip-git-repo-check`, prompt from stdin with `-`, `CODEX_API_KEY`); `codex` was not installed here, so it is **untried**, and whether it reads `OPENAI_BASE_URL` is not documented: override the template with `options.command` if your version differs.
+
+OpenAI, with the Codex CLI:
+
+```sh
+pm model add gpt --preset openai --model-id gpt-5-codex      # runner: codex by provider
+pbpaste | pm model set-key gpt                               # or export OPENAI_API_KEY
+pm worker launch add-login --model gpt --brief /tmp/add-login.md --dry-run
+pm worker launch add-login --model gpt --brief /tmp/add-login.md
+pm worker ps --json
+```
+
+A local Ollama server, with any agent CLI that talks to an OpenAI-compatible API (here a hypothetical `my-agent` taking a prompt file):
+
+```sh
+pm model add qwen --preset ollama --model-id qwen2.5-coder:14b --runner command \
+  --option 'command=["my-agent", "--model", "{model}", "--prompt-file", "{brief_file}"]'
+pm project set --worker-model qwen
+pm worker launch add-login --brief /tmp/add-login.md         # OPENAI_BASE_URL=http://localhost:11434/v1
+pm worker logs add-login
+```
+
+To use the Codex CLI with Ollama instead, leave `--runner` empty (it defaults to `codex`) and the base URL goes in `OPENAI_BASE_URL`; check that your Codex version honours it, or set `options.command` to its `--oss` form.
 ## QA at sprint end
 
 A per-project option, off by default (the `/pm` skill turns it on for goals of more than one sprint and says so in the plan):
@@ -463,3 +515,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
 - `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).
+- `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points) and, later, `authoring.md`.
