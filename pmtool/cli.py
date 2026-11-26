@@ -263,7 +263,15 @@ def cmd_project_set(ctx, args):
         if v is not None:
             fields[k] = v
     row = _project_out(db.upsert_project(ctx.conn, ctx.project, **fields))
-    return row, fmt_project(row)
+    text = fmt_project(row)
+    if fields.get("auto_push"):
+        paused = db.push_paused(ctx.conn, ctx.project)
+        if paused is not None:
+            db.log_event(ctx.conn, ctx.project, "push_resumed", None,
+                         {"after_event": paused["id"]})
+            text += ("\nauto-push resumed (paused since event #%d)"
+                     % paused["id"])
+    return row, text
 
 
 def cmd_project_show(ctx, args):
@@ -294,6 +302,11 @@ def register_project(sub):
                    action=argparse.BooleanOptionalAction, default=None,
                    help="merge branches that pass review without asking "
                         "(default on)")
+    s.add_argument("--auto-push", dest="auto_push",
+                   action=argparse.BooleanOptionalAction, default=None,
+                   help="push the base branch after each `pm merge` "
+                        "(default off); --auto-push also resumes pushing "
+                        "after a failed push")
     s.add_argument("--max-workers", dest="max_workers", type=int,
                    metavar="N", help="workers to run at once (default 6)")
     s.add_argument("--worker-model", dest="worker_model", metavar="NAME",
@@ -940,11 +953,14 @@ def cmd_merge(ctx, args):
         "head_before": r["head_before"], "tests": tests,
         "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
         "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
+    push = None
+    if proj.get("auto_push") and not args.no_push:
+        push = _push_base(ctx, root, base, t, r)
     data = {"project": ctx.project, "slug": t["slug"], "branch": branch,
             "base": base, "merge_sha": r["merge_sha"], "tests": tests,
             "worktree_removed": r["worktree_removed"],
             "branch_deleted": r["branch_deleted"],
-            "warnings": r["warnings"]}
+            "warnings": r["warnings"], "push": push}
     if tests is None:
         ttext = "tests skipped" if args.no_tests else "no test_cmd"
     else:
@@ -953,8 +969,44 @@ def cmd_merge(ctx, args):
              % (branch, base, short, ttext, t["slug"])]
     if r["worktree_removed"]:
         lines.append("removed worktree %s" % r["worktree"])
+    if push and push["pushed"]:
+        lines.append("pushed %s to %s" % (base, push["remote"]))
     lines += ["warning: " + w for w in r["warnings"]]
     return data, "\n".join(lines)
+
+
+def _push_base(ctx, root, base, t, r):
+    """Push ``base`` after a merge (auto_push); appends to r["warnings"].
+
+    Returns ``{pushed, remote, error}``. A rejected or failed push keeps
+    the merge, logs ``push_failed`` and pauses auto-push (see
+    ``db.push_paused``) until ``pm project set --auto-push``.
+    """
+    paused = db.push_paused(ctx.conn, ctx.project)
+    if paused is not None:
+        err = ("auto-push paused since a push failed (event #%d); fix it, "
+               "push %s yourself, then `pm project set --auto-push` to "
+               "resume" % (paused["id"], base))
+        r["warnings"].append(err)
+        return {"pushed": False, "remote": None, "error": err}
+    p = gitops.push_branch(root, base)
+    if p["pushed"]:
+        db.log_event(ctx.conn, ctx.project, "push", t["id"], {
+            "branch": base, "remote": p["remote"],
+            "merge_sha": r["merge_sha"]})
+        return {"pushed": True, "remote": p["remote"], "error": None}
+    if p["skipped"]:
+        err = "not pushing %s: %s" % (base, p["output"])
+        r["warnings"].append(err)
+        return {"pushed": False, "remote": None, "error": err}
+    err = "push of %s to %s failed: %s" % (base, p["remote"],
+                                           p["output"] or "unknown error")
+    db.log_event(ctx.conn, ctx.project, "push_failed", t["id"], {
+        "branch": base, "remote": p["remote"], "merge_sha": r["merge_sha"],
+        "error": p["output"]})
+    r["warnings"].append(err + "; the merge stays, auto-push is paused "
+                         "until `pm project set --auto-push`")
+    return {"pushed": False, "remote": p["remote"], "error": err}
 
 
 def register_git(sub):
@@ -971,6 +1023,8 @@ def register_git(sub):
     m.add_argument("slug")
     m.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command after merging")
+    m.add_argument("--no-push", action="store_true",
+                   help="don't push the base this time (with auto_push on)")
     rc = add_command(sub, "recover", cmd_recover,
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",

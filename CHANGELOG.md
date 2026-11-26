@@ -17,6 +17,7 @@ In progress; nothing here is promised for a particular release.
 - `scripts/check.sh` to run the checks in one step.
 - `pm serve` to serve the board locally.
 - Sprints: `pm sprint add|list|start|close|show`, `--sprint` on tasks, `pm next` and `pm status`, sprint retros, and a `sprints` board collection.
+- `auto_push` setting: `pm merge` pushes the base branch after each merge (`--no-push` to skip one); a failed push pauses it until `pm project set --auto-push`.
 
 ## [0.2.0] - 2026-11-26
 
