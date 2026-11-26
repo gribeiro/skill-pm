@@ -47,11 +47,11 @@ You intervene through the local board or the chat. Board edits go straight into 
 |---|---|
 | `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief |
 | `pm project set\|show\|list` | the project brief: `--goal`, `--base`, `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME` |
-| `pm task add\|list\|show\|move\|update\|drop` | manage tasks (status, priority, owner, branch, notes, dependencies, `--sprint NAME`; new tasks default to the active sprint, `--sprint ""` unschedules) |
+| `pm task add\|list\|show\|move\|update\|drop` | manage tasks (status, priority, owner, branch, notes, dependencies, `--sprint NAME`; new tasks default to the active sprint, `--sprint ""` unschedules). `move --note TEXT` sets the notes and logs a `note` event; `update --notes TEXT` replaces them and `update --append-notes TEXT` (or `move --append-note TEXT`) adds TEXT on a new line |
 | `pm sprint add NAME [--goal G]` | add a planned sprint |
 | `pm sprint list` | sprints by position with task counts, plus unscheduled tasks |
 | `pm sprint start NAME` | make a planned sprint active (at most one per project) |
-| `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint, move unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled), print the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, average cycle time (first `in_progress` to last `done`, as in `pm stats`) |
+| `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint, move unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled), print the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, average cycle time (first `in_progress` to last `done`, formatted as in `pm stats`: `55s`, `3m 20s`, `2h 5m`) |
 | `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
 | `pm next [--sprint NAME\|all] [--squad NAME\|-]` | ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any), by priority. A dependency in another squad that was merged into `squad/<name>` only counts once `pm squad integrate <name>` has put it in the base; `--json` lists tasks held back this way under `waiting_on_integration` (also on `pm task show`) |
 | `pm status [--sprint NAME\|all]` | standup summary by column, headed by the sprint's name and goal (default: the active sprint) |
