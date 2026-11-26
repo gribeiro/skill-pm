@@ -489,7 +489,8 @@ class TestRouting(ServerTestCase):
         self.assertIn("javascript", resp.getheader("Content-Type"))
         # The board script is split into modules (tests/test_server_static.py).
         data = b"".join(self.request("GET", "/%s.js" % m)[1]
-                        for m in ("app", "core", "board", "detail", "squads"))
+                        for m in ("app", "core", "poll", "board", "detail",
+                                  "squads"))
         for api in (b"/api/projects", b"/api/tasks", b"/api/events?since=",
                     b"/api/sprints"):
             self.assertIn(api, data)
