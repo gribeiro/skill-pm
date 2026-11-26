@@ -23,7 +23,7 @@ Arguments: `$ARGUMENTS`
   - a card moved back to `backlog` from `review` or `done`: it needs redoing or re-reviewing; read its notes and do that.
 - **`/pm stop`** (or the user saying stop in chat): start no new workers. Let running workers finish, review what lands, merge what passes, then report and stop.
 - **Still ask first, and only for these:**
-  - pushing to a remote or opening PRs;
+  - pushing to a remote or opening PRs (except pushing `<base>` after `pm merge` when `auto_push` is on; see *Merging details*);
   - anything that would discard work that isn't merged: deleting an unmerged branch or worktree, force operations, any reset beyond the rollback `pm merge` does on its own;
   - a merge conflict that isn't trivial;
   - a goal so ambiguous that any plan would be a guess.
@@ -36,7 +36,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | command | use |
 |---|---|
 | `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief and open counts |
-| `pm project set [--goal G] [--base B] [--test-cmd C] [--conventions T] [--auto-merge/--no-auto-merge] [--max-workers N] [--worker-model NAME] [--prefers-pr/--no-prefers-pr]` | create or update the brief |
+| `pm project set [--goal G] [--base B] [--test-cmd C] [--conventions T] [--auto-merge/--no-auto-merge] [--auto-push/--no-auto-push] [--max-workers N] [--worker-model NAME] [--prefers-pr/--no-prefers-pr]` | create or update the brief |
 | `pm project show` | the brief, including `auto_merge`, `max_workers`, `worker_model` |
 | `pm task add SLUG TITLE --detail D --priority P0\|P1\|P2 [--dep SLUG ...] [--owner pm\|worker\|you] [--sprint NAME]` | add a task (status `backlog`; sprint defaults to the active one, `--sprint ""` for none) |
 | `pm task move SLUG STATUS [--owner O] [--branch B] [--note N]` | change status |
@@ -49,7 +49,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint; unfinished tasks move to the next planned sprint (or `--carry-to`, `""` = unscheduled); returns the retro: `done`, `carried`, `rework`, `blocked`, `cycle_time_avg_s` |
 | `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
 | `pm review SLUG [--no-tests]` | commits, files, diff stat, merge check, tests on the branch merged into base (`--test-branch-only` for the branch alone) |
-| `pm merge SLUG [--no-tests]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree and mark the task `done` |
+| `pm merge SLUG [--no-tests] [--no-push]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree, mark the task `done`, and push `<base>` if `auto_push` is on (`push` in the output) |
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
 | `pm status --all` / `pm status --squads` | one standup across every project (needs-you first) / one line per squad of this project |
@@ -161,6 +161,7 @@ After each outcome, report if something merged (step 6), and go back to step 3 f
 - `pm merge` merges one branch with `--no-ff` into `<base>` in the main checkout, runs `test_cmd` there, and undoes only its own merge if the tests fail. Merge branches one at a time; each later one is checked against the new `<base>`.
 - It refuses, changing nothing, if the main checkout has uncommitted changes, isn't on `<base>`, or the merge would conflict.
 - On success it deletes `pm/<slug>`, removes the worker's worktree, and sets the task `done` with notes `Merged into <base> (<sha>)`. Check its `warnings` (e.g. a worktree with leftover changes it didn't remove).
+- **`auto_push`:** when the brief has it on, `pm merge` pushes `<base>` (only `<base>`, never forced) to its upstream, or `origin`, right after a successful merge. That push needs no approval. Pushing task branches or opening PRs still does. Check `push` in its output: if `pushed` is false with an `error` (rejected, failed, or auto-push paused), the merge stays; auto-push stays paused for later merges until `pm project set --auto-push`. Report it in the standup as a **Needs you** item with the error, e.g. "push of main was rejected (the remote has new commits); sync it, then tell me to resume pushing". Once they say it's fixed, run `pm project set --auto-push`. With no remote it just warns.
 - **PRs instead:** if the brief has `prefers_pr`, ask before the first push. With approval, `git push -u origin pm/<slug>` and `gh pr create`, then move the task to `review`, owner `you`, with the PR link in notes.
 
 ## 6. Report

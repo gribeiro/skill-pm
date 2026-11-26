@@ -33,6 +33,7 @@ __all__ = [
     "prune_worktrees",
     "delete_branch",
     "review",
+    "push_branch",
 ]
 
 OUTPUT_LIMIT = 20000
@@ -669,3 +670,51 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
         "branch_deleted": deleted,
         "warnings": warnings,
     }
+
+
+# ---------------------------------------------------------------- push
+
+def push_branch(repo, branch, timeout=300):
+    """Push local ``branch`` (only it, never forced) to its upstream.
+
+    The target is the branch's upstream (``branch.<name>.remote`` /
+    ``.merge``); without one, ``origin`` and the same branch name. Returns
+    ``{pushed, remote, output, skipped}``: ``skipped`` is True when there is
+    nowhere to push (no upstream and no ``origin``); ``output`` is git's
+    output minus hints (the error when ``pushed`` is False). Never raises for a
+    failed or rejected push.
+    """
+    remote = _git(repo, ["config", "--get", "branch.%s.remote" % branch],
+                  check=False).stdout.strip()
+    dest = _git(repo, ["config", "--get", "branch.%s.merge" % branch],
+                check=False).stdout.strip()
+    if not remote or remote == "." or not dest:
+        remotes = _git(repo, ["remote"], check=False).stdout.split()
+        if "origin" not in remotes:
+            why = ("no remote configured" if not remotes else
+                   "%s has no upstream and there is no origin remote "
+                   "(remotes: %s)" % (branch, ", ".join(remotes)))
+            return {"pushed": False, "remote": None, "output": why,
+                    "skipped": True}
+        remote, dest = "origin", "refs/heads/" + branch
+    # Explicit refspec without "+": just this branch, fast-forward only.
+    args = ["git", "-C", str(repo), "push", remote,
+            "refs/heads/%s:%s" % (branch, dest)]
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        proc = subprocess.run(
+            args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+            env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"pushed": False, "remote": remote, "skipped": False,
+                "output": "git push timed out after %s seconds" % timeout}
+    except OSError as e:
+        return {"pushed": False, "remote": remote, "output": str(e),
+                "skipped": False}
+    # git's hints ("hint: ...") are advice for humans; drop them.
+    output = "\n".join(
+        l.rstrip() for l in (proc.stdout + "\n" + proc.stderr).splitlines()
+        if l.strip() and not l.startswith("hint:"))
+    return {"pushed": proc.returncode == 0, "remote": remote,
+            "output": output[-OUTPUT_LIMIT:], "skipped": False}

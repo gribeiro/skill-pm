@@ -16,8 +16,8 @@ PRIORITIES = ("P0", "P1", "P2")
 OWNERS = ("pm", "worker", "you")
 
 PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
-                  "auto_merge", "max_workers", "worker_model")
-BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge")
+                  "auto_merge", "max_workers", "worker_model", "auto_push")
+BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge", "auto_push")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
                "notes", "depends_on", "sprint", "squad")
 SPRINT_STATUSES = ("planned", "active", "closed")
@@ -176,6 +176,11 @@ MIGRATIONS = [
     );
     ALTER TABLE tasks ADD COLUMN squad TEXT;
     CREATE INDEX IF NOT EXISTS idx_tasks_squad ON tasks(project, squad);
+    """,
+    # v5: auto_push. After a successful ``pm merge`` push the base branch
+    # to its upstream. A failed push pauses it (see ``push_paused``).
+    """
+    ALTER TABLE projects ADD COLUMN auto_push INTEGER NOT NULL DEFAULT 0;
     """,
 ]
 
@@ -814,6 +819,23 @@ def list_events(conn, project=None, task_id=None, limit=50, since=None):
             d["data"] = {"raw": d["data"]}
         out.append(d)
     return out
+
+
+def push_paused(conn, project):
+    """The latest ``push_failed`` event of ``project`` if no ``push_resumed``
+    event came after it (auto-push is paused), else None."""
+    row = conn.execute(
+        "SELECT * FROM events WHERE project = ? AND kind IN"
+        " ('push_failed', 'push_resumed') ORDER BY id DESC LIMIT 1",
+        (project,)).fetchone()
+    if row is None or row["kind"] != "push_failed":
+        return None
+    d = dict(row)
+    try:
+        d["data"] = json.loads(d["data"]) if d["data"] else {}
+    except ValueError:
+        d["data"] = {"raw": d["data"]}
+    return d
 
 
 def latest_event_id(conn, project=None):

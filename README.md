@@ -10,7 +10,7 @@ An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git
 6. closes each sprint when nothing in it can move, reports its retro (done, carried over, rework, blockers), starts the next one, and grooms the upcoming sprints while workers run,
 7. keeps going until the goal's tasks are done or nothing is ready, then reports.
 
-It doesn't ask before starting workers or merging. It does ask before pushing or opening PRs, before anything that would discard unmerged work, about non-trivial merge conflicts, and when a goal is too ambiguous to plan. It never touches your uncommitted changes.
+It doesn't ask before starting workers or merging. It does ask before pushing (unless `auto_push` is on: then it pushes the base after each merge) or opening PRs, before anything that would discard unmerged work, about non-trivial merge conflicts, and when a goal is too ambiguous to plan. It never touches your uncommitted changes.
 
 ## Steering it
 
@@ -43,7 +43,7 @@ You intervene through the local board or the chat. Board edits go straight into 
 | command | does |
 |---|---|
 | `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief |
-| `pm project set\|show\|list` | the project brief: `--goal`, `--base`, `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--max-workers N`, `--worker-model NAME` |
+| `pm project set\|show\|list` | the project brief: `--goal`, `--base`, `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME` |
 | `pm task add\|list\|show\|move\|update\|drop` | manage tasks (status, priority, owner, branch, notes, dependencies, `--sprint NAME`; new tasks default to the active sprint, `--sprint ""` unschedules) |
 | `pm sprint add NAME [--goal G]` | add a planned sprint |
 | `pm sprint list` | sprints by position with task counts, plus unscheduled tasks |
@@ -55,11 +55,13 @@ You intervene through the local board or the chat. Board edits go straight into 
 | `pm log` | recent events (every write is logged) |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint: done/total, average cycle time, rework rate, run success rate, then the slowest and reworked tasks (default: the active sprint, else all) |
 | `pm review SLUG` | commits, files, diff stat, merge check, and tests in a scratch worktree |
-| `pm merge SLUG [--no-tests]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree and mark the task done. Refuses if the checkout is dirty, not on the base, or the merge would conflict |
+| `pm merge SLUG [--no-tests] [--no-push]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree, mark the task done, and push the base if `auto_push` is on. Refuses if the checkout is dirty, not on the base, or the merge would conflict |
 | `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
 | `pm serve [--port N] [--open]` | serve the local board and its JSON API in the foreground; `--ensure` starts it detached (or reuses the running one) and prints its URL, `--status` and `--stop` manage that server |
 
 **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
+
+**`auto_push`** is a per-project flag (default off). When on, `pm merge` pushes the base branch (only it, never forced) to its upstream, or `origin`, after each successful merge; `--no-push` skips one. If a push is rejected or fails, the merge stays, a `push_failed` event is logged and later merges don't push until you run `pm project set --auto-push` again.
 
 **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`.
 
