@@ -257,8 +257,13 @@ def burnup(conn, project, sprint=None, now=None):
         end = int(now if now is not None else
                   datetime.now(timezone.utc).timestamp())
     end = max(end, start)
+    # Tasks done as duplicates (pmtool.relations) were never in scope.
+    tasks = db.list_tasks(conn, project)
+    dups = {t["id"] for t in tasks if t.get("duplicate_of")}
+    events = [e for e in events if e["task_id"] not in dups]
     points, step = series(name, start, end, events,
-                          db.list_tasks(conn, project), skip, cutoff)
+                          [t for t in tasks if t["id"] not in dups], skip,
+                          cutoff)
     last = points[-1]
     out.update({"start": fmt_ts(start), "end": fmt_ts(end),
                 "step_seconds": step, "unit": unit_of(step), "points": points,
