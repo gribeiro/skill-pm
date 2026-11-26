@@ -1,7 +1,6 @@
 import os
 
-from pmtool import board, db
-from tests.test_board import BoardTestCase, tdoc
+from pmtool import db
 from tests.test_cli import CLITestCase
 
 
@@ -187,15 +186,12 @@ class SquadCLITest(CLITestCase):
         self.assertIn("columns", self.pj("status"))
 
 
-FUTURE = "2099-01-01T00:00:00Z"
-OLD_TS = "2000-01-01T00:00:00Z"
-
-
-class SquadSprintTest(BoardTestCase):
-    """Squads and sprints together: filters, output, board sync."""
+class SquadSprintTest(CLITestCase):
+    """Squads and sprints together: filters and output."""
 
     def setUp(self):
         super().setUp()
+        self.P = ("-p", "demo")
         P = self.P
         self.ok(*P, "squad", "add", "api")
         self.ok(*P, "squad", "add", "ui")
@@ -210,6 +206,11 @@ class SquadSprintTest(BoardTestCase):
                 "--sprint", "S2")
         self.ok(*P, "task", "add", "e", "E", "--sprint", "S2")
         self.ok(*P, "task", "add", "f", "F", "--squad", "api", "--sprint", "")
+
+    def conn(self):
+        c = db.connect(self.dbfile)
+        self.addCleanup(c.close)
+        return c
 
     def test_task_has_both_and_fmt_shows_both(self):
         t = self.j(*self.P, "task", "show", "a")
@@ -270,46 +271,3 @@ class SquadSprintTest(BoardTestCase):
         self.pm_fail(*self.P, "status", "--squads", "--all")
         self.pm_fail(*self.P, "status", "--squads", "--all", "--sprint", "S2")
         self.pm_fail(*self.P, "status", "--squads", "--sprint", "nope")
-
-    def test_board_export_has_squad(self):
-        out = self.j(*self.P, "board", "export")
-        by = {w["doc_id"]: w["data"] for w in self.writes(out)
-              if w.get("collection") == "tasks"}
-        self.assertEqual((by["demo--a"]["squad"], by["demo--a"]["sprint"]),
-                         ("api", "S1"))
-        self.assertEqual(by["demo--c"]["squad"], "")
-        self.assertEqual(sorted(by["demo--a"]), sorted(board.TASK_DOC_FIELDS))
-        # Round trip: the board it produced needs no writes.
-        again = self.j(*self.P, "board", "export", "--board",
-                       self.write(self.board_from_export(out)))
-        self.assertEqual(again["counts"]["set"], 0)
-        # No squads collection on the board yet.
-        self.assertFalse(any(w.get("collection") == "squads"
-                             for w in self.writes(out)))
-
-    def test_board_import_squad_edits(self):
-        f = self.write({"tasks": [
-            tdoc("demo", "a", squad="ui", sprint="S1", updated=FUTURE),
-            tdoc("demo", "b", squad="", sprint="S1", updated=FUTURE),
-            tdoc("demo", "c", squad="Ghost", sprint="S1", updated=FUTURE),
-            tdoc("demo", "d", squad="ui", sprint="S2", updated=OLD_TS),
-            tdoc("demo", "new", squad="api", sprint="S2", updated=FUTURE),
-            tdoc("demo", "new2", squad="Ghost", updated=FUTURE)]})
-        out = self.j(*self.P, "board", "import", f)
-        self.assertTrue(any("unknown squad 'Ghost'" in w
-                            for w in out["warnings"]), out["warnings"])
-        self.j(*self.P, "board", "import", f, "--apply")
-        show = lambda s: self.j(*self.P, "task", "show", s)
-        self.assertEqual(show("a")["squad"], "ui")       # board newer wins
-        self.assertIsNone(show("b")["squad"])            # "" unassigns
-        self.assertIsNone(show("c")["squad"])            # unknown ignored
-        self.assertEqual(show("d")["squad"], "api")      # DB newer kept
-        self.assertEqual((show("new")["squad"], show("new")["sprint"]),
-                         ("api", "S2"))
-        self.assertIsNone(show("new2")["squad"])
-        # A board doc without a squad field changes nothing.
-        doc = tdoc("demo", "a", status="review", sprint="S1", updated=FUTURE)
-        del doc["data"]["squad"]
-        out = self.j(*self.P, "board", "import", self.write({"tasks": [doc]}))
-        self.assertEqual([list(c["fields"]) for c in out["changes"]],
-                         [["status"]])

@@ -3,7 +3,7 @@
 An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and it:
 
 1. reads the repo and splits the goal into prioritized tasks with checkable done definitions, grouped into sprints (one active, the next ones planned),
-2. records them in a local task store (the `pm` CLI) and mirrors them to a shared kanban board (a claude.ai artifact),
+2. records them in a local task store (the `pm` CLI) and shows them on a local kanban board (`pm serve`, started by `/pm`),
 3. hands ready tasks to worker agents (up to `max_workers` at once, default 6, on `worker_model`, default `opus`), each in its own git worktree on a `pm/<task>` branch,
 4. reviews each branch itself (diff, tests, merge check),
 5. merges branches that pass review (`auto_merge`, on by default) and starts whatever became ready,
@@ -14,7 +14,7 @@ It doesn't ask before starting workers or merging. It does ask before pushing or
 
 ## Steering it
 
-You intervene through the board or the chat. The PM pulls the board before every decision (starting a worker, merging, each time a worker finishes), and treats your edits as instructions:
+You intervene through the local board or the chat. Board edits go straight into the task store; the PM re-reads state with `pm status`/`pm task show` before every decision (starting a worker, merging, each time a worker finishes), and treats your edits as instructions:
 
 - **Move a card to `blocked` or `backlog`:** it won't be started or merged.
 - **Change a priority:** work is re-ordered.
@@ -57,9 +57,7 @@ You intervene through the board or the chat. The PM pulls the board before every
 | `pm review SLUG` | commits, files, diff stat, merge check, and tests in a scratch worktree |
 | `pm merge SLUG [--no-tests]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree and mark the task done. Refuses if the checkout is dirty, not on the base, or the merge would conflict |
 | `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
-| `pm board snapshot DIR --version ID=N ... [-o FILE]` | build a board file from an ArtifactData listing saved to `DIR` (`tasks/<id>.json`, `projects/<id>.json`, `sprints/<id>.json`) plus the doc versions |
-| `pm board import FILE [--apply]` | carry board edits (status, priority, owner, sprint; sprints added on the board; project auto_merge, max_workers, worker_model) into the DB |
-| `pm board export [--board FILE] [--out-dir DIR [--force]]` | ArtifactData batch writes that make the board match the DB; with `--out-dir`, doc data goes to files referenced by `file_path` |
+| `pm serve [--port N] [--open]` | serve the local board and its JSON API in the foreground; `--ensure` starts it detached (or reuses the running one) and prints its URL, `--status` and `--stop` manage that server |
 
 **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
 
@@ -79,10 +77,4 @@ This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bi
 
 ## The board
 
-`board/pm-board.html` is the source of the board page. It's published as a claude.ai artifact with the `db` and `user` capabilities, and keeps two collections:
-
-- `tasks`: one document per task, id `<project>--<slug>`
-- `projects`: one brief per project (goal, base branch, test command, conventions, prefers_pr, auto_merge, max_workers, worker_model)
-- `sprints`: one document per sprint, id `<project>--<sprint-slug>` (name, goal, status, position, started, closed); each task doc carries its `sprint` name
-
-The DB is the source of truth; the PM pushes it to the board with `pm board export` and pulls your edits back with `pm board snapshot` and `pm board import`. The board URL is set in `skills/pm/SKILL.md`. It's private to its owner. To use your own board, publish `board/pm-board.html` as an artifact with `db` and `user` capabilities and put its URL in the skill.
+The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It lists tasks by column with sprint and project filters, and lets you change a task's status, priority, owner and notes; those edits are written to the DB directly, so there is nothing to sync. It only listens on loopback and has no authentication.

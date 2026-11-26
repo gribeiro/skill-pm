@@ -11,12 +11,15 @@ In progress; nothing here is promised for a particular release.
 
 - Autonomous `/pm` skill that drives work through the `pm` CLI.
 - `pm merge` to merge a reviewed task branch.
-- `pm board snapshot` to turn saved board listings into the file `board import` and `board export --board` read.
 - `auto_merge` setting to merge reviewed branches without asking.
 - `pm gc` to clean up finished worktrees and branches.
 - `scripts/check.sh` to run the checks in one step.
 - `pm serve` to serve the board locally.
 - Sprints: `pm sprint add|list|start|close|show`, `--sprint` on tasks, `pm next` and `pm status`, sprint retros, and a `sprints` board collection.
+
+### Removed
+
+- The claude.ai board page (`board/pm-board.html`) and its sync commands (`pm board export|import|snapshot`, `pmtool/board.py`). The local board served by `pm serve` is now the only board; its edits go straight into the DB.
 
 ## [0.2.0] - 2026-11-26
 

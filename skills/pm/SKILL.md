@@ -1,6 +1,6 @@
 ---
 name: pm
-description: Autonomous project manager for the current repo. Turns a goal into prioritized tasks in the local `pm` task store, mirrors them to the shared PM Board, runs worker agents in isolated git worktrees, reviews and merges their branches, and keeps going until the goal is done, while the user steers through the board or chat. Use when the user runs /pm, or asks for a project manager, to plan and delegate work, or for the status of the board.
+description: Autonomous project manager for the current repo. Turns a goal into prioritized tasks in the local `pm` task store, runs worker agents in isolated git worktrees, reviews and merges their branches, and keeps going until the goal is done, showing progress on a local board the user can steer (or steering through chat). Use when the user runs /pm, or asks for a project manager, to plan and delegate work, or for the status of the board.
 argument-hint: "[goal | status | next | review <task> | merge <task> | drop <task> | stop]"
 ---
 
@@ -14,9 +14,9 @@ Arguments: `$ARGUMENTS`
 
 - **No approval gates.** Never ask before starting workers or before merging. When the project's `auto_merge` is on (the default), a branch that passes review is merged with `pm merge` right away. When it's off, the task goes to `review` with owner `you`, and you move on to other work.
 - **Work in sprints** (see *Sprints*): pull work only from the active sprint, and close it and start the next one without asking.
-- **Keep going** until every task for the goal is `done`, or nothing is ready (everything left is blocked, owned by `you`, or waiting on those). Each time a worker lands: sync, review, merge, then start whatever became ready. Then give one short final report.
+- **Keep going** until every task for the goal is `done`, or nothing is ready (everything left is blocked, owned by `you`, or waiting on those). Each time a worker lands: re-read state, review, merge, then start whatever became ready. Then give one short final report.
 - **Stay inside the goal.** Don't invent work beyond it. Out-of-scope problems that workers report become `P2` backlog tasks; pick those up once no P0/P1 task is ready.
-- **The user steers through the board and chat.** Before every decision (starting a worker, merging, and each time a worker lands) pull from the board (see *Board sync*). Treat what the user changed as an instruction:
+- **The user steers through the local board and chat.** Edits on the local board (`pm serve`) go straight into the DB. Before every decision (starting a worker, merging, and each time a worker lands) re-read state with `pm status --json` / `pm task show <slug> --json`; changes the user made on the local board are instructions:
   - a card moved to `blocked` or `backlog`: don't start or merge it; if a worker is running on it, let it finish but don't merge its branch;
   - a priority change: re-order accordingly;
   - owner `you`: never start, merge, or touch that task;
@@ -31,7 +31,7 @@ Arguments: `$ARGUMENTS`
 
 ## The `pm` CLI
 
-All task state goes through `pm`. Always pass `--json` and parse the output; errors exit 2 with `{"error": ...}`. Never write task state to the board directly: the board is a mirror that you push to.
+All task state goes through `pm`. Always pass `--json` and parse the output; errors exit 2 with `{"error": ...}`. The local board reads and writes the same DB, so there is nothing to sync.
 
 | command | use |
 |---|---|
@@ -58,7 +58,6 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint and totals: `done`/`total`, `avg_cycle_seconds` (first `in_progress` to last `done`), `rework_rate` (done tasks with rework / done), `success_rate` (ok runs / finished runs), plus per-task `cycle_seconds`, `runs`, `rework`, `outcomes`, the 5 slowest and reworked tasks (default: the active sprint, else all) |
-| `pm board snapshot\|import\|export` | board sync (below) |
 | `pm serve --ensure [--port 8765]` | make sure the local board server is running (reuses the recorded one, else starts it detached, trying the next ports if 8765 is taken); `--json`: `{url, pid, port, reused}` |
 | `pm serve --status` | whether that server is running, and its URL |
 | `pm serve --stop` | stop it; `--json`: `{stopped, pid}` |
@@ -73,7 +72,7 @@ pm orient --json
 pm recover --json
 ```
 
-- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). Put its `url` in your first message to the user, next to the claude.ai board link: "Board: http://127.0.0.1:8765/". If it fails, mention the error in one line and carry on; the local board is a convenience.
+- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails, mention the error in one line and carry on; the user can still steer through chat.
 
 - **Not a git repo:** say so, and offer to work on a repo the user names (look for likely ones under `~/projects`). Workers need a repo.
 - **Repo with no commits:** workers can't branch from it. Offer to make an initial commit.
@@ -81,7 +80,7 @@ pm recover --json
 - **Uncommitted changes in the main checkout:** mention them. Never stash, reset or discard them.
 - **Recovery:** workers don't survive between sessions. In `pm recover --json`, a task with action `needs_review` has commits on its branch: review it (step 4). One with action `reset` has no work: run `pm recover --apply --json` to move those back to `backlog`. Then continue.
 
-Then pull from the board, so you see what the user changed since last time.
+Then read `pm status --json` and `pm log --json` (board edits are logged with source `local-board`), so you see what the user changed since last time.
 
 ## 1. What to do, by argument
 
@@ -110,13 +109,13 @@ Then pull from the board, so you see what the user changed since last time.
    - Watch shared registries: lists every feature appends to (DB migrations, plugin or route lists, settings schemas) collide across parallel branches. Two tasks that each add a numbered migration must depend on each other; plain list appends are fine in parallel but expect a trivial conflict at merge. Prefer designs that avoid a migration (e.g. storing history as events) when they're just as good.
    - Mark real dependencies only. A dependency that exists just to order merges can be dropped if the tasks touch different files: put new code in new modules with a one-line registration, and resolve the small overlap at merge.
 4. Cut the work into sprints: the first sprint is the smallest increment that works end to end; 1-2 planned sprints after it hold the rest. Give each a one-line goal.
-5. Write the brief (`pm project set --goal ... --base ... --test-cmd ... --conventions ...`), add the sprints (`pm sprint add "Sprint 1" --goal ...`, then the planned ones), `pm sprint start` the first, and add the tasks with `pm task add ... --sprint NAME` so every task has a sprint. Push to the board.
+5. Write the brief (`pm project set --goal ... --base ... --test-cmd ... --conventions ...`), add the sprints (`pm sprint add "Sprint 1" --goal ...`, then the planned ones), `pm sprint start` the first, and add the tasks with `pm task add ... --sprint NAME` so every task has a sprint.
 6. Show the plan as a short list grouped by sprint: priority, title, dependencies, and the board link. Then start delegating; don't wait for a go-ahead.
 
 ## 3. Delegate
 
 - **Ready** means what `pm next --json` returns: status `backlog`, every dependency `done`, owner not `you`, in the active sprint, already ordered P0, P1, P2. Take P2 only when no P0/P1 is ready. Don't start tasks from other sprints; if one must happen now, move it into the active sprint first (`pm task update <slug> --sprint <active>`).
-- Pull from the board first. Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Record each run with `pm run start <slug> --model <worker_model>` (add `--note` for a follow-up's purpose). Push to the board, then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
+- Re-read state first (`pm status --json`). Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Record each run with `pm run start <slug> --model <worker_model>` (add `--note` for a follow-up's purpose), then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
 - **Keep the slots full.** If fewer tasks are ready than `max_workers`, look for tasks that are blocked only by merge order (see step 2) or are ready in the next planned sprint, move them into the active sprint, and start them too.
 - Workers run in the background and you're notified as each one finishes. Don't poll and don't wait idle: groom the upcoming sprints while they run (see *Sprints*).
 - **Changing a running worker's scope:** if the user changes direction, or a task's scope changes while its worker runs, send that worker the change with `SendMessage` (its agent id from the launch) instead of waiting for it to finish the old brief.
@@ -130,7 +129,7 @@ Then pull from the board, so you see what the user changed since last time.
 
 ## 4. Review
 
-When a worker returns, pull from the board, then check its work yourself instead of trusting its summary:
+When a worker returns, re-read the task (`pm task show <slug> --json`), then check its work yourself instead of trusting its summary:
 
 ```sh
 pm review <slug> --json          # commits, files, merge check, tests on the branch merged into base (--test-branch-only: branch alone)
@@ -155,7 +154,7 @@ Then pick one outcome and record it with `pm`, first closing the run with `pm ru
 
 Issues a worker reported outside its scope become new `P2` backlog tasks (`pm task add ... --priority P2`).
 
-After each outcome, push to the board, report if something merged (step 6), and go back to step 3 for anything newly ready. If nothing in the active sprint is ready or running, end the sprint (see *Sprints*).
+After each outcome, report if something merged (step 6), and go back to step 3 for anything newly ready. If nothing in the active sprint is ready or running, end the sprint (see *Sprints*).
 
 ## 5. Merging details
 
@@ -172,7 +171,7 @@ After each merge or round, give a short standup, headed by the active sprint's n
 - **Running:** what's in progress.
 - **Next:** what starts next.
 
-Keep it to a few lines, followed by the board link. When a sprint closes, add its **retro**: done, carried over (and to which sprint), rework (sent back after review), blockers, average cycle time, and one line on what you'll change for the next sprint. When the goal is finished or nothing is ready, give a final report in the same shape.
+Keep it to a few lines, followed by the local board URL from `pm serve --ensure`. When a sprint closes, add its **retro**: done, carried over (and to which sprint), rework (sent back after review), blockers, average cycle time, and one line on what you'll change for the next sprint. When the goal is finished or nothing is ready, give a final report in the same shape.
 
 ## Sprints
 
@@ -180,28 +179,9 @@ The goal is delivered in sprints: one `active` sprint, the next ones `planned`. 
 
 - **Plan:** a new goal gets an active sprint for its first increment and 1-2 planned sprints after it (step 2). New tasks land in the active sprint unless you pass `--sprint`.
 - **Run:** only start ready tasks from the active sprint (step 3).
-- **Groom while workers run:** refine the details and done definitions of tasks in the upcoming sprints, split tasks that are too big, reprioritize, add tasks from worker findings (out-of-scope issues usually go to a planned sprint, not the active one), and move tasks between sprints (`pm task update <slug> --sprint NAME`). Push to the board after grooming.
-- **End the sprint** when nothing in it can be started or is running (everything left is done, blocked, owned by `you`, or waiting on those): `pm sprint close --json`, put the retro in the standup, `pm sprint start` the next planned sprint, push to the board, and carry on with step 3. Unfinished tasks move to the next planned sprint on their own; use `--carry-to` to send them elsewhere.
+- **Groom while workers run:** refine the details and done definitions of tasks in the upcoming sprints, split tasks that are too big, reprioritize, add tasks from worker findings (out-of-scope issues usually go to a planned sprint, not the active one), and move tasks between sprints (`pm task update <slug> --sprint NAME`).
+- **End the sprint** when nothing in it can be started or is running (everything left is done, blocked, owned by `you`, or waiting on those): `pm sprint close --json`, put the retro in the standup, `pm sprint start` the next planned sprint, run `pm gc --apply` to clean up merged worker worktrees, and carry on with step 3. Unfinished tasks move to the next planned sprint on their own; use `--carry-to` to send them elsewhere.
 - **No next sprint** but the goal isn't done: plan one (`pm sprint add`, add or move its tasks, `pm sprint start`), then carry on. When the goal is done, close the last sprint and give the final report.
-
-## Board sync
-
-- URL: https://claude.ai/artifact/Fd7WjgoT8EkYwVUPzkRrZg
-- Tool: `ArtifactData`. If it's deferred, load it with ToolSearch `select:ArtifactData`.
-- Collections: `tasks` (doc id `<project>--<slug>`), `projects` (doc id `<project>`) and `sprints` (doc id `<project>--<sprint-slug>`). `pm` builds every doc; you only carry them.
-
-**Pull** (before every decision):
-1. Make a fresh scratch dir `DIR` (e.g. from `mktemp -d`), so no stale docs from an earlier pull are left in it.
-2. ArtifactData `list` collection `tasks`, then `projects`, then `sprints`, each with `out_dir` set to `DIR`. The docs land as `DIR/tasks/<id>.json`, `DIR/projects/<id>.json` and `DIR/sprints/<id>.json`, holding only each doc's data; each doc's version is only in the tool's text reply.
-3. `pm board snapshot DIR --version <id>=<N> --version <id>=<N> ... -o DIR/board.json`, one `--version` per listed doc (it errors naming any doc you missed).
-4. `pm board import DIR/board.json --apply --json`. Its `changes` are the user's board edits (status, priority, owner, sprint, sprints added on the board, and the project's auto_merge, max_workers, worker_model); act on them as instructions. Note its `warnings`.
-
-**Push** (after changing state):
-1. Pull (steps 1-3) so `board.json` has current versions.
-2. Make another fresh scratch dir `OUT` (e.g. from `mktemp -d`), then `pm board export --board DIR/board.json --out-dir OUT --json`. Each doc's data is written to `OUT/<collection>/<id>.json`, and each `set` entry carries its absolute `file_path` instead of `data`.
-3. Send each entry of `batches`, in order, with ArtifactData `batch`, passing the entries exactly as given (don't open the files or retype their data). If a batch is refused for a version conflict, someone just edited the board: pull again (including the import), and redo the push with a new `OUT`.
-
-`pm` only writes this project's docs.
 
 ## Style
 
