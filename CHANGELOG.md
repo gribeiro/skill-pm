@@ -24,6 +24,7 @@ In progress; nothing here is promised for a particular release.
 - `scripts/board_shots.py` to screenshot the board at desktop and phone widths in light and dark themes, from demo data or a copy of a DB (needs Chrome; not part of `scripts/check.sh`).
 - `/pm` skill: supervisor mode (split a large goal into squads, launch and watch headless leads, route escalations, integrate squad branches) and squad-lead mode (`/pm squad-lead NAME`: the sprint loop scoped to one squad, merging into `squad/NAME`, escalating through supervisor-level tasks); `docs/squad-skill-dry-run.md` records a two-squad dry run.
 - `pm merge` (with or without `--into`) refuses tasks the user is holding (owner `you`, `backlog`, `blocked`) or already done unless `--force`, and closes the task's open worker run as `ok` (`run_closed`).
+- Squad merge follow-ups: `pm review` of a squad task checks the merge, conflicts and tests against `squad/<name>` once that branch exists (`summary.target`; `--against BRANCH` to override); `pm gc` keeps the integration worktree of an existing squad; `pm squad integrate` runs `test_cmd` once (after the real merge, with rollback) instead of twice.
 - `pm recover` hardening: an unknown project gives an empty result (exit 0); a task with no commits but uncommitted work in its worktree is `needs_resume` (with `worktree` and `dirty`) and never reset; `needs_review` tasks report `dirty` too; `--apply` on a reset closes the open run as `abandoned`, sets owner `pm` and clears a missing branch.
 
 ### Removed
