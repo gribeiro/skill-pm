@@ -111,3 +111,7 @@ This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bi
 ## The board
 
 The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It lists tasks by column with sprint and project filters, and lets you change a task's status, priority, owner and notes; those edits are written to the DB directly, so there is nothing to sync. It only listens on loopback and has no authentication.
+
+## Development
+
+`scripts/check.sh` compiles the package, runs the unit tests and a CLI smoke test. `scripts/board_shots.py --out DIR` screenshots the board with headless Chrome and writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels). It serves a throwaway DB seeded with demo data (`--tasks N`, default 40) or, with `--db PATH`, a temp copy of that DB, which it never opens or writes. `--path /squads` (repeatable) adds the same four shots of another page, prefixed with its name (`squads-desk-light.png`), and `--project NAME` picks the project. It needs Chrome (`$CHROME`, the standard macOS location, or `google-chrome`/`chromium` on `PATH`) and exits with code 2 without it. It uses only the standard library, cleans up Chrome, the server and its temp files even when interrupted, and is not part of `scripts/check.sh`.

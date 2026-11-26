@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+"""Screenshot the local board at desktop and phone widths in both themes.
+
+Usage:
+    scripts/board_shots.py --out DIR [--tasks N | --db PATH]
+                           [--path /squads ...] [--project NAME]
+
+By default it seeds a throwaway DB with demo data (``--tasks``, default 40);
+``--db PATH`` instead copies that DB to a temp file and serves the copy, so
+the given DB is never opened or written. The board is served by
+``pmtool.server.BoardServer`` on a free port, and headless Chrome is driven
+over the DevTools protocol with a small stdlib websocket client.
+
+For each path (``/`` plus any ``--path``) it writes four PNGs to ``--out``:
+
+    desk-light.png  desk-dark.png    1440x900 CSS px, device scale factor 1
+    phone-light.png phone-dark.png   390x844 CSS px, mobile, scale factor 2
+
+so desktop shots are 1440x900 pixels and phone shots 780x1688 pixels. Shots
+for another path get a prefix from it (``/squads`` -> ``squads-desk-light.png``).
+
+Chrome is looked up at ``$CHROME`` (if set, only there), then the standard
+macOS location, then ``google-chrome``/``chromium`` on PATH; when it is not
+found the script exits with code 2. Chrome, the server and all temp files are
+cleaned up on exit, including on errors and Ctrl-C.
+
+Standard library only. Not part of scripts/check.sh.
+"""
+
+import argparse
+import base64
+import contextlib
+import hashlib
+import http.client
+import json
+import os
+import pathlib
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pmtool import db, runs, squads  # noqa: E402
+
+MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+PATH_CHROMES = ("google-chrome", "google-chrome-stable", "chromium",
+                "chromium-browser")
+
+# (name, width, height, device scale factor, mobile)
+VIEWPORTS = (("desk", 1440, 900, 1, False),
+             ("phone", 390, 844, 2, True))
+THEMES = ("light", "dark")
+STORE_KEY = "pm-local-board:project"  # app.js remembers the project here
+DEMO_PROJECT = "demo"
+
+EXIT_NO_CHROME = 2
+
+
+class ShotError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- chrome
+
+def find_chrome(env=None):
+    """Path to a Chrome binary, or None. ``$CHROME``, when set, is the only
+    place looked at, so a wrong value fails instead of silently falling back."""
+    env = os.environ if env is None else env
+    if env.get("CHROME"):
+        p = env["CHROME"]
+        return p if os.path.isfile(p) and os.access(p, os.X_OK) else None
+    if os.path.isfile(MAC_CHROME) and os.access(MAC_CHROME, os.X_OK):
+        return MAC_CHROME
+    for name in PATH_CHROMES:
+        found = shutil.which(name, path=env.get("PATH", ""))
+        if found:
+            return found
+    return None
+
+
+def chrome_missing_message(env=None):
+    env = os.environ if env is None else env
+    if env.get("CHROME"):
+        return ("board_shots: Chrome not found: $CHROME=%r is not an "
+                "executable file" % env["CHROME"])
+    return ("board_shots: Chrome not found (looked at %r and for %s on PATH); "
+            "install Google Chrome or set CHROME=/path/to/chrome"
+            % (MAC_CHROME, "/".join(PATH_CHROMES)))
+
+
+class Chrome:
+    """Headless Chrome in its own process group with a temp profile."""
+
+    def __init__(self, binary, profile_dir):
+        self.profile_dir = profile_dir
+        # Port 0: Chrome picks a free port and writes it to DevToolsActivePort,
+        # which avoids racing another process for a port we picked.
+        self.proc = subprocess.Popen(
+            [binary, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+             "--no-first-run", "--no-default-browser-check",
+             "--disable-extensions", "--disable-background-networking",
+             "--disable-sync", "--mute-audio",
+             "--remote-debugging-address=127.0.0.1",
+             "--remote-debugging-port=0",
+             "--user-data-dir=" + str(profile_dir), "about:blank"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+        self.port = None
+
+    def wait_port(self, timeout=20.0):
+        f = pathlib.Path(self.profile_dir) / "DevToolsActivePort"
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.proc.poll() is not None:
+                raise ShotError("Chrome exited early (code %s)"
+                                % self.proc.returncode)
+            try:
+                first = f.read_text().splitlines()[0].strip()
+                if first:
+                    self.port = int(first)
+                    return self.port
+            except (OSError, IndexError, ValueError):
+                pass
+            time.sleep(0.05)
+        raise ShotError("Chrome did not open its DevTools port in %ds"
+                        % timeout)
+
+    def page_ws_url(self, timeout=10.0):
+        end = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < end:
+            try:
+                targets = http_json("127.0.0.1", self.port, "/json/list")
+                pages = [t for t in targets if t.get("type") == "page"
+                         and t.get("webSocketDebuggerUrl")]
+                if pages:
+                    return pages[0]["webSocketDebuggerUrl"]
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                last = e
+            time.sleep(0.1)
+        raise ShotError("no Chrome page target found (%s)" % last)
+
+    def close(self):
+        if self.proc.poll() is None:
+            for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
+                try:
+                    os.killpg(self.proc.pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    break
+                try:
+                    self.proc.wait(wait)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        # Helpers can outlive the browser process; sweep the group.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            self.proc.wait(5)
+
+
+def http_json(host, port, path, timeout=5):
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        body = resp.read()
+        if resp.status != 200:
+            raise ValueError("GET %s: HTTP %d" % (path, resp.status))
+        return json.loads(body)
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- websocket
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+OP_CONT, OP_TEXT, OP_BINARY, OP_CLOSE, OP_PING, OP_PONG = 0, 1, 2, 8, 9, 10
+
+
+def ws_accept_key(key):
+    return base64.b64encode(
+        hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+
+
+def encode_frame(payload, opcode=OP_TEXT, mask=None, fin=True):
+    """One masked client frame (RFC 6455 section 5.2)."""
+    if isinstance(payload, str):
+        payload = payload.encode()
+    mask = os.urandom(4) if mask is None else mask
+    n = len(payload)
+    head = bytearray([(0x80 if fin else 0) | opcode])
+    if n < 126:
+        head.append(0x80 | n)
+    elif n < 1 << 16:
+        head.append(0x80 | 126)
+        head += struct.pack(">H", n)
+    else:
+        head.append(0x80 | 127)
+        head += struct.pack(">Q", n)
+    head += mask
+    return bytes(head) + _xor(payload, mask)
+
+
+def _xor(data, mask):
+    if not data:
+        return b""
+    # Mask in one big-int XOR rather than byte by byte (screenshots are MBs).
+    reps = (len(data) + 3) // 4
+    key = (mask * reps)[:len(data)]
+    return (int.from_bytes(data, "big") ^ int.from_bytes(key, "big")).to_bytes(
+        len(data), "big")
+
+
+def decode_frame(buf):
+    """Parse one frame from ``buf``. Returns ``(fin, opcode, payload, used)``
+    or None if ``buf`` doesn't hold a whole frame yet. Masked frames (which
+    servers shouldn't send) are unmasked."""
+    if len(buf) < 2:
+        return None
+    b1, b2 = buf[0], buf[1]
+    n = b2 & 0x7F
+    pos = 2
+    if n == 126:
+        if len(buf) < 4:
+            return None
+        n = struct.unpack(">H", buf[2:4])[0]
+        pos = 4
+    elif n == 127:
+        if len(buf) < 10:
+            return None
+        n = struct.unpack(">Q", buf[2:10])[0]
+        pos = 10
+    mask = None
+    if b2 & 0x80:
+        if len(buf) < pos + 4:
+            return None
+        mask = bytes(buf[pos:pos + 4])
+        pos += 4
+    if len(buf) < pos + n:
+        return None
+    payload = bytes(buf[pos:pos + n])
+    if mask:
+        payload = _xor(payload, mask)
+    return bool(b1 & 0x80), b1 & 0x0F, payload, pos + n
+
+
+class WebSocket:
+    def __init__(self, url, timeout=30.0):
+        u = urllib.parse.urlsplit(url)
+        if u.scheme != "ws":
+            raise ValueError("only ws:// URLs are supported: %r" % url)
+        self.sock = socket.create_connection((u.hostname, u.port or 80),
+                                             timeout=timeout)
+        key = base64.b64encode(os.urandom(16)).decode()
+        path = u.path + ("?" + u.query if u.query else "")
+        self.sock.sendall((
+            "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\n"
+            "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n" % (path, u.netloc, key)
+        ).encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ShotError("websocket handshake: connection closed")
+            buf += chunk
+        head, self.buf = buf.split(b"\r\n\r\n", 1)
+        self.buf = bytearray(self.buf)
+        lines = head.decode("latin-1").split("\r\n")
+        if " 101 " not in lines[0] + " ":
+            raise ShotError("websocket handshake failed: %s" % lines[0])
+        headers = {k.strip().lower(): v.strip() for k, v in
+                   (ln.split(":", 1) for ln in lines[1:] if ":" in ln)}
+        if headers.get("sec-websocket-accept") != ws_accept_key(key):
+            raise ShotError("websocket handshake: bad Sec-WebSocket-Accept")
+
+    def send_text(self, text):
+        self.sock.sendall(encode_frame(text))
+
+    def _frame(self):
+        while True:
+            got = decode_frame(self.buf)
+            if got is not None:
+                del self.buf[:got[3]]
+                return got[:3]
+            chunk = self.sock.recv(1 << 20)
+            if not chunk:
+                raise ShotError("websocket closed by Chrome")
+            self.buf += chunk
+
+    def recv_text(self):
+        """Next whole message, reassembling fragments and answering pings."""
+        parts = []
+        while True:
+            fin, op, payload = self._frame()
+            if op == OP_PING:
+                self.sock.sendall(encode_frame(payload, OP_PONG))
+                continue
+            if op == OP_PONG:
+                continue
+            if op == OP_CLOSE:
+                raise ShotError("websocket closed by Chrome")
+            parts.append(payload)
+            if fin:
+                return b"".join(parts).decode()
+
+    def close(self):
+        with contextlib.suppress(OSError):
+            self.sock.sendall(encode_frame(b"", OP_CLOSE))
+        with contextlib.suppress(OSError):
+            self.sock.close()
+
+
+class CDP:
+    def __init__(self, ws):
+        self.ws = ws
+        self.next_id = 0
+
+    def call(self, method, **params):
+        self.next_id += 1
+        mid = self.next_id
+        self.ws.send_text(json.dumps({"id": mid, "method": method,
+                                      "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv_text())
+            if msg.get("id") != mid:
+                continue  # an event, or a stale reply
+            if "error" in msg:
+                raise ShotError("%s: %s" % (method, msg["error"]))
+            return msg.get("result", {})
+
+    def evaluate(self, expr):
+        r = self.call("Runtime.evaluate", expression=expr,
+                      returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in r:
+            raise ShotError("page script failed: %s"
+                            % r["exceptionDetails"].get("text"))
+        return r.get("result", {}).get("value")
+
+
+# ---------------------------------------------------------------- data
+
+DEMO_TITLES = (
+    "Sprint picker on the board", "Card drag between lanes",
+    "Squad rollup on the status page", "Keyboard shortcuts for lanes",
+    "Run history in the task detail",
+    "Retro summary when a sprint closes, with carried and rework counts",
+    "Phone layout for lanes", "Dark theme tokens", "Empty-state copy",
+    "Event log pagination", "Faster ready-task query",
+    "Validate squad scopes", "Migrate legacy sprint notes",
+    "Auto-push pause banner", "Merge conflict hint",
+    "Worker model per squad", "Board favicon", "Owner filter",
+    "Search tasks by title", "Long titles wrap cleanly on narrow screens "
+    "without overflowing the card", "Notes editor autosave",
+    "Blocked reason on the card", "Priority badge contrast",
+    "gc dry-run output", "Status --all summary",
+)
+
+
+def seed(conn, n_tasks=40, project=DEMO_PROJECT):
+    """Fill ``conn`` with a demo project: three sprints (closed, active,
+    planned), two squads, ``n_tasks`` tasks across every status, priority and
+    owner, a few dependencies and a few runs. Returns the project name."""
+    db.upsert_project(conn, project, goal="Demo data for board screenshots",
+                      base="main", max_workers=3)
+    sprints = ("Foundations", "Board polish", "Later")
+    for i, name in enumerate(sprints):
+        db.add_sprint(conn, project, name, goal="%s work" % name)
+    db.start_sprint(conn, project, sprints[0])
+    squads.add_squad(conn, project, "web", goal="Board front end",
+                     scope=["pmtool/static/", "pmtool/server.py"])
+    squads.add_squad(conn, project, "core", goal="CLI and store",
+                     scope=["pmtool/db.py", "pmtool/cli.py"], max_workers=2)
+    n_found = min(4, n_tasks)
+    slugs = []
+    for i in range(n_tasks):
+        title = DEMO_TITLES[i % len(DEMO_TITLES)]
+        if i >= len(DEMO_TITLES):
+            title += " (%d)" % (i // len(DEMO_TITLES) + 1)
+        slug = "t%02d-%s" % (i + 1, db.slugify(title)[:24].strip("-"))
+        if i < n_found:
+            sprint = sprints[0]
+        elif i % 7 == 6:
+            sprint = sprints[2]
+        elif i % 11 == 10:
+            sprint = None
+        else:
+            sprint = sprints[1]
+        squad = (None, "web", "core")[i % 3]
+        deps = [slugs[i - 3]] if i >= 3 and i % 5 == 0 else []
+        db.add_task(conn, project, slug, title,
+                    detail="Demo task %d." % (i + 1),
+                    priority=db.PRIORITIES[i % len(db.PRIORITIES)],
+                    owner=db.OWNERS[(i // 2) % len(db.OWNERS)],
+                    depends_on=deps, sprint=sprint, squad=squad)
+        slugs.append(slug)
+        if i < n_found:
+            db.update_task(conn, project, slug, status="done")
+    db.close_sprint(conn, project, sprints[0])
+    db.start_sprint(conn, project, sprints[1])
+    for i, slug in enumerate(slugs[n_found:], n_found):
+        status = db.STATUSES[i % len(db.STATUSES)]
+        fields = {"status": status}
+        if status == "blocked":
+            fields["notes"] = "Waiting on a decision from you."
+        if status in ("in_progress", "review"):
+            fields["branch"] = "pm/" + slug
+        db.update_task(conn, project, slug, **fields)
+        if status in ("in_progress", "review", "done") and i % 2 == 0:
+            runs.start_run(conn, project, slug, model="opus")
+            if status != "in_progress":
+                runs.finish_run(conn, project, slug,
+                                "failed" if i % 4 == 0 else "ok")
+    return project
+
+
+def copy_db(src, dest_dir):
+    """Copy the DB at ``src`` (and its WAL, if any) into ``dest_dir`` without
+    opening it, and return the copy's path."""
+    src = pathlib.Path(src).expanduser()
+    if not src.is_file():
+        raise ShotError("--db %s: no such file" % src)
+    dest = pathlib.Path(dest_dir) / "board.db"
+    shutil.copyfile(src, dest)
+    wal = src.with_name(src.name + "-wal")
+    if wal.is_file():
+        shutil.copyfile(wal, dest.with_name(dest.name + "-wal"))
+    return dest
+
+
+def prepare_db(tmp, src=None, n_tasks=40):
+    """The DB to serve: a copy of ``src`` or a freshly seeded one in ``tmp``."""
+    if src is not None:
+        path = copy_db(src, tmp)
+        conn = db.connect(path)
+        conn.close()
+        return path
+    path = pathlib.Path(tmp) / "board.db"
+    conn = db.connect(path)
+    try:
+        seed(conn, n_tasks)
+    finally:
+        conn.close()
+    return path
+
+
+# ---------------------------------------------------------------- shots
+
+def shot_prefix(path):
+    """``/`` -> ``""``, ``/squads`` -> ``"squads-"``, ``/squad/web`` ->
+    ``"squad-web-"``."""
+    parts = [p for p in urllib.parse.urlsplit(path).path.split("/") if p]
+    name = "-".join(parts)
+    name = "".join(c if c.isalnum() or c in "-_." else "-" for c in name)
+    return name + "-" if name else ""
+
+
+def page_url(base, path, project=None):
+    url = base.rstrip("/") + "/" + path.lstrip("/")
+    if project:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(
+            {"project": project})
+    return url
+
+
+# Ready when the page has loaded, fonts are in, the board (if this page has
+# one) has its lanes and cards, and the DOM has stopped changing.
+READY_JS = """(async () => {
+  if (document.readyState !== 'complete') return null;
+  await document.fonts.ready;
+  const board = document.getElementById('board');
+  if (board && !board.hidden) {
+    if (!board.querySelector('.lane')) return null;
+  }
+  if (!document.body || !document.body.innerText.trim()) return null;
+  return document.body.innerHTML.length;
+})()"""
+
+
+def wait_rendered(cdp, timeout=20.0, settle=3):
+    end = time.monotonic() + timeout
+    last, same = None, 0
+    while time.monotonic() < end:
+        size = cdp.evaluate(READY_JS)
+        if size is not None and size == last:
+            same += 1
+            if same >= settle:
+                return
+        else:
+            same = 0
+        last = size
+        time.sleep(0.15)
+    raise ShotError("page did not finish rendering in %ds" % timeout)
+
+
+def check_page(srv, path):
+    """Fail early, before starting Chrome, when ``path`` isn't an HTML page
+    on this board (e.g. ``/squads`` on a board without that page)."""
+    conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        resp.read()
+        ctype = resp.getheader("Content-Type", "")
+    finally:
+        conn.close()
+    if resp.status != 200 or "html" not in ctype:
+        raise ShotError("GET %s: HTTP %d %s; does this board have that page?"
+                        % (path, resp.status, ctype))
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        head = f.read(24)
+    if head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        raise ShotError("%s is not a PNG" % path)
+    return struct.unpack(">II", head[16:24])
+
+
+def take_shots(cdp, base, paths, out, project=None, log=print):
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    if project:
+        cdp.call("Page.navigate", url=base)
+        wait_rendered(cdp)
+        cdp.evaluate("localStorage.setItem(%s, %s)"
+                     % (json.dumps(STORE_KEY), json.dumps(project)))
+    written = []
+    for path in paths:
+        url = page_url(base, path, project)
+        for name, w, h, scale, mobile in VIEWPORTS:
+            cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
+                     deviceScaleFactor=scale, mobile=mobile)
+            cdp.call("Emulation.setTouchEmulationEnabled", enabled=mobile)
+            for theme in THEMES:
+                cdp.call("Emulation.setEmulatedMedia", features=[
+                    {"name": "prefers-color-scheme", "value": theme}])
+                cdp.call("Page.navigate", url=url)
+                wait_rendered(cdp)
+                data = cdp.call("Page.captureScreenshot", format="png",
+                                fromSurface=True)["data"]
+                dest = pathlib.Path(out) / ("%s%s-%s.png"
+                                            % (shot_prefix(path), name, theme))
+                dest.write_bytes(base64.b64decode(data))
+                pw, ph = png_size(dest)
+                log("%s  %dx%d  (%s)" % (dest, pw, ph, url))
+                written.append(dest)
+    return written
+
+
+# ---------------------------------------------------------------- main
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(
+        description="Screenshot the board at desktop and phone widths in "
+                    "light and dark themes.")
+    ap.add_argument("--out", required=True, help="directory for the PNGs")
+    src = ap.add_mutually_exclusive_group()
+    src.add_argument("--tasks", type=int, default=40,
+                     help="tasks in the seeded demo DB (default 40)")
+    src.add_argument("--db", metavar="PATH",
+                     help="serve a temp copy of this DB instead of demo data")
+    ap.add_argument("--path", action="append", default=[], metavar="PATH",
+                    help="also shoot this page, e.g. /squads (repeatable)")
+    ap.add_argument("--project", help="project to show")
+    args = ap.parse_args(argv)
+    if args.tasks < 1:
+        ap.error("--tasks must be at least 1")
+    for p in args.path:
+        if not p.startswith("/"):
+            ap.error("--path must start with '/': %r" % p)
+    return args
+
+
+def _on_sigterm(signum, frame):
+    raise KeyboardInterrupt
+
+
+def run(args):
+    chrome_bin = find_chrome()
+    if chrome_bin is None:
+        print(chrome_missing_message(), file=sys.stderr)
+        return EXIT_NO_CHROME
+    out = pathlib.Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    paths = ["/"] + [p for p in args.path if p != "/"]
+
+    from pmtool import server  # after sys.path is set up
+
+    with contextlib.ExitStack() as stack:
+        tmp = stack.enter_context(
+            tempfile.TemporaryDirectory(prefix="pm-board-shots-"))
+        # Belt and braces: nothing in this process may fall back to the real
+        # DB through db.db_path().
+        os.environ["PM_DB"] = str(pathlib.Path(tmp) / "unused.db")
+        db_file = prepare_db(tmp, args.db, args.tasks)
+        if args.project:
+            conn = db.connect(db_file)
+            try:
+                if db.get_project(conn, args.project) is None:
+                    raise ShotError("no project %r in the DB" % args.project)
+            finally:
+                conn.close()
+
+        srv = server.BoardServer("127.0.0.1", 0, db_path=db_file)
+        srv.quiet = True
+        stack.callback(srv.server_close)
+        t = threading.Thread(target=srv.serve_forever, args=(0.05,),
+                             daemon=True)
+        t.start()
+        stack.callback(t.join, 5)
+        stack.callback(srv.shutdown)
+        for p in paths:
+            check_page(srv, p)
+
+        profile = pathlib.Path(tmp) / "chrome-profile"
+        profile.mkdir()
+        chrome = Chrome(chrome_bin, profile)
+        stack.callback(chrome.close)  # runs before the temp dir goes
+        chrome.wait_port()
+        ws = WebSocket(chrome.page_ws_url())
+        stack.callback(ws.close)
+        take_shots(CDP(ws), srv.url, paths, out, args.project)
+    return 0
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    # Ctrl-C and SIGTERM both unwind through run()'s cleanup. SIGINT is set
+    # explicitly because a shell may start background jobs with it ignored.
+    old_term = signal.signal(signal.SIGTERM, _on_sigterm)
+    old_int = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return run(args)
+    except ShotError as e:
+        print("board_shots: %s" % e, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("board_shots: interrupted", file=sys.stderr)
+        return 130
+    finally:
+        signal.signal(signal.SIGTERM, old_term)
+        signal.signal(signal.SIGINT, old_int)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
