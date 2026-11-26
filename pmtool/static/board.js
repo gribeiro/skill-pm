@@ -7,6 +7,7 @@ import {
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
 import { badge, needsReason, renderNeedsStrip } from "/needs.js";
+import { runChips, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
 
 var DRAG_TYPE = "application/x-pm-task";
@@ -96,6 +97,7 @@ export function render() {
   boardEl.hidden = squadsView || missing || noProjects;
   if (squadsView || missing || noProjects) renderNeedsStrip(stripEl, [], openDetail);
   if (squadsView) { renderSquads(); return; }
+  syncRuns();
 
   var focusedId = document.activeElement && document.activeElement.dataset
     ? document.activeElement.dataset.id : null;
@@ -173,6 +175,8 @@ function card(t) {
   if (you) head.append(badge(t));
   c.append(head);
   if (t.notes) c.append(el("p", "note", t.notes));
+  var runs = runChips(t);
+  if (runs) c.append(runs);
 
   var meta = el("div", "meta");
   if (state.project === ALL && t.project) meta.append(el("span", "proj", t.project));
@@ -191,7 +195,7 @@ function card(t) {
   c.append(meta);
   c.setAttribute("aria-label", (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") +
                  ", " + (LANE_LABEL[t.status] || t.status) + ", owner " + t.owner +
-                 (you ? ", needs you: " + needsReason(t) : ""));
+                 (you ? ", needs you: " + needsReason(t) : "") + runLabel(t));
 
   c.addEventListener("click", function () { openDetail(t.id); });
   c.addEventListener("keydown", function (e) {

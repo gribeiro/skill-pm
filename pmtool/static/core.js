@@ -47,7 +47,8 @@ var pollTimer = null;
 var polling = false;
 
 // View hooks, filled in by app.js: render, renderProjectPicker,
-// renderSprintPicker, renderSquadPicker, renderDetail, fetchDetail, closeDetail.
+// renderSprintPicker, renderSquadPicker, renderDetail, fetchDetail, closeDetail,
+// onEvents (runs.js: each poll's new events).
 export var ui = {};
 
 export var $ = function (id) { return document.getElementById(id); };
@@ -366,6 +367,7 @@ function step() {
       return false;
     }
     state.quietPolls = 0;
+    if (ui.onEvents) ui.onEvents(events);
     state.latestId = data.more ? events[events.length - 1].id : data.latest_id;
     var projectsChanged = events.some(function (e) { return /^project/.test(e.kind || ""); });
     return (projectsChanged ? loadProjects() : Promise.resolve())
