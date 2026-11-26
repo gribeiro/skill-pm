@@ -1,12 +1,10 @@
-import json
-import os
 import pathlib
 import sqlite3
 import tempfile
 import unittest
 
-from pmtool import board, db
-from tests.test_board import BoardTestCase, tdoc
+from pmtool import db
+from tests.test_cli import CLITestCase
 from tests.test_db import DBTestCase
 
 TS = "2024-01-01T00:00:00Z"
@@ -279,7 +277,16 @@ class TestSprintAPI(DBTestCase):
                          "Later")
 
 
-class TestSprintCLI(BoardTestCase):
+class TestSprintCLI(CLITestCase):
+    def setUp(self):
+        super().setUp()
+        self.P = ("-p", "demo")
+
+    def conn(self):
+        c = db.connect(self.dbfile)
+        self.addCleanup(c.close)
+        return c
+
     def test_sprint_commands(self):
         P = self.P
         out = self.j(*P, "sprint", "add", "Sprint 1", "--goal", "Core")
@@ -380,159 +387,6 @@ class TestSprintCLI(BoardTestCase):
         out, err = self.pm_fail("status", "--all", "--sprint", "S1")
         self.assertIn("--sprint", err)
 
-
-class TestSprintBoard(BoardTestCase):
-    def setup_sprints(self):
-        P = self.P
-        self.ok(*P, "sprint", "add", "Sprint 1", "--goal", "Core")
-        self.ok(*P, "sprint", "add", "Sprint 2")
-        self.ok(*P, "sprint", "start", "Sprint 1")
-        self.ok(*P, "task", "add", "a", "A")
-        self.ok(*P, "task", "add", "b", "B", "--sprint", "")
-
-    def test_export_includes_sprints(self):
-        self.setup_sprints()
-        out = self.j(*self.P, "board", "export")
-        self.assertEqual(out["counts"], {"set": 5, "delete": 0,
-                                         "unchanged": 0})
-        by = {w["doc_id"]: w for w in self.writes(out)}
-        self.assertEqual(by["demo--a"]["data"]["sprint"], "Sprint 1")
-        self.assertEqual(by["demo--b"]["data"]["sprint"], "")
-        sp = by["demo--sprint-1"]
-        self.assertEqual(sp["collection"], "sprints")
-        self.assertEqual(sorted(sp["data"]), sorted(board.SPRINT_DOC_FIELDS))
-        self.assertEqual((sp["data"]["project"], sp["data"]["name"],
-                          sp["data"]["goal"], sp["data"]["status"],
-                          sp["data"]["position"], sp["data"]["closed"]),
-                         ("demo", "Sprint 1", "Core", "active", 1, ""))
-        self.assertTrue(sp["data"]["started"])
-        self.assertEqual(by["demo--sprint-2"]["data"]["status"], "planned")
-
-        # Against the board it produced: nothing to do; a removed sprint
-        # doc on the board is deleted; other projects' are left alone.
-        state = self.board_from_export(out, version=4)
-        self.assertEqual(len(state["sprints"]), 2)
-        state["sprints"].append({"id": "demo--old", "version": 9, "data": {
-            "project": "demo", "name": "Old", "position": 0}})
-        state["sprints"].append({"id": "other--s", "version": 2, "data": {
-            "project": "other", "name": "S", "position": 1}})
-        again = self.j(*self.P, "board", "export", "--board",
-                       self.write(state))
-        self.assertEqual(again["counts"], {"set": 0, "delete": 1,
-                                           "unchanged": 5})
-        self.assertEqual(self.writes(again), [{
-            "op": "delete", "collection": "sprints", "doc_id": "demo--old",
-            "if_version": 9}])
-
-    def sdoc(self, name, version=1, **data):
-        d = {"project": "demo", "name": name, "goal": "", "status": "planned",
-             "position": 9, "started": "", "closed": "", "updated": OLD_TS}
-        d.update(data)
-        return {"id": db.sprint_doc_id("demo", name), "data": d,
-                "version": version}
-
-    def test_import_sprint_changes(self):
-        self.setup_sprints()
-        future = "2099-01-01T00:00:00Z"
-        f = self.write({
-            "tasks": [tdoc("demo", "a", sprint="Sprint 2", updated=future),
-                      tdoc("demo", "b", sprint="Board Sprint",
-                           updated=future),
-                      tdoc("demo", "new", sprint="Board Sprint",
-                           updated=future),
-                      tdoc("demo", "bad", sprint="Ghost", updated=future)],
-            "sprints": [self.sdoc("Board Sprint", goal="from board",
-                                  position=5),
-                        self.sdoc("Second Active", status="active",
-                                  position=6)]})
-        out = self.j(*self.P, "board", "import", f)
-        acts = [(c["action"], c["doc_id"]) for c in out["changes"]]
-        self.assertIn(("create_sprint", "demo--board-sprint"), acts)
-        self.assertTrue(any("Ghost" in w for w in out["warnings"]))
-        self.assertTrue(any("already active" in w for w in out["warnings"]))
-        self.j(*self.P, "board", "import", f, "--apply")
-
-        sprints = {s["name"]: s for s in
-                   self.j(*self.P, "sprint", "list")["sprints"]}
-        self.assertEqual(sprints["Board Sprint"]["goal"], "from board")
-        self.assertEqual(sprints["Board Sprint"]["position"], 5)
-        self.assertEqual(sprints["Second Active"]["status"], "planned")
-        self.assertEqual(sprints["Sprint 1"]["status"], "active")
-        show = lambda s: self.j(*self.P, "task", "show", s)["sprint"]
-        self.assertEqual(show("a"), "Sprint 2")
-        self.assertEqual(show("b"), "Board Sprint")
-        self.assertEqual(show("new"), "Board Sprint")
-        self.assertIsNone(show("bad"))
-
-    def test_import_db_newer_sprint_kept(self):
-        self.setup_sprints()
-        f = self.write({"tasks": [tdoc("demo", "a", sprint="Sprint 2",
-                                       updated=OLD_TS)]})
-        self.j(*self.P, "board", "import", f, "--apply")
-        self.assertEqual(self.j(*self.P, "task", "show", "a")["sprint"],
-                         "Sprint 1")
-        # A board doc without a sprint field changes nothing.
-        doc = tdoc("demo", "a", status="review",
-                   updated="2099-01-01T00:00:00Z")
-        del doc["data"]["sprint"]
-        out = self.j(*self.P, "board", "import", self.write({"tasks": [doc]}))
-        self.assertEqual([list(c["fields"]) for c in out["changes"]],
-                         [["status"]])
-
-    def test_import_fresh_db_keeps_closed_sprint_tasks(self):
-        f = self.write({
-            "projects": [], "tasks": [tdoc("demo", "old", status="done",
-                                           sprint="Past")],
-            "sprints": [self.sdoc("Past", status="closed", position=1,
-                                  closed="2024-02-01T00:00:00Z"),
-                        self.sdoc("Now", status="active", position=2)]})
-        self.j(*self.P, "board", "import", f, "--apply")
-        lst = self.j(*self.P, "sprint", "list")["sprints"]
-        self.assertEqual([(s["name"], s["status"]) for s in lst],
-                         [("Past", "closed"), ("Now", "active")])
-        self.assertEqual(lst[0]["closed"], "2024-02-01T00:00:00Z")
-        self.assertEqual(self.j(*self.P, "task", "show", "old")["sprint"],
-                         "Past")
-
-    def test_bare_list_shape_with_sprints(self):
-        tasks, projects = board.parse_board(
-            [tdoc("demo", "a"), self.sdoc("S"), {"id": "demo", "data": {}}])
-        b = board.parse_board([tdoc("demo", "a"), self.sdoc("S")])
-        self.assertEqual(list(tasks), ["demo--a"])
-        self.assertEqual(list(projects), ["demo"])
-        self.assertEqual(list(b.sprints), ["demo--s"])
-
-    def test_snapshot_with_sprints(self):
-        self.setup_sprints()
-        d = os.path.join(self.tmp, "listing")
-        exp = self.j(*self.P, "board", "export")
-        versions = []
-        for w in self.writes(exp):
-            cdir = os.path.join(d, w["collection"])
-            os.makedirs(cdir, exist_ok=True)
-            with open(os.path.join(cdir, w["doc_id"] + ".json"), "w") as f:
-                json.dump(w["data"], f)
-            versions += ["--version", "%s=2" % w["doc_id"]]
-        target = os.path.join(self.tmp, "board.json")
-        res = self.j("board", "snapshot", d, *versions, "-o", target)
-        self.assertEqual(res["counts"], {"tasks": 2, "projects": 1,
-                                         "sprints": 2})
-        self.assertIn("2 sprint(s)", self.ok("board", "snapshot", d,
-                                             *versions, "-o", target))
-        with open(target) as f:
-            snap = json.load(f)
-        self.assertEqual(sorted(s["id"] for s in snap["sprints"]),
-                         ["demo--sprint-1", "demo--sprint-2"])
-        out, err = self.pm_fail("board", "snapshot", d, *versions[:-2])
-        self.assertIn("no --version", err)
-        again = self.j(*self.P, "board", "export", "--board", target)
-        self.assertEqual(again["counts"], {"set": 0, "delete": 0,
-                                           "unchanged": 5})
-        self.assertEqual(self.j(*self.P, "board", "import", target)["changes"],
-                         [])
-
-
-OLD_TS = "2020-01-01T00:00:00Z"
 
 if __name__ == "__main__":
     unittest.main()

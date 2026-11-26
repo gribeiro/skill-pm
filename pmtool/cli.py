@@ -14,12 +14,12 @@ name to ``PLUGINS`` below. Example::
 
     from pmtool import cli
 
-    def cmd_board(ctx, args):
+    def cmd_hello(ctx, args):
         return {"ok": True}, "ok"
 
     def register(subparsers):
-        p = cli.add_command(subparsers, "board", cmd_board, "board sync")
-        p.add_argument("--push", action="store_true")
+        p = cli.add_command(subparsers, "hello", cmd_hello, "say hello")
+        p.add_argument("--loud", action="store_true")
 """
 
 import argparse
@@ -34,7 +34,6 @@ from pmtool.gitops import GitError
 
 # Modules (dotted names) exposing ``register(subparsers)``; each adds commands.
 PLUGINS = [
-    "pmtool.board",
     "pmtool.gc",
     "pmtool.runs_cli",
     "pmtool.server",

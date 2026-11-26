@@ -561,10 +561,6 @@ def _clean_sprint_name(name):
     return name
 
 
-def sprint_doc_id(project, name):
-    return "%s--%s" % (project, slugify(name))
-
-
 def _sprint_dict(row):
     if row is None:
         return None

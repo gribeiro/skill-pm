@@ -18,6 +18,10 @@ In progress; nothing here is promised for a particular release.
 - `pm serve` to serve the board locally.
 - Sprints: `pm sprint add|list|start|close|show`, `--sprint` on tasks, `pm next` and `pm status`, sprint retros, and a `sprints` board collection.
 
+### Removed
+
+- The claude.ai board page (`board/pm-board.html`) and its sync commands (`pm board export|import|snapshot`, `pmtool/board.py`). The local board served by `pm serve` is now the only board; its edits go straight into the DB.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added
