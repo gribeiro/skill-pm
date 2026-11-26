@@ -109,9 +109,9 @@ export function api(method, path, body) {
 }
 
 export function needsYou(t) {
-  // Owner "you" on anything not done; blocked/review owned by you are
-  // the main case, but a backlog task assigned to you also waits on you.
-  return t.owner === "you" && t.status !== "done";
+  // cli._needs_you: not done, and blocked, in review, or owned by you.
+  if (t.status === "done") return false;
+  return t.status === "blocked" || t.status === "review" || t.owner === "you";
 }
 
 export function sprintMatch(t) {

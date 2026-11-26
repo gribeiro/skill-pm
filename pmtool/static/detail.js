@@ -3,18 +3,21 @@ import {
   $, LANES, LANE_LABEL, OWNERS, PRIORITIES, ago, api, boardEl, cssEscape, el,
   enc, findTask, needsYou, showNotice, state, ui, when
 } from "/core.js";
+import { needsReason, reasonKey } from "/needs.js";
 
 var dialog = $("detail");
 var writeSeq = 0;
+var opener = null; // the strip row that opened the sheet, if any
 
 function fillSelect(sel, values, labels) {
   if (sel.options.length) return;
   values.forEach(function (v) { sel.append(new Option(labels ? labels[v] : v, v)); });
 }
 
-export function openDetail(id) {
+export function openDetail(id, from) {
   var t = findTask(id);
   if (!t) return;
+  opener = from || null;
   state.openId = id;
   state.detailEvents = [];
   $("detail-notes").value = t.notes || "";
@@ -36,8 +39,13 @@ export function closeDetail() {
 function onDialogClosed() {
   var id = state.openId;
   state.openId = null;
+  var from = opener;
+  opener = null;
   if (id) {
-    var c = boardEl.querySelector('.card[data-id="' + cssEscape(id) + '"]');
+    var sel = '[data-id="' + cssEscape(id) + '"]';
+    // Back to the strip row it came from (re-rendered since), else the card.
+    var c = (from && $("needs-strip").querySelector(".needs-row" + sel)) ||
+            boardEl.querySelector(".card" + sel);
     if (c) c.focus();
   }
 }
@@ -68,7 +76,10 @@ export function renderDetail() {
   pri.textContent = t.priority || "";
   $("detail-title").textContent = t.title || "Untitled task";
   $("detail-id").textContent = t.project + " / " + t.slug;
-  $("detail-needs").hidden = !needsYou(t);
+  var needsEl = $("detail-needs");
+  needsEl.hidden = !needsYou(t);
+  needsEl.textContent = needsYou(t) ? "Needs you: " + needsReason(t) : "";
+  needsEl.dataset.reason = reasonKey(t);
 
   var statusSel = $("detail-status"), priSel = $("detail-priority"), ownerSel = $("detail-owner");
   fillSelect(statusSel, LANES.map(function (l) { return l[0]; }), LANE_LABEL);
