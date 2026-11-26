@@ -70,7 +70,7 @@ class CLITestCase(unittest.TestCase):
     def j(self, *argv):
         return json.loads(self.ok("--json", *argv))
 
-    def fail(self, *argv):
+    def pm_fail(self, *argv):
         rc, out, err = self.run_pm(*argv)
         self.assertEqual(rc, 2, out + err)
         self.assertTrue(err.startswith("pm: error: "), err)
@@ -104,7 +104,7 @@ class ProjectTest(CLITestCase):
                                                "show"))
 
     def test_show_missing_project(self):
-        out, err = self.fail("--json", "-p", "nope", "project", "show")
+        out, err = self.pm_fail("--json", "-p", "nope", "project", "show")
         self.assertIn("unknown project", json.loads(out)["error"])
 
     def test_global_options_after_subcommand(self):
@@ -116,9 +116,9 @@ class ProjectTest(CLITestCase):
 
 class DetectionTest(CLITestCase):
     def test_no_project_errors(self):
-        out, err = self.fail("task", "list")
+        out, err = self.pm_fail("task", "list")
         self.assertIn("no project", err)
-        out, err = self.fail("--json", "status")
+        out, err = self.pm_fail("--json", "status")
         self.assertIn("no project", json.loads(out)["error"])
 
     def test_detect_from_repo_dir(self):
@@ -173,15 +173,15 @@ class TaskTest(CLITestCase):
         self.assertEqual(t["depends_on"], ["a", "b"])
         t = self.j(*self.P, "task", "add", "d", "D", "--dep", "a,b")
         self.assertEqual(t["depends_on"], ["a", "b"])
-        out, err = self.fail(*self.P, "task", "add", "e", "E", "--dep", "zz")
+        out, err = self.pm_fail(*self.P, "task", "add", "e", "E", "--dep", "zz")
         self.assertIn("unknown dependency", err)
 
     def test_add_errors(self):
         self.ok(*self.P, "task", "add", "a", "A")
-        out, err = self.fail("--json", *self.P, "task", "add", "a", "A")
+        out, err = self.pm_fail("--json", *self.P, "task", "add", "a", "A")
         self.assertIn("already exists", json.loads(out)["error"])
-        self.fail(*self.P, "task", "add", "b", "B", "--priority", "P9")
-        self.fail(*self.P, "task", "add", "!!!", "B")
+        self.pm_fail(*self.P, "task", "add", "b", "B", "--priority", "P9")
+        self.pm_fail(*self.P, "task", "add", "!!!", "B")
 
     def test_list_and_filter(self):
         self.ok(*self.P, "task", "add", "a", "A")
@@ -193,10 +193,10 @@ class TaskTest(CLITestCase):
         d = self.j(*self.P, "task", "list", "--status", "in_progress")
         self.assertEqual([t["slug"] for t in d["tasks"]], ["a"])
         self.assertIn("[P0] b", self.ok(*self.P, "task", "list"))
-        self.fail(*self.P, "task", "list", "--status", "nope")
+        self.pm_fail(*self.P, "task", "list", "--status", "nope")
 
     def test_list_unknown_project(self):
-        self.fail("-p", "ghost", "task", "list")
+        self.pm_fail("-p", "ghost", "task", "list")
 
     def test_show_includes_events(self):
         self.ok(*self.P, "task", "add", "a", "A")
@@ -207,7 +207,7 @@ class TaskTest(CLITestCase):
         self.assertEqual(kinds, ["note", "status", "task_add"])
         self.assertEqual(t["events"][0]["data"]["text"], "go")
         self.assertIn("events:", self.ok(*self.P, "task", "show", "a"))
-        out, err = self.fail("--json", *self.P, "task", "show", "zz")
+        out, err = self.pm_fail("--json", *self.P, "task", "show", "zz")
         self.assertEqual(json.loads(out), {"error": "no task 'zz' in project 'demo'"})
 
     def test_move(self):
@@ -216,8 +216,8 @@ class TaskTest(CLITestCase):
                    "--owner", "worker", "--branch", "pm/a")
         self.assertEqual((t["status"], t["owner"], t["branch"]),
                          ("in_progress", "worker", "pm/a"))
-        self.fail(*self.P, "task", "move", "a", "nope")
-        self.fail(*self.P, "task", "move", "zz", "done")
+        self.pm_fail(*self.P, "task", "move", "a", "nope")
+        self.pm_fail(*self.P, "task", "move", "zz", "done")
 
     def test_update(self):
         self.ok(*self.P, "task", "add", "a", "A")
@@ -232,20 +232,20 @@ class TaskTest(CLITestCase):
         self.assertEqual(t["depends_on"], ["a"])
         t = self.j(*self.P, "task", "update", "b", "--deps", "")
         self.assertEqual(t["depends_on"], [])
-        self.fail(*self.P, "task", "update", "b")
-        self.fail(*self.P, "task", "update", "b", "--title", "")
-        self.fail(*self.P, "task", "update", "b", "--deps", "b")
+        self.pm_fail(*self.P, "task", "update", "b")
+        self.pm_fail(*self.P, "task", "update", "b", "--title", "")
+        self.pm_fail(*self.P, "task", "update", "b", "--deps", "b")
 
     def test_drop(self):
         self.ok(*self.P, "task", "add", "a", "A")
-        out, err = self.fail(*self.P, "task", "drop", "a")
+        out, err = self.pm_fail(*self.P, "task", "drop", "a")
         self.assertIn("--yes", err)
         self.assertIsNotNone(self.j(*self.P, "task", "show", "a"))
         d = self.j(*self.P, "task", "drop", "a", "--yes")
         self.assertTrue(d["dropped"])
         self.assertEqual(d["task"]["slug"], "a")
-        self.fail(*self.P, "task", "show", "a")
-        self.fail(*self.P, "task", "drop", "a", "--yes")
+        self.pm_fail(*self.P, "task", "show", "a")
+        self.pm_fail(*self.P, "task", "drop", "a", "--yes")
 
 
 class ViewsTest(CLITestCase):
@@ -272,7 +272,8 @@ class ViewsTest(CLITestCase):
         d = self.j(*self.P, "status")
         self.assertEqual(d["order"], ["blocked", "review", "in_progress",
                                       "backlog", "done"])
-        self.assertEqual(list(d["columns"]), d["order"])
+        # JSON output sorts keys; "order" carries the column order.
+        self.assertEqual(sorted(d["columns"]), sorted(d["order"]))
         self.assertEqual(d["counts"], {"blocked": 1, "review": 0,
                                        "in_progress": 0, "backlog": 2,
                                        "done": 1})
@@ -334,7 +335,7 @@ class GitCommandsTest(CLITestCase):
         self.assertIn("project proj: 2 open", self.ok(*self.G, "orient"))
 
     def test_orient_not_a_repo(self):
-        out, err = self.fail("--json", "-p", "x", "orient")
+        out, err = self.pm_fail("--json", "-p", "x", "orient")
         self.assertIn("not a git repository", json.loads(out)["error"])
 
     def test_review(self):
@@ -376,7 +377,7 @@ class GitCommandsTest(CLITestCase):
     def test_review_failing_tests_and_missing_branch(self):
         self.ok(*self.G, "project", "set", "--test-cmd", "exit 3")
         self.ok(*self.G, "task", "add", "a", "A")
-        out, err = self.fail(*self.G, "review", "a")
+        out, err = self.pm_fail(*self.G, "review", "a")
         self.assertIn("does not exist", err)
         self.branch_with_commit("pm/a")
         d = self.j(*self.G, "review", "a")
@@ -429,10 +430,10 @@ class GitCommandsTest(CLITestCase):
 
 class MainTest(CLITestCase):
     def test_usage_errors(self):
-        out, err = self.fail("--json", "bogus")
+        out, err = self.pm_fail("--json", "bogus")
         self.assertIn("error", json.loads(out))
-        self.fail()
-        self.fail("task")
+        self.pm_fail()
+        self.pm_fail("task")
 
     def test_help_exits_zero(self):
         rc, out, err = self.run_pm("--help")
@@ -466,6 +467,84 @@ class MainTest(CLITestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertEqual(proc.stderr, "pm: error: no task 'nope' in project 'e'\n")
 
+
+class MergeCommandTest(CLITestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.make_repo("proj")
+        self.G = ("--repo", self.repo)
+        self.ok(*self.G, "project", "set", "--base", "main",
+                "--test-cmd", "test -f feat.txt")
+        self.ok(*self.G, "task", "add", "feat", "Add feature")
+        self.ok(*self.G, "task", "move", "feat", "in_progress",
+                "--branch", "pm/feat", "--owner", "worker")
+        self.wt = os.path.join(self.tmp, "wt-feat")
+        git(self.repo, "worktree", "add", "-q", self.wt, "-b", "pm/feat",
+            "main")
+        commit(self.wt, "feat.txt", "f\n")
+
+    def test_merge_success(self):
+        d = self.j(*self.G, "merge", "feat")
+        sha = git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(d["merge_sha"], sha)
+        self.assertEqual((d["project"], d["slug"], d["branch"], d["base"]),
+                         ("proj", "feat", "pm/feat", "main"))
+        self.assertEqual(d["tests"]["returncode"], 0)
+        self.assertEqual(set(d["tests"]), {"returncode", "seconds"})
+        self.assertIs(d["worktree_removed"], True)
+        self.assertFalse(os.path.exists(self.wt))
+        self.assertEqual(git(self.repo, "branch", "--list", "pm/feat"), "")
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "Merge pm/feat: Add feature")
+        t = self.j(*self.G, "task", "show", "feat")
+        self.assertEqual(t["status"], "done")
+        self.assertEqual(t["notes"], "Merged into main (%s)" % sha[:7])
+        kinds = [e["kind"] for e in t["events"]]
+        self.assertIn("merge", kinds)
+
+    def test_merge_no_tests(self):
+        self.ok(*self.G, "project", "set", "--test-cmd", "exit 1")
+        d = self.j(*self.G, "merge", "feat", "--no-tests")
+        self.assertIsNone(d["tests"])
+        self.assertEqual(self.j(*self.G, "task", "show", "feat")["status"],
+                         "done")
+
+    def test_merge_dirty_checkout(self):
+        with open(os.path.join(self.repo, "README"), "w") as f:
+            f.write("dirty\n")
+        head = git(self.repo, "rev-parse", "HEAD")
+        out, err = self.pm_fail(*self.G, "merge", "feat")
+        self.assertIn("uncommitted", err)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.j(*self.G, "task", "show", "feat")["status"],
+                         "in_progress")
+        self.assertIn("pm/feat", git(self.repo, "branch", "--list", "pm/feat"))
+
+    def test_merge_conflict(self):
+        commit(self.wt, "README", "branch\n")
+        commit(self.repo, "README", "main\n")
+        head = git(self.repo, "rev-parse", "HEAD")
+        out, err = self.pm_fail("--json", *self.G, "merge", "feat")
+        self.assertIn("conflict", json.loads(out)["error"])
+        self.assertIn("README", err)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertEqual(self.j(*self.G, "task", "show", "feat")["status"],
+                         "in_progress")
+
+    def test_merge_failing_tests_rollback(self):
+        self.ok(*self.G, "project", "set", "--test-cmd",
+                "echo kaboom; exit 1")
+        head = git(self.repo, "rev-parse", "HEAD")
+        out, err = self.pm_fail(*self.G, "merge", "feat")
+        self.assertIn("kaboom", err)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertIn("pm/feat", git(self.repo, "branch", "--list", "pm/feat"))
+        self.assertTrue(os.path.isdir(self.wt))
+        t = self.j(*self.G, "task", "show", "feat")
+        self.assertEqual(t["status"], "in_progress")
+        self.assertNotIn("merge", [e["kind"] for e in t["events"]])
 
 if __name__ == "__main__":
     unittest.main()

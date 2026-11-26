@@ -26,6 +26,11 @@ __all__ = [
     "changed_files",
     "merge_check",
     "run_tests_in_worktree",
+    "list_worktrees",
+    "worktree_dirty",
+    "remove_worktree",
+    "prune_worktrees",
+    "delete_branch",
     "review",
 ]
 
@@ -309,6 +314,112 @@ def run_tests_in_worktree(repo, branch, cmd, timeout=900):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- worktrees
+
+def list_worktrees(repo):
+    """Worktrees of the repo, from ``git worktree list --porcelain``.
+
+    Returns ``[{path, branch, head, detached, locked, prunable}]``; the main
+    worktree comes first. ``branch`` is the short name (``pm/x``) or None
+    when detached/bare; ``locked``/``prunable`` are booleans.
+    """
+    out = _git(repo, ["worktree", "list", "--porcelain"]).stdout
+    entries, cur = [], None
+    for line in out.splitlines() + [""]:
+        if not line.strip():
+            if cur is not None:
+                entries.append(cur)
+                cur = None
+            continue
+        key, _, value = line.partition(" ")
+        if key == "worktree":
+            if cur is not None:
+                entries.append(cur)
+            cur = {"path": value, "branch": None, "head": None,
+                   "detached": False, "locked": False, "prunable": False}
+        elif cur is None:
+            continue
+        elif key == "HEAD":
+            cur["head"] = value
+        elif key == "branch":
+            prefix = "refs/heads/"
+            cur["branch"] = value[len(prefix):] if value.startswith(prefix) \
+                else value
+        elif key == "detached":
+            cur["detached"] = True
+        elif key == "locked":
+            cur["locked"] = True
+        elif key == "prunable":
+            cur["prunable"] = True
+    return entries
+
+
+def _last_head(path):
+    """Last commit HEAD pointed at in this worktree (from its reflog), or None.
+
+    Used when HEAD's branch was deleted, so HEAD itself no longer resolves.
+    """
+    proc = _git(path, ["rev-parse", "--path-format=absolute",
+                       "--git-path", "logs/HEAD"], check=False)
+    log = proc.stdout.strip()
+    if proc.returncode != 0 or not log or not os.path.isfile(log):
+        return None
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            lines = [l for l in f.read().splitlines() if l.strip()]
+    except OSError:
+        return None
+    for line in reversed(lines):
+        parts = line.split()
+        if len(parts) >= 2 and _ref_exists(path, parts[1]) and \
+                parts[1].strip("0"):
+            return parts[1]
+    return None
+
+
+def worktree_dirty(path):
+    """True if the worktree at ``path`` has uncommitted or untracked changes.
+
+    If HEAD no longer resolves (its branch was deleted), the index is
+    compared with the last commit in the worktree's HEAD reflog instead
+    (any staged content counts as dirty when there is no reflog).
+    """
+    out = _git(path, ["status", "--porcelain"]).stdout
+    lines = [l for l in out.splitlines() if l.strip()]
+    if _ref_exists(path, "HEAD"):
+        return bool(lines)
+    # Unborn HEAD: every tracked file shows as staged ("A "); only worktree
+    # changes (second column) and untracked files are meaningful here.
+    if any(l.startswith("??") or l[1:2] not in (" ", "") for l in lines):
+        return True
+    last = _last_head(path)
+    if last is None:
+        return bool(lines)
+    proc = _git(path, ["diff", "--cached", "--quiet", last], check=False)
+    return proc.returncode != 0
+
+
+def remove_worktree(repo, path, force=False):
+    """``git worktree remove path``.
+
+    Without ``force`` git refuses worktrees with changes. ``force=True``
+    passes a single ``--force`` (needed when the branch was deleted, since
+    git then sees every file as staged); it still refuses locked worktrees.
+    """
+    _git(repo, ["worktree", "remove"] + (["--force"] if force else [])
+         + [path])
+
+
+def prune_worktrees(repo):
+    """``git worktree prune``."""
+    _git(repo, ["worktree", "prune"])
+
+
+def delete_branch(repo, branch):
+    """``git branch -d branch`` (safe delete: refuses unmerged branches)."""
+    _git(repo, ["branch", "-d", branch])
+
+
 def review(repo, base, branch, test_cmd=None):
     """Everything the PM needs to review ``branch`` against ``base``."""
     log_out = run_git(repo, "log", "--oneline", "%s..%s" % (base, branch))
@@ -322,4 +433,174 @@ def review(repo, base, branch, test_cmd=None):
         "merge": merge_check(repo, base, branch),
         "tests": (run_tests_in_worktree(repo, branch, test_cmd)
                   if test_cmd else None),
+    }
+
+
+# ---------------------------------------------------------------- merge
+
+class MergeError(GitError):
+    """``merge_branch`` refused or rolled back; ``str(err)`` says why."""
+
+    def __init__(self, message, **info):
+        Exception.__init__(self, message)
+        self.git_args = ["merge"]
+        self.returncode = 1
+        self.stderr = message
+        self.info = info
+
+
+def _run_cmd(cwd, cmd, timeout=900, start=None):
+    """Run shell ``cmd`` in ``cwd``; ``{returncode, output, seconds}``."""
+    if start is None:
+        start = time.monotonic()
+    popen_kw = {}
+    if os.name == "posix":
+        popen_kw["start_new_session"] = True
+    proc = subprocess.Popen(
+        cmd, shell=True, cwd=cwd,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL, **popen_kw)
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+        returncode = proc.returncode
+        note = ""
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        try:
+            out, _ = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            out = b""
+        returncode = -1
+        note = "\n[pm] test command timed out after %s seconds and was killed\n" % timeout
+    except BaseException:
+        _kill_group(proc)
+        proc.wait()
+        raise
+    output = (out or b"").decode("utf-8", errors="replace") + note
+    if len(output) > OUTPUT_LIMIT:
+        output = output[-OUTPUT_LIMIT:]
+    return {
+        "returncode": returncode,
+        "output": output,
+        "seconds": round(time.monotonic() - start, 3),
+    }
+
+def _worktrees(repo):
+    """``git worktree list --porcelain`` as a list of dicts (path, branch)."""
+    out = run_git(repo, "worktree", "list", "--porcelain")
+    trees, cur = [], None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            cur = {"path": line[len("worktree "):], "branch": None}
+            trees.append(cur)
+        elif cur is not None and line.startswith("branch "):
+            ref = line[len("branch "):]
+            if ref.startswith("refs/heads/"):
+                ref = ref[len("refs/heads/"):]
+            cur["branch"] = ref
+    return trees
+
+
+def main_worktree(repo):
+    """Path of the main checkout of the repository containing ``repo``."""
+    trees = _worktrees(repo)
+    if not trees:
+        raise GitError(["worktree", "list"], 128,
+                       "no worktrees found for %s" % repo)
+    return trees[0]["path"]
+
+
+def worktree_for_branch(repo, branch):
+    """Path of the worktree that has ``branch`` checked out, or None."""
+    for t in _worktrees(repo):
+        if t["branch"] == branch:
+            return t["path"]
+    return None
+
+
+def merge_branch(repo, base, branch, test_cmd=None, message=None,
+                 timeout=900):
+    """Merge ``branch`` into ``base`` in the main checkout (``--no-ff``).
+
+    Refuses (raising :class:`MergeError`, changing nothing) unless the main
+    checkout is on ``base`` with no uncommitted changes to tracked files and
+    ``merge_check`` is clean. Runs ``test_cmd`` in the main checkout after
+    merging; if it fails, resets ``base`` to its pre-merge HEAD (undoing
+    only this merge) and raises with the output tail. On success removes a
+    worktree that has ``branch`` checked out (never forced) and deletes the
+    branch with ``git branch -d``.
+    """
+    root = main_worktree(repo)
+    for ref in (base, branch):
+        if not branch_exists(root, ref):
+            raise MergeError("branch %r does not exist in %s" % (ref, root))
+    current = _current_branch(root)
+    if current != base:
+        raise MergeError("main checkout %s is on %s, not %s; check out %s "
+                         "first" % (root, current or "a detached HEAD",
+                                    base, base))
+    dirty = [l for l in _git(root, ["status", "--porcelain",
+                                    "--untracked-files=no"]).stdout
+             .splitlines() if l.strip()]
+    if dirty:
+        raise MergeError("main checkout %s has uncommitted changes (%s); "
+                         "commit or stash them first"
+                         % (root, ", ".join(l[3:] for l in dirty[:5])))
+    check = merge_check(root, base, branch)
+    if not check["clean"]:
+        raise MergeError("merging %s into %s would conflict in: %s"
+                         % (branch, base, ", ".join(check["conflicts"])),
+                         conflicts=check["conflicts"])
+    if branch_commits(root, base, branch) == 0:
+        raise MergeError("%s has no commits that are not on %s"
+                         % (branch, base))
+
+    head = run_git(root, "rev-parse", "HEAD")
+    msg = message or "Merge %s" % branch
+    proc = _git(root, ["merge", "--no-ff", "--no-edit", "-m", msg, branch],
+                check=False)
+    if proc.returncode != 0:
+        _git(root, ["merge", "--abort"], check=False)
+        if run_git(root, "rev-parse", "HEAD") != head:
+            _git(root, ["reset", "--hard", head], check=False)
+        raise MergeError("git merge %s failed: %s"
+                         % (branch, (proc.stderr or proc.stdout).strip()))
+    merge_sha = run_git(root, "rev-parse", "HEAD")
+
+    tests = None
+    if test_cmd:
+        tests = _run_cmd(root, test_cmd, timeout)
+        if tests["returncode"] != 0:
+            _git(root, ["reset", "--hard", head])
+            tail = "\n".join(tests["output"].splitlines()[-30:])
+            raise MergeError("tests failed after merging %s (rc %s); %s "
+                             "reset to %s, branch kept. Test output tail:\n%s"
+                             % (branch, tests["returncode"], base,
+                                head[:7], tail), tests=tests)
+
+    warnings = []
+    wt = worktree_for_branch(root, branch)
+    removed = False
+    if wt is not None:
+        p = _git(root, ["worktree", "remove", wt], check=False)
+        removed = p.returncode == 0
+        if not removed:
+            warnings.append("could not remove worktree %s: %s"
+                            % (wt, p.stderr.strip()))
+    p = _git(root, ["branch", "-d", branch], check=False)
+    deleted = p.returncode == 0
+    if not deleted:
+        warnings.append("could not delete branch %s: %s"
+                        % (branch, p.stderr.strip()))
+    return {
+        "repo": root,
+        "branch": branch,
+        "base": base,
+        "head_before": head,
+        "merge_sha": merge_sha,
+        "tests": tests,
+        "worktree": wt,
+        "worktree_removed": removed,
+        "branch_deleted": deleted,
+        "warnings": warnings,
     }
