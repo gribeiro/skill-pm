@@ -15,7 +15,9 @@ STATUSES = ("backlog", "in_progress", "review", "blocked", "done")
 PRIORITIES = ("P0", "P1", "P2")
 OWNERS = ("pm", "worker", "you")
 
-PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr")
+PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
+                  "auto_merge", "max_workers", "worker_model")
+BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
                "notes", "depends_on")
 
@@ -67,6 +69,14 @@ MIGRATIONS = [
     CREATE INDEX idx_task_deps_dep ON task_deps(dep_id);
     CREATE INDEX idx_events_project ON events(project, id);
     CREATE INDEX idx_events_task ON events(task_id, id);
+    """,
+    # v2: autonomy settings. auto_merge: the PM merges reviewed branches
+    # itself; max_workers / worker_model: how many workers it runs at once
+    # and which model they use.
+    """
+    ALTER TABLE projects ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE projects ADD COLUMN max_workers INTEGER NOT NULL DEFAULT 6;
+    ALTER TABLE projects ADD COLUMN worker_model TEXT NOT NULL DEFAULT 'opus';
     """,
 ]
 
@@ -187,6 +197,26 @@ _PRIORITY_ORDER = ("CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 "
 
 # ---------------------------------------------------------------- projects
 
+def check_max_workers(value):
+    """``value`` as a positive int, or ValueError."""
+    n = None
+    if isinstance(value, int) and not isinstance(value, bool):
+        n = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        n = int(value)
+    if n is None or n < 1:
+        raise ValueError("max_workers must be a positive integer, got %r"
+                         % (value,))
+    return n
+
+
+def check_worker_model(value):
+    """``value`` as a non-empty stripped string, or ValueError."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("worker_model must be a non-empty string")
+    return value.strip()
+
+
 def upsert_project(conn, name, **fields):
     unknown = set(fields) - set(PROJECT_FIELDS)
     if unknown:
@@ -194,8 +224,13 @@ def upsert_project(conn, name, **fields):
                          % ", ".join(sorted(unknown)))
     if not name or not str(name).strip():
         raise ValueError("project name must not be empty")
-    if "prefers_pr" in fields:
-        fields["prefers_pr"] = 1 if fields["prefers_pr"] else 0
+    for k in BOOL_PROJECT_FIELDS:
+        if k in fields:
+            fields[k] = 1 if fields[k] else 0
+    if "max_workers" in fields:
+        fields["max_workers"] = check_max_workers(fields["max_workers"])
+    if "worker_model" in fields:
+        fields["worker_model"] = check_worker_model(fields["worker_model"])
     ts = now()
     with conn:
         existing = get_project(conn, name)

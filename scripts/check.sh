@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Repo self-check: compile, unit tests, CLI smoke test.
+# Usage: scripts/check.sh   (CHECK_VERBOSE=1 for verbose unittest output)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+TMPDIR_CHECK="$(mktemp -d "${TMPDIR:-/tmp}/pm-check.XXXXXX")"
+trap 'rm -rf "$TMPDIR_CHECK"' EXIT
+LOG="$TMPDIR_CHECK/out.log"
+
+# Never touch the real DB, even in steps that shouldn't use it.
+export PM_DB="$TMPDIR_CHECK/default.db"
+# Lets tests/test_check_script.py skip itself to avoid recursion.
+export PM_CHECK_RUNNING=1
+
+run_step() {
+  local name="$1"; shift
+  local rc=0
+  # Subshell outside an `if` so errexit stays active inside the step.
+  set +e
+  ( set -e; "$@" ) >"$LOG" 2>&1
+  rc=$?
+  set -e
+  if [[ $rc -eq 0 ]]; then
+    echo "ok  $name"
+  else
+    echo "FAIL $name"
+    cat "$LOG"
+    exit "$rc"
+  fi
+}
+
+step_compile() {
+  python3 -m compileall -q pmtool
+}
+
+step_tests() {
+  local args=()
+  if [[ "${CHECK_VERBOSE:-0}" == "1" ]]; then args+=(-v); fi
+  python3 -m unittest discover -s tests ${args[@]+"${args[@]}"}
+}
+
+step_smoke() {
+  export PM_DB="$TMPDIR_CHECK/smoke.db"
+  bin/pm --help
+  bin/pm -p smoke status
+  bin/pm -p smoke task add a "Smoke"
+  bin/pm -p smoke --json next >"$TMPDIR_CHECK/next.json"
+  cat "$TMPDIR_CHECK/next.json"
+  python3 - "$TMPDIR_CHECK/next.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    data = json.load(f)
+slugs = [t.get("slug") for t in data.get("tasks", [])]
+if "a" not in slugs:
+    sys.exit(f"smoke: task 'a' not in next output (got {slugs!r})")
+PY
+}
+
+run_step compile step_compile
+run_step tests step_tests
+run_step smoke step_smoke
