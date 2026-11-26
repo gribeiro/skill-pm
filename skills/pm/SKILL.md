@@ -43,7 +43,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm task show SLUG` / `pm task list [--status S]` | read tasks |
 | `pm next` | ready tasks, in priority order |
 | `pm status` | counts and columns, plus what's ready |
-| `pm review SLUG [--no-tests]` | commits, files, diff stat, merge check, tests in a scratch worktree |
+| `pm review SLUG [--no-tests]` | commits, files, diff stat, merge check, tests on the branch merged into base (`--test-branch-only` for the branch alone) |
 | `pm merge SLUG [--no-tests]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree and mark the task `done` |
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
