@@ -406,6 +406,10 @@ def _is_page_route(path):
     """True for the board's client-side views, which serve index.html."""
     if path in ("/squads", "/squads/", "/settings", "/settings/"):
         return True
+    if path.startswith("/") and "." not in path and path.count("/") <= 2 and \
+            (path[:-1] if path.endswith("/") else path) in \
+            board_assets.page_routes():
+        return True  # a feature's page (pageRoute() in its module)
     parts = path.split("/")
     if len(parts) in (3, 4) and parts[1] == "settings" and \
             re.match(r"^[a-z]{1,32}$", parts[2]) and parts[3:] in ([], [""]):
