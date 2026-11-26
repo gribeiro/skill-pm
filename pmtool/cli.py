@@ -1,0 +1,699 @@
+"""The ``pm`` command line. Standard library only.
+
+Every command handler has the signature ``handler(ctx, args)`` and returns
+``(data, text)``: ``data`` is what ``--json`` prints (one JSON document) and
+``text`` is the human-readable output. User errors are raised as
+ValueError, KeyError, GitError or PMError; ``main`` turns them into
+``pm: error: ...`` on stderr and exit code 2.
+
+Adding a command from another module
+------------------------------------
+Write ``register(subparsers)`` in the module, using :func:`add_command` to
+create its parser (so it accepts the global options), then add the module's
+name to ``PLUGINS`` below. Example::
+
+    from pmtool import cli
+
+    def cmd_board(ctx, args):
+        return {"ok": True}, "ok"
+
+    def register(subparsers):
+        p = cli.add_command(subparsers, "board", cmd_board, "board sync")
+        p.add_argument("--push", action="store_true")
+"""
+
+import argparse
+import importlib
+import json
+import os
+import sqlite3
+import sys
+
+from pmtool import db, gitops
+from pmtool.gitops import GitError
+
+# Modules (dotted names) exposing ``register(subparsers)``; each adds commands.
+PLUGINS = [
+]
+
+# Columns in standup order.
+STATUS_ORDER = ("blocked", "review", "in_progress", "backlog", "done")
+STATUS_LABEL = {"blocked": "Blocked", "review": "Review",
+                "in_progress": "In progress", "backlog": "Backlog",
+                "done": "Done"}
+
+
+class PMError(Exception):
+    """A user error raised by the CLI itself (e.g. no project)."""
+
+
+class _UsageError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise _UsageError(message, self.format_usage().strip())
+
+
+# ---------------------------------------------------------------- context
+
+class Context:
+    """Per-invocation state: parsed globals, lazy DB connection."""
+
+    def __init__(self, args):
+        self.args = args
+        self.json = bool(getattr(args, "json", False))
+        self.repo = getattr(args, "repo", None) or os.getcwd()
+        self._conn = None
+        self._project = None
+
+    @property
+    def conn(self):
+        if self._conn is None:
+            self._conn = db.connect()
+        return self._conn
+
+    def close(self):
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+    def repo_root(self):
+        root = gitops.repo_root(self.repo)
+        if root is None:
+            raise GitError(["rev-parse", "--show-toplevel"], 128,
+                           "not a git repository: %s" % self.repo)
+        return root
+
+    @property
+    def project(self):
+        """Project name from --project, else from the repo; raises PMError."""
+        if self._project is None:
+            name = getattr(self.args, "project", None)
+            if name is not None:
+                if not name.strip():
+                    raise PMError("--project must not be empty")
+                self._project = name.strip()
+            else:
+                self._project = detect_project(self.repo)
+                if not self._project:
+                    raise PMError(
+                        "no project: pass --project NAME or run inside a "
+                        "git repository (looked at %s)" % self.repo)
+        return self._project
+
+    def require_project(self):
+        """The project row; raises PMError if it is not in the DB."""
+        row = db.get_project(self.conn, self.project)
+        if row is None:
+            raise PMError("unknown project %r (create it with `pm project "
+                          "set` or `pm task add`)" % self.project)
+        return row
+
+
+def clean_project_name(text):
+    out = "".join(c for c in str(text).lower() if c in
+                  "abcdefghijklmnopqrstuvwxyz0123456789-_.")
+    return out.strip(".") or None
+
+
+def detect_project(path):
+    """Project name for the git repo containing ``path``, or None.
+
+    Uses the main work tree's directory name, so linked worktrees (e.g. a
+    worker's ``.pm-worktrees/<repo>/<task>``) resolve to the same project.
+    """
+    root = gitops.repo_root(path)
+    if root is None:
+        return None
+    name = os.path.basename(root)
+    try:
+        common = gitops.run_git(root, "rev-parse", "--path-format=absolute",
+                                "--git-common-dir")
+    except GitError:
+        common = ""
+    if common:
+        common = os.path.normpath(common)
+        if os.path.basename(common) == ".git":
+            name = os.path.basename(os.path.dirname(common))
+        else:  # bare repo: foo.git
+            base = os.path.basename(common)
+            name = base[:-4] if base.endswith(".git") else base
+    return clean_project_name(name)
+
+
+def _slug(text):
+    s = db.slugify(text)
+    if not s:
+        raise ValueError("invalid slug %r" % (text,))
+    return s
+
+
+def _get_task(ctx, slug):
+    slug = _slug(slug)
+    t = db.get_task(ctx.conn, ctx.project, slug)
+    if t is None:
+        raise KeyError("no task %r in project %r" % (slug, ctx.project))
+    return t
+
+
+def _check_deps_exist(ctx, deps):
+    missing = [d for d in deps
+               if db.get_task(ctx.conn, ctx.project, _slug(d)) is None]
+    if missing:
+        raise ValueError("unknown dependency task(s) in project %r: %s"
+                         % (ctx.project, ", ".join(missing)))
+
+
+def _split_deps(values):
+    out = []
+    for v in values or ():
+        out.extend(p.strip() for p in v.split(",") if p.strip())
+    return out
+
+
+def _project_out(row):
+    if row is None:
+        return None
+    d = dict(row)
+    d["prefers_pr"] = bool(d.get("prefers_pr"))
+    return d
+
+
+def _base_branch(ctx, root):
+    proj = db.get_project(ctx.conn, ctx.project) or {}
+    return proj.get("base") or gitops.default_branch(root)
+
+
+# ---------------------------------------------------------------- text
+
+def fmt_task(t, status=False):
+    bits = [t["owner"]]
+    if status:
+        bits.append(t["status"])
+    if t.get("branch"):
+        bits.append(t["branch"])
+    if t.get("depends_on"):
+        bits.append("deps: " + ",".join(t["depends_on"]))
+    return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
+                                  "; ".join(bits))
+
+
+def fmt_task_full(t):
+    lines = ["%s  %s" % (t["slug"], t["title"]),
+             "  status: %s  priority: %s  owner: %s"
+             % (t["status"], t["priority"], t["owner"])]
+    if t.get("branch"):
+        lines.append("  branch: %s" % t["branch"])
+    if t.get("depends_on"):
+        lines.append("  depends on: %s" % ", ".join(t["depends_on"]))
+    if t.get("detail"):
+        lines.append("  detail: %s" % t["detail"])
+    if t.get("notes"):
+        lines.append("  notes: %s" % t["notes"])
+    lines.append("  created: %s  updated: %s" % (t["created"], t["updated"]))
+    return "\n".join(lines)
+
+
+def fmt_event(e, prefix_len=0):
+    tid = e.get("task_id") or ""
+    if prefix_len and tid:
+        tid = tid[prefix_len:]
+    data = json.dumps(e.get("data") or {}, sort_keys=True, ensure_ascii=False)
+    if len(data) > 160:
+        data = data[:157] + "..."
+    return "%s  #%d %-11s %s %s" % (e["ts"], e["id"], e["kind"],
+                                    tid, data)
+
+
+def fmt_project(p):
+    lines = ["project: %s" % p["name"]]
+    for k in ("goal", "base", "test_cmd", "conventions"):
+        if p.get(k):
+            lines.append("  %s: %s" % (k, p[k]))
+    lines.append("  prefers_pr: %s" % ("yes" if p.get("prefers_pr") else "no"))
+    lines.append("  updated: %s" % p["updated"])
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- project
+
+def cmd_project_set(ctx, args):
+    fields = {}
+    for k in ("goal", "base", "test_cmd", "conventions", "prefers_pr"):
+        v = getattr(args, k, None)
+        if v is not None:
+            fields[k] = v
+    row = _project_out(db.upsert_project(ctx.conn, ctx.project, **fields))
+    return row, fmt_project(row)
+
+
+def cmd_project_show(ctx, args):
+    row = _project_out(ctx.require_project())
+    return row, fmt_project(row)
+
+
+def cmd_project_list(ctx, args):
+    rows = [_project_out(r) for r in db.list_projects(ctx.conn)]
+    text = "\n".join("%s  %s" % (r["name"], r.get("goal") or "")
+                     for r in rows) or "no projects"
+    return {"projects": rows}, text
+
+
+def register_project(sub):
+    p = add_command(sub, "project", None, "project brief")
+    psub = p.add_subparsers(dest="project_cmd", metavar="COMMAND",
+                            required=True)
+    s = add_command(psub, "set", cmd_project_set,
+                    "create or update the project brief")
+    s.add_argument("--goal")
+    s.add_argument("--base", help="base branch")
+    s.add_argument("--test-cmd", dest="test_cmd")
+    s.add_argument("--conventions")
+    s.add_argument("--prefers-pr", dest="prefers_pr",
+                   action=argparse.BooleanOptionalAction, default=None)
+    add_command(psub, "show", cmd_project_show, "show the project brief")
+    add_command(psub, "list", cmd_project_list, "list all projects")
+
+
+# ---------------------------------------------------------------- task
+
+def cmd_task_add(ctx, args):
+    if db.get_project(ctx.conn, ctx.project) is None:
+        db.upsert_project(ctx.conn, ctx.project)
+    deps = _split_deps(args.dep)
+    _check_deps_exist(ctx, deps)
+    t = db.add_task(ctx.conn, ctx.project, args.slug, args.title,
+                    detail=args.detail or "", priority=args.priority,
+                    owner=args.owner, depends_on=deps)
+    return t, "added " + fmt_task(t)
+
+
+def cmd_task_list(ctx, args):
+    ctx.require_project()
+    tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status)
+    text = "\n".join(fmt_task(t, status=True) for t in tasks) or "no tasks"
+    return {"project": ctx.project, "status": args.status,
+            "tasks": tasks}, text
+
+
+def cmd_task_show(ctx, args):
+    t = _get_task(ctx, args.slug)
+    events = db.list_events(ctx.conn, ctx.project, task_id=t["id"],
+                            limit=args.events)
+    out = dict(t)
+    out["events"] = events
+    text = fmt_task_full(t)
+    if events:
+        pl = len(db.task_id(ctx.project, ""))
+        text += "\n  events:\n" + "\n".join("    " + fmt_event(e, pl)
+                                            for e in events)
+    return out, text
+
+
+def _note(ctx, t, note):
+    if note:
+        db.log_event(ctx.conn, ctx.project, "note", t["id"],
+                     {"text": note, "status": t["status"]})
+
+
+def cmd_task_move(ctx, args):
+    t = _get_task(ctx, args.slug)
+    fields = {"status": args.status}
+    if args.owner is not None:
+        fields["owner"] = args.owner
+    if args.branch is not None:
+        fields["branch"] = args.branch
+    t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
+    _note(ctx, t, args.note)
+    return t, "moved " + fmt_task(t, status=True)
+
+
+def cmd_task_update(ctx, args):
+    t = _get_task(ctx, args.slug)
+    fields = {}
+    for k in ("title", "detail", "priority", "owner", "branch", "notes"):
+        v = getattr(args, k)
+        if v is not None:
+            fields[k] = v
+    if args.deps is not None:
+        deps = _split_deps([args.deps])
+        _check_deps_exist(ctx, deps)
+        fields["depends_on"] = deps
+    if not fields:
+        raise ValueError("nothing to update; pass at least one field option")
+    t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
+    return t, "updated " + fmt_task(t, status=True)
+
+
+def cmd_task_drop(ctx, args):
+    t = _get_task(ctx, args.slug)
+    if not args.yes:
+        raise PMError("refusing to drop task %r without --yes" % t["slug"])
+    db.delete_task(ctx.conn, ctx.project, t["slug"])
+    return ({"dropped": True, "task": t},
+            "dropped %s (branch is left alone)" % t["slug"])
+
+
+def register_task(sub):
+    p = add_command(sub, "task", None, "manage tasks")
+    tsub = p.add_subparsers(dest="task_cmd", metavar="COMMAND", required=True)
+
+    a = add_command(tsub, "add", cmd_task_add, "add a task")
+    a.add_argument("slug")
+    a.add_argument("title")
+    a.add_argument("--detail", default="")
+    a.add_argument("--priority", default="P1", choices=db.PRIORITIES)
+    a.add_argument("--owner", default="pm", choices=db.OWNERS)
+    a.add_argument("--dep", action="extend", nargs="+", default=[],
+                   metavar="SLUG", help="dependency (repeatable, or a,b)")
+
+    l = add_command(tsub, "list", cmd_task_list, "list tasks")
+    l.add_argument("--status", choices=db.STATUSES)
+
+    s = add_command(tsub, "show", cmd_task_show, "show a task and its events")
+    s.add_argument("slug")
+    s.add_argument("--events", type=int, default=20, metavar="N",
+                   help="number of recent events (default 20)")
+
+    m = add_command(tsub, "move", cmd_task_move, "change a task's status")
+    m.add_argument("slug")
+    m.add_argument("status", choices=db.STATUSES)
+    m.add_argument("--note", help="logged as a 'note' event on the task")
+    m.add_argument("--owner", choices=db.OWNERS)
+    m.add_argument("--branch")
+
+    u = add_command(tsub, "update", cmd_task_update, "edit task fields")
+    u.add_argument("slug")
+    u.add_argument("--title")
+    u.add_argument("--detail")
+    u.add_argument("--priority", choices=db.PRIORITIES)
+    u.add_argument("--owner", choices=db.OWNERS)
+    u.add_argument("--branch")
+    u.add_argument("--notes")
+    u.add_argument("--deps", metavar="SLUG,...",
+                   help='replace dependencies; "" clears')
+
+    d = add_command(tsub, "drop", cmd_task_drop, "delete a task")
+    d.add_argument("slug")
+    d.add_argument("--yes", action="store_true", help="really delete")
+
+
+# ---------------------------------------------------------------- views
+
+def cmd_next(ctx, args):
+    ctx.require_project()
+    tasks = db.ready_tasks(ctx.conn, ctx.project)
+    text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
+    return {"project": ctx.project, "tasks": tasks}, text
+
+
+def _status_data(ctx):
+    exists = db.get_project(ctx.conn, ctx.project) is not None
+    tasks = db.list_tasks(ctx.conn, ctx.project) if exists else []
+    columns = {s: [t for t in tasks if t["status"] == s] for s in STATUS_ORDER}
+    counts = {s: len(columns[s]) for s in STATUS_ORDER}
+    ready = ([t["slug"] for t in db.ready_tasks(ctx.conn, ctx.project)]
+             if exists else [])
+    return {"project": ctx.project, "exists": exists, "order":
+            list(STATUS_ORDER), "counts": counts, "total": len(tasks),
+            "columns": columns, "ready": ready}
+
+
+def cmd_status(ctx, args):
+    data = _status_data(ctx)
+    c = data["counts"]
+    head = "%s: " % data["project"] + ", ".join(
+        "%d %s" % (c[s], STATUS_LABEL[s].lower()) for s in STATUS_ORDER)
+    lines = [head]
+    if not data["exists"]:
+        lines.append("(project not in the DB yet)")
+    for s in STATUS_ORDER:
+        col = data["columns"][s]
+        if not col:
+            continue
+        if s == "done":
+            lines.append("Done: " + ", ".join(t["slug"] for t in col))
+            continue
+        lines.append("%s:" % STATUS_LABEL[s])
+        for t in col:
+            line = "  " + fmt_task(t)
+            if s == "blocked" and t.get("notes"):
+                line += "  -- " + t["notes"].splitlines()[0][:100]
+            lines.append(line)
+    if data["ready"]:
+        lines.append("Ready: " + ", ".join(data["ready"]))
+    return data, "\n".join(lines)
+
+
+def cmd_log(ctx, args):
+    tid = None
+    if args.task:
+        tid = db.task_id(ctx.project, _slug(args.task))
+    events = db.list_events(ctx.conn, ctx.project, task_id=tid,
+                            limit=args.limit)
+    pl = len(db.task_id(ctx.project, ""))
+    text = "\n".join(fmt_event(e, pl) for e in events) or "no events"
+    return {"project": ctx.project, "task": _slug(args.task) if args.task
+            else None, "events": events}, text
+
+
+def register_views(sub):
+    add_command(sub, "next", cmd_next, "list ready tasks")
+    add_command(sub, "status", cmd_status, "standup summary by column")
+    lg = add_command(sub, "log", cmd_log, "recent events")
+    lg.add_argument("--task", metavar="SLUG")
+    lg.add_argument("--limit", type=int, default=20)
+
+
+# ---------------------------------------------------------------- git
+
+def cmd_orient(ctx, args):
+    g = gitops.orient(ctx.repo)
+    name = ctx.project
+    proj = db.get_project(ctx.conn, name)
+    open_counts = {s: 0 for s in STATUS_ORDER if s != "done"}
+    if proj is not None:
+        for t in db.list_tasks(ctx.conn, name):
+            if t["status"] in open_counts:
+                open_counts[t["status"]] += 1
+    data = {"git": g,
+            "project": {"name": name, "exists": proj is not None,
+                        "brief": _project_out(proj),
+                        "open_counts": open_counts,
+                        "open_total": sum(open_counts.values())}}
+    lines = ["repo: %s" % g["root"],
+             "base: %s  current: %s  commits: %s"
+             % (g["base"], g["current_branch"],
+                "yes" if g["has_commits"] else "no"),
+             "dirty: %d file(s)" % len(g["dirty"])]
+    for b in g["pm_branches"]:
+        lines.append("  %s  ahead %s behind %s"
+                     % (b["name"], b["ahead"], b["behind"]))
+    if proj is None:
+        lines.append("project %s: not in the DB" % name)
+    else:
+        lines.append("project %s: %d open (%s)" % (
+            name, data["project"]["open_total"],
+            ", ".join("%s %d" % (k, v) for k, v in open_counts.items())))
+    return data, "\n".join(lines)
+
+
+def cmd_review(ctx, args):
+    t = _get_task(ctx, args.slug)
+    root = ctx.repo_root()
+    base = _base_branch(ctx, root)
+    branch = t["branch"] or "pm/" + t["slug"]
+    if not gitops.branch_exists(root, branch):
+        raise PMError("branch %r does not exist in %s" % (branch, root))
+    proj = db.get_project(ctx.conn, ctx.project) or {}
+    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    r = gitops.review(root, base, branch, test_cmd=test_cmd)
+    summary = {
+        "branch": branch,
+        "base": base,
+        "commits": r["commits"],
+        "files": len(r["files"]),
+        "merge_clean": r["merge"]["clean"],
+        "conflicts": len(r["merge"]["conflicts"]),
+        "test_cmd": test_cmd,
+        "tests_returncode": (r["tests"]["returncode"] if r["tests"]
+                             else None),
+    }
+    event_id = db.log_event(ctx.conn, ctx.project, "review", t["id"], summary)
+    data = {"project": ctx.project, "slug": t["slug"], "status": t["status"],
+            "summary": summary, "review": r, "event_id": event_id}
+
+    if r["tests"] is None:
+        tests = "tests skipped" if args.no_tests else "no test_cmd"
+    else:
+        rc = r["tests"]["returncode"]
+        tests = "tests %s (rc %s, %ss)" % ("passed" if rc == 0 else "FAILED",
+                                           rc, r["tests"]["seconds"])
+    lines = ["review %s vs %s: %d commit(s), %d file(s), merge %s, %s"
+             % (branch, base, r["commits"], len(r["files"]),
+                "clean" if r["merge"]["clean"] else "CONFLICTS", tests)]
+    lines += ["  " + l for l in r["log"]]
+    if r["diff_stat"]:
+        lines.append(r["diff_stat"])
+    if r["merge"]["conflicts"]:
+        lines.append("conflicts: " + ", ".join(r["merge"]["conflicts"]))
+    if r["tests"] is not None and r["tests"]["returncode"] != 0:
+        tail = r["tests"]["output"].splitlines()[-40:]
+        lines.append("test output (last %d lines):" % len(tail))
+        lines += ["  " + l for l in tail]
+    return data, "\n".join(lines)
+
+
+def cmd_recover(ctx, args):
+    ctx.require_project()
+    tasks = db.list_tasks(ctx.conn, ctx.project, status="in_progress")
+    root = ctx.repo_root() if tasks else None
+    base = _base_branch(ctx, root) if tasks else None
+    results, lines = [], []
+    for t in tasks:
+        branch = t["branch"] or "pm/" + t["slug"]
+        exists = gitops.branch_exists(root, branch)
+        ahead = gitops.branch_commits(root, base, branch) if exists else None
+        if ahead:
+            action, applied = "needs_review", False
+            lines.append("needs review: %s (%s, %d commit(s) ahead of %s)"
+                         % (t["slug"], branch, ahead, base))
+        else:
+            action, applied = "reset", False
+            why = "no commits ahead of %s" % base if exists else "no branch"
+            if args.apply:
+                note = ("recover: reset to backlog (%s %s)" % (branch, why))
+                moved = db.update_task(ctx.conn, ctx.project, t["slug"],
+                                       status="backlog")
+                _note(ctx, moved, note)
+                applied = True
+            lines.append("reset: %s (%s: %s)%s" % (
+                t["slug"], branch, why,
+                " -> moved to backlog" if applied else ""))
+        results.append({"slug": t["slug"], "branch": branch,
+                        "branch_exists": exists, "ahead": ahead,
+                        "action": action, "applied": applied})
+    if not results:
+        lines.append("no in_progress tasks")
+    elif not args.apply and any(r["action"] == "reset" for r in results):
+        lines.append("(dry run; pass --apply to move reset tasks to backlog)")
+    return ({"project": ctx.project, "base": base, "apply": bool(args.apply),
+             "tasks": results}, "\n".join(lines))
+
+
+def register_git(sub):
+    add_command(sub, "orient", cmd_orient,
+                "repo snapshot plus project open-task counts")
+    r = add_command(sub, "review", cmd_review, "review a task's branch")
+    r.add_argument("slug")
+    r.add_argument("--no-tests", action="store_true",
+                   help="skip the project's test command")
+    rc = add_command(sub, "recover", cmd_recover,
+                     "check in_progress tasks after an interruption")
+    rc.add_argument("--apply", action="store_true",
+                    help="move tasks with no work to backlog")
+
+
+REGISTRARS = [register_project, register_task, register_views, register_git]
+
+
+# ---------------------------------------------------------------- parser
+
+def _add_globals(p, suppress):
+    kw = {"default": argparse.SUPPRESS} if suppress else {}
+    p.add_argument("-p", "--project", metavar="NAME",
+                   help="project name (default: git repo directory name)",
+                   **kw)
+    p.add_argument("--repo", metavar="PATH",
+                   help="repository path for git commands (default: cwd)",
+                   **kw)
+    p.add_argument("--json", action="store_true",
+                   help="print one JSON document", **kw)
+
+
+def _common_parent():
+    p = _Parser(add_help=False)
+    _add_globals(p, suppress=True)
+    return p
+
+
+def add_command(subparsers, name, func, help=None):
+    """Add a subcommand that also accepts the global options.
+
+    ``func(ctx, args) -> (data, text)``; pass None for a command group that
+    only has nested subcommands.
+    """
+    p = subparsers.add_parser(name, help=help, description=help,
+                              parents=[_common_parent()])
+    if func is not None:
+        p.set_defaults(func=func)
+    return p
+
+
+def build_parser():
+    parser = _Parser(prog="pm", description="Project manager task store.")
+    _add_globals(parser, suppress=False)
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND",
+                                required=True)
+    for register in REGISTRARS:
+        register(sub)
+    for mod in PLUGINS:
+        importlib.import_module(mod).register(sub)
+    return parser
+
+
+# ---------------------------------------------------------------- main
+
+def _emit_json(obj, stream=None):
+    stream = stream or sys.stdout
+    stream.write(json.dumps(obj, indent=2, sort_keys=True,
+                            ensure_ascii=False, default=str) + "\n")
+
+
+def _fail(msg, as_json, usage=None):
+    msg = " ".join(str(msg).split()) or "error"
+    sys.stderr.write("pm: error: %s\n" % msg)
+    if usage:
+        sys.stderr.write(usage + "\n")
+    if as_json:
+        _emit_json({"error": msg})
+    return 2
+
+
+def _err_text(e):
+    if isinstance(e, KeyError) and e.args:
+        return str(e.args[0])
+    return str(e)
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    argv = list(argv)
+    as_json = "--json" in argv
+    try:
+        parser = build_parser()
+        args = parser.parse_args(argv)
+    except _UsageError as e:
+        return _fail(e.args[0], as_json, usage=e.args[1])
+    except SystemExit as e:  # --help
+        return e.code if isinstance(e.code, int) else 0
+    ctx = Context(args)
+    try:
+        data, text = args.func(ctx, args)
+    except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
+            OSError) as e:
+        return _fail(_err_text(e), ctx.json)
+    finally:
+        ctx.close()
+    if ctx.json:
+        _emit_json(data)
+    elif text:
+        sys.stdout.write(text + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
