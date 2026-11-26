@@ -422,7 +422,80 @@ def _status_data(ctx):
             "columns": columns, "ready": ready}
 
 
+# Rank of a "needs you" task: blocked first, then review, then the rest.
+_NEEDS_YOU_RANK = {"blocked": 0, "review": 1, "in_progress": 2, "backlog": 3}
+
+
+def _needs_you(t):
+    """True if a task needs the user: blocked, in review, or owned by you."""
+    if t["status"] == "done":
+        return False
+    return t["status"] in ("blocked", "review") or t["owner"] == "you"
+
+
+def _status_all_data(ctx):
+    conn = ctx.conn
+    totals = {s: 0 for s in STATUS_ORDER}
+    needs_you, projects, quiet = [], [], []
+    for proj in db.list_projects(conn):
+        name = proj["name"]
+        tasks = db.list_tasks(conn, name)
+        counts = {s: 0 for s in STATUS_ORDER}
+        for t in tasks:
+            counts[t["status"]] += 1
+            totals[t["status"]] += 1
+        mine = [t for t in tasks if _needs_you(t)]
+        needs_you.extend(mine)
+        open_total = len(tasks) - counts["done"]
+        if open_total == 0:
+            quiet.append(name)
+            continue
+        projects.append({
+            "name": name, "counts": counts, "open_total": open_total,
+            "needs_you": len(mine),
+            "ready": [t["slug"] for t in db.ready_tasks(conn, name)]})
+    projects.sort(key=lambda p: (-p["needs_you"],
+                                 -p["counts"]["in_progress"], p["name"]))
+    needs_you.sort(key=lambda t: (_NEEDS_YOU_RANK.get(t["status"], 9),
+                                  t["priority"], t["project"], t["slug"]))
+    return {"all": True, "order": list(STATUS_ORDER), "totals": totals,
+            "needs_you": needs_you, "projects": projects, "quiet": quiet}
+
+
+def _fmt_counts(c):
+    return ", ".join("%d %s" % (c[s], STATUS_LABEL[s].lower())
+                     for s in STATUS_ORDER)
+
+
+def _cmd_status_all(ctx, args):
+    if getattr(args, "project", None) is not None:
+        raise PMError("--all cannot be combined with --project")
+    data = _status_all_data(ctx)
+    nproj = len(data["projects"]) + len(data["quiet"])
+    if nproj == 0:
+        return data, "all projects: no projects in the DB"
+    lines = ["all projects (%d): %s" % (nproj, _fmt_counts(data["totals"]))]
+    if data["needs_you"]:
+        lines.append("Needs you:")
+        for t in data["needs_you"]:
+            line = "  [%s] %s/%s  %s" % (t["priority"], t["project"],
+                                         t["slug"], t["title"])
+            if t.get("notes"):
+                line += "  \u2014 " + t["notes"].splitlines()[0][:100]
+            lines.append(line)
+    else:
+        lines.append("Needs you: nothing")
+    for p in data["projects"]:
+        lines.append("%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
+                                           len(p["ready"])))
+    if data["quiet"]:
+        lines.append("Quiet: " + ", ".join(data["quiet"]))
+    return data, "\n".join(lines)
+
+
 def cmd_status(ctx, args):
+    if getattr(args, "all", False):
+        return _cmd_status_all(ctx, args)
     data = _status_data(ctx)
     c = data["counts"]
     head = "%s: " % data["project"] + ", ".join(
@@ -462,7 +535,9 @@ def cmd_log(ctx, args):
 
 def register_views(sub):
     add_command(sub, "next", cmd_next, "list ready tasks")
-    add_command(sub, "status", cmd_status, "standup summary by column")
+    st = add_command(sub, "status", cmd_status, "standup summary by column")
+    st.add_argument("--all", action="store_true",
+                    help="one standup across every project in the DB")
     lg = add_command(sub, "log", cmd_log, "recent events")
     lg.add_argument("--task", metavar="SLUG")
     lg.add_argument("--limit", type=int, default=20)
