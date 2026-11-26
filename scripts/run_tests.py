@@ -168,7 +168,7 @@ def child_main(out_path, names, verbosity):
             suite.addTest(sub)
             for t in iter_tests(sub):
                 m = getattr(t, "_testMethodName", None)
-                if m:
+                if m and "." in n:  # "module.Class" or a test in it
                     keys[id(t)] = n if n.endswith("." + m) else f"{n}.{m}"
     else:
         suite = loader.discover(str(TESTS), top_level_dir=str(TESTS))
@@ -194,8 +194,9 @@ def child_main(out_path, names, verbosity):
 
 # --- parent side -----------------------------------------------------------
 
-def run_unit(names, verbosity, base_tmp, label):
-    """Run `names` in a fresh child process; return (label, data, output)."""
+def run_unit(names, verbosity, base_tmp, label, live=False):
+    """Run `names` in a fresh child process; return (label, data, output).
+    With `live`, the child writes straight to this terminal."""
     work = Path(tempfile.mkdtemp(prefix="unit-", dir=base_tmp))
     tmp = work / "tmp"
     tmp.mkdir()
@@ -207,11 +208,13 @@ def run_unit(names, verbosity, base_tmp, label):
            "--verbosity", str(verbosity), *names]
     t0 = time.monotonic()
     try:
+        pipe = None if live else subprocess.PIPE
         proc = subprocess.run(cmd, cwd=str(work), env=env, timeout=UNIT_TIMEOUT,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              stdout=pipe,
+                              stderr=None if live else subprocess.STDOUT,
                               text=True, errors="replace",
                               stdin=subprocess.DEVNULL)
-        output, rc = proc.stdout, proc.returncode
+        output, rc = proc.stdout or "", proc.returncode
     except subprocess.TimeoutExpired as e:
         output = (e.stdout or "") if isinstance(e.stdout, str) else ""
         output += f"\n[run_tests] timed out after {UNIT_TIMEOUT}s"
@@ -287,7 +290,8 @@ def main(argv=None):
         results = []
         with cf.ThreadPoolExecutor(max_workers=jobs) as pool:
             futs = [pool.submit(run_unit, unit_names, verbosity, base_tmp,
-                                label) for label, unit_names in units]
+                                label, len(units) == 1)
+                    for label, unit_names in units]
             for fut in cf.as_completed(futs):
                 label, data, output = fut.result()
                 results.append((label, data, output))
