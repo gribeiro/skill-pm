@@ -78,7 +78,11 @@ export function bindLaneDrop(lane) {
     lane.classList.remove("drop");
     var id = e.dataTransfer.getData(DRAG_TYPE);
     state.dragging = null;
-    if (id && findTask(id)) edit(id, { status: lane.dataset.status });
+    var t = id && findTask(id), from = t && (t.status || "backlog"), to = lane.dataset.status;
+    if (t) edit(id, { status: to }).then(function () {
+      // An accepted move gets undo.js's toast with Undo.
+      if (from !== to && !state.errors[id] && ui.edited) ui.edited(id, { status: from }, { status: to });
+    });
     else if (state.renderQueued) ui.render();
   });
 }

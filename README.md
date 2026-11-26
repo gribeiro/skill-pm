@@ -55,6 +55,7 @@ You intervene through the local board or the chat. Board edits go straight into 
 
 - **Move a card to `blocked` or `backlog`:** it won't be started or merged.
 - **Change a priority:** work is re-ordered.
+- **Add a task** (`C` on the board): it lands in Backlog and the PM plans it in with the rest; its detail is the worker's brief.
 - **Set the owner to `you`:** the PM never starts, merges or touches that task.
 - **Move a card from `review` or `done` back to `backlog`:** it gets redone or re-reviewed.
 - **Turn off `auto_merge`** (`pm project set --no-auto-merge`, or ask the PM): passing branches wait in `review` with owner `you`; reply `/pm merge <task>` to merge one.
@@ -112,6 +113,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line.
 - `pm next` lists ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any; `--sprint all` for every task), by priority. `--squad NAME` limits it to one squad, `-` to supervisor-level tasks. A dependency in another squad that was merged into `squad/<name>` only counts once `pm squad integrate <name>` has put it in the base; `--json` lists tasks held back this way under `waiting_on_integration` (also on `pm task show`).
 - `pm status` is headed by the sprint's name and goal (default: the active sprint). Its JSON has `needs_you` and `escalations` (see [Needs you and escalations](#needs-you-and-escalations)). `--all` gives one standup across every project in the DB; `--squads` gives one line per squad, needs-you first (see [Squads](#squads)).
+- Labels: `pm task add --label NAME` (repeatable, or `a,b`); `pm task update --labels a,b` replaces them (`""` clears), `--add-label NAME` and `--remove-label NAME` (repeatable) change one. `pm task list --label NAME` and `pm next --label NAME` keep tasks that have every label given. A label is trimmed and lowercased, 1–32 characters of a-z, 0-9, space, `-` and `_`, starting with a letter or digit; a task has at most 8, stored sorted. An invalid label exits 2. Every task in `--json` output has a `labels` list, and label changes are logged like other field changes. The PM labels follow-ups a worker found (`found-by-worker`, `bug`, `ux`).
 
 ### Sprints
 
@@ -133,9 +135,11 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and their summary |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint |
+| `pm stats --burnup [--sprint NAME]` | a sprint's burn-up series: scope, started and completed over time |
 
 - Runs are stored as `run_start` and `run_finish` events, numbered per task from 1. A task has at most one open run: `pm run start` refuses while one is open unless `--force`, which first closes it as `abandoned`. `pm merge` closes the open run as `ok`.
 - `pm stats` reports done/total, average cycle time, rework rate and run success rate, then the slowest and reworked tasks (default: the active sprint, else all).
+- `pm stats --burnup` replays the event log for one sprint (default: the active one): at each point, the tasks in the sprint (scope, counting tasks added, moved out, deleted or carried over where they were), those ever started (moved to `in_progress`, or done), and those done (a reopened task drops out). The step is picked from the sprint's span (minutes, hours or days; at most 49 points), a closed sprint ends at its close and still counts the tasks it carried over, and with `--json` a closed sprint also gets an `ideal` line (0 at the start to the final scope at the close). No migration: it reads existing events.
 
 ### Git: review, test, merge, recover, gc
 
@@ -215,13 +219,17 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 - **Cards** show the priority, owner and notes (clamped to 2 lines). They say "waits on X" only for unfinished dependencies (red, "(blocked)", when one is blocked) and hide a `pm/<slug>` branch. Run badges show "running · run N · 12m" for an open worker run, "rework N", and a red "last run failed", kept current from `GET /api/stats`.
 - **Closed sprints are hidden** by default: the Sprint picker lists only the active and planned sprints, and "All sprints" leaves out closed sprints' tasks (lanes, counts, the needs-you strip, search). The sprint strip says "N closed sprints hidden" with a Show button, and a "Show closed" checkbox next to the picker (remembered in the browser; only there when the project has closed sprints) brings them back, with their retros. If only closed sprints' tasks are left, the board says so instead of showing empty lanes. The Activity feed, the detail sheet's Sprint select and the Squads page are not affected.
 - **The sprint strip** above the lanes: the sprint's name, status, start or close date and goal, a stacked progress bar (done, review, in progress, blocked, with "11/15 done"), average cycle time, success and rework, and a closed sprint's retro.
+- **The burn-up graph** at the bottom of the sprint strip: scope (solid line), started (dashed) and completed (filled) over the sprint, plus a dotted ideal pace for a closed sprint, with a one-line summary ("5 of 8 done, 6 started; scope went from 6 to 8") that is also its text alternative and a table for screen readers. "Burn-up" folds it to the summary (remembered in the browser). It shows for a started or closed sprint, from `GET /api/burnup`, refetched only when task or sprint events arrive for an open sprint.
 - **The "Needs you" strip** (see below): its first 5 rows (3 on phones), then "Show all N" / "Show fewer".
 - **The detail sheet** (click a card): fields, notes, "Depends on" and "Blocks" (each a button that opens that task), a Sprint select, a Runs table (#, model, started, duration, outcome, verdict and note), and the task's recent events as sentences, with "Show older".
 - **The Activity feed:** the last 50 events of the selected project as sentences with task titles ("Merged *X* into main (fe0a4bb)", "You edited *X* on the board: priority → P0"). It is a right rail at 1280 px and wider, and a header drawer below that; rows open the task's sheet.
 - **Search and quick filters:** a search box (title, slug, notes, detail) and P0/P1/P2 and pm/worker/you chips narrow the lanes and the needs-you strip and compose with the other filters. The view shows "Showing X of Y" with a Clear button, and the filters live in the URL (`?q=&pri=P0,P1&owner=you`) so a filtered view survives a reload and back/forward.
 - **Git links:** cards show "3 commits" while a task's branch has work not on the base, and "merged abc1234" once it's merged (from the `merge` event or the "Merged into main (abc1234)" note). The detail sheet's Code section shows the branch, how far it is ahead of and behind the base, the diff stat, the commits, the merge commit and a `git diff` command with a Copy button. The board finds the repository from the directory `pm serve` runs in (or `pm --repo PATH serve`), else from paths in the project's events; when it can't, the section says so in one line. Git is only read, with a 5 s timeout, and results are cached until the next event (at most 10 s).
+- **Labels:** cards show up to 3 label chips in the meta row, then "+N". The detail sheet's Labels section adds a label (with suggestions from the board's other labels) and removes one with its × button. A Label select next to the filters (shown once any task has a label) keeps tasks with that label, as `?label=NAME` in the URL. A chip's colour comes from its name and is only decoration: the name is the text.
 
 The board lets you change a task's status (drag a card by its grip, the dotted handle next to Move, or use the Move button; card text stays selectable), priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync.
+
+**New tasks:** press `C`, or use the `+` in the Backlog lane's heading (on a phone, the "New task" button at the bottom right). The form asks for a title, a slug (made from the title, editable; the worker's branch is `pm/<slug>`), the detail, priority, owner and sprint (the sprint the board shows, else the active one), plus the project on "All projects". `Ctrl+Enter` (`⌘+Enter` on a Mac) creates it; `Esc` closes, asking first if you typed something. The task lands in Backlog, its card gets focus, and the PM picks it up on its next re-read of the board. Write the detail as a brief: what to change, and a done definition someone can check.
 
 ### Needs you and escalations
 
@@ -231,10 +239,12 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 
 `?` opens the full list on the board.
 
-- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts.
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task).
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
+- **Quick edits** (the focused card, or the card under the mouse): `S` changes the status, `P` the priority and `A` the owner, each in a small list where `1`–`5` (or `↑`/`↓` and `Enter`) picks a value. `Shift+F10`, the `Menu` key or a right-click on a card opens a card menu: Open, Change status, Change priority, Change owner and Copy slug. A right-click on selected text or a long-press on a touch screen keeps the browser's own menu; on touch, the same edits are in the detail sheet and the Move menu.
+- **Undo:** after a move or edit made on the board (drag, Move menu, `Shift+←`/`→`, quick edits), a message at the bottom says what changed, with an Undo button; `Ctrl+Z` (`⌘Z` on a Mac) undoes the last one, but not while you're typing in a field or a dialog is open. Undo writes the previous value back the same way. If the task changed again since (a worker, the PM or another tab), it says so and leaves the task alone.
 
 A "Skip to In progress" link comes first in the Tab order.
 
@@ -272,9 +282,11 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
 | `GET /api/squads/<project>/<name>` | one such row |
 | `GET /api/info` | `{pid, db, url, build}` of this server |
-| `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes` or `sprint` (`""` = no sprint; unknown or closed: 400) |
 | `GET /api/code/<project>` | the cards' git chips: `tasks` maps a slug to `{merged, into}` or `{commits, branch}`; `available` and `reason` say whether the repository was found |
 | `GET /api/code/<project>/<slug>` | a task's `branch`, `state` (`branch`, `merged`, `none`), `ahead`/`behind`, `commits`, `diff`, `merge` and `diff_command` (read-only git) |
+| `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
+| `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
+| `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
 

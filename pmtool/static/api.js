@@ -16,6 +16,7 @@ export function api(method, path, body) {
       if (!r.ok) {
         var err = new Error((data && data.error) || ("HTTP " + r.status));
         err.status = r.status;
+        err.field = (data && data.field) || null; // the request field at fault
         throw err;
       }
       return data;
