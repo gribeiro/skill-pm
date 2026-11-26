@@ -1,0 +1,43 @@
+/* Sub-tasks and links (relations.js, relation-picker.js): the card line
+   ("3 of 5 done" with a bar, "Part of <parent>", "Duplicate of <x>"), and
+   the detail sheet's Parent / Sub-tasks / Duplicate of / Related lists with
+   their task picker. The bar only repeats the text next to it. */
+/* contrast: muted on card text: the card line and the picker's slugs */
+/* contrast: accent on lane ui: the progress bar's fill on its track */
+/* contrast: focus on accent-soft ui: the highlighted match's outline */
+.rel-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 12px; color: var(--muted); min-width: 0; }
+.rel-progress { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rel-bar { display: inline-block; width: 56px; height: 6px; border-radius: var(--radius); background: var(--lane); border: 1px solid var(--border); overflow: hidden; flex: none; }
+.rel-bar-fill { display: block; height: 100%; background: var(--accent); }
+.rel-parent-link { background: none; border: 0; padding: 0; min-height: 24px; color: var(--muted); font-size: 12px; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; min-width: 0; }
+.rel-parent-link:hover { color: var(--fg); }
+.rel-dup { overflow-wrap: anywhere; min-width: 0; }
+
+/* Sheet */
+.rel h3 + .dep-list + .rel-actions, .rel .dep-list + .rel-actions { margin-top: 6px; }
+.rel .rel-actions + h3 { margin-top: 12px; }
+.rel .rel-actions { flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.rel .rel-actions[hidden] { display: none; }
+.rel-sheet-progress { margin: 0 0 6px; font-size: 13px; }
+.rel-list .rel-item { gap: 6px; align-items: stretch; }
+.rel-list .rel-item > :first-child { flex: 1 1 auto; min-width: 0; }
+.rel-remove { flex: none; min-height: 32px; padding: 0 8px; }
+.rel-error { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rel-error[hidden] { display: none; }
+.rel-picker { margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rel-picker[hidden] { display: none; }
+.rel-picker-label { font-size: 13px; font-weight: 600; }
+.rel-picker .row { display: flex; gap: 6px; min-width: 0; }
+#rel-picker-q { flex: 1 1 auto; min-width: 0; }
+.rel-picker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 16rem; overflow-y: auto; }
+.rel-option { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 2px 8px; min-height: 32px; padding: 5px 8px; border-radius: var(--radius); border: 1px solid transparent; cursor: pointer; font-size: 13px; }
+.rel-option .dep-slug { grid-column: 2; }
+.rel-option:hover { background: var(--accent-soft); }
+.rel-option[aria-selected="true"] { border-color: var(--focus); background: var(--accent-soft); }
+.rel-picker-count { margin: 0; }
+.rel-create-note { margin: 0; font-weight: 600; }
+@media (max-width: 640px), (pointer: coarse) {
+  .rel-remove, .rel-add, .rel-option, .rel-picker button, .rel-error button { min-height: 44px; }
+  .rel-parent-link { min-height: 44px; }
+  #rel-picker-q { min-height: 40px; font-size: 16px; }
+}

@@ -31,7 +31,7 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import db, gitops
+from pmtool import db, gitops, relations
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -135,15 +135,39 @@ def clean_project_name(text):
     return out.strip(".") or None
 
 
+# Git config key naming a repo's project when it differs from the folder
+# name (``pm project rename`` sets it; ``git config pm.project NAME`` does
+# the same by hand). It lives in the repo's own config, which linked
+# worktrees share.
+PROJECT_CONFIG = "pm.project"
+
+
 def detect_project(path):
     """Project name for the git repo containing ``path``, or None.
 
-    Uses the main work tree's directory name, so linked worktrees (e.g. a
-    worker's ``.pm-worktrees/<repo>/<task>``) resolve to the same project.
+    The repo's ``pm.project`` git config value if set (see
+    :data:`PROJECT_CONFIG`), else the main work tree's directory name, so
+    linked worktrees (e.g. a worker's ``.pm-worktrees/<repo>/<task>``)
+    resolve to the same project either way.
     """
     root = gitops.repo_root(path)
     if root is None:
         return None
+    return configured_project(root) or folder_project(root)
+
+
+def configured_project(root):
+    """The repo's ``pm.project`` git config value (cleaned), or None."""
+    try:
+        value = gitops.run_git(root, "config", "--local", "--get",
+                               PROJECT_CONFIG, check=False)
+    except GitError:
+        return None
+    return clean_project_name(value) if value else None
+
+
+def folder_project(root):
+    """The project name the repo's folder gives (ignoring ``pm.project``)."""
     name = os.path.basename(root)
     try:
         common = gitops.run_git(root, "rev-parse", "--path-format=absolute",
@@ -229,6 +253,7 @@ def fmt_task(t, status=False, sprint=False):
         bits.append("squad: " + t["squad"])
     if t.get("labels"):
         bits.append("labels: " + ",".join(t["labels"]))
+    bits += relations.short_bits(t)
     return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
                                   "; ".join(bits))
 
@@ -247,6 +272,7 @@ def fmt_task_full(t):
         lines.append("  squad: %s" % t["squad"])
     if t.get("labels"):
         lines.append("  labels: %s" % ", ".join(t["labels"]))
+    lines += relations.text_lines(t)
     if t.get("detail"):
         lines.append("  detail: %s" % t["detail"])
     if t.get("notes"):
@@ -374,11 +400,16 @@ def cmd_task_add(ctx, args):
     if sprint is None:
         active = db.active_sprint(ctx.conn, ctx.project)
         sprint = active["name"] if active else None
+    if args.parent:
+        relations.check_parent(ctx.conn, ctx.project, None, args.parent)
     t = db.add_task(ctx.conn, ctx.project, args.slug, args.title,
                     detail=args.detail or "", priority=args.priority,
                     owner=args.owner, depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad),
                     labels=_label_args(args.label))
+    if args.parent:
+        t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
+                                 args.parent)
     return t, "added " + fmt_task(t, sprint=True)
 
 
@@ -470,9 +501,13 @@ def cmd_task_update(ctx, args):
         labels = [x for x in labels + _label_args(args.add_label)
                   if x not in drop]
         fields["labels"] = labels
-    if not fields:
+    if not fields and args.parent is None:
         raise ValueError("nothing to update; pass at least one field option")
-    t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
+    if args.parent is not None:  # "-" or "": top level
+        t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
+                                 _squad_opt(args.parent))
+    if fields:
+        t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
     return t, "updated " + fmt_task(t, status=True, sprint=True)
 
 
@@ -509,6 +544,7 @@ def register_task(sub):
                    help='sprint (default: the active sprint; "" for none)')
     a.add_argument("--label", action="append", default=[], metavar="NAME",
                    help="label (repeatable, or a,b)")
+    a.add_argument("--parent", metavar="SLUG", help="make it a sub-task")
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
@@ -558,6 +594,8 @@ def register_task(sub):
     u.add_argument("--remove-label", dest="remove_label", action="append",
                    default=[], metavar="NAME",
                    help="remove a label (repeatable)")
+    u.add_argument("--parent", metavar="SLUG|-",
+                   help="make it a sub-task of SLUG; - for top level")
 
     d = add_command(tsub, "drop", cmd_task_drop, "delete a task")
     d.add_argument("slug")
@@ -626,6 +664,8 @@ def fmt_retro(r):
     for k, label in (("done", "Done"), ("carried", "Carried over"),
                      ("rework", "Rework"), ("blocked", "Blocked")):
         lines.append("  %s: %s" % (label, ", ".join(r[k]) or "none"))
+    if r.get("duplicates"):
+        lines.append("  Closed as duplicates: " + ", ".join(r["duplicates"]))
     if r["carried"]:
         lines.append("  carried to: %s" % (r["carried_to"] or "unscheduled"))
     from pmtool.stats import fmt_duration   # stats imports db, not cli
@@ -792,6 +832,7 @@ def _status_data(ctx, args=None):
                                 key=_needs_rank),
             "escalations": sorted((t for t in tasks if db.is_escalation(t)),
                                   key=_needs_rank),
+            "ready_to_close": relations.ready_to_close(tasks),
             "sprint": _sprint_brief(sprint),
             "active_sprint": _sprint_brief(active)}
 
@@ -907,6 +948,9 @@ def cmd_status(ctx, args):
             lines.append(line)
     if data["ready"]:
         lines.append("Ready: " + ", ".join(data["ready"]))
+    if data["ready_to_close"]:
+        lines.append("Ready to close (all sub-tasks done): "
+                     + ", ".join(data["ready_to_close"]))
     if data["needs_you"]:
         lines.append("Needs you: " + ", ".join(t["slug"]
                                                for t in data["needs_you"]))
@@ -1501,6 +1545,15 @@ def add_command(subparsers, name, func, help=None):
     if func is not None:
         p.set_defaults(func=func)
     return p
+
+
+def subcommands(subparsers, name):
+    """The nested subparsers of command ``name`` (e.g. ``task``), so a
+    plugin can add ``pm task <new>`` with :func:`add_command`."""
+    for a in subparsers.choices[name]._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            return a
+    raise KeyError("command %r has no subcommands" % name)
 
 
 def _argv_opt(argv, short, long):

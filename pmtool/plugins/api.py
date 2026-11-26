@@ -108,7 +108,10 @@ class PluginAPI:
         return spec
 
     def pref_key(self, key):
-        return "plugin.%s.%s" % (self.name, key)
+        """``plugins.<name>.<key>`` for a trust-gated setting, else
+        ``plugin.<name>.<key>`` (``manifest.setting_pref_key``)."""
+        return manifest_mod.setting_pref_key(
+            self.name, key, self.manifest.settings.get(key))
 
     def settings(self, conn, project=None):
         """Every declared setting: the stored value (project over global)
@@ -128,6 +131,14 @@ class PluginAPI:
                     value = manifest_mod.check_setting(key, spec, stored[pk])
                 except ValueError as e:
                     self._plugin.note("stored %s ignored: %s" % (pk, e))
+            elif spec.get("trusted") is True and \
+                    manifest_mod.legacy_pref_key(self.name, key) in stored:
+                self._plugin.note(
+                    "stored %s ignored: this setting decides what code runs "
+                    "and now lives in %s; run `pm plugin enable %s` yourself "
+                    "to move it" % (manifest_mod.legacy_pref_key(self.name,
+                                                                 key),
+                                    pk, self.name))
             out[key] = value
         return out
 
@@ -202,7 +213,7 @@ class PluginAPI:
         self._before("before_run_start", func, timeout, on_error)
 
     def route(self, method, path, func):
-        """Serve ``METHOD /api/plugins/<name>/<path>``; ``func(req)``."""
+        """Serve ``METHOD /api/x/<name>/<path>``; ``func(req)``."""
         try:
             path = manifest_mod.normalize_route(path)
         except ValueError as e:
@@ -298,8 +309,10 @@ class Request:
 
 
 def static_url(name, rel):
-    """URL a board module or stylesheet is served at."""
-    return "/plugins/%s/%s" % (name, rel)
+    """URL a board module or stylesheet is served at: ``/x/<name>/<rel>``
+    (each segment of ``rel`` percent-encoded)."""
+    from urllib.parse import quote
+    return "/x/%s/%s" % (name, "/".join(quote(s) for s in rel.split("/")))
 
 
 def static_path(root, rel):

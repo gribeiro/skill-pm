@@ -1,0 +1,37 @@
+/* Plugins (plugins.js, plugins-settings.js): the failure banner, plugin
+   card chips and detail sections, and Settings > Plugins. Structural rules
+   on the board's tokens only. A plugin's own stylesheet loads after this
+   one and should scope its rules under [data-plugin="<name>"]. */
+/* contrast: fg on error-soft text: the plugin failure banner */
+/* contrast: muted on card text: plugin versions, origins and chips */
+/* contrast: error on card text: a plugin's last error */
+/* contrast: live on card text: the Running status */
+
+.plugins-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; padding: 6px 10px; background: var(--error-soft); color: var(--fg); border: 1px solid var(--error); border-radius: var(--radius); font-size: 13px; }
+.plugins-banner[hidden] { display: none; }
+.plugins-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.plugins-banner .icon { min-width: 24px; min-height: 24px; }
+
+.plugin-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.plugin-chip { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.plugin-detail-body { min-width: 0; overflow-wrap: anywhere; }
+
+.plugins-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.plugin-row { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.plugin-row.is-off .plugin-name { color: var(--muted); }
+.plugin-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.plugin-name { margin: 0; font-size: 15px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.plugin-version { color: var(--muted); font-size: 12px; }
+.plugin-status { font-size: 12px; font-weight: 600; border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; }
+.plugin-status-mounted { color: var(--live); border-color: var(--live); }
+.plugin-status-failed, .plugin-status-blocked, .plugin-status-changed, .plugin-status-invalid,
+.plugin-status-incompatible { color: var(--error); border-color: var(--error); }
+.plugin-desc { margin: 0; }
+.plugin-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; }
+.plugin-facts dt { color: var(--muted); }
+.plugin-facts dd { margin: 0; }
+.plugin-error { margin: 0; overflow-wrap: anywhere; }
+.plugin-switch { gap: 2px; }
+.plugins-extra { display: flex; flex-direction: column; gap: 16px; margin-top: 20px; }
+.plugin-settings-title { margin: 0 0 6px; font-size: 15px; }

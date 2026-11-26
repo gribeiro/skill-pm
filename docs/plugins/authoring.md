@@ -1,0 +1,262 @@
+# Writing a pm plugin
+
+A plugin is a directory with a `pm-plugin.json` manifest, optionally a
+Python module with `setup(api)`, and optionally board files under
+`static/`. It can add `pm` commands, react to committed events, refuse
+merges and run starts, serve API routes and add things to the board. This
+guide walks through the example plugin in `examples/plugins/hello/`; the
+design and the reasons behind it are in `docs/plugins/design.md`.
+
+Plugins are local code that runs as you, with your files and git access.
+pm does not sandbox them (see [Trust](#trust)).
+
+## 1. Start from the example
+
+```
+examples/plugins/hello/
+  pm-plugin.json     the manifest: what the plugin is and what it provides
+  plugin.py          setup(api): the command, the event hook, the route
+  static/hello.js    the board module: a card chip, a command-menu entry
+```
+
+Copy it somewhere outside pm's own directories and rename it: the
+directory name must equal the manifest's `name`
+(`^[a-z][a-z0-9-]{1,31}$`).
+
+What `hello` does:
+
+| part | where | what |
+| --- | --- | --- |
+| `pm hello [NAME]` | `plugin.py`, `api.command` | prints how many new tasks it has greeted in the project |
+| hook on `task_add` | `plugin.py`, `api.on_event` | appends each committed new task to `<pm home>/plugin-data/hello/greeted.jsonl` |
+| `GET /api/x/hello/greeted` | `plugin.py`, `api.route` | the greeted tasks as JSON (`?project=` filters) |
+| card chip | `static/hello.js`, `board.cardChip` | a "hello" chip on greeted tasks' cards |
+| command-menu entry | `static/hello.js`, `board.command` | "Say hello" shows the count |
+
+## 2. Install, enable, check
+
+Run these yourself, in a terminal (see [Trust](#trust) for why an agent
+can't):
+
+```
+$ pm plugin add examples/plugins/hello      # copies it to <pm home>/plugins/hello/
+$ pm plugin enable hello                    # pins its digest; it runs from now on
+$ pm plugin doctor                          # mounts it and reports problems
+$ pm task add try-it "Try the plugin"
+$ pm hello Ada
+Hello, Ada! 1 new task(s) greeted in claude-pm.
+```
+
+- `pm plugin add PATH --enable` does both steps; `--link` symlinks the
+  directory instead of copying it (handy while developing); `--replace`
+  overwrites an installed copy.
+- `<pm home>` is `$PM_HOME`, else the directory holding the DB
+  (`~/.claude/pm` by default).
+- The enable record pins a digest of the plugin's files. After editing an
+  installed (or linked) plugin it shows as `changed` and stops loading
+  until you run `pm plugin enable NAME` again.
+- `pm plugin list`, `pm plugin info NAME`, `pm plugin disable NAME`
+  (`--this-project` for one project only) and `pm plugin remove NAME` work
+  even when a plugin is broken: `pm plugin ...` never runs plugin code
+  (except `doctor`, on purpose).
+- A running board (`pm serve`) picks up enabling and disabling within a
+  few seconds, without a restart. Settings > Plugins on the board can turn
+  installed plugins on and off, but installing stays `pm plugin add`.
+
+## 3. The manifest
+
+```json
+{
+  "manifest": 1,
+  "name": "hello",
+  "version": "1.0.0",
+  "description": "Example plugin: a command, an event hook, an API route and a board module.",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "provides": {
+    "commands": ["hello"],
+    "hooks": ["event:task_add"],
+    "routes": [{"method": "GET", "path": "greeted"}],
+    "static": ["hello.js"]
+  }
+}
+```
+
+The complete field reference is the tables in `docs/plugins/design.md`,
+section 4 ("The manifest": fields, `provides` keys, the settings schema)
+and section 10 (the `pm` and `requires` version-range grammar). The rules
+that trip people up:
+
+- `provides` is a contract. Registering anything in `setup` that isn't
+  declared there (a command, an `event:<glob>` hook, a route's exact
+  method and path, a runner) fails the plugin with a clear error.
+  Declaring something you never register is fine.
+- `static` and `css` paths are relative to `<plugin>/static/` and must
+  exist; only declared files are served.
+- `entry` is needed only if the plugin has Python. A plugin can be board
+  files alone.
+- Unknown fields are ignored with a warning in `pm plugin doctor`.
+
+## 4. The Python side
+
+`setup(api)` runs once per process, when the plugin mounts (in every `pm`
+command, and in the board server). Keep it fast: it is on the start-up
+path of every `pm` invocation, and `doctor` warns over 200 ms. `api` is a
+`PluginAPI` (`pmtool/plugins/api.py`; design section 7):
+
+| call | what |
+| --- | --- |
+| `api.command(name, func, help, configure=None)` | `pm <name>`. `func(ctx, args) -> (data, text)`: `data` is what `--json` prints, `text` the normal output. `configure(parser)` adds arguments. Raise `ValueError`/`KeyError` for user errors (`pm: error: ...`, exit 2) |
+| `api.on_event(kinds, func, timeout=5.0)` | `func(hctx, event)` for each committed event whose kind matches (a kind, a glob like `sprint_*`, or a list) |
+| `api.before_merge(func, ...)`, `api.before_run_start(func, ...)` | return `Veto("reason")` (from `pmtool.plugins`) to refuse; see design 7.2 |
+| `api.route(method, path, func)` | `METHOD /api/x/<name>/<path>`; `func(req)` returns a JSON value (200) or `(status, value)`. `path` may have `{placeholders}` |
+| `api.settings(conn, project)`, `api.set_setting(...)` | the settings declared in the manifest, stored as prefs `plugin.<name>.<key>` |
+| `api.log(message)`, `api.data_dir`, `api.on_unmount(func)` | a line in the plugins log; `<pm home>/plugin-data/<name>/` for your files; cleanup |
+
+Things to know:
+
+- **Event hooks see committed events only**, after the command's output
+  is written (CLI) or after the response is sent (board server), in the
+  process that wrote the event. A command that fails and rolls back
+  dispatches nothing. `event` is `{"id", "ts", "project", "task_id",
+  "kind", "data"}`; `hctx.conn` is a fresh DB connection, opened on first
+  use and closed after the hook. Events your hook logs are not dispatched
+  again.
+- **Hooks run with a timeout** in a separate thread; a hook that is still
+  running when the timeout is reached is no longer waited for.
+- **Keep files out of the plugin directory**: write to `api.data_dir`.
+  Writing into the plugin directory changes its digest and the plugin
+  stops loading until it is re-enabled.
+- **Depend on the API, not on pm internals.** `PluginAPI`, `HookContext`,
+  `Request`, `Veto`, the `ctx` of a command and the storage functions of
+  `docs/storage.md` are what stays stable; importing other `pmtool`
+  modules works but may break with a pm upgrade.
+
+## 5. The board side
+
+Every file in `provides.static` is an ES module served at
+`/x/<name>/<file>`; the board imports it after its own modules and calls
+its `mount(board)` export. Files in `provides.css` are added as
+stylesheets; scope their selectors under `[data-plugin="<name>"]` or
+`.plugin-<name>` and use the board's CSS custom properties.
+
+```js
+export function mount(board) {
+  board.cardChip(function (task) { return task.priority === "P0" ? "urgent" : null; });
+  board.command({ title: "Say hello", run: function () { window.alert("hello"); } });
+}
+```
+
+`board` is documented in `docs/plugins/design.md`, section 7.4a ("Board
+API"), and at the top of `pmtool/static/plugins.js`. In short:
+
+| member | what |
+| --- | --- |
+| `board.api(method, path, body)` | a promise of the JSON of `/api/x/<name>/<path>` (rejects with the server's error message) |
+| `board.onEvents(fn)` | `fn(events)` with each poll's new events |
+| `board.command(spec)` | a command-menu row `{title, run(ctx), keywords?, hint?, when?(ctx)}`; `ctx.task` is the selected task |
+| `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit; the board's own keys win |
+| `board.cardChip(fn)` | `fn(task)` returns `null`, a text or `{text, title}`; applied on each board render |
+| `board.detailSection(spec)` | `{title, render(box, task)}`: a section of the task sheet |
+| `board.settingsSection(spec)` | `{title, build(box), render?(box)}` under Settings > Plugins |
+| `board.name`, `board.el`, `board.enc`, `board.state`, `board.findTask` | the plugin's name and the board's DOM and state helpers |
+
+Every registration returns an `off()` function, and all of them are
+removed when the plugin is disabled or fails, so `mount` doesn't need to
+return an `unmount` unless it holds other resources (timers, listeners on
+`document`). Build DOM with `board.el` and `textContent`, never
+`innerHTML` (task titles and notes are user text). The board's CSP
+(`default-src 'self'`) allows only same-origin scripts, styles and
+requests, so a module can't load code or call services elsewhere.
+
+> Serving `/x/<name>/...` needs one hook in `pmtool/server.py` that is
+> still pending (`docs/plugins/core-wiring.md`, patch 1). Until it lands
+> the board shows "Plugin NAME failed" for plugins with board modules;
+> their commands, hooks and routes work.
+
+## 6. Testing a plugin
+
+Tests never touch the real database or your installed plugins: point
+`PM_DB` and `PM_HOME` at a temp directory. The fixtures in
+`tests/test_plugin_support.py` do that for you:
+
+- `PluginTestCase` sets `PM_DB` and `PM_HOME`, gives you `self.user` (the
+  user plugin dir), `self.repo`, `self.marks` (a dir for side-effect
+  files), `self.kernel()` (a `Kernel` over the temp dirs) and
+  `self.read_log()`, and resets the kernel and the imported plugin
+  modules afterwards.
+- `make_plugin(base, name, code, **manifest_fields)` writes a plugin
+  directory (handy for small inline test plugins).
+- `tests/test_plugin_board.py`'s `BoardPluginTestCase` adds a real board
+  server on port 0 and HTTP helpers (`self.json`, `self.request`,
+  `self.rows()`).
+
+`tests/test_plugin_example.py` is a complete example: it copies `hello`
+into the temp user dir, enables it with `pmtool.plugins.state.enable`,
+runs `cli.main([...])` in process, checks the hook after a `pm task add`,
+calls the route on a real server, and runs the install steps with the real
+`bin/pm`. For that last part, set `PM_PLUGIN_TRUST=1` and remove
+`CLAUDECODE` from the environment: `PM_PLUGIN_TRUST=1` replaces the
+terminal check of `pm plugin add|enable` (for tests and your own scripts)
+but never overrides `CLAUDECODE`.
+
+Copy a plugin before importing it in tests (as `pm plugin add` does):
+importing it in place writes `__pycache__` into your source tree.
+
+## 7. Trust
+
+- Nothing runs until you add **and** enable it. A plugin directory in a
+  repository (`<repo>/.pm/plugins/<name>/`) only shows up as `available`;
+  cloning or checking out code never runs a plugin.
+- `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` is set
+  or stdin is not a terminal, so an agent with `Bash(pm *)` can't install
+  or enable code on your behalf. There is no flag to skip it; run the
+  command yourself (in Claude Code, prefix it with `!`). `disable`,
+  `remove`, `list`, `info` and `doctor` always work.
+- The enable records are the prefs `plugins.enabled` and
+  `plugins.disabled`; `pm prefs set|unset` and `PUT /api/prefs` refuse
+  them. Plugin settings (`plugin.<name>.<key>`) stay writable.
+- The digest pin means a changed plugin stops loading until you enable it
+  again.
+
+## 8. Safe mode
+
+`PM_NO_PLUGINS=1` (environment) or `pm --no-plugins <command>` (one
+command) runs pm with no plugin loaded and says so on stderr. Use it when a
+plugin gets in the way: its commands disappear, its hooks and vetoes don't
+run. `pm plugin doctor` under `PM_NO_PLUGINS=1` only resolves, without
+importing anything. The board server started with `PM_NO_PLUGINS=1`
+serves no plugin routes or files and reports `safe_mode: true` in
+`GET /api/plugins`.
+
+## 9. When something fails
+
+A broken plugin is reported and skipped; pm and the board carry on.
+
+- **`pm plugin doctor`** mounts everything enabled and reports load
+  errors (import errors, exceptions in `setup`, undeclared registrations),
+  `changed` and `incompatible` plugins, missing or out-of-range
+  dependencies, and command conflicts. It exits 1 when it finds a problem;
+  `--log` always shows the tail of the log.
+- **`pm plugin list`** shows each plugin's status (`mounted`, `failed`,
+  `blocked`, `changed`, `invalid`, ...) and **`pm plugin info NAME`** its
+  last error.
+- **The plugins log**, `<pm home>/plugins/plugins.log`, has the
+  tracebacks (they never reach command output or HTTP clients) and your
+  `api.log` lines.
+- **A command that crashes** prints `pm: error: plugin NAME crashed in
+  command X: TypeError: ...` and exits 2.
+- **A hook that raises or times out** is logged and recorded as a
+  `plugin_error` event (`{plugin, point, error}`) that shows in the
+  board's Activity feed; the command's result is unaffected. A raising
+  before hook allows the merge unless it was registered with
+  `on_error="deny"`. Refusals are `plugin_veto` events.
+- **A route that raises** answers 500 `{"error": "plugin NAME failed in
+  route GET /path: TypeError", "plugin": NAME}`; `KeyError` is a 404 and
+  `ValueError` a 400, with your message.
+- **A board module that fails** to import, or whose `mount` or callback
+  throws, shows a banner on the board ("Plugin NAME failed (...). The
+  board works without it.") linking to Settings > Plugins; details are in
+  the browser console. A card chip function that throws is dropped until
+  the plugin reloads.

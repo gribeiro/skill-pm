@@ -130,7 +130,7 @@ class SquadRuntimeCase(CLITestCase):
     def pm(self, *argv):
         return self.ok(*self.P, *argv)
 
-    def fail(self, *argv):
+    def pfail(self, *argv):
         return self.pm_fail(*self.P, *argv)
 
     def launch(self, *extra):
@@ -248,13 +248,13 @@ class SquadRuntimeTest(SquadRuntimeCase):
         self.assertEqual(allowed[-2:], ["Bash(npm *)", "Bash(make *)"])
         self.assertEqual(self.opt(argv, "--permission-mode"), "dontAsk")
         self.assertNotIn("bypassPermissions", " ".join(argv))
-        self.fail("squad", "launch", "api", "--dry-run", "--allow",
+        self.pfail("squad", "launch", "api", "--dry-run", "--allow",
                   "bypassPermissions")
-        self.fail("squad", "launch", "api", "--dry-run", "--trust", "yolo")
-        self.fail("squad", "launch", "api", "--dry-run", "--max-turns", "0")
-        self.fail("squad", "launch", "nope", "--dry-run")
+        self.pfail("squad", "launch", "api", "--dry-run", "--trust", "yolo")
+        self.pfail("squad", "launch", "api", "--dry-run", "--max-turns", "0")
+        self.pfail("squad", "launch", "nope", "--dry-run")
         self.pm("squad", "add", "nogoal")
-        self.fail("squad", "launch", "nogoal", "--dry-run")
+        self.pfail("squad", "launch", "nogoal", "--dry-run")
 
     # ------------------------------------------------------------ launch
 
@@ -283,16 +283,16 @@ class SquadRuntimeTest(SquadRuntimeCase):
                          (sid, pid, "sonnet"))
 
         # Double launch is refused while the pid is alive.
-        _, err = self.fail("squad", "launch", "api")
+        _, err = self.pfail("squad", "launch", "api")
         self.assertIn("already running", err)
         self.assertEqual(len(self.records()), 1)
-        _, err = self.fail("squad", "resume", "api")
+        _, err = self.pfail("squad", "resume", "api")
         self.assertIn("already running", err)
 
     def test_missing_binary(self):
         with mock.patch.dict(os.environ,
                              {"PM_CLAUDE_BIN": "/nonexistent/claude"}):
-            _, err = self.fail("squad", "launch", "api")
+            _, err = self.pfail("squad", "launch", "api")
         self.assertIn("not found", err)
         self.assertEqual(self.pj("squad", "show", "api")["status"], "idle")
 
@@ -380,7 +380,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
         self.addCleanup(proc.kill)
         self.pm("squad", "update", "api", "--status", "running",
                 "--lead-pid", str(proc.pid), "--lead-session", "s1")
-        _, err = self.fail("squad", "stop", "api")
+        _, err = self.pfail("squad", "stop", "api")
         self.assertIn("refusing to signal", err)
         self.assertIsNone(proc.poll())
         self.assertEqual(self.pj("squad", "show", "api")["status"], "running")
@@ -391,7 +391,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
     # ------------------------------------------------------------ logs
 
     def test_logs_summary_and_raw(self):
-        self.fail("squad", "logs", "api")
+        self.pfail("squad", "logs", "api")
         d = self.launch()
         self.wait_log(d["log"], '"tool_result"')
         out = self.pj("squad", "logs", "api")
@@ -411,7 +411,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
     # ------------------------------------------------------------ resume
 
     def test_resume(self):
-        self.fail("squad", "resume", "api")       # never launched
+        self.pfail("squad", "resume", "api")       # never launched
         d = self.launch("--trust", "broad", "--allow", "Bash(npm *)",
                         "--budget", "3")
         self.pj("squad", "stop", "api")
@@ -548,7 +548,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
             d = self.pj("squad", "launch", "api", "--dry-run")
             text = self.pm("squad", "launch", "api", "--dry-run")
         self.assertEqual(d["env"], {"PM_DB": os.path.abspath(self.dbfile),
-                                    "PM_HOME": self.home})
+                                    "PM_HOME": self.home, "PM_AGENT": "1"})
         for name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
                      "CLAUDE_CODE_MESSAGING_SOCKET",
                      "CLAUDE_CODE_MESSAGING_TOKEN",
@@ -557,7 +557,9 @@ class SquadRuntimeTest(SquadRuntimeCase):
         self.assertNotIn("ANTHROPIC_API_KEY", d["env_dropped"])
         self.assertNotIn("CLAUDE_CONFIG_DIR", d["env_dropped"])
         self.assertIn("new one", d["note"])
-        self.assertIn("env: PM_DB=" + os.path.abspath(self.dbfile), text)
+        # Overrides are listed sorted by name: PM_AGENT, PM_DB, PM_HOME.
+        self.assertIn("\nenv: PM_AGENT=1 PM_DB=%s PM_HOME=%s\n"
+                      % (os.path.abspath(self.dbfile), self.home), text)
         self.assertIn("CLAUDE_CODE_SESSION_ID", text)
         self.assertNotIn("secret-token", text)        # names only
         self.assertNotIn("zzz", json.dumps(d))

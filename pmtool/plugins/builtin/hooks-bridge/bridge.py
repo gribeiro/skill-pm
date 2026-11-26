@@ -45,9 +45,10 @@ MAX_TIMEOUT = 120.0
 BLOCK_EXIT = 2
 MAX_FILE_BYTES = 256 * 1024
 MAX_REASON = 2000
-# ``pm hooks add`` refuses when CLAUDECODE is set or stdin is not a TTY
-# (``plugin_cli.trust_problem``: design 5, trust rule 4; PM_PLUGIN_TRUST=1
-# skips the TTY check); tests may turn the whole check off.
+# ``pm hooks add`` refuses unless the user runs it at a terminal
+# (``plugin_trust.trust_problem``: design 5, trust rule 4); tests may turn
+# the whole check off. The ``files`` setting is trust-gated (stored as
+# ``plugins.hooks-bridge.files``, refused by ``pm prefs``/``PUT /api/prefs``).
 TRUST_CHECK = True
 
 
@@ -370,13 +371,13 @@ class Bridge:
         if action in ("add", "remove") and not args.path:
             raise ValueError("pm hooks %s needs a PATH" % action)
         if action == "add":
-            from pmtool import plugin_cli
-            why = plugin_cli.trust_problem() if TRUST_CHECK else None
+            from pmtool import plugin_trust
+            why = plugin_trust.trust_problem() if TRUST_CHECK else None
             if why:
                 raise ValueError(
                     "pm hooks add runs the file's commands as you on every "
                     "event, so only you can do it (%s); run it yourself in "
-                    "a terminal (e.g. with ! in Claude Code)" % why)
+                    "a terminal" % why)
             entry = self.add_file(ctx.conn, args.path)
             return entry, "added %s (%s)" % (entry["path"], entry["digest"])
         if action == "remove":

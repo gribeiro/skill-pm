@@ -27,6 +27,7 @@ var F = {
 var FIELDS = ["project", "title", "slug", "detail", "priority", "owner", "sprint"];
 var errBox = $("create-error"), confirmBox = $("create-confirm"), save = $("create-save");
 var slugEdited = false, saving = false, created = false, returnTo = null, confirmFrom = null;
+var extra = null, nextExtra = null; // more request fields (openCreateWith)
 var sprintSeq = 0, escAt = 0;
 
 // db.slugify: lowercase, runs of anything but a-z0-9 to one dash, trimmed,
@@ -130,13 +131,22 @@ function reset() {
 // ------------------------------------------------------------ open / close
 
 export function openCreate(from, detail) {
+  var more = nextExtra;
+  nextExtra = null;
   if (dialog.open) return;
   if (!canCreate()) { announce("There is no project to add a task to yet"); return; }
   returnTo = from || document.activeElement;
   reset();
+  extra = more;
   if (detail) F.detail.value = detail;
   dialog.showModal();
   F.title.focus();
+}
+
+// openCreate() with more of the request body, e.g. {parent} (relations.js).
+export function openCreateWith(fields, from) {
+  nextExtra = fields || null;
+  openCreate(from);
 }
 
 function dirty() {
@@ -184,7 +194,7 @@ function body() {
   // the server then uses the active sprint, as `pm task add` does.
   if (!$("create-sprint-wrap").hidden) b.sprint = F.sprint.value;
   // task-labels: add `b.labels` from the Labels field here.
-  return b;
+  return Object.assign(b, extra);
 }
 
 function submit() {

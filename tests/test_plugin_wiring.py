@@ -66,7 +66,10 @@ GATE_PROVIDES = {"commands": ["gate"],
 class WiringTestCase(PluginTestCase):
     def setUp(self):
         super().setUp()
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        # PM_PLUGIN_TRUST=1 works because PM_DB is a temp file; CLAUDECODE
+        # and PM_AGENT (the suite running inside an agent) would refuse.
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("CLAUDECODE", "PM_AGENT")}
         env.update({plugin_cli.TRUST_ENV: "1", "GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
         p = mock.patch.dict(os.environ, env, clear=True)
@@ -421,7 +424,11 @@ class TrustAndPrefsTest(WiringTestCase):
             self.refused("prefs", "unset", "plugins.disabled", "--global")
         self.assertEqual(self.j("plugin", "list")["plugins"][0]["enabled"],
                          False)
-        # The test override works only without CLAUDECODE.
+        # Nor inside an agent pm started (squad lead, worker, assistant).
+        with mock.patch.dict(os.environ, {"PM_AGENT": "1"}):
+            err = self.refused("plugin", "enable", "gate")
+            self.assertIn("PM_AGENT is set", err)
+        # The test override works only without CLAUDECODE and PM_AGENT.
         self.ok("plugin", "enable", "gate")
         self.assertEqual(self.j("gate")["gate"], True)
         # The kernel's own writes still go through prefs.set_pref.
