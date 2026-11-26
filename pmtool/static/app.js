@@ -20,6 +20,8 @@
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
 //   deps.js    the detail sheet's Depends on / Blocks lists
 //   reconcile.js  keeping nodes across renders; the "ago" labels
+//   undo.js    the undo stack for board edits, its toast, Ctrl/Cmd+Z
+//   quick.js   S/P/A pickers and the card menu (right-click, Shift+F10)
 //   labels.js  task labels: card chips, the sheet's label editor
 //   burnup.js  the sprint strip's burn-up graph (/api/burnup)
 //   create.js  the New task dialog (C, the Backlog "+"), POST /api/tasks
@@ -43,6 +45,8 @@ import { bindFilter, renderFilters } from "/filter.js";
 import { bindKeys } from "/keys.js";
 import { bindPhone } from "/phone.js";
 import { bindAgo } from "/reconcile.js";
+import { bindUndo } from "/undo.js";
+import { bindQuick } from "/quick.js";
 import { bindBurnup, onEvents as burnupEvents } from "/burnup.js";
 import { bindCreate } from "/create.js";
 
@@ -73,6 +77,8 @@ bindFeed(openDetail);
 bindFilter();
 bindKeys();
 bindPhone();
+bindUndo();
+bindQuick();
 // The burn-up graph: its fold toggle, and each poll's events after the above.
 bindBurnup();
 ui.onEvents = (function (base) {

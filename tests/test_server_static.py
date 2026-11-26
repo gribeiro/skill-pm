@@ -22,6 +22,8 @@ MODULES = ("app.js", "core.js",
            "keys.js",
            "phone.js",
            "reconcile.js",
+           "undo.js",
+           "quick.js",
            "labels.js",
            "burnup.js",
            "create.js")
