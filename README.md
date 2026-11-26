@@ -1,24 +1,64 @@
 # claude-pm
 
-A project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and it:
+An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and it:
 
 1. reads the repo and splits the goal into prioritized tasks with checkable done definitions,
-2. tracks them on a shared kanban board (a claude.ai artifact),
+2. records them in a local task store (the `pm` CLI) and mirrors them to a shared kanban board (a claude.ai artifact),
 3. hands ready tasks to up to 4 worker agents, each in its own git worktree on a `pm/<task>` branch,
-4. reviews each branch itself (diff, tests, merge check) and moves it to Review or Blocked,
-5. merges or opens a PR only when you approve that task.
+4. reviews each branch itself (diff, tests, merge check),
+5. merges branches that pass review (`auto_merge`, on by default) and starts whatever became ready,
+6. keeps going until the goal's tasks are done or nothing is ready, then reports.
 
-## Commands
+It doesn't ask before starting workers or merging. It does ask before pushing or opening PRs, before anything that would discard unmerged work, about non-trivial merge conflicts, and when a goal is too ambiguous to plan. It never touches your uncommitted changes.
+
+## Steering it
+
+You intervene through the board or the chat. The PM pulls the board before every decision (starting a worker, merging, each time a worker finishes), and treats your edits as instructions:
+
+- **Move a card to `blocked` or `backlog`:** it won't be started or merged.
+- **Change a priority:** work is re-ordered.
+- **Set the owner to `you`:** the PM never starts, merges or touches that task.
+- **Move a card from `review` or `done` back to `backlog`:** it gets redone or re-reviewed.
+- **Turn off `auto_merge`** (`pm project set --no-auto-merge`, or ask the PM): passing branches wait in `review` with owner `you`; reply `/pm merge <task>` to merge one.
+- **`/pm stop`:** no new workers start; running ones finish and are reviewed.
+
+## Skill commands
 
 | command | does |
 |---|---|
-| `/pm <goal>` | plan the goal onto the board |
-| `/pm` | status and the proposed next step |
+| `/pm <goal>` | plan the goal and start working on it |
+| `/pm` | status, then carry on with open work |
 | `/pm status` | summary by column, no work started |
 | `/pm next` | start the ready tasks |
 | `/pm review <task>` | review a task's branch now |
-| `/pm merge <task>` | approve and merge a task |
-| `/pm drop <task>` | delete a task and its branch |
+| `/pm merge <task>` | merge a task now (for `review` tasks when `auto_merge` is off) |
+| `/pm drop <task>` | delete a task and its branch (asks first) |
+| `/pm stop` | stop starting new workers |
+
+## The `pm` CLI
+
+`bin/pm` is a standard-library-only Python CLI that holds all task state. Every command takes `-p/--project NAME` (default: the git repo's directory name, also from inside a linked worktree), `--repo PATH`, and `--json` (one JSON document; errors exit 2 with `{"error": ...}`).
+
+| command | does |
+|---|---|
+| `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief |
+| `pm project set\|show\|list` | the project brief: `--goal`, `--base`, `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge` |
+| `pm task add\|list\|show\|move\|update\|drop` | manage tasks (status, priority, owner, branch, notes, dependencies) |
+| `pm next` | ready tasks: backlog, dependencies done, owner not `you`, by priority |
+| `pm status` | standup summary by column |
+| `pm log` | recent events (every write is logged) |
+| `pm review SLUG` | commits, files, diff stat, merge check, and tests in a scratch worktree |
+| `pm merge SLUG [--no-tests]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree and mark the task done. Refuses if the checkout is dirty, not on the base, or the merge would conflict |
+| `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
+| `pm board snapshot DIR --version ID=N ... [-o FILE]` | build a board file from an ArtifactData listing saved to `DIR` (`tasks/<id>.json`, `projects/<id>.json`) plus the doc versions |
+| `pm board import FILE [--apply]` | carry board edits (status, priority, owner, auto_merge) into the DB |
+| `pm board export [--board FILE]` | ArtifactData batch writes that make the board match the DB |
+
+**`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
+
+**Database:** SQLite at `~/.claude/pm/pm.db`, created and migrated on first use. Set `PM_DB=/path/to/file.db` to use another one (the tests do this).
+
+Run the tests with `python3 -m unittest discover -s tests`.
 
 ## Install
 
@@ -26,13 +66,13 @@ A project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and it
 ./install.sh
 ```
 
-This links `skills/pm` into `~/.claude/skills/pm`, so editing the skill here changes the installed one. Start a new Claude Code session to pick it up.
+This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bin/pm`, so editing them here changes the installed ones. An existing non-symlink at either path is moved to a `.bak.<timestamp>` backup. It's safe to run again. If `~/.local/bin` isn't on your `PATH`, it says so. Start a new Claude Code session to pick up the skill.
 
 ## The board
 
 `board/pm-board.html` is the source of the board page. It's published as a claude.ai artifact with the `db` and `user` capabilities, and keeps two collections:
 
 - `tasks`: one document per task, id `<project>--<slug>`
-- `projects`: one brief per project (goal, base branch, test command, conventions)
+- `projects`: one brief per project (goal, base branch, test command, conventions, prefers_pr, auto_merge)
 
-The board URL is set in `skills/pm/SKILL.md`. It's private to its owner. To use your own board, publish `board/pm-board.html` as an artifact with `db` and `user` capabilities and put its URL in the skill.
+The DB is the source of truth; the PM pushes it to the board with `pm board export` and pulls your edits back with `pm board snapshot` and `pm board import`. The board URL is set in `skills/pm/SKILL.md`. It's private to its owner. To use your own board, publish `board/pm-board.html` as an artifact with `db` and `user` capabilities and put its URL in the skill.
