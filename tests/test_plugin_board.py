@@ -511,10 +511,14 @@ class TestCoreWiringDoc(PluginTestCase):
         self.assertIn("from pmtool.plugins import board as plugin_board", doc)
         self.assertIn("if plugin_board.serve_static(self, path):", doc)
         self.assertTrue(re.search(r"def _static\(self, path\):", doc))
-        # Patch 2: the reserved plugins. pref namespace.
-        self.assertIn('+    if str(body["key"]).startswith("plugins."):', doc)
-        self.assertIn("+def _writable(key):", doc)
-        self.assertEqual(doc.count("+    _writable(args.key)"), 2)
+        # Patch 2 (the reserved plugins. pref namespace) is applied: the doc
+        # says so and describes the code as it is.
+        self.assertIn("## Patch 2: reserve the `plugins.` pref namespace "
+                      "(applied)", doc)
+        from pmtool import prefs
+        self.assertEqual(prefs.RESERVED_PREFIX, "plugins.")
+        self.assertIn("`check_writable(key)`", doc)
+        self.assertIn("**403**", doc)
 
     def test_kernel_urls_match_the_board(self):
         from pmtool.plugins import api as api_mod
