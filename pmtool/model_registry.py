@@ -286,8 +286,8 @@ def test_model(conn, name, timeout=None):
     key_source, model_listed, url, note}`` (never the key).
 
     * ``agent`` runner (the seeded Claude models): nothing to call; ok.
-    * ``command``: ok if the runner executable (``options.command``, else
-      ``runner``) is on PATH.
+    * ``command``: ok if the runner executable (the first element of
+      ``options.command``, an argv list or a string) is on PATH.
     * HTTP providers: ``GET {base_url}/models`` (Bearer for openai /
       openai-compatible; ``x-api-key`` + ``anthropic-version`` for
       anthropic), ``timeout`` seconds, http/https only, redirects only to
@@ -309,14 +309,17 @@ def test_model(conn, name, timeout=None):
         return out
     if m["provider"] == "command":
         opt = (m.get("options") or {}).get("command")
-        cmd = opt if isinstance(opt, str) and opt.strip() else m["runner"]
-        try:
-            exe = shlex.split(cmd)[0] if cmd else ""
-        except ValueError:
-            exe = ""
+        if isinstance(opt, list):  # an argv template (pm worker launch)
+            exe = opt[0] if opt and isinstance(opt[0], str) else ""
+        else:
+            cmd = opt if isinstance(opt, str) and opt.strip() else ""
+            try:
+                exe = shlex.split(cmd)[0] if cmd else ""
+            except ValueError:
+                exe = ""
         if not exe:
-            out["error"] = "no runner command set (--runner or " \
-                           "--option command=...)"
+            out["error"] = ("no runner command set (--option "
+                            "'command=[\"my-agent\", \"{brief_file}\"]')")
         elif shutil.which(exe) is None:
             out["error"] = "runner executable %r not found on PATH" % exe
         else:

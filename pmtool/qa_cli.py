@@ -1,0 +1,111 @@
+"""``pm qa checklist|status|report|plan``: QA at sprint end.
+
+See :mod:`pmtool.qa` for the project option (``pm project set --qa``) and
+the QA task ``pm sprint close`` generates.
+"""
+
+import os
+
+from pmtool import cli, db, qa
+
+
+def cmd_qa_checklist(ctx, args):
+    text = qa.checklist_template()
+    return {"path": qa.CHECKLIST_PATH, "template": text}, text.rstrip("\n")
+
+
+def _bug(t):
+    return {"slug": t["slug"], "title": t["title"], "priority": t["priority"],
+            "status": t["status"], "sprint": t["sprint"]}
+
+
+def cmd_qa_status(ctx, args):
+    ctx.require_project()
+    cfg = qa.settings(ctx.conn, ctx.project)
+    tasks = {t["slug"]: t for t in db.list_tasks(ctx.conn, ctx.project)}
+    rows = []
+    for s in db.list_sprints(ctx.conn, ctx.project):
+        slug = qa.task_slug(s["name"])
+        t = tasks.get(slug)
+        rows.append({"sprint": s["name"], "sprint_status": s["status"],
+                     "task": slug if t else None,
+                     "task_status": t["status"] if t else None,
+                     "task_sprint": t["sprint"] if t else None,
+                     "report": qa.report_path(s["name"])})
+    bugs = [t for t in tasks.values()
+            if db.has_labels(t, [qa.LABEL, "bug"])]
+    bugs.sort(key=lambda t: (t["priority"], t["slug"]))
+    data = {"project": ctx.project, "qa": cfg,
+            "sprints": rows,
+            "bugs": {"open": [_bug(t) for t in bugs if t["status"] != "done"],
+                     "closed": [_bug(t) for t in bugs
+                                if t["status"] == "done"]}}
+    lines = [qa.fmt_settings(cfg)]
+    for r in rows:
+        if r["task"]:
+            state = "%s %s" % (r["task"], r["task_status"])
+        elif r["sprint_status"] == "closed":
+            state = "no QA task"
+        else:
+            state = "-"
+        lines.append("  %s (%s): %s" % (r["sprint"], r["sprint_status"],
+                                        state))
+    ob, cb = data["bugs"]["open"], data["bugs"]["closed"]
+    lines.append("bugs (qa + bug): %d open, %d closed" % (len(ob), len(cb)))
+    lines += ["  %s %s [%s] %s" % (b["priority"], b["slug"], b["status"],
+                                   b["title"]) for b in ob]
+    return data, "\n".join(lines)
+
+
+def cmd_qa_report(ctx, args):
+    ctx.require_project()
+    s = db.get_sprint(ctx.conn, ctx.project, " ".join(args.sprint.split()))
+    if s is None:
+        raise KeyError("no sprint %r in project %r"
+                       % (args.sprint, ctx.project))
+    rel = qa.report_path(s["name"])
+    path = os.path.join(ctx.repo_root(), rel)
+    exists = os.path.isfile(path)
+    data = {"sprint": s["name"], "path": path if exists else None,
+            "expected": path, "exists": exists}
+    return data, path if exists else "no QA report yet (expected at %s)" \
+        % path
+
+
+def cmd_qa_plan(ctx, args):
+    ctx.require_project()
+    if args.sprint is None:
+        closed = [s for s in db.list_sprints(ctx.conn, ctx.project)
+                  if s["status"] == "closed"]
+        if not closed:
+            raise cli.PMError("no closed sprint in project %r"
+                              % ctx.project)
+        name = max(closed, key=lambda s: (s["closed"] or "", s["id"]))["name"]
+    else:
+        name = " ".join(args.sprint.split())
+    q = qa.plan_after_close(ctx.conn, ctx.project, name)
+    if q is None:
+        raise cli.PMError("QA is off for project %r; turn it on with "
+                          "`pm project set --qa`" % ctx.project)
+    return q, "\n".join(qa.fmt_plan(q))
+
+
+def register(subparsers):
+    p = cli.add_command(subparsers, "qa", None,
+                        "QA at sprint end (pm project set --qa)")
+    qsub = p.add_subparsers(dest="qa_cmd", metavar="COMMAND", required=True)
+    cli.add_command(qsub, "checklist", cmd_qa_checklist,
+                    "print the built-in QA checklist template (copy it to "
+                    "%s)" % qa.CHECKLIST_PATH)
+    cli.add_command(qsub, "status", cmd_qa_status,
+                    "QA tasks per sprint and the qa + bug tasks, open and "
+                    "closed")
+    r = cli.add_command(qsub, "report", cmd_qa_report,
+                        "path of a sprint's QA report (docs/qa/<sprint>.md) "
+                        "if it exists")
+    r.add_argument("sprint", metavar="SPRINT")
+    pl = cli.add_command(qsub, "plan", cmd_qa_plan,
+                         "add the QA task for a closed sprint, as "
+                         "`pm sprint close` does with QA on (idempotent)")
+    pl.add_argument("sprint", nargs="?", metavar="SPRINT",
+                    help="default: the most recently closed sprint")

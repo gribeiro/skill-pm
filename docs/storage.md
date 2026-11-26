@@ -110,13 +110,17 @@ Namespace keys by feature (`board.density`, `board.card.fields`,
 - HTTP: `GET /api/prefs?project=` returns `prefs_view`: `{project, global, overrides, prefs}`. `PUT /api/prefs` with `{scope, project?, key, value}` sets or deletes one pref (`value: null`) and returns the same payload. Both have the server's write guards (Host, Origin, JSON content type, 64 KiB body).
 - CLI: `pm prefs get [KEY]`, `pm prefs set KEY VALUE`, `pm prefs unset KEY` (`--global` for global prefs).
 - Events: `pref_set` (with the value when it is at most 200 bytes, else `bytes`), `pref_unset`.
+- Keys in use: `qa.enabled` (bool) and `qa.squad` (squad name), project-scoped, written by `pm project set --qa/--no-qa/--qa-squad` (`pmtool/qa.py`); the QA scope is the squad's own `scope`.
 
 ### `models`: `pmtool/models.py`
 
 `name` (PK; what `worker_model` holds), `provider`
 (`anthropic`/`openai`/`openai-compatible`/`command`), `model_id`,
-`base_url`, `api_key_env` (optional env var name), `runner` (`agent` = the
-Agent tool's `model` parameter), `options` (JSON object), `enabled`,
+`base_url`, `api_key_env` (optional env var name), `runner` (a runner
+kind: `agent` = the Agent tool's `model` parameter; `claude`, `codex`,
+`command` = how `pm worker launch` runs it; `""` = by provider, see
+`pmtool/worker_runtime.py`), `options` (JSON object; for `pm worker`:
+`command` argv template, `stdin`, `env`, `allow`, `format`), `enabled`,
 `has_key`, `key_hint` (at most 4 characters, enforced by a CHECK),
 `created`, `updated`.
 
