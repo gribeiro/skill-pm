@@ -142,8 +142,8 @@
 #board[data-layout="list"] .swimlane > .lane > h2 { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; padding: 4px 10px; font-size: 11px; background: transparent; }
 #board[data-layout="list"] .swimlane > .lane.is-empty { display: none; }
 #board[data-layout="list"] .swimlane > .lane { padding-top: 0; min-height: 0; }
-/* The phone's lane bar jumps sideways between lanes: not in the list. */
-header.top:has(~ main #board[data-layout="list"]) .lane-bar { display: none; }
 @media (max-width: 640px) {
+  /* The phone's lane bar jumps sideways between lanes: not in the list. */
+  header.top:has(~ main #board[data-layout="list"]) .lane-bar { display: none; }
   #board[data-layout="list"] .card .meta { margin-left: 0; flex: 1 1 100%; justify-content: flex-start; }
 }

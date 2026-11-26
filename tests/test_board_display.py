@@ -45,7 +45,7 @@ class TestWiring(unittest.TestCase):
         self.assertIn('.sort(laneOrder(key) || (key === "done" ? byUpdatedDesc : byPriorityThenUpdated));', board)
         self.assertIn("if (!syncChildren(boardEl, out.nodes) && (changed || out.changed)) notifyBoard();", board)
         # The plain lanes keep their ids; a row's lanes get their own.
-        self.assertIn('h.id = "lane-" + key + (g === null ? "" : "-" + (++laneSeq));', board)
+        self.assertIn('h.id = "lane-" + status + (g === null ? "" : "-" + (++laneSeq));', board)
         # "Show N more" stays on the plain Done lane only.
         self.assertIn('cutOk = key === "done" && g === null', board)
 

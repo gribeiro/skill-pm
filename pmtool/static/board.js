@@ -184,19 +184,19 @@ function byUpdatedDesc(a, b) {
 // A swimlane row (display.js) has its own five, under key `g`.
 var shells = {}, laneSeq = 0;
 function laneShell(l, g) {
-  var key = l[0], sk = g === null ? key : g + "\n" + key;
-  if (shells[sk]) return shells[sk];
-  var lane = el("section", "lane " + key);
-  lane.dataset.status = key;
+  var status = l[0], key = g === null ? status : g + "\n" + status;
+  if (shells[key]) return shells[key];
+  var lane = el("section", "lane " + status);
+  lane.dataset.status = status;
   lane.tabIndex = -1;
   var h = el("h2", null), count = el("span", null, ""), unit = el("span", "sr-only", "");
-  h.id = "lane-" + key + (g === null ? "" : "-" + (++laneSeq));
+  h.id = "lane-" + status + (g === null ? "" : "-" + (++laneSeq));
   h.append(el("b", null, l[1]), count, unit);
   lane.setAttribute("role", "region");
   lane.setAttribute("aria-labelledby", h.id);
   bindLaneDrop(lane);
-  shells[sk] = { lane: lane, h: h, count: count, unit: unit, empty: el("div", "lane-empty", "Nothing here") };
-  return shells[sk];
+  shells[key] = { lane: lane, h: h, count: count, unit: unit, empty: el("div", "lane-empty", "Nothing here") };
+  return shells[key];
 }
 
 var more = null;
