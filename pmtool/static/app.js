@@ -7,6 +7,7 @@
 //   squads.js  the /squads overview and the squad filter
 //   needs.js   needs-you reasons, the `pm status` ranking, the strip
 //   runs.js    worker runs: /api/stats polling, card chips, the Runs table
+//   sprint.js  the sprint strip: progress bar, stats totals, retro
 //   feed.js    the Activity feed and describeEvent() (event sentences)
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
@@ -16,12 +17,14 @@ import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/boa
 import { bindDetail, closeDetail, fetchDetail, openDetail, renderDetail } from "/detail.js";
 import { bindSquads, renderSquadPicker } from "/squads.js";
 import { bindRuns, onEvents } from "/runs.js";
+import { renderSprint } from "/sprint.js";
 import { bindFeed, onEvents as feedEvents, renderFeed } from "/feed.js";
 
 Object.assign(ui, {
   // Each poll's new events go to both runs.js and the Activity feed.
   onEvents: function (events) { onEvents(events); feedEvents(events); },
   render: function () { render(); renderFeed(); },
+  renderSprint: renderSprint,
   renderProjectPicker: renderProjectPicker,
   renderSprintPicker: renderSprintPicker,
   renderSquadPicker: renderSquadPicker,

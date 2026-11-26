@@ -10,6 +10,7 @@
 <link rel="modulepreload" href="/core.js">
 <link rel="modulepreload" href="/needs.js">
 <link rel="modulepreload" href="/runs.js">
+<link rel="modulepreload" href="/sprint.js">
 <link rel="modulepreload" href="/detail.js">
 <link rel="modulepreload" href="/squads.js">
 <link rel="modulepreload" href="/board.js">
@@ -23,7 +24,7 @@
       <a href="/" data-route id="nav-board">Board</a>
       <a href="/squads" data-route id="nav-squads">Squads</a>
     </nav>
-    <span class="summary" id="summary" aria-live="polite"></span>
+    <span class="summary" id="summary" hidden></span>
     <span class="spacer"></span>
     <label class="filter" for="project">Project
       <select id="project" disabled><option value="">Loading&hellip;</option></select>
@@ -57,6 +58,21 @@
       <p id="squad-missing-text"></p>
       <p><a href="/squads" data-route>See all squads</a></p>
     </div>
+    <section class="sprint-strip" id="sprint-strip" aria-labelledby="sprint-name" hidden>
+      <div class="sprint-head">
+        <h2 id="sprint-name"></h2>
+        <span class="sprint-status" id="sprint-status" hidden></span>
+        <span class="sprint-dates" id="sprint-dates"></span>
+        <span class="sprint-count"><span id="sprint-done" aria-live="polite"></span> <span class="muted" id="sprint-scope"></span></span>
+      </div>
+      <p class="sprint-goal" id="sprint-goal" hidden></p>
+      <div class="sprint-bar" id="sprint-bar" role="img"></div>
+      <ul class="sprint-legend" id="sprint-legend"></ul>
+      <div class="sprint-facts">
+        <section class="sprint-stats" id="sprint-stats" hidden></section>
+        <section class="sprint-stats sprint-retro" id="sprint-retro" hidden></section>
+      </div>
+    </section>
     <section class="needs-strip" id="needs-strip" aria-labelledby="needs-strip-title" hidden></section>
     <div class="board-layout">
     <div class="board" id="board" aria-label="Task lanes"></div>
