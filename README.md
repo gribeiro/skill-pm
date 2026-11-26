@@ -504,3 +504,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
 - `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).
+- `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points) and, later, `authoring.md`.
