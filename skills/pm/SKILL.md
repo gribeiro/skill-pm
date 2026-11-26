@@ -73,6 +73,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm serve --ensure [--port 8765]` | make sure the local board server is running (reuses the recorded one, else starts it detached, trying the next ports if 8765 is taken); `--json`: `{url, pid, port, reused, restarted}` |
 | `pm serve --status` | whether that server is running, and its URL |
 | `pm serve --stop` | stop it; `--json`: `{stopped, pid}` |
+| `pm task add ... --label L` / `pm task update SLUG [--labels a,b] [--add-label L] [--remove-label L]` / `pm task list --label L` / `pm next --label L` | label tasks (lowercase, up to 32 characters of a-z, 0-9, space, `-`, `_`; at most 8 per task; `--labels ""` clears) and filter by label (repeatable: all of them) |
 
 `pm` works out the project from the repo's directory name (also from inside a worker's worktree); pass `-p NAME` if needed. Statuses: `backlog`, `in_progress`, `review`, `blocked`, `done`. Priorities: `P0` (blocking/urgent), `P1` (this round), `P2` (later). Owners: `pm`, `worker`, `you` (needs the user).
 
@@ -94,6 +95,8 @@ pm recover --json
 - **Squads:** scope recovery to your own tasks: as supervisor `pm recover --squad - --json` (tasks with no squad), as lead `pm recover --squad <name> --json`; `--apply` with the same `--squad` then resets only those. It leaves alone tasks whose worker just started (`starting`) and the user's tasks (`held`). Skip `pm serve` in squad-lead mode.
 
 Then read `pm status --json` and `pm log --json` (board edits are logged with source `local-board`), so you see what the user changed since last time.
+
+The user can also add tasks on the board (`task_add` events with source `local-board`): treat each as an instruction, and pick it up on your next state re-read: plan it in (priority, sprint, dependencies), and if its detail has no checkable done definition, add one with `pm task update` before a worker starts it.
 
 ## 1. What to do, by argument
 
@@ -167,6 +170,7 @@ Then pick one outcome and record it with `pm`, first closing the run with `pm ru
 - **Migrations on user data:** before merging a branch that migrates data the user relies on (a database, config, stored files), back it up and say where the backup is.
 
 Issues a worker reported outside its scope become new `P2` backlog tasks (`pm task add ... --priority P2`).
+Label those follow-ups `found-by-worker` plus what they are, such as `bug` or `ux` (`pm task add ... --label found-by-worker --label bug`), so the user can filter them on the board (`?label=found-by-worker`).
 
 After each outcome, report if something merged (step 6), and go back to step 3 for anything newly ready. If nothing in the active sprint is ready or running, end the sprint (see *Sprints*).
 

@@ -31,7 +31,8 @@ class TestDragHandle(unittest.TestCase):
 
     def test_lanes_are_drop_targets(self):
         self.assertIn("bindLaneDrop(lane);", self.board)
-        self.assertIn("edit(id, { status: lane.dataset.status });", self.js)
+        self.assertIn("to = lane.dataset.status;", self.js)
+        self.assertIn("edit(id, { status: to })", self.js)
 
     def test_a_selection_does_not_open_the_sheet(self):
         self.assertIn("export function selecting(c, e)", self.js)
