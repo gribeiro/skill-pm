@@ -168,9 +168,14 @@ main .wrap { padding-block: 16px 40px; }
 .goal b { color: var(--fg); font-weight: 600; }
 /* Lanes share the board's width (a container, so a side rail can narrow it).
    Each lane is at most one window tall under the sticky top bar (--top-h is
-   set by board.js) and scrolls on its own; its title sticks to its top. */
-.board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; container-type: inline-size; }
-.lane { flex: 1 1 0; background: var(--lane); border-radius: 8px; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 200px; max-width: 480px; min-height: 120px; max-height: calc(100dvh - var(--top-h, 64px) - 64px); overflow-y: auto; scrollbar-width: thin; border: 2px dashed transparent; transition: background var(--t), border-color var(--t); }
+   set by board.js) and scrolls on its own; its title sticks to its top.
+   --lane-min is sized so five lanes fit the board at a 1024 px window
+   (992 px board: 188 px lanes) and beside the Activity rail from 1280 px
+   (936 px board: 177 px lanes, 174 px with a 15 px page scrollbar). Below
+   1024 px the lane row scrolls sideways inside #board; the cut-off lane at
+   the right edge and the scrollbar show there is more. */
+.board { --lane-min: 170px; display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; container-type: inline-size; }
+.lane { flex: 1 1 0; background: var(--lane); border-radius: 8px; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: var(--lane-min); max-width: 480px; min-height: 120px; max-height: calc(100dvh - var(--top-h, 64px) - 64px); overflow-y: auto; scrollbar-width: thin; border: 2px dashed transparent; transition: background var(--t), border-color var(--t); container: lane / inline-size; }
 .lane.drop { background: var(--lane-drop); border-color: var(--accent); }
 .lane h2 { position: sticky; top: 0; z-index: 1; flex: none; background: inherit; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0 -10px; padding: 12px 14px 6px; display: flex; justify-content: space-between; gap: 8px; }
 .lane h2 b { font-weight: inherit; }
@@ -179,9 +184,11 @@ main .wrap { padding-block: 16px 40px; }
 .lane-empty { font-size: 12px; color: var(--muted); padding: 10px 4px; }
 .lane-more { flex: none; width: 100%; min-height: 36px; color: var(--accent); font-weight: 600; background: transparent; border-style: dashed; }
 .lane-more:hover { background: var(--card); }
-/* Wide boards: an empty lane shrinks to a narrow column (name and count
-   written sideways); it stays full height, so it is still a drop target. */
-@container (min-width: 1100px) {
+/* Every desktop board (wider than the phone layout): an empty lane shrinks
+   to a narrow column (name and count written sideways), leaving its width to
+   the lanes with cards, which is when space is tightest (1024 px, or beside
+   the Activity rail). It stays full height, so it is still a drop target. */
+@media (min-width: 641px) {
   .lane.is-empty { flex: 0 0 52px; min-width: 0; align-self: stretch; padding: 0 4px 10px; }
   .lane.is-empty h2 { writing-mode: vertical-rl; justify-content: flex-start; align-items: center; margin: 0 -4px; padding: 14px 0; gap: 10px; }
   .lane.is-empty .lane-empty { display: none; }
@@ -193,9 +200,19 @@ main .wrap { padding-block: 16px 40px; }
 .card.saving { opacity: 0.65; }
 .card.dragging { opacity: 0.4; }
 .card .head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-.card h3 { font-size: 14px; font-weight: 600; margin: 0; overflow-wrap: anywhere; flex: 1 1 9ch; min-width: 9ch; }
+/* Titles wrap between words; only a word longer than the line breaks
+   (break-word, not anywhere, which wraps a narrow title letter by letter;
+   the title button's max-width lets break-word see the line's width). */
+.card h3 { font-size: 14px; font-weight: 600; margin: 0; overflow-wrap: break-word; flex: 1 1 9ch; min-width: 9ch; }
 /* The title is the card's open button (board.js); it looks like the heading. */
-.card-title { display: block; font: inherit; color: inherit; background: none; border: 0; border-radius: 3px; margin: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
+.card-title { display: block; font: inherit; color: inherit; background: none; border: 0; border-radius: 3px; margin: 0; padding: 0; text-align: left; overflow-wrap: break-word; max-width: 100%; }
+/* Narrow lanes (under 200 px: 176 px inside the lane's padding and border;
+   five lanes at 1024 px, or beside the Activity rail at 1280-1399 px): the
+   title gets its own full-width line under the priority and badges, so it
+   does not wrap into a tall, thin column. */
+@container lane (max-width: 175.98px) {
+  .card h3 { flex-basis: 100%; }
+}
 /* Keyboard focus on the title rings the whole card. */
 @supports selector(:has(a)) {
   .card:has(.card-title:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
