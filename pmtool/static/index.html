@@ -27,6 +27,7 @@
 <link rel="modulepreload" href="/keys.js">
 <link rel="modulepreload" href="/phone.js">
 <link rel="modulepreload" href="/reconcile.js">
+<link rel="modulepreload" href="/labels.js">
 <link rel="modulepreload" href="/burnup.js">
 <link rel="modulepreload" href="/create.js">
 </head>
@@ -78,6 +79,9 @@
       <button type="button" class="chip" data-group="owner" data-value="worker" aria-pressed="false">worker</button>
       <button type="button" class="chip" data-group="owner" data-value="you" aria-pressed="false">you</button>
     </div>
+    <label class="filter" for="filter-label" id="filter-label-wrap" hidden><span class="filter-name">Label</span>
+      <select id="filter-label"><option value="">Any label</option></select>
+    </label>
     <span class="filter-count" id="filter-count" hidden></span>
     <button type="button" class="link" id="filter-clear" hidden>Clear filters</button>
   </div>
@@ -166,6 +170,17 @@
       <label id="detail-sprint-wrap" hidden>Sprint <select id="detail-sprint"></select></label>
     </div>
     <p class="error" id="detail-error" role="alert" hidden></p>
+    <section class="labels-edit">
+      <h3 id="detail-labels-h">Labels</h3>
+      <ul class="label-list" id="detail-labels" aria-labelledby="detail-labels-h"></ul>
+      <form class="row" id="detail-label-form">
+        <label class="sr-only" for="detail-label-new">Add a label</label>
+        <input type="text" id="detail-label-new" list="label-options" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Add a label">
+        <button type="submit">Add</button>
+        <span class="muted small" id="detail-labels-state" role="status"></span>
+      </form>
+      <datalist id="label-options"></datalist>
+    </section>
     <section id="detail-detail-wrap">
       <h3>Detail</h3>
       <p class="prose" id="detail-detail"></p>

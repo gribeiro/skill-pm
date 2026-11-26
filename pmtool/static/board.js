@@ -10,6 +10,7 @@ import { openDetail } from "/detail.js";
 import { bindLaneDrop, dragHandle, selecting } from "/drag.js";
 import { taskMatches } from "/filter.js";
 import { moveButton } from "/keys.js";
+import { labelChips } from "/labels.js";
 import { badge, escalationBadge, needsReason, reasonKey, renderNeedsStrip } from "/needs.js";
 import { notifyBoard, syncChildren } from "/reconcile.js";
 import { runChips, runKey, runLabel, syncRuns } from "/runs.js";
@@ -220,7 +221,7 @@ function cardNode(t, deps, cache) {
   var waits = waitsOn(t, deps);
   var key = JSON.stringify([
     t.updated, t.title, t.priority, t.notes, t.owner, t.branch, t.slug, t.status,
-    t.project, t.sprint, t.squad, !!state.pending[t.id], needsYou(t), needsReason(t),
+    t.project, t.sprint, t.squad, t.labels, !!state.pending[t.id], needsYou(t), needsReason(t),
     reasonKey(t), isEscalation(t), runKey(t), waits, state.project === ALL,
     state.sprint === ALL && !!state.sprints.length, state.squad === ALL && hasSquads()
   ]);
@@ -297,6 +298,7 @@ function card(t, waits) {
   var meta = el("div", "meta");
   if (state.project === ALL && t.project) meta.append(el("span", "proj", t.project));
   if (t.owner) meta.append(el("span", t.owner === "you" ? "owner-you" : null, t.owner));
+  var lc = labelChips(t); if (lc) meta.append(lc);
   if (t.branch && t.branch !== "pm/" + t.slug) meta.append(el("span", null, t.branch));
   if (waits.length) {
     var blocked = waits.some(function (d) { return d[1] === "blocked"; });

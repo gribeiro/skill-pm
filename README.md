@@ -113,6 +113,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line.
 - `pm next` lists ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any; `--sprint all` for every task), by priority. `--squad NAME` limits it to one squad, `-` to supervisor-level tasks. A dependency in another squad that was merged into `squad/<name>` only counts once `pm squad integrate <name>` has put it in the base; `--json` lists tasks held back this way under `waiting_on_integration` (also on `pm task show`).
 - `pm status` is headed by the sprint's name and goal (default: the active sprint). Its JSON has `needs_you` and `escalations` (see [Needs you and escalations](#needs-you-and-escalations)). `--all` gives one standup across every project in the DB; `--squads` gives one line per squad, needs-you first (see [Squads](#squads)).
+- Labels: `pm task add --label NAME` (repeatable, or `a,b`); `pm task update --labels a,b` replaces them (`""` clears), `--add-label NAME` and `--remove-label NAME` (repeatable) change one. `pm task list --label NAME` and `pm next --label NAME` keep tasks that have every label given. A label is trimmed and lowercased, 1–32 characters of a-z, 0-9, space, `-` and `_`, starting with a letter or digit; a task has at most 8, stored sorted. An invalid label exits 2. Every task in `--json` output has a `labels` list, and label changes are logged like other field changes. The PM labels follow-ups a worker found (`found-by-worker`, `bug`, `ux`).
 
 ### Sprints
 
@@ -223,6 +224,7 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 - **The detail sheet** (click a card): fields, notes, "Depends on" and "Blocks" (each a button that opens that task), a Sprint select, a Runs table (#, model, started, duration, outcome, verdict and note), and the task's recent events as sentences, with "Show older".
 - **The Activity feed:** the last 50 events of the selected project as sentences with task titles ("Merged *X* into main (fe0a4bb)", "You edited *X* on the board: priority → P0"). It is a right rail at 1280 px and wider, and a header drawer below that; rows open the task's sheet.
 - **Search and quick filters:** a search box (title, slug, notes, detail) and P0/P1/P2 and pm/worker/you chips narrow the lanes and the needs-you strip and compose with the other filters. The view shows "Showing X of Y" with a Clear button, and the filters live in the URL (`?q=&pri=P0,P1&owner=you`) so a filtered view survives a reload and back/forward.
+- **Labels:** cards show up to 3 label chips in the meta row, then "+N". The detail sheet's Labels section adds a label (with suggestions from the board's other labels) and removes one with its × button. A Label select next to the filters (shown once any task has a label) keeps tasks with that label, as `?label=NAME` in the URL. A chip's colour comes from its name and is only decoration: the name is the text.
 
 The board lets you change a task's status (drag a card by its grip, the dotted handle next to Move, or use the Move button; card text stays selectable), priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync.
 
@@ -277,7 +279,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
 | `GET /api/squads/<project>/<name>` | one such row |
 | `GET /api/info` | `{pid, db, url, build}` of this server |
-| `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes` or `sprint` (`""` = no sprint; unknown or closed: 400) |
+| `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
 

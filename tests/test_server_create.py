@@ -61,7 +61,8 @@ class TestCreateTask(ServerTestCase):
         self.assertEqual(ev["data"], {
             "slug": "fix-login", "title": "Fix the login page",
             "priority": "P0", "owner": "you", "depends_on": [],
-            "sprint": "s2", "squad": None, "source": "local-board"})
+            "sprint": "s2", "squad": None, "labels": [],
+            "source": "local-board"})
         # The PM sees it on its next re-read.
         rc, out, err = self.pm("--json", "task", "list", "-p", "alpha")
         self.assertEqual(rc, 0, err)

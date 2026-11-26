@@ -259,7 +259,8 @@ class MigrationV5Test(unittest.TestCase):
             conn = db.connect(path)
             try:
                 self.assertEqual(
-                    conn.execute("PRAGMA user_version").fetchone()[0], 5)
+                    conn.execute("PRAGMA user_version").fetchone()[0],
+                    len(db.MIGRATIONS))
                 p = db.get_project(conn, "legacy")
                 self.assertEqual((p["goal"], p["auto_merge"], p["auto_push"]),
                                  ("keep", 0, 0))

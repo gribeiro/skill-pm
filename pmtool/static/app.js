@@ -20,6 +20,7 @@
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
 //   deps.js    the detail sheet's Depends on / Blocks lists
 //   reconcile.js  keeping nodes across renders; the "ago" labels
+//   labels.js  task labels: card chips, the sheet's label editor
 //   burnup.js  the sprint strip's burn-up graph (/api/burnup)
 //   create.js  the New task dialog (C, the Backlog "+"), POST /api/tasks
 // Classic scripts, not modules: theme.js (the System/Light/Dark switch, run
