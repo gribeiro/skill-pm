@@ -20,6 +20,7 @@
 <link rel="modulepreload" href="/deps.js">
 <link rel="modulepreload" href="/squads.js">
 <link rel="modulepreload" href="/board.js">
+<link rel="modulepreload" href="/closed.js">
 <link rel="modulepreload" href="/drag.js">
 <link rel="modulepreload" href="/feed.js">
 <link rel="modulepreload" href="/filter.js">
@@ -27,6 +28,7 @@
 <link rel="modulepreload" href="/phone.js">
 <link rel="modulepreload" href="/reconcile.js">
 <link rel="modulepreload" href="/burnup.js">
+<link rel="modulepreload" href="/create.js">
 </head>
 <body>
 <a class="skip-link" href="#board" id="skip-board">Skip to In progress</a>
@@ -47,6 +49,9 @@
     </label>
     <label class="filter" for="sprint" id="sprint-wrap" hidden><span class="filter-name">Sprint</span>
       <select id="sprint"></select>
+    </label>
+    <label class="filter closed-filter" for="closed-toggle" id="closed-wrap" hidden><span><span class="closed-show">Show </span>closed<span class="closed-count" id="closed-count"></span></span>
+      <input type="checkbox" id="closed-toggle" aria-describedby="closed-note-text">
     </label>
     <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">0</span></button>
     <button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity">Activity</button>
@@ -100,6 +105,7 @@
         <h2 id="sprint-name"></h2>
         <span class="sprint-status" id="sprint-status" hidden></span>
         <span class="sprint-dates" id="sprint-dates"></span>
+        <span class="closed-note" id="closed-note" hidden><span id="closed-note-text"></span> <button type="button" class="link" id="closed-note-show" aria-label="Show closed sprints">Show</button></span>
         <span class="sprint-count"><span id="sprint-done"></span> <span class="muted" id="sprint-scope"></span><span class="sr-only" id="sprint-live" aria-live="polite"></span></span>
       </div>
       <p class="sprint-goal" id="sprint-goal" hidden></p>
@@ -119,6 +125,11 @@
     </section>
     <section class="needs-strip" id="needs-strip" aria-labelledby="needs-strip-title" hidden></section>
     <div class="board-layout">
+    <div class="empty" id="closed-empty" hidden>
+      <h2 id="closed-empty-title">Every sprint is closed</h2>
+      <p id="closed-empty-text"></p>
+      <p><button type="button" id="closed-empty-show">Show closed sprints</button></p>
+    </div>
     <div class="board" id="board" role="group" aria-label="Task lanes"></div>
     <aside class="activity" id="activity" aria-labelledby="activity-title">
       <div class="activity-head">
@@ -205,6 +216,7 @@
       <dt><kbd>/</kbd></dt><dd>Search tasks</dd>
       <dt><kbd>Esc</kbd></dt><dd>Clear the search box; close a dialog or menu</dd>
       <dt><kbd>?</kbd></dt><dd>Show these shortcuts</dd>
+      <dt><kbd>C</kbd></dt><dd>New task (in Backlog)</dd>
     </dl>
     <h3>On a card</h3>
     <dl class="keys">
@@ -228,6 +240,72 @@
       <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Open the task</dd>
     </dl>
   </div>
+</dialog>
+
+<button type="button" class="new-task-fab" id="new-task-fab" aria-keyshortcuts="c" hidden><span aria-hidden="true">+</span> New task</button>
+
+<dialog id="create" aria-labelledby="create-h">
+  <form class="sheet create" id="create-form" novalidate>
+    <div class="sheet-head">
+      <h2 id="create-h">New task</h2>
+      <button type="button" class="icon" id="create-close" aria-label="Close new task">&times;</button>
+    </div>
+    <p class="muted small" id="create-intro">It goes to Backlog. The PM reads it as an instruction and picks it up the next time it checks the board.</p>
+    <div class="field" id="create-project-wrap" hidden>
+      <label for="create-project">Project</label>
+      <select id="create-project" aria-describedby="create-project-err"></select>
+      <p class="field-error" id="create-project-err" hidden></p>
+    </div>
+    <div class="field">
+      <label for="create-title">Title</label>
+      <input type="text" id="create-title" required aria-required="true" autocomplete="off" maxlength="200" aria-describedby="create-title-err">
+      <p class="field-error" id="create-title-err" hidden></p>
+    </div>
+    <div class="field">
+      <label for="create-slug">Slug</label>
+      <input type="text" id="create-slug" class="mono" autocomplete="off" spellcheck="false" maxlength="48" aria-describedby="create-slug-help create-slug-err">
+      <p class="muted small" id="create-slug-help">Made from the title; you can change it. Lowercase letters, digits and dashes. Branch: <code id="create-branch">pm/&hellip;</code></p>
+      <p class="field-error" id="create-slug-err" hidden></p>
+    </div>
+    <div class="field">
+      <label for="create-detail">Detail</label>
+      <textarea id="create-detail" rows="6" placeholder="What to change, and how to tell it&rsquo;s done. For example: Add a Clear button to the search box. Done when clicking it empties the box and shows every task again, and a test covers it." aria-describedby="create-detail-help create-detail-err"></textarea>
+      <p class="muted small" id="create-detail-help">A worker gets this as its brief. End with a done definition someone can check: a command that passes, a test that exists, or something visible on a page.</p>
+      <p class="field-error" id="create-detail-err" hidden></p>
+    </div>
+    <div class="controls">
+      <div class="field">
+        <label for="create-priority">Priority</label>
+        <select id="create-priority" aria-describedby="create-priority-err"></select>
+        <p class="field-error" id="create-priority-err" hidden></p>
+      </div>
+      <div class="field">
+        <label for="create-owner">Owner</label>
+        <select id="create-owner" aria-describedby="create-owner-help create-owner-err"></select>
+        <p class="muted small" id="create-owner-help">pm: the PM plans and starts it. you: the PM leaves it alone.</p>
+        <p class="field-error" id="create-owner-err" hidden></p>
+      </div>
+      <div class="field" id="create-sprint-wrap" hidden>
+        <label for="create-sprint">Sprint</label>
+        <select id="create-sprint" aria-describedby="create-sprint-err"></select>
+        <p class="field-error" id="create-sprint-err" hidden></p>
+      </div>
+    </div>
+    <!-- task-labels: a Labels field goes here (after Priority, Owner and Sprint); create.js's body() sends it. -->
+    <p class="error" id="create-error" role="alert" hidden></p>
+    <div class="create-confirm" id="create-confirm" hidden>
+      <p id="create-confirm-text">Discard this task? What you typed will be lost.</p>
+      <div class="row">
+        <button type="button" id="create-discard">Discard</button>
+        <button type="button" id="create-keep" aria-describedby="create-confirm-text">Keep editing</button>
+      </div>
+    </div>
+    <div class="row create-actions">
+      <button type="submit" class="primary" id="create-save" aria-keyshortcuts="Control+Enter Meta+Enter">Create task</button>
+      <button type="button" id="create-cancel">Cancel</button>
+      <span class="muted small" id="create-hint"><kbd id="create-mod">Ctrl</kbd> + <kbd>Enter</kbd> to create</span>
+    </div>
+  </form>
 </dialog>
 
 <div class="sr-only" id="announcer" role="status"></div>

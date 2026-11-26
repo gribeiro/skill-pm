@@ -22,6 +22,7 @@ export var state = {
   sprints: [],
   sprint: ALL,         // "", "none" or "s:<name>"
   sprintFor: null,     // project the sprint default was chosen for
+  showClosed: false,   // list closed sprints and their tasks (closed.js)
   needsOnly: false,
   view: "board",       // "board" or "squads" (from the URL path)
   squad: ALL,          // "" = all squads, a squad name, or SUPERVISOR
@@ -91,10 +92,21 @@ export function isEscalation(t) {
   return t.status === "blocked" && t.owner === "pm";
 }
 
+// The selected sprint's tasks. Under "All sprints", tasks of a closed sprint
+// only while "Show closed" is on (closed.js); the picker doesn't offer a
+// closed sprint while it is off.
 export function sprintMatch(t) {
-  if (state.sprint === ALL || !state.sprints.length) return true;
+  if (!state.sprints.length) return true;
+  if (state.sprint === ALL) return state.showClosed || !t.sprint || !sprintClosed(t.sprint);
   if (state.sprint === NO_SPRINT) return !t.sprint;
   return t.sprint === state.sprint.slice(SPRINT_PREFIX.length);
+}
+
+function sprintClosed(name) {
+  for (var i = 0; i < state.sprints.length; i++) {
+    if (state.sprints[i].name === name) return state.sprints[i].status === "closed";
+  }
+  return false;
 }
 
 export function findTask(id) {

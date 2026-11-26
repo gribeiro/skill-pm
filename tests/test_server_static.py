@@ -12,7 +12,7 @@ MODULES = ("app.js", "core.js",
            "api.js",
            "route.js",
            "poll.js",
-           "board.js", "drag.js", "detail.js", "squads.js",
+           "board.js", "closed.js", "drag.js", "detail.js", "squads.js",
            "needs.js",
            "runs.js",
            "sprint.js",
@@ -22,7 +22,8 @@ MODULES = ("app.js", "core.js",
            "keys.js",
            "phone.js",
            "reconcile.js",
-           "burnup.js")
+           "burnup.js",
+           "create.js")
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js", "theme.js")
 MAX_LINES = 400
