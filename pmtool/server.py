@@ -14,6 +14,9 @@ API (all JSON; errors are ``{"error": "..."}``)::
     GET  /api/events?project=&since=&limit=   events with id > since
     GET  /api/sprints?project=                sprints ([] before the sprints
                                               schema exists)
+    GET  /api/info                            {pid, db, url} of this server
+                                              (lets ``pm serve --ensure``
+                                              adopt a server it didn't start)
     POST /api/tasks/<project>/<slug>          {status, priority, owner, notes}
 
 Security, since any web page the user visits can talk to localhost:
@@ -25,14 +28,23 @@ Security, since any web page the user visits can talk to localhost:
   without a CORS preflight, which this server never approves) and, when an
   ``Origin`` header is present, it must be this server's own origin;
 * request bodies are capped at 64 KiB; no CORS headers are ever sent.
+
+``pm serve --ensure`` starts a detached server (or reuses a running one)
+and records it in ``<state dir>/serve.json``; ``--stop`` and ``--status``
+act on that record. The state dir is ``$PM_HOME`` if set, else the
+directory holding the database (``~/.claude/pm`` by default).
 """
 
+import http.client
 import http.server
 import json
 import mimetypes
 import os
+import signal
 import socket
+import subprocess
 import sys
+import time
 import urllib.parse
 import webbrowser
 
@@ -260,6 +272,9 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             raise HTTPError(404, "not found: /api/" + "/".join(parts))
         conn = self.server.connect()
         try:
+            if parts[0] == "info":
+                return {"pid": os.getpid(), "db": self.server.db_path,
+                        "url": self.server.url}
             if parts[0] == "projects":
                 if len(parts) == 1:
                     return {"projects": db.list_projects(conn)}
@@ -339,7 +354,8 @@ def _route_exists(parts):
         return False
     return ((parts[0] == "projects" and len(parts) in (1, 2))
             or (parts[0] == "tasks" and len(parts) in (1, 3))
-            or (parts[0] in ("events", "sprints") and len(parts) == 1))
+            or (parts[0] in ("events", "sprints", "info")
+                and len(parts) == 1))
 
 
 def _require_task(conn, project, slug):
@@ -427,9 +443,331 @@ def resolve_static(url_path, root=STATIC_DIR):
     return full if os.path.isfile(full) else None
 
 
+# ---------------------------------------------------------------- daemon
+
+BIN_PM = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "bin", "pm")
+STATE_FILE = "serve.json"
+LOG_FILE = "serve.log"
+PORT_TRIES = 21           # the requested port plus the next 20
+PROBE_TIMEOUT = 1.0       # seconds per health check
+START_TIMEOUT = 10.0      # seconds to wait for a new server to answer
+STOP_TIMEOUT = 5.0        # seconds to wait after SIGTERM
+
+# Popen objects for servers started by this process, so they can be reaped.
+_CHILDREN = {}
+
+
+def state_dir():
+    """Where serve.json / serve.log live: $PM_HOME, else the DB's dir."""
+    home = os.environ.get("PM_HOME")
+    if home:
+        return os.path.abspath(os.path.expanduser(home))
+    return os.path.dirname(os.path.abspath(str(db.db_path())))
+
+
+def _state_path():
+    return os.path.join(state_dir(), STATE_FILE)
+
+
+def read_state():
+    try:
+        with open(_state_path()) as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}  # unreadable: treat as stale
+    return state if isinstance(state, dict) else {}
+
+
+def _write_state(state):
+    path = _state_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def _remove_state():
+    try:
+        os.unlink(_state_path())
+    except FileNotFoundError:
+        pass
+
+
+def _pid_alive(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    proc = _CHILDREN.get(pid)
+    if proc is not None:
+        if proc.poll() is not None:
+            _CHILDREN.pop(pid, None)
+            return False
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _is_serve_process(pid):
+    """True if ``pid``'s command line looks like a ``pm serve``."""
+    try:
+        out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+                             capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0 and "serve" in out.stdout
+
+
+def _probe(host, port, path, timeout=None):
+    """(status, parsed JSON or None) for GET path, or None if unreachable."""
+    addr = LOOPBACK_HOSTS.get(host, host)
+    conn = http.client.HTTPConnection(
+        addr, port, timeout=PROBE_TIMEOUT if timeout is None else timeout)
+    try:
+        conn.putrequest("GET", path, skip_host=True,
+                        skip_accept_encoding=True)
+        conn.putheader("Host", "%s:%d" % (_url_host(addr), port))
+        conn.endheaders()
+        resp = conn.getresponse()
+        body = resp.read()
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        conn.close()
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    return resp.status, data
+
+
+def _healthy(host, port):
+    res = _probe(host, port, "/api/projects")
+    return res is not None and res[0] == 200
+
+
+def _port_in_use(addr, port):
+    family = socket.AF_INET6 if ":" in addr else socket.AF_INET
+    s = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        s.settimeout(0.5)
+        if s.connect_ex((addr, port)) == 0:
+            return True
+    finally:
+        s.close()
+    s = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind((addr, port))
+    except OSError:
+        return True
+    finally:
+        s.close()
+    return False
+
+
+def _free_port(addr):
+    family = socket.AF_INET6 if ":" in addr else socket.AF_INET
+    s = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        s.bind((addr, 0))
+        return s.getsockname()[1]
+    finally:
+        s.close()
+
+
+def _same_db(a, b):
+    try:
+        return os.path.realpath(str(a)) == os.path.realpath(str(b))
+    except (TypeError, ValueError):
+        return False
+
+
+def _state_for(pid, addr, port, dbfile, started=None):
+    return {"pid": pid, "port": port, "host": addr,
+            "url": "http://%s:%d/" % (_url_host(addr), port),
+            "started": started or db.now(), "db": dbfile}
+
+
+def running_server():
+    """The recorded server's state if it's alive and answering, else None.
+
+    Removes a stale state file (dead pid, or a pid that doesn't answer).
+    """
+    state = read_state()
+    if state is None:
+        return None
+    pid, host, port = state.get("pid"), state.get("host"), state.get("port")
+    if (isinstance(port, int) and isinstance(host, str) and _pid_alive(pid)
+            and _healthy(host, port)):
+        return state
+    _remove_state()
+    return None
+
+
+def _log_tail(path, lines=20):
+    try:
+        with open(path, errors="replace") as f:
+            return "".join(f.readlines()[-lines:]).strip()
+    except OSError:
+        return ""
+
+
+def _adopt(addr, port, dbfile):
+    """State for an untracked ``pm serve`` already on this port, or None."""
+    res = _probe(addr, port, "/api/info")
+    if res is None or res[0] != 200 or not isinstance(res[1], dict):
+        return None
+    pid = res[1].get("pid")
+    if not (_same_db(res[1].get("db"), dbfile) and _pid_alive(pid)
+            and _is_serve_process(pid)):
+        return None
+    return _state_for(pid, addr, port, dbfile)
+
+
+def _spawn(addr, port, dbfile):
+    """Start a detached server; (state, None) or (None, reason)."""
+    log = os.path.join(state_dir(), LOG_FILE)
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    env = dict(os.environ, PM_DB=dbfile)
+    with open(log, "w") as logf:
+        proc = subprocess.Popen(
+            [sys.executable, BIN_PM, "serve", "--json", "--port", str(port),
+             "--host", addr],
+            stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
+            env=env, start_new_session=True, close_fds=True)
+    _CHILDREN[proc.pid] = proc
+    deadline = time.monotonic() + START_TIMEOUT
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            _CHILDREN.pop(proc.pid, None)
+            tail = _log_tail(log)
+            if "in use" in tail.lower():
+                return None, "in-use"
+            return None, ("the server exited with status %d; %s: %s"
+                          % (proc.returncode, log, tail or "(empty log)"))
+        if _healthy(addr, port):
+            return _state_for(proc.pid, addr, port, dbfile), None
+        time.sleep(0.1)
+    _terminate(proc.pid)
+    return None, ("the server did not answer within %ds; %s: %s"
+                  % (START_TIMEOUT, log, _log_tail(log) or "(empty log)"))
+
+
+def ensure_server(host="127.0.0.1", port=8765):
+    """(state, reused) for a board server on the CLI's DB, starting one
+    if needed."""
+    if host not in LOOPBACK_HOSTS:
+        raise ValueError(
+            "refusing to serve on %r: the board has no authentication, "
+            "so --host must be one of %s"
+            % (host, ", ".join(sorted(LOOPBACK_HOSTS))))
+    if not 0 <= int(port) <= 65535:
+        raise ValueError("invalid port %r (expected 0-65535)" % port)
+    addr = LOOPBACK_HOSTS[host]
+    dbfile = os.path.abspath(str(db.db_path()))
+    state = running_server()
+    if state is not None:
+        if _same_db(state.get("db"), dbfile):
+            return state, True
+        raise cli.PMError(
+            "a board server for another database (%s) is recorded in %s; "
+            "stop it with `pm serve --stop` first"
+            % (state.get("db"), _state_path()))
+    ports = ([_free_port(addr)] if port == 0 else
+             [p for p in range(port, port + PORT_TRIES) if p <= 65535])
+    tried = []
+    for p in ports:
+        if _port_in_use(addr, p):
+            adopted = _adopt(addr, p, dbfile)
+            if adopted is not None:
+                _write_state(adopted)
+                return adopted, True
+            tried.append(p)
+            continue
+        state, why = _spawn(addr, p, dbfile)
+        if state is not None:
+            _write_state(state)
+            return state, False
+        if why != "in-use":
+            raise cli.PMError("could not start the board server: " + why)
+        tried.append(p)
+    raise cli.PMError("could not start the board server: port(s) %s "
+                      "already in use" % ", ".join(map(str, tried)))
+
+
+def _terminate(pid):
+    """SIGTERM ``pid`` and wait up to STOP_TIMEOUT; True if it's gone."""
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        _CHILDREN.pop(pid, None)
+        return True
+    deadline = time.monotonic() + STOP_TIMEOUT
+    while time.monotonic() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.05)
+    return not _pid_alive(pid)
+
+
+def stop_server():
+    """{"stopped": bool, "pid"} for the recorded server."""
+    state = read_state()
+    if state is None:
+        return {"stopped": False, "pid": None}
+    pid = state.get("pid")
+    stopped = False
+    if _pid_alive(pid):
+        if not _is_serve_process(pid):
+            _remove_state()
+            return {"stopped": False, "pid": pid,
+                    "note": "pid %s is not a pm serve process; "
+                    "removed the stale state file" % pid}
+        if not _terminate(pid):
+            raise cli.PMError("board server (pid %d) did not exit within "
+                              "%ds of SIGTERM" % (pid, STOP_TIMEOUT))
+        stopped = True
+    _remove_state()
+    return {"stopped": stopped, "pid": pid}
+
+
 # ---------------------------------------------------------------- command
 
 def cmd_serve(ctx, args):
+    if args.ensure:
+        state, reused = ensure_server(args.host, args.port)
+        if args.open:
+            webbrowser.open(state["url"])
+        data = {"url": state["url"], "pid": state["pid"],
+                "port": state["port"], "reused": reused}
+        return data, state["url"]
+    if args.stop:
+        data = stop_server()
+        if data["stopped"]:
+            text = "pm: stopped the board server (pid %d)" % data["pid"]
+        else:
+            text = data.get("note") or "pm: no board server running"
+        return data, text
+    if args.status:
+        state = running_server()
+        if state is None:
+            return ({"running": False, "url": None, "pid": None,
+                     "port": None}, "pm: board server not running")
+        return ({"running": True, "url": state["url"], "pid": state["pid"],
+                 "port": state["port"], "db": state.get("db"),
+                 "started": state.get("started")},
+                "pm: board server running at %s (pid %d)"
+                % (state["url"], state["pid"]))
+
     server = BoardServer(args.host, args.port)
     server.quiet = ctx.json
     out = sys.stderr if ctx.json else sys.stdout
@@ -458,3 +796,12 @@ def register(sub):
                    "or ::1 (default: 127.0.0.1)")
     p.add_argument("--open", action="store_true",
                    help="open the board in a web browser")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--ensure", action="store_true",
+                      help="make sure a detached server is running (reuse "
+                      "the recorded one, else start one, trying the next 20 "
+                      "ports if --port is taken) and print its URL")
+    mode.add_argument("--stop", action="store_true",
+                      help="stop the server started by --ensure")
+    mode.add_argument("--status", action="store_true",
+                      help="say whether the --ensure server is running")

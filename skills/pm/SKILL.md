@@ -53,15 +53,21 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
 | `pm board snapshot\|import\|export` | board sync (below) |
+| `pm serve --ensure [--port 8765]` | make sure the local board server is running (reuses the recorded one, else starts it detached, trying the next ports if 8765 is taken); `--json`: `{url, pid, port, reused}` |
+| `pm serve --status` | whether that server is running, and its URL |
+| `pm serve --stop` | stop it; `--json`: `{stopped, pid}` |
 
 `pm` works out the project from the repo's directory name (also from inside a worker's worktree); pass `-p NAME` if needed. Statuses: `backlog`, `in_progress`, `review`, `blocked`, `done`. Priorities: `P0` (blocking/urgent), `P1` (this round), `P2` (later). Owners: `pm`, `worker`, `you` (needs the user).
 
 ## 0. Orient first (every time)
 
 ```sh
+pm serve --ensure --json
 pm orient --json
 pm recover --json
 ```
+
+- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). Put its `url` in your first message to the user, next to the claude.ai board link: "Board: http://127.0.0.1:8765/". If it fails, mention the error in one line and carry on; the local board is a convenience.
 
 - **Not a git repo:** say so, and offer to work on a repo the user names (look for likely ones under `~/projects`). Workers need a repo.
 - **Repo with no commits:** workers can't branch from it. Offer to make an initial commit.
