@@ -31,7 +31,7 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import db, gitops, relations
+from pmtool import db, gitops, relations, triage
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -833,6 +833,7 @@ def _status_data(ctx, args=None):
             "escalations": sorted((t for t in tasks if db.is_escalation(t)),
                                   key=_needs_rank),
             "ready_to_close": relations.ready_to_close(tasks),
+            "triage": {"new": triage.new_count(ctx.conn, ctx.project)},
             "sprint": _sprint_brief(sprint),
             "active_sprint": _sprint_brief(active)}
 
@@ -951,6 +952,8 @@ def cmd_status(ctx, args):
     if data["ready_to_close"]:
         lines.append("Ready to close (all sub-tasks done): "
                      + ", ".join(data["ready_to_close"]))
+    if data["triage"]["new"]:
+        lines.append("Triage: %d new (pm triage list)" % data["triage"]["new"])
     if data["needs_you"]:
         lines.append("Needs you: " + ", ".join(t["slug"]
                                                for t in data["needs_you"]))

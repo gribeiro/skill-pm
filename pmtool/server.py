@@ -404,7 +404,8 @@ def _allow_header(path):
 
 def _is_page_route(path):
     """True for the board's client-side views, which serve index.html."""
-    if path in ("/squads", "/squads/", "/settings", "/settings/"):
+    if path in ("/squads", "/squads/", "/settings", "/settings/",
+                "/triage", "/triage/"):
         return True
     parts = path.split("/")
     if len(parts) in (3, 4) and parts[1] == "settings" and \
