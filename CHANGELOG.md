@@ -50,6 +50,7 @@ In progress; nothing here is promised for a particular release.
 - `pm gc --squads [--apply]` removes merged, clean integration worktrees of existing squads with no work in progress, keeping the squads, their tasks and `squad/NAME` branches; `pm gc --apply` also removes the project's worktree directory once it is empty (`removed_root`).
 - Board polish: the theme switch is three icon buttons (the header is one row at 1024 px and up), nav links and squad cards keep the active search/quick filters in their hrefs (not the Squads link), a page opened at `//` path works, the Blocked lane label is red only when it has tasks, and the `?` dialog lists the Needs you keys.
 - README restructured.
+- Board refreshes only what changed: a poll whose events name at most 20 tasks (task edits, moves, notes, reviews, merges, runs, adds and deletes) refetches just those tasks (`GET /api/tasks/<project>/<slug>`, about 1.5 KB instead of 188 KB at 400 tasks) and rebuilds only their cards; untouched cards, lanes, scroll positions and text selection stay put; project, sprint, squad and other events, and a 60 s safety net, still refetch everything; the open sheet refetches its events only for its own task, and the "5m ago" labels advance in place instead of a full re-render every minute.
 
 ### Removed
 
