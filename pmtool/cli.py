@@ -691,25 +691,28 @@ def _status_data(ctx, args=None):
     return {"project": ctx.project, "exists": exists, "order":
             list(STATUS_ORDER), "counts": counts, "total": len(tasks),
             "columns": columns, "ready": ready,
+            "needs_you": sorted((t for t in tasks if db.needs_you(t)),
+                                key=_needs_rank),
+            "escalations": sorted((t for t in tasks if db.is_escalation(t)),
+                                  key=_needs_rank),
             "sprint": _sprint_brief(sprint),
             "active_sprint": _sprint_brief(active)}
 
 
-# Rank of a "needs you" task: blocked first, then review, then the rest.
-_NEEDS_YOU_RANK = {"blocked": 0, "review": 1, "in_progress": 2, "backlog": 3}
+# The shared rule (db.needs_you / db.is_escalation) under the old names.
+_NEEDS_YOU_RANK = db.NEEDS_YOU_RANK
+_needs_you = db.needs_you
 
 
-def _needs_you(t):
-    """True if a task needs the user: blocked, in review, or owned by you."""
-    if t["status"] == "done":
-        return False
-    return t["status"] in ("blocked", "review") or t["owner"] == "you"
+def _needs_rank(t):
+    return (_NEEDS_YOU_RANK.get(t["status"], 9), t["priority"],
+            t["project"], t["slug"])
 
 
 def _status_all_data(ctx):
     conn = ctx.conn
     totals = {s: 0 for s in STATUS_ORDER}
-    needs_you, projects, quiet = [], [], []
+    needs_you, escalations, projects, quiet = [], [], [], []
     for proj in db.list_projects(conn):
         name = proj["name"]
         tasks = db.list_tasks(conn, name)
@@ -717,8 +720,9 @@ def _status_all_data(ctx):
         for t in tasks:
             counts[t["status"]] += 1
             totals[t["status"]] += 1
-        mine = [t for t in tasks if _needs_you(t)]
+        mine = [t for t in tasks if db.needs_you(t)]
         needs_you.extend(mine)
+        escalations.extend(t for t in tasks if db.is_escalation(t))
         open_total = len(tasks) - counts["done"]
         if open_total == 0:
             quiet.append(name)
@@ -729,10 +733,11 @@ def _status_all_data(ctx):
             "ready": [t["slug"] for t in db.ready_tasks(conn, name)]})
     projects.sort(key=lambda p: (-p["needs_you"],
                                  -p["counts"]["in_progress"], p["name"]))
-    needs_you.sort(key=lambda t: (_NEEDS_YOU_RANK.get(t["status"], 9),
-                                  t["priority"], t["project"], t["slug"]))
+    needs_you.sort(key=_needs_rank)
+    escalations.sort(key=_needs_rank)
     return {"all": True, "order": list(STATUS_ORDER), "totals": totals,
-            "needs_you": needs_you, "projects": projects, "quiet": quiet}
+            "needs_you": needs_you, "escalations": escalations,
+            "projects": projects, "quiet": quiet}
 
 
 def _fmt_counts(c):
@@ -760,6 +765,9 @@ def _cmd_status_all(ctx, args):
             lines.append(line)
     else:
         lines.append("Needs you: nothing")
+    if data["escalations"]:
+        lines.append("Escalations (waiting on the PM): " + ", ".join(
+            "%s/%s" % (t["project"], t["slug"]) for t in data["escalations"]))
     for p in data["projects"]:
         lines.append("%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
                                            len(p["ready"])))
@@ -802,6 +810,12 @@ def cmd_status(ctx, args):
             lines.append(line)
     if data["ready"]:
         lines.append("Ready: " + ", ".join(data["ready"]))
+    if data["needs_you"]:
+        lines.append("Needs you: " + ", ".join(t["slug"]
+                                               for t in data["needs_you"]))
+    if data["escalations"]:
+        lines.append("Escalations (waiting on the PM): " + ", ".join(
+            t["slug"] for t in data["escalations"]))
     return data, "\n".join(lines)
 
 

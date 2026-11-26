@@ -15,10 +15,12 @@ class StatusAllTest(CLITestCase):
                 "--dep", "a1")
         self.ok("-p", "alpha", "task", "add", "a3", "Alpha three")
         self.ok("-p", "alpha", "task", "move", "a3", "in_progress")
-        # beta: blocked P2 with notes, review P0, owned-by-you backlog P1.
+        # beta: blocked P2 (owner worker) with notes, review P0, owned-by-you
+        # backlog P1.
         self.ok("-p", "beta", "task", "add", "b1", "Beta blocked",
                 "--priority", "P2")
-        self.ok("-p", "beta", "task", "move", "b1", "blocked")
+        self.ok("-p", "beta", "task", "move", "b1", "blocked",
+                "--owner", "worker")
         self.ok("-p", "beta", "task", "update", "b1", "--notes",
                 "waiting on API key\nsecond line")
         self.ok("-p", "beta", "task", "add", "b2", "Beta review",
@@ -26,7 +28,7 @@ class StatusAllTest(CLITestCase):
         self.ok("-p", "beta", "task", "move", "b2", "review")
         self.ok("-p", "beta", "task", "add", "b3", "Beta yours",
                 "--owner", "you")
-        # gamma: blocked P0 -> sorts before beta's P2 blocked task.
+        # gamma: blocked P0 with owner pm -> an escalation, not needs-you.
         self.ok("-p", "gamma", "task", "add", "g1", "Gamma blocked",
                 "--priority", "P0")
         self.ok("-p", "gamma", "task", "move", "g1", "blocked")
@@ -43,7 +45,7 @@ class StatusAllTest(CLITestCase):
         self.seed()
         d = self.j("status", "--all")
         self.assertIs(d["all"], True)
-        for k in ("totals", "needs_you", "projects", "quiet"):
+        for k in ("totals", "needs_you", "escalations", "projects", "quiet"):
             self.assertIn(k, d)
         self.assertEqual(d["totals"], {"blocked": 2, "review": 1,
                                        "in_progress": 2, "backlog": 3,
@@ -66,13 +68,16 @@ class StatusAllTest(CLITestCase):
     def test_needs_you_and_project_ordering(self):
         self.seed()
         d = self.j("status", "--all")
-        # blocked (by priority) -> review -> other owner=you; done excluded.
+        # blocked -> review -> other owner=you; done excluded; blocked with
+        # owner pm (g1) is an escalation instead.
         self.assertEqual([(t["project"], t["slug"]) for t in d["needs_you"]],
-                         [("gamma", "g1"), ("beta", "b1"), ("beta", "b2"),
-                          ("beta", "b3")])
+                         [("beta", "b1"), ("beta", "b2"), ("beta", "b3")])
+        self.assertEqual([(t["project"], t["slug"], t["title"])
+                          for t in d["escalations"]],
+                         [("gamma", "g1", "Gamma blocked")])
         # most needs-you first, then most in progress, then name.
         self.assertEqual([p["name"] for p in d["projects"]],
-                         ["beta", "gamma", "alpha"])
+                         ["beta", "alpha", "gamma"])
 
     def test_project_order_tiebreaks(self):
         for name in ("cc", "bb", "aa"):
@@ -96,16 +101,16 @@ class StatusAllTest(CLITestCase):
         self.assertEqual(lines[0], "all projects (5): 2 blocked, 1 review, "
                                    "2 in progress, 3 backlog, 1 done")
         self.assertEqual(lines[1], "Needs you:")
-        self.assertEqual(lines[2], "  [P0] gamma/g1  Gamma blocked")
-        self.assertEqual(lines[3], "  [P2] beta/b1  Beta blocked  "
+        self.assertEqual(lines[2], "  [P2] beta/b1  Beta blocked  "
                                    "— waiting on API key")
-        self.assertEqual(lines[4], "  [P0] beta/b2  Beta review")
-        self.assertEqual(lines[5], "  [P1] beta/b3  Beta yours")
+        self.assertEqual(lines[3], "  [P0] beta/b2  Beta review")
+        self.assertEqual(lines[4], "  [P1] beta/b3  Beta yours")
+        self.assertEqual(lines[5], "Escalations (waiting on the PM): gamma/g1")
         self.assertEqual(lines[6], "beta: 1 blocked, 1 review, 0 in progress,"
                                    " 1 backlog, 0 done; 0 ready")
-        self.assertTrue(lines[7].startswith("gamma: "))
-        self.assertEqual(lines[8], "alpha: 0 blocked, 0 review, 1 in progress,"
+        self.assertEqual(lines[7], "alpha: 0 blocked, 0 review, 1 in progress,"
                                    " 2 backlog, 0 done; 1 ready")
+        self.assertTrue(lines[8].startswith("gamma: "))
         self.assertEqual(len(lines), 10)
 
     def test_empty_db(self):
@@ -116,7 +121,8 @@ class StatusAllTest(CLITestCase):
                              "totals": {"blocked": 0, "review": 0,
                                         "in_progress": 0, "backlog": 0,
                                         "done": 0},
-                             "needs_you": [], "projects": [], "quiet": []})
+                             "needs_you": [], "escalations": [],
+                             "projects": [], "quiet": []})
         self.assertIn("no projects", self.ok("status", "--all"))
 
     def test_non_repo_cwd_without_project(self):

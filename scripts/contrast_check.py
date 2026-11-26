@@ -39,7 +39,7 @@ PAIRS = [
     ("accent", "accent-soft", TEXT, "project chip, current view, running chip"),
     ("accent-fg", "accent", TEXT, "pressed chip, current lane tab"),
     ("p0", "card", TEXT, "P0 badge"),
-    ("p1", "card", TEXT, "P1 badge, rework chip"),
+    ("p1", "card", TEXT, "P1 badge, rework chip, escalation badge and stats"),
     ("p2", "card", TEXT, "P2 badge"),
     ("blocked", "card", TEXT, "blocked 'waits on', blocked stats"),
     ("blocked", "lane", TEXT, "Blocked lane name"),

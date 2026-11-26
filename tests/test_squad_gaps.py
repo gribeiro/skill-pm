@@ -143,9 +143,11 @@ class EscalationsTest(SquadsTestCase):
         self.check(squads.rollup(self.conn, "p", sprint="*"))
         self.check(squads.board_rows(self.conn, "p"))
 
-    def test_plain_needs_you_unchanged(self):
+    def test_plain_needs_you_uses_the_same_rule(self):
+        # needs-you-one-rule: pm status agrees with the squads rollup now.
         t = db.get_task(self.conn, "p", "esc")
-        self.assertTrue(cli._needs_you(t))
+        self.assertFalse(cli._needs_you(t))
+        self.assertTrue(db.is_escalation(t))
 
 
 class EscalationsCLITest(RecoverCase):

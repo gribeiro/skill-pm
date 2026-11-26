@@ -43,6 +43,7 @@ In progress; nothing here is promised for a particular release.
 - Board "Needs you" strip: shows its first 5 rows (3 on phones) then one "Show all N" / "Show fewer" button whose choice lasts the session and survives the live re-render, and its rows are a single Tab stop (↑/↓, Home/End move between them; Esc from the sheet returns to the row), so many needs-you tasks no longer push the lanes down or add a Tab stop each (`static/needs.js`).
 - Board theme switch: System / Light / Dark buttons at the right of the header (in the Filters disclosure on a phone) set `data-theme` on `<html>`, remembered in `localStorage` and applied before the first paint by `static/theme.js`; each colour token is now one `light-dark()` pair in `:root` (the only copy of the dark palette), which `scripts/contrast_check.py` reads for both themes.
 - `pm test [PATH]` runs the project's `test_cmd` in a worktree (default: cwd) and exits 0/1 on pass/fail, so headless workers can test their own worktree under `Bash(pm *)`; the skill's worker briefs and squad-lead *Headless limits* now say to use it.
+- One needs-you rule (`db.needs_you`) for `pm status`, `pm status --all`, `pm status --squads`, `/api/squads` and the board: a blocked task owned by `pm` is an escalation (an "Escalation" badge on the board, `escalations` in `pm status --json`), not needs-you.
 
 ### Removed
 

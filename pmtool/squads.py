@@ -15,8 +15,6 @@ SQUAD_STATUSES = ("idle", "running", "stopped")
 SQUAD_FIELDS = ("goal", "scope", "status", "lead_session", "lead_pid",
                 "max_workers", "worker_model")
 SUPERVISOR = "(supervisor)"
-# Open-task statuses that need the user (as in ``pm status --all``).
-_NEEDS_YOU = ("blocked", "review")
 _GLOB_CHARS = "*?["
 
 
@@ -259,11 +257,8 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
         counts[t["status"]] += 1
     # A blocked task with owner pm waits on the supervisor (an escalation),
     # not on the user.
-    escalations = [t for t in tasks
-                   if t["status"] == "blocked" and t["owner"] == "pm"]
-    needs = [t for t in tasks if t["status"] != "done"
-             and (t["status"] in _NEEDS_YOU or t["owner"] == "you")
-             and t not in escalations]
+    escalations = [t for t in tasks if db.is_escalation(t)]
+    needs = [t for t in tasks if db.needs_you(t)]
     return {"name": name, "goal": goal, "status": status,
             "supervisor": squad is None, "counts": counts,
             "open_total": len(tasks) - counts["done"],
