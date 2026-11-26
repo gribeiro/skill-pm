@@ -17,7 +17,7 @@ MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
            "keys.js",
            "phone.js")
 # Classic scripts loaded with their own tag, outside the module graph.
-SCRIPTS = ("stale.js",)
+SCRIPTS = ("stale.js", "theme.js")
 MAX_LINES = 400
 IMPORT_RE = re.compile(rb'^import\b[^;]*?\bfrom\s+"([^"]+)";', re.M | re.S)
 
