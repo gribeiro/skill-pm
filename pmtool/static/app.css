@@ -361,7 +361,9 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
   .filters-toggle .count { background: var(--accent-soft); color: var(--accent); }
   .filters-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
   .live { flex: none; padding: 0 2px; }
-  .bar .summary { flex: 1 1 0; min-width: 0; }
+  /* /squads: its summary line goes under the row (there is no lane bar). */
+  .bar:has(> .summary:not([hidden])) { flex-wrap: wrap; }
+  .bar .summary { order: 9; flex: 1 1 100%; }
   header.top:not(.filters-open) label.filter, header.top:not(.filters-open) .filter-row { display: none; }
   .filters-open .bar { flex-wrap: wrap; }
   .filters-open label.filter { order: 10; flex: 1 1 100%; justify-content: space-between; gap: 12px; }
