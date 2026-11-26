@@ -1,0 +1,144 @@
+from pmtool import db, runs
+from tests.test_cli import CLITestCase
+
+
+class RunsTest(CLITestCase):
+    def setUp(self):
+        super().setUp()
+        self.P = ["-p", "demo"]
+        self.ok(*self.P, "task", "add", "a", "Task A")
+        self.ok(*self.P, "task", "add", "b", "Task B")
+
+    def conn(self):
+        c = db.connect()
+        self.addCleanup(c.close)
+        return c
+
+    def set_ts(self, kind, run, ts):
+        c = self.conn()
+        with c:
+            rows = c.execute("SELECT id, data FROM events WHERE kind = ?",
+                             (kind,)).fetchall()
+            for r in rows:
+                if ('"run": %d' % run) in r["data"]:
+                    c.execute("UPDATE events SET ts = ? WHERE id = ?",
+                              (ts, r["id"]))
+
+    def test_numbering_per_task(self):
+        self.assertEqual(self.j(*self.P, "run", "start", "a",
+                                "--model", "opus")["run"], 1)
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "failed")
+        self.assertEqual(self.j(*self.P, "run", "start", "a")["run"], 2)
+        self.assertEqual(self.j(*self.P, "run", "start", "b")["run"], 1)
+
+    def test_pairing_and_fields(self):
+        self.ok(*self.P, "run", "start", "a", "--model", "opus",
+                "--note", "first")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "failed",
+                "--verdict", "tests fail")
+        self.ok(*self.P, "run", "start", "a", "--model", "sonnet")
+        rs = self.j(*self.P, "run", "list", "a")["runs"]
+        self.assertEqual([r["run"] for r in rs], [1, 2])
+        self.assertEqual(rs[0]["outcome"], "failed")
+        self.assertEqual(rs[0]["verdict"], "tests fail")
+        self.assertEqual(rs[0]["model"], "opus")
+        self.assertEqual(rs[0]["note"], "first")
+        self.assertIsNotNone(rs[0]["finished"])
+        self.assertEqual(rs[1]["model"], "sonnet")
+        self.assertIsNone(rs[1]["finished"])
+        self.assertIsNone(rs[1]["outcome"])
+        self.assertIsNone(rs[1]["seconds"])
+        self.assertEqual(set(rs[0]), {"run", "started", "finished",
+                                      "outcome", "seconds", "model",
+                                      "verdict", "note"})
+
+    def test_open_run_refused(self):
+        self.ok(*self.P, "run", "start", "a")
+        out, err = self.pm_fail(*self.P, "run", "start", "a")
+        self.assertIn("unfinished run #1", err)
+        starts = [e for e in db.list_events(self.conn(), "demo", limit=None)
+                  if e["kind"] == "run_start"]
+        self.assertEqual(len(starts), 1)
+
+    def test_force_abandons_open_run(self):
+        self.ok(*self.P, "run", "start", "a")
+        out = self.j(*self.P, "run", "start", "a", "--force")
+        self.assertEqual(out["run"], 2)
+        self.assertEqual(out["abandoned"]["run"], 1)
+        self.assertEqual(out["abandoned"]["outcome"], "abandoned")
+        rs = runs.list_runs(self.conn(), "demo", "a")
+        self.assertEqual([(r["run"], r["outcome"]) for r in rs],
+                         [(1, "abandoned"), (2, None)])
+
+    def test_finish_without_start(self):
+        out, err = self.pm_fail(*self.P, "run", "finish", "a",
+                                "--outcome", "ok")
+        self.assertIn("no open run", err)
+        self.ok(*self.P, "run", "start", "a")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "ok")
+        self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "ok")
+
+    def test_bad_outcome_and_unknown_task(self):
+        self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "meh")
+        self.pm_fail(*self.P, "run", "start", "nope")
+        with self.assertRaises(ValueError):
+            runs.finish_run(self.conn(), "demo", "a", "meh")
+
+    def test_rework_and_summary(self):
+        s = runs.summary(self.conn(), "demo", "a")
+        self.assertEqual(s, {"runs": 0, "rework": 0, "open": False,
+                             "total_seconds": 0})
+        self.ok(*self.P, "run", "start", "a")
+        s = runs.summary(self.conn(), "demo", "a")
+        self.assertEqual((s["runs"], s["rework"], s["open"]), (1, 0, True))
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "failed")
+        self.ok(*self.P, "run", "start", "a")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "failed")
+        self.ok(*self.P, "run", "start", "a")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "ok")
+        s = runs.summary(self.conn(), "demo", "a")
+        self.assertEqual((s["runs"], s["rework"], s["open"]), (3, 2, False))
+
+    def test_seconds_from_event_timestamps(self):
+        self.ok(*self.P, "run", "start", "a")
+        self.set_ts("run_start", 1, "2000-01-01T00:00:00Z")
+        out = self.j(*self.P, "run", "finish", "a", "--outcome", "ok")
+        self.assertGreater(out["seconds"], 10 ** 8)
+        # Pairing falls back to timestamps when a finish has no seconds.
+        c = self.conn()
+        with c:
+            c.execute("UPDATE events SET ts = ?, data = ? WHERE kind = ?",
+                      ("2000-01-01T00:01:30Z",
+                       '{"outcome": "ok", "run": 1}', "run_finish"))
+        rs = runs.list_runs(c, "demo", "a")
+        self.assertEqual(rs[0]["seconds"], 90)
+        self.assertEqual(runs.summary(c, "demo", "a")["total_seconds"], 90)
+
+    def test_task_show_json_shape(self):
+        t = self.j(*self.P, "task", "show", "a")
+        self.assertEqual(t["runs"], [])
+        self.assertEqual(t["run_summary"], {"runs": 0, "rework": 0,
+                                            "open": False,
+                                            "total_seconds": 0})
+        self.ok(*self.P, "run", "start", "a", "--model", "opus")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "failed",
+                "--verdict", "missing tests")
+        self.ok(*self.P, "run", "start", "a")
+        t = self.j(*self.P, "task", "show", "a")
+        self.assertEqual(len(t["runs"]), 2)
+        self.assertEqual(t["runs"][0]["verdict"], "missing tests")
+        self.assertEqual(t["run_summary"]["runs"], 2)
+        self.assertEqual(t["run_summary"]["rework"], 1)
+        self.assertTrue(t["run_summary"]["open"])
+        self.assertIn("events", t)
+        text = self.ok(*self.P, "task", "show", "a")
+        self.assertIn("runs: 2  rework: 1  open: yes", text)
+        self.assertIn("#1", text)
+        self.assertIn("verdict: missing tests", text)
+
+    def test_run_list_text(self):
+        self.ok(*self.P, "run", "start", "a", "--model", "opus")
+        text = self.ok(*self.P, "run", "list", "a")
+        self.assertIn("runs: 1", text)
+        self.assertIn("#1", text)
+        self.assertIn("open", text)
