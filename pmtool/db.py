@@ -19,7 +19,11 @@ PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
                   "auto_merge", "max_workers", "worker_model", "auto_push")
 BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge", "auto_push")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
-               "notes", "depends_on", "sprint", "squad")
+               "notes", "depends_on", "sprint", "squad", "labels")
+# Task labels: see clean_labels().
+MAX_LABELS = 8
+MAX_LABEL_LEN = 32
+_LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9 _-]*$")
 SPRINT_STATUSES = ("planned", "active", "closed")
 # Sprint names that would clash with CLI selectors (``--sprint all``).
 RESERVED_SPRINT_NAMES = ("all", "*")
@@ -210,6 +214,11 @@ MIGRATIONS = [
     """
     ALTER TABLE projects ADD COLUMN auto_push INTEGER NOT NULL DEFAULT 0;
     """,
+    # v6: task labels. tasks.labels is a JSON list of label names, sorted
+    # and de-duplicated (see clean_labels); existing tasks get [].
+    """
+    ALTER TABLE tasks ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';
+    """,
 ]
 
 
@@ -312,7 +321,55 @@ def _deps_of(conn, tid, project):
 def _task_dict(conn, row):
     d = dict(row)
     d["depends_on"] = _deps_of(conn, d["id"], d["project"])
+    d["labels"] = _load_labels(d.get("labels"))
     return d
+
+
+def _load_labels(raw):
+    """The stored JSON list of labels as a list ([] if unset or invalid)."""
+    try:
+        v = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return sorted({x for x in v if isinstance(x, str)}) \
+        if isinstance(v, list) else []
+
+
+def clean_label(name):
+    """One label name: trimmed, lowercased, inner whitespace collapsed to
+    one space; 1-32 characters of ``[a-z0-9][a-z0-9 _-]*``. ValueError
+    otherwise."""
+    if not isinstance(name, str):
+        raise ValueError("label must be a string, got %r" % (name,))
+    s = " ".join(name.split()).lower()
+    if not s:
+        raise ValueError("label must not be empty")
+    if len(s) > MAX_LABEL_LEN:
+        raise ValueError("label %r is longer than %d characters"
+                         % (s, MAX_LABEL_LEN))
+    if not _LABEL_RE.match(s):
+        raise ValueError("invalid label %r: use a-z, 0-9, spaces, '-' "
+                         "and '_', starting with a letter or digit" % s)
+    return s
+
+
+def clean_labels(labels):
+    """A task's labels as a sorted, de-duplicated list of clean names.
+
+    ``labels`` is a list of names or a comma-separated string ("" or None
+    for none). More than MAX_LABELS distinct labels is a ValueError."""
+    if labels is None:
+        return []
+    if isinstance(labels, str):
+        labels = [p for p in labels.split(",") if p.strip()]
+    elif not isinstance(labels, (list, tuple, set, frozenset)):
+        raise ValueError("labels must be a list of strings, got %r"
+                         % (labels,))
+    out = sorted({clean_label(x) for x in labels})
+    if len(out) > MAX_LABELS:
+        raise ValueError("a task can have at most %d labels, got %d (%s)"
+                         % (MAX_LABELS, len(out), ", ".join(out)))
+    return out
 
 
 def _norm_deps(slug, depends_on):
@@ -428,8 +485,12 @@ def list_projects(conn):
 # ---------------------------------------------------------------- tasks
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
-             owner="pm", depends_on=(), sprint=None, squad=None):
+             owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
+             source=None):
+    """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
+    is recorded in the ``task_add`` event."""
     slug = _clean_slug(slug)
+    labels = clean_labels(labels)
     _check_enum("priority", priority)
     _check_enum("owner", owner)
     if not title or not str(title).strip():
@@ -449,19 +510,21 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
         try:
             conn.execute(
                 "INSERT INTO tasks (id, project, slug, title, detail, status,"
-                " priority, owner, sprint, squad, created, updated)"
-                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?)",
+                " priority, owner, sprint, squad, labels, created, updated)"
+                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?)",
                 (tid, project, slug, title, detail or "", priority, owner,
-                 sprint, squad, ts, ts),
+                 sprint, squad, json.dumps(labels), ts, ts),
             )
         except sqlite3.IntegrityError as e:
             raise ValueError("could not add task %r to project %r: %s"
                              % (slug, project, e)) from None
         _set_deps(conn, project, slug, deps)
-        _log(conn, project, "task_add", tid,
-             {"slug": slug, "title": title, "priority": priority,
-              "owner": owner, "depends_on": deps, "sprint": sprint,
-              "squad": squad})
+        data = {"slug": slug, "title": title, "priority": priority,
+                "owner": owner, "depends_on": deps, "sprint": sprint,
+                "squad": squad, "labels": labels}
+        if source:
+            data["source"] = source
+        _log(conn, project, "task_add", tid, data)
     return get_task(conn, project, slug)
 
 
@@ -471,7 +534,17 @@ def get_task(conn, project, slug):
     return _task_dict(conn, row) if row is not None else None
 
 
-def list_tasks(conn, project=None, status=None):
+def has_labels(task, labels):
+    """True if ``task`` has every label in ``labels`` (names are cleaned;
+    an empty ``labels`` matches every task)."""
+    want = clean_labels(list(labels or ()))
+    have = set(task.get("labels") or ())
+    return all(x in have for x in want)
+
+
+def list_tasks(conn, project=None, status=None, labels=None):
+    """Tasks by priority then age; ``labels``: only tasks that have all of
+    them (see :func:`has_labels`)."""
     where, args = [], []
     if project is not None:
         where.append("project = ?")
@@ -484,7 +557,10 @@ def list_tasks(conn, project=None, status=None):
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY %s, created, rowid" % _PRIORITY_ORDER
-    return [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
+    out = [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
+    if labels:
+        out = [t for t in out if has_labels(t, labels)]
+    return out
 
 
 def update_task(conn, project, slug, **fields):
@@ -505,6 +581,8 @@ def update_task(conn, project, slug, **fields):
         raise KeyError("no task %r in project %r" % (slug, project))
     if "depends_on" in fields:
         fields["depends_on"] = _norm_deps(slug, fields["depends_on"])
+    if "labels" in fields:
+        fields["labels"] = clean_labels(fields["labels"])
     if "squad" in fields:
         fields["squad"] = _check_squad(conn, project, fields["squad"])
     if "sprint" in fields and fields["sprint"] != current["sprint"]:
@@ -527,7 +605,8 @@ def update_task(conn, project, slug, **fields):
         conn.execute(
             "UPDATE tasks SET %s WHERE id = ?"
             % ", ".join(["updated = ?"] + ["%s = ?" % k for k in cols]),
-            [now()] + [fields[k] for k in cols] + [tid],
+            [now()] + [json.dumps(fields[k]) if k == "labels" else fields[k]
+                       for k in cols] + [tid],
         )
         if "depends_on" in changes:
             _set_deps(conn, project, slug, fields["depends_on"])
@@ -554,7 +633,7 @@ def delete_task(conn, project, slug):
               "status": current["status"]})
 
 
-def ready_tasks(conn, project, sprint=None, squad=None):
+def ready_tasks(conn, project, sprint=None, squad=None, labels=None):
     """Backlog tasks whose deps are done and that aren't owned by ``you``.
 
     A dep merged into another squad's integration branch only counts once
@@ -563,7 +642,8 @@ def ready_tasks(conn, project, sprint=None, squad=None):
     ``sprint``: None scopes to the project's active sprint when there is
     one (else all tasks); ``"*"`` means all tasks; a name means that sprint.
     ``squad``: None = any squad; a name = only that squad's tasks; "" = only
-    unassigned (supervisor-level) tasks. Both filters apply together.
+    unassigned (supervisor-level) tasks. ``labels``: only tasks that have
+    all of them. The filters apply together.
     """
     sql = ("SELECT * FROM tasks t WHERE t.project = ? AND t.status = 'backlog'"
            " AND t.owner != 'you' AND NOT EXISTS ("
@@ -581,6 +661,8 @@ def ready_tasks(conn, project, sprint=None, squad=None):
         args.append(slugify(squad))
     sql += " ORDER BY %s, t.created, t.rowid" % _PRIORITY_ORDER
     out = [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
+    if labels:
+        out = [t for t in out if has_labels(t, labels)]
     return [t for t in out if not waiting_on_integration(conn, project, t)]
 
 

@@ -7,6 +7,7 @@
 //     route.js   routing between /, /squads and /squad/<name>, routeUrl()
 //     poll.js    fetching tasks/sprints/projects, the events poll, visibility
 //   board.js   header pickers, lanes, cards
+//   closed.js  hiding closed sprints: the "Show closed" checkbox, its notes
 //   drag.js    drag and drop: the cards' grips, the lanes as drop targets
 //   detail.js  the task detail sheet and edit() (optimistic writes)
 //   squads.js  the /squads overview and the squad filter
@@ -21,6 +22,9 @@
 //   reconcile.js  keeping nodes across renders; the "ago" labels
 //   undo.js    the undo stack for board edits, its toast, Ctrl/Cmd+Z
 //   quick.js   S/P/A pickers and the card menu (right-click, Shift+F10)
+//   labels.js  task labels: card chips, the sheet's label editor
+//   burnup.js  the sprint strip's burn-up graph (/api/burnup)
+//   create.js  the New task dialog (C, the Backlog "+"), POST /api/tasks
 // Classic scripts, not modules: theme.js (the System/Light/Dark switch, run
 // in <head> before the first paint) and stale.js (the "server is older" banner).
 import {
@@ -28,6 +32,7 @@ import {
   ui, $
 } from "/core.js";
 import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/board.js";
+import { bindClosed } from "/closed.js";
 import {
   applyDetail, bindDetail, closeDetail, detailLimit, fetchDetail, onEvents as detailEvents,
   openDetail, renderDetail
@@ -42,6 +47,8 @@ import { bindPhone } from "/phone.js";
 import { bindAgo } from "/reconcile.js";
 import { bindUndo } from "/undo.js";
 import { bindQuick } from "/quick.js";
+import { bindBurnup, onEvents as burnupEvents } from "/burnup.js";
+import { bindCreate } from "/create.js";
 
 Object.assign(ui, {
   // Each poll's new events go to runs.js, the Activity feed and the sheet.
@@ -61,6 +68,7 @@ Object.assign(ui, {
 });
 
 bindBoard();
+bindClosed();
 bindSquads();
 bindDetail();
 bindRuns();
@@ -71,6 +79,12 @@ bindKeys();
 bindPhone();
 bindUndo();
 bindQuick();
+// The burn-up graph: its fold toggle, and each poll's events after the above.
+bindBurnup();
+ui.onEvents = (function (base) {
+  return function (events) { base(events); burnupEvents(events); };
+})(ui.onEvents);
+bindCreate();
 
 // In-page navigation for links marked data-route (plain links still work).
 document.addEventListener("click", function (e) {

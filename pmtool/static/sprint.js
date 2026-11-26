@@ -1,13 +1,14 @@
 // PM local board: the sprint strip between the header and the needs-you strip.
 // Name, status and dates of the selected sprint, its goal, a stacked progress
 // bar with text labels, the `pm stats` totals and, for a closed sprint, its
-// retro. Counts come from the board's task list (so a squad board counts only
+// retro, then the burn-up graph (burnup.js). Counts come from the board's task list (so a squad board counts only
 // that squad's tasks); the stats come from the /api/stats payload runs.js
 // already fetched (statsPayload()), so nothing is fetched twice. Stats are
 // always sprint-wide (the whole project), and labelled so.
 // board.js calls renderSprint() through `ui` (app.js wires it).
 import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, state } from "/core.js";
 import { duration, statsPayload } from "/runs.js";
+import { renderBurnup } from "/burnup.js";
 
 // Bar segments, left to right; backlog is the unfilled rest of the track.
 var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog"];
@@ -146,6 +147,7 @@ export function renderSprint(tasks, hide) {
   renderBar(c);
   renderStats(sc, inSquad);
   renderRetro(sc.sprint);
+  renderBurnup(sc.sprint, inSquad);
 }
 
 function renderBar(c) {

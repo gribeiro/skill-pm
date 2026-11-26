@@ -105,6 +105,9 @@ import { _setFilters, parseFilters, withFilters, taskMatches, filtersActive } fr
 const out = {};
 out.parse = parseFilters("?project=a%20b&q=Foo+bar&pri=P2,P0,P9,P0&owner=you,nobody");
 out.parseEmpty = parseFilters("");
+out.parseLabel = [parseFilters("?label=%20Needs%20%20Design"), parseFilters("?label=-bad"),
+                  parseFilters("?label=" + "x".repeat(33))].map(f => f.label);
+out.with4 = withFilters("?project=demo&label=old", {q: "", pri: [], owner: [], label: "needs design"});
 out.with1 = withFilters("?project=a%20b", {q: "x y/&", pri: ["P0", "P1"], owner: ["you"]});
 out.with2 = withFilters("?project=demo&q=old&pri=P2&owner=pm", {q: "  ", pri: [], owner: []});
 out.with3 = withFilters("?q=old&project=demo", {q: "new", pri: [], owner: ["pm"]});
@@ -112,14 +115,16 @@ const tasks = [
   {slug: "t1-parser", title: "Parser", notes: "", detail: "", priority: "P0", owner: "you"},
   {slug: "t2-ui", title: "UI", notes: "fix the PARSER call", detail: null, priority: "P1", owner: "pm"},
   {slug: "t3-docs", title: "Docs", notes: null, detail: "mentions parser", priority: "P2", owner: "worker"},
-  {slug: "t4-other", title: "Other", priority: "P0", owner: "pm"},
+  {slug: "t4-other", title: "Other", priority: "P0", owner: "pm", labels: ["bug", "ux"]},
+  {slug: "t5-lab", title: "Lab", priority: "P1", owner: "you", labels: ["needs design"]},
 ];
 function run(f) {
   _setFilters(parseFilters(f));
   return tasks.filter(taskMatches).map(t => t.slug);
 }
 out.matches = {};
-for (const f of ["", "?q=parser", "?pri=P0", "?pri=P0,P1&owner=pm", "?q=parser&owner=pm,worker", "?q=zzz"]) {
+for (const f of ["", "?q=parser", "?pri=P0", "?pri=P0,P1&owner=pm", "?q=parser&owner=pm,worker", "?q=zzz",
+                 "?label=bug", "?label=needs%20design&owner=you", "?label=bug&pri=P1", "?label=nope"]) {
   out.matches[f] = run(f);
 }
 out.active = filtersActive();
@@ -136,7 +141,8 @@ class TestFilterFunctions(unittest.TestCase):
         src = read("filter.js").replace('from "/core.js"', 'from "./core.mjs"') \
                                .replace('from "/keys.js"', 'from "./keys.mjs"')
         # The module reads its controls at load; none exist here.
-        src = src.replace('var row = $("filter-row"), box = $("filter-q");', "var row = null, box = null;")
+        src = src.replace('var row = $("filter-row"), box = $("filter-q"), labelSel = $("filter-label");',
+                          "var row = null, box = null, labelSel = null;")
         # Expose the internal setter so the needle follows the filters.
         src += "\nexport { setFilters as _setFilters };\n"
         files = (("filter.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN),
@@ -151,8 +157,13 @@ class TestFilterFunctions(unittest.TestCase):
         cls.out = json.loads(res.stdout)
 
     def test_parse_keeps_known_values_in_canonical_order(self):
-        self.assertEqual(self.out["parse"], {"q": "Foo bar", "pri": ["P0", "P2"], "owner": ["you"]})
-        self.assertEqual(self.out["parseEmpty"], {"q": "", "pri": [], "owner": []})
+        self.assertEqual(self.out["parse"], {"q": "Foo bar", "pri": ["P0", "P2"], "owner": ["you"],
+                                             "label": ""})
+        self.assertEqual(self.out["parseEmpty"], {"q": "", "pri": [], "owner": [], "label": ""})
+
+    def test_label_param_is_cleaned_like_the_server(self):
+        self.assertEqual(self.out["parseLabel"], ["needs design", "", ""])
+        self.assertEqual(self.out["with4"], "?project=demo&label=needs%20design")
 
     def test_with_filters_keeps_project_and_appends_filters(self):
         self.assertEqual(self.out["with1"], "?project=a%20b&q=x%20y%2F%26&pri=P0,P1&owner=you")
@@ -161,10 +172,15 @@ class TestFilterFunctions(unittest.TestCase):
 
     def test_groups_and_values(self):
         m = self.out["matches"]
-        self.assertEqual(m[""], ["t1-parser", "t2-ui", "t3-docs", "t4-other"])
+        self.assertEqual(m[""], ["t1-parser", "t2-ui", "t3-docs", "t4-other", "t5-lab"])
         # Title, notes and detail, case-insensitive.
         self.assertEqual(m["?q=parser"], ["t1-parser", "t2-ui", "t3-docs"])
         self.assertEqual(m["?pri=P0"], ["t1-parser", "t4-other"])
+        # A label: only tasks that have it (tasks without labels never match).
+        self.assertEqual(m["?label=bug"], ["t4-other"])
+        self.assertEqual(m["?label=needs%20design&owner=you"], ["t5-lab"])
+        self.assertEqual(m["?label=bug&pri=P1"], [])
+        self.assertEqual(m["?label=nope"], [])
         # OR inside a group, AND across groups.
         self.assertEqual(m["?pri=P0,P1&owner=pm"], ["t2-ui", "t4-other"])
         self.assertEqual(m["?q=parser&owner=pm,worker"], ["t2-ui", "t3-docs"])
