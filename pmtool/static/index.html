@@ -6,8 +6,13 @@
 <meta name="color-scheme" content="light dark">
 <title>PM Local Board</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/app.css">
 <link rel="modulepreload" href="/core.js">
+<link rel="modulepreload" href="/state.js">
+<link rel="modulepreload" href="/api.js">
+<link rel="modulepreload" href="/route.js">
+<link rel="modulepreload" href="/poll.js">
 <link rel="modulepreload" href="/needs.js">
 <link rel="modulepreload" href="/runs.js">
 <link rel="modulepreload" href="/sprint.js">
@@ -43,6 +48,14 @@
     <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">0</span></button>
     <button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity">Activity</button>
     <span class="live" id="live" data-state="connecting" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">connecting</span></span>
+    <div class="theme-switch" role="group" aria-labelledby="theme-label">
+      <span class="theme-label" id="theme-label">Theme</span>
+      <span class="theme-opts">
+        <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+      </span>
+    </div>
   </div>
   <div class="wrap filter-row" id="filter-row" role="search" aria-label="Filter tasks">
     <label class="sr-only" for="filter-q">Search tasks</label>

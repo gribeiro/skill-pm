@@ -8,10 +8,10 @@
 //     change, never on a poll re-render;
 //   - a "Filters" disclosure folds the project, squad and sprint pickers and
 //     the search row (app.css shows them while header.top has .filters-open);
-//   - the sprint strip is one line until tapped;
-//   - the needs-you strip shows its first NEEDS_SHOWN rows, then "Show all N".
-// It needs no hooks in other modules: like filter.js, it watches #board and
-// #needs-strip with MutationObservers. app.js calls bindPhone() once.
+//   - the sprint strip is one line until tapped.
+// (needs.js caps the needs-you strip itself, at every width.)
+// It needs no hooks in other modules: like filter.js, it watches #board
+// with a MutationObserver. app.js calls bindPhone() once.
 import { $, ALL, LANES, SPRINT_PREFIX, boardEl, cssEscape, el, state } from "/core.js";
 import { filters } from "/filter.js";
 
@@ -20,13 +20,12 @@ export var SHORT_LABEL = { backlog: "Backlog", in_progress: "Doing", review: "Re
                            blocked: "Blocked", done: "Done" };
 // Lanes tried for the initial lane, in order; Backlog when all are empty.
 export var INITIAL_ORDER = ["in_progress", "review", "blocked", "done"];
-export var NEEDS_SHOWN = 3;
 var SVG = "http://www.w3.org/2000/svg";
 
 var mq = window.matchMedia ? window.matchMedia(PHONE_QUERY) : null;
 var head = document.querySelector("header.top");
-var strip = $("sprint-strip"), needsStrip = $("needs-strip");
-var laneBar, filtersBtn, filtersCount, sprintBtn, needsMore, feedIcon;
+var strip = $("sprint-strip");
+var laneBar, filtersBtn, filtersCount, sprintBtn, feedIcon;
 var tabs = {};            // status -> lane bar button
 var current = null;       // status of the lane in view
 var jumping = null;       // a tap's smooth scroll is running
@@ -34,7 +33,7 @@ var jumpTimer = null;
 var touching = false;
 var applied = null;       // {key, gen, project, squad} the initial lane was chosen for
 var emptyGen = null, emptyTasks = null; // an empty task list seen for this gen
-var sprintOpen = false, needsOpen = false, moreFocused = false;
+var sprintOpen = false;
 
 function phone() { return !!mq && mq.matches; }
 
@@ -274,40 +273,12 @@ function buildSprintButton() {
   strip.append(sprintBtn);
 }
 
-function renderNeedsCap() {
-  var list = needsStrip.querySelector(".needs-list");
-  var n = list ? list.children.length : 0;
-  var cap = phone() && n > NEEDS_SHOWN;
-  needsStrip.classList.toggle("capped", cap && !needsOpen);
-  if (!cap) { if (needsMore.isConnected) needsMore.remove(); return; }
-  var text = needsOpen ? "Show fewer" : "Show all " + n;
-  if (needsMore.textContent !== text) needsMore.textContent = text;
-  needsMore.setAttribute("aria-expanded", needsOpen ? "true" : "false");
-  if (needsMore.parentNode !== needsStrip || needsStrip.lastChild !== needsMore) {
-    var refocus = moreFocused && (!document.activeElement || document.activeElement === document.body);
-    needsStrip.append(needsMore);
-    if (refocus) needsMore.focus({ preventScroll: true });
-  }
-}
-
-function buildNeedsMore() {
-  needsMore = el("button", "needs-more");
-  needsMore.type = "button";
-  needsMore.addEventListener("focus", function () { moreFocused = true; });
-  needsMore.addEventListener("blur", function () { moreFocused = false; });
-  needsMore.addEventListener("click", function () {
-    needsOpen = !needsOpen;
-    renderNeedsCap();
-  });
-}
-
 // ------------------------------------------------------------ wiring
 
 function sync() {
   if (!phone()) setFiltersOpen(false);
   feedIcon.toggleAttribute("hidden", !phone());
   renderSprintStrip();
-  renderNeedsCap();
   afterBoard();
 }
 
@@ -316,10 +287,8 @@ export function bindPhone() {
   buildLaneBar();
   buildFiltersButton();
   buildSprintButton();
-  buildNeedsMore();
   if (window.MutationObserver) {
     new MutationObserver(afterBoard).observe(boardEl, { childList: true, attributes: true, attributeFilter: ["hidden"] });
-    new MutationObserver(renderNeedsCap).observe(needsStrip, { childList: true });
   }
   boardEl.addEventListener("scroll", onScroll, { passive: true });
   boardEl.addEventListener("scrollend", endJump);

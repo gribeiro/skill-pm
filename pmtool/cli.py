@@ -40,6 +40,7 @@ PLUGINS = [
     "pmtool.server",
     "pmtool.squad_cli",
     "pmtool.stats_cli",
+    "pmtool.test_cli",
 ]
 
 # Columns in standup order.
@@ -73,6 +74,9 @@ class Context:
         self.repo = getattr(args, "repo", None) or os.getcwd()
         self._conn = None
         self._project = None
+        # A handler may set this to exit non-zero after printing its output
+        # (``pm test`` uses 1 for failing tests; 2 stays for pm's errors).
+        self.exit_code = 0
 
     @property
     def conn(self):
@@ -1394,7 +1398,7 @@ def main(argv=None):
         _emit_json(data)
     elif text:
         sys.stdout.write(text + "\n")
-    return 0
+    return ctx.exit_code
 
 
 if __name__ == "__main__":
