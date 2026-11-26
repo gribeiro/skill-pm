@@ -29,11 +29,63 @@ FAVOURITE_KINDS = ("task", "view")
 #   q: search text; pri/owner/status: lists of those values; labels: label
 #   names (all must match); sprint/squad: a name, "" or None; sort, group:
 #   short identifiers the board defines; needs_you: bool.
+#   The board's saved views (static/views.js) also use: display: the
+#   display options object (static/display.js, shape v1: layout, group,
+#   showEmpty, order, dir, density, fields); show_closed: bool ("Show
+#   closed" sprints); running: bool (only tasks with an open run).
 VIEW_KEYS = ("q", "pri", "owner", "status", "labels", "sprint", "squad",
-             "sort", "group", "needs_you")
+             "sort", "group", "needs_you", "display", "show_closed",
+             "running")
 _LIST_CHOICES = {"pri": db.PRIORITIES, "owner": db.OWNERS,
                  "status": db.STATUSES}
+_BOOLS = ("needs_you", "show_closed", "running")
 _MAX_TEXT = 200
+# display: text values and the fields map, as static/display.js writes them.
+DISPLAY_TEXT = ("layout", "group", "order", "dir", "density")
+DISPLAY_KEYS = ("v", "showEmpty", "fields") + DISPLAY_TEXT
+_MAX_FIELDS = 32
+# The board's built-in views are definitions in its code, not rows: a saved
+# view can't take one of their names (compared case-insensitively).
+BUILTIN_NAMES = ("All tasks", "Needs me", "Running now", "Recently done")
+
+
+def check_view_name(name):
+    """A cleaned view name, or ValueError (bad name, or a built-in's)."""
+    name = clean_name("view name", name)
+    if name.casefold() in {n.casefold() for n in BUILTIN_NAMES}:
+        raise ValueError("%r is the name of a built-in view; pick another"
+                         % (name,))
+    return name
+
+
+def _clean_display(v):
+    if not isinstance(v, dict):
+        raise ValueError("view display must be a JSON object")
+    unknown = sorted(set(v) - set(DISPLAY_KEYS))
+    if unknown:
+        raise ValueError("unknown view display key(s): %s (allowed: %s)"
+                         % (", ".join(map(str, unknown)),
+                            ", ".join(DISPLAY_KEYS)))
+    out = {}
+    for k, x in v.items():
+        if k == "v":
+            if isinstance(x, bool) or not isinstance(x, int):
+                raise ValueError("view display v must be an integer")
+        elif k == "showEmpty":
+            if not isinstance(x, bool):
+                raise ValueError("view display showEmpty must be true or "
+                                 "false")
+        elif k == "fields":
+            if (not isinstance(x, dict) or len(x) > _MAX_FIELDS
+                    or any(not isinstance(f, str) or len(f) > 32
+                           or not isinstance(b, bool)
+                           for f, b in x.items())):
+                raise ValueError("view display fields must map field "
+                                 "names to true or false")
+        elif not isinstance(x, str) or not x or len(x) > 32:
+            raise ValueError("view display %s must be a short string" % k)
+        out[k] = x
+    return out
 
 
 def clean_definition(definition):
@@ -60,10 +112,12 @@ def clean_definition(definition):
             out[k] = [x for x in allowed if x in v]
         elif k == "labels":
             out[k] = db.clean_labels(v)
-        elif k == "needs_you":
+        elif k in _BOOLS:
             if not isinstance(v, bool):
-                raise ValueError("view needs_you must be true or false")
+                raise ValueError("view %s must be true or false" % k)
             out[k] = v
+        elif k == "display":
+            out[k] = _clean_display(v)
         elif k in ("sprint", "squad") and v is None:
             out[k] = None
         else:
@@ -124,7 +178,7 @@ def add_view(conn, project, name, definition, position=None):
     """Save a view; returns it. ValueError for a taken name (in this
     project) or a bad definition; KeyError for an unknown project.
     ``position`` defaults to after the last view."""
-    name = clean_name("view name", name)
+    name = check_view_name(name)
     definition = clean_definition(definition)
     position = _check_position(position)
     require_project(conn, project)
@@ -153,7 +207,7 @@ def update_view(conn, project, view_id, name=None, definition=None,
     current = get_view(conn, project, view_id)
     fields = {}
     if name is not None:
-        fields["name"] = clean_name("view name", name)
+        fields["name"] = check_view_name(name)
         other = find_view(conn, project, fields["name"])
         if other is not None and other["id"] != current["id"]:
             raise ValueError("a view named %r already exists in project %r"
@@ -271,3 +325,38 @@ def remove_favourite(conn, project, kind, ref):
         db._log(conn, project, "favourite_remove", row[0],
                 {"kind": kind, "ref": str(ref)})
     return True
+
+
+# ---------------------------------------------------------------- order
+
+def reorder_views(conn, project, ids):
+    """Give the views with these ids positions 1..n in this order (views
+    left out keep theirs, after them); returns the project's views.
+    ValueError for a repeated id, KeyError for an unknown one."""
+    ids = [check_id("view id", i) for i in ids]
+    if len(set(ids)) != len(ids):
+        raise ValueError("a view id is listed twice")
+    for vid in ids:
+        get_view(conn, project, vid)
+    rest = [v["id"] for v in list_views(conn, project) if v["id"] not in ids]
+    for pos, vid in enumerate(ids + rest, 1):
+        update_view(conn, project, vid, position=pos)
+    return list_views(conn, project)
+
+
+def reorder_favourites(conn, project, items):
+    """Positions 1..n for the favourites ``[(kind, ref)]`` in this order
+    (others keep theirs, after them); returns the project's favourites.
+    Each move logs a quiet ``favourite_move``; KeyError for one that isn't
+    a favourite."""
+    items = [(k, str(r)) for k, r in items]
+    if len(set(items)) != len(items):
+        raise ValueError("a favourite is listed twice")
+    have = [(f["kind"], f["ref"]) for f in list_favourites(conn, project)]
+    for it in items:
+        if it not in have:
+            raise KeyError("%s %r is not a favourite" % it)
+    rest = [it for it in have if it not in items]
+    for pos, (kind, ref) in enumerate(items + rest, 1):
+        add_favourite(conn, project, kind, ref, position=pos)
+    return list_favourites(conn, project)
