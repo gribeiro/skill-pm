@@ -26,6 +26,34 @@ RESERVED_SPRINT_NAMES = ("all", "*")
 _SPRINT_NOTE_RE = re.compile(r"^\s*Sprint\s+(\d+)\s*:\s*(.*)$")
 
 
+# ---------------------------------------------------------------- needs you
+# The one "does this task need the user?" rule: ``pm status`` (and ``--all``)
+# in pmtool.cli, ``pm status --squads`` and ``/api/squads`` (pmtool.squads)
+# use it, and the board's needsYou()/isEscalation() in
+# pmtool/static/state.js mirror it (tests/test_needs_rule.py checks both).
+
+# Rank of a needs-you task: blocked first, then review, then the rest.
+NEEDS_YOU_RANK = {"blocked": 0, "review": 1, "in_progress": 2, "backlog": 3}
+
+
+def is_escalation(task):
+    """True for a blocked task with owner ``pm``: it waits on the PM (a squad
+    lead's supervisor), not on the user."""
+    return task["status"] == "blocked" and task["owner"] == "pm"
+
+
+def needs_you(task):
+    """True if a task needs the user: not done, and in review, owned by
+    ``you``, or blocked with an owner other than ``pm`` (a blocked ``pm``
+    task is an escalation, see :func:`is_escalation`)."""
+    status = task["status"]
+    if status == "done":
+        return False
+    if status == "review" or task["owner"] == "you":
+        return True
+    return status == "blocked" and not is_escalation(task)
+
+
 def _backfill_sprints(conn):
     """v3 backfill: tasks whose notes start ``Sprint N: <label>``.
 

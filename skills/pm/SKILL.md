@@ -183,7 +183,7 @@ After each outcome, report if something merged (step 6), and go back to step 3 f
 
 After each merge or round, give a short standup, headed by the active sprint's name and goal (`pm status` prints them first):
 - **Done:** titles of tasks finished since the last report.
-- **Needs you:** blocked tasks with their questions first, then tasks in `review` waiting on you. Make them easy to act on: "reply `merge auth-refresh`", or "move the card back to backlog on the board".
+- **Needs you:** blocked tasks with their questions first, then tasks in `review` waiting on you. Make them easy to act on: "reply `merge auth-refresh`", or "move the card back to backlog on the board". A blocked task owned by `pm` is yours (or, for a squad lead, the supervisor's) to resolve and is not listed under Needs you (`pm status` reports it under `escalations`), so a question for the user always gets `--owner you`.
 - **Running:** what's in progress.
 - **Next:** what starts next.
 

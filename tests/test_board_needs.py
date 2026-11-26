@@ -99,6 +99,7 @@ export var state = {pending: {}};
 export function ago() { return ""; }
 export function cssEscape(s) { return s; }
 export function el() { return null; }
+export function isEscalation() { return false; }
 export function needsYou() { return true; }
 export function when() { return ""; }
 """
