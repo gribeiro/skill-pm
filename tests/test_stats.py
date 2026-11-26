@@ -147,6 +147,37 @@ class StatsTest(CLITestCase):
         # No active sprint now -> default is all.
         self.assertEqual(self.j(*self.P, "stats")["scope"], "all")
 
+    def test_retro_cycle_time_matches_stats(self):
+        """The retro's cycle_time_avg_s and pm stats' avg_cycle_seconds use
+        one definition: first in_progress -> last done, whole history."""
+        self.seed()  # a: reworked via review; b: reopened after done
+        for s in ("rw", "straight", "early"):
+            self.ok(*self.P, "task", "add", s, "Task " + s)
+        # rw: sent back to backlog, then in_progress again, then done.
+        self.moves("rw", (10, "backlog", "in_progress"),
+                   (40, "in_progress", "review"),
+                   (50, "review", "backlog"),
+                   (90, "backlog", "in_progress"),
+                   (130, "in_progress", "done"))
+        # straight: backlog -> done, never in_progress: no cycle time.
+        self.moves("straight", (20, "backlog", "done"))
+        # early: started before the sprint's start time, done after it.
+        self.moves("early", (0, "backlog", "in_progress"),
+                   (200, "in_progress", "done"))
+        c = self.conn()
+        with c:
+            c.execute("UPDATE sprints SET started = ? WHERE name = 'S1'",
+                      (ts(30),))
+        before = self.j(*self.P, "stats", "--sprint", "S1")["sprints"][0]
+        expect = (134 + 180 + 120 + 200) * 60 // 4
+        self.assertEqual(before["avg_cycle_seconds"], expect)
+        retro = self.j(*self.P, "sprint", "close", "--carry-to", "S2")
+        after = self.j(*self.P, "stats", "--sprint", "S1")["sprints"][0]
+        self.assertEqual(retro["cycle_time_avg_s"], expect)
+        self.assertEqual(after["avg_cycle_seconds"], expect)
+        self.assertIn("rw", retro["rework"])
+        self.assertIn("straight", retro["done"])
+
     def test_text_output(self):
         self.seed()
         out = self.ok(*self.P, "stats", "--sprint", "all")
