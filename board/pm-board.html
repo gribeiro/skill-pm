@@ -1,0 +1,201 @@
+<title>PM Board</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky header with project filter, then a five-lane board that scrolls sideways inside its own container. */
+:root {
+  --bg: #f3f4f1;
+  --lane: #e8eae4;
+  --card: #ffffff;
+  --fg: #1d2420;
+  --muted: #5f6a63;
+  --line: #d3d8cf;
+  --accent: #2f6b4f;
+  --accent-soft: #dcebe2;
+  --p0: #b4352a; --p1: #b7791f; --p2: #6b7a72;
+  --blocked: #b4352a;
+  --font-display: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #151a17; --lane: #1d231f; --card: #252c27; --fg: #e4e9e4; --muted: #9aa59d; --line: #333c36;
+  --accent: #7cc39d; --accent-soft: #24382d; --p0: #ef7b6f; --p1: #e2b05a; --p2: #9aa59d; --blocked: #ef7b6f; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #151a17; --lane: #1d231f; --card: #252c27; --fg: #e4e9e4; --muted: #9aa59d; --line: #333c36;
+  --accent: #7cc39d; --accent-soft: #24382d; --p0: #ef7b6f; --p1: #e2b05a; --p2: #9aa59d; --blocked: #ef7b6f; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 14px; line-height: 1.45; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+header .wrap { padding-block: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+h1 { font-family: var(--font-display); font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+.summary { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; }
+label.filter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+select { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; text-transform: none; letter-spacing: 0; }
+select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status-note { font-size: 12px; color: var(--muted); }
+
+main .wrap { padding-block: 18px 40px; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(240px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.lane { background: var(--lane); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lane h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 2px 4px 4px; display: flex; justify-content: space-between; }
+.lane h2 span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.lane.blocked h2 { color: var(--blocked); }
+.lane-empty { font-size: 12px; color: var(--muted); padding: 10px 4px; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.card .top { display: flex; gap: 8px; align-items: baseline; }
+.pri { font-family: var(--font-mono); font-size: 11px; font-weight: 500; padding: 1px 5px; border-radius: 4px; border: 1px solid currentColor; flex: none; }
+.pri.P0 { color: var(--p0); } .pri.P1 { color: var(--p1); } .pri.P2 { color: var(--p2); }
+.card h3 { font-size: 14px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.card p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.card p.note { color: var(--fg); font-size: 12px; border-left: 2px solid var(--line); padding-left: 8px; }
+.goal { font-size: 13px; color: var(--muted); margin: 0 0 14px; max-width: 70ch; }
+.goal b { color: var(--fg); font-weight: 600; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.meta .proj { color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
+.card select { font-size: 12px; padding: 3px 6px; align-self: flex-start; }
+
+.empty { max-width: 560px; margin: 48px auto; text-align: center; color: var(--muted); }
+.empty h2 { color: var(--fg); font-size: 18px; margin: 0 0 8px; text-wrap: balance; }
+.empty code { font-family: var(--font-mono); background: var(--lane); padding: 2px 6px; border-radius: 4px; color: var(--fg); }
+@media (max-width: 640px) { .board { grid-template-columns: repeat(5, minmax(78vw, 1fr)); } }
+</style>
+
+<header><div class="wrap">
+  <h1>PM Board</h1>
+  <span class="summary" id="summary">Loading tasks…</span>
+  <span class="spacer"></span>
+  <label class="filter" for="project">Project
+    <select id="project"><option value="">All projects</option></select>
+  </label>
+  <span class="status-note" id="note"></span>
+</div></header>
+
+<main><div class="wrap">
+  <div id="empty" class="empty" hidden>
+    <h2>No tasks yet</h2>
+    <p>Open Claude Code in any repo and run <code>/pm</code> with a goal. The project manager breaks it into tasks and they show up here as it works.</p>
+  </div>
+  <p class="goal" id="goal" hidden></p>
+  <div class="board" id="board"></div>
+</div></main>
+
+<script>
+const LANES = [
+  ["backlog", "Backlog"], ["in_progress", "In progress"], ["review", "Review"], ["blocked", "Blocked"], ["done", "Done"]
+];
+const PRI_ORDER = { P0: 0, P1: 1, P2: 2 };
+const boardEl = document.getElementById("board");
+const emptyEl = document.getElementById("empty");
+const projSel = document.getElementById("project");
+const noteEl = document.getElementById("note");
+const summaryEl = document.getElementById("summary");
+let tasks = [];
+let briefs = {};
+let db = null;
+let canWrite = true;
+
+try { const saved = localStorage.getItem("pm-project"); if (saved) projSel.dataset.want = saved; } catch (e) {}
+projSel.addEventListener("change", () => {
+  try { localStorage.setItem("pm-project", projSel.value); } catch (e) {}
+  render();
+});
+
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function ago(iso) {
+  const t = Date.parse(iso); if (!t) return "";
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "just now"; if (m < 60) return m + "m ago";
+  const h = Math.round(m / 60); if (h < 48) return h + "h ago";
+  return Math.round(h / 24) + "d ago";
+}
+
+function renderProjects() {
+  const names = [...new Set(tasks.map(t => t.project).filter(Boolean))].sort();
+  const current = projSel.value || projSel.dataset.want || "";
+  projSel.replaceChildren(new Option("All projects", ""), ...names.map(n => new Option(n, n)));
+  projSel.value = names.includes(current) ? current : "";
+}
+
+function render() {
+  const proj = projSel.value;
+  const shown = tasks.filter(t => !proj || t.project === proj);
+  emptyEl.hidden = tasks.length > 0;
+  boardEl.hidden = tasks.length === 0;
+  const counts = {};
+  boardEl.replaceChildren(...LANES.map(([key, label]) => {
+    const items = shown.filter(t => (t.status || "backlog") === key)
+      .sort((a, b) => (PRI_ORDER[a.priority] ?? 3) - (PRI_ORDER[b.priority] ?? 3) || String(b.updated || "").localeCompare(String(a.updated || "")));
+    counts[key] = items.length;
+    const lane = el("section", "lane " + key);
+    const h = el("h2", null, label); h.append(el("span", null, String(items.length)));
+    lane.append(h);
+    if (!items.length) lane.append(el("div", "lane-empty", "Nothing here"));
+    items.forEach(t => lane.append(card(t)));
+    return lane;
+  }));
+  const goalEl = document.getElementById("goal");
+  const brief = proj && briefs[proj];
+  goalEl.hidden = !(brief && brief.goal);
+  if (brief && brief.goal) { const b = el("b", null, "Goal: "); goalEl.replaceChildren(b, document.createTextNode(String(brief.goal))); }
+  const open = shown.length - (counts.done || 0);
+  summaryEl.textContent = shown.length ? `${open} open · ${counts.done || 0} done${counts.blocked ? ` · ${counts.blocked} blocked` : ""}` : "";
+}
+
+function card(t) {
+  const c = el("article", "card");
+  const top = el("div", "top");
+  if (t.priority) top.append(el("span", "pri " + t.priority, t.priority));
+  top.append(el("h3", null, t.title || "Untitled task"));
+  c.append(top);
+  if (t.detail) c.append(el("p", null, t.detail));
+  if (t.notes) c.append(el("p", "note", t.notes));
+  const meta = el("div", "meta");
+  if (t.project) meta.append(el("span", "proj", t.project));
+  if (t.owner) meta.append(el("span", null, t.owner));
+  if (t.branch) meta.append(el("span", null, t.branch));
+  if (Array.isArray(t.depends_on) && t.depends_on.length && t.status !== "done") meta.append(el("span", null, "after " + t.depends_on.join(", ")));
+  if (t.updated) meta.append(el("span", null, ago(t.updated)));
+  c.append(meta);
+  if (db && canWrite) {
+    const s = document.createElement("select");
+    s.id = "status-" + t.id;
+    s.setAttribute("aria-label", "Move task");
+    LANES.forEach(([k, l]) => s.append(new Option(l, k)));
+    s.value = t.status || "backlog";
+    s.addEventListener("change", async () => {
+      s.disabled = true;
+      try { await db.doc("tasks/" + t.id).update({ status: s.value, updated: new Date().toISOString() }); }
+      catch (e) { noteEl.textContent = "Couldn't move that task. Try again."; s.value = t.status || "backlog"; }
+      s.disabled = false;
+    });
+    c.append(s);
+  }
+  return c;
+}
+
+(async () => {
+  if (!window.claude) { summaryEl.textContent = ""; emptyEl.hidden = false; return; }
+  db = await claude.use("db");
+  if (!db) { summaryEl.textContent = ""; noteEl.textContent = "Sign in to see the board."; emptyEl.hidden = false; return; }
+  const user = await claude.use("user");
+  if (user) { const w = await user.can("data.write"); if (w === false) canWrite = false; }
+  const timer = setTimeout(() => { noteEl.textContent = "Can't reach the board yet. It may be out of date."; }, 10000);
+  db.collection("tasks").onSnapshot(snap => {
+    if (!snap.metadata.fromCache) { clearTimeout(timer); noteEl.textContent = ""; }
+    tasks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderProjects();
+    render();
+  }, err => { clearTimeout(timer); noteEl.textContent = "The board stopped updating. Reload to reconnect."; });
+  db.collection("projects").onSnapshot(snap => {
+    briefs = {}; snap.docs.forEach(d => { briefs[d.id] = d.data(); });
+    render();
+  }, () => {});
+})();
+render();
+</script>
