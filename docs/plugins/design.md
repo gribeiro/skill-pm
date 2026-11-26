@@ -684,6 +684,59 @@ All accept `--json`. `enable` resolves `NAME` across origins and refuses if
 ambiguous without `--origin`; it prints which other plugins must also be
 enabled for `requires`, but never enables them itself (trust is explicit).
 
+### As implemented (`pmtool/plugin_cli.py`)
+
+The plugin-cli task changed a few points of the sketch above:
+
+```
+pm plugin list [--all]                 name, version, origin, enabled, status, provides
+pm plugin info NAME [--origin O]       manifest, enable record, settings, last error
+pm plugin add PATH [--link] [--enable] [--replace] [--yes]
+pm plugin enable NAME [--origin O] [--yes]
+pm plugin disable NAME [--this-project]
+pm plugin remove NAME
+pm plugin doctor [--log]
+```
+
+- `info`, not `show`. `config` and `check` are not written yet.
+- `add --link` symlinks the directory instead of copying it. The digest pin
+  still applies, so after editing a linked plugin it is `changed` until
+  `pm plugin enable NAME` is run again. A copy skips `.git`, `__pycache__`
+  and `*.pyc`. A directory over the 2 MiB digest cap is refused.
+- `enable NAME` **does** enable the plugins NAME `requires` (recursively,
+  each pinned like NAME), after checking that all of them are installed,
+  usable and in range, and before writing anything. The output lists them
+  (`greet requires base; enabling it too: base 1.0.0 (user, was
+  available)`). Nothing is prompted. The trust gate below covers the
+  dependencies too.
+- `disable NAME` first disables the enabled plugins that depend on NAME,
+  directly or not, furthest first, and lists them. `--this-project`
+  writes the project layer for `-p/--project` (or the detected project).
+  It is not called `--project` because `-p/--project NAME` is pm's global
+  option.
+- `remove NAME` only removes user plugins (`<pm home>/plugins/NAME`). If
+  NAME's enable record pins the user copy, it disables NAME and its
+  dependants and drops the record. NAME stays in `plugins.disabled`, so a
+  built-in or project copy of the same name doesn't start running in its
+  place. A linked plugin only loses its link. `plugin-data/NAME` is kept.
+- `doctor` mounts everything enabled, in-process. It reports load errors,
+  `changed`/`incompatible` plugins, missing, disabled or out-of-range
+  dependencies, and conflicts. A conflict is two enabled plugins declaring
+  the same command, model runner or test runner, or a plugin command that
+  is a built-in pm command. Routes are namespaced per plugin (7.3), so they
+  can't collide. Invalid manifests of plugins that aren't enabled, manifest
+  warnings and slow `setup` come out as warnings. Doctor exits 1 when it
+  finds a problem (2 stays for pm's own errors, as with `pm test`). With
+  `PM_NO_PLUGINS=1` it only resolves, without importing anything.
+- Trust gate (rule 4, open question 9 not answered yet): `add` and
+  `enable` refuse when `CLAUDECODE` is set or stdin is not a TTY, unless
+  `--yes` ("I am the user") is passed. `plugin_cli.TRUST_OVERRIDE` replaces
+  the whole check: `True` allows, `False` always refuses (even with
+  `--yes`), and `None` is the rule above. Tests set it to `True`. Note that
+  an agent allowed `Bash(pm *)` can pass `--yes` too, so the flag is an
+  honour system. If question 9's answer is "agents must never enable", drop
+  `--yes` or set the override to `False` for `CLAUDECODE` sessions.
+
 ## 9. Built-in features as plugins later
 
 Built-ins ship in `pmtool/plugins/builtin/<name>/` with
