@@ -1,0 +1,341 @@
+# Board design direction
+
+The visual direction for the local board (`pm serve`) and the design tokens
+that carry it. The tokens live in `pmtool/static/app.css` `:root`; every
+feature stylesheet in `pmtool/static/css/` uses them. The follow-up design
+tasks (header, cards, sheet and dialogs, strips, phone) implement the
+component rules at the end of this page, surface by surface.
+
+Screenshots: `docs/design/shots/before/` (before the tokens) and
+`docs/design/shots/after/` (tokens adopted, no surface redesigned yet), made
+with `python3 scripts/board_shots.py --out <dir> --path /squads`: `/` and
+`/squads` at 1440x900 (`desk-*`) and 390x844 (`phone-*`), light and dark.
+
+## 1. Audit: what looks unrefined today, and why
+
+The board works and is accessible (contrast pairs pass, 24/44 px targets,
+focus rings, reduced motion). What it lacks is a system: each feature picked
+its own values, so the surfaces do not read as one product.
+
+**Everything has an outline.** Cards, priority badges, chips, run badges,
+the Move button, lane tabs, filter chips, the theme switch, inputs: each is a
+box drawn with the 3:1 `--border`. A card is a box holding four or five more
+boxes (`before/desk-light.png`, lanes). The eye finds no resting place, and
+the hierarchy (card, then title, then meta) is flattened by equal-weight
+strokes.
+
+**Chips have six shapes.** Priority: mono, outlined, 4 px corners. Needs-you
+badge: filled, 4 px. Escalation: dashed outline. Run chip: filled *and*
+outlined. Label chip: pill. Project tag: 3 px, filled. Status pills (sprint,
+squad): pill, outlined, uppercase. They sit side by side on one card and
+disagree.
+
+**Too many type sizes and two letter-spacings.** 11, 12, 13, 14, 15, 16, 17,
+18 and 20 px were all in use, with section labels at 0.06em in one file and
+0.07em in another. Small uppercase labels are everywhere: the header pickers
+(PROJECT, SQUAD, SPRINT, SHOW CLOSED, LABEL), lane titles, strip titles,
+sprint stats, burn-up, the sheet's sections. Uppercase is a strong signal,
+used this often it is noise, and the header reads as a form.
+
+**Off-grid spacing.** Paddings of 10, 11 and 14 px next to 8, 12 and 16
+make neighbouring panels misalign by a pixel or two (sprint strip 12/14 px,
+needs strip 10/12 px, lane 10 px, squad card 14 px).
+
+**Elevation is ad hoc.** Cards and strips carry a 1 px shadow; menus and the
+toast a raw black 24 px blur; centred dialogs (shortcuts, command menu, new
+task) reuse the side sheet's shadow, which is offset 8 px to the left, so a
+centred dialog looks lit from the right. Backdrops are pure black at 35 %,
+heavy on the sage page.
+
+**Colour is spent where it does not mean anything.** The theme switch's
+pressed button and the current Board/Squads tab both use the accent, so the
+header's loudest element is the theme setting. On a phone in dark, the
+current lane tab is a bright mint block (`before/phone-dark.png`) brighter
+than any card. Meanwhile meaningful colour is weak in places: escalation and
+running-squad text on the supervisor card (`--lane` background) were under
+4.5:1 in light (4.1 and 4.35) — fixed with the tokens, see section 3.
+
+**Specific surfaces.**
+
+- *Header*: two rows of native selects and pills with mixed heights (24, 26,
+  30 px); the search box has an arbitrary 18 rem width; the command button
+  is a lone outlined square.
+- *Sprint strip and burn-up*: dense and correct, but the chart is capped at
+  760 px and leaves an empty right half at 1440; stats use the uppercase
+  label pattern again.
+- *Needs-you strip*: at 1440 the title sits far left and its badge and age
+  far right, a long eye travel; the dashed full-width "Show all" button is
+  the heaviest element in the strip.
+- *Lanes and cards*: a Move button on every card adds a box per card; the
+  needs-you left rule (3 px purple) is the one strong accent, which is right,
+  but it competes with the outlined chips.
+- *Detail sheet and dialogs*: consistent in structure; titles at 17 px (off
+  scale); section rules and uppercase h3s on every block.
+- *Menus and toast*: fine in shape, but the raw black shadow is muddy in
+  light and invisible in dark.
+- *Activity rail*: good density; the alert row's red fill plus red left rule
+  plus red flag is three signals for one fact.
+- *Squads page*: the clearest surface; its supervisor card's darker fill is
+  the right idea but lowered text contrast.
+- *Empty states*: centred muted text with a code chip; plain but fine.
+- *Phone*: lane tabs are five outlined boxes; the "New task" FAB covers the
+  Move button of the last visible card.
+
+## 2. Direction: "quiet instrument"
+
+A calm, dense, professional tool. The board is something people glance at
+all day between other work; it should look like a well-made instrument
+panel: quiet surfaces, tight but even rhythm, and colour only where there is
+something to act on.
+
+Principles, in priority order:
+
+1. **Colour means something.** Neutrals carry the layout. The accent (forest
+   green) marks actions, links, the current view and done. Purple is
+   *needs you*, red is *blocked/danger*, amber is *P1/escalation*, blue is
+   *in progress*. Nothing decorative is coloured.
+2. **Surfaces over strokes.** Hierarchy comes from three surface levels
+   (page, sunken lane, raised card) and a light elevation scale, not from
+   outlines. Strong 3:1 borders stay only where WCAG needs a component
+   boundary (inputs, buttons, cards against their lane); inside a card,
+   chips are tinted fills, not boxes.
+3. **One type ramp, one rhythm.** Seven sizes on a 4 px grid. Uppercase is
+   kept for small section labels only (lane names, strip titles); picker
+   labels and stats go sentence case in the follow-ups.
+4. **Dense, not cramped.** Keep today's information density (it is the
+   point of the tool); fix it with alignment and consistent insets instead
+   of more whitespace.
+5. **Quiet motion.** Short, decelerating transitions on colour and small
+   transforms; sheets slide 24 px. Nothing moves under reduced motion.
+6. **Light and dark are equals.** Every colour is a `light-dark()` pair
+   tuned per theme (dark shadows deeper, dark accents lighter), checked by
+   `scripts/contrast_check.py`.
+
+Why this and not a bolder look: the board's job is triage. A louder palette
+or bigger type would cost density and make the real signals (needs you,
+blocked, escalation) compete with decoration. Sage neutrals were already the
+board's identity; the direction keeps them and removes the noise around
+them, so it needs no relearning.
+
+## 3. Tokens
+
+All in `pmtool/static/app.css` `:root`. **Never rename or remove a token**:
+feature stylesheets (including ones being written in parallel) use them; if
+one is replaced, keep the old name as an alias. Colour tokens are hex
+`light-dark()` pairs so the contrast script can read them; roles are
+`var()` aliases of them.
+
+### Colour: the palette (base tokens)
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--bg` | `#f3f4f1` | `#151a17` | page |
+| `--lane` | `#e8eae4` | `#1b211d` | sunken: lanes, kbd, hover rows, supervisor card |
+| `--lane-drop` | `#d6e6dc` | `#24382d` | lane under a dragged card |
+| `--card` | `#ffffff` | `#222924` | raised: cards, strips, sheet, menus, dialogs |
+| `--fg` | `#1d2420` | `#e4e9e4` | text |
+| `--muted` | `#5f6a63` | `#9aa59d` | secondary text (4.5:1 on every surface) |
+| `--line` | `#d9ddd4` | `#333c36` | decorative dividers and tracks |
+| `--border` | `#7c857e` | `#6f7a72` | component boundaries (3:1) |
+| `--accent` / `--accent-fg` / `--accent-soft` | `#2f6b4f` / `#fff` / `#dcebe2` | `#7cc39d` / `#10251a` / `#24382d` | actions, links, current view, done |
+| `--focus` | `#1f5fbf` | `#8ab4ff` | focus ring, in progress |
+| `--p0` `--p1` `--p2` | `#b4352a` `#8f5d12` `#5f6a63` | `#ef7b6f` `#e2b05a` `#9aa59d` | priorities |
+| `--blocked` | `#b4352a` | `#ef7b6f` | blocked |
+| `--you` / `--you-soft` | `#7a3fb0` / `#efe4f8` | `#c9a2ef` / `#352a40` | needs you |
+| `--error` / `--error-soft` | `#b4352a` / `#fbe7e4` | `#ef7b6f` / `#3b2522` | errors, failed |
+| `--live` | `#257349` | `#6fd39a` | live, running |
+| `--warn` | `#93600f` | `#e2b05a` | reconnecting, stopped |
+
+Changed from before: dark `--lane` and `--card` a step apart for clearer
+layering, light `--line` a touch lighter (decorative only), light `--p1`
+(`#9a6414` to `#8f5d12`) and `--live` (`#287a4d` to `#257349`) a shade
+darker so they pass 4.5:1 on `--lane`.
+
+### Colour: semantic roles (use these in new CSS)
+
+| Role | Alias of | Role | Alias of |
+|---|---|---|---|
+| `--surface-page` | `--bg` | `--status-backlog` | `--line` |
+| `--surface-sunken` | `--lane` | `--status-progress` | `--focus` |
+| `--surface` | `--card` | `--status-review` | `--you` |
+| `--surface-hover` | lane/card mix | `--status-blocked` | `--blocked` |
+| `--text` | `--fg` | `--status-done` | `--accent` |
+| `--text-muted` | `--muted` | `--needs-you` / `--needs-you-soft` | `--you` / `--you-soft` |
+| `--border-subtle` | `--line` | `--escalation` | `--p1` |
+| `--border-strong` | `--border` | `--danger` / `--danger-soft` | `--error` / `--error-soft` |
+| `--border-hover` | `--muted` | `--success` | `--live` |
+| `--selection` | accent at 22 % | `--backdrop` | dialog scrim |
+
+A new pairing gets a `/* contrast: <fg> on <bg> text|ui: where */` comment
+next to its rule, naming the **palette** tokens (the script reads hex
+tokens, not aliases). The role pairs are in `app.css` under the `:root`
+block.
+
+### Type
+
+System fonts only, no network: `--font-body` (system UI stack) and
+`--font-mono` (ui-monospace stack).
+
+| Token | Size | Use |
+|---|---|---|
+| `--text-2xs` | 11 px | badges, chips, mono meta |
+| `--text-xs` | 12 px | meta, captions, section labels |
+| `--text-sm` | 13 px | controls, secondary text |
+| `--text-md` | 14 px | body, card titles |
+| `--text-lg` | 16 px | panel titles; inputs on phones (no iOS zoom) |
+| `--text-xl` | 18 px | sheet and dialog titles, empty-state headings |
+| `--text-2xl` | 20 px | page title |
+
+Line height `--leading` 1.45 (body), `--leading-tight` 1.25 (titles of two
+or more lines). Weights `--weight-regular` 400, `--weight-medium` 500,
+`--weight-semibold` 600, `--weight-bold` 700. Tracking `--tracking-tight`
+-0.01em (page title), `--tracking-caps` 0.06em (the only uppercase style).
+Numbers that change (counts, ages, stats) use the mono stack with
+`tabular-nums`.
+
+### Space
+
+A 4 px grid: `--space-0` 2, `--space-1` 4, `--space-1-5` 6, `--space-2` 8,
+`--space-3` 12, `--space-4` 16, `--space-5` 20, `--space-6` 24, `--space-8`
+32, `--space-10` 40, `--space-12` 48 px. Panel insets are `--space-3` by
+`--space-4`; gaps between panels `--space-3`; inline gaps in a row
+`--space-1` to `--space-2`. Touch-target minimums (24, 40, 44 px) are not
+spacing and stay literal. The board's 12 px lane gap and the rail's offsets
+are written as `12px` because tests and the lane-width arithmetic depend on
+them; they equal `--space-3`.
+
+### Shape and borders
+
+`--radius-sm` 4 px (badges, menu rows, kbd), `--radius-md` / `--radius` 6 px
+(controls, cards), `--radius-lg` 8 px (lanes, strips, squad cards, dialogs),
+`--radius-xl` 12 px (reserved), `--radius-pill` (filter chips, counts,
+status pills, label chips, FAB). `--border-width` 1 px. Focus: `--focus-ring`
+(2 px solid `--focus`) at `--focus-offset` 2 px; inset (-2 px) inside
+scrolling lists.
+
+### Elevation
+
+| Level | Token | Used by |
+|---|---|---|
+| 0 | none | lanes, rows, the header |
+| 1 | `--shadow-1` (`--shadow`) | cards, strips, squad cards, the rail |
+| 2 | `--shadow-2` | hovered or lifted cards (follow-ups) |
+| 3 | `--shadow-3` | menus, the toast, the phone FAB |
+| 4 | `--shadow-4` | centred dialogs |
+| side | `--sheet-shadow` | the detail sheet and the Activity drawer |
+
+Light shadows are tinted with the neutral hue (`rgb(22 30 25 / a)`), dark
+ones are black and deeper. `--backdrop` is the dialog scrim.
+
+Layers: `--z-fab` 4, `--z-sticky` 5 (header), `--z-drawer` 6, `--z-menu` 20,
+`--z-toast` 21, `--z-skip` 30.
+
+### Motion
+
+`--dur-fast` 120 ms (colour, border, opacity), `--dur-base` 180 ms (chevrons,
+menus), `--dur-slow` 240 ms (sheet and dialog entry); `--ease-out`
+`cubic-bezier(0.2, 0, 0, 1)` for entering and state changes, `--ease-in-out`
+for things that move and return. `--t` is kept as an alias of `--dur-fast`.
+Under `prefers-reduced-motion: reduce` every duration is 0 and animations
+are off.
+
+### Base rules that new features inherit
+
+`app.css` gives zero-specificity (`:where()`) defaults so a new stylesheet
+gets the look without restating it: text inputs, textareas and selects
+(13 px, `--card` fill, `--border`, `--radius`, hover `--border-hover`,
+placeholder `--muted`), checkboxes and radios (`accent-color`), `dialog`
+(card surface, `--radius-lg`, `--shadow-4`, `--backdrop`), `kbd` and `code`
+(mono), `hr` (`--line`), `::selection`. Feature rules override them at any
+specificity.
+
+## 4. Component rules (for the follow-up tasks)
+
+These describe the target. The token adoption kept today's shapes; each
+follow-up task brings its surfaces to these rules.
+
+**Buttons.** Three kinds. *Default*: `--card` fill, 1 px `--border`,
+`--radius`, 13 px, 5 px 8 px padding, hover `--border-hover`. *Primary*
+(`button.primary`, one per dialog or form): `--accent` fill, `--accent-fg`
+text, semibold. *Quiet* (icon buttons, Move, lane "+", toggles in a group):
+no border at rest, `--surface-hover` fill on hover, a border only when
+pressed or expanded. Pressed toggles use `--accent-soft` with `--accent`
+text, not a solid accent fill (the solid fill is for the primary button and
+the current phone lane tab only). All keep 24 px targets, 44 px on phones
+and touch screens.
+
+**Inputs and selects.** Same box as the default button; 32 px tall in
+dialogs, 40 px on phones with 16 px text. Errors: `--danger` border and a
+`.field-error` line under the field (text starts with "!", so it is not
+colour alone). Labels sit above the field in sentence case, `--text-xs`
+semibold `--muted`; the header pickers lose their uppercase labels in
+favour of a sentence-case label or a self-describing first option.
+
+**Chips and badges** (one family, three tones):
+
+- *Count* (needs-you count, filter count): pill, mono `--text-2xs`, soft
+  fill of its role (`--needs-you-soft`, `--accent-soft`).
+- *Status/meaning* (needs you, blocked, running, failed, escalation): 4 px
+  corners, `--text-2xs` semibold, soft fill and strong text of the role, no
+  border. Escalation keeps its dashed outline, its non-colour cue; running
+  keeps its pulsing dot.
+- *Tag* (labels, project, squad): pill, `--text-2xs`, one of the four label
+  tones; the project tag becomes a label-style pill.
+- *Priority*: mono `--text-2xs`, 4 px corners, outlined in its colour (the
+  one outlined badge, so P0/P1/P2 scan down a lane).
+
+**Cards.** `--card` on `--lane`, 1 px `--border` (it is the card's boundary
+against its lane), `--radius`, `--shadow-1`, `--space-2` to `--space-3`
+inset, `--space-1-5` gap between rows. Anatomy, top to bottom: (1) head:
+priority, title (`--text-md` semibold, two lines then wrap), status badges;
+(2) run badges; (3) note (`--text-xs`, 2-line clamp, `--line` left rule);
+(4) meta row: owner, tags, age (mono `--text-xs` `--muted`), with the drag
+grip and Move at the end. Needs-you cards keep the 3 px `--needs-you` left
+rule. Hover: `--border-hover`; the Move button is quiet (no box) until hover
+or focus.
+
+**Panels** (sprint strip, needs-you strip, squad cards, Activity rail):
+`--card`, 1 px `--line`, `--radius-lg`, `--shadow-1`, `--space-3`
+`--space-4` inset, `--space-3` apart. One title per panel: `--text-xs`
+semibold uppercase `--tracking-caps` in the panel's role colour (or
+`--muted`). Sub-sections are separated by a `--line` rule, not by another
+uppercase heading where avoidable.
+
+**Lanes.** `--lane`, `--radius-lg`, no shadow. Title sticky, uppercase
+`--text-xs`, count in mono. A drop target shows `--lane-drop` and a dashed
+`--accent` outline.
+
+**Menus** (Move, quick pickers, card menu, command menu list):
+`--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`, `--space-1`
+inset; rows 32 px (44 px touch), `--radius-sm`, hover and active
+`--accent-soft`; the active command row adds the 3 px `--focus` inset bar.
+Group headings as the panel title style at `--text-2xs`.
+
+**Dialogs** (shortcuts, command menu, new task): centred, `--card`,
+1 px `--line`, `--radius-lg`, `--shadow-4`, `--backdrop`, `--space-4`
+inset; title `--text-xl` semibold with a quiet close button at the right;
+actions at the bottom right, primary last. The **detail sheet** is a side
+dialog: full height, no radius, `--sheet-shadow`, slides 24 px in over
+`--dur-slow`; section headings as the panel title style.
+
+**Toast.** `--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`,
+bottom centre (full width less 32 px on phones), one action button in
+`--accent`.
+
+**Strips and banners.** The error notice and the stale banner: full width,
+`--danger-soft` fill, `--danger` text, no extra rule. Alerts in lists use
+one signal plus text: a 3 px `--danger` left rule and the "alert" flag, not
+also a fill.
+
+**Header.** One row at 1024 px and up: title, views, pickers, search,
+Needs you, command, live, theme. Views and the theme switch are segmented
+quiet buttons; the current view takes `--accent-soft`. Controls share one
+height (28 px desktop, 40 px phone).
+
+**Phone.** Lane tabs are a segmented control (quiet buttons in one
+`--line`-bordered group), the current tab in `--accent` / `--accent-fg`. The
+FAB is a pill with `--shadow-3` and leaves room above the last card
+(`main .wrap` bottom padding). No horizontal page overflow at 390 px.
+
+**Empty states.** Centred, max 560 px, heading `--text-xl` `--fg`, body
+`--muted`, commands in a `--lane` code chip.
