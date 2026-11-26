@@ -295,3 +295,45 @@ def rollup(conn, project, sprint=None):
         [t for t in tasks if t.get("squad") not in names],
         [t for t in ready if t.get("squad") not in names]))
     return out
+
+
+# ---------------------------------------------------------------- board
+
+def board_rows(conn, project, sprint="*"):
+    """:func:`rollup` rows for the board's squad overview, each with the
+    squad's record (``squad``: goal, scope, status, lead, ...; None for
+    the supervisor row), ``total``/``done`` counts and the in-progress
+    tasks as ``{slug, title, owner, branch}`` dicts (``running``).
+
+    ``sprint`` is a :func:`rollup` selector; the default counts all tasks.
+    """
+    records = {s["name"]: s for s in list_squads(conn, project)}
+    scope = db.sprint_scope(conn, project, sprint)
+    titles = {t["slug"]: t for t in db.list_tasks(conn, project)
+              if scope is None or t.get("sprint") == scope}
+    out = []
+    for row in rollup(conn, project, sprint=sprint):
+        row = dict(row)
+        row["squad"] = None if row["supervisor"] else records.get(row["name"])
+        row["total"] = sum(row["counts"].values())
+        row["done"] = row["counts"].get("done", 0)
+        row["running"] = [
+            {k: titles[s].get(k) for k in ("slug", "title", "owner", "branch")}
+            for s in row["in_progress"] if s in titles]
+        out.append(row)
+    return out
+
+
+def tasks_in(conn, project, name):
+    """Tasks of squad ``name`` (as :func:`db.list_tasks` returns them), or
+    of the supervisor bucket when ``name`` is :data:`SUPERVISOR`: tasks with
+    no squad or one that no longer exists, as in :func:`rollup`.
+
+    Unknown squad -> KeyError.
+    """
+    tasks = db.list_tasks(conn, project)
+    if name == SUPERVISOR:
+        names = {s["name"] for s in list_squads(conn, project)}
+        return [t for t in tasks if t.get("squad") not in names]
+    sq = _require(conn, project, name)
+    return [t for t in tasks if t.get("squad") == sq["name"]]

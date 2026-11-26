@@ -5,17 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>PM Local Board</title>
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="top">
   <div class="wrap bar">
-    <h1>PM Board</h1>
+    <h1><a href="/" data-route>PM Board</a></h1>
+    <nav class="views" aria-label="Views">
+      <a href="/" data-route id="nav-board">Board</a>
+      <a href="/squads" data-route id="nav-squads">Squads</a>
+    </nav>
     <span class="summary" id="summary" aria-live="polite"></span>
     <span class="spacer"></span>
     <label class="filter" for="project">Project
       <select id="project" disabled><option value="">Loading&hellip;</option></select>
+    </label>
+    <label class="filter" for="squad" id="squad-wrap" hidden>Squad
+      <select id="squad"></select>
     </label>
     <label class="filter" for="sprint" id="sprint-wrap" hidden>Sprint
       <select id="sprint"></select>
@@ -31,12 +38,26 @@
 
 <main>
   <div class="wrap">
+    <p class="crumb" id="crumb" hidden><a href="/squads" data-route>Squads</a> <span aria-hidden="true">/</span> <b id="crumb-name"></b> <span class="squad-status" id="crumb-status" hidden></span></p>
     <p class="goal" id="goal" hidden></p>
     <div class="empty" id="empty" hidden>
       <h2>No projects yet</h2>
       <p>Open Claude Code in a repo and run <code>/pm</code> with a goal. The project manager breaks it into tasks, and they show up here as it works.</p>
     </div>
+    <div class="empty" id="squad-missing" hidden>
+      <h2 id="squad-missing-title">Unknown squad</h2>
+      <p id="squad-missing-text"></p>
+      <p><a href="/squads" data-route>See all squads</a></p>
+    </div>
     <div class="board" id="board" aria-label="Task lanes"></div>
+    <section id="squads-view" aria-label="Squads" hidden>
+      <div class="empty" id="squads-empty" hidden>
+        <h2>No squads in this project</h2>
+        <p>All of <b id="squads-empty-project"></b>&rsquo;s tasks are supervisor-level. Split the project with <code>pm squad add &lt;name&gt; --goal &hellip; --scope &lt;glob&gt;</code> and each squad gets its own card and board here.</p>
+        <p><a href="/" data-route>Back to the board</a></p>
+      </div>
+      <div class="squads" id="squads-grid"></div>
+    </section>
   </div>
 </main>
 
@@ -78,6 +99,6 @@
   </div>
 </dialog>
 
-<script src="app.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>
