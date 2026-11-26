@@ -38,6 +38,7 @@ PLUGINS = [
     "pmtool.gc",
     "pmtool.runs_cli",
     "pmtool.server",
+    "pmtool.stats_cli",
 ]
 
 # Columns in standup order.

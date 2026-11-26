@@ -53,6 +53,7 @@ You intervene through the board or the chat. The PM pulls the board before every
 | `pm next [--sprint NAME\|all]` | ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any), by priority |
 | `pm status [--sprint NAME\|all]` | standup summary by column, headed by the sprint's name and goal (default: the active sprint) |
 | `pm log` | recent events (every write is logged) |
+| `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint: done/total, average cycle time, rework rate, run success rate, then the slowest and reworked tasks (default: the active sprint, else all) |
 | `pm review SLUG` | commits, files, diff stat, merge check, and tests in a scratch worktree |
 | `pm merge SLUG [--no-tests]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree and mark the task done. Refuses if the checkout is dirty, not on the base, or the merge would conflict |
 | `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
