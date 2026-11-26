@@ -52,6 +52,10 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm merge SLUG [--no-tests]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree and mark the task `done` |
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
+| `pm run start SLUG [--model M] [--note TEXT] [--force]` | record that a worker started on a task (errors if a run is still open; `--force` abandons it) |
+| `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
+| `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
+| `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint and totals: `done`/`total`, `avg_cycle_seconds` (first `in_progress` to last `done`), `rework_rate` (done tasks with rework / done), `success_rate` (ok runs / finished runs), plus per-task `cycle_seconds`, `runs`, `rework`, `outcomes`, the 5 slowest and reworked tasks (default: the active sprint, else all) |
 | `pm board snapshot\|import\|export` | board sync (below) |
 
 `pm` works out the project from the repo's directory name (also from inside a worker's worktree); pass `-p NAME` if needed. Statuses: `backlog`, `in_progress`, `review`, `blocked`, `done`. Priorities: `P0` (blocking/urgent), `P1` (this round), `P2` (later). Owners: `pm`, `worker`, `you` (needs the user).
@@ -102,7 +106,7 @@ Then pull from the board, so you see what the user changed since last time.
 ## 3. Delegate
 
 - **Ready** means what `pm next --json` returns: status `backlog`, every dependency `done`, owner not `you`, in the active sprint, already ordered P0, P1, P2. Take P2 only when no P0/P1 is ready. Don't start tasks from other sprints; if one must happen now, move it into the active sprint first (`pm task update <slug> --sprint <active>`).
-- Pull from the board first. Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Push to the board, then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
+- Pull from the board first. Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Record each run with `pm run start <slug> --model <worker_model>` (add `--note` for a follow-up's purpose). Push to the board, then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
 - Workers run in the background and you're notified as each one finishes. Don't poll and don't wait idle: groom the upcoming sprints while they run (see *Sprints*).
 - Each worker's prompt must stand on its own, because the worker sees nothing else:
   - the project goal in one line, and this task's title, detail and done definition;
@@ -127,7 +131,7 @@ Check each of these:
 - Did it leave debug code, secrets, or commented-out code?
 - Does it merge cleanly (`summary.merge_clean`)?
 
-Then pick one outcome and record it with `pm`:
+Then pick one outcome and record it with `pm`, first closing the run with `pm run finish <slug> --outcome ok|failed|abandoned --verdict "<one line>"` (`ok` when it merges or goes to `review` as is, `failed` when it is sent back or blocked, `abandoned` when it made no usable progress).
 - **Good, `auto_merge` on:** `pm merge <slug> --json`. If the tests fail after merging (it rolls itself back), treat it as fixable. If the main checkout is dirty or not on `<base>`, move the task to `review`, owner `you`, with notes saying why, and tell the user.
 - **Good, `auto_merge` off:** `pm task move <slug> review --owner you`, then `pm task update <slug> --notes "LGTM: 3 files, tests 42/42"`. Move on.
 - **Fixable:** start a new worker on the same branch with specific feedback ("on `pm/<slug>`, fix X in file:line"), or fix a trivial issue yourself in that branch's worktree and commit it.

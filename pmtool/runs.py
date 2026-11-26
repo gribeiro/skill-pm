@@ -1,0 +1,137 @@
+"""Worker runs, stored as events (no table of their own).
+
+Each time the PM starts a worker on a task it logs a ``run_start`` event
+with data ``{run, model, note}``; when the PM has reviewed what came back
+it logs a ``run_finish`` event with data ``{run, outcome, verdict,
+seconds}``. ``run`` numbers the starts of a task from 1. A task has at most
+one open run (a start with no finish). Standard library only.
+"""
+
+from datetime import datetime, timezone
+
+from pmtool import db
+
+START = "run_start"
+FINISH = "run_finish"
+OUTCOMES = ("ok", "failed", "abandoned")
+
+
+def _ts(text):
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _seconds(start_ts, end_ts):
+    a, b = _ts(start_ts), _ts(end_ts)
+    if a is None or b is None:
+        return None
+    return max(0, int((b - a).total_seconds()))
+
+
+def _task(conn, project, slug):
+    t = db.get_task(conn, project, slug)
+    if t is None:
+        raise KeyError("no task %r in project %r" % (slug, project))
+    return t
+
+
+def _run_events(conn, tid):
+    """The task's run events, oldest first."""
+    return [e for e in db.list_events(conn, task_id=tid, since=0, limit=None)
+            if e["kind"] in (START, FINISH)]
+
+
+def _pair(events):
+    runs = []
+    for e in events:
+        d = e.get("data") or {}
+        if e["kind"] == START:
+            runs.append({"run": d.get("run") or len(runs) + 1,
+                         "started": e["ts"], "finished": None,
+                         "outcome": None, "seconds": None,
+                         "model": d.get("model"), "note": d.get("note"),
+                         "verdict": None})
+            continue
+        # A finish closes the open run with its number, else the latest
+        # open one; a finish with no open run is ignored.
+        open_runs = [r for r in runs if r["finished"] is None]
+        match = [r for r in open_runs if r["run"] == d.get("run")]
+        r = (match or open_runs[-1:] or [None])[0]
+        if r is None:
+            continue
+        r["finished"] = e["ts"]
+        r["outcome"] = d.get("outcome")
+        r["verdict"] = d.get("verdict")
+        secs = d.get("seconds")
+        r["seconds"] = (secs if isinstance(secs, int)
+                        else _seconds(r["started"], e["ts"]))
+    return runs
+
+
+def list_runs(conn, project, slug):
+    """``[{run, started, finished, outcome, seconds, model, verdict,
+    note}]`` for the task, oldest first. ``finished``, ``outcome`` and
+    ``seconds`` are None while a run is open."""
+    t = _task(conn, project, slug)
+    return _pair(_run_events(conn, t["id"]))
+
+
+def _summary(runs):
+    return {"runs": len(runs), "rework": max(0, len(runs) - 1),
+            "open": any(r["finished"] is None for r in runs),
+            "total_seconds": sum(r["seconds"] or 0 for r in runs)}
+
+
+def summary(conn, project, slug):
+    """``{runs, rework, open, total_seconds}`` for the task."""
+    return _summary(list_runs(conn, project, slug))
+
+
+def _open_run(runs):
+    open_runs = [r for r in runs if r["finished"] is None]
+    return open_runs[-1] if open_runs else None
+
+
+def _finish(conn, project, t, run, outcome, verdict):
+    secs = _seconds(run["started"], db.now())
+    data = {"run": run["run"], "outcome": outcome, "verdict": verdict,
+            "seconds": secs}
+    db.log_event(conn, project, FINISH, t["id"], data)
+    return data
+
+
+def start_run(conn, project, slug, model=None, note=None, force=False):
+    """Log a ``run_start``; returns ``{run, model, note, abandoned}`` where
+    ``abandoned`` is the finish data logged for an open run (``force``)."""
+    t = _task(conn, project, slug)
+    runs = list_runs(conn, project, t["slug"])
+    abandoned = None
+    open_run = _open_run(runs)
+    if open_run is not None:
+        if not force:
+            raise ValueError(
+                "task %r has an unfinished run #%d (started %s); finish it "
+                "with `pm run finish` or pass --force to abandon it"
+                % (t["slug"], open_run["run"], open_run["started"]))
+        abandoned = _finish(conn, project, t, open_run, "abandoned",
+                            "abandoned by a forced new start")
+    n = 1 + sum(1 for e in _run_events(conn, t["id"]) if e["kind"] == START)
+    data = {"run": n, "model": model, "note": note}
+    db.log_event(conn, project, START, t["id"], data)
+    return dict(data, abandoned=abandoned)
+
+
+def finish_run(conn, project, slug, outcome, verdict=None):
+    """Log a ``run_finish`` for the open run; returns its data."""
+    if outcome not in OUTCOMES:
+        raise ValueError("invalid outcome %r; expected one of: %s"
+                         % (outcome, ", ".join(OUTCOMES)))
+    t = _task(conn, project, slug)
+    open_run = _open_run(list_runs(conn, project, t["slug"]))
+    if open_run is None:
+        raise ValueError("task %r has no open run; start one with "
+                         "`pm run start`" % t["slug"])
+    return _finish(conn, project, t, open_run, outcome, verdict)

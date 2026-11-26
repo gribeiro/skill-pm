@@ -36,8 +36,10 @@ from pmtool.gitops import GitError
 PLUGINS = [
     "pmtool.board",
     "pmtool.gc",
+    "pmtool.runs_cli",
     "pmtool.server",
     "pmtool.squad_cli",
+    "pmtool.stats_cli",
 ]
 
 # Columns in standup order.
@@ -331,9 +333,17 @@ def cmd_task_show(ctx, args):
     t = _get_task(ctx, args.slug)
     events = db.list_events(ctx.conn, ctx.project, task_id=t["id"],
                             limit=args.events)
+    from pmtool import runs, runs_cli
+    run_list = runs.list_runs(ctx.conn, ctx.project, t["slug"])
+    run_summary = runs.summary(ctx.conn, ctx.project, t["slug"])
     out = dict(t)
     out["events"] = events
+    out["runs"] = run_list
+    out["run_summary"] = run_summary
     text = fmt_task_full(t)
+    if run_list:
+        text += "\n  " + runs_cli.fmt_summary(run_summary) + "\n" + \
+            "\n".join("    " + runs_cli.fmt_run(r) for r in run_list)
     if events:
         pl = len(db.task_id(ctx.project, ""))
         text += "\n  events:\n" + "\n".join("    " + fmt_event(e, pl)

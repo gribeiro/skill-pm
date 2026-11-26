@@ -196,6 +196,51 @@ class TestReadEndpoints(ServerTestCase):
                                 "latest_id": 0, "more": False,
                                 "events": []})
 
+    def test_sprints_without_table(self):
+        conn = db.connect()
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'sprints'").fetchone() is not None
+        conn.close()
+        data = self.get("/api/sprints?project=alpha")
+        self.assertEqual(data, {"project": "alpha", "sprints": []})
+        if not has_table:
+            self.assertEqual(self.get("/api/sprints")["sprints"], [])
+        self.error("GET", "/api/sprints?project=nope", 404)
+        self.error("GET", "/api/sprints/x", 404)
+        self.error("POST", "/api/sprints", 405, body={"status": "done"})
+
+    def test_sprints_with_table(self):
+        # Same shape as the sprints migration; IF NOT EXISTS keeps this
+        # test valid once that migration lands.
+        conn = db.connect()
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS sprints (
+                id INTEGER PRIMARY KEY,
+                project TEXT NOT NULL,
+                name TEXT NOT NULL,
+                goal TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'planned',
+                position INTEGER NOT NULL,
+                created TEXT NOT NULL,
+                updated TEXT NOT NULL,
+                UNIQUE (project, name));
+        """)
+        conn.executemany(
+            "INSERT INTO sprints (project, name, goal, status, position,"
+            " created, updated) VALUES (?, ?, ?, ?, ?, 'now', 'now')",
+            [("alpha", "Sprint 2", "polish", "planned", 2),
+             ("alpha", "Sprint 1", "core", "active", 1),
+             ("beta", "Sprint 1", "docs", "active", 1)])
+        conn.commit()
+        conn.close()
+        data = self.get("/api/sprints?project=alpha")
+        self.assertEqual([(s["name"], s["status"], s["goal"])
+                          for s in data["sprints"]],
+                         [("Sprint 1", "active", "core"),
+                          ("Sprint 2", "planned", "polish")])
+        self.assertEqual(len(self.get("/api/sprints")["sprints"]), 3)
+
     def test_head(self):
         resp, data = self.request("HEAD", "/api/projects")
         self.assertEqual(resp.status, 200)
@@ -315,14 +360,30 @@ class TestRouting(ServerTestCase):
         resp, data = self.request("GET", "/")
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.getheader("Content-Type").startswith("text/html"))
-        self.assertIn(b"Local board coming soon", data)
-        self.assertIn(b"app.js", data)
+        self.assertIn(b'<script src="app.js"></script>', data)
+        self.assertIn(b'href="app.css"', data)
+        # CSP is default-src 'self': no inline scripts or styles.
+        self.assertNotIn(b"<script>", data)
+        self.assertNotIn(b"<style", data)
+        self.assertNotIn(b"style=", data)
         resp, data = self.request("GET", "/index.html")
         self.assertEqual(resp.status, 200)
         resp, data = self.request("GET", "/app.js")
         self.assertEqual(resp.status, 200)
-        self.assertIn(b"/api/projects", data)
+        for api in (b"/api/projects", b"/api/tasks", b"/api/events?since=",
+                    b"/api/sprints"):
+            self.assertIn(api, data)
+        self.assertNotIn(b"innerHTML", data)
         self.assertIn("javascript", resp.getheader("Content-Type"))
+        resp, data = self.request("GET", "/app.css")
+        self.assertEqual(resp.status, 200)
+        self.assertTrue(resp.getheader("Content-Type").startswith("text/css"))
+        self.assertIn(b"prefers-color-scheme: dark", data)
+        self.assertIn(b"prefers-reduced-motion", data)
+        resp, data = self.request("GET", "/favicon.svg")
+        self.assertEqual(resp.status, 200)
+        self.assertTrue(resp.getheader("Content-Type")
+                        .startswith("image/svg+xml"))
 
     def test_path_traversal(self):
         for path in ("/../server.py", "/..%2fserver.py", "/%2e%2e/server.py",
@@ -354,7 +415,7 @@ class TestGuards(ServerTestCase):
         resp, data = self.request("GET", "/", host="attacker.test:%d"
                                   % self.port)
         self.assertEqual(resp.status, 400)
-        self.assertNotIn(b"coming soon", data)
+        self.assertNotIn(b"app.js", data)
         self.error("POST", "/api/tasks/alpha/api", 400,
                    host="evil.example.com", body={"status": "done"})
         self.get("/api/projects", host="localhost:%d" % self.port)
