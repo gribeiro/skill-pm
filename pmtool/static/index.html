@@ -3,21 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>PM Local Board</title>
-<style>
-  :root { color-scheme: light dark; --fg: #1f2328; --bg: #ffffff; --muted: #656d76; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --bg: #0d1117; --muted: #8d96a0; } }
-  body { margin: 0; padding: 32px 16px; font: 16px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
-  main { max-width: 640px; margin: 0 auto; }
-  .muted { color: var(--muted); }
-</style>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
+<header class="top">
+  <div class="wrap bar">
+    <h1>PM Board</h1>
+    <span class="summary" id="summary" aria-live="polite"></span>
+    <span class="spacer"></span>
+    <label class="filter" for="project">Project
+      <select id="project" disabled><option value="">Loading&hellip;</option></select>
+    </label>
+    <label class="filter" for="sprint" id="sprint-wrap" hidden>Sprint
+      <select id="sprint"></select>
+    </label>
+    <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">0</span></button>
+    <span class="live" id="live" data-state="connecting" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">connecting</span></span>
+  </div>
+  <div class="wrap notice" id="notice" role="alert" hidden>
+    <span id="notice-text"></span>
+    <button type="button" class="link" id="notice-close" aria-label="Dismiss message">Dismiss</button>
+  </div>
+</header>
+
 <main>
-  <h1>Local board coming soon</h1>
-  <p class="muted">This server already exposes the board API under <code>/api/</code>. Projects in the store:</p>
-  <ul id="projects"><li class="muted">Loading&hellip;</li></ul>
+  <div class="wrap">
+    <p class="goal" id="goal" hidden></p>
+    <div class="empty" id="empty" hidden>
+      <h2>No projects yet</h2>
+      <p>Open Claude Code in a repo and run <code>/pm</code> with a goal. The project manager breaks it into tasks, and they show up here as it works.</p>
+    </div>
+    <div class="board" id="board" aria-label="Task lanes"></div>
+  </div>
 </main>
+
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="sheet">
+    <div class="sheet-head">
+      <span class="pri" id="detail-pri"></span>
+      <h2 id="detail-title"></h2>
+      <button type="button" class="icon" id="detail-close" aria-label="Close details">&times;</button>
+    </div>
+    <p class="mono muted" id="detail-id"></p>
+    <p class="needs-badge" id="detail-needs" hidden>Needs you</p>
+    <div class="controls">
+      <label>Status <select id="detail-status"></select></label>
+      <label>Priority <select id="detail-priority"></select></label>
+      <label>Owner <select id="detail-owner"></select></label>
+    </div>
+    <p class="error" id="detail-error" role="alert" hidden></p>
+    <section id="detail-detail-wrap">
+      <h3>Detail</h3>
+      <p class="prose" id="detail-detail"></p>
+    </section>
+    <section>
+      <h3><label for="detail-notes">Notes</label></h3>
+      <textarea id="detail-notes" rows="4"></textarea>
+      <div class="row">
+        <button type="button" id="detail-notes-save">Save notes</button>
+        <span class="muted small" id="detail-notes-state"></span>
+      </div>
+    </section>
+    <section>
+      <h3>Fields</h3>
+      <dl class="fields" id="detail-fields"></dl>
+    </section>
+    <section>
+      <h3>Recent events</h3>
+      <ol class="events" id="detail-events"></ol>
+    </section>
+  </div>
+</dialog>
+
 <script src="app.js"></script>
 </body>
 </html>
