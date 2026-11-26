@@ -394,7 +394,7 @@ class SquadRuntimeTest(CLITestCase):
         dry = self.pj("squad", "resume", "api", "--dry-run")
         argv = dry["argv"]
         self.assertEqual(argv[1:3],
-                         ["-p", "Continue: run pm recover and keep going"])
+                         ["-p", "Continue: run pm recover --squad api and keep going"])
         self.assertEqual(self.opt(argv, "--resume"), d["session"])
         self.assertNotIn("--session-id", argv)
         launch_argv = d["argv"]

@@ -25,7 +25,7 @@ import uuid
 from pmtool import cli, db, squads
 
 DEFAULT_MAX_TURNS = 400
-DEFAULT_RESUME_MESSAGE = "Continue: run pm recover and keep going"
+DEFAULT_RESUME_MESSAGE = "Continue: run pm recover --squad {name} and keep going"
 STOP_GRACE = 10.0       # seconds to wait after SIGINT before SIGTERM
 TERM_GRACE = 5.0        # seconds to wait after SIGTERM before SIGKILL
 TAIL_BYTES = 2 * 1024 * 1024
@@ -428,7 +428,8 @@ def cmd_resume(ctx, args):
         _refuse_if_running(ctx, sq)
     st = read_state(ctx.project, sq["name"])
     opts, allowed = _opts(ctx, sq, args, base=st)
-    msg = (args.message or "").strip() or DEFAULT_RESUME_MESSAGE
+    msg = ((args.message or "").strip()
+           or DEFAULT_RESUME_MESSAGE.format(name=sq["name"]))
     argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
                       opts["model"], opts["max_turns"], opts["budget"],
                       allowed, resume=True)
@@ -545,7 +546,7 @@ def _run_options(p, launch):
     else:
         p.add_argument("--message", help="prompt for the resumed session "
                                          "(default: %r)"
-                       % DEFAULT_RESUME_MESSAGE)
+                       % DEFAULT_RESUME_MESSAGE.format(name="NAME"))
     p.add_argument("--model", help="lead model (default: the squad's "
                                    "worker_model)")
     p.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
@@ -553,8 +554,9 @@ def _run_options(p, launch):
     p.add_argument("--budget", type=float, metavar="USD",
                    help="--max-budget-usd for the session")
     p.add_argument("--trust", choices=TRUST_PROFILES,
-                   help="permission profile (default tight; broad adds "
-                        "Bash(python3 *))")
+                   help="permission profile (default %sbroad, which adds "
+                        "Bash(python3 *); tight leaves it out)"
+                        % ("" if launch else "the launch's, else "))
     p.add_argument("--allow", action="extend", nargs="+", default=[],
                    metavar="PATTERN",
                    help="extra --allowedTools entry, e.g. 'Bash(npm *)' "

@@ -9,6 +9,8 @@ from tests.test_server import ServerTestCase
 MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
            "needs.js",
            "runs.js")
+# Classic scripts loaded with their own tag, outside the module graph.
+SCRIPTS = ("stale.js",)
 MAX_LINES = 400
 IMPORT_RE = re.compile(rb'^import\b[^;]*?\bfrom\s+"([^"]+)";', re.M | re.S)
 
@@ -40,10 +42,10 @@ class TestBoardModules(ServerTestCase):
         # page also works under /squad/<name>.
         on_disk = sorted(f for f in os.listdir(server.STATIC_DIR)
                          if f.endswith(".js"))
-        self.assertEqual(on_disk, sorted(MODULES))
+        self.assertEqual(on_disk, sorted(MODULES + SCRIPTS))
         refs = re.findall(rb'(?:src|href)="([^"]+\.js)"', html)
         self.assertEqual(sorted(r.decode() for r in refs),
-                         sorted("/" + m for m in MODULES))
+                         sorted("/" + m for m in MODULES + SCRIPTS))
 
     def test_imports_resolve_to_served_modules(self):
         seen = set()
@@ -59,7 +61,7 @@ class TestBoardModules(ServerTestCase):
         self.assertEqual(seen, set(MODULES[1:]))
 
     def test_modules_stay_small(self):
-        for name in MODULES:
+        for name in MODULES + SCRIPTS:
             with open(os.path.join(server.STATIC_DIR, name),
                       encoding="utf-8") as f:
                 lines = f.read().count("\n")

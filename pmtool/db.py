@@ -529,6 +529,9 @@ def delete_task(conn, project, slug):
 def ready_tasks(conn, project, sprint=None, squad=None):
     """Backlog tasks whose deps are done and that aren't owned by ``you``.
 
+    A dep merged into another squad's integration branch only counts once
+    that squad is integrated into the base (:func:`waiting_on_integration`).
+
     ``sprint``: None scopes to the project's active sprint when there is
     one (else all tasks); ``"*"`` means all tasks; a name means that sprint.
     ``squad``: None = any squad; a name = only that squad's tasks; "" = only
@@ -549,7 +552,51 @@ def ready_tasks(conn, project, sprint=None, squad=None):
         sql += " AND t.squad = ?"
         args.append(slugify(squad))
     sql += " ORDER BY %s, t.created, t.rowid" % _PRIORITY_ORDER
-    return [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
+    out = [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
+    return [t for t in out if not waiting_on_integration(conn, project, t)]
+
+
+def _event_data(raw):
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+
+
+def waiting_on_integration(conn, project, task):
+    """Slugs of ``task``'s done deps whose code is only on another squad's
+    integration branch: merged with ``pm merge --into squad/NAME`` and not
+    yet merged into the base by a later ``pm squad integrate NAME``.
+
+    A done dep with no squad, in the task's own squad, merged straight into
+    the base, or with no merge event (moved to done by hand) is met.
+    """
+    deps = task.get("depends_on")
+    if deps is None:
+        deps = _deps_of(conn, task["id"], project)
+    out = []
+    for slug in deps:
+        dt = get_task(conn, project, slug)
+        if dt is None or dt["status"] != "done" or not dt.get("squad") \
+                or dt["squad"] == task.get("squad"):
+            continue
+        merge = conn.execute(
+            "SELECT id, data FROM events WHERE task_id = ? AND kind = 'merge'"
+            " ORDER BY id DESC LIMIT 1", (dt["id"],)).fetchone()
+        if merge is None:
+            continue
+        mdata = _event_data(merge["data"])
+        if not mdata.get("into"):
+            continue
+        squad = mdata.get("squad") or dt["squad"]
+        rows = conn.execute(
+            "SELECT data FROM events WHERE project = ? AND"
+            " kind = 'squad_integrate' AND id > ?",
+            (project, merge["id"])).fetchall()
+        if not any(_event_data(r["data"]).get("squad") == squad
+                   for r in rows):
+            out.append(slug)
+    return out
 
 
 # ---------------------------------------------------------------- sprints
@@ -707,8 +754,12 @@ def _retro(conn, project, sprint, tasks):
     """Retro numbers for a sprint's tasks (before carry-over)."""
     events = _sprint_task_events(conn, [t["id"] for t in tasks],
                                  sprint["started"] or sprint["created"])
+    from pmtool import runs  # runs imports db
     done, carried, rework, blocked, cycles = [], [], [], [], []
     for t in tasks:
+        # Same rule as pm stats: more than one worker run is rework.
+        if runs.summary(conn, project, t["slug"])["rework"] > 0:
+            rework.append(t["slug"])
         evs = events[t["id"]]
         (done if t["status"] == "done" else carried).append(t["slug"])
         if t["status"] == "blocked":
@@ -719,7 +770,8 @@ def _retro(conn, project, sprint, tasks):
                 reviewed = True
             elif data.get("to") == "backlog" and (
                     data.get("from") in ("review", "done") or reviewed):
-                rework.append(t["slug"])
+                if t["slug"] not in rework:
+                    rework.append(t["slug"])
                 break
         if t["status"] == "done":
             start = next((ts for ts, k, d in evs

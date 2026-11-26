@@ -257,13 +257,20 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
     counts = {s: 0 for s in db.STATUSES}
     for t in tasks:
         counts[t["status"]] += 1
+    # A blocked task with owner pm waits on the supervisor (an escalation),
+    # not on the user.
+    escalations = [t for t in tasks
+                   if t["status"] == "blocked" and t["owner"] == "pm"]
     needs = [t for t in tasks if t["status"] != "done"
-             and (t["status"] in _NEEDS_YOU or t["owner"] == "you")]
+             and (t["status"] in _NEEDS_YOU or t["owner"] == "you")
+             and t not in escalations]
     return {"name": name, "goal": goal, "status": status,
             "supervisor": squad is None, "counts": counts,
             "open_total": len(tasks) - counts["done"],
             "needs_you": len(needs),
             "needs_you_tasks": [t["slug"] for t in needs],
+            "escalations": len(escalations),
+            "escalation_tasks": [t["slug"] for t in escalations],
             "ready": [t["slug"] for t in ready],
             "in_progress": [t["slug"] for t in tasks
                             if t["status"] == "in_progress"]}

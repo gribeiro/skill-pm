@@ -71,7 +71,9 @@ class TestSquadsList(SquadServerTestCase):
         self.assertIsNone(sup["status"])
         self.assertEqual(sup["goal"], "ship it")        # the project goal
         self.assertEqual((sup["done"], sup["total"]), (0, 1))
-        self.assertEqual(sup["needs_you_tasks"], ["ci"])  # blocked
+        # blocked with owner pm: an escalation to the supervisor
+        self.assertEqual(sup["needs_you_tasks"], [])
+        self.assertEqual(sup["escalation_tasks"], ["ci"])
 
     def test_matches_rollup(self):
         conn = db.connect()
