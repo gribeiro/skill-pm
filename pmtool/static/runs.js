@@ -192,6 +192,12 @@ export function runLabel(t) {
 
 export function isRunEvent(ev) { return ev.kind === "run_start" || ev.kind === "run_finish"; }
 
+// The task endpoint's `runs` for `t`, fetched by someone else (poll.js):
+// cached, so the chips needn't fetch them again.
+export function noteRuns(t, runs) {
+  if (Array.isArray(runs)) details[key(t.project, t.slug)] = { sig: listSig(runs), runs: runs };
+}
+
 // Show `runs` (the task endpoint's list) in the sheet; null hides the section.
 export function showRuns(runs, t) {
   sheet = runs && runs.length ? { runs: runs } : null;

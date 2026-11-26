@@ -122,8 +122,11 @@ class TestLaneScript(unittest.TestCase):
         self.assertEqual(self.js.count('"squad-tag"'), 1)
 
     def test_lane_scroll_survives_a_rerender(self):
-        self.assertIn("laneScrolls()", self.js)
-        self.assertRegex(self.js, r"lane\.scrollTop = scrolls\[")
+        # The lane nodes are kept across renders (so is their scrollTop);
+        # only their children are reconciled.
+        self.assertIn("if (shells[key]) return shells[key];", self.js)
+        self.assertIn("syncChildren(L.lane, want)", self.js)
+        self.assertNotIn("boardEl.replaceChildren", self.js)
 
 
 if __name__ == "__main__":

@@ -77,20 +77,27 @@ export function fetchDetail() {
   if (!t) return Promise.resolve();
   var limit = eventsLimit;
   var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit;
-  return api("GET", path).then(function (data) {
-    if (state.openId !== id || eventsLimit !== limit) return;
-    // Runs get their own table, so their raw events are left out here.
-    state.detailEvents = ((data && data.events) || []).filter(function (ev) { return !isRunEvent(ev); });
-    eventsMore = !!(data && data.events_more);
-    showRuns((data && data.runs) || [], t);
-    renderDetailEvents();
-  }, function (err) {
+  return api("GET", path).then(function (data) { applyDetail(id, limit, data); }, function (err) {
     if (state.openId !== id) return;
     if (err.status === 404) { closeDetail(); return; }
     $("detail-events-state").textContent = "";
     var list = $("detail-events");
     list.replaceChildren(el("li", "muted", "Couldn't load events: " + err.message));
   });
+}
+
+// The poll's limit for the open task's events, and its answer from
+// /api/tasks/<project>/<slug>?events=<limit>, so the sheet needn't refetch.
+export function detailLimit() { return eventsLimit; }
+
+export function applyDetail(id, limit, data) {
+  var t = findTask(id);
+  if (state.openId !== id || eventsLimit !== limit || !t) return;
+  // Runs get their own table, so their raw events are left out here.
+  state.detailEvents = ((data && data.events) || []).filter(function (ev) { return !isRunEvent(ev); });
+  eventsMore = !!(data && data.events_more);
+  showRuns((data && data.runs) || [], t);
+  renderDetailEvents();
 }
 
 export function renderDetail() {
@@ -196,6 +203,7 @@ function renderDetailEvents() {
     li.append(sentence("ev-text", ev, t && t.title));
     var tm = el("time", null, ago(ev.ts));
     tm.dateTime = ev.ts || "";
+    tm.dataset.ts = ev.ts || ""; // tickAgo() (reconcile.js)
     tm.title = when(ev.ts);
     li.append(tm);
     list.append(li);
