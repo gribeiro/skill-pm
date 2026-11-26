@@ -277,7 +277,9 @@ States shown by `pm plugin list`: `available` (found, not enabled),
 (after a load; `blocked` = a dependency is missing, disabled or failed),
 `changed` (digest mismatch), `invalid` (bad manifest), `incompatible` (pm
 or API version), `replaced` (another enabled plugin `replaces` it),
-`disabled` (in `plugins.disabled`). The last load outcome per plugin is
+`disabled` (in `plugins.disabled`), `unmounted` (unmounted at runtime by
+`kernel.unmount`). A `requires` version mismatch is `blocked` too. The last
+load outcome per plugin is
 kept in `<pm home>/plugins/status.json`, rewritten only when it changes.
 
 ## 6. The kernel
@@ -302,8 +304,10 @@ discover -> validate manifests -> resolve -> load -> mount  ...  unmount
    earlier plugin fail that plugin only (built-ins always win).
 4. **Load**: import the entry with
    `importlib.util.spec_from_file_location("pm_plugin_<name_with_underscores>", path,
-   submodule_search_locations=[plugin_dir] if it is a package)` and register
-   it in `sys.modules` under that name.
+   submodule_search_locations=[dirname(path)] if it is a package's
+   __init__.py)` and register it in `sys.modules` under that name. (The
+   package's own directory, not the plugin directory, so `from . import x`
+   finds the package's siblings.)
 5. **Mount**: call `module.setup(api)` with a `PluginAPI` bound to that
    plugin. Every registration goes through `api`, and the kernel records it
    in per-plugin tables (commands, event hooks, before hooks, routes,
@@ -343,7 +347,10 @@ Every entry into plugin code goes through `kernel.guard(plugin, point, fn,
 *args)`, which catches `Exception` and `SystemExit` (not
 `KeyboardInterrupt`), logs one line plus the traceback to
 `<pm home>/plugins/plugins.log`, and records `last_error` for
-`pm plugin list`/`doctor`.
+`pm plugin list`/`doctor`. It returns `(True, result)` or `(False,
+exception)`; with `timeout=` it runs `fn` in a daemon thread (below). A
+before hook that *raises* `Veto` comes back as `(False, Veto(...))`, so the
+caller checks for that before applying `on_error`.
 
 | failure | effect |
 |---|---|
