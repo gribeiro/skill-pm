@@ -17,6 +17,8 @@ from unittest import mock
 from pmtool.plugins import kernel as kernel_mod
 from pmtool.plugins import state as state_mod
 
+REAL_BUILTIN_DIR = kernel_mod.BUILTIN_DIR
+
 
 def manifest(name, **fields):
     """A minimal valid manifest dict for ``name``, updated by ``fields``
@@ -71,6 +73,12 @@ class PluginTestCase(unittest.TestCase):
         self.repo = os.path.join(self.tmp, "repo")
         for d in (self.builtin, self.user, self.repo):
             os.makedirs(d)
+        # Kernels made without builtin_dir (kernel.current, boot.*) see the
+        # temp built-ins, not the real ones (hooks-bridge, ...); tests of a
+        # real built-in pass REAL_BUILTIN_DIR.
+        builtin = mock.patch.object(kernel_mod, "BUILTIN_DIR", self.builtin)
+        builtin.start()
+        self.addCleanup(builtin.stop)
         self.project_plugins = os.path.join(self.repo, ".pm", "plugins")
         os.makedirs(self.project_plugins)
         # Where plugin code reports side effects.
