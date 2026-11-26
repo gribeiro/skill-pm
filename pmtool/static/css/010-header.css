@@ -1,21 +1,49 @@
 /* Header */
+/* docs/design/direction.md section 4, Header. One row from 1024 px
+   up: the mark, the views, then at the right the pickers, Needs you, the
+   quiet buttons (Requests, Activity, Settings, Command menu), the live
+   status and the theme switch. Every control is --control-h tall (28 px
+   on desktop, 44 px on touch screens; 001-controls.css). The views and the
+   theme switch are segmented groups of quiet buttons; the current view and
+   the chosen theme take --accent-soft. Pickers have no uppercase labels:
+   Squad and Sprint describe themselves ("All squads", the sprint's name),
+   so their names are for screen readers only; Project keeps a sentence-case
+   label where there is room.
+
+   What gives way as the window narrows (CSS only; every accessible name
+   stays): below 1440 px the wordmark and the Requests word (the mark and
+   the icon stay); below 1280 px the Project label, "Show " of "Show
+   closed", the live word (the dot stays), the command button (Cmd/Ctrl+K;
+   120-cmdk.css) and the theme switch (also in Settings > Board and the
+   command menu). Below 1024 px the row may wrap; phones: 090-phone.css. */
+/* contrast: fg on bg text: header text and quiet buttons */
+/* contrast: muted on bg text: picker label, Show closed, live status */
+/* contrast: fg on lane text: a quiet header button on hover */
+/* contrast: accent on accent-soft text: the current view, the chosen theme, an open panel's button */
+/* contrast: accent on bg ui: the border of an open panel's button */
+/* contrast: you on you-soft text: the pressed Needs you button and its count */
+/* contrast: you on bg ui: the pressed Needs you button's border */
+/* contrast: border on bg ui: picker and button borders */
 header.top { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--bg); border-bottom: var(--border-width) solid var(--line); }
-.bar { padding-block: var(--space-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.bar { padding-block: var(--space-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 h1 { font-size: var(--text-2xl); font-weight: var(--weight-bold); margin: 0; letter-spacing: var(--tracking-tight); }
+header.top h1 { display: flex; font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); flex: none; }
 .summary { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .spacer { flex: 1; }
-label.filter { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
-label.filter select { text-transform: none; letter-spacing: 0; max-width: 46vw; }
+label.filter { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); }
+label.filter select { max-width: 46vw; }
 .toggle { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 /* "Show closed" (closed.js): a checkbox after the Sprint picker; the whole
-   label is the 24 px target. Mid widths show just "closed" (see below). */
-label.closed-filter { min-height: 24px; gap: var(--space-1); cursor: pointer; white-space: nowrap; }
+   label is the target. Mid widths show just "closed" (see below). */
+label.closed-filter { min-height: 24px; gap: var(--space-1-5); cursor: pointer; white-space: nowrap; }
 label.closed-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .closed-count { display: none; } /* "(7)": phones only, where the strip's note is folded */
 .closed-note { font-size: var(--text-xs); color: var(--muted); }
 .closed-note button.link { min-height: 24px; color: var(--accent); font-size: var(--text-xs); }
-.toggle .count { font-family: var(--font-mono); font-size: var(--text-2xs); background: var(--you-soft); color: var(--you); border-radius: var(--radius-pill); padding: 0 var(--space-1-5); }
-.toggle[aria-pressed="true"] { background: var(--you); border-color: var(--you); color: var(--card); }
+.toggle .count { font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; line-height: 18px; background: var(--you-soft); color: var(--you); border-radius: var(--radius-pill); padding: 0 var(--space-1-5); }
+/* Needs you, pressed: the role's soft fill and strong text (not a solid
+   fill), with a border in the role colour so it reads without colour. */
+.toggle[aria-pressed="true"] { background: var(--you-soft); border-color: var(--you); color: var(--you); }
 .toggle[aria-pressed="true"] .count { background: var(--card); }
 .live { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); }
 .live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -30,42 +58,85 @@ button.link { background: none; border: 0; color: inherit; text-decoration: unde
 /* Skip link (keys.js): off screen until focused. */
 .skip-link { position: absolute; z-index: var(--z-skip); left: var(--space-2); top: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--card); color: var(--accent); font-weight: var(--weight-semibold); border: 2px solid var(--focus); border-radius: var(--radius); transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
+
+/* Views (Board / Squads) and the theme switch: segmented groups of quiet
+   buttons in one --line outline (070-squads.css has the views' base). */
+header.top .views { display: inline-flex; align-items: center; gap: var(--space-0); padding: 1px; border: var(--border-width) solid var(--line); border-radius: var(--radius); flex: none; }
+header.top .views a { display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+header.top .views a:hover { background: var(--lane); color: var(--fg); }
+header.top .views a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--weight-semibold); }
+
 /* Theme switch (theme.js): System / Light / Dark at the header's right end,
    three icon buttons (names in aria-label, a title tooltip) under a visually
-   hidden "Theme" label, so the header stays one row; on a phone it sits in
-   the Filters disclosure with its label and words. 24 px targets (44 px on
-   phones and touch screens: see "Target sizes" below). */
+   hidden "Theme" label; on a phone it sits in the Filters disclosure with
+   its label and words. 24 px targets (44 px on phones and touch screens:
+   see "Target sizes" in 080-detail.css). */
 .theme-switch { display: inline-flex; align-items: center; gap: var(--space-1-5); flex: none; }
-.theme-label { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+.theme-label { font-size: var(--text-xs); color: var(--muted); }
 .theme-switch .theme-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .theme-text { display: none; }
-.theme-opts { display: inline-flex; }
+.theme-opts { display: inline-flex; gap: var(--space-0); padding: 1px; border: var(--border-width) solid var(--line); border-radius: var(--radius); }
 .theme-opts svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.theme-opts button { min-width: 24px; min-height: 24px; padding: 3px 5px; font-size: var(--text-xs); border-radius: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5); }
-.theme-opts button + button { margin-left: -1px; }
-.theme-opts button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
-.theme-opts button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
-.theme-opts button[aria-pressed="true"] { position: relative; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.theme-opts button { min-width: 24px; min-height: 24px; padding: 0 var(--space-1); font-size: var(--text-xs); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5); }
+.theme-opts button:hover { background: var(--lane); color: var(--fg); }
+.theme-opts button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .theme-opts button:focus-visible { position: relative; z-index: 1; }
+
+/* Quiet header buttons: Requests, Activity, Settings, Command menu. No box
+   at rest, a --lane fill on hover, the --accent-soft fill and an --accent
+   border while their panel is open or their page is current. */
+header.top .bar :where(#requests-toggle, #activity-toggle, #filters-toggle, .settings-open, .cmdk-open) { background: transparent; border-color: transparent; color: var(--fg); }
+header.top .bar :where(#requests-toggle, #activity-toggle, #filters-toggle, .settings-open, .cmdk-open):hover { background: var(--lane); border-color: transparent; }
+header.top .bar :where(#requests-toggle, #activity-toggle, #filters-toggle)[aria-expanded="true"],
+header.top .bar .settings-open[aria-current="page"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+/* Desktop: one control height, one gap. */
+@media (min-width: 641px) {
+  .bar { column-gap: var(--space-2); min-height: calc(var(--control-h) + 2 * var(--space-2)); }
+  header.top .views { margin-left: var(--space-2); }
+  header.top .bar :is(select, button, .settings-open):not(.theme-opts *) { min-height: var(--control-h); }
+  header.top .bar select { height: var(--control-h); padding-block: 0; padding-inline: var(--space-2) var(--space-1); }
+  header.top .bar > label.filter:not(.closed-filter) select { max-width: 13rem; }
+  header.top .bar .toggle { padding: 0 var(--space-2); }
+  header.top :is(#requests-toggle, .settings-open, .cmdk-open) { min-width: var(--control-h); padding: 0 var(--space-1-5); justify-content: center; }
+  /* Squad and Sprint name themselves through their options; Label too. */
+  .bar .filter-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  label.closed-filter { min-height: var(--control-h); padding-inline: var(--space-1); font-size: var(--text-sm); }
+  .live { min-height: var(--control-h); padding-inline: var(--space-1); }
+  .theme-switch { margin-left: var(--space-1); }
+}
+/* Below 1440 px: the mark without the wordmark (290-servicepm-logo.css) and
+   the Requests icon and count without the word (the name stays). */
+@media (min-width: 641px) and (max-width: 1439px) {
+  header.top .requests-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}
 /* Mid widths: keep the header bar one row (1024 px with Project, Squad and
-   Sprint pickers). Tighter gaps; the live status and the Squad/Sprint
-   pickers keep their words for screen readers only (their options read
-   "All squads" / the sprint's name), and "Show closed" shows only "closed"
-   (plain case, so the checkbox reads as a control, not a picker's name).
-   Below about 1000 px it still wraps. */
+   Sprint pickers). The live status keeps its word for screen readers only;
+   the Project label likewise (the picker is first and shows a project's
+   name); "Show closed" shows only "closed" (the checkbox makes it read as a
+   control); the theme switch goes (Settings > Board and the command menu
+   have it). Below about 1000 px it still wraps. */
 @media (min-width: 641px) and (max-width: 1279px) {
   .bar { column-gap: 8px; }
   #live-text, .filter-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .closed-show { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  /* Room for "closed": tighter gaps, and a long sprint name is cut short. */
-  .bar:has(> #closed-wrap:not([hidden])) { column-gap: 5px; }
-  .bar:has(> #closed-wrap:not([hidden])) #sprint { max-width: 160px; }
-  label.closed-filter { gap: 3px; text-transform: none; letter-spacing: 0; }
+  /* "Project": the label's own words, hidden by size (it has no span). */
+  .bar > label.filter[for="project"] { font-size: 0; gap: 0; }
+  .bar > label.filter[for="project"] select { font-size: var(--text-sm); }
+  header.top .bar > label.filter:not(.closed-filter) select { max-width: 9rem; }
+  header.top .bar #sprint { max-width: 160px; }
+  header.top .theme-switch { display: none; }
 }
 @media (max-width: 640px) {
   header.top:not(.filters-open) .theme-switch { display: none; }
   .filters-open .theme-switch { order: 10; flex: 1 1 100%; justify-content: space-between; gap: var(--space-3); }
-  .theme-switch .theme-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  .theme-switch .theme-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; font-size: var(--text-sm); }
   .theme-text { display: inline; }
+  /* The views: quiet 40 px buttons without the outline (no room for it). */
+  header.top .views { padding: 0; border: 0; }
+  header.top .views a { min-height: 40px; padding-inline: var(--space-2); }
 }
-
+/* Breadcrumbs (a squad's page): the body size, the path in --muted. */
+main .crumb { font-size: var(--text-sm); color: var(--muted); }
+main .crumb a { color: var(--accent); }
+main .crumb b { color: var(--fg); font-weight: var(--weight-semibold); }
