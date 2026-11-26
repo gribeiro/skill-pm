@@ -1,9 +1,11 @@
-"""``pm run start|finish|list``: record worker runs on a task.
+"""``pm run start|finish|list|attach|transcript|archive-transcript``:
+record worker runs on a task and read their agent transcripts.
 
-See :mod:`pmtool.runs` for how runs are stored.
+See :mod:`pmtool.runs` for how runs are stored and :mod:`pmtool.transcripts`
+for transcripts.
 """
 
-from pmtool import cli, runs
+from pmtool import cli, runs, transcripts
 
 
 def fmt_run(r):
@@ -34,16 +36,108 @@ def cmd_run_start(ctx, args):
     text = "started run #%d on %s" % (out["run"], t["slug"])
     if out["abandoned"]:
         text = ("abandoned run #%d; " % out["abandoned"]["run"]) + text
+    if args.transcript:
+        rec = transcripts.record(ctx.conn, ctx.project, t["slug"],
+                                 args.transcript, run=out["run"])
+        out = dict(out, transcript=rec["transcript"])
+        text += "\ntranscript: " + rec["transcript"]
     return dict(out, slug=t["slug"]), text
 
 
 def cmd_run_finish(ctx, args):
     t = cli._get_task(ctx, args.slug)
     out = runs.finish_run(ctx.conn, ctx.project, t["slug"], args.outcome,
-                          verdict=args.verdict)
-    return (dict(out, slug=t["slug"]),
-            "finished run #%d on %s: %s in %ss"
+                          verdict=args.verdict,
+                          archive=not args.no_archive)
+    text = ("finished run #%d on %s: %s in %ss"
             % (out["run"], t["slug"], out["outcome"], out["seconds"]))
+    return dict(out, slug=t["slug"]), text + _archive_line(out.get("archive"))
+
+
+def _archive_line(a):
+    if not a:
+        return ""
+    if a.get("error"):
+        return "\nwarning: transcript not archived: " + a["error"]
+    return ("\ntranscript archived: %s (%d items%s)" % (
+        a["path"], a["items"],
+        ", %d oldest dropped" % a["dropped"] if a["dropped"] else ""))
+
+
+def cmd_run_attach(ctx, args):
+    t = cli._get_task(ctx, args.slug)
+    out = transcripts.record(ctx.conn, ctx.project, t["slug"],
+                             args.transcript, run=args.run)
+    text = "transcript of run #%d on %s: %s" % (out["run"], t["slug"],
+                                                 out["transcript"])
+    if not out["exists"]:
+        text += " (the file doesn't exist yet)"
+    return dict(out, slug=t["slug"]), text
+
+
+def cmd_run_archive(ctx, args):
+    t = cli._get_task(ctx, args.slug)
+    rs = runs.list_runs(ctx.conn, ctx.project, t["slug"])
+    r = transcripts._pick(rs, args.run)
+    if not r.get("transcript"):
+        raise ValueError("run #%d of %s has no transcript recorded (see "
+                         "`pm run attach`)" % (r["run"], t["slug"]))
+    out = transcripts.archive_run(ctx.conn, ctx.project, t, r)
+    if out.get("error"):
+        raise ValueError(out["error"])
+    return dict(out, slug=t["slug"], run=r["run"]), _archive_line(out)[1:]
+
+
+ROLE_LABEL = {"assistant": "agent", "user": "prompt", "thinking": "thinking",
+              "tool": "result", "system": "system", "result": "result",
+              "pm": "pm"}
+
+
+def fmt_item(it, width=100):
+    tool = it.get("tool") or {}
+    if it["kind"] == "tool_call":
+        head = "CALL %s" % tool.get("name")
+        body = tool.get("summary") or ""
+    elif it["kind"] in ("tool_result", "error"):
+        head = ("ERROR" if it["kind"] == "error" else "OUT") + (
+            " " + tool["name"] if tool.get("name") else "")
+        body = " ".join(it["text"].split())
+    else:
+        head = {"final": "FINAL", "system": "SYS"}.get(
+            it["kind"], ROLE_LABEL.get(it["role"], it["role"]).upper())
+        body = " ".join(it["text"].split())
+    if len(body) > width:
+        body = body[:width - 3] + "..."
+    ts = (it.get("ts") or "")[11:19]
+    return ("%5d %-8s %-14s %s" % (it["i"], ts, head[:14], body)).rstrip()
+
+
+def cmd_run_transcript(ctx, args):
+    t = cli._get_task(ctx, args.slug)
+    tail = args.tail if args.tail and args.tail > 0 else None
+    out = transcripts.get(ctx.conn, ctx.project, t["slug"], run=args.run,
+                          tail=tail, limit=transcripts.PAGE_MAX)
+    items = out["items"]
+    while out["more"] and not tail:
+        page = transcripts.get(ctx.conn, ctx.project, t["slug"],
+                               run=out["run"]["run"], after=out["next"],
+                               limit=transcripts.PAGE_MAX)
+        if not page["items"]:
+            break
+        items += page["items"]
+        out.update(next=page["next"], more=page["more"],
+                   counts=page["counts"])
+    out["items"] = items
+    r = out["run"]
+    head = "%s run #%d (%s)" % (t["slug"], r["run"],
+                                "open" if r["open"] else "finished")
+    if out["state"] == "missing":
+        return out, "%s: %s" % (head, out["message"])
+    c = out["counts"] or {}
+    head += "  %s: %s\n%d messages, %d tool calls, %d errors" % (
+        out["state"], out["source"], c.get("messages", 0),
+        c.get("tool_calls", 0), c.get("errors", 0))
+    return out, "\n".join([head] + [fmt_item(it) for it in items])
 
 
 def cmd_run_list(ctx, args):
@@ -65,12 +159,38 @@ def register(subparsers):
     s.add_argument("--note", help="free text, e.g. what the run is for")
     s.add_argument("--force", action="store_true",
                    help="abandon an unfinished run first")
+    s.add_argument("--transcript", metavar="PATH",
+                   help="the worker's transcript (JSONL), e.g. the Agent "
+                        "tool's output_file")
 
     f = cli.add_command(rsub, "finish", cmd_run_finish,
                         "record the reviewed outcome of the open run")
     f.add_argument("slug")
     f.add_argument("--outcome", required=True, choices=runs.OUTCOMES)
     f.add_argument("--verdict", help="review verdict, one line")
+    f.add_argument("--no-archive", action="store_true",
+                   help="don't keep a compacted copy of the transcript")
+
+    a = cli.add_command(rsub, "attach", cmd_run_attach,
+                        "record where a run's agent transcript is")
+    a.add_argument("slug")
+    a.add_argument("--transcript", metavar="PATH", required=True)
+    a.add_argument("--run", type=int,
+                   help="run number (default: the open run, else the latest)")
+
+    tr = cli.add_command(rsub, "transcript", cmd_run_transcript,
+                         "show a run's agent transcript")
+    tr.add_argument("slug")
+    tr.add_argument("--run", type=int, help="run number (default: the "
+                    "latest run with a transcript)")
+    tr.add_argument("--tail", type=int, metavar="N", help="last N items")
+
+    ar = cli.add_command(rsub, "archive-transcript", cmd_run_archive,
+                         "keep a compacted copy of a run's transcript next "
+                         "to the DB")
+    ar.add_argument("slug")
+    ar.add_argument("--run", type=int, help="run number (default: the "
+                    "latest run with a transcript)")
 
     l = cli.add_command(rsub, "list", cmd_run_list, "list a task's runs")
     l.add_argument("slug")

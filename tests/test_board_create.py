@@ -1,6 +1,6 @@
 """The board's New task dialog (create.js): markup, wiring and slugify().
 
-The browser behaviour (C, Ctrl/Cmd+Enter, Esc with a Discard prompt, focus
+The browser behaviour (the lane's "+", Ctrl/Cmd+Enter, Esc with a Discard prompt, focus
 on the new card, phone button) was checked in headless Chrome with real key
 events; these tests pin the pieces it depends on."""
 import json
@@ -73,8 +73,10 @@ class TestMarkup(unittest.TestCase):
     def test_phone_button_and_shortcut_listed(self):
         self.assertIn('id="new-task-fab" aria-keyshortcuts="c" hidden',
                       self.html)
-        self.assertIn("<dt><kbd>C</kbd></dt><dd>New task (in Backlog)</dd>",
-                      self.html)
+        # C and the phone button open Ask the PM now (ask.js,
+        # tests/test_request_assistant.py); its box links back here.
+        self.assertIn("<dt><kbd>C</kbd></dt><dd>Ask the PM", self.html)
+        self.assertNotIn("New task (in Backlog)", self.html)
         css = read("app.css")
         self.assertIn(".new-task-fab { display: none; }", css)
         self.assertRegex(css, r"@media \(max-width: 640px\) \{\n  \.create "
@@ -98,16 +100,16 @@ class TestWiring(unittest.TestCase):
         self.assertIn('"New task"', js)
         self.assertIn('announce("Created " + name + " in Backlog")', js)
 
-    def test_c_is_guarded(self):
+    def test_c_belongs_to_ask(self):
+        # `C` moved to ask.js; create.js is opened by the lane's "+",
+        # "Write the task myself" (with the typed text as the detail) and
+        # the command menu.
         js = read("create.js")
-        m = re.search(r'// `C` opens it.*?\n  \}\);', js, re.S)
-        self.assertIsNotNone(m)
-        body = m.group(0)
-        for guard in ("typing(e.target)", "typing(document.activeElement)",
-                      "dialog[open]", '[role="menu"]:not([hidden])',
-                      "e.ctrlKey", "e.metaKey", "e.altKey", "e.isComposing",
-                      "e.defaultPrevented"):
-            self.assertIn(guard, body)
+        self.assertNotIn('e.key !== "c"', js)
+        self.assertNotIn("new-task-fab", js)
+        self.assertIn("export function openCreate(from, detail)", js)
+        self.assertIn("if (detail) F.detail.value = detail;", js)
+        self.assertIn("openCreate(back, text)", read("ask.js"))
 
     def test_esc_is_handled_before_the_dialog_closes(self):
         js = read("create.js")
