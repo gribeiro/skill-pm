@@ -640,10 +640,11 @@ unscoped selectors. Plugin CSS is loaded after `app.css`.
 The board task changed the sketch of 7.3 and 7.4 in a few places. Code:
 `pmtool/plugins/board.py` (logic), `pmtool/routes/plugins.py` (thin
 `@route` registrations), `pmtool/static/plugins.js` (loader and the board
-API below), `pmtool/static/plugins-settings.js` (Settings > Plugins),
+API below), `pmtool/static/plugins-chips.js` (where card chips go),
+`pmtool/static/plugins-settings.js` (Settings > Plugins),
 `pmtool/static/css/250-plugins.css`. Tests: `tests/test_plugin_board.py`.
-One core hook is still needed, for serving plugin files:
-`docs/plugins/core-wiring.md`.
+Plugin files are served through the hook in `server._static`
+(`docs/plugins/core-wiring.md`, patch 1, applied).
 
 **Namespaces.** Plugin routes are `METHOD /api/x/<plugin>/<path>` and
 plugin files `GET /x/<plugin>/<file>` (the first sketch had
@@ -725,9 +726,17 @@ Settings > Plugins) and the board carries on. `board` has:
 | `board.command(spec)` | a command-menu row: `{id?, title, keywords?, hint?, when?(ctx), run(ctx)}` (`ctx.task` is the selected task), listed under "Plugin: NAME" |
 | `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit, no modifier, not while typing or with a dialog open; the board's own keys win. Listed under "Plugins" in the shortcuts dialog |
 | `board.detailSection(spec)` | `{title, render(box, task)}`: a section of the task sheet, before Recent events; `render` runs when the sheet opens or its task changes; returning `false` hides it |
-| `board.cardChip(fn)` | `fn(task)` returns `null`, a text, or `{text, title}`: a chip in the card's meta row. A chip function that throws is dropped until the plugin reloads |
+| `board.cardChip(fn)` | `fn(task)` returns `null`, a text, or `{text, title, className?, label?, row?}`: a chip in the card's meta row. `className` replaces the default `plugin-chip` class (style it in the plugin's CSS), `label` is appended to the card's description (what screen readers say after the title), `row: true` puts the chip in the card's run row instead, after the run chips. A chip function that throws is dropped until the plugin reloads |
+| `board.sprintStrip(fn)` | `fn(sprint, inSquad)` after each render of the sprint strip (`sprint.js` calls `ui.renderSprintPlugins`, if `plugins.js` is loaded): `sprint` is the strip's sprint row, or `null` when it shows no single sprint; `inSquad` is true when the board is filtered to a squad. A hook registered later is called at once with the last arguments |
+| `board.onRender(fn)` | `fn()` after each board render, before the card chips are applied |
+| `board.refresh()` | re-apply the card chips now (when the plugin's own data changed between renders) |
 | `board.settingsSection(spec)` | `{title, build(box), render?(box)}`: a block under the list in Settings > Plugins; `build` once, `render` after every poll |
 | `board.el`, `board.enc`, `board.state`, `board.findTask` | the `core.js` helpers |
+
+`board.sprintStrip`, `board.onRender`, `board.refresh` and the
+`className`/`label`/`row` fields of a card chip were added by
+`plugins-builtin` (section 9), so the built-in `burnup` and `gitlinks`
+modules keep the board looking as it did when they were core modules.
 
 Each `board.*` registration returns an `off()` function; all of a
 plugin's registrations are removed when it unloads. Bad arguments throw in
@@ -859,7 +868,68 @@ pm plugin doctor [--log]
   a plugin that hangs or crashes at import can always be listed, disabled
   and removed.
 
-## 9. Built-in features as plugins later
+## 9. Built-in features as plugins
+
+### 9.1 As done (`plugins-builtin`)
+
+The two candidates below are built-in plugins now, both
+`"default_enabled": true`, trusted by origin (no enable record, no trust
+step; `pm plugin disable NAME` or the Settings toggle turns them off).
+Behaviour is unchanged apart from the API paths. The libraries stay where
+they were, because other core code imports them: `pmtool/burnup.py`
+(`pm stats --burnup`, `qa`) and `pmtool/gitlinks.py` (`assistant`, the
+relations routes). Only the board parts moved, with `git mv`:
+
+| was | now |
+|---|---|
+| `pmtool/routes/burnup.py` (`GET /api/burnup`) | `pmtool/plugins/builtin/burnup/plugin.py` (`GET /api/x/burnup?project=&sprint=`) |
+| `pmtool/static/burnup.js` | `.../burnup/static/burnup.js` (`/x/burnup/burnup.js`) |
+| `pmtool/static/css/160-burnup.css` | `.../burnup/static/burnup.css` (rules unchanged) |
+| `pmtool/routes/code.py` (`GET /api/code/<project>[/<slug>]`) | `pmtool/plugins/builtin/gitlinks/plugin.py` (`GET /api/x/gitlinks/<project>[/<slug>]`) |
+| `pmtool/static/code.js` | `.../gitlinks/static/code.js` (`/x/gitlinks/code.js`) |
+| `pmtool/static/css/130-code.css` | `.../gitlinks/static/code.css` (rules unchanged) |
+
+- **No legacy aliases.** The board was the only client of `/api/burnup`
+  and `/api/code/...`, so the old paths are gone (no `legacy_routes`
+  field). The answers are the same: the handlers call the same library
+  functions (`burnup.burnup`, `gitlinks.api`), and `KeyError`/`ValueError`/
+  `HTTPError` map to the same 404/400 as before.
+- **Burn-up on the board.** The `#burnup` section stays in `index.html`
+  (hidden until drawn). `sprint.js` no longer imports `burnup.js`; it calls
+  `ui.renderSprintPlugins(sprint, inSquad)` when `plugins.js` registered it,
+  and `burnup.js` takes those calls through `board.sprintStrip` (new). Its
+  unmount hides the section, so disabling the plugin removes the graph.
+- **Git links on the board.** `board.js` and `detail.js` no longer import
+  `code.js` (a scope exception: their static imports would otherwise break
+  the board when the module moved). The chip is a `board.cardChip` with the
+  new `className` (`run-chip code [merged]`, so the moved CSS applies),
+  `label` (the card description's ", 3 commits") and `row: true` (in the
+  run row, as before). The Code section is a `board.detailSection`
+  rendered before Recent events, as before; `index.html`'s empty
+  `#detail-code-wrap` is gone. `board.onRender` (new) replaces the call
+  from `board.js`'s render and `board.refresh` (new) replaces its
+  `ui.render()` when chips change. The caches in `gitlinks.py` already key
+  on the newest event, so the plugin has no event hook.
+- **No cost in the CLI.** Routes and board files are only used by the
+  server, so `boot.wanted()` (the CLI's check before building a kernel)
+  counts a default-enabled built-in only if it provides commands, hooks or
+  runners (`boot.CLI_PROVIDES`): a plain `pm` command still builds no
+  kernel and imports no plugin code. When some other plugin is enabled,
+  the two are mounted too (their `setup` only records routes). The board
+  server mounts them lazily on the first plugin request
+  (`GET /api/plugins`, which `plugins.js` makes at start).
+- **Load order.** Plugin stylesheets are `<link>`s added after the core
+  ones, so the moved rules now come after every `static/css/` file instead
+  of at 130/160 (their selectors are the features' own).
+- **Off.** Disabled (or `PM_NO_PLUGINS=1`): the routes are 404, the
+  modules and stylesheets leave `GET /api/plugins` and `/x/...`, the board
+  shows no burn-up, chips or Code section, and everything else works.
+- Tests: `tests/test_plugin_builtin.py` (API answers equal the library
+  functions, served modules, disabling, safe mode); the features' existing
+  tests (`tests/test_server_burnup.py`, `tests/test_gitlinks.py`) stayed
+  put with the new paths.
+
+### 9.2 The plan, as first written
 
 Built-ins ship in `pmtool/plugins/builtin/<name>/` with
 `"default_enabled": true`. Two candidates, chosen because they are leaf
