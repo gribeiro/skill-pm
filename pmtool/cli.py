@@ -792,7 +792,9 @@ def cmd_review(ctx, args):
         raise PMError("branch %r does not exist in %s" % (branch, root))
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
-    r = gitops.review(root, base, branch, test_cmd=test_cmd)
+    test_target = "branch" if args.test_branch_only else "merge"
+    r = gitops.review(root, base, branch, test_cmd=test_cmd,
+                      test_target=test_target)
     summary = {
         "branch": branch,
         "base": base,
@@ -803,7 +805,10 @@ def cmd_review(ctx, args):
         "test_cmd": test_cmd,
         "tests_returncode": (r["tests"]["returncode"] if r["tests"]
                              else None),
+        "test_target": r["tests"]["target"] if r["tests"] else None,
     }
+    if r["tests"] and r["tests"].get("note"):
+        summary["test_note"] = r["tests"]["note"]
     event_id = db.log_event(ctx.conn, ctx.project, "review", t["id"], summary)
     data = {"project": ctx.project, "slug": t["slug"], "status": t["status"],
             "summary": summary, "review": r, "event_id": event_id}
@@ -812,8 +817,10 @@ def cmd_review(ctx, args):
         tests = "tests skipped" if args.no_tests else "no test_cmd"
     else:
         rc = r["tests"]["returncode"]
-        tests = "tests %s (rc %s, %ss)" % ("passed" if rc == 0 else "FAILED",
-                                           rc, r["tests"]["seconds"])
+        tests = "tests %s on %s (rc %s, %ss)" % (
+            "passed" if rc == 0 else "FAILED",
+            "merge" if r["tests"]["target"] == "merge" else "branch alone",
+            rc, r["tests"]["seconds"])
     lines = ["review %s vs %s: %d commit(s), %d file(s), merge %s, %s"
              % (branch, base, r["commits"], len(r["files"]),
                 "clean" if r["merge"]["clean"] else "CONFLICTS", tests)]
@@ -822,6 +829,8 @@ def cmd_review(ctx, args):
         lines.append(r["diff_stat"])
     if r["merge"]["conflicts"]:
         lines.append("conflicts: " + ", ".join(r["merge"]["conflicts"]))
+    if r["tests"] is not None and r["tests"].get("note"):
+        lines.append("note: " + r["tests"]["note"])
     if r["tests"] is not None and r["tests"]["returncode"] != 0:
         tail = r["tests"]["output"].splitlines()[-40:]
         lines.append("test output (last %d lines):" % len(tail))
@@ -909,6 +918,8 @@ def register_git(sub):
     r.add_argument("slug")
     r.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command")
+    r.add_argument("--test-branch-only", action="store_true",
+                   help="test the branch alone instead of merged into base")
     m = add_command(sub, "merge", cmd_merge,
                     "merge a reviewed task branch into the base")
     m.add_argument("slug")

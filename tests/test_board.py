@@ -147,6 +147,96 @@ class ExportTest(BoardTestCase):
         self.assertIn("version", err)
 
 
+class ExportOutDirTest(BoardTestCase):
+    def setUp(self):
+        super().setUp()
+        self.ok(*self.P, "project", "set", "--goal", "ship \u2713")
+        self.ok(*self.P, "task", "add", "a", "A", "--detail", "x" * 5000)
+        self.ok(*self.P, "task", "add", "b", "B", "--dep", "a")
+
+    def test_files_match_inline_data(self):
+        inline = self.j(*self.P, "board", "export")
+        d = os.path.join(self.tmp, "out")
+        out = self.j(*self.P, "board", "export", "--out-dir", d)
+        self.assertEqual(out["out_dir"], os.path.abspath(d))
+        self.assertEqual(out["counts"], inline["counts"])
+        self.assertEqual(len(out["batches"]), len(inline["batches"]))
+        for want, got in zip(self.writes(inline), self.writes(out)):
+            self.assertNotIn("data", got)
+            path = got.pop("file_path")
+            self.assertTrue(os.path.isabs(path))
+            self.assertEqual(path, os.path.join(
+                os.path.abspath(d), want["collection"],
+                want["doc_id"] + ".json"))
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), want.pop("data"))
+            self.assertEqual(got, want)
+        self.assertNotIn("out_dir", inline)
+
+    def test_relative_out_dir_is_absolute(self):
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+        out = self.j(*self.P, "board", "export", "--out-dir", "rel")
+        self.assertEqual(os.path.realpath(out["out_dir"]),
+                         os.path.realpath(os.path.join(self.tmp, "rel")))
+        for w in self.writes(out):
+            self.assertTrue(os.path.isabs(w["file_path"]))
+            self.assertTrue(os.path.isfile(w["file_path"]))
+
+    def test_deletes_and_versions_unchanged(self):
+        state = self.board_from_export(self.j(*self.P, "board", "export"),
+                                       version=4)
+        state["tasks"].append(tdoc("demo", "gone", version=7))
+        self.ok(*self.P, "task", "update", "b", "--notes", "n")
+        f = self.write(state)
+        d = os.path.join(self.tmp, "out")
+        out = self.j(*self.P, "board", "export", "--board", f,
+                     "--out-dir", d)
+        by = {w["doc_id"]: w for w in self.writes(out)}
+        self.assertEqual(set(by), {"demo--b", "demo--gone"})
+        self.assertEqual(by["demo--gone"], {
+            "op": "delete", "collection": "tasks", "doc_id": "demo--gone",
+            "if_version": 7})
+        self.assertEqual(by["demo--b"]["if_version"], 4)
+        self.assertEqual(sorted(os.listdir(os.path.join(d, "tasks"))),
+                         ["demo--b.json"])
+        self.assertFalse(os.path.exists(os.path.join(d, "projects")))
+
+    def test_chunking(self):
+        c = self.conn()
+        for i in range(120):
+            db.add_task(c, "demo", "t%03d" % i, "T %d" % i)
+        d = os.path.join(self.tmp, "out")
+        out = self.j(*self.P, "board", "export", "--out-dir", d)
+        self.assertEqual([len(b) for b in out["batches"]], [50, 50, 23])
+        self.assertEqual(len(os.listdir(os.path.join(d, "tasks"))), 122)
+
+    def test_non_empty_dir_refused_unless_force(self):
+        d = os.path.join(self.tmp, "out")
+        os.makedirs(d)
+        with open(os.path.join(d, "stale.json"), "w") as f:
+            f.write("{}")
+        _, err = self.pm_fail(*self.P, "board", "export", "--out-dir", d)
+        self.assertIn("not empty", err)
+        self.assertEqual(os.listdir(d), ["stale.json"])
+        out = self.j(*self.P, "board", "export", "--out-dir", d, "--force")
+        self.assertEqual(out["counts"]["set"], 3)
+        for w in self.writes(out):
+            self.assertTrue(os.path.isfile(w["file_path"]))
+        # An existing empty dir is fine without --force.
+        e = os.path.join(self.tmp, "empty")
+        os.makedirs(e)
+        self.j(*self.P, "board", "export", "--out-dir", e)
+
+    def test_out_dir_is_a_file(self):
+        f = self.write({}, name="afile")
+        self.pm_fail(*self.P, "board", "export", "--out-dir", f, "--force")
+
+    def test_force_needs_out_dir(self):
+        self.pm_fail(*self.P, "board", "export", "--force")
+
+
 class ImportTest(BoardTestCase):
     def setUp(self):
         super().setUp()

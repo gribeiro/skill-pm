@@ -325,6 +325,76 @@ class TestEvents(DBTestCase):
             other.close()
 
 
+class TestEventsSince(DBTestCase):
+    def setUp(self):
+        super().setUp()
+        self.ids = [
+            db.log_event(self.conn, "p", "a"),
+            db.log_event(self.conn, "q", "b"),
+            db.log_event(self.conn, "p", "c", task_id="p--x"),
+            db.log_event(self.conn, "p", "d"),
+            db.log_event(self.conn, "q", "e", task_id="q--y"),
+            db.log_event(self.conn, "p", "f", task_id="p--x"),
+        ]
+
+    def ids_of(self, evs):
+        return [e["id"] for e in evs]
+
+    def test_since_oldest_first(self):
+        i = self.ids
+        self.assertEqual(self.ids_of(db.list_events(self.conn, since=i[1])),
+                         i[2:])
+        self.assertEqual(self.ids_of(db.list_events(self.conn, since=0)), i)
+        self.assertEqual(db.list_events(self.conn, since=i[-1]), [])
+
+    def test_without_since_unchanged(self):
+        self.assertEqual(self.ids_of(db.list_events(self.conn)),
+                         self.ids[::-1])
+        self.assertEqual(self.ids_of(db.list_events(self.conn, limit=2)),
+                         self.ids[:-3:-1])
+
+    def test_since_with_project_and_task(self):
+        i = self.ids
+        self.assertEqual(
+            self.ids_of(db.list_events(self.conn, "p", since=i[0])),
+            [i[2], i[3], i[5]])
+        self.assertEqual(
+            self.ids_of(db.list_events(self.conn, "q", since=i[1])), [i[4]])
+        self.assertEqual(
+            self.ids_of(db.list_events(self.conn, task_id="p--x",
+                                       since=i[2])), [i[5]])
+        self.assertEqual(
+            self.ids_of(db.list_events(self.conn, "p", task_id="p--x",
+                                       since=0)), [i[2], i[5]])
+
+    def test_since_limit_and_more(self):
+        i = self.ids
+        evs = db.list_events(self.conn, since=i[0], limit=2)
+        self.assertEqual(self.ids_of(evs), [i[1], i[2]])
+        # limit + 1 probe, as the server does, to compute "more"
+        self.assertEqual(len(db.list_events(self.conn, since=i[3],
+                                            limit=3)), 2)
+        self.assertEqual(len(db.list_events(self.conn, since=i[2],
+                                            limit=3)), 3)
+        self.assertEqual(len(db.list_events(self.conn, since=0,
+                                            limit=None)), 6)
+
+    def test_since_validation(self):
+        for bad in (-1, "3", 1.5, True, False):
+            with self.assertRaises(ValueError):
+                db.list_events(self.conn, since=bad)
+
+    def test_latest_event_id(self):
+        self.assertEqual(db.latest_event_id(self.conn), self.ids[-1])
+        self.assertEqual(db.latest_event_id(self.conn, "p"), self.ids[5])
+        self.assertEqual(db.latest_event_id(self.conn, "q"), self.ids[4])
+        self.assertEqual(db.latest_event_id(self.conn, "none"), 0)
+
+    def test_latest_event_id_empty(self):
+        self.conn.execute("DELETE FROM events")
+        self.assertEqual(db.latest_event_id(self.conn), 0)
+
+
 class TestMigrationV2(unittest.TestCase):
     def test_v1_db_migrates_in_place(self):
         with tempfile.TemporaryDirectory() as tmp:

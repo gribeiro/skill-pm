@@ -368,17 +368,12 @@ def _events(conn, query):
     limit = min(_int_param(query, "limit", EVENTS_DEFAULT_LIMIT, 1),
                 EVENTS_MAX_LIMIT)
     since = _int_param(query, "since", None)
-    latest = db.list_events(conn, project, limit=1)
-    latest_id = latest[0]["id"] if latest else 0
+    latest_id = db.latest_event_id(conn, project)
     if since is None:
         events = db.list_events(conn, project, limit=limit)[::-1]
         more = False
     else:
-        # db.list_events has no "since" filter; scan newest-first until we
-        # pass `since`. Fine for a personal DB; a db-level filter would be
-        # the next step if the events table grows large.
-        newer = [e for e in db.list_events(conn, project, limit=None)
-                 if e["id"] > since][::-1]
+        newer = db.list_events(conn, project, limit=limit + 1, since=since)
         events, more = newer[:limit], len(newer) > limit
     return {"project": project, "since": since, "latest_id": latest_id,
             "more": more, "events": events}

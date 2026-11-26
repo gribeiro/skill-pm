@@ -288,6 +288,99 @@ class RunTestsTest(GitTestCase):
         self.assertNoLeftoverWorktrees()
 
 
+class RunTestsOnMergeTest(GitTestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = repo = self.make_repo()
+        commit(repo, "lib.txt", "v1\n")
+
+    def branch(self, name, files):
+        git(self.repo, "checkout", "-q", "-b", name)
+        for f, text in files.items():
+            commit(self.repo, f, text)
+        git(self.repo, "checkout", "-q", "main")
+
+    def assertUnchanged(self, before):
+        self.assertEqual(snapshot(self.repo), before)
+        self.assertEqual(len(before["worktrees"]), 1)
+
+    def test_branch_older_than_test_command_passes_on_merge(self):
+        # Branch cut before main gained its test script.
+        self.branch("pm/feat", {"feat.txt": "f\n"})
+        commit(self.repo, "scripts/check.sh", "test -f feat.txt\n")
+        before = snapshot(self.repo)
+        cmd = "sh scripts/check.sh"
+        alone = gitops.run_tests_in_worktree(self.repo, "pm/feat", cmd)
+        self.assertNotEqual(alone["returncode"], 0)
+        res = gitops.run_tests_on_merge(self.repo, "main", "pm/feat", cmd)
+        self.assertEqual(res["returncode"], 0, res["output"])
+        self.assertEqual(res["target"], "merge")
+        self.assertNotIn("note", res)
+        self.assertIsInstance(res["seconds"], float)
+        self.assertUnchanged(before)
+
+    def test_passes_alone_but_breaks_combined(self):
+        # Branch relies on lib.txt saying v1; main has since changed it.
+        self.branch("pm/feat", {"check.sh": "grep -q v1 lib.txt\n"})
+        commit(self.repo, "lib.txt", "v2\n")
+        before = snapshot(self.repo)
+        alone = gitops.run_tests_in_worktree(self.repo, "pm/feat",
+                                             "sh check.sh")
+        self.assertEqual(alone["returncode"], 0)
+        res = gitops.run_tests_on_merge(self.repo, "main", "pm/feat",
+                                        "sh check.sh")
+        self.assertNotEqual(res["returncode"], 0)
+        self.assertEqual(res["target"], "merge")
+        self.assertUnchanged(before)
+
+    def test_conflict_falls_back_to_branch(self):
+        self.branch("pm/feat", {"lib.txt": "branch\n"})
+        commit(self.repo, "lib.txt", "main\n")
+        before = snapshot(self.repo)
+        res = gitops.run_tests_on_merge(self.repo, "main", "pm/feat",
+                                        "cat lib.txt; git status --porcelain")
+        self.assertEqual(res["returncode"], 0)
+        self.assertEqual(res["target"], "branch")
+        self.assertIn("conflicts in: lib.txt", res["note"])
+        self.assertIn("branch alone", res["note"])
+        self.assertEqual(res["output"].strip(), "branch")  # clean checkout
+        self.assertUnchanged(before)
+
+    def test_cleanup_on_failure_timeout_and_exception(self):
+        self.branch("pm/feat", {"f.txt": "f\n"})
+        before = snapshot(self.repo)
+        res = gitops.run_tests_on_merge(self.repo, "main", "pm/feat", "exit 4")
+        self.assertEqual(res["returncode"], 4)
+        self.assertUnchanged(before)
+        res = gitops.run_tests_on_merge(self.repo, "main", "pm/feat",
+                                        "sleep 30", timeout=1)
+        self.assertEqual(res["returncode"], -1)
+        self.assertIn("timed out", res["output"])
+        self.assertUnchanged(before)
+        fake = types.SimpleNamespace(**vars(subprocess))
+        fake.Popen = mock.Mock(side_effect=OSError("nope"))
+        with mock.patch.object(gitops, "subprocess", fake):
+            with self.assertRaises(OSError):
+                gitops.run_tests_on_merge(self.repo, "main", "pm/feat", "true")
+        self.assertUnchanged(before)
+        with self.assertRaises(GitError):
+            gitops.run_tests_on_merge(self.repo, "main", "pm/missing", "true")
+        self.assertUnchanged(before)
+
+    def test_dirty_main_checkout_untouched(self):
+        self.branch("pm/feat", {"f.txt": "f\n"})
+        write(self.repo, "lib.txt", "local edit\n")
+        write(self.repo, "untracked.txt", "u\n")
+        before = snapshot(self.repo)
+        res = gitops.run_tests_on_merge(self.repo, "main", "pm/feat",
+                                        "cat lib.txt; test -f f.txt")
+        self.assertEqual(res["returncode"], 0)
+        self.assertIn("v1", res["output"])
+        self.assertUnchanged(before)
+        with open(os.path.join(self.repo, "lib.txt")) as f:
+            self.assertEqual(f.read(), "local edit\n")
+
+
 class WorktreeListTest(GitTestCase):
     def test_list_and_dirty(self):
         repo = self.make_repo()
@@ -346,7 +439,28 @@ class ReviewTest(GitTestCase):
 
         r = gitops.review(repo, "main", "pm/feat", test_cmd="test -f b.txt")
         self.assertEqual(r["tests"]["returncode"], 0)
+        self.assertEqual(r["tests"]["target"], "merge")
         self.assertEqual(worktree_paths(repo), wt_before)
+
+    def test_review_test_target(self):
+        repo = self.make_repo()
+        commit(repo, "a.txt", "a\n")
+        git(repo, "checkout", "-q", "-b", "pm/feat")
+        commit(repo, "b.txt", "b\n")
+        git(repo, "checkout", "-q", "main")
+        commit(repo, "check.sh", "test -f b.txt\n")
+        before = snapshot(repo)
+        r = gitops.review(repo, "main", "pm/feat", test_cmd="sh check.sh")
+        self.assertEqual(r["tests"]["target"], "merge")
+        self.assertEqual(r["tests"]["returncode"], 0)
+        r = gitops.review(repo, "main", "pm/feat", test_cmd="sh check.sh",
+                          test_target="branch")
+        self.assertEqual(r["tests"]["target"], "branch")
+        self.assertNotEqual(r["tests"]["returncode"], 0)
+        self.assertEqual(snapshot(repo), before)
+        with self.assertRaises(ValueError):
+            gitops.review(repo, "main", "pm/feat", test_cmd="true",
+                          test_target="bogus")
 
 
 class MergeBranchTest(GitTestCase):

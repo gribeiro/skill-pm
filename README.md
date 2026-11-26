@@ -58,7 +58,7 @@ You intervene through the board or the chat. The PM pulls the board before every
 | `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
 | `pm board snapshot DIR --version ID=N ... [-o FILE]` | build a board file from an ArtifactData listing saved to `DIR` (`tasks/<id>.json`, `projects/<id>.json`, `sprints/<id>.json`) plus the doc versions |
 | `pm board import FILE [--apply]` | carry board edits (status, priority, owner, sprint; sprints added on the board; project auto_merge, max_workers, worker_model) into the DB |
-| `pm board export [--board FILE]` | ArtifactData batch writes that make the board match the DB |
+| `pm board export [--board FILE] [--out-dir DIR [--force]]` | ArtifactData batch writes that make the board match the DB; with `--out-dir`, doc data goes to files referenced by `file_path` |
 
 **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
 

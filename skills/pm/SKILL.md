@@ -48,7 +48,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm sprint start NAME` | make a planned sprint active (only one can be active) |
 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint; unfinished tasks move to the next planned sprint (or `--carry-to`, `""` = unscheduled); returns the retro: `done`, `carried`, `rework`, `blocked`, `cycle_time_avg_s` |
 | `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
-| `pm review SLUG [--no-tests]` | commits, files, diff stat, merge check, tests in a scratch worktree |
+| `pm review SLUG [--no-tests]` | commits, files, diff stat, merge check, tests on the branch merged into base (`--test-branch-only` for the branch alone) |
 | `pm merge SLUG [--no-tests]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree and mark the task `done` |
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
@@ -116,7 +116,7 @@ Then pull from the board, so you see what the user changed since last time.
 When a worker returns, pull from the board, then check its work yourself instead of trusting its summary:
 
 ```sh
-pm review <slug> --json          # commits, files, merge check, tests in a scratch worktree
+pm review <slug> --json          # commits, files, merge check, tests on the branch merged into base (--test-branch-only: branch alone)
 git diff <base>...pm/<slug>      # read the actual diff
 ```
 
@@ -180,8 +180,8 @@ The goal is delivered in sprints: one `active` sprint, the next ones `planned`. 
 
 **Push** (after changing state):
 1. Pull (steps 1-3) so `board.json` has current versions.
-2. `pm board export --board DIR/board.json --json`.
-3. Send each entry of `batches`, in order, with ArtifactData `batch`. If a batch is refused for a version conflict, someone just edited the board: pull again (including the import), and redo the push.
+2. Make another fresh scratch dir `OUT` (e.g. from `mktemp -d`), then `pm board export --board DIR/board.json --out-dir OUT --json`. Each doc's data is written to `OUT/<collection>/<id>.json`, and each `set` entry carries its absolute `file_path` instead of `data`.
+3. Send each entry of `batches`, in order, with ArtifactData `batch`, passing the entries exactly as given (don't open the files or retype their data). If a batch is refused for a version conflict, someone just edited the board: pull again (including the import), and redo the push with a new `OUT`.
 
 `pm` only writes this project's docs.
 
