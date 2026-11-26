@@ -15,8 +15,6 @@ SQUAD_STATUSES = ("idle", "running", "stopped")
 SQUAD_FIELDS = ("goal", "scope", "status", "lead_session", "lead_pid",
                 "max_workers", "worker_model")
 SUPERVISOR = "(supervisor)"
-# Open-task statuses that need the user (as in ``pm status --all``).
-_NEEDS_YOU = ("blocked", "review")
 _GLOB_CHARS = "*?["
 
 
@@ -259,11 +257,8 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
         counts[t["status"]] += 1
     # A blocked task with owner pm waits on the supervisor (an escalation),
     # not on the user.
-    escalations = [t for t in tasks
-                   if t["status"] == "blocked" and t["owner"] == "pm"]
-    needs = [t for t in tasks if t["status"] != "done"
-             and (t["status"] in _NEEDS_YOU or t["owner"] == "you")
-             and t not in escalations]
+    escalations = [t for t in tasks if db.is_escalation(t)]
+    needs = [t for t in tasks if db.needs_you(t)]
     return {"name": name, "goal": goal, "status": status,
             "supervisor": squad is None, "counts": counts,
             "open_total": len(tasks) - counts["done"],
@@ -276,12 +271,48 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
                             if t["status"] == "in_progress"]}
 
 
-def rollup(conn, project, sprint=None):
+def lead_running(sq):
+    """True if squad ``sq``'s lead process is alive (as ``pm squad ps``
+    checks it: the recorded pid exists and runs claude)."""
+    from pmtool import squad_runtime  # squad_runtime imports cli
+    pid = sq.get("lead_pid")
+    return bool(pid) and squad_runtime.lead_alive(pid)
+
+
+def resume_cmd(sq):
+    """``pm squad resume NAME``, or ``pm squad launch NAME`` when the squad
+    has no lead session to resume."""
+    return "pm squad %s %s" % ("resume" if sq.get("lead_session")
+                               else "launch", sq["name"])
+
+
+def resume_info(sq, ready, in_progress, alive=None):
+    """``needs_resume`` fields for squad ``sq``: its lead is not running
+    and it has ready tasks (``ready``: slugs, readiness as
+    :func:`db.ready_tasks`) or ``in_progress`` tasks no live lead tends.
+    ``alive`` defaults to :func:`lead_running`."""
+    if alive is None:
+        alive = lead_running(sq)
+    why = []
+    if not alive and ready:
+        why.append("%d ready: %s" % (len(ready), ", ".join(ready)))
+    if not alive and in_progress:
+        why.append("%d in progress with no live lead: %s"
+                   % (len(in_progress), ", ".join(in_progress)))
+    return {"needs_resume": bool(why),
+            "resume_reason": "; ".join(why) or None,
+            "resume_cmd": resume_cmd(sq) if why else None}
+
+
+def rollup(conn, project, sprint=None, alive=None):
     """One row per squad (by name), then a ``(supervisor)`` row for tasks
     with no squad (or a squad that no longer exists).
 
     ``sprint`` is a ``db.ready_tasks`` selector: None = the active sprint
     (all tasks if none), ``"*"`` = all tasks, a name = that sprint.
+    Squad rows carry :func:`resume_info`; ``alive`` (``{name: bool}``)
+    overrides the lead liveness check. The supervisor row never needs a
+    resume.
     """
     squads = list_squads(conn, project)
     names = {s["name"] for s in squads}
@@ -296,11 +327,16 @@ def rollup(conn, project, sprint=None):
             [t for t in tasks if t.get("squad") == sq["name"]],
             [t for t in ready if t.get("squad") == sq["name"]],
             squad=sq["name"]))
+        out[-1].update(resume_info(sq, out[-1]["ready"],
+                                   out[-1]["in_progress"],
+                                   (alive or {}).get(sq["name"])))
     proj = db.get_project(conn, project) or {}
     out.append(_row_for(
         SUPERVISOR, proj.get("goal") or "", None,
         [t for t in tasks if t.get("squad") not in names],
         [t for t in ready if t.get("squad") not in names]))
+    out[-1].update({"needs_resume": False, "resume_reason": None,
+                    "resume_cmd": None})
     return out
 
 

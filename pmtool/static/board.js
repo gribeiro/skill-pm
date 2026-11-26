@@ -8,7 +8,7 @@ import {
 import { edit, openDetail } from "/detail.js";
 import { taskMatches } from "/filter.js";
 import { moveButton } from "/keys.js";
-import { badge, needsReason, renderNeedsStrip } from "/needs.js";
+import { badge, escalationBadge, needsReason, renderNeedsStrip } from "/needs.js";
 import { runChips, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
 
@@ -242,7 +242,9 @@ function card(t, deps) {
   var head = el("div", "head");
   if (t.priority) head.append(el("span", "pri " + t.priority, t.priority));
   head.append(h3);
+  var esc = you ? null : escalationBadge(t);
   if (you) head.append(badge(t));
+  else if (esc) head.append(esc);
   c.append(head);
   if (t.notes) c.append(el("p", "note", t.notes));
   var runs = runChips(t);
@@ -269,7 +271,7 @@ function card(t, deps) {
   meta.append(moveButton(t));
   // Hidden, but still read as the title button's description.
   var desc = el("span", null, (t.priority ? t.priority + ", " : "") + (LANE_LABEL[t.status] || t.status) +
-                ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : "") + runLabel(t));
+                ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : esc ? ", " + esc.title.toLowerCase() : "") + runLabel(t));
   desc.id = "card-d" + n;
   desc.hidden = true;
   c.append(meta, desc);

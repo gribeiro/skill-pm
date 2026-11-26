@@ -1,9 +1,9 @@
 // PM local board: the task detail sheet (a modal <dialog>).
 import {
   $, LANES, LANE_LABEL, OWNERS, PRIORITIES, ago, api, boardEl, cssEscape, el,
-  enc, findTask, needsYou, showNotice, state, ui, when
+  enc, findTask, isEscalation, needsYou, showNotice, state, ui, when
 } from "/core.js";
-import { needsReason, reasonKey } from "/needs.js";
+import { ESCALATION_TITLE, needsReason, reasonKey } from "/needs.js";
 import { isAlert, sentence } from "/feed.js";
 import { isRunEvent, showRuns } from "/runs.js";
 import { renderDeps } from "/deps.js";
@@ -104,9 +104,10 @@ export function renderDetail() {
   $("detail-title").textContent = t.title || "Untitled task";
   $("detail-id").textContent = t.project + " / " + t.slug;
   var needsEl = $("detail-needs");
-  needsEl.hidden = !needsYou(t);
-  needsEl.textContent = needsYou(t) ? "Needs you: " + needsReason(t) : "";
-  needsEl.dataset.reason = reasonKey(t);
+  var esc = isEscalation(t);
+  needsEl.hidden = !needsYou(t) && !esc;
+  needsEl.textContent = needsYou(t) ? "Needs you: " + needsReason(t) : esc ? ESCALATION_TITLE : "";
+  needsEl.dataset.reason = esc ? "escalation" : reasonKey(t);
 
   var statusSel = $("detail-status"), priSel = $("detail-priority"), ownerSel = $("detail-owner");
   fillSelect(statusSel, LANES.map(function (l) { return l[0]; }), LANE_LABEL);

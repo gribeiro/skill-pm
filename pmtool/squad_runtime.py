@@ -601,6 +601,8 @@ def fmt_row(r):
             res["permission_denials"])
     if r["log"]:
         line += "\n  log: " + r["log"]
+    if r.get("needs_resume"):
+        line += "\n  resume: %s (%s)" % (r["resume_cmd"], r["resume_reason"])
     return line
 
 
@@ -608,6 +610,14 @@ def cmd_ps(ctx, args):
     ctx.require_project()
     rows = [_squad_row(ctx, sq)
             for sq in squads.list_squads(ctx.conn, ctx.project)]
+    # needs_resume as in `pm status --squads` (active sprint, else all
+    # tasks: what the lead's `pm next` sees), with the liveness just read.
+    roll = {r["name"]: r for r in squads.rollup(
+        ctx.conn, ctx.project, alive={r["name"]: r["alive"] for r in rows})}
+    for r in rows:
+        x = roll[r["name"]]
+        r.update({k: x[k] for k in ("needs_resume", "resume_reason",
+                                    "resume_cmd")})
     text = "\n".join(fmt_row(r) for r in rows) or "no squads"
     return {"project": ctx.project, "squads": rows}, text
 

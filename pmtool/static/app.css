@@ -207,6 +207,9 @@ main .wrap { padding-block: 16px 40px; }
 .pri.P0 { color: var(--p0); } .pri.P1 { color: var(--p1); } .pri.P2 { color: var(--p2); }
 .needs-badge { font-size: 11px; font-weight: 600; color: var(--you); background: var(--you-soft); padding: 1px 6px; border-radius: 4px; flex: none; margin: 0; align-self: flex-start; }
 .needs-badge[data-reason="blocked"] { color: var(--blocked); background: var(--error-soft); }
+/* Escalation (blocked, owner pm): the squads cards' amber dashed style, on the
+   card/sheet background, so it reads apart from the needs-you badges. */
+.escalation-badge, .needs-badge[data-reason="escalation"] { font-size: 11px; font-weight: 600; color: var(--p1); background: transparent; border: 1px dashed currentColor; padding: 0 5px; border-radius: 4px; flex: none; margin: 0; align-self: flex-start; }
 /* Worker-run chips on cards (runs.js); the text carries the meaning */
 .card .runs { display: flex; flex-wrap: wrap; gap: 4px 6px; }
 .run-chip { display: inline-flex; align-items: center; line-height: 1.45; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; border: 1px solid transparent; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
