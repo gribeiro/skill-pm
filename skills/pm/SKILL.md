@@ -164,8 +164,8 @@ Keep it to a few lines, followed by the board link. When the goal is finished or
 
 **Push** (after changing state):
 1. Pull (steps 1-3) so `board.json` has current versions.
-2. `pm board export --board DIR/board.json --json`.
-3. Send each entry of `batches`, in order, with ArtifactData `batch`. If a batch is refused for a version conflict, someone just edited the board: pull again (including the import), and redo the push.
+2. Make another fresh scratch dir `OUT` (e.g. from `mktemp -d`), then `pm board export --board DIR/board.json --out-dir OUT --json`. Each doc's data is written to `OUT/<collection>/<id>.json`, and each `set` entry carries its absolute `file_path` instead of `data`.
+3. Send each entry of `batches`, in order, with ArtifactData `batch`, passing the entries exactly as given (don't open the files or retype their data). If a batch is refused for a version conflict, someone just edited the board: pull again (including the import), and redo the push with a new `OUT`.
 
 `pm` only writes this project's docs.
 

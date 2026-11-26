@@ -567,10 +567,62 @@ def _out(data):
                             ensure_ascii=False)
 
 
+def _check_out_dir(out_dir, force):
+    """Absolute ``out_dir``; refuses a non-directory or (unless ``force``)
+    a non-empty directory, so no stale doc files are mixed in."""
+    path = os.path.abspath(out_dir)
+    if os.path.exists(path):
+        if not os.path.isdir(path):
+            raise ValueError("--out-dir %s exists and is not a directory"
+                             % path)
+        if os.listdir(path) and not force:
+            raise ValueError("--out-dir %s is not empty; use a fresh "
+                             "directory or pass --force" % path)
+    return path
+
+
+def write_doc_files(out, out_dir):
+    """Move each ``set`` write's data into ``out_dir/<coll>/<id>.json``.
+
+    The write gets ``file_path`` (absolute) in place of ``data``; deletes
+    are left alone. ``out`` is an :func:`export_writes` result, changed in
+    place; it also gains ``out_dir``.
+    """
+    sets = [w for b in out["batches"] for w in b if w["op"] == "set"]
+    for w in sets:
+        for part in (w["collection"], w["doc_id"]):
+            if (not part or part in (".", "..") or "/" in part
+                    or os.sep in part or "\0" in part):
+                raise ValueError("cannot use %r as a file name" % part)
+    os.makedirs(out_dir, exist_ok=True)
+    for w in sets:
+        cdir = os.path.join(out_dir, w["collection"])
+        os.makedirs(cdir, exist_ok=True)
+        path = os.path.join(cdir, w["doc_id"] + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(w.pop("data"), f, indent=2, sort_keys=True,
+                      ensure_ascii=False)
+            f.write("\n")
+        w["file_path"] = path
+    out["out_dir"] = out_dir
+    return out
+
+
 def cmd_board_export(ctx, args):
     ctx.require_project()
+    if args.force and not args.out_dir:
+        raise ValueError("--force only applies with --out-dir")
+    out_dir = (_check_out_dir(args.out_dir, args.force)
+               if args.out_dir else None)
     board = load_board(args.board) if args.board else None
-    return _out(export_writes(ctx.conn, ctx.project, board))
+    out = export_writes(ctx.conn, ctx.project, board)
+    if out_dir is not None:
+        try:
+            write_doc_files(out, out_dir)
+        except OSError as e:
+            raise ValueError("cannot write doc files to %s: %s"
+                             % (out_dir, e.strerror or e)) from None
+    return _out(out)
 
 
 def cmd_board_import(ctx, args):
@@ -605,6 +657,11 @@ def register(sub):
                         "match the DB")
     e.add_argument("--board", metavar="FILE",
                    help="saved ArtifactData list output (current board)")
+    e.add_argument("--out-dir", metavar="DIR",
+                   help="write each set's doc data to DIR/<collection>/"
+                        "<doc_id>.json and emit file_path instead of data")
+    e.add_argument("--force", action="store_true",
+                   help="allow a non-empty --out-dir")
     i = cli.add_command(bsub, "import", cmd_board_import,
                         "reconcile board edits into the DB")
     i.add_argument("file", metavar="FILE",
