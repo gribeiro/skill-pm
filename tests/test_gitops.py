@@ -313,5 +313,101 @@ class ReviewTest(GitTestCase):
         self.assertEqual(worktree_paths(repo), wt_before)
 
 
+class MergeBranchTest(GitTestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = repo = self.make_repo()
+        commit(repo, "shared.txt", "line1\nline2\nline3\n")
+
+    def branch(self, name, files, worktree=False):
+        """Create ``name`` from main with ``files`` committed."""
+        if worktree:
+            wt = os.path.join(self.tmp, "wt-" + name.replace("/", "-"))
+            git(self.repo, "worktree", "add", "-q", wt, "-b", name, "main")
+            for f, text in files.items():
+                commit(wt, f, text)
+            return wt
+        git(self.repo, "checkout", "-q", "-b", name)
+        for f, text in files.items():
+            commit(self.repo, f, text)
+        git(self.repo, "checkout", "-q", "main")
+        return None
+
+    def test_success_removes_worktree_and_branch(self):
+        wt = self.branch("pm/feat", {"feat.txt": "f\n"}, worktree=True)
+        self.assertEqual(os.path.realpath(
+            gitops.worktree_for_branch(self.repo, "pm/feat")),
+            os.path.realpath(wt))
+        self.assertIsNone(gitops.worktree_for_branch(self.repo, "pm/none"))
+        before = git(self.repo, "rev-parse", "HEAD")
+        r = gitops.merge_branch(self.repo, "main", "pm/feat",
+                                test_cmd="test -f feat.txt",
+                                message="Merge pm/feat: Feature")
+        self.assertEqual(r["head_before"], before)
+        self.assertEqual(r["merge_sha"], git(self.repo, "rev-parse", "HEAD"))
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "Merge pm/feat: Feature")
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^1"), before)
+        self.assertEqual(r["tests"]["returncode"], 0)
+        self.assertTrue(r["worktree_removed"])
+        self.assertTrue(r["branch_deleted"])
+        self.assertFalse(os.path.exists(wt))
+        self.assertFalse(gitops.branch_exists(self.repo, "pm/feat"))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "feat.txt")))
+
+    def test_dirty_checkout_refused(self):
+        self.branch("pm/feat", {"feat.txt": "f\n"})
+        write(self.repo, "shared.txt", "local edit\n")
+        before = snapshot(self.repo)
+        with self.assertRaises(gitops.MergeError) as cm:
+            gitops.merge_branch(self.repo, "main", "pm/feat")
+        self.assertIn("uncommitted", str(cm.exception))
+        self.assertEqual(snapshot(self.repo), before)
+
+    def test_not_on_base_refused(self):
+        self.branch("pm/feat", {"feat.txt": "f\n"})
+        git(self.repo, "checkout", "-q", "-b", "other")
+        with self.assertRaises(gitops.MergeError) as cm:
+            gitops.merge_branch(self.repo, "main", "pm/feat")
+        self.assertIn("not main", str(cm.exception))
+        self.assertTrue(gitops.branch_exists(self.repo, "pm/feat"))
+
+    def test_conflict_refused(self):
+        self.branch("pm/feat", {"shared.txt": "line1\nBRANCH\nline3\n"})
+        commit(self.repo, "shared.txt", "line1\nMAIN\nline3\n")
+        before = snapshot(self.repo)
+        with self.assertRaises(gitops.MergeError) as cm:
+            gitops.merge_branch(self.repo, "main", "pm/feat")
+        self.assertIn("shared.txt", str(cm.exception))
+        self.assertEqual(cm.exception.info["conflicts"], ["shared.txt"])
+        self.assertEqual(snapshot(self.repo), before)
+
+    def test_failing_tests_roll_back(self):
+        wt = self.branch("pm/feat", {"feat.txt": "f\n"}, worktree=True)
+        before = git(self.repo, "rev-parse", "HEAD")
+        with self.assertRaises(gitops.MergeError) as cm:
+            gitops.merge_branch(self.repo, "main", "pm/feat",
+                                test_cmd="echo boom-output; exit 3")
+        self.assertIn("boom-output", str(cm.exception))
+        self.assertIn("rc 3", str(cm.exception))
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), before)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertTrue(gitops.branch_exists(self.repo, "pm/feat"))
+        self.assertTrue(os.path.isdir(wt))
+
+    def test_from_linked_worktree_uses_main_checkout(self):
+        wt = self.branch("pm/feat", {"feat.txt": "f\n"}, worktree=True)
+        r = gitops.merge_branch(wt, "main", "pm/feat")
+        self.assertEqual(r["repo"], self.repo)
+        self.assertIsNone(r["tests"])
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "feat.txt")))
+
+    def test_no_commits_or_missing_branch(self):
+        git(self.repo, "branch", "pm/empty")
+        with self.assertRaises(gitops.MergeError):
+            gitops.merge_branch(self.repo, "main", "pm/empty")
+        with self.assertRaises(gitops.MergeError):
+            gitops.merge_branch(self.repo, "main", "pm/ghost")
+
 if __name__ == "__main__":
     unittest.main()

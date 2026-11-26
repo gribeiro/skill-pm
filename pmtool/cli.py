@@ -178,7 +178,8 @@ def _project_out(row):
     if row is None:
         return None
     d = dict(row)
-    d["prefers_pr"] = bool(d.get("prefers_pr"))
+    for k in db.BOOL_PROJECT_FIELDS:
+        d[k] = bool(d.get(k))
     return d
 
 
@@ -230,10 +231,12 @@ def fmt_event(e, prefix_len=0):
 
 def fmt_project(p):
     lines = ["project: %s" % p["name"]]
-    for k in ("goal", "base", "test_cmd", "conventions"):
+    for k in ("goal", "base", "test_cmd", "conventions", "max_workers",
+              "worker_model"):
         if p.get(k):
             lines.append("  %s: %s" % (k, p[k]))
-    lines.append("  prefers_pr: %s" % ("yes" if p.get("prefers_pr") else "no"))
+    for k in db.BOOL_PROJECT_FIELDS:
+        lines.append("  %s: %s" % (k, "yes" if p.get(k) else "no"))
     lines.append("  updated: %s" % p["updated"])
     return "\n".join(lines)
 
@@ -242,7 +245,7 @@ def fmt_project(p):
 
 def cmd_project_set(ctx, args):
     fields = {}
-    for k in ("goal", "base", "test_cmd", "conventions", "prefers_pr"):
+    for k in db.PROJECT_FIELDS:
         v = getattr(args, k, None)
         if v is not None:
             fields[k] = v
@@ -274,6 +277,14 @@ def register_project(sub):
     s.add_argument("--conventions")
     s.add_argument("--prefers-pr", dest="prefers_pr",
                    action=argparse.BooleanOptionalAction, default=None)
+    s.add_argument("--auto-merge", dest="auto_merge",
+                   action=argparse.BooleanOptionalAction, default=None,
+                   help="merge branches that pass review without asking "
+                        "(default on)")
+    s.add_argument("--max-workers", dest="max_workers", type=int,
+                   metavar="N", help="workers to run at once (default 6)")
+    s.add_argument("--worker-model", dest="worker_model", metavar="NAME",
+                   help="model for worker agents (default opus)")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 
@@ -584,6 +595,42 @@ def cmd_recover(ctx, args):
              "tasks": results}, "\n".join(lines))
 
 
+def cmd_merge(ctx, args):
+    t = _get_task(ctx, args.slug)
+    root = ctx.repo_root()
+    base = _base_branch(ctx, root)
+    branch = t["branch"] or "pm/" + t["slug"]
+    proj = db.get_project(ctx.conn, ctx.project) or {}
+    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
+                            message="Merge %s: %s" % (branch, t["title"]))
+    short = r["merge_sha"][:7]
+    db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
+                   notes="Merged into %s (%s)" % (base, short))
+    tests = ({"returncode": r["tests"]["returncode"],
+              "seconds": r["tests"]["seconds"]} if r["tests"] else None)
+    db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
+        "branch": branch, "base": base, "merge_sha": r["merge_sha"],
+        "head_before": r["head_before"], "tests": tests,
+        "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
+        "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
+    data = {"project": ctx.project, "slug": t["slug"], "branch": branch,
+            "base": base, "merge_sha": r["merge_sha"], "tests": tests,
+            "worktree_removed": r["worktree_removed"],
+            "branch_deleted": r["branch_deleted"],
+            "warnings": r["warnings"]}
+    if tests is None:
+        ttext = "tests skipped" if args.no_tests else "no test_cmd"
+    else:
+        ttext = "tests passed (%ss)" % tests["seconds"]
+    lines = ["merged %s into %s (%s), %s; %s done"
+             % (branch, base, short, ttext, t["slug"])]
+    if r["worktree_removed"]:
+        lines.append("removed worktree %s" % r["worktree"])
+    lines += ["warning: " + w for w in r["warnings"]]
+    return data, "\n".join(lines)
+
+
 def register_git(sub):
     add_command(sub, "orient", cmd_orient,
                 "repo snapshot plus project open-task counts")
@@ -591,6 +638,11 @@ def register_git(sub):
     r.add_argument("slug")
     r.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command")
+    m = add_command(sub, "merge", cmd_merge,
+                    "merge a reviewed task branch into the base")
+    m.add_argument("slug")
+    m.add_argument("--no-tests", action="store_true",
+                   help="skip the project's test command after merging")
     rc = add_command(sub, "recover", cmd_recover,
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",
