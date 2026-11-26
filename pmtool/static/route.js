@@ -1,5 +1,6 @@
-// PM local board: routing between /, /squads, /squad/<name> and
-// /settings[/<section>] (settings.js; state.section is the section).
+// PM local board: routing between /, /squads, /squad/<name>,
+// /settings[/<section>] (settings.js; state.section is the section) and
+// /triage (triage.js).
 
 import { showNotice } from "/api.js";
 import { refresh, switchProject } from "/poll.js";
@@ -17,6 +18,7 @@ function pagePath() {
 export function parseRoute() {
   var path = pagePath();
   if (/^\/squads\/?$/.test(path)) return { view: "squads", squad: ALL };
+  if (/^\/triage\/?$/.test(path)) return { view: "triage", squad: ALL };
   var s = /^\/settings(?:\/([a-z]+))?\/?$/.exec(path);
   if (s) return { view: "settings", squad: ALL, section: s[1] || "" };
   var m = /^\/squad\/([^\/]+)\/?$/.exec(path);
@@ -32,7 +34,7 @@ export function parseRoute() {
 // active search/quick filters (filter.js registers ui.withFilters, so core
 // doesn't import filter.js); /squads never does, as its filter row is hidden.
 export function routeUrl(view, squad) {
-  var path = view === "squads" ? "/squads" : view === "settings" ? "/settings" + (state.section ? "/" + state.section : "")
+  var path = view === "squads" ? "/squads" : view === "triage" ? "/triage" : view === "settings" ? "/settings" + (state.section ? "/" + state.section : "")
            : squad !== ALL ? "/squad/" + enc(squad) : "/";
   var search = state.project ? "?project=" + enc(state.project) : "";
   if (view === "board" && ui.withFilters) search = ui.withFilters(search);
