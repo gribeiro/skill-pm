@@ -568,7 +568,7 @@ def func(req): ...                 # returns a JSON-able object (200), or (statu
 ```
 
 Routes are namespaced: `api.route("GET", "status", f)` in plugin
-`release-train` serves `GET /api/plugins/release-train/status`. Path
+`release-train` serves `GET /api/x/release-train/status`. Path
 segments may be literals or `{name}` placeholders (`"tasks/{slug}"`); each
 `(method, path)` must be declared in `provides.routes`. Namespacing means
 two plugins can never collide with each other or with core routes.
@@ -584,21 +584,20 @@ guards: JSON content type, 64 KiB cap, Origin check via `_check_origin`),
 Errors follow `BoardHandler._dispatch`: `KeyError` 404, `ValueError` 400,
 `HTTPError` as given, anything else 500 without a traceback.
 
-The kernel also serves `GET /api/plugins`: `{"plugins": [{name, version,
-origin, state, modules: [url...], css: [url...], error}]}` for mounted and
-failed plugins, which is what the board loads.
+The server also serves `GET /api/plugins` (the list the board loads, with
+`modules: [url...]` and `css: [url...]` of mounted plugins; 7.4a).
+`kernel.board_payload()` returns the same URLs for mounted and failed
+plugins.
 
-Board routes and static modules **will build on the conflict-free-lists
-registries** (supervisor task `conflict-free-lists`: registries for routes,
-static modules, CSS and shortcuts in `server.py`/`static/`) once they land:
-the kernel registers its `/api/plugins/...` prefix, `/plugins/...` static
-prefix and modules into those registries instead of needing the server
-edits listed in open question 6. Until then, those edits are the fallback.
+Routes and static files are registered through the conflict-free route
+table (`pmtool/routes/plugins.py`) under `/api/x/...` and served under
+`/x/...`; see 7.4a and `docs/plugins/core-wiring.md` for the one server
+hook still needed.
 
 ### 7.4 Board static modules and CSS
 
 Files live in `<plugin>/static/` and are served at
-`/plugins/<name>/<path>` using the existing `server.resolve_static(path,
+`/x/<name>/<path>` using the existing `server.resolve_static(path,
 root=<plugin>/static)` (it already rejects traversal, dotfiles and symlinks
 out of `root`). Same origin, so the CSP `default-src 'self'` that
 `BoardHandler._send` sets allows them with no change.
@@ -606,9 +605,9 @@ out of `root`). Same origin, so the CSP `default-src 'self'` that
 A module is an ES module exporting `mount`:
 
 ```js
-// <plugin>/static/train.js, served as /plugins/release-train/train.js
+// <plugin>/static/train.js, served as /x/release-train/train.js
 export function mount(board) {
-  // board.api(path, opts): fetch wrapper scoped to /api/plugins/<name>/
+  // board.api(method, path, body): fetch wrapper scoped to /api/x/<name>/
   // board.onEvents(fn):    called with each poll's new events (as runs.js/feed.js get them)
   // board.el, board.state: the helpers core.js exports
   // plus the conflict-free-lists registries once they land (panels, card badges, shortcuts)
@@ -641,8 +640,10 @@ One core hook is still needed, for serving plugin files:
 `docs/plugins/core-wiring.md`.
 
 **Namespaces.** Plugin routes are `METHOD /api/x/<plugin>/<path>` and
-plugin files `GET /x/<plugin>/<file>` (not `/api/plugins/<name>/...` and
-`/plugins/<name>/...`), so a plugin can never shadow a core route or file,
+plugin files `GET /x/<plugin>/<file>` (the first sketch had
+`/api/plugins/<name>/...` and `/plugins/<name>/...`; the kernel's
+recorded URLs and `kernel.board_payload()` use `/x/` too), so a plugin can
+never shadow a core route or file,
 and `/api/plugins` stays free for the list and the toggle. Routes may have
 up to six segments after the plugin name (`pmtool/routes/plugins.py`
 registers one route per depth and method, GET/POST/PUT).
@@ -1158,8 +1159,11 @@ numbers are against `2f00c57`.
    user who needs to bypass a plugin disables it (`pm plugin disable NAME
    --project`). Alternative: a separate `--no-hooks` flag.
 
-6. **Server mounting** (`pmtool/server.py`), unless the conflict-free-lists
-   registries cover it first:
+6. **Server mounting** (`pmtool/server.py`). *Superseded:* the board task
+   uses the route table (`/api/x/<plugin>/...`, `pmtool/routes/plugins.py`)
+   and needs only the `_static` hook for `/x/<plugin>/...` in
+   `docs/plugins/core-wiring.md`. The original proposal, kept for the
+   record:
    - `BoardServer.__init__`, after `self.url = ...` (line 217):
      `from pmtool.plugins import boot; boot.mount_server(self)` (two lines).
    - `_api_get`, first lines (line 411, before the `_route_exists` check):
@@ -1199,7 +1203,9 @@ numbers are against `2f00c57`.
    web page or an agent with `Bash(pm *)` could write the enable records.
    (`plugin.<name>.*` settings stay editable.) Alternatively enforce it in
    `prefs.set_pref` with an `allow_reserved=False` parameter the kernel
-   passes as True.
+   passes as True. *Approved* by the supervisor: the exact patch (a 400
+   from `PUT /api/prefs`, exit 2 from `pm prefs`) is patch 2 of
+   `docs/plugins/core-wiring.md`.
 
 8. **Register `pm plugin`**: add `"pmtool.plugin_cli"` to `cli.PLUGINS`
    (line 37). And README: `tests/test_readme.py` requires every `docs/`

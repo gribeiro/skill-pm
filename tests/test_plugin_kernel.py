@@ -282,7 +282,7 @@ class MountTest(PluginTestCase):
             os.path.join("static", "full.js")))
         self.assertIsNone(k.resolve_static("full", "plugin.py"))
         self.assertEqual(k.board_payload()["plugins"][0]["modules"],
-                         ["/plugins/full/full.js"])
+                         ["/x/full/full.js"])
 
         self.assertTrue(k.unmount("full"))
         self.assertTrue(k.registry_empty())
@@ -327,7 +327,7 @@ class MountTest(PluginTestCase):
         k = self.kernel()
         self.assertEqual(k.load(self.state("skin")), ["skin"])
         self.assertEqual([r.url for r in k.static_files("css")],
-                         ["/plugins/skin/skin.css"])
+                         ["/x/skin/skin.css"])
 
     def test_slow_setup_is_noted(self):
         self.plugin("slow", "def setup(api): pass")
@@ -763,7 +763,7 @@ def setup(api):
         self.assertTrue(boot.sync(force=True))
         self.assertEqual(boot.kernel().mounted, ["srv"])
         self.assertEqual(boot.board_payload()["plugins"][0]["modules"],
-                         ["/plugins/srv/s.js"])
+                         ["/x/srv/s.js"])
 
     def test_singleton_follows_pm_db(self):
         k1 = kernel_mod.current("cli")

@@ -4,17 +4,20 @@ The plugin board feature (task `plugins-board`) is new files only:
 `pmtool/plugins/board.py`, `pmtool/routes/plugins.py`,
 `pmtool/static/plugins.js`, `pmtool/static/plugins-settings.js`,
 `pmtool/static/css/250-plugins.css`. The route table, `/modules.js` and the
-stylesheet list pick those up by themselves. One thing can't be done from
-new files: serving a plugin's board modules and stylesheets at
-`/x/<plugin>/<file>`. A route's answer is always JSON
-(`BoardHandler._api` calls `_send_json`), and the browser refuses to run a
-module script that isn't served with a JavaScript type, so the files need a
-hook in the static file path of `server.py`.
+stylesheet list pick those up by themselves. Two things can't be done from
+new files:
 
-Until the patch below lands, everything else works (plugin API routes,
-`GET /api/plugins`, the Settings > Plugins toggles, unmounting), and the
-board's loader gets a 404 for each plugin module: `plugins.js` catches it
-and shows the "plugin NAME failed" banner, and the board keeps working.
+1. Serving a plugin's board modules and stylesheets at
+   `/x/<plugin>/<file>`. A route's answer is always JSON
+   (`BoardHandler._api` calls `_send_json`), and the browser refuses to run
+   a module script that isn't served with a JavaScript type, so the files
+   need a hook in the static file path of `server.py` (patch 1). Until it
+   lands, everything else works (plugin API routes, `GET /api/plugins`, the
+   Settings > Plugins toggles, unmounting), and the board's loader gets a
+   404 for each plugin module: `plugins.js` catches it, shows the "plugin
+   NAME failed" banner, and the board keeps working.
+2. Keeping the plugin enable records out of reach of the generic prefs
+   writers (`PUT /api/prefs`, `pm prefs set|unset`; patch 2).
 
 ## Patch 1: serve `/x/<plugin>/...` (required)
 
@@ -57,6 +60,110 @@ lands, drop the monkeypatch from `BoardPluginTestCase.setUp`; the tests
 should pass unchanged. `TestCoreWiringDoc` checks that this document still
 shows the lines the test installs.
 
+## Patch 2: reserve the `plugins.` pref namespace (required)
+
+Design open question 7, approved by the supervisor. The enable records
+(`plugins.enabled`, `plugins.disabled`) are ordinary prefs, so today
+`PUT /api/prefs` (any same-origin page) and `pm prefs set|unset` (any agent
+with `Bash(pm *)`) can write them and skip every trust check. Both must
+refuse keys that start with `plugins.`, for setting *and* unsetting.
+Reading (`GET /api/prefs`, `pm prefs get`) stays allowed, and plugin
+settings (`plugin.<name>.<key>`, singular `plugin.`) stay writable. The
+plugin system itself (`pmtool/plugins/state.py`) calls `prefs.set_pref`
+directly and is unaffected.
+
+### 2a. `pmtool/routes/prefs.py`, `put_prefs`
+
+Anchor: the end of the required-field loop,
+`raise HTTPError(400, "field %r is required" % k, field=k)`. Insert after
+the loop (before `project = body.get("project")`):
+
+```diff
+     for k in ("scope", "key", "value"):
+         if k not in body:
+             raise HTTPError(400, "field %r is required" % k, field=k)
++    if str(body["key"]).startswith("plugins."):
++        raise HTTPError(400, "pref keys starting with 'plugins.' are "
++                        "reserved: plugins are enabled and disabled with "
++                        "`pm plugin` or in Settings > Plugins", field="key")
+     project = body.get("project")
+```
+
+A 400 with `field: "key"` (like the other bad-key answers of this route)
+rather than a 403, so the board shows it next to the field.
+
+### 2b. `pmtool/prefs_cli.py`, `cmd_prefs_set` and `cmd_prefs_unset`
+
+Add a helper after `_parse_value` and call it first in both commands. A
+`ValueError` is pm's user error: `pm: error: ...`, exit 2.
+
+```diff
+ def _parse_value(raw):
+     ...
+         return raw
+ 
+ 
++def _writable(key):
++    """Refuse the reserved ``plugins.`` keys (the plugin enable records)."""
++    if str(key).startswith("plugins."):
++        raise ValueError("pref keys starting with 'plugins.' are reserved: "
++                         "use `pm plugin enable|disable NAME`")
++
++
+ def cmd_prefs_get(ctx, args):
+```
+
+```diff
+ def cmd_prefs_set(ctx, args):
++    _writable(args.key)
+     scope, project = _scope(ctx, args)
+```
+
+```diff
+ def cmd_prefs_unset(ctx, args):
++    _writable(args.key)
+     scope, project = _scope(ctx, args)
+```
+
+### 2c. Tests, `tests/test_storage.py`
+
+In `TestPrefsAPI.test_errors`, after `self.put(["not", "an", "object"], 400)`:
+
+```python
+        for key in ("plugins.enabled", "plugins.disabled", "plugins.x"):
+            for value in ({"evil": {}}, None):
+                body = self.put({"scope": "global", "key": key,
+                                 "value": value}, 400)
+                self.assertEqual(body["field"], "key")
+                self.assertIn("reserved", body["error"])
+        self.put({"scope": "project", "project": "alpha",
+                  "key": "plugins.disabled", "value": ["x"]}, 400)
+        # Plugin settings (plugin.<name>.<key>) stay writable.
+        self.put({"scope": "global", "key": "plugin.freeze.frozen",
+                  "value": True})
+        self.assertNotIn("plugins.enabled", self.get("/api/prefs")["prefs"])
+```
+
+In `TestPrefsCLI.test_get_set_unset`, after the `unknown project` check:
+
+```python
+        for argv in (("set", "--global", "plugins.enabled", "{}"),
+                     ("set", "plugins.disabled", '["x"]'),
+                     ("unset", "--global", "plugins.enabled")):
+            code, _, err = self.run_pm("-p", "demo", "prefs", *argv)
+            self.assertEqual(code, 2, argv)
+            self.assertIn("reserved", err)
+        code, out, _ = self.run_pm("-p", "demo", "--json", "prefs", "get")
+        self.assertNotIn("plugins.enabled", json.loads(out)["prefs"])
+        code, _, _ = self.run_pm("-p", "demo", "prefs", "set", "--global",
+                                 "plugin.freeze.frozen", "true")
+        self.assertEqual(code, 0)
+```
+
+`pm plugin enable/disable` and the Settings toggle keep working: their
+tests (`tests/test_plugin_cli.py`, `tests/test_plugin_board.py`) write the
+records through `pmtool.plugins.state`, not through these entry points.
+
 ## Not needed (for the record)
 
 - **Mounting at server start** (`boot.mount_server(self)` in
@@ -74,14 +181,3 @@ shows the lines the test installs.
   registers `x/<plugin>`, `x/<plugin>/<p1>`, ... up to six segments after
   the plugin name, for GET, POST and PUT.
 
-## Related, outside this task
-
-- Open question 7 still stands: `PUT /api/prefs` accepts keys in the
-  `plugins.` namespace, so a same-origin page could write
-  `plugins.enabled` directly and skip the trust checks the Settings toggle
-  makes. Refusing `plugins.*` there (`pmtool/routes/prefs.py`) closes it.
-- `Kernel._mount` and `api.static_url` still record static URLs as
-  `/plugins/<name>/<file>` (and `kernel.board_payload` returns those);
-  the board uses `/x/<name>/<file>` from `pmtool.plugins.board`. A one-line
-  change in each, plus the two expectations in `tests/test_plugin_kernel.py`,
-  would align them.

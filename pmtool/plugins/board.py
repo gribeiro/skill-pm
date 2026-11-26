@@ -73,9 +73,7 @@ def server_kernel(force=False):
         return None
 
 
-def static_url(name, rel):
-    return "/x/%s/%s" % (name, "/".join(urllib.parse.quote(s)
-                                        for s in rel.split("/")))
+static_url = api_mod.static_url  # /x/<name>/<rel>, as the kernel records
 
 
 def _fresh(k):
@@ -136,10 +134,8 @@ def payload():
                "error": error, "can_enable": why is None,
                "enable_note": why, "modules": [], "css": []}
         if status == "mounted":
-            row["modules"] = [static_url(name, r.path)
-                              for r in k.registrations("static", name)]
-            row["css"] = [static_url(name, r.path)
-                          for r in k.registrations("css", name)]
+            row["modules"] = [r.url for r in k.registrations("static", name)]
+            row["css"] = [r.url for r in k.registrations("css", name)]
         rows.append(row)
     return {"plugins": rows, "safe_mode": False}
 
