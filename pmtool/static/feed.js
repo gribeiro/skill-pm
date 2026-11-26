@@ -124,7 +124,8 @@ export function eventParts(ev, taskTitle) {
       x = [plain(d.priority), "owner " + plain(d.owner)];
       if (d.sprint) x.push(plain(d.sprint));
       if (d.squad) x.push("squad " + plain(d.squad));
-      return ["Added ", T, " (" + x.join(", ") + ")"];
+      return [d.source === "local-board" ? "You added " : "Added ", T,
+              (d.source === "local-board" ? " on the board" : "") + " (" + x.join(", ") + ")"];
     case "task_delete":
       return ["Deleted ", T, d.status ? " (was " + lane(d.status) + ")" : ""];
     case "note":
