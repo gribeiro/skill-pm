@@ -127,6 +127,8 @@ class TestEnsure(EnsureTestCase):
         for _ in range(50):  # find 21 consecutive bindable ports
             socks = []
             base = free_port()
+            if base + server.PORT_TRIES > 65536:
+                continue  # the run would pass 65535; pick another base
             try:
                 for p in range(base, base + server.PORT_TRIES):
                     s = socket.socket()
@@ -147,6 +149,22 @@ class TestEnsure(EnsureTestCase):
             out, err = self.pm_fail("serve", "--ensure", "--port", str(base))
         self.assertIn("already in use", err)
         self.assertFalse(os.path.exists(self.state_file))
+
+    def test_port_range_stops_at_65535(self):
+        self.assertTrue(server._port_in_use("127.0.0.1", 65536))
+        self.assertTrue(server._port_in_use("127.0.0.1", 70000))
+        probed = []
+
+        def taken(addr, port):
+            probed.append(port)
+            return True
+        with mock.patch.object(server, "_port_in_use", taken), \
+                mock.patch.object(server, "_adopt", return_value=None):
+            out, err = self.pm_fail("serve", "--ensure", "--port", "65530")
+        self.assertEqual(probed, list(range(65530, 65536)))
+        self.assertIn("65530, 65531, 65532, 65533, 65534, 65535 already in "
+                      "use", err)
+        self.assertNotIn("Overflow", err)
 
     def test_adopts_untracked_server_on_same_db(self):
         first = self.ensure()

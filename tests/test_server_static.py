@@ -6,7 +6,10 @@ import unittest
 from pmtool import server
 from tests.test_server import ServerTestCase
 
-MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js")
+MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
+           "needs.js")
+# Classic scripts loaded with their own tag, outside the module graph.
+SCRIPTS = ("stale.js",)
 MAX_LINES = 400
 IMPORT_RE = re.compile(rb'^import\b[^;]*?\bfrom\s+"([^"]+)";', re.M | re.S)
 
@@ -38,10 +41,10 @@ class TestBoardModules(ServerTestCase):
         # page also works under /squad/<name>.
         on_disk = sorted(f for f in os.listdir(server.STATIC_DIR)
                          if f.endswith(".js"))
-        self.assertEqual(on_disk, sorted(MODULES))
+        self.assertEqual(on_disk, sorted(MODULES + SCRIPTS))
         refs = re.findall(rb'(?:src|href)="([^"]+\.js)"', html)
         self.assertEqual(sorted(r.decode() for r in refs),
-                         sorted("/" + m for m in MODULES))
+                         sorted("/" + m for m in MODULES + SCRIPTS))
 
     def test_imports_resolve_to_served_modules(self):
         seen = set()
@@ -57,12 +60,53 @@ class TestBoardModules(ServerTestCase):
         self.assertEqual(seen, set(MODULES[1:]))
 
     def test_modules_stay_small(self):
-        for name in MODULES:
+        for name in MODULES + SCRIPTS:
             with open(os.path.join(server.STATIC_DIR, name),
                       encoding="utf-8") as f:
                 lines = f.read().count("\n")
             with self.subTest(module=name, lines=lines):
                 self.assertLessEqual(lines, MAX_LINES)
+
+
+class TestNeedsYouStrip(ServerTestCase):
+    def test_strip_container_sits_above_the_lanes_and_starts_hidden(self):
+        _, html = self.request("GET", "/")
+        m = re.search(rb'<section[^>]*\bid="needs-strip"[^>]*>', html)
+        self.assertIsNotNone(m)
+        self.assertIn(b"hidden", m.group(0))
+        self.assertIn(b'aria-labelledby="needs-strip-title"', m.group(0))
+        self.assertLess(html.index(b'id="needs-strip"'),
+                        html.index(b'id="board"'))
+
+    def test_needs_module_exports_and_wiring(self):
+        _, js = self.request("GET", "/needs.js")
+        for name in (b"needsReason", b"byNeedsRank", b"renderNeedsStrip"):
+            self.assertIn(b"export function " + name, js)
+        for reason in (b'"Blocked"', b'"Review"', b'"Assigned to you"'):
+            self.assertIn(reason, js)
+        # The strip rows are real buttons that open the detail sheet.
+        self.assertIn(b'el("button", "needs-row")', js)
+        _, board = self.request("GET", "/board.js")
+        self.assertIn(b'from "/needs.js"', board)
+        self.assertIn(b"renderNeedsStrip(", board)
+
+    def test_rank_matches_the_cli(self):
+        from pmtool import cli
+        _, js = self.request("GET", "/needs.js")
+        m = re.search(rb"var RANK = \{([^}]*)\}", js)
+        self.assertIsNotNone(m)
+        rank = {k.decode(): int(v) for k, v in
+                re.findall(rb"(\w+):\s*(\d+)", m.group(1))}
+        self.assertEqual(rank, cli._NEEDS_YOU_RANK)
+
+    def test_needs_you_rule_matches_the_cli(self):
+        _, js = self.request("GET", "/core.js")
+        m = re.search(rb"export function needsYou\(t\) \{(.*?)\n\}", js,
+                      re.S)
+        self.assertIsNotNone(m)
+        body = m.group(1)
+        for part in (b'"done"', b'"blocked"', b'"review"', b'"you"'):
+            self.assertIn(part, body)
 
 
 if __name__ == "__main__":

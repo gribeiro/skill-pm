@@ -6,10 +6,11 @@ import {
   squadRow, state, switchProject, syncUrl, when
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
+import { badge, needsReason, renderNeedsStrip } from "/needs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
 
 var DRAG_TYPE = "application/x-pm-task";
-var projSel = $("project"), sprintSel = $("sprint");
+var projSel = $("project"), sprintSel = $("sprint"), stripEl = $("needs-strip");
 
 // ------------------------------------------------------------ pickers
 
@@ -93,6 +94,7 @@ export function render() {
     $("squad-missing-text").textContent = state.squadMissing;
   }
   boardEl.hidden = squadsView || missing || noProjects;
+  if (squadsView || missing || noProjects) renderNeedsStrip(stripEl, [], openDetail);
   if (squadsView) { renderSquads(); return; }
 
   var focusedId = document.activeElement && document.activeElement.dataset
@@ -104,6 +106,7 @@ export function render() {
 
   $("needs-count").textContent = String(needs.length);
   $("needs").setAttribute("aria-pressed", state.needsOnly ? "true" : "false");
+  if (!missing && !noProjects) renderNeedsStrip(stripEl, needs, openDetail);
 
   var counts = {};
   var lanes = LANES.map(function (l) {
@@ -167,7 +170,7 @@ function card(t) {
   var head = el("div", "head");
   if (t.priority) head.append(el("span", "pri " + t.priority, t.priority));
   head.append(el("h3", null, t.title || "Untitled task"));
-  if (you) head.append(el("span", "needs-badge", "Needs you"));
+  if (you) head.append(badge(t));
   c.append(head);
   if (t.notes) c.append(el("p", "note", t.notes));
 
@@ -188,7 +191,7 @@ function card(t) {
   c.append(meta);
   c.setAttribute("aria-label", (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") +
                  ", " + (LANE_LABEL[t.status] || t.status) + ", owner " + t.owner +
-                 (you ? ", needs you" : ""));
+                 (you ? ", needs you: " + needsReason(t) : ""));
 
   c.addEventListener("click", function () { openDetail(t.id); });
   c.addEventListener("keydown", function (e) {
