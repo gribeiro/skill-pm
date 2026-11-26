@@ -9,10 +9,12 @@ plugin can always be listed, disabled and removed.
 
 Trust gate (design 5, rule 4; open question 9: trust is granted by the
 user only): ``add`` and ``enable`` make pm run new code as the user, so
-they refuse when ``CLAUDECODE`` is set (an agent is running them) or stdin
-is not a terminal. There is no flag to skip it. ``PM_PLUGIN_TRUST=1``
-(:data:`TRUST_ENV`) is the documented override of the terminal check, for
-tests and scripts the user runs; it never overrides ``CLAUDECODE``.
+they refuse unless the user runs them at a terminal
+(:func:`pmtool.plugin_trust.trust_problem`: never with ``CLAUDECODE`` or
+``PM_AGENT`` set; stdin and stdout must be terminals; ``PM_PLUGIN_TRUST=1``
+skips the terminal check only on a non-default ``PM_DB``). There is no
+flag to skip it. ``enable`` also moves the plugin's trust-gated settings
+from their old ``plugin.<name>.<key>`` prefs (``plugin_trust.migrate_settings``).
 ``disable``, ``remove``, ``list``, ``info`` and ``doctor`` always work.
 
 Dependencies: ``enable NAME`` also enables (and pins) the plugins NAME
@@ -25,15 +27,14 @@ import importlib
 import json
 import os
 import shutil
-import sys
 
-from pmtool import cli, db, gitops
+from pmtool import cli, db, gitops, plugin_trust
 from pmtool.plugins import kernel as kernel_mod
 from pmtool.plugins import manifest as manifest_mod
 from pmtool.plugins import state as state_mod
 
-# Set to 1 to skip the terminal check (tests, the user's own scripts).
-TRUST_ENV = "PM_PLUGIN_TRUST"
+# Set to 1 to skip the terminal check; only works on a non-default PM_DB.
+TRUST_ENV = plugin_trust.TRUST_ENV
 
 # Resolved states of a plugin the user asked to run (record or default).
 WANTED = ("enabled", "mounted", "failed", "blocked", "changed", "unmounted",
@@ -46,18 +47,9 @@ LOG_LINES = 20
 # ---------------------------------------------------------------- helpers
 
 def trust_problem():
-    """None when the user is running this, else why not: ``CLAUDECODE``
-    is set (always refused), or stdin is not a terminal and
-    ``PM_PLUGIN_TRUST`` is not ``1``. Also used by ``pm hooks add``."""
-    if os.environ.get("CLAUDECODE"):
-        return "CLAUDECODE is set, so an agent is running this"
-    if os.environ.get(TRUST_ENV, "").strip() == "1":
-        return None
-    try:
-        tty = sys.stdin is not None and sys.stdin.isatty()
-    except (AttributeError, ValueError, OSError):
-        tty = False
-    return None if tty else "stdin is not a terminal"
+    """None when the user is running this, else why not
+    (:func:`pmtool.plugin_trust.trust_problem`)."""
+    return plugin_trust.trust_problem()
 
 
 def trust_check(args, action):
@@ -66,8 +58,8 @@ def trust_check(args, action):
     if why:
         raise cli.PMError(
             "`pm plugin %s` lets pm run plugin code as you, so only you can "
-            "do it (%s). Run it yourself in a terminal (in Claude Code: "
-            "`! pm plugin %s ...`)" % (action, why, action))
+            "do it (%s). Run `pm plugin %s ...` yourself in a terminal"
+            % (action, why, action))
 
 
 def _project(ctx):
@@ -257,8 +249,10 @@ def _do_enable(ctx, name, origin=None):
     k, st = _resolved(ctx, project)
     target = _pick(k, name, origin)
     plan = _plan_enable(k, st, target)
+    moved = []
     for p, _ in plan:
         state_mod.enable(ctx.conn, p.manifest, project)
+        moved += plugin_trust.migrate_settings(ctx.conn, p.manifest)
     k2, st2 = _resolved(ctx, project)
     final = k2.plugins.get(name)
     deps = [{"name": p.name, "origin": p.origin, "version": p.version,
@@ -268,8 +262,18 @@ def _do_enable(ctx, name, origin=None):
             "enabled": [p.name for p, _ in plan],
             "dependencies": deps,
             "state": final.state if final is not None else None,
-            "error": final.error if final is not None else None}
+            "error": final.error if final is not None else None,
+            "moved_settings": moved}
     lines = []
+    for mv in moved:
+        where = "project %s" % mv["project"] if mv["project"] else "global"
+        if mv["kept"]:
+            lines.append("moved %s to %s (%s), check it: %s"
+                         % (mv["from"], mv["to"], where,
+                            json.dumps(mv["value"], sort_keys=True)))
+        else:
+            lines.append("dropped old %s (%s): %s is already set"
+                         % (mv["from"], where, mv["to"]))
     if deps:
         lines.append("%s requires %s; enabling %s too: %s"
                      % (name, ", ".join(sorted(target.manifest.requires)),
@@ -358,8 +362,10 @@ def _settings(ctx, m, project):
             stored = prefs.get_prefs(ctx.conn, None)
     out = {}
     for key, spec in sorted(m.settings.items()):
-        pk = "plugin.%s.%s" % (m.name, key)
+        pk = manifest_mod.setting_pref_key(m.name, key, spec)
         item = {"key": pk, "type": spec["type"],
+                "trusted": spec.get("trusted") is True,
+                "set_with": spec.get("set_with"),
                 "default": manifest_mod.setting_default(spec),
                 "description": spec.get("description"),
                 "scope": spec.get("scope", "both"), "stored": pk in stored,
@@ -416,9 +422,11 @@ def cmd_info(ctx, args):
                      % (rec.get("origin"), rec.get("version"),
                         rec.get("path"), rec.get("digest") or "no digest"))
     for key, s in data["settings"].items():
-        lines.append("  setting %s = %s%s%s" % (
+        lines.append("  setting %s = %s%s%s%s" % (
             key, json.dumps(s["value"]),
             "" if s["stored"] else " (default)",
+            "  [trust-gated: %s]" % (s["set_with"] or "plugin command")
+            if s["trusted"] else "",
             "  [stored value ignored: %s]" % s["error"] if s["error"] else ""))
     for c in rows[1:]:
         lines.append("  also:     %s %s at %s (%s)"

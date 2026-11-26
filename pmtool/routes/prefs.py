@@ -14,7 +14,8 @@ def get_prefs(req):
 @route("PUT", "prefs", doc="""{scope, project?, key, value}:
        ``prefs.set_pref``; ``value`` null deletes; 200 + the GET payload for
        that project. Bad scope/key/value -> 400, unknown project -> 404,
-       a reserved ``plugins.`` key -> 403""")
+       a reserved ``plugins.`` key or a plugin's trust-gated setting
+       (``prefs.check_writable``) -> 403""")
 def put_prefs(req):
     """Set (or, with ``value: null``, delete) one pref; returns the
     ``GET /api/prefs`` payload of its project."""
@@ -27,10 +28,10 @@ def put_prefs(req):
     for k in ("scope", "key", "value"):
         if k not in body:
             raise HTTPError(400, "field %r is required" % k, field=k)
-    if prefs.reserved(body["key"]):
-        raise HTTPError(403, "%s is reserved: plugins are enabled and "
-                        "disabled with `pm plugin`" % body["key"],
-                        field="key")
+    try:
+        prefs.check_writable(body["key"])
+    except PermissionError as e:
+        raise HTTPError(403, str(e), field="key")
     project = body.get("project")
     if project is not None and not isinstance(project, str):
         raise HTTPError(400, "field 'project' must be a string",

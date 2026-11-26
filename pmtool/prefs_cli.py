@@ -7,7 +7,7 @@ view: global, overridden by the project's).
 
 import json
 
-from pmtool import cli, prefs
+from pmtool import cli, gitops, prefs
 
 
 def _scope(ctx, args):
@@ -50,15 +50,19 @@ def cmd_prefs_get(ctx, args):
     return view, "\n".join(lines) or "no prefs set"
 
 
-def _writable(key):
+def _writable(ctx, key):
     try:
-        return prefs.check_writable(key)
+        root = gitops.repo_root(ctx.repo)
+    except (cli.PMError, gitops.GitError, OSError):
+        root = None
+    try:
+        return prefs.check_writable(key, root)
     except PermissionError as e:
         raise cli.PMError(str(e))
 
 
 def cmd_prefs_set(ctx, args):
-    _writable(args.key)
+    _writable(ctx, args.key)
     scope, project = _scope(ctx, args)
     value = _parse_value(args.value)
     if value is None:
@@ -70,7 +74,7 @@ def cmd_prefs_set(ctx, args):
 
 
 def cmd_prefs_unset(ctx, args):
-    _writable(args.key)
+    _writable(ctx, args.key)
     scope, project = _scope(ctx, args)
     removed = prefs.unset_pref(ctx.conn, scope, args.key, project)
     return ({"scope": scope, "project": project, "key": args.key,

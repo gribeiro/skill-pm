@@ -548,7 +548,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
             d = self.pj("squad", "launch", "api", "--dry-run")
             text = self.pm("squad", "launch", "api", "--dry-run")
         self.assertEqual(d["env"], {"PM_DB": os.path.abspath(self.dbfile),
-                                    "PM_HOME": self.home})
+                                    "PM_HOME": self.home, "PM_AGENT": "1"})
         for name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
                      "CLAUDE_CODE_MESSAGING_SOCKET",
                      "CLAUDE_CODE_MESSAGING_TOKEN",

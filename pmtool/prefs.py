@@ -19,8 +19,13 @@ which plugins may run (``plugins.enabled``, ``plugins.disabled``). Only
 ``pm plugin ...`` and the plugin kernel write them (through
 :func:`set_pref` directly); ``pm prefs set|unset`` and ``PUT /api/prefs``
 refuse them (:func:`check_writable`), so neither a web page nor an agent
-with ``pm prefs`` can grant a plugin trust. ``plugin.<name>.<key>``
-(singular) are plugin settings and stay writable.
+with ``pm prefs`` can grant a plugin trust. The same prefix holds
+trust-gated plugin settings, ``plugins.<name>.<key>`` (a manifest setting
+with ``"trusted": true``, such as the hooks-bridge's ``files``: it decides
+what code runs), written only by that plugin's own trust-checked command
+(``pmtool.plugin_trust``). Other plugin settings, ``plugin.<name>.<key>``
+(singular), stay writable; the old ``plugin.`` key of a trust-gated
+setting is refused too, so the refusal names the command to use.
 """
 
 import re
@@ -51,9 +56,18 @@ def reserved(key):
     return isinstance(key, str) and key.startswith(RESERVED_PREFIX)
 
 
-def check_writable(key):
+def check_writable(key, repo_root=None):
     """``key`` if ``pm prefs`` / ``PUT /api/prefs`` may write it, else
-    PermissionError (a reserved ``plugins.`` key)."""
+    PermissionError: a reserved ``plugins.`` key, or the old
+    ``plugin.<name>.<key>`` of an installed plugin's trust-gated setting
+    (``repo_root``: also look at that repo's project plugins). The message
+    says which command to run instead."""
+    if isinstance(key, str) and key.count(".") == 2 and (
+            reserved(key) or key.startswith("plugin.")):
+        from pmtool import plugin_trust
+        why = plugin_trust.setting_refusal(key, repo_root)
+        if why:
+            raise PermissionError(why)
     if reserved(key):
         raise PermissionError(
             "%s is reserved: which plugins may run is changed with `pm "
