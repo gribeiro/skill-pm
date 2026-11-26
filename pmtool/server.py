@@ -78,6 +78,9 @@ API (all JSON; errors are ``{"error": "..."}``)::
     GET  /api/code/<project>                  per-task card chips: {slug:
                                               {merged, into} or {commits,
                                               branch}} (``gitlinks``)
+    *    /api/models[/<name>[/test|/key]]     the worker-model registry
+                                              (GET/POST/DELETE, PUT/DELETE
+                                              .../key); see ``model_api``
     GET  /api/code/<project>/<slug>           the task's branch, ahead/behind,
                                               commits, diff stat, merge and a
                                               diff command; read-only git,
@@ -276,6 +279,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def _dispatch(self, func):
         try:
             self._check_host()
+            # Worker-model registry (/api/models...): all methods, routed
+            # and documented in pmtool/model_api.py.
+            from pmtool import model_api
+            if model_api.owns(self.path):
+                model_api.handle(self)
+                return
             func()
         except HTTPError as e:
             if self.command not in ("GET", "HEAD"):

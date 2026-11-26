@@ -47,7 +47,7 @@ Each worker start and its reviewed outcome are recorded as a run (`pm run start`
 
 - **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
 - **`auto_push`** is a per-project flag (default off). When on, `pm merge` pushes the base branch (only it, never forced) to its upstream, or `origin`, after each successful merge; `--no-push` skips one. If a push is rejected or fails, the merge stays, a `push_failed` event is logged and later merges don't push until you run `pm project set --auto-push` again.
-- **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`.
+- **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`. It must be an enabled model in the registry (see [Models and API keys](#models-and-api-keys)); `opus`, `sonnet` and `haiku` are there from the start.
 
 ### Steering it
 
@@ -199,6 +199,23 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 
+### Models and API keys
+
+| command | does |
+|---|---|
+| `pm model list [--enabled\|--disabled]` / `pm model show NAME` | the registry: provider, model id, base URL, whether a key is stored (and its last 4 characters), who uses it |
+| `pm model add NAME --provider anthropic\|openai\|openai-compatible\|command --model-id ID [--base-url URL] [--api-key-env VAR] [--runner CMD] [--option K=V ...] [--preset openai\|ollama\|lmstudio] [--disabled]` | register a model; a preset fills the provider and base URL |
+| `pm model update NAME [same flags] [--unset-option K ...]` | change a model; `--option` merges into its options |
+| `pm model enable NAME` / `pm model disable NAME` | turn a model on or off (disabling one in use is refused) |
+| `pm model remove NAME` | delete a model and its stored key (refused while a project or squad uses it) |
+| `pm model set-key NAME` / `pm model clear-key NAME` | store an API key, read from stdin when piped (`pbpaste \| pm model set-key gpt`) or a hidden prompt; delete it |
+| `pm model test NAME` | check it works: `GET {base_url}/models` with the key (5 s timeout), says whether the model id is listed; exits 1 on failure |
+
+- Presets: `openai` = provider `openai`, `https://api.openai.com/v1`, `--api-key-env OPENAI_API_KEY`; `ollama` = `openai-compatible`, `http://localhost:11434/v1`; `lmstudio` = `openai-compatible`, `http://localhost:1234/v1`. A local (loopback) server is tested without a key. `opus`, `sonnet` and `haiku` run through Claude Code's Agent tool (runner `agent`) and need no key.
+- **Where keys live.** On macOS, in your login Keychain: a generic password with service `claude-pm` and account = the model name (see it in Keychain Access, or `security find-generic-password -s claude-pm -a NAME`). Elsewhere, or with `PM_SECRETS=file`, or when `PM_DB` points at a non-default database, in `secrets.json` next to the database (`~/.claude/pm/secrets.json` by default), mode 0600, in plain text protected by file permissions; `pm` warns if its permissions are too open. `PM_SECRETS=keychain` forces the Keychain. The database holds only whether a key is stored and its last 4 characters.
+- **Removing a key:** `pm model clear-key NAME`, or `pm model remove NAME` (removes the model too). By hand: `security delete-generic-password -s claude-pm -a NAME`, or delete the entry from `secrets.json`.
+- An env var named with `--api-key-env` wins over the stored key when it is set. Keys are write-only: no command, API response, event or log shows one, only `has_key` and the last 4 characters. On macOS the key reaches `security` on its stdin (`security -i`), never on a command line.
+
 ### Squad commands
 
 | command | does |
@@ -299,6 +316,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
+| `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
+| `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
+| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}` |
+| `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
