@@ -21,7 +21,8 @@ MODULES = ("app.js", "core.js",
            "filter.js",
            "keys.js",
            "phone.js",
-           "reconcile.js")
+           "reconcile.js",
+           "code.js")
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js", "theme.js")
 MAX_LINES = 400

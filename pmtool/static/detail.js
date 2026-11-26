@@ -7,6 +7,7 @@ import { ESCALATION_TITLE, needsReason, reasonKey } from "/needs.js";
 import { isAlert, sentence } from "/feed.js";
 import { isRunEvent, showRuns } from "/runs.js";
 import { renderDeps } from "/deps.js";
+import { renderCode } from "/code.js";
 
 var dialog = $("detail");
 var writeSeq = 0;
@@ -166,6 +167,7 @@ export function renderDetail() {
   }
 
   renderDeps(t, openChained);
+  renderCode(t);
 
   // Status, owner and (when its select shows) sprint are edited above.
   var fields = [["Branch", t.branch || "—"]];
