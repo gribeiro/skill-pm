@@ -157,7 +157,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
-| `pm merge SLUG [--no-tests] [--no-push] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
+| `pm merge SLUG [--no-tests] [--no-push] [--no-serve] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
 | `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
@@ -173,7 +173,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 **`pm merge`** merges a reviewed branch into the base in the main checkout (`--no-ff`), runs `test_cmd` (unless `--no-tests`), and rolls back its own merge if tests fail.
 
-- On success it deletes the branch and its worktree, marks the task done, and pushes the base if `auto_push` is on (`--no-push` skips that once).
+- On success it deletes the branch and its worktree, marks the task done, and pushes the base if `auto_push` is on (`--no-push` skips that once), and restarts the board server if the merge changed its code (`--no-serve` skips that).
 - It refuses if the checkout is dirty, not on the base, or the merge would conflict.
 - It also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; other checks still apply. It closes the task's open worker run as `ok`.
 - `--into squad/NAME` merges into a squad's integration branch instead (see [Integration branches](#integration-branches)).
@@ -256,7 +256,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 | `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
 | `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
 | `pm squad resume NAME [--message TEXT]` | relaunch a stopped lead with `--resume <session>` |
-| `pm squad integrate NAME [--no-tests] [--no-push]` | review a squad's integration branch and merge it into the base |
+| `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve]` | review a squad's integration branch and merge it into the base |
 
 The details are under [Squads](#squads) below.
 
@@ -312,7 +312,7 @@ System / Light / Dark buttons at the right of the header (in the Filters disclos
 
 The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting.
 
-`/api/info` reports a `build` fingerprint of the code the server started with. `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and the page reloads itself when the build changes, or shows "The board server is out of date" when a route it needs is missing. If you see that banner, run `pm serve --ensure`.
+`/api/info` reports a `build` fingerprint of the code the server started with (`/api/build` adds the code on disk and `stale`). `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and so do `pm merge` and `pm squad integrate` after a merge into the base (`board: {restarted, url, reason}` in their output; `--no-serve` skips it). The page then reloads itself once nothing would be lost (no dialog, menu or typed text, and you idle for a few seconds), keeping the URL, scroll, sprint and focused card; until then it shows "A new version of the board is ready" with a Reload button. "The board server is out of date" shows only when the server stays older than the files with nothing to restart it; then run `pm serve --ensure`.
 
 ### Settings
 

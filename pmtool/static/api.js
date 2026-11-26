@@ -26,10 +26,24 @@ export function api(method, path, body) {
 
 // ------------------------------------------------------------ status UI
 
-export function setLive(s) {
-  var node = $("live");
-  node.dataset.state = s;
+// "reconnecting" shows only once it has lasted liveTiming.graceMs, so a
+// server restart after a merge (about a second) doesn't flash it.
+export var liveTiming = { graceMs: 4000 };
+var liveTimer = null;
+
+function showLive(s) {
+  $("live").dataset.state = s;
   $("live-text").textContent = s;
+}
+
+export function setLive(s) {
+  if (s === "reconnecting" && liveTimer) return; // grace period running
+  if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+  if (s === "reconnecting" && $("live").dataset.state !== s && liveTiming.graceMs > 0) {
+    liveTimer = setTimeout(function () { liveTimer = null; showLive(s); }, liveTiming.graceMs);
+    return;
+  }
+  showLive(s);
 }
 
 export function showNotice(msg) {

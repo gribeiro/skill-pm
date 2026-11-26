@@ -511,7 +511,13 @@ def cmd_merge_many(ctx, args):
         tasks = _candidates(ctx, args, root, base)
         if args.prepare:
             return _prepare(ctx, args, root, base, tasks)
-        return _batch(ctx, args, root, base, tasks)
+        data, text = _batch(ctx, args, root, base, tasks)
+    if not data["merged"]:
+        return data, text
+    from pmtool import board_refresh
+    lines = [text]
+    board_refresh.after_merge(args, data, lines)
+    return data, "\n".join(lines)
 
 
 def _prepare(ctx, args, root, base, tasks):

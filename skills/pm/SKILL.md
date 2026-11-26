@@ -92,7 +92,7 @@ pm orient --json
 pm recover --json
 ```
 
-- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). `--ensure` restarts a server that runs older code than the checkout (`restarted` in its output). Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails, mention the error in one line and carry on; the user can still steer through chat.
+- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). `--ensure` restarts a server that runs older code than the checkout (`restarted` in its output). You don't need to run it after merges: `pm merge` and `pm squad integrate` restart the board when they changed its code (`board` in their output), and open pages reload themselves. Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails, mention the error in one line and carry on; the user can still steer through chat.
 
 - **Not a git repo:** say so, and offer to work on a repo the user names (look for likely ones under `~/projects`). Workers need a repo.
 - **Repo with no commits:** workers can't branch from it. Offer to make an initial commit.
