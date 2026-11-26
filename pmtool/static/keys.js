@@ -1,6 +1,11 @@
 // PM local board: moving cards without dragging (WCAG 2.2 SC 2.5.7).
 //   - a "Move" button on each card opens a menu of the other lanes;
-//   - arrow keys walk the cards, Shift+Left/Right moves the focused card;
+//   - arrow keys walk the cards (their title buttons), Shift+Left/Right
+//     moves the focused card;
+//   - a roving tabindex: only one card's title and Move button are in the
+//     Tab order (the last focused card, else the first card), so Tab stops
+//     don't grow with the number of cards;
+//   - the "Skip to In progress" link focuses that lane's first card;
 //   - `?` opens the shortcuts dialog;
 //   - a role="status" announcer confirms each move or its rollback.
 // Moves go through detail.js's optimistic edit(). The board re-renders on
@@ -12,7 +17,8 @@ import { edit } from "/detail.js";
 
 var menu = $("move-menu"), live = $("announcer"), help = $("shortcuts");
 var open = null;      // {id, button} while the Move menu is open
-var lastFocus = null; // {id, move} for the card or Move button that had focus
+var lastFocus = null; // {id, move} for the card title or Move button that had focus
+var rove = null;      // id of the card whose title and Move button are tabbable
 var helpReturn = null;
 
 function name(t) { return t.title || t.slug || "Untitled task"; }
@@ -41,7 +47,7 @@ export function announce(msg) {
 
 function nodeFor(id, move) {
   var sel = move ? '.move[data-move="' + cssEscape(id) + '"]'
-                 : '.card[data-id="' + cssEscape(id) + '"]';
+                 : '.card-title[data-id="' + cssEscape(id) + '"]';
   return boardEl.querySelector(sel);
 }
 
@@ -77,6 +83,7 @@ export function moveButton(t) {
   var b = el("button", "move", "Move");
   b.type = "button";
   b.draggable = false;
+  b.tabIndex = -1; // roving: see applyRoving()
   b.dataset.move = t.id;
   b.setAttribute("aria-label", "Move " + name(t));
   b.setAttribute("aria-haspopup", "menu");
@@ -195,11 +202,33 @@ function onMenuKey(e) {
 
 // ------------------------------------------------------------ board keys
 
-function cardsIn(lane) { return Array.prototype.slice.call(lane.querySelectorAll(".card")); }
+function cardsIn(lane) { return Array.prototype.slice.call(lane.querySelectorAll(".card-title")); }
+
+// Roving tabindex: tabindex 0 on one card's title and Move button, -1 on
+// every other card's. board.js renders them all at -1.
+function applyRoving() {
+  var t = (rove && nodeFor(rove, false)) || boardEl.querySelector(".card-title");
+  boardEl.querySelectorAll('.card-title[tabindex="0"], .move[tabindex="0"]').forEach(function (n) {
+    if (!t || !t.closest(".card").contains(n)) n.tabIndex = -1;
+  });
+  if (!t) return;
+  t.tabIndex = 0;
+  var m = t.closest(".card").querySelector(".move");
+  if (m) m.tabIndex = 0;
+}
+
+function skipToDoing(e) {
+  e.preventDefault();
+  var lane = boardEl.querySelector('.lane[data-status="in_progress"]');
+  if (!lane) return;
+  var t = lane.querySelector(".card-title");
+  if (t) { rove = t.dataset.id; applyRoving(); }
+  (t || lane).focus();
+}
 
 function onBoardKey(e) {
   var c = e.target, k = e.key;
-  if (!c.classList || !c.classList.contains("card") || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!c.classList || !c.classList.contains("card-title") || e.altKey || e.ctrlKey || e.metaKey) return;
   var horiz = k === "ArrowLeft" || k === "ArrowRight";
   if (!horiz && k !== "ArrowUp" && k !== "ArrowDown") return;
   if (e.shiftKey && !horiz) return;
@@ -232,14 +261,17 @@ function track(e) {
   var n = e.target;
   if (menu.contains(n)) return;
   if (!boardEl.contains(n) || !n.classList) { lastFocus = null; return; }
-  if (n.classList.contains("card")) lastFocus = { id: n.dataset.id, move: false };
+  if (n.classList.contains("card-title")) lastFocus = { id: n.dataset.id, move: false };
   else if (n.classList.contains("move")) lastFocus = { id: n.dataset.move, move: true };
-  else lastFocus = null;
+  else { lastFocus = null; return; }
+  if (rove !== lastFocus.id) { rove = lastFocus.id; applyRoving(); }
 }
 
 // After every board render (a MutationObserver on #board): re-anchor the
-// open menu, and put focus back on the same task's card or Move button.
+// open menu, pick the tabbable card, and put focus back on the same task's
+// card title or Move button.
 function afterRender() {
+  applyRoving();
   if (open) {
     var b = anchor(), t = findTask(open.id);
     if (!b || !t) closeMenu(false);
@@ -279,6 +311,7 @@ function onHelpClosed() {
 }
 
 export function bindKeys() {
+  $("skip-board").addEventListener("click", skipToDoing);
   boardEl.addEventListener("keydown", onBoardKey);
   menu.addEventListener("keydown", onMenuKey);
   menu.addEventListener("click", function (e) {

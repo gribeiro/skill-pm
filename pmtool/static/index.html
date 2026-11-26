@@ -25,6 +25,7 @@
 <link rel="modulepreload" href="/phone.js">
 </head>
 <body>
+<a class="skip-link" href="#board" id="skip-board">Skip to In progress</a>
 <header class="top">
   <div class="wrap bar">
     <h1><a href="/" data-route>PM Board</a></h1>
@@ -60,7 +61,7 @@
       <button type="button" class="chip" data-group="owner" data-value="worker" aria-pressed="false">worker</button>
       <button type="button" class="chip" data-group="owner" data-value="you" aria-pressed="false">you</button>
     </div>
-    <span class="filter-count" id="filter-count" role="status" hidden></span>
+    <span class="filter-count" id="filter-count" hidden></span>
     <button type="button" class="link" id="filter-clear" hidden>Clear filters</button>
   </div>
   <div class="wrap notice" id="notice" role="alert" hidden>
@@ -87,7 +88,7 @@
         <h2 id="sprint-name"></h2>
         <span class="sprint-status" id="sprint-status" hidden></span>
         <span class="sprint-dates" id="sprint-dates"></span>
-        <span class="sprint-count"><span id="sprint-done" aria-live="polite"></span> <span class="muted" id="sprint-scope"></span></span>
+        <span class="sprint-count"><span id="sprint-done"></span> <span class="muted" id="sprint-scope"></span><span class="sr-only" id="sprint-live" aria-live="polite"></span></span>
       </div>
       <p class="sprint-goal" id="sprint-goal" hidden></p>
       <div class="sprint-bar" id="sprint-bar" role="img"></div>
@@ -99,7 +100,7 @@
     </section>
     <section class="needs-strip" id="needs-strip" aria-labelledby="needs-strip-title" hidden></section>
     <div class="board-layout">
-    <div class="board" id="board" aria-label="Task lanes"></div>
+    <div class="board" id="board" role="group" aria-label="Task lanes"></div>
     <aside class="activity" id="activity" aria-labelledby="activity-title">
       <div class="activity-head">
         <h2 id="activity-title">Activity</h2>
@@ -192,6 +193,7 @@
       <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Card in the lane to the left or right</dd>
       <dt><kbd>Shift</kbd> + <kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Move the card to the lane to the left or right</dd>
       <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Open the card</dd>
+      <dt><kbd>Tab</kbd></dt><dd>The card&rsquo;s Move button, then out of the lanes</dd>
     </dl>
     <h3>Move menu (the card&rsquo;s Move button)</h3>
     <dl class="keys">

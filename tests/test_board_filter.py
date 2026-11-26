@@ -133,12 +133,15 @@ class TestFilterFunctions(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, tmp)
-        src = read("filter.js").replace('from "/core.js"', 'from "./core.mjs"')
+        src = read("filter.js").replace('from "/core.js"', 'from "./core.mjs"') \
+                               .replace('from "/keys.js"', 'from "./keys.mjs"')
         # The module reads its controls at load; none exist here.
         src = src.replace('var row = $("filter-row"), box = $("filter-q");', "var row = null, box = null;")
         # Expose the internal setter so the needle follows the filters.
         src += "\nexport { setFilters as _setFilters };\n"
-        for name, text in (("filter.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN)):
+        files = (("filter.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN),
+                 ("keys.mjs", "export function announce() {}\n"))
+        for name, text in files:
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
                 f.write(text)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True,

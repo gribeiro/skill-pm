@@ -46,7 +46,15 @@ export function onEvents(events) {
   if (events.some(function (e) { return KINDS.test(e.kind || ""); })) loadRuns();
 }
 
+// Right after a project switch, state.sprint still names the old project's
+// sprint until refresh() has the new project's sprint list (and the sprint
+// picker its default); asking then would 404. refresh() sets squadsFor.
+function scopeReady() {
+  return state.project === ALL || state.squadsFor === state.project;
+}
+
 function loadRuns() {
+  if (!scopeReady()) return Promise.resolve();
   if (inflight) { again = true; return inflight; }
   var sk = scopeKey(), sprint = sprintParam();
   var projects = state.project !== ALL ? [state.project]

@@ -38,6 +38,43 @@ function stat(label, n, cls) {
   return s;
 }
 
+var ESC_HINT = "waiting on the supervisor PM";
+
+function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+function findTask(slug) {
+  return state.tasks.filter(function (x) { return x.slug === slug; })[0];
+}
+
+// A task title (or its slug when it is not loaded) that opens its sheet.
+function taskButton(slug, title) {
+  var b = el("button", "link task-link", title || slug);
+  b.type = "button";
+  b.addEventListener("click", function () {
+    var task = findTask(slug);
+    if (task) openDetail(task.id);
+  });
+  return b;
+}
+
+// Blocked tasks owned by pm: they wait on the supervisor PM, not on you.
+function escalationList(slugs) {
+  var box = el("div", "running squad-escalations");
+  var h = el("h3", null, "Escalations");
+  h.append(el("span", "muted", " · " + ESC_HINT));
+  box.append(h);
+  var ul = el("ul");
+  slugs.forEach(function (slug) {
+    var task = findTask(slug);
+    var li = el("li");
+    li.dataset.slug = slug;
+    li.append(taskButton(slug, task && task.title));
+    ul.append(li);
+  });
+  box.append(ul);
+  return box;
+}
+
 function squadCard(r) {
   var c = el("article", "squad-card" + (r.supervisor ? " supervisor" : ""));
   c.dataset.squad = r.name;
@@ -69,8 +106,14 @@ function squadCard(r) {
 
   var counts = r.counts || {};
   var stats = el("div", "stats");
-  stats.append(stat("needs you", r.needs_you || 0, "you"),
-               stat("in progress", counts.in_progress || 0),
+  stats.append(stat("needs you", r.needs_you || 0, "you"));
+  var esc = r.escalations || 0;
+  if (esc) {
+    var e = stat(esc === 1 ? "escalation" : "escalations", esc, "escalated");
+    e.title = plural(esc, "blocked task") + " " + ESC_HINT;
+    stats.append(e);
+  }
+  stats.append(stat("in progress", counts.in_progress || 0),
                stat("ready", (r.ready || []).length),
                stat("blocked", counts.blocked || 0, "blocked"),
                stat("review", counts.review || 0));
@@ -88,19 +131,15 @@ function squadCard(r) {
     var ul = el("ul");
     running.forEach(function (t) {
       var li = el("li");
-      var b = el("button", "link task-link", t.title || t.slug);
-      b.type = "button";
-      b.addEventListener("click", function () {
-        var task = state.tasks.filter(function (x) { return x.slug === t.slug; })[0];
-        if (task) openDetail(task.id);
-      });
-      li.append(b);
+      li.append(taskButton(t.slug, t.title));
       if (t.owner) li.append(el("span", "muted small", " " + t.owner));
       ul.append(li);
     });
     run.append(ul);
   }
   c.append(run);
+  var escTasks = r.escalation_tasks || [];
+  if (escTasks.length) c.append(escalationList(escTasks));
   c.append(routeLink("Open board →", routeUrl("board", r.name), "open-board"));
   return c;
 }
@@ -115,11 +154,15 @@ export function renderSquads() {
   squadsGrid.hidden = !any;
   if (!any) { squadsGrid.textContent = ""; $("summary").textContent = ""; return; }
   squadsGrid.replaceChildren.apply(squadsGrid, rows.map(squadCard));
-  var open = 0, done = 0, needs = 0;
-  rows.forEach(function (r) { open += r.open_total || 0; done += r.done || 0; needs += r.needs_you || 0; });
+  var open = 0, done = 0, needs = 0, esc = 0;
+  rows.forEach(function (r) {
+    open += r.open_total || 0; done += r.done || 0;
+    needs += r.needs_you || 0; esc += r.escalations || 0;
+  });
   var n = rows.filter(function (r) { return !r.supervisor; }).length;
-  $("summary").textContent = [n + (n === 1 ? " squad" : " squads"), open + " open",
-                              done + " done", needs + " need you"].join(" · ");
+  var parts = [plural(n, "squad"), open + " open", done + " done", needs + " need you"];
+  if (esc) parts.push(plural(esc, "escalation"));
+  $("summary").textContent = parts.join(" · ");
 }
 
 export function bindSquads() {
