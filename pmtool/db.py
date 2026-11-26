@@ -16,7 +16,8 @@ PRIORITIES = ("P0", "P1", "P2")
 OWNERS = ("pm", "worker", "you")
 
 PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
-                  "auto_merge", "max_workers", "worker_model", "auto_push")
+                  "auto_merge", "max_workers", "worker_model", "auto_push",
+                  "archive_after_days")
 BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge", "auto_push")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
                "notes", "depends_on", "sprint", "squad", "labels")
@@ -218,6 +219,142 @@ MIGRATIONS = [
     # and de-duplicated (see clean_labels); existing tasks get [].
     """
     ALTER TABLE tasks ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';
+    """,
+    # v7: storage for the board features (see docs/storage.md). Additive
+    # only. Task-linked rows (comments, task favourites, inbox items about a
+    # task) cascade when the task is deleted. models is seeded with the
+    # Claude aliases plus any worker_model already in use; it never holds an
+    # API key (has_key / key_hint describe a key kept elsewhere).
+    """
+    ALTER TABLE projects ADD COLUMN archive_after_days INTEGER NOT NULL
+        DEFAULT 14;
+    CREATE TABLE comments (
+        id INTEGER PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        author TEXT NOT NULL CHECK (author IN ('you','pm','worker')),
+        body TEXT NOT NULL,
+        created TEXT NOT NULL,
+        edited TEXT
+    );
+    CREATE INDEX idx_comments_task ON comments(task_id, id);
+    CREATE TABLE sprint_updates (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL,
+        sprint TEXT NOT NULL,
+        health TEXT NOT NULL
+            CHECK (health IN ('on-track','at-risk','off-track')),
+        body TEXT NOT NULL DEFAULT '',
+        author TEXT NOT NULL CHECK (author IN ('you','pm','worker')),
+        created TEXT NOT NULL,
+        FOREIGN KEY (project, sprint) REFERENCES sprints(project, name)
+            ON DELETE CASCADE ON UPDATE CASCADE
+    );
+    CREATE INDEX idx_sprint_updates ON sprint_updates(project, sprint, id);
+    CREATE TABLE views (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        definition TEXT NOT NULL DEFAULT '{}',
+        position INTEGER NOT NULL,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        UNIQUE (project, name)
+    );
+    CREATE TABLE favourites (
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('task','view')),
+        ref TEXT NOT NULL,
+        task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+        view_id INTEGER REFERENCES views(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        created TEXT NOT NULL,
+        PRIMARY KEY (project, kind, ref),
+        CHECK ((kind = 'task' AND task_id IS NOT NULL AND view_id IS NULL)
+            OR (kind = 'view' AND view_id IS NOT NULL AND task_id IS NULL))
+    );
+    CREATE INDEX idx_favourites_task ON favourites(task_id);
+    CREATE INDEX idx_favourites_view ON favourites(view_id);
+    CREATE TABLE inbox_state (
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        item_key TEXT NOT NULL,
+        task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+        read_at TEXT,
+        snoozed_until TEXT,
+        updated TEXT NOT NULL,
+        PRIMARY KEY (project, item_key)
+    );
+    CREATE INDEX idx_inbox_state_task ON inbox_state(task_id);
+    CREATE TABLE inbox_seen (
+        project TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE,
+        last_seen TEXT NOT NULL,
+        last_event_id INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE prefs (
+        scope TEXT NOT NULL CHECK (scope IN ('global','project')),
+        project TEXT NOT NULL DEFAULT '',
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        PRIMARY KEY (scope, project, key),
+        CHECK ((scope = 'global' AND project = '')
+            OR (scope = 'project' AND project <> ''))
+    );
+    CREATE TABLE models (
+        name TEXT PRIMARY KEY,
+        provider TEXT NOT NULL CHECK (provider IN
+            ('anthropic','openai','openai-compatible','command')),
+        model_id TEXT NOT NULL DEFAULT '',
+        base_url TEXT NOT NULL DEFAULT '',
+        api_key_env TEXT NOT NULL DEFAULT '',
+        runner TEXT NOT NULL DEFAULT '',
+        options TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        has_key INTEGER NOT NULL DEFAULT 0,
+        key_hint TEXT NOT NULL DEFAULT '' CHECK (length(key_hint) <= 4),
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    INSERT INTO models (name, provider, model_id, runner, created, updated)
+        VALUES ('opus', 'anthropic', 'opus', 'agent',
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+               ('sonnet', 'anthropic', 'sonnet', 'agent',
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+               ('haiku', 'anthropic', 'haiku', 'agent',
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+    INSERT OR IGNORE INTO models (name, provider, model_id, runner, created,
+                                  updated)
+        SELECT worker_model, 'anthropic', worker_model, 'agent',
+               strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+               strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        FROM (SELECT worker_model FROM projects
+              UNION SELECT worker_model FROM squads)
+        WHERE trim(worker_model) <> '';
+    CREATE TABLE requests (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'new' CHECK (status IN
+            ('new','working','answered','planned','declined')),
+        reply TEXT NOT NULL DEFAULT '',
+        task_slugs TEXT NOT NULL DEFAULT '[]',
+        session_id TEXT,
+        pid INTEGER,
+        cost_usd REAL,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    CREATE INDEX idx_requests_project ON requests(project, id);
+    CREATE TABLE request_messages (
+        id INTEGER PRIMARY KEY,
+        request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+        author TEXT NOT NULL CHECK (author IN ('you','assistant','pm')),
+        body TEXT NOT NULL,
+        created TEXT NOT NULL
+    );
+    CREATE INDEX idx_request_messages ON request_messages(request_id, id);
     """,
 ]
 
@@ -426,6 +563,20 @@ def check_max_workers(value):
     return n
 
 
+def check_archive_after_days(value):
+    """``value`` as an int of days (0 = never auto-archive, max 3650), or
+    ValueError. Strings of digits are accepted (CLI input)."""
+    n = None
+    if isinstance(value, int) and not isinstance(value, bool):
+        n = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        n = int(value)
+    if n is None or not 0 <= n <= 3650:
+        raise ValueError("archive_after_days must be an integer from 0 to "
+                         "3650, got %r" % (value,))
+    return n
+
+
 def check_worker_model(value):
     """``value`` as a non-empty stripped string, or ValueError."""
     if not isinstance(value, str) or not value.strip():
@@ -447,6 +598,9 @@ def upsert_project(conn, name, **fields):
         fields["max_workers"] = check_max_workers(fields["max_workers"])
     if "worker_model" in fields:
         fields["worker_model"] = check_worker_model(fields["worker_model"])
+    if "archive_after_days" in fields:
+        fields["archive_after_days"] = check_archive_after_days(
+            fields["archive_after_days"])
     ts = now()
     with conn:
         existing = get_project(conn, name)
@@ -626,11 +780,22 @@ def delete_task(conn, project, slug):
     current = get_task(conn, project, slug)
     if current is None:
         raise KeyError("no task %r in project %r" % (slug, project))
+    tid = current["id"]
+    data = {"slug": slug, "title": current["title"],
+            "status": current["status"]}
     with conn:
-        conn.execute("DELETE FROM tasks WHERE id = ?", (current["id"],))
-        _log(conn, project, "task_delete", current["id"],
-             {"slug": slug, "title": current["title"],
-              "status": current["status"]})
+        # Rows that hang off the task (v7). The foreign keys cascade too;
+        # deleting explicitly also covers a connection without
+        # ``PRAGMA foreign_keys`` and lets the event say what went.
+        for table, key in (("comments", "comments"),
+                           ("favourites", "favourites"),
+                           ("inbox_state", "inbox_items")):
+            n = conn.execute("DELETE FROM %s WHERE task_id = ?" % table,
+                             (tid,)).rowcount
+            if n:
+                data[key] = n
+        conn.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+        _log(conn, project, "task_delete", tid, data)
 
 
 def ready_tasks(conn, project, sprint=None, squad=None, labels=None):

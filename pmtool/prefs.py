@@ -1,0 +1,127 @@
+"""Board preferences (table ``prefs``, migration v7).
+
+A pref is ``(scope, project, key) -> value``: ``scope`` is ``global``
+(``project`` stored as ``""``) or ``project`` (a project name). ``key`` is
+1..64 characters of ``[a-z0-9._-]`` (namespace by feature, e.g.
+``board.density``); ``value`` is any JSON value but ``null``, at most
+16 KiB encoded. A project pref overrides the global one of the same key
+(:func:`get_prefs` merges them). Setting ``None`` deletes.
+
+Events: ``pref_set`` ``{scope, key, value}`` (``value`` replaced by
+``bytes`` when over 200 bytes) and ``pref_unset`` ``{scope, key}``,
+logged on the project (global prefs under project ``""``).
+
+HTTP: ``GET /api/prefs?project=`` and ``PUT /api/prefs`` (pmtool.server).
+CLI: ``pm prefs get|set|unset``. Standard library only.
+"""
+
+import re
+
+from pmtool import db
+from pmtool.storage import (GLOBAL_PROJECT, MAX_JSON, check_choice,
+                            dump_json, load_json, require_project)
+
+SCOPES = ("global", "project")
+KEY_RE = re.compile(r"^[a-z0-9._-]{1,64}$")
+MAX_VALUE_BYTES = MAX_JSON
+_EVENT_VALUE_BYTES = 200
+
+
+def check_key(key):
+    """``key`` if it matches ``[a-z0-9._-]{1,64}``, else ValueError."""
+    if not isinstance(key, str) or not KEY_RE.match(key):
+        raise ValueError("invalid pref key %r: use 1-64 characters of a-z, "
+                         "0-9, '.', '_' and '-'" % (key,))
+    return key
+
+
+def _scope(conn, scope, project):
+    """The stored project column for ``scope``/``project``, or an error."""
+    check_choice("pref scope", scope, SCOPES)
+    if scope == "global":
+        if project:
+            raise ValueError("a global pref takes no project")
+        return GLOBAL_PROJECT
+    if not project:
+        raise ValueError("a project pref needs a project")
+    return require_project(conn, project)
+
+
+def list_prefs(conn, scope, project=None):
+    """The prefs stored at one scope as ``{key: value}`` (no merging)."""
+    proj = _scope(conn, scope, project)
+    rows = conn.execute("SELECT key, value FROM prefs WHERE scope = ? AND"
+                        " project = ? ORDER BY key", (scope, proj)).fetchall()
+    return {r["key"]: load_json(r["value"], None) for r in rows}
+
+
+def get_prefs(conn, project=None):
+    """The merged prefs: global ones, overridden by ``project``'s (if
+    given; KeyError for an unknown project). ``{key: value}``."""
+    out = list_prefs(conn, "global")
+    if project:
+        out.update(list_prefs(conn, "project", project))
+    return out
+
+
+def prefs_view(conn, project=None):
+    """``{project, global, overrides, prefs}``: both layers and the merge
+    (``overrides`` is ``{}`` without a project). The ``GET /api/prefs``
+    payload."""
+    glob = list_prefs(conn, "global")
+    over = list_prefs(conn, "project", project) if project else {}
+    merged = dict(glob)
+    merged.update(over)
+    return {"project": project or None, "global": glob, "overrides": over,
+            "prefs": merged}
+
+
+def get_pref(conn, key, project=None, default=None):
+    """One merged pref (project first, then global), or ``default``."""
+    check_key(key)
+    return get_prefs(conn, project).get(key, default)
+
+
+def set_pref(conn, scope, key, value, project=None):
+    """Store ``value`` (JSON-serialisable, at most 16 KiB) for ``key`` at
+    ``scope``; ``None`` deletes it (see :func:`unset_pref`). Returns the
+    stored value. Unchanged values are a no-op (no event)."""
+    check_key(key)
+    proj = _scope(conn, scope, project)
+    if value is None:
+        unset_pref(conn, scope, key, project)
+        return None
+    text = dump_json("pref value", value, MAX_VALUE_BYTES)
+    row = conn.execute("SELECT value FROM prefs WHERE scope = ? AND"
+                       " project = ? AND key = ?",
+                       (scope, proj, key)).fetchone()
+    if row is not None and row[0] == text:
+        return load_json(text, None)
+    data = {"scope": scope, "key": key}
+    if len(text.encode("utf-8")) <= _EVENT_VALUE_BYTES:
+        data["value"] = value
+    else:
+        data["bytes"] = len(text.encode("utf-8"))
+    with conn:
+        conn.execute(
+            "INSERT INTO prefs (scope, project, key, value, updated)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (scope, project, key)"
+            " DO UPDATE SET value = excluded.value,"
+            " updated = excluded.updated",
+            (scope, proj, key, text, db.now()))
+        db._log(conn, proj, "pref_set", None, data)
+    return load_json(text, None)
+
+
+def unset_pref(conn, scope, key, project=None):
+    """Delete ``key`` at ``scope``; returns True if it existed (False: no
+    event)."""
+    check_key(key)
+    proj = _scope(conn, scope, project)
+    with conn:
+        n = conn.execute("DELETE FROM prefs WHERE scope = ? AND project = ?"
+                         " AND key = ?", (scope, proj, key)).rowcount
+        if n:
+            db._log(conn, proj, "pref_unset", None,
+                    {"scope": scope, "key": key})
+    return bool(n)

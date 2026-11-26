@@ -148,6 +148,8 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
 | `pm merge SLUG [--no-tests] [--no-push] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
+| `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
+| `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
 
@@ -165,6 +167,18 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - It refuses if the checkout is dirty, not on the base, or the merge would conflict.
 - It also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; other checks still apply. It closes the task's open worker run as `ok`.
 - `--into squad/NAME` merges into a squad's integration branch instead (see [Integration branches](#integration-branches)).
+
+**Batches** (`pm merge a b c`, or `pm merge --ready`) land several branches with one test run instead of one each.
+
+- The branches are merged onto the base, in priority order then age, in a temporary worktree on a temporary `pm-train/<id>` branch, never in the main checkout; each keeps its own `--no-ff` merge commit (`Merge pm/<slug>: <title>`) and `Merged into <base> (<sha>)` note.
+- A branch that conflicts is dropped (`reason: "conflict"`, `files`) and the rest continue. `test_cmd` runs once on the combined tree; if it fails, the batch is bisected by halves to find the first merge that breaks it, which is dropped (`tests_failed`, with `output_tail`); the merges before it stay and the ones after are re-merged and tested again. Test runs are bounded by `--max-test-runs` (default grows with the batch: 6 for 3 branches, 8 for 4 to 7); past it, only merges known to pass land and the rest are `untested`.
+- Then the main checkout's base is fast-forwarded to the result (after checking again that it is clean, on the base and unchanged), the tasks are marked done, their branches and worktrees removed, and the base pushed once (`auto_push`). Any error leaves the main checkout as it was and removes the temporary worktree and branch.
+- `--ready` picks the tasks of the active sprint (all tasks without one) in `in_progress` or `review`, owner not `you`, not in a squad, whose latest worker run finished `ok` and whose branch has commits not on the base: what `pm run finish --outcome ok` leaves behind after a review. Named tasks get the same held/done checks as a single merge (`--force` skips them); the dirty or not-on-base checks refuse the whole batch.
+- `--json`: `{project, base, mode, candidates, head_before, head_after, merged: [{slug, branch, sha, run_closed, ...}], dropped: [{slug, branch, reason, files | returncode, output_tail}], tests: {runs, seconds, max_runs, exhausted, test_cmd}, push, warnings}`. Exit code 0 when something merged, 1 when nothing did, 2 on errors.
+
+**`pm merge --prepare SLUG...`** (or `--prepare --ready`) merges the base into each task's branch in its worktree (a temporary one if none has it checked out) and runs `test_cmd` there, for several tasks at once (`--jobs N`, default the CPU count). The merge is committed (git's usual `Merge branch '<base>' into pm/<slug>`) only when it is clean and the tests pass; otherwise the branch is left as it was. Per task: `clean` (`merged_base`, `sha`), `conflict` (`files`), `tests_failed` (`output_tail`), `dirty` (a worktree with uncommitted changes is refused), `no_branch` or `error`. It never touches the main checkout; exit code 1 when no task is clean.
+
+Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.lock`); a second one fails at once instead of interleaving.
 
 **`pm recover`** checks which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog.
 
@@ -188,6 +202,16 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.
 - `--ensure` reuses the recorded server, else starts one, trying the next 20 ports if `--port` is taken. It restarts a server that runs older code than the checkout (one it can identify as a `pm serve` for the same DB); its output then has `restarted` and `reason`. The server is recorded in `serve.json` in the state directory (`$PM_HOME`, else the database's directory).
+
+### Preferences
+
+| command | does |
+|---|---|
+| `pm prefs get [KEY] [--global]` | the project's prefs merged over the global ones, with where each comes from (`--global`: global only) |
+| `pm prefs set KEY VALUE [--global]` | set a project pref (`--global`: a global one); VALUE is JSON (`true`, `3`, `"x"`, `[1]`), other text is a string |
+| `pm prefs unset KEY [--global]` | delete a pref |
+
+- Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 
 ### Squad commands
 
@@ -243,6 +267,7 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
+- **Command menu:** `Ctrl+K` or `Cmd+K` (anywhere, even in a text box), or the header's Command menu button (shown at 1280 px and wider and on touch screens; in the Filters disclosure on a phone), opens one search box over the board's tasks (slug, title) and commands: move the selected task (the card, needs-you row or open sheet that had focus) to a lane, set its priority or owner, switch sprint or project, go to Board or Squads, show or hide Activity, change the theme, show the shortcuts. `↑`/`↓` choose a row, `Enter` runs it, `Esc` closes and returns focus. Recently used rows come first (kept in `localStorage`). Edits go through the same writes as the sheet. Code adds commands with `registerCommand()` in `static/cmdk.js`.
 - **Quick edits** (the focused card, or the card under the mouse): `S` changes the status, `P` the priority and `A` the owner, each in a small list where `1`–`5` (or `↑`/`↓` and `Enter`) picks a value. `Shift+F10`, the `Menu` key or a right-click on a card opens a card menu: Open, Change status, Change priority, Change owner and Copy slug. A right-click on selected text or a long-press on a touch screen keeps the browser's own menu; on touch, the same edits are in the detail sheet and the Move menu.
 - **Undo:** after a move or edit made on the board (drag, Move menu, `Shift+←`/`→`, quick edits), a message at the bottom says what changed, with an Undo button; `Ctrl+Z` (`⌘Z` on a Mac) undoes the last one, but not while you're typing in a field or a dialog is open. Undo writes the previous value back the same way. If the task changed again since (a worker, the PM or another tab), it says so and leaves the task alone.
 
@@ -287,8 +312,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
+| `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
+| `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
-Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
+Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
 
 ## Squads
 
@@ -368,6 +395,10 @@ Each squad collects its workers' work on its own branch, `squad/<name>`; the sup
 
 `pm gc --squads [--apply]` also removes the integration worktree of an existing squad when `squad/NAME` has no commits the base lacks, the worktree is clean, and no task of the squad is `in_progress` or `review`; anything else is kept with a reason (`ahead of <base> by N`, `dirty`, `squad has work in progress`). It removes only the worktree: the squad, its tasks and the `squad/NAME` branch stay, and the next `pm merge SLUG --into squad/NAME` re-creates the worktree from the branch (a branch left behind the base is fine; the worker branch brings the base's commits with it).
 
+## Storage
+
+All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own.
+
 ## Development
 
 - **`scripts/check.sh`** compiles the package, runs the unit tests in parallel (with `scripts/run_tests.py`) and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose output; `CHECK_JOBS=N` sets the number of test processes and `CHECK_SERIAL=1` runs the tests in one process. Run it before committing.
@@ -389,3 +420,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
+- `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).

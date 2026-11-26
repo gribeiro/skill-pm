@@ -10,12 +10,15 @@ var POLL_MS = 2000;
 // the first poll after timing.fullMs, as a safety net; a test page may
 // shorten it. The kinds are those pmtool logs with a task_id: db.py
 // (task_add, update, status, task_delete), server.py (board_edit), cli.py
-// (note, review, merge, push, push_failed), runs.py (run_start,
-// run_finish). Project, sprint, squad, gc and other events refetch all.
+// (note, review, merge, push, push_failed), merge_train.py (merge_prepare),
+// runs.py (run_start, run_finish). Project, sprint, squad, gc and other events refetch all.
 export var timing = { fullMs: 60000 };
 var PATCH_MAX = 20;
 var TASK_KINDS = ["task_add", "update", "status", "task_delete", "board_edit", "note",
-                  "review", "merge", "push", "push_failed", "run_start", "run_finish"];
+                  "review", "merge", "push", "push_failed", "run_start", "run_finish",
+                  "comment_add", "comment_edit", "comment_delete",
+                  "favourite_add", "favourite_move", "favourite_remove",
+                  "merge_prepare"];
 var lastFull = 0;
 var PROJECTS_EVERY = 15; // refetch the project list every N quiet polls
 var STORE_KEY = "pm-local-board:project";

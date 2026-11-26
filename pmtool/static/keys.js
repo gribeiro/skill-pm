@@ -301,7 +301,7 @@ function afterRender() {
 
 // ------------------------------------------------------------ shortcuts
 
-function showHelp() {
+export function showHelp() {
   helpReturn = { node: document.activeElement, focus: lastFocus };
   help.showModal();
 }

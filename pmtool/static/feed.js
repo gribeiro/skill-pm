@@ -89,6 +89,15 @@ export function eventParts(ev, taskTitle) {
       x = x.filter(Boolean);
       if (x.length) parts.push(", " + x.join(", "));
       return parts;
+    case "merge_batch":
+      parts = ["Merged a batch of " + n(len(d.merged), "task") + " into " + plain(d.base)];
+      if (d.head_after) parts.push(" (" + sha(d.head_after) + ")");
+      if (len(d.dropped)) parts.push(", " + len(d.dropped) + " dropped");
+      if (d.tests && typeof d.tests.runs === "number") parts.push(", " + n(d.tests.runs, "test run"));
+      return parts;
+    case "merge_prepare":
+      return ["Merged " + plain(d.base) + " into ", T, "'s branch" +
+              (d.sha ? " (" + sha(d.sha) + ")" : "")];
     case "push":
       return ["Pushed " + plain(d.branch) + (d.merge_sha ? " (" + sha(d.merge_sha) + ")" : "")];
     case "push_failed":
@@ -177,6 +186,44 @@ export function eventParts(ev, taskTitle) {
       x = x.filter(Boolean);
       if (x.length) parts.push(", " + x.join(", "));
       return parts;
+    // v7 storage (docs/storage.md): comments, sprint updates, views,
+    // favourites, prefs, inbox, models, requests.
+    case "comment_add":
+      return [({ you: "You", pm: "The PM", worker: "A worker" }[d.author] || "Someone") + " commented on ", T,
+              d.preview ? ": " + clip(d.preview, TEXT_MAX) : ""];
+    case "comment_edit": return ["Comment edited on ", T];
+    case "comment_delete": return ["Comment deleted on ", T];
+    case "sprint_update":
+      return [plain(d.sprint) + " update: " + plain(d.health) +
+              (d.preview ? " (" + clip(d.preview, TEXT_MAX) + ")" : "")];
+    case "sprint_update_delete": return [plain(d.sprint) + " update deleted"];
+    case "view_add": return ["View " + plain(d.name) + " saved"];
+    case "view_update":
+      return ["View changed" + (changeList(d.changes) ? ": " + changeList(d.changes) : "")];
+    case "view_delete": return ["View " + plain(d.name) + " deleted"];
+    case "favourite_add":
+      return d.kind === "task" ? ["Favourited ", T] : ["Favourited a view"];
+    case "favourite_move": return ["Favourites reordered"];
+    case "favourite_remove":
+      return d.kind === "task" ? ["Unfavourited ", T] : ["Unfavourited a view"];
+    case "pref_set": return ["Preference " + plain(d.key) + " set"];
+    case "pref_unset": return ["Preference " + plain(d.key) + " cleared"];
+    case "inbox_read": case "inbox_unread": case "inbox_snooze": case "inbox_clear":
+      return ["Inbox item " + { inbox_read: "read", inbox_unread: "marked unread",
+                                inbox_snooze: d.until ? "snoozed" : "unsnoozed",
+                                inbox_clear: "reset" }[kind]];
+    case "inbox_seen": return ["Inbox seen"];
+    case "model_add": return ["Model " + plain(d.model) + " added"];
+    case "model_update": return ["Model " + plain(d.model) + " changed"];
+    case "model_key": return ["Model " + plain(d.model) + " key " + (d.has_key ? "set" : "removed")];
+    case "model_delete": return ["Model " + plain(d.model) + " deleted"];
+    case "request_add":
+      return ["You asked the PM" + (d.preview ? ": " + clip(d.preview, TEXT_MAX) : "")];
+    case "request_update":
+      return ["Request " + plain(d.request) + " updated" +
+              (d.changes && d.changes.status ? ": " + plain(d.changes.status["new"]) : "")];
+    case "request_message": return ["New message on request " + plain(d.request)];
+    case "request_delete": return ["Request " + plain(d.request) + " deleted"];
   }
   return fallback(kind, d);
 }
