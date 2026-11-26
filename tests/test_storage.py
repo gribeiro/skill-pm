@@ -56,7 +56,7 @@ class TestMigrationV7(unittest.TestCase):
     def test_is_v7_one_step_and_additive(self):
         idx = v7_index()
         self.assertEqual(idx, 6)
-        self.assertEqual(len(db.MIGRATIONS), 7)
+        self.assertGreaterEqual(len(db.MIGRATIONS), 7)  # v8+ append
         sql = db.MIGRATIONS[idx]
         self.assertIsInstance(sql, str)
         self.assertNotRegex(sql, r"(?i)\b(DROP|DELETE FROM|UPDATE \w+ SET)\b")
@@ -87,9 +87,11 @@ class TestMigrationV7(unittest.TestCase):
             conn = db.connect(path)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
-                                 .fetchone()[0], 7)
-                tasks_after = [dict(r) for r in conn.execute(
-                    "SELECT * FROM tasks ORDER BY id")]
+                                 .fetchone()[0], len(db.MIGRATIONS))
+                # Columns added after v7 (v8: parent) aren't compared.
+                tasks_after = [{k: r[k] for k in r.keys() if k != "parent"}
+                               for r in conn.execute(
+                                   "SELECT * FROM tasks ORDER BY id")]
                 self.assertEqual(tasks_after, tasks_before)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM events")
                                  .fetchone()[0], events)
@@ -111,7 +113,7 @@ class TestMigrationV7(unittest.TestCase):
                 conn.close()
             conn = db.connect(path)  # second connect: no-op
             try:
-                self.assertEqual(db.migrate(conn), 7)
+                self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))
                 self.assertEqual(len(models.list_models(conn)), 4)
                 self.assertEqual(len(comments.list_comments(
                     conn, "legacy", "t3")), 1)

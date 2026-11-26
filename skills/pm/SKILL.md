@@ -50,6 +50,8 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm task update SLUG [--title] [--detail] [--priority] [--owner] [--branch] [--notes N\|--append-notes N] [--deps a,b] [--sprint NAME] [--squad NAME\|-]` | edit fields; `--notes` replaces the notes, `--append-notes` adds N on a new line so a question stays above its answer; `--sprint` moves it between sprints (`""` unschedules); `--deps` replaces the list; `--squad -` makes it supervisor-level |
 | `pm task show SLUG` / `pm task list [--status S]` | read tasks (`show --json` includes the task's `comments`) |
 | `pm comment add SLUG TEXT [--author worker]` / `pm comment list [SLUG] [--author you] [--since EVENT_ID]` | post to a task's thread (as `pm` by default) / read one task's thread, or the project's new comments |
+| `pm task add ... --parent P` / `pm task update SLUG --parent P\|-` | make it a sub-task of P (`-`: top level); every task's JSON has `parent`, `children`, `progress` `{done, total}` |
+| `pm task relate A duplicate\|related B [--force]` / `pm task unrelate A B` | mark A a duplicate of B (A moves to done with "Duplicate of B"; refused while A's branch has unmerged commits or a run is open, unless `--force`) or link related tasks; `duplicate_of`, `duplicates`, `related` in the JSON |
 | `pm next [--sprint NAME\|all] [--squad NAME\|-]` | ready tasks, in priority order (default: the active sprint, every squad; `-` = supervisor-level only) |
 | `pm status [--sprint NAME\|all]` | sprint name and goal, counts and columns, plus what's ready (default: the active sprint) |
 | `pm sprint add NAME [--goal G]` / `pm sprint list` | add a planned sprint (positions follow creation order) / list sprints with counts and unscheduled tasks |
@@ -137,7 +139,8 @@ The user can also add tasks on the board (`task_add` events with source `local-b
    - Size each task so one worker can finish it in one sitting.
    - Keep each task to its own files where you can, so tasks run in parallel without conflicts. If two tasks must change the same file, make one depend on the other.
    - Give each task a done definition that can be checked. "Works" is not one; "`npm test` passes and the new endpoint returns 404 for unknown ids" is.
-   - Don't duplicate open tasks; extend them instead.
+   - Don't duplicate open tasks; extend them instead. If a duplicate turns up anyway, mark it (`pm task relate <dup> duplicate <original>`; it moves to done and keeps its detail) instead of dropping it.
+   - When a feature needs several worker tasks, make a parent task for the feature and add each worker task as its sub-task (`pm task add <slug> ... --parent <feature>`; one level deep). `pm next` skips a parent while its sub-tasks are open; don't start a worker on the parent itself.
    - Watch shared registries: lists every feature appends to (DB migrations, plugin or route lists, settings schemas) collide across parallel branches. Two tasks that each add a numbered migration must depend on each other; plain list appends are fine in parallel but expect a trivial conflict at merge. Prefer designs that avoid a migration (e.g. storing history as events) when they're just as good.
    - Mark real dependencies only. A dependency that exists just to order merges can be dropped if the tasks touch different files: put new code in new modules with a one-line registration, and resolve the small overlap at merge.
 4. Cut the work into sprints: the first sprint is the smallest increment that works end to end; 1-2 planned sprints after it hold the rest. Give each a one-line goal.
@@ -191,7 +194,7 @@ Then pick one outcome and record it with `pm`, first closing the run with `pm ru
 Issues a worker reported outside its scope become new `P2` backlog tasks (`pm task add ... --priority P2`).
 Label those follow-ups `found-by-worker` plus what they are, such as `bug` or `ux` (`pm task add ... --label found-by-worker --label bug`), so the user can filter them on the board (`?label=found-by-worker`).
 
-After each outcome, report if something merged (step 6), and go back to step 3 for anything newly ready. If nothing in the active sprint is ready or running, end the sprint (see *Sprints*).
+After each outcome, report if something merged (step 6), and go back to step 3 for anything newly ready. A parent listed under `ready_to_close` in `pm status --json` has every sub-task done: check its done definition against them, then `pm task move <parent> done --append-note "All sub-tasks done"`; nothing closes it for you. If nothing in the active sprint is ready or running, end the sprint (see *Sprints*).
 
 ## 5. Merging details
 
