@@ -533,3 +533,47 @@ button.feed-row:hover { background: var(--lane); border-color: var(--line); }
 .stale-banner { padding: 8px 16px; background: var(--error-soft); color: var(--error); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .stale-banner code { font-family: var(--font-mono); background: var(--card); color: var(--fg); padding: 1px 6px; border-radius: 4px; }
 .pm-stale .live { display: none; }
+
+/* New task (create.js): the dialog, the Backlog lane's "+" and, on a phone,
+   a "New task" button at the bottom right. */
+dialog#create { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); }
+dialog#create::backdrop { background: rgb(0 0 0 / 0.35); }
+.create .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.create .field > label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.create input[type="text"] { font: inherit; font-size: 14px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; width: 100%; min-height: 32px; }
+.create input.mono { font-family: var(--font-mono); font-size: 13px; }
+.create input[type="text"]:hover, .create textarea:hover { border-color: var(--muted); }
+.create textarea::placeholder { color: var(--muted); opacity: 1; }
+.create select { width: 100%; min-height: 32px; }
+.create [aria-invalid="true"] { border-color: var(--error); }
+.create code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.create .controls { align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.field-error { margin: 0; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
+.field-error::before { content: "! "; font-weight: 700; }
+.create-confirm { border: 1px solid var(--error); background: var(--error-soft); color: var(--error); border-radius: var(--radius); padding: 8px 10px; }
+.create-confirm p { font-size: 13px; font-weight: 600; }
+.create-confirm .row { margin-top: 6px; }
+.create-actions { flex-wrap: wrap; margin-top: 0; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+button.primary:hover { border-color: var(--fg); }
+.create-actions button { min-height: 32px; }
+.lane h2:has(> .lane-add) { justify-content: flex-start; align-items: center; }
+.lane h2:has(> .lane-add) > b + span { margin-left: auto; }
+.lane-add { flex: none; min-width: 24px; min-height: 24px; padding: 0 6px; font-size: 16px; line-height: 1; font-weight: 600; color: var(--muted); background: transparent; letter-spacing: 0; writing-mode: horizontal-tb; margin-block: -4px; }
+.lane-add:hover { color: var(--fg); background: var(--card); }
+.lane.is-empty h2 > b + span { margin-left: 0; }
+.card.just-added { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.new-task-fab { display: none; }
+@media (max-width: 640px) {
+  .create .controls { grid-template-columns: 1fr; }
+  .create input[type="text"], .create select, .create textarea { font-size: 16px; min-height: 44px; }
+  .create-actions button { min-height: 44px; }
+  .create-actions { justify-content: flex-start; }
+  #create-hint { display: none; }
+  .new-task-fab { position: fixed; z-index: 4; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 16px; border-radius: 24px; font-size: 15px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+  .new-task-fab span { font-size: 20px; line-height: 1; }
+  main .wrap { padding-bottom: 88px; }
+}
+@media (pointer: coarse) {
+  .lane-add { min-width: 44px; min-height: 44px; margin-block: -12px; }
+}
