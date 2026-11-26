@@ -335,7 +335,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 |---|---|
 | `GET /api/projects` | all projects |
 | `GET /api/projects/<name>` | one project |
-| `POST /api/projects/<name>` | `pm project set` from the board: any of `goal`, `base`, `test_cmd`, `conventions`, `prefers_pr`, `auto_merge`, `auto_push`, `max_workers`, `worker_model`, `archive_after_days`; returns the project and `changed`. Logged as a `project` event with source `local-board` (nothing when nothing changed); `auto_push: true` also resumes a paused push. Bad values: 400 with `field`, unknown project: 404 |
+| `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
 | `GET /api/tasks?project=&status=&squad=` | tasks; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
 | `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
 | `GET /api/events?project=&since=&limit=` | events with id > `since` |
