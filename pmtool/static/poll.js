@@ -15,7 +15,9 @@ var POLL_MS = 2000;
 export var timing = { fullMs: 60000 };
 var PATCH_MAX = 20;
 var TASK_KINDS = ["task_add", "update", "status", "task_delete", "board_edit", "note",
-                  "review", "merge", "push", "push_failed", "run_start", "run_finish"];
+                  "review", "merge", "push", "push_failed", "run_start", "run_finish",
+                  "comment_add", "comment_edit", "comment_delete",
+                  "favourite_add", "favourite_move", "favourite_remove"];
 var lastFull = 0;
 var PROJECTS_EVERY = 15; // refetch the project list every N quiet polls
 var STORE_KEY = "pm-local-board:project";

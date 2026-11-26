@@ -64,6 +64,17 @@ API (all JSON; errors are ``{"error": "..."}``)::
                                               400, a taken slug -> 409, both
                                               with ``field``; unknown project
                                               -> 404
+    GET  /api/prefs?project=                  ``prefs.prefs_view``: {project,
+                                              global, overrides, prefs}
+                                              (``prefs`` = global merged
+                                              with the project's); unknown
+                                              project -> 404
+    PUT  /api/prefs                           {scope, project?, key, value}:
+                                              ``prefs.set_pref``; ``value``
+                                              null deletes; 200 + the GET
+                                              payload for that project. Bad
+                                              scope/key/value -> 400,
+                                              unknown project -> 404
     GET  /api/code/<project>                  per-task card chips: {slug:
                                               {merged, into} or {commits,
                                               branch}} (``gitlinks``)
@@ -78,7 +89,7 @@ Security, since any web page the user visits can talk to localhost:
 * only loopback bind addresses are accepted;
 * the ``Host`` header must name this server (loopback name + bound port),
   which defeats DNS rebinding;
-* POST needs ``Content-Type: application/json`` (not sendable cross-origin
+* POST and PUT need ``Content-Type: application/json`` (not sendable cross-origin
   without a CORS preflight, which this server never approves) and, when an
   ``Origin`` header is present, it must be this server's own origin;
 * request bodies are capped at 64 KiB; no CORS headers are ever sent.
@@ -110,7 +121,7 @@ import types
 import urllib.parse
 import webbrowser
 
-from pmtool import burnup, cli, db, runs, squads, stats
+from pmtool import burnup, cli, db, prefs, runs, squads, stats
 from pmtool import gitlinks
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -220,7 +231,7 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             super().log_message(fmt, *args)
 
     def __getattr__(self, name):
-        # Any method other than GET/HEAD/POST gets a JSON 405, not a 501.
+        # Any method other than GET/HEAD/POST/PUT gets a JSON 405, not a 501.
         if name.startswith("do_"):
             return self._method_not_allowed
         raise AttributeError(name)
@@ -228,7 +239,7 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def _method_not_allowed(self):
         self._dispatch(lambda: self._raise(
             HTTPError(405, "method %s not allowed" % self.command,
-                      {"Allow": "GET, HEAD, POST"})))
+                      {"Allow": _allow_header(self._split()[0])})))
 
     @staticmethod
     def _raise(err):
@@ -312,6 +323,9 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch(self._post)
 
+    def do_PUT(self):
+        self._dispatch(self._put)
+
     def _get(self):
         path, query = self._split()
         if path == "/api" or path.startswith("/api/"):
@@ -334,11 +348,23 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         if parts is None or not _is_task_route(parts):
             if parts is not None and _route_exists(parts):
                 raise HTTPError(405, "method POST not allowed",
-                                {"Allow": "GET, HEAD"})
+                                {"Allow": _allow_header(path)})
             raise HTTPError(404, "not found: %s" % path)
         self._check_origin()
         body = self._read_json()
         self._send_json(200, self._edit_task(parts[1], parts[2], body))
+
+    def _put(self):
+        path, _ = self._split()
+        parts = (self._api_parts(path)
+                 if path == "/api" or path.startswith("/api/") else None)
+        if parts != ["prefs"]:
+            if parts is not None and _route_exists(parts):
+                raise HTTPError(405, "method PUT not allowed",
+                                {"Allow": _allow_header(path)})
+            raise HTTPError(404, "not found: %s" % path)
+        self._check_origin()
+        self._send_json(200, self._put_prefs(self._read_json()))
 
     # ------------------------------------------------------------ guards
 
@@ -433,6 +459,8 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 return gitlinks.api(conn, parts, self.server.repo_hint)
             if parts[0] == "burnup":
                 return _burnup(conn, query)
+            if parts[0] == "prefs":
+                return prefs.prefs_view(conn, query.get("project") or None)
             return _events(conn, query)
         finally:
             conn.close()
@@ -544,6 +572,29 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    def _put_prefs(self, body):
+        """``PUT /api/prefs``: set (or, with ``value: null``, delete) one
+        pref; returns the ``GET /api/prefs`` payload of its project."""
+        allowed = ("scope", "project", "key", "value")
+        unknown = sorted(set(body) - set(allowed))
+        if unknown:
+            raise HTTPError(400, "unknown field(s): %s (allowed: %s)"
+                            % (", ".join(unknown), ", ".join(allowed)))
+        for k in ("scope", "key", "value"):
+            if k not in body:
+                raise HTTPError(400, "field %r is required" % k, field=k)
+        project = body.get("project")
+        if project is not None and not isinstance(project, str):
+            raise HTTPError(400, "field 'project' must be a string",
+                            field="project")
+        conn = self.server.connect()
+        try:
+            prefs.set_pref(conn, body["scope"], body["key"], body["value"],
+                           project=project or None)
+            return prefs.prefs_view(conn, project or None)
+        finally:
+            conn.close()
+
     # ------------------------------------------------------------ static
 
     def _static(self, path):
@@ -573,7 +624,24 @@ def _route_exists(parts):
             or (parts[0] in ("events", "sprints", "stats", "info")
                 and len(parts) == 1)
             or (parts[0] == "code" and len(parts) in (2, 3))
-            or (parts[0] == "burnup" and len(parts) == 1))
+            or (parts[0] == "burnup" and len(parts) == 1)
+            or (parts[0] == "prefs" and len(parts) == 1))
+
+
+def _allow_header(path):
+    """The ``Allow`` header for a 405 on ``path``: the methods that route
+    accepts (``GET, HEAD`` for other existing routes and pages; every
+    method the server handles for a path that matches no route)."""
+    if path == "/api" or path.startswith("/api/"):
+        parts = BoardHandler._api_parts(path)
+        if parts == ["prefs"]:
+            return "GET, HEAD, PUT"
+        if parts == ["tasks"] or _is_task_route(parts):
+            return "GET, HEAD, POST"
+        if _route_exists(parts):
+            return "GET, HEAD"
+        return "GET, HEAD, POST, PUT"
+    return "GET, HEAD"
 
 
 def _is_page_route(path):
