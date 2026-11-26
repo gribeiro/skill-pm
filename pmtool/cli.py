@@ -192,7 +192,7 @@ def _base_branch(ctx, root):
 
 # ---------------------------------------------------------------- text
 
-def fmt_task(t, status=False):
+def fmt_task(t, status=False, sprint=False):
     bits = [t["owner"]]
     if status:
         bits.append(t["status"])
@@ -200,6 +200,8 @@ def fmt_task(t, status=False):
         bits.append(t["branch"])
     if t.get("depends_on"):
         bits.append("deps: " + ",".join(t["depends_on"]))
+    if sprint and t.get("sprint"):
+        bits.append("sprint: " + t["sprint"])
     return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
                                   "; ".join(bits))
 
@@ -208,6 +210,8 @@ def fmt_task_full(t):
     lines = ["%s  %s" % (t["slug"], t["title"]),
              "  status: %s  priority: %s  owner: %s"
              % (t["status"], t["priority"], t["owner"])]
+    if t.get("sprint"):
+        lines.append("  sprint: %s" % t["sprint"])
     if t.get("branch"):
         lines.append("  branch: %s" % t["branch"])
     if t.get("depends_on"):
@@ -298,16 +302,21 @@ def cmd_task_add(ctx, args):
         db.upsert_project(ctx.conn, ctx.project)
     deps = _split_deps(args.dep)
     _check_deps_exist(ctx, deps)
+    sprint = args.sprint
+    if sprint is None:
+        active = db.active_sprint(ctx.conn, ctx.project)
+        sprint = active["name"] if active else None
     t = db.add_task(ctx.conn, ctx.project, args.slug, args.title,
                     detail=args.detail or "", priority=args.priority,
-                    owner=args.owner, depends_on=deps)
-    return t, "added " + fmt_task(t)
+                    owner=args.owner, depends_on=deps, sprint=sprint)
+    return t, "added " + fmt_task(t, sprint=True)
 
 
 def cmd_task_list(ctx, args):
     ctx.require_project()
     tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status)
-    text = "\n".join(fmt_task(t, status=True) for t in tasks) or "no tasks"
+    text = "\n".join(fmt_task(t, status=True, sprint=True)
+                     for t in tasks) or "no tasks"
     return {"project": ctx.project, "status": args.status,
             "tasks": tasks}, text
 
@@ -347,7 +356,8 @@ def cmd_task_move(ctx, args):
 def cmd_task_update(ctx, args):
     t = _get_task(ctx, args.slug)
     fields = {}
-    for k in ("title", "detail", "priority", "owner", "branch", "notes"):
+    for k in ("title", "detail", "priority", "owner", "branch", "notes",
+              "sprint"):
         v = getattr(args, k)
         if v is not None:
             fields[k] = v
@@ -358,7 +368,7 @@ def cmd_task_update(ctx, args):
     if not fields:
         raise ValueError("nothing to update; pass at least one field option")
     t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
-    return t, "updated " + fmt_task(t, status=True)
+    return t, "updated " + fmt_task(t, status=True, sprint=True)
 
 
 def cmd_task_drop(ctx, args):
@@ -382,6 +392,8 @@ def register_task(sub):
     a.add_argument("--owner", default="pm", choices=db.OWNERS)
     a.add_argument("--dep", action="extend", nargs="+", default=[],
                    metavar="SLUG", help="dependency (repeatable, or a,b)")
+    a.add_argument("--sprint", metavar="NAME",
+                   help='sprint (default: the active sprint; "" for none)')
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
@@ -408,31 +420,194 @@ def register_task(sub):
     u.add_argument("--notes")
     u.add_argument("--deps", metavar="SLUG,...",
                    help='replace dependencies; "" clears')
+    u.add_argument("--sprint", metavar="NAME",
+                   help='move to a sprint; "" unschedules')
 
     d = add_command(tsub, "drop", cmd_task_drop, "delete a task")
     d.add_argument("slug")
     d.add_argument("--yes", action="store_true", help="really delete")
 
 
+# ---------------------------------------------------------------- sprint
+
+def _sprint_counts(ctx, name):
+    counts = {s: 0 for s in STATUS_ORDER}
+    for t in db.list_tasks(ctx.conn, ctx.project):
+        if t["sprint"] == name:
+            counts[t["status"]] += 1
+    return counts
+
+
+def _pick_sprint(ctx, name):
+    """The named sprint, or the active one when ``name`` is None."""
+    if name is not None:
+        s = db.get_sprint(ctx.conn, ctx.project, " ".join(name.split()))
+        if s is None:
+            raise KeyError("no sprint %r in project %r" % (name, ctx.project))
+        return s
+    s = db.active_sprint(ctx.conn, ctx.project)
+    if s is None:
+        raise PMError("no active sprint in project %r; name one or start one "
+                      "with `pm sprint start NAME`" % ctx.project)
+    return s
+
+
+def cmd_sprint_add(ctx, args):
+    if db.get_project(ctx.conn, ctx.project) is None:
+        db.upsert_project(ctx.conn, ctx.project)
+    s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "")
+    return s, "added sprint " + _fmt_sprint_head(s)
+
+
+def cmd_sprint_list(ctx, args):
+    ctx.require_project()
+    rows = []
+    for s in db.list_sprints(ctx.conn, ctx.project):
+        d = dict(s)
+        d["counts"] = _sprint_counts(ctx, s["name"])
+        rows.append(d)
+    lines = ["%s  %d task(s), %d done" % (
+        _fmt_sprint_head(s), sum(s["counts"].values()), s["counts"]["done"])
+        for s in rows]
+    unscheduled = [t["slug"] for t in db.list_tasks(ctx.conn, ctx.project)
+                   if not t["sprint"]]
+    if unscheduled:
+        lines.append("Unscheduled: " + ", ".join(unscheduled))
+    return ({"project": ctx.project, "sprints": rows,
+             "unscheduled": unscheduled}, "\n".join(lines) or "no sprints")
+
+
+def cmd_sprint_start(ctx, args):
+    ctx.require_project()
+    s = db.start_sprint(ctx.conn, ctx.project,
+                        " ".join(args.name.split()))
+    return s, "started " + _fmt_sprint_head(s)
+
+
+def fmt_retro(r):
+    lines = ["closed %s%s" % (r["sprint"],
+                              (": " + r["goal"]) if r.get("goal") else "")]
+    for k, label in (("done", "Done"), ("carried", "Carried over"),
+                     ("rework", "Rework"), ("blocked", "Blocked")):
+        lines.append("  %s: %s" % (label, ", ".join(r[k]) or "none"))
+    if r["carried"]:
+        lines.append("  carried to: %s" % (r["carried_to"] or "unscheduled"))
+    avg = r.get("cycle_time_avg_s")
+    lines.append("  avg cycle time: %s" % (
+        "n/a" if avg is None else "%.1fh" % (avg / 3600.0)))
+    return "\n".join(lines)
+
+
+def cmd_sprint_close(ctx, args):
+    ctx.require_project()
+    s = _pick_sprint(ctx, args.name)
+    retro = db.close_sprint(ctx.conn, ctx.project, s["name"],
+                            carry_to=args.carry_to)
+    return retro, fmt_retro(retro)
+
+
+def cmd_sprint_show(ctx, args):
+    ctx.require_project()
+    s = _pick_sprint(ctx, args.name)
+    tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
+             if t["sprint"] == s["name"]]
+    out = dict(s)
+    out["counts"] = _sprint_counts(ctx, s["name"])
+    out["tasks"] = tasks
+    lines = [_fmt_sprint_head(s),
+             "  " + ", ".join("%d %s" % (out["counts"][k],
+                                          STATUS_LABEL[k].lower())
+                              for k in STATUS_ORDER)]
+    if s.get("started"):
+        lines.append("  started: %s" % s["started"])
+    if s.get("closed"):
+        lines.append("  closed: %s" % s["closed"])
+    lines += ["  " + fmt_task(t, status=True) for t in tasks]
+    if s["status"] == "closed" and s.get("retro"):
+        lines.append(fmt_retro(s["retro"]))
+    return out, "\n".join(lines)
+
+
+def register_sprint(sub):
+    p = add_command(sub, "sprint", None, "plan and run sprints")
+    ssub = p.add_subparsers(dest="sprint_cmd", metavar="COMMAND",
+                            required=True)
+    a = add_command(ssub, "add", cmd_sprint_add, "add a planned sprint")
+    a.add_argument("name")
+    a.add_argument("--goal", default="")
+    add_command(ssub, "list", cmd_sprint_list, "list sprints by position")
+    s = add_command(ssub, "start", cmd_sprint_start,
+                    "make a planned sprint the active one")
+    s.add_argument("name")
+    c = add_command(ssub, "close", cmd_sprint_close,
+                    "close a sprint (default: the active one) and print "
+                    "the retro")
+    c.add_argument("name", nargs="?")
+    c.add_argument("--carry-to", dest="carry_to", metavar="NAME",
+                   help="sprint for unfinished tasks (default: the next "
+                        'planned sprint; "" for unscheduled)')
+    sh = add_command(ssub, "show", cmd_sprint_show,
+                     "a sprint's goal, counts and tasks (default: active)")
+    sh.add_argument("name", nargs="?")
+
+
 # ---------------------------------------------------------------- views
+
+def _sprint_selector(args):
+    """``--sprint`` value for db: None (active/default), "*" (all), a name."""
+    v = getattr(args, "sprint", None)
+    if v is None:
+        return None
+    v = " ".join(v.split())
+    if not v:
+        raise ValueError('--sprint must not be empty (use "all" for all '
+                         'tasks)')
+    return "*" if v.lower() in db.RESERVED_SPRINT_NAMES else v
+
+
+def _sprint_brief(s):
+    if s is None:
+        return None
+    return {k: s[k] for k in ("name", "goal", "status", "position",
+                              "started", "closed")}
+
+
+def _scope(ctx, args):
+    """(sprint name or None for all tasks, sprint row or None)."""
+    name = db.sprint_scope(ctx.conn, ctx.project, _sprint_selector(args))
+    return name, (db.get_sprint(ctx.conn, ctx.project, name)
+                  if name is not None else None)
+
 
 def cmd_next(ctx, args):
     ctx.require_project()
-    tasks = db.ready_tasks(ctx.conn, ctx.project)
+    name, sprint = _scope(ctx, args)
+    tasks = db.ready_tasks(ctx.conn, ctx.project,
+                           sprint=name if name is not None else "*")
     text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
-    return {"project": ctx.project, "tasks": tasks}, text
+    if sprint is not None:
+        text = "%s:\n%s" % (sprint["name"], text)
+    return {"project": ctx.project, "sprint": _sprint_brief(sprint),
+            "tasks": tasks}, text
 
 
-def _status_data(ctx):
+def _status_data(ctx, args=None):
     exists = db.get_project(ctx.conn, ctx.project) is not None
+    name, sprint = _scope(ctx, args) if exists else (None, None)
     tasks = db.list_tasks(ctx.conn, ctx.project) if exists else []
+    if name is not None:
+        tasks = [t for t in tasks if t["sprint"] == name]
     columns = {s: [t for t in tasks if t["status"] == s] for s in STATUS_ORDER}
     counts = {s: len(columns[s]) for s in STATUS_ORDER}
-    ready = ([t["slug"] for t in db.ready_tasks(ctx.conn, ctx.project)]
+    ready = ([t["slug"] for t in db.ready_tasks(
+        ctx.conn, ctx.project, sprint=name if name is not None else "*")]
              if exists else [])
+    active = db.active_sprint(ctx.conn, ctx.project) if exists else None
     return {"project": ctx.project, "exists": exists, "order":
             list(STATUS_ORDER), "counts": counts, "total": len(tasks),
-            "columns": columns, "ready": ready}
+            "columns": columns, "ready": ready,
+            "sprint": _sprint_brief(sprint),
+            "active_sprint": _sprint_brief(active)}
 
 
 # Rank of a "needs you" task: blocked first, then review, then the rest.
@@ -483,6 +658,8 @@ def _fmt_counts(c):
 def _cmd_status_all(ctx, args):
     if getattr(args, "project", None) is not None:
         raise PMError("--all cannot be combined with --project")
+    if getattr(args, "sprint", None) is not None:
+        raise PMError("--all cannot be combined with --sprint")
     data = _status_all_data(ctx)
     nproj = len(data["projects"]) + len(data["quiet"])
     if nproj == 0:
@@ -509,11 +686,17 @@ def _cmd_status_all(ctx, args):
 def cmd_status(ctx, args):
     if getattr(args, "all", False):
         return _cmd_status_all(ctx, args)
-    data = _status_data(ctx)
+    data = _status_data(ctx, args)
     c = data["counts"]
     head = "%s: " % data["project"] + ", ".join(
         "%d %s" % (c[s], STATUS_LABEL[s].lower()) for s in STATUS_ORDER)
-    lines = [head]
+    lines = []
+    sp, active = data["sprint"], data["active_sprint"]
+    if sp is not None:
+        lines.append(_fmt_sprint_head(sp))
+    elif active is not None:
+        lines.append("All sprints (active: %s)" % _fmt_sprint_head(active))
+    lines.append(head)
     if not data["exists"]:
         lines.append("(project not in the DB yet)")
     for s in STATUS_ORDER:
@@ -534,6 +717,13 @@ def cmd_status(ctx, args):
     return data, "\n".join(lines)
 
 
+def _fmt_sprint_head(s):
+    line = "%s (%s)" % (s["name"], s["status"])
+    if s.get("goal"):
+        line += ": " + s["goal"]
+    return line
+
+
 def cmd_log(ctx, args):
     tid = None
     if args.task:
@@ -547,10 +737,14 @@ def cmd_log(ctx, args):
 
 
 def register_views(sub):
-    add_command(sub, "next", cmd_next, "list ready tasks")
+    sprint_help = ("sprint to show (default: the active sprint, if any); "
+                   "'all' for every task")
+    nx = add_command(sub, "next", cmd_next, "list ready tasks")
+    nx.add_argument("--sprint", metavar="NAME|all", help=sprint_help)
     st = add_command(sub, "status", cmd_status, "standup summary by column")
     st.add_argument("--all", action="store_true",
                     help="one standup across every project in the DB")
+    st.add_argument("--sprint", metavar="NAME|all", help=sprint_help)
     lg = add_command(sub, "log", cmd_log, "recent events")
     lg.add_argument("--task", metavar="SLUG")
     lg.add_argument("--limit", type=int, default=20)
@@ -737,7 +931,8 @@ def register_git(sub):
                     help="move tasks with no work to backlog")
 
 
-REGISTRARS = [register_project, register_task, register_views, register_git]
+REGISTRARS = [register_project, register_task, register_sprint,
+              register_views, register_git]
 
 
 # ---------------------------------------------------------------- parser
