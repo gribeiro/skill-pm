@@ -47,7 +47,7 @@ Each worker start and its reviewed outcome are recorded as a run (`pm run start`
 
 - **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
 - **`auto_push`** is a per-project flag (default off). When on, `pm merge` pushes the base branch (only it, never forced) to its upstream, or `origin`, after each successful merge; `--no-push` skips one. If a push is rejected or fails, the merge stays, a `push_failed` event is logged and later merges don't push until you run `pm project set --auto-push` again.
-- **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`.
+- **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`. It must be an enabled model in the registry (see [Models and API keys](#models-and-api-keys)); `opus`, `sonnet` and `haiku` are there from the start.
 
 ### Steering it
 
@@ -148,6 +148,8 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
 | `pm merge SLUG [--no-tests] [--no-push] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
+| `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
+| `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
 
@@ -165,6 +167,18 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - It refuses if the checkout is dirty, not on the base, or the merge would conflict.
 - It also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; other checks still apply. It closes the task's open worker run as `ok`.
 - `--into squad/NAME` merges into a squad's integration branch instead (see [Integration branches](#integration-branches)).
+
+**Batches** (`pm merge a b c`, or `pm merge --ready`) land several branches with one test run instead of one each.
+
+- The branches are merged onto the base, in priority order then age, in a temporary worktree on a temporary `pm-train/<id>` branch, never in the main checkout; each keeps its own `--no-ff` merge commit (`Merge pm/<slug>: <title>`) and `Merged into <base> (<sha>)` note.
+- A branch that conflicts is dropped (`reason: "conflict"`, `files`) and the rest continue. `test_cmd` runs once on the combined tree; if it fails, the batch is bisected by halves to find the first merge that breaks it, which is dropped (`tests_failed`, with `output_tail`); the merges before it stay and the ones after are re-merged and tested again. Test runs are bounded by `--max-test-runs` (default grows with the batch: 6 for 3 branches, 8 for 4 to 7); past it, only merges known to pass land and the rest are `untested`.
+- Then the main checkout's base is fast-forwarded to the result (after checking again that it is clean, on the base and unchanged), the tasks are marked done, their branches and worktrees removed, and the base pushed once (`auto_push`). Any error leaves the main checkout as it was and removes the temporary worktree and branch.
+- `--ready` picks the tasks of the active sprint (all tasks without one) in `in_progress` or `review`, owner not `you`, not in a squad, whose latest worker run finished `ok` and whose branch has commits not on the base: what `pm run finish --outcome ok` leaves behind after a review. Named tasks get the same held/done checks as a single merge (`--force` skips them); the dirty or not-on-base checks refuse the whole batch.
+- `--json`: `{project, base, mode, candidates, head_before, head_after, merged: [{slug, branch, sha, run_closed, ...}], dropped: [{slug, branch, reason, files | returncode, output_tail}], tests: {runs, seconds, max_runs, exhausted, test_cmd}, push, warnings}`. Exit code 0 when something merged, 1 when nothing did, 2 on errors.
+
+**`pm merge --prepare SLUG...`** (or `--prepare --ready`) merges the base into each task's branch in its worktree (a temporary one if none has it checked out) and runs `test_cmd` there, for several tasks at once (`--jobs N`, default the CPU count). The merge is committed (git's usual `Merge branch '<base>' into pm/<slug>`) only when it is clean and the tests pass; otherwise the branch is left as it was. Per task: `clean` (`merged_base`, `sha`), `conflict` (`files`), `tests_failed` (`output_tail`), `dirty` (a worktree with uncommitted changes is refused), `no_branch` or `error`. It never touches the main checkout; exit code 1 when no task is clean.
+
+Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.lock`); a second one fails at once instead of interleaving.
 
 **`pm recover`** checks which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog.
 
@@ -198,6 +212,23 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm prefs unset KEY [--global]` | delete a pref |
 
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
+
+### Models and API keys
+
+| command | does |
+|---|---|
+| `pm model list [--enabled\|--disabled]` / `pm model show NAME` | the registry: provider, model id, base URL, whether a key is stored (and its last 4 characters), who uses it |
+| `pm model add NAME --provider anthropic\|openai\|openai-compatible\|command --model-id ID [--base-url URL] [--api-key-env VAR] [--runner CMD] [--option K=V ...] [--preset openai\|ollama\|lmstudio] [--disabled]` | register a model; a preset fills the provider and base URL |
+| `pm model update NAME [same flags] [--unset-option K ...]` | change a model; `--option` merges into its options |
+| `pm model enable NAME` / `pm model disable NAME` | turn a model on or off (disabling one in use is refused) |
+| `pm model remove NAME` | delete a model and its stored key (refused while a project or squad uses it) |
+| `pm model set-key NAME` / `pm model clear-key NAME` | store an API key, read from stdin when piped (`pbpaste \| pm model set-key gpt`) or a hidden prompt; delete it |
+| `pm model test NAME` | check it works: `GET {base_url}/models` with the key (5 s timeout), says whether the model id is listed; exits 1 on failure |
+
+- Presets: `openai` = provider `openai`, `https://api.openai.com/v1`, `--api-key-env OPENAI_API_KEY`; `ollama` = `openai-compatible`, `http://localhost:11434/v1`; `lmstudio` = `openai-compatible`, `http://localhost:1234/v1`. A local (loopback) server is tested without a key. `opus`, `sonnet` and `haiku` run through Claude Code's Agent tool (runner `agent`) and need no key.
+- **Where keys live.** On macOS, in your login Keychain: a generic password with service `claude-pm` and account = the model name (see it in Keychain Access, or `security find-generic-password -s claude-pm -a NAME`). Elsewhere, or with `PM_SECRETS=file`, or when `PM_DB` points at a non-default database, in `secrets.json` next to the database (`~/.claude/pm/secrets.json` by default), mode 0600, in plain text protected by file permissions; `pm` warns if its permissions are too open. `PM_SECRETS=keychain` forces the Keychain. The database holds only whether a key is stored and its last 4 characters.
+- **Removing a key:** `pm model clear-key NAME`, or `pm model remove NAME` (removes the model too). By hand: `security delete-generic-password -s claude-pm -a NAME`, or delete the entry from `secrets.json`.
+- An env var named with `--api-key-env` wins over the stored key when it is set. Keys are write-only: no command, API response, event or log shows one, only `has_key` and the last 4 characters. On macOS the key reaches `security` on its stdin (`security -i`), never on a command line.
 
 ### Squad commands
 
@@ -299,6 +330,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
+| `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
+| `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
+| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}` |
+| `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.

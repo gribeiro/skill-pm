@@ -18,8 +18,9 @@ match any one segment (handed to the handler in ``req.params``)::
 
 A handler gets a :class:`Request` and returns the JSON body (status 200),
 or ``(status, body, headers)``. Writes (any method but GET) are checked
-before the handler runs: the ``Origin`` guard, then the body must be a JSON
-object (``req.body``). Errors: raise :class:`HTTPError`; a ``KeyError`` is a
+before the handler runs: the ``Origin`` guard, then the route's ``guard``
+(if any, e.g. "loopback clients only"), then the body must be a JSON object
+(``req.body``); DELETE routes take no body unless they say ``body=True``. Errors: raise :class:`HTTPError`; a ``KeyError`` is a
 404 and a ``ValueError`` a 400. HEAD is answered by the GET route.
 """
 
@@ -40,9 +41,13 @@ class HTTPError(Exception):
 
 class Route:
     __slots__ = ("method", "path", "segments", "query", "doc", "handler",
-                 "module")
+                 "module", "guard", "body")
 
-    def __init__(self, method, path, query, doc, handler):
+    def __init__(self, method, path, query, doc, handler, guard=None,
+                 body=None):
+        self.guard = guard
+        # Whether a write reads a JSON body (all but DELETE, by default).
+        self.body = (method not in ("GET", "DELETE")) if body is None else body
         self.method = method
         self.path = path
         self.segments = tuple(path.split("/"))
@@ -74,7 +79,9 @@ class Request:
     a write, and ``conn``, a DB connection opened on first use and closed
     after the handler returns."""
 
-    def __init__(self, server, parts, params, query, body=None):
+    def __init__(self, server, parts, params, query, body=None,
+                 client_address=None):
+        self.client_address = client_address
         self.server = server
         self.parts = parts
         self.params = params
@@ -99,12 +106,15 @@ _TABLE = None
 _LOCK = threading.Lock()
 
 
-def route(method, path, query="", doc=""):
+def route(method, path, query="", doc="", guard=None, body=None):
     """Register the decorated function for ``METHOD /api/<path>``.
     ``query`` (e.g. ``"project=&sprint="``) and ``doc`` feed the API
-    table in ``pm serve``'s docstring."""
+    table in ``pm serve``'s docstring; ``guard(req)`` runs before the body
+    is read (raise HTTPError to refuse); ``body`` says whether the request
+    must carry a JSON object (default: yes for writes other than DELETE)."""
     def wrap(fn):
-        _REGISTERED.append(Route(method.upper(), path, query, doc, fn))
+        _REGISTERED.append(Route(method.upper(), path, query, doc, fn,
+                                 guard, body))
         return fn
     return wrap
 

@@ -127,6 +127,7 @@ def add_squad(conn, project, name, goal="", scope=(), max_workers=3,
                         if isinstance(scope, tuple) else scope,
                         "max_workers": max_workers,
                         "worker_model": worker_model})
+    db.check_worker_model(fields["worker_model"], conn)
     if db.get_project(conn, project) is None:
         raise ValueError("unknown project %r" % (project,))
     if get_squad(conn, project, name) is not None:
@@ -170,6 +171,8 @@ def update_squad(conn, project, name, **fields):
                for k, v in fields.items() if current[k] != v}
     if not changes:
         return current
+    if "worker_model" in changes:
+        db.check_worker_model(fields["worker_model"], conn)
     vals = [json.dumps(fields[k]) if k == "scope" else fields[k]
             for k in changes]
     with conn:

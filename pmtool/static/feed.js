@@ -93,6 +93,15 @@ export function eventParts(ev, taskTitle) {
       x = x.filter(Boolean);
       if (x.length) parts.push(", " + x.join(", "));
       return parts;
+    case "merge_batch":
+      parts = ["Merged a batch of " + n(len(d.merged), "task") + " into " + plain(d.base)];
+      if (d.head_after) parts.push(" (" + sha(d.head_after) + ")");
+      if (len(d.dropped)) parts.push(", " + len(d.dropped) + " dropped");
+      if (d.tests && typeof d.tests.runs === "number") parts.push(", " + n(d.tests.runs, "test run"));
+      return parts;
+    case "merge_prepare":
+      return ["Merged " + plain(d.base) + " into ", T, "'s branch" +
+              (d.sha ? " (" + sha(d.sha) + ")" : "")];
     case "push":
       return ["Pushed " + plain(d.branch) + (d.merge_sha ? " (" + sha(d.merge_sha) + ")" : "")];
     case "push_failed":

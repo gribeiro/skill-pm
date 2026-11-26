@@ -33,7 +33,7 @@ class TestTable(ServerTestCase):
             seen.append((req.params, req.body))
             return 202, {"deleted": req.params["x"]}, {"X-Test": "1"}
 
-        r = routes.Route("DELETE", "zz-test/<x>", "", "test only", handler)
+        r = routes.Route("DELETE", "zz-test/<x>", "", "test only", handler, body=True)
         routes.table().append(r)
         self.addCleanup(routes.table().remove, r)
         resp, data = self.request("DELETE", "/api/zz-test/a%20b", body={"k": 1})

@@ -577,11 +577,21 @@ def check_archive_after_days(value):
     return n
 
 
-def check_worker_model(value):
-    """``value`` as a non-empty stripped string, or ValueError."""
+def check_worker_model(value, conn=None):
+    """``value`` as a non-empty stripped string, or ValueError. With
+    ``conn`` it must also be an enabled model in the registry (when the DB
+    has one), else ValueError listing the enabled models."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("worker_model must be a non-empty string")
-    return value.strip()
+    value = value.strip()
+    if conn is not None and conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'models'").fetchone():
+        from pmtool import model_registry
+        err = model_registry.worker_model_error(conn, value)
+        if err:
+            raise ValueError(err)
+    return value
 
 
 def upsert_project(conn, name, **fields):
@@ -597,7 +607,8 @@ def upsert_project(conn, name, **fields):
     if "max_workers" in fields:
         fields["max_workers"] = check_max_workers(fields["max_workers"])
     if "worker_model" in fields:
-        fields["worker_model"] = check_worker_model(fields["worker_model"])
+        fields["worker_model"] = check_worker_model(fields["worker_model"],
+                                                    conn)
     if "archive_after_days" in fields:
         fields["archive_after_days"] = check_archive_after_days(
             fields["archive_after_days"])

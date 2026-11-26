@@ -272,12 +272,15 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             raise HTTPError(404, "not found: %s" % (
                 "/api/" + "/".join(parts) if method == "GET" else path))
         r, params = found
-        body = None
-        if method != "GET":
-            self._check_origin()
-            body = self._read_json()
-        req = routes.Request(self.server, parts, params, query, body)
+        req = routes.Request(self.server, parts, params, query,
+                             client_address=self.client_address)
         try:
+            if method != "GET":
+                self._check_origin()
+            if r.guard:
+                r.guard(req)
+            if r.body:
+                req.body = self._read_json()
             result = r.handler(req)
         finally:
             req.close()

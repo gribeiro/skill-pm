@@ -34,7 +34,6 @@ from datetime import datetime, timezone
 from pmtool import db, gitops
 from pmtool.gitops import GitError
 
-# Modules (dotted names) exposing ``register(subparsers)``; each adds commands.
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
 _LEGACY_PLUGINS = ("pmtool.gc", "pmtool.server")
 
@@ -1255,16 +1254,21 @@ def _close_run_after_merge(ctx, t, data, lines):
 
 
 def cmd_merge(ctx, args):
-    t = _get_task(ctx, args.slug)
+    from pmtool import merge_train
+    if len(args.slugs) != 1 or args.ready or args.prepare:
+        # Several slugs, --ready or --prepare: see pmtool.merge_train.
+        return merge_train.cmd_merge_many(ctx, args)
+    t = _get_task(ctx, args.slugs[0])
     if not getattr(args, "force", False):
         _merge_guard(t)
-    if getattr(args, "into", None):
-        from pmtool import squad_merge
-        data, text = squad_merge.merge_into_squad(ctx, args, t)
-    else:
-        data, text = _merge_into_base(ctx, args, t)
-    lines = [text] if text else []
-    _close_run_after_merge(ctx, t, data, lines)
+    with merge_train.merge_lock(ctx.project):
+        if getattr(args, "into", None):
+            from pmtool import squad_merge
+            data, text = squad_merge.merge_into_squad(ctx, args, t)
+        else:
+            data, text = _merge_into_base(ctx, args, t)
+        lines = [text] if text else []
+        _close_run_after_merge(ctx, t, data, lines)
     return data, "\n".join(lines)
 
 
@@ -1362,8 +1366,26 @@ def register_git(sub):
                         "base); own commits are those in neither BRANCH "
                         "nor the base")
     m = add_command(sub, "merge", cmd_merge,
-                    "merge a reviewed task branch into the base")
-    m.add_argument("slug")
+                    "merge a reviewed task branch into the base (several "
+                    "slugs or --ready: one tested batch)")
+    m.add_argument("slugs", nargs="*", metavar="SLUG",
+                   help="task to merge; two or more merge as one batch, "
+                        "tested once (see pmtool/merge_train.py)")
+    m.add_argument("--ready", action="store_true",
+                   help="batch every ready task of the active sprint: "
+                        "in_progress or review, owner not you, no squad, "
+                        "latest run finished ok, branch has new commits")
+    m.add_argument("--prepare", action="store_true",
+                   help="instead of merging, merge the base into each "
+                        "task's branch in its worktree and run test_cmd, "
+                        "concurrently; commit that merge only when clean "
+                        "and passing")
+    m.add_argument("--jobs", type=int, metavar="N",
+                   help="--prepare: tasks prepared at once (default: CPU "
+                        "count)")
+    m.add_argument("--max-test-runs", type=int, metavar="N",
+                   help="batch: most test runs for the combined run plus "
+                        "bisection (default grows with the batch size)")
     m.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command after merging")
     m.add_argument("--no-push", action="store_true",
