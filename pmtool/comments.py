@@ -90,7 +90,8 @@ def edit_comment(conn, project, comment_id, body):
         conn.execute("UPDATE comments SET body = ?, edited = ? WHERE id = ?",
                      (body, db.now(), current["id"]))
         db._log(conn, project, "comment_edit", current["task_id"],
-                {"comment": current["id"], "preview": preview(body)})
+                {"comment": current["id"], "author": current["author"],
+                 "preview": preview(body)})
     return get_comment(conn, project, current["id"])
 
 
@@ -102,3 +103,47 @@ def delete_comment(conn, project, comment_id):
         db._log(conn, project, "comment_delete", current["task_id"],
                 {"comment": current["id"], "author": current["author"]})
     return current
+
+
+def project_comments(conn, project, author=None, since_event=None,
+                     since_time=None):
+    """The comments of every task of ``project``, oldest first, each with
+    ``event_id`` (its ``comment_add`` event, or None). ``author`` keeps one
+    author; ``since_event`` keeps comments added by an event with id >
+    N; ``since_time`` keeps those created after a UTC timestamp."""
+    require_project(conn, project)
+    if author is not None:
+        check_choice("author", author, AUTHORS)
+    where, args = ["t.project = ?"], [project]
+    if author is not None:
+        where.append("c.author = ?")
+        args.append(author)
+    if since_event is not None:
+        where.append("e.id > ?")
+        args.append(int(since_event))
+    if since_time is not None:
+        where.append("c.created > ?")
+        args.append(since_time)
+    rows = conn.execute(
+        "SELECT c.*, t.slug AS slug, e.id AS event_id FROM comments c"
+        " JOIN tasks t ON t.id = c.task_id"
+        " LEFT JOIN events e ON e.kind = 'comment_add'"
+        " AND e.task_id = c.task_id"
+        " AND json_extract(e.data, '$.comment') = c.id"
+        " WHERE " + " AND ".join(where) + " ORDER BY c.id", args).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_counts(conn, tasks):
+    """Set ``comment_count`` on each task dict of ``tasks`` (in place), with
+    one ``comment_counts`` query per project; returns ``tasks``."""
+    counts = {}
+    for t in tasks:
+        p = t.get("project")
+        if p not in counts:
+            try:
+                counts[p] = comment_counts(conn, p)
+            except KeyError:
+                counts[p] = {}
+        t["comment_count"] = counts[p].get(t.get("slug"), 0)
+    return tasks

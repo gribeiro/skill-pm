@@ -11,14 +11,19 @@ Behaviour:
 - ``squad/<name>`` is created from the base the first time work is merged
   into it; its worktree is created (or re-created, e.g. after ``pm gc``
   removed it once fully merged) on demand.
-- A merge into a squad branch runs ``test_cmd`` in the integration
-  worktree, rolls back on failure, marks the task done and deletes the
-  worker branch and worktree, like ``pm merge``. It is never pushed.
+- A merge into a squad branch is built and tested in a temporary worktree
+  (like ``pm merge``, see :func:`gitops.merge_branch`); the integration
+  worktree's ``squad/<name>`` is only fast-forwarded to it once
+  ``test_cmd`` passes, so it never points at an untested merge. It marks
+  the task done and deletes the worker branch and worktree. It is never
+  pushed.
 - ``pm squad integrate`` refuses when the squad branch has nothing new or
-  would conflict (a merge check, no trial test run); otherwise it merges
-  into the base in the main checkout, runs ``test_cmd`` once there (base
-  rolled back on failure), keeps ``squad/<name>`` for further work, and pushes the base
-  only through the usual ``auto_push`` path.
+  would conflict (a merge check, no trial test run); otherwise it builds
+  the merge in a temporary worktree, runs ``test_cmd`` once there, and
+  only then fast-forwards the base in the main checkout (a failure leaves
+  the base untouched); it keeps ``squad/<name>`` for further work, and
+  pushes the base only through the usual ``auto_push`` path. The project
+  pref ``merge.test_in_checkout`` restores testing in the real checkout.
 
 Registered from :mod:`pmtool.squad_cli` (``pm squad integrate``);
 ``--into`` is an option of ``pm merge`` in :mod:`pmtool.cli`.
@@ -26,7 +31,7 @@ Registered from :mod:`pmtool.squad_cli` (``pm squad integrate``);
 
 import os
 
-from pmtool import cli, db, gitops, squads
+from pmtool import cli, db, gitops, merge_train, squads
 from pmtool.cli import PMError
 
 BRANCH_PREFIX = "squad/"
@@ -83,7 +88,8 @@ def merge_into_squad(ctx, args, t):
     r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
                             into=target,
                             message="Merge %s into %s: %s"
-                                    % (branch, target, t["title"]))
+                                    % (branch, target, t["title"]),
+                            test_in_checkout=merge_train.test_in_checkout(ctx))
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (target, short))
@@ -137,9 +143,12 @@ def cmd_integrate(ctx, args):
         raise PMError("base branch %r does not exist in %s" % (base, root))
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    from pmtool.plugins import boot
+    boot.before_merge(ctx, None, args, kind="integrate", branch=sbranch,
+                      target=base, squad=sq["name"])
 
-    # Merge check only: the tests run once, after the real merge below
-    # (merge_branch rolls the base back if they fail).
+    # Merge check only: the tests run once, on the real merge below
+    # (merge_branch tests it aside and only then moves the base).
     rv = gitops.review(root, base, sbranch)
     if rv["commits"] == 0:
         raise PMError("%s has no commits that are not on %s; nothing to "
@@ -149,7 +158,8 @@ def cmd_integrate(ctx, args):
                                         rv["merge"]["conflicts"]))
     r = gitops.merge_branch(root, base, sbranch, test_cmd=test_cmd,
                             keep_branch=True,
-                            message="Merge %s into %s" % (sbranch, base))
+                            message="Merge %s into %s" % (sbranch, base),
+                            test_in_checkout=merge_train.test_in_checkout(ctx))
     tests = _tests_brief(r["tests"])
     review = {"commits": rv["commits"], "files": len(rv["files"]),
               "log": rv["log"]}

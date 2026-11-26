@@ -6,10 +6,14 @@ neutral value, so even a bug in the kernel means "no plugins this run",
 never a broken ``pm``. ``PM_NO_PLUGINS=1`` turns everything into a no-op
 (nothing is discovered, nothing imported).
 
-Wiring into ``cli.py``/``server.py`` is done by later tasks (open
-questions 1, 2, 6 of the design); this module is what they call.
+The core calls it from ``cli.build_parser`` (:func:`wanted`,
+:func:`mount_cli`), ``cli.main`` (:func:`flush_events`), ``pm serve``
+(:func:`mount_server`), the board's API dispatch (:func:`sync`,
+:func:`flush_events`) and the veto points (:func:`before_merge`,
+:func:`merge_veto`, :func:`before_run_start`).
 """
 
+import json
 import os
 import threading
 import time
@@ -31,6 +35,45 @@ def _log(message, exc=None):
         state.log(message, exc)
     except Exception:
         pass
+
+
+def _builtin_default_enabled(builtin_dir):
+    """True if a built-in plugin's manifest says ``default_enabled``
+    (reads the JSON only)."""
+    try:
+        names = os.listdir(builtin_dir)
+    except OSError:
+        return False
+    for name in names:
+        path = os.path.join(builtin_dir, name, "pm-plugin.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                if json.load(f).get("default_enabled") is True:
+                    return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def wanted():
+    """Cheap check the CLI makes before :func:`mount_cli`: True if a
+    kernel already exists in this process, a plugin has an enable record,
+    or a built-in plugin is enabled by default. With nothing enabled pm
+    never builds a kernel, imports no plugin code and installs no event
+    observer. Never raises (False on any problem)."""
+    if disabled():
+        return False
+    try:
+        from pmtool.plugins import kernel as kernel_mod
+        if kernel_mod.peek() is not None:
+            return True
+        from pmtool.plugins import state
+        if state.read().enabled:
+            return True
+        return _builtin_default_enabled(kernel_mod.BUILTIN_DIR)
+    except Exception as e:
+        _log("boot.wanted failed: %s: %s" % (type(e).__name__, e), e)
+        return False
 
 
 def mount_cli(sub, project=None, repo_root=None):
@@ -261,28 +304,62 @@ def _refuse(message):
     raise PMError(message)
 
 
-def before_merge(ctx, task, args, kind="merge", branch=None, target=None,
-                 squad=None, kernel=None):
-    """Core call site for ``pm merge`` / ``pm squad integrate``: build the
-    request, ask the before_merge hooks, and raise ``PMError("merge refused
-    by plugin NAME: reason")`` on a veto. Returns None when allowed; any
-    failure of the plugin system itself allows."""
-    message = None
+def _log_veto(ctx, task, action, veto, message, req):
+    """Record a refusal as a ``plugin_veto`` event (on the task, if any),
+    so it shows in the board's Activity feed. Never raises."""
+    try:
+        from pmtool import db
+        data = {"plugin": getattr(veto, "plugin", None),
+                "reason": getattr(veto, "reason", ""), "action": action,
+                "message": message}
+        for key in ("slug", "branch", "target", "squad", "model"):
+            if req.get(key) is not None:
+                data[key] = req[key]
+        db.log_event(ctx.conn, ctx.project, "plugin_veto",
+                     task["id"] if task else None, data)
+    except Exception as e:
+        _log("plugin_veto event not logged: %s: %s" % (type(e).__name__, e),
+             e)
+
+
+def merge_veto(ctx, task, args, kind="merge", branch=None, target=None,
+               squad=None, kernel=None):
+    """Ask the before_merge hooks about one merge (``kind="merge"``, a
+    task row) or squad integration (``kind="integrate"``). None when
+    allowed, else ``{"plugin", "reason", "message"}`` (``message`` is
+    ``"merge refused by plugin NAME: reason"``), after logging a
+    ``plugin_veto`` event. Never raises; any failure of the plugin system
+    itself allows. The batch path of ``pm merge`` uses this directly."""
     try:
         k = _active("before_merge", kernel)
         if k is None:
             return None
         from pmtool.plugins import hooks
+        task = dict(task) if task else None
         req = merge_request(ctx, task, args, kind, branch, target, squad)
         veto = hooks.before("before_merge", req, "cli", kernel=k,
                             repo=_ctx_repo(ctx))
-        if veto is not None:
-            message = hooks.refusal(veto, kind)
+        if veto is None:
+            return None
+        message = hooks.refusal(veto, kind)
+        _log_veto(ctx, task, kind, veto, message, req)
+        return {"plugin": getattr(veto, "plugin", None),
+                "reason": getattr(veto, "reason", ""), "message": message}
     except Exception as e:
         _log("boot.before_merge failed: %s: %s" % (type(e).__name__, e), e)
         return None
-    if message:
-        _refuse(message)
+
+
+def before_merge(ctx, task, args, kind="merge", branch=None, target=None,
+                 squad=None, kernel=None):
+    """Core call site for ``pm merge`` / ``pm squad integrate``: build the
+    request, ask the before_merge hooks, and raise ``PMError("merge refused
+    by plugin NAME: reason")`` on a veto. Returns None when allowed; any
+    failure of the plugin system itself allows. ``--force`` does not skip
+    this (only ``PM_NO_PLUGINS=1`` / ``pm --no-plugins`` does)."""
+    veto = merge_veto(ctx, task, args, kind, branch, target, squad, kernel)
+    if veto:
+        _refuse(veto["message"])
     return None
 
 
@@ -307,6 +384,7 @@ def before_run_start(ctx, task, args, kernel=None):
                             repo=_ctx_repo(ctx))
         if veto is not None:
             message = hooks.refusal(veto, "run_start")
+            _log_veto(ctx, task, "run_start", veto, message, req)
     except Exception as e:
         _log("boot.before_run_start failed: %s: %s" % (type(e).__name__, e),
              e)

@@ -35,7 +35,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import time
 
 from pmtool.plugins import Veto
@@ -46,8 +45,9 @@ MAX_TIMEOUT = 120.0
 BLOCK_EXIT = 2
 MAX_FILE_BYTES = 256 * 1024
 MAX_REASON = 2000
-# ``pm hooks add`` refuses when stdin is not a TTY or CLAUDECODE is set
-# (design 5, trust rule 4); tests turn this off.
+# ``pm hooks add`` refuses when CLAUDECODE is set or stdin is not a TTY
+# (``plugin_cli.trust_problem``: design 5, trust rule 4; PM_PLUGIN_TRUST=1
+# skips the TTY check); tests may turn the whole check off.
 TRUST_CHECK = True
 
 
@@ -370,12 +370,13 @@ class Bridge:
         if action in ("add", "remove") and not args.path:
             raise ValueError("pm hooks %s needs a PATH" % action)
         if action == "add":
-            if TRUST_CHECK and (os.environ.get("CLAUDECODE")
-                                or not sys.stdin.isatty()):
+            from pmtool import plugin_cli
+            why = plugin_cli.trust_problem() if TRUST_CHECK else None
+            if why:
                 raise ValueError(
                     "pm hooks add runs the file's commands as you on every "
-                    "event; run it yourself in a terminal (e.g. with ! in "
-                    "Claude Code)")
+                    "event, so only you can do it (%s); run it yourself in "
+                    "a terminal (e.g. with ! in Claude Code)" % why)
             entry = self.add_file(ctx.conn, args.path)
             return entry, "added %s (%s)" % (entry["path"], entry["digest"])
         if action == "remove":

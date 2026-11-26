@@ -31,13 +31,10 @@ LOG_FILE = "plugins.log"
 # ---------------------------------------------------------------- paths
 
 def pm_home():
-    """``$PM_HOME``, else the DB's directory (as ``server.state_dir``; a
-    local copy so the kernel never imports ``server``, open question 14)."""
-    home = os.environ.get("PM_HOME")
-    if home:
-        return os.path.abspath(os.path.expanduser(home))
-    from pmtool import db
-    return os.path.dirname(os.path.abspath(str(db.db_path())))
+    """``$PM_HOME``, else the DB's directory: ``pmtool.paths.pm_home``
+    (open question 14)."""
+    from pmtool import paths
+    return paths.pm_home()
 
 
 def user_dir(home=None):

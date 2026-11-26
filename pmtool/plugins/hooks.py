@@ -23,9 +23,9 @@ Before hooks
 Every hook call goes through ``Kernel.guard`` with the hook's timeout, so a
 crashing or hanging hook is logged to ``<pm home>/plugins/plugins.log`` and
 kept as the plugin's ``error`` (written to ``status.json``), never raised.
-``plugin_error`` events are behind :data:`PLUGIN_ERROR_EVENTS` (off: the
-design adds no event kinds in v1, each needs a sentence in
-``static/feed.js``).
+Hook failures are also logged as ``plugin_error`` events while
+:data:`PLUGIN_ERROR_EVENTS` is on (the default; the feed's sentence is in
+``static/plugin-events.js``).
 
 The core never calls this module directly; it goes through the
 never-raising wrappers in :mod:`pmtool.plugins.boot`. Standard library only.
@@ -42,9 +42,9 @@ MAX_IDS = 1000          # ids kept per thread between flushes
 FLUSH_BUDGET = 15.0     # seconds of hook time per flush
 SQL_CHUNK = 500         # ids per SELECT (sqlite's variable limit is 999)
 
-# Switch for logging hook failures as ``plugin_error`` events. Off until
-# the supervisor decides on new event kinds (design open question 12).
-PLUGIN_ERROR_EVENTS = False
+# Switch for logging hook failures as ``plugin_error`` events (the board's
+# sentence for them is in ``static/plugin-events.js``; open question 12).
+PLUGIN_ERROR_EVENTS = True
 
 POINTS = ("before_merge", "before_run_start")
 

@@ -16,7 +16,10 @@ after all, it appends v8; it never edits v7.
 - Every write logs an event (`db._log`) in the same transaction; a write
   that changes nothing logs nothing. Global rows (global prefs, models) log
   under project `""`, so they don't show in a project's feed. Each event
-  kind has a sentence in `static/feed.js` (a test checks this), and a kind
+  kind has a sentence in `static/feed.js` or is registered quiet with
+  `eventKind(k, { quiet: true })` (`static/feed-quiet.js`: `pref_*`,
+  `inbox_*`, `favourite_move`, no feed row and no refetch; a test checks
+  this), and a kind
   logged with a task id that changes only that task is in `TASK_KINDS` in
   `static/poll.js` (the board then refetches just that task).
 - Limits (`pmtool/storage.py`): bodies 16 KiB of text (a request's reply
@@ -110,6 +113,7 @@ Namespace keys by feature (`board.density`, `board.card.fields`,
 - HTTP: `GET /api/prefs?project=` returns `prefs_view`: `{project, global, overrides, prefs}`. `PUT /api/prefs` with `{scope, project?, key, value}` sets or deletes one pref (`value: null`) and returns the same payload. Both have the server's write guards (Host, Origin, JSON content type, 64 KiB body).
 - CLI: `pm prefs get [KEY]`, `pm prefs set KEY VALUE`, `pm prefs unset KEY` (`--global` for global prefs).
 - Events: `pref_set` (with the value when it is at most 200 bytes, else `bytes`), `pref_unset`.
+- Keys in use: `board.display` (object), project-scoped, or global for the board's "All projects" view (a project without its own uses the global one): the board's display options, written by `static/display.js`; its JSON shape (version 1: `layout`, `group`, `showEmpty`, `order`, `dir`, `density`, `fields`) is documented at the top of that file and read back with `getDisplay()` / `setDisplay()`.
 - Keys in use: `qa.enabled` (bool) and `qa.squad` (squad name), project-scoped, written by `pm project set --qa/--no-qa/--qa-squad` (`pmtool/qa.py`); the QA scope is the squad's own `scope`.
 
 ### `models`: `pmtool/models.py`

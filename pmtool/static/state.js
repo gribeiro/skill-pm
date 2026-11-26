@@ -75,9 +75,27 @@ export function feature(spec) {
 // task: true means the event changes nothing but its task's row (poll.js
 // refetches just that task); sentence returns the Activity feed's parts as
 // feed.js's eventParts does (strings, and T for the task's title link).
+// board: false means it changes nothing on the board (no refetch at all; a
+// module's onEvents still sees it, e.g. requests.js refreshes its panel).
+// quiet: true means board: false and no Activity feed row either (settings
+// noise such as preference writes); it stays in the event log and pm log.
+// Calls for the same kind merge, so one module can mark another's kind.
 var EVENT_KINDS = {};
 
-export function eventKind(kind, spec) { EVENT_KINDS[kind] = spec || {}; }
+export function eventKind(kind, spec) {
+  EVENT_KINDS[kind] = Object.assign(EVENT_KINDS[kind] || {}, spec || {});
+}
+
+// Whether the board skips `kind` when deciding what to refetch.
+export function offBoard(kind) {
+  var spec = eventKindSpec(kind);
+  return !!(spec && (spec.quiet || spec.board === false));
+}
+
+// The kinds registered quiet, sorted (feed.js asks the server to skip them).
+export function quietKinds() {
+  return Object.keys(EVENT_KINDS).filter(function (k) { return EVENT_KINDS[k].quiet; }).sort();
+}
 
 export function eventKindSpec(kind) {
   return Object.prototype.hasOwnProperty.call(EVENT_KINDS, kind) ? EVENT_KINDS[kind] : null;
