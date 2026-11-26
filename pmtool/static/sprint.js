@@ -78,6 +78,44 @@ function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
+// The done/total text is shown at once, but announced (the page's one
+// explicit live region, #sprint-live) only when activity changed it:
+// not on load or when the user picks another project, sprint or squad (the
+// first count of a scope is the baseline), at most once every LIVE_MS (a
+// busy PM moves many tasks in a row), and SETTLE_MS after the change at the
+// earliest. The live text is cleared after CLEAR_MS, so reading the strip
+// doesn't say the count twice.
+var LIVE_MS = 10000, SETTLE_MS = 1000, CLEAR_MS = 5000;
+var said = null, saidAt = 0, liveTimer = null, liveNext = "", liveKey = null;
+
+function sayDone(text) {
+  var key = [state.gen, state.project, state.sprint, state.squad].join("\n");
+  if (key !== liveKey) {
+    liveKey = key;
+    said = null;
+    clearTimeout(liveTimer);
+    liveTimer = null;
+  }
+  liveNext = text;
+  if (said === null) {
+    // A scope's tasks arrive after its first render (an empty list).
+    if (state.ready && state.tasks.length) said = text;
+    return;
+  }
+  if (liveTimer || text === said) return;
+  liveTimer = setTimeout(flushDone, Math.max(saidAt + LIVE_MS - Date.now(), SETTLE_MS));
+}
+
+function flushDone() {
+  liveTimer = null;
+  if (liveNext === said) return;
+  said = liveNext;
+  saidAt = Date.now();
+  var live = $("sprint-live");
+  live.textContent = said;
+  setTimeout(function () { if (live.textContent === said) live.textContent = ""; }, CLEAR_MS);
+}
+
 // tasks: the board's tasks for the sprint scope (before the needs-you
 // toggle). hide: true on /squads, an unknown squad, or with no projects.
 export function renderSprint(tasks, hide) {
@@ -100,8 +138,9 @@ export function renderSprint(tasks, hide) {
   goal.hidden = !sc.goal;
   if (sc.goal) goal.replaceChildren(el("b", null, "Goal: "), document.createTextNode(String(sc.goal)));
 
-  // The page's one live region (polite): only the done/total text.
-  setText($("sprint-done"), c.done + "/" + c.total + " done");
+  var done = c.done + "/" + c.total + " done";
+  setText($("sprint-done"), done);
+  sayDone(done);
   setText($("sprint-scope"), inSquad ? "in this squad" : "");
 
   renderBar(c);
