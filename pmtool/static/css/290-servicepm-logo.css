@@ -1,0 +1,17 @@
+/* ServicePM logo mark in the header (index.html's h1): a tile in the accent
+   colour with an S drawn as a work path through three lanes and a dot (the
+   task landing in the last one). The same mark is static/favicon.svg; the
+   lockup with the drawn wordmark is static/logo.svg (README: logo-light.svg
+   and logo-dark.svg). The svg is decorative; the link's name is its text. */
+/* contrast: accent-fg on accent ui: the header logo mark's S */
+h1 a { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }
+.brand-mark { flex: none; }
+.brand-mark rect { fill: var(--accent); }
+.brand-mark path { fill: none; stroke: var(--accent-fg); stroke-width: 4; stroke-linecap: round; }
+.brand-mark circle { fill: var(--accent-fg); }
+/* Mid widths: the mark alone (the name stays for screen readers), so the
+   one-row header (010-header.css) doesn't lose its last items to a second
+   row. Phones hide the whole h1 (090-phone.css): there is no room there. */
+@media (min-width: 641px) and (max-width: 1279px) {
+  .brand-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}

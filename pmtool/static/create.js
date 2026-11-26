@@ -1,6 +1,7 @@
 // PM local board: creating a task from the board (POST /api/tasks).
-//   - `C` (unless typing, or a dialog or menu is open), the Backlog lane's
-//     "+" button and, on a phone, the "New task" button open a modal <dialog>
+//   - the Backlog lane's "+" button, "Write the task myself" in the Ask the
+//     PM box (ask.js, which owns `C` and the phone button; it passes what was
+//     typed as the detail) and the command menu open a modal <dialog>
 //     (#create in index.html): title, slug (made from the title until edited),
 //     detail, priority, owner, sprint (the filtered open sprint, else the
 //     active one) and, on "All projects", a project;
@@ -17,7 +18,7 @@ import {
 } from "/core.js";
 import { announce } from "/keys.js";
 
-var dialog = $("create"), form = $("create-form"), fab = $("new-task-fab");
+var dialog = $("create"), form = $("create-form");
 var F = {
   project: $("create-project"), title: $("create-title"), slug: $("create-slug"),
   detail: $("create-detail"), priority: $("create-priority"), owner: $("create-owner"),
@@ -26,6 +27,7 @@ var F = {
 var FIELDS = ["project", "title", "slug", "detail", "priority", "owner", "sprint"];
 var errBox = $("create-error"), confirmBox = $("create-confirm"), save = $("create-save");
 var slugEdited = false, saving = false, created = false, returnTo = null, confirmFrom = null;
+var extra = null, nextExtra = null; // more request fields (openCreateWith)
 var sprintSeq = 0, escAt = 0;
 
 // db.slugify: lowercase, runs of anything but a-z0-9 to one dash, trimmed,
@@ -33,11 +35,6 @@ var sprintSeq = 0, escAt = 0;
 export function slugify(text) {
   var s = String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+/g, "-");
   return s.replace(/^-+|-+$/g, "").slice(0, 48).replace(/^-+|-+$/g, "");
-}
-
-function typing(t) {
-  if (!t || !t.tagName) return false;
-  return /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable;
 }
 
 function canCreate() { return state.ready && state.projects.length > 0; }
@@ -133,13 +130,23 @@ function reset() {
 
 // ------------------------------------------------------------ open / close
 
-export function openCreate(from) {
+export function openCreate(from, detail) {
+  var more = nextExtra;
+  nextExtra = null;
   if (dialog.open) return;
   if (!canCreate()) { announce("There is no project to add a task to yet"); return; }
   returnTo = from || document.activeElement;
   reset();
+  extra = more;
+  if (detail) F.detail.value = detail;
   dialog.showModal();
   F.title.focus();
+}
+
+// openCreate() with more of the request body, e.g. {parent} (relations.js).
+export function openCreateWith(fields, from) {
+  nextExtra = fields || null;
+  openCreate(from);
 }
 
 function dirty() {
@@ -187,7 +194,7 @@ function body() {
   // the server then uses the active sprint, as `pm task add` does.
   if (!$("create-sprint-wrap").hidden) b.sprint = F.sprint.value;
   // task-labels: add `b.labels` from the Labels field here.
-  return b;
+  return Object.assign(b, extra);
 }
 
 function submit() {
@@ -289,21 +296,14 @@ function laneButton() {
   b.type = "button";
   b.className = "lane-add";
   b.textContent = "+";
-  b.title = "New task (C)";
+  b.title = "New task";
   b.setAttribute("aria-label", "New task");
-  b.setAttribute("aria-keyshortcuts", "c");
   b.addEventListener("click", function () { openCreate(b); });
   h.append(b);
 }
 
-function onBoardChange() {
-  laneButton();
-  fab.hidden = !canCreate();
-}
-
 export function bindCreate() {
-  fab.addEventListener("click", function () { openCreate(fab); });
-  if (window.MutationObserver) new MutationObserver(onBoardChange).observe(boardEl, { childList: true });
+  if (window.MutationObserver) new MutationObserver(laneButton).observe(boardEl, { childList: true });
   if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "")) $("create-mod").textContent = "⌘";
 
   F.title.addEventListener("input", function () {
@@ -347,16 +347,6 @@ export function bindCreate() {
   dialog.addEventListener("cancel", function (e) {
     e.preventDefault();
     if (Date.now() - escAt > 100) requestClose();
-  });
-
-  // `C` opens it, unless the user is typing, a dialog or a menu is open.
-  document.addEventListener("keydown", function (e) {
-    if ((e.key !== "c" && e.key !== "C") || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.defaultPrevented || e.isComposing || e.repeat || state.view !== "board") return;
-    if (typing(e.target) || typing(document.activeElement)) return;
-    if (document.querySelector('dialog[open], [role="menu"]:not([hidden])')) return;
-    e.preventDefault();
-    openCreate(document.activeElement);
   });
 }
 

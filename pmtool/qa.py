@@ -257,7 +257,8 @@ def plan_after_close(conn, project, sprint_name, base=None):
     delivered = []
     for t_slug in done:
         t = db.get_task(conn, project, t_slug)
-        if t is None or is_qa_task(t, sq["name"]):
+        # A duplicate isn't delivered work (retros before v8 listed them).
+        if t is None or is_qa_task(t, sq["name"]) or t.get("duplicate_of"):
             continue
         delivered.append({"slug": t["slug"], "title": t["title"],
                           "done_definition": done_definition(t["detail"]),

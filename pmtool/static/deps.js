@@ -2,7 +2,7 @@
 // Both come from the loaded tasks: "Blocks" is every task of the same
 // project whose depends_on names this one. Each entry is a button with a
 // status chip (text, not colour alone) that opens that task's sheet.
-import { $, LANE_LABEL, byPriorityThenUpdated, cssEscape, el, state } from "/core.js";
+import { $, LANE_LABEL, byPriorityThenUpdated, cssEscape, el, state, ui } from "/core.js";
 
 function bySlug(project, slug) {
   for (var i = 0; i < state.tasks.length; i++) {
@@ -26,7 +26,7 @@ function chip(status, text) {
   return c;
 }
 
-function item(dep, slug, open) {
+export function item(dep, slug, open) {
   var li = el("li");
   if (!dep) {
     // Not among the loaded tasks (e.g. outside the squad filter): show the
@@ -67,4 +67,5 @@ export function renderDeps(t, open) {
   fill($("detail-blocks"), blockedBy(t).map(function (x) {
     return item(x, x.slug, open);
   }));
+  if (ui.renderRelations) ui.renderRelations(t, open); // sub-tasks and links (relations.js)
 }

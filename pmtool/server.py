@@ -28,9 +28,9 @@ from the code on disk (or that has none), so a server started before a merge
 doesn't keep running old Python against new static files. The state dir is ``$PM_HOME`` if set, else the
 directory holding the database (``~/.claude/pm`` by default).
 
-Page routes: ``/``, ``/squads`` (squad overview) and ``/squad/<name>`` (one
-squad's lanes) all serve ``index.html``; ``app.js`` picks the view from the
-path.
+Page routes: ``/``, ``/squads`` (squad overview), ``/squad/<name>`` (one
+squad's lanes) and ``/settings[/<section>]`` all serve ``index.html``;
+``app.js`` picks the view from the path.
 """
 
 import hashlib
@@ -39,6 +39,7 @@ import http.server
 import json
 import mimetypes
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -47,7 +48,7 @@ import time
 import urllib.parse
 import webbrowser
 
-from pmtool import board_assets, cli, db, routes
+from pmtool import board_assets, cli, db, paths, routes
 from pmtool.routes import HTTPError
 # Re-exported for older callers and tests.
 from pmtool.routes.core import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT  # noqa: F401
@@ -267,6 +268,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         (``pmtool/routes/``): 404 for a path no route has, 405 for one
         that exists for other methods. Writes pass the Origin check and
         must carry a JSON object before the handler runs."""
+        try:
+            self._api_route(method, path, query)
+        finally:
+            _plugins_after_request(self.server)
+
+    def _api_route(self, method, path, query):
         parts = self._api_parts(path)
         found = routes.match(method, parts)
         if found is None:
@@ -358,6 +365,33 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
 
 # ---------------------------------------------------------------- helpers
 
+_plugins_checked = [0.0]
+
+
+def _plugins_after_request(server):
+    """After an API request (every route goes through ``_api``; static
+    files never write events): hand the request's committed events to the
+    plugins' event hooks and pick up enable/disable changes (at most every
+    ``boot.SYNC_INTERVAL`` seconds). Until some plugin is enabled no kernel
+    exists and this is a rate-limited pref read. Never raises."""
+    if getattr(server, "no_plugins", False):
+        return
+    try:
+        from pmtool.plugins import boot
+        if boot.kernel() is None:
+            now = time.monotonic()
+            if now - _plugins_checked[0] < boot.SYNC_INTERVAL:
+                return
+            _plugins_checked[0] = now
+            if boot.wanted():
+                boot.mount_server(server)
+            return
+        boot.flush_events("server")
+        boot.sync()
+    except Exception:
+        pass
+
+
 def _allow_header(path):
     """The ``Allow`` header for a 405 on ``path``: the methods its routes
     accept (``GET, HEAD`` for pages and static files; every method the
@@ -370,9 +404,12 @@ def _allow_header(path):
 
 def _is_page_route(path):
     """True for the board's client-side views, which serve index.html."""
-    if path in ("/squads", "/squads/"):
+    if path in ("/squads", "/squads/", "/settings", "/settings/"):
         return True
     parts = path.split("/")
+    if len(parts) in (3, 4) and parts[1] == "settings" and \
+            re.match(r"^[a-z]{1,32}$", parts[2]) and parts[3:] in ([], [""]):
+        return True  # /settings/<section> (settings.js)
     return (len(parts) == 3 and parts[1] == "squad" and parts[2] != ""
             or len(parts) == 4 and parts[1] == "squad" and parts[2] != ""
             and parts[3] == "")
@@ -416,10 +453,7 @@ _CHILDREN = {}
 
 def state_dir():
     """Where serve.json / serve.log live: $PM_HOME, else the DB's dir."""
-    home = os.environ.get("PM_HOME")
-    if home:
-        return os.path.abspath(os.path.expanduser(home))
-    return os.path.dirname(os.path.abspath(str(db.db_path())))
+    return paths.state_dir()
 
 
 def _state_path():
@@ -636,7 +670,7 @@ def _restart(state, info, dbfile, reason):
     if not _identified(state, info, dbfile):
         raise cli.PMError(
             "the board server at %s runs older code (%s), but pid %s can't "
-            "be confirmed as a pm board server for %s, so it was left "
+            "be confirmed as a ServicePM board server for %s, so it was left "
             "alone; stop it yourself and rerun `pm serve --ensure`"
             % (state.get("url"), reason, pid, dbfile))
     if not _terminate(pid):
@@ -823,6 +857,11 @@ def cmd_serve(ctx, args):
     server = BoardServer(args.host, args.port)
     server.quiet = ctx.json
     server.repo_hint = os.path.abspath(ctx.repo)
+    server.no_plugins = bool(getattr(args, "no_plugins", False))
+    if not server.no_plugins:
+        from pmtool.plugins import boot
+        if boot.wanted():
+            boot.mount_server(server)
     out = sys.stderr if ctx.json else sys.stdout
     out.write("pm: serving the local board at %s (Ctrl-C to stop)\n"
               % server.url)

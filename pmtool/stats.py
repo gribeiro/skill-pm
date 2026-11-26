@@ -31,6 +31,7 @@ def task_stats(conn, project, task, status_events):
             outcomes[r["outcome"]] += 1
     return {"slug": task["slug"], "title": task["title"],
             "status": task["status"], "sprint": task.get("sprint"),
+            "duplicate": bool(task.get("duplicate_of")),
             "cycle_seconds": cycle_seconds(task, status_events),
             "runs": s["runs"], "rework": s["rework"], "open_run": s["open"],
             "finished_runs": sum(1 for r in rs if r["finished"] is not None),
@@ -46,7 +47,11 @@ def aggregate(tasks):
     finished_runs, ok_runs, reworked}`` over task stats.
 
     ``rework_rate`` = done tasks with rework / done tasks; ``success_rate``
-    = ok runs / finished runs. Both None when the denominator is 0."""
+    = ok runs / finished runs. Both None when the denominator is 0.
+    Tasks done as duplicates are counted apart (``duplicates``), not in
+    ``done``, ``total`` or the cycle time: they aren't delivered work."""
+    dups = sum(1 for t in tasks if t.get("duplicate"))
+    tasks = [t for t in tasks if not t.get("duplicate")]
     done = [t for t in tasks if t["status"] == "done"]
     cycles = [t["cycle_seconds"] for t in tasks
               if t["cycle_seconds"] is not None]
@@ -60,7 +65,7 @@ def aggregate(tasks):
             "success_rate": _ratio(ok, finished),
             "runs": sum(t["runs"] for t in tasks),
             "finished_runs": finished, "ok_runs": ok,
-            "reworked": reworked}
+            "reworked": reworked, "duplicates": dups}
 
 
 def stats(conn, project, sprint=None):
@@ -102,7 +107,8 @@ def stats(conn, project, sprint=None):
                                 "status": "unscheduled", "started": None,
                                 "closed": None}, **aggregate(loose)))
 
-    timed = [t for t in tstats if t["cycle_seconds"] is not None]
+    timed = [t for t in tstats if t["cycle_seconds"] is not None
+             and not t["duplicate"]]
     timed.sort(key=lambda t: (-t["cycle_seconds"], t["slug"]))
     return {"project": project, "scope": name if name is not None else "all",
             "sprints": groups, "tasks": tstats, "totals": aggregate(tstats),

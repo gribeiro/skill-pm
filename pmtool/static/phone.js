@@ -62,16 +62,21 @@ function icon(paths) {
 
 // ------------------------------------------------------------ lanes
 
-function laneEls() { return boardEl.querySelectorAll(":scope > .lane"); }
+// The lanes, or with swimlane rows (display.js) the column heads over them,
+// which line up with every row's lanes and carry each lane's total.
+var LANES_SEL = ":scope > .lane, :scope > .swim-cols > .swim-col";
+
+function laneEls() { return boardEl.querySelectorAll(LANES_SEL); }
 
 function laneEl(status) {
-  return boardEl.querySelector(':scope > .lane[data-status="' + cssEscape(status) + '"]');
+  var want = '[data-status="' + cssEscape(status) + '"]';
+  return boardEl.querySelector(LANES_SEL.split(", ").map(function (s) { return s + want; }).join(", "));
 }
 
 function laneCounts() {
   var out = {};
   laneEls().forEach(function (l) {
-    var n = l.querySelector("h2 span");
+    var n = l.querySelector("h2 span, :scope > span");
     out[l.dataset.status] = n ? Number(n.textContent) || 0 : 0;
   });
   return out;

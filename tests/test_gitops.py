@@ -5,6 +5,7 @@ import types
 import unittest
 from unittest import mock
 
+from tests import repo_template
 from pmtool import gitops
 from pmtool.gitops import GitError
 
@@ -30,12 +31,8 @@ def commit(repo, name, text, msg=None):
 
 
 def init_repo(path, branch="main"):
-    os.makedirs(path, exist_ok=True)
-    git(path, "init", "-q", "-b", branch)
-    git(path, "config", "user.name", "Test User")
-    git(path, "config", "user.email", "test@example.com")
-    git(path, "config", "commit.gpgsign", "false")
-    return path
+    # git init + test user, copied from a repo made once per process.
+    return repo_template.init_repo(path, branch)
 
 
 def worktree_paths(repo):

@@ -127,7 +127,9 @@ class TestReadEndpoints(ServerTestCase):
         data = self.get("/api/tasks?project=alpha")
         self.assertEqual([t["slug"] for t in data["tasks"]], ["api", "ui"])
         conn = db.connect()
-        self.assertEqual(data["tasks"], db.list_tasks(conn, "alpha"))
+        # Plus each task's comment_count (task comments).
+        self.assertEqual([dict(t, comment_count=0) for t in
+                          db.list_tasks(conn, "alpha")], data["tasks"])
         db.update_task(conn, "alpha", "api", status="in_progress")
         conn.close()
         data = self.get("/api/tasks?project=alpha&status=in_progress")
@@ -470,8 +472,9 @@ class TestRouting(ServerTestCase):
         self.error("POST", "/index.html", 404, body={"status": "done"})
 
     def test_405(self):
-        for path in ("/api/projects", "/api/projects/alpha",
-                     "/api/events"):
+        # (POST /api/projects/<name> exists: the Settings page's writes,
+        # tests/test_board_settings.py.)
+        for path in ("/api/projects", "/api/events"):
             self.error("POST", path, 405, body={"status": "done"})
         for method in ("PUT", "DELETE", "PATCH", "OPTIONS", "FROB"):
             resp, data = self.request(method, "/api/tasks/alpha/api")

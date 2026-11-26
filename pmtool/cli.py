@@ -31,7 +31,7 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import db, gitops
+from pmtool import db, gitops, relations
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -229,6 +229,7 @@ def fmt_task(t, status=False, sprint=False):
         bits.append("squad: " + t["squad"])
     if t.get("labels"):
         bits.append("labels: " + ",".join(t["labels"]))
+    bits += relations.short_bits(t)
     return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
                                   "; ".join(bits))
 
@@ -247,6 +248,7 @@ def fmt_task_full(t):
         lines.append("  squad: %s" % t["squad"])
     if t.get("labels"):
         lines.append("  labels: %s" % ", ".join(t["labels"]))
+    lines += relations.text_lines(t)
     if t.get("detail"):
         lines.append("  detail: %s" % t["detail"])
     if t.get("notes"):
@@ -374,11 +376,16 @@ def cmd_task_add(ctx, args):
     if sprint is None:
         active = db.active_sprint(ctx.conn, ctx.project)
         sprint = active["name"] if active else None
+    if args.parent:
+        relations.check_parent(ctx.conn, ctx.project, None, args.parent)
     t = db.add_task(ctx.conn, ctx.project, args.slug, args.title,
                     detail=args.detail or "", priority=args.priority,
                     owner=args.owner, depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad),
                     labels=_label_args(args.label))
+    if args.parent:
+        t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
+                                 args.parent)
     return t, "added " + fmt_task(t, sprint=True)
 
 
@@ -470,9 +477,13 @@ def cmd_task_update(ctx, args):
         labels = [x for x in labels + _label_args(args.add_label)
                   if x not in drop]
         fields["labels"] = labels
-    if not fields:
+    if not fields and args.parent is None:
         raise ValueError("nothing to update; pass at least one field option")
-    t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
+    if args.parent is not None:  # "-" or "": top level
+        t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
+                                 _squad_opt(args.parent))
+    if fields:
+        t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
     return t, "updated " + fmt_task(t, status=True, sprint=True)
 
 
@@ -509,6 +520,7 @@ def register_task(sub):
                    help='sprint (default: the active sprint; "" for none)')
     a.add_argument("--label", action="append", default=[], metavar="NAME",
                    help="label (repeatable, or a,b)")
+    a.add_argument("--parent", metavar="SLUG", help="make it a sub-task")
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
@@ -558,6 +570,8 @@ def register_task(sub):
     u.add_argument("--remove-label", dest="remove_label", action="append",
                    default=[], metavar="NAME",
                    help="remove a label (repeatable)")
+    u.add_argument("--parent", metavar="SLUG|-",
+                   help="make it a sub-task of SLUG; - for top level")
 
     d = add_command(tsub, "drop", cmd_task_drop, "delete a task")
     d.add_argument("slug")
@@ -626,6 +640,8 @@ def fmt_retro(r):
     for k, label in (("done", "Done"), ("carried", "Carried over"),
                      ("rework", "Rework"), ("blocked", "Blocked")):
         lines.append("  %s: %s" % (label, ", ".join(r[k]) or "none"))
+    if r.get("duplicates"):
+        lines.append("  Closed as duplicates: " + ", ".join(r["duplicates"]))
     if r["carried"]:
         lines.append("  carried to: %s" % (r["carried_to"] or "unscheduled"))
     from pmtool.stats import fmt_duration   # stats imports db, not cli
@@ -792,6 +808,7 @@ def _status_data(ctx, args=None):
                                 key=_needs_rank),
             "escalations": sorted((t for t in tasks if db.is_escalation(t)),
                                   key=_needs_rank),
+            "ready_to_close": relations.ready_to_close(tasks),
             "sprint": _sprint_brief(sprint),
             "active_sprint": _sprint_brief(active)}
 
@@ -907,6 +924,9 @@ def cmd_status(ctx, args):
             lines.append(line)
     if data["ready"]:
         lines.append("Ready: " + ", ".join(data["ready"]))
+    if data["ready_to_close"]:
+        lines.append("Ready to close (all sub-tasks done): "
+                     + ", ".join(data["ready_to_close"]))
     if data["needs_you"]:
         lines.append("Needs you: " + ", ".join(t["slug"]
                                                for t in data["needs_you"]))
@@ -1308,6 +1328,9 @@ def cmd_merge(ctx, args):
     t = _get_task(ctx, args.slugs[0])
     if not getattr(args, "force", False):
         _merge_guard(t)
+    # Plugin vetoes (before_merge hooks); --force does not skip them.
+    from pmtool.plugins import boot
+    boot.before_merge(ctx, t, args)
     with merge_train.merge_lock(ctx.project):
         if getattr(args, "into", None):
             from pmtool import squad_merge
@@ -1316,6 +1339,9 @@ def cmd_merge(ctx, args):
             data, text = _merge_into_base(ctx, args, t)
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
+    if not getattr(args, "into", None):
+        from pmtool import board_refresh
+        board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 
 
@@ -1325,8 +1351,10 @@ def _merge_into_base(ctx, args, t):
     branch = t["branch"] or "pm/" + t["slug"]
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    from pmtool import merge_train
     r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
-                            message="Merge %s: %s" % (branch, t["title"]))
+                            message="Merge %s: %s" % (branch, t["title"]),
+                            test_in_checkout=merge_train.test_in_checkout(ctx))
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (base, short))
@@ -1437,6 +1465,9 @@ def register_git(sub):
                    help="skip the project's test command after merging")
     m.add_argument("--no-push", action="store_true",
                    help="don't push the base this time (with auto_push on)")
+    m.add_argument("--no-serve", action="store_true",
+                   help="don't restart the board server when the merge "
+                        "changed its code")
     m.add_argument("--force", action="store_true",
                    help="merge even if the user is holding the task (owner "
                         "you, backlog, blocked) or it is done; other checks "
@@ -1468,6 +1499,9 @@ def _add_globals(p, suppress):
                    **kw)
     p.add_argument("--json", action="store_true",
                    help="print one JSON document", **kw)
+    p.add_argument("--no-plugins", action="store_true",
+                   help="run with every plugin unmounted (as PM_NO_PLUGINS=1)",
+                   **kw)
 
 
 def _common_parent():
@@ -1489,9 +1523,77 @@ def add_command(subparsers, name, func, help=None):
     return p
 
 
-def build_parser():
+def subcommands(subparsers, name):
+    """The nested subparsers of command ``name`` (e.g. ``task``), so a
+    plugin can add ``pm task <new>`` with :func:`add_command`."""
+    for a in subparsers.choices[name]._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            return a
+    raise KeyError("command %r has no subcommands" % name)
+
+
+def _argv_opt(argv, short, long):
+    """The value of option ``short``/``long`` in ``argv`` (last one wins),
+    or None; a pre-scan, before the parser exists."""
+    value = None
+    argv = list(argv or ())
+    for i, a in enumerate(argv):
+        if a in (short, long) and i + 1 < len(argv):
+            value = argv[i + 1]
+        elif a.startswith(long + "="):
+            value = a.split("=", 1)[1]
+    return value
+
+
+def _plugin_scope(argv):
+    """(project, repo root) for mounting plugins, from ``-p/--project`` and
+    ``--repo`` in ``argv`` (else the cwd's repository). Never raises."""
+    project = _argv_opt(argv, "-p", "--project")
+    repo = _argv_opt(argv, None, "--repo") or os.getcwd()
+    try:
+        root = gitops.repo_root(repo)
+    except Exception:
+        root = None
+    if not (project or "").strip():
+        try:
+            project = detect_project(repo)
+        except Exception:
+            project = None
+    return (project or "").strip() or None, root
+
+
+def _command_name(argv):
+    """The subcommand ``argv`` names (its first positional argument)."""
+    skip = False
+    for a in argv or ():
+        if skip:
+            skip = False
+        elif a in ("-p", "--project", "--repo"):
+            skip = True
+        elif not a.startswith("-"):
+            return a
+    return None
+
+
+def _mount_plugins(sub, argv):
+    """Add the enabled plugins' commands (``pmtool.plugins.boot``). With
+    no plugin enabled this costs one pref read and imports no plugin
+    code. ``pm plugin ...`` never mounts plugins, so a broken or hanging
+    plugin can always be listed, disabled and removed."""
+    if argv is not None and _command_name(argv) == "plugin":
+        return
+    from pmtool.plugins import boot
+    if boot.wanted():
+        project, root = _plugin_scope(argv)
+        boot.mount_cli(sub, project=project, repo_root=root)
+
+
+def build_parser(argv=None, plugins=True):
+    """The ``pm`` parser: the built-in commands, the ``*_cli`` modules'
+    and, if ``plugins``, the enabled plugins' (``argv`` says which project
+    and repo they mount for)."""
     import pmtool
-    parser = _Parser(prog="pm", description="Project manager task store.")
+    parser = _Parser(prog="pm", description="ServicePM project manager task store.")
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
                         version="pm %s" % pmtool.__version__)
@@ -1501,6 +1603,8 @@ def build_parser():
         register(sub)
     for mod in PLUGINS:
         importlib.import_module(mod).register(sub)
+    if plugins:
+        _mount_plugins(sub, argv)
     return parser
 
 
@@ -1528,13 +1632,48 @@ def _err_text(e):
     return str(e)
 
 
+def _plugins_off(argv):
+    """True when this run has plugins off (``--no-plugins`` or
+    ``PM_NO_PLUGINS``); says so on stderr. ``--no-plugins`` unmounts a
+    kernel this process already has (tests call ``main`` many times)."""
+    flag = "--no-plugins" in argv
+    from pmtool.plugins import boot
+    env = boot.disabled()
+    if not (flag or env):
+        return False
+    if flag and "pmtool.plugins.kernel" in sys.modules:
+        boot.reset()
+    sys.stderr.write("pm: plugins are off for this run (%s): no plugin "
+                     "commands, hooks or vetoes\n"
+                     % ("--no-plugins" if flag else "PM_NO_PLUGINS is set"))
+    return True
+
+
+def _flush_plugin_events(argv):
+    """Hand this run's committed events to the plugins' event hooks
+    (after the output is written). A no-op unless a hook was mounted."""
+    if "pmtool.plugins.hooks" not in sys.modules:
+        return
+    from pmtool.plugins import boot
+    boot.flush_events("cli", repo=_argv_opt(argv, None, "--repo")
+                      or os.getcwd())
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     argv = list(argv)
+    off = _plugins_off(argv)
+    try:
+        return _main(argv, plugins=not off)
+    finally:
+        _flush_plugin_events(argv)
+
+
+def _main(argv, plugins=True):
     as_json = "--json" in argv
     try:
-        parser = build_parser()
+        parser = build_parser(argv, plugins=plugins)
         args = parser.parse_args(argv)
     except _UsageError as e:
         return _fail(e.args[0], as_json, usage=e.args[1])

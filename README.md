@@ -1,6 +1,6 @@
-# claude-pm
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="pmtool/static/logo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="pmtool/static/logo-light.svg"><img src="pmtool/static/logo-light.svg" alt="ServicePM" width="342" height="64"></picture></h1>
 
-An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and Claude plans the goal into tasks, runs worker agents on them in their own git worktrees, reviews and merges their branches, and keeps going until the goal is done.
+ServicePM (`pm`) is an autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and Claude plans the goal into tasks, runs worker agents on them in their own git worktrees, reviews and merges their branches, and keeps going until the goal is done.
 
 It has three parts that share one SQLite database:
 
@@ -58,6 +58,7 @@ You intervene through the local board or the chat. Board edits go straight into 
 - **Change a priority:** work is re-ordered.
 - **Add a task** (`C` on the board): it lands in Backlog and the PM plans it in with the rest; its detail is the worker's brief.
 - **Set the owner to `you`:** the PM never starts, merges or touches that task.
+- **Comment on a task** (the box under its Activity thread): the PM reads your new comments on each re-read and treats them as instructions about that task; it answers, asks its questions and explains review verdicts in the same thread.
 - **Move a card from `review` or `done` back to `backlog`:** it gets redone or re-reviewed.
 - **Turn off `auto_merge`** (`pm project set --no-auto-merge`, or ask the PM): passing branches wait in `review` with owner `you`; reply `/pm merge <task>` to merge one.
 - **`/pm stop`:** no new workers start; running ones finish and are reviewed.
@@ -86,7 +87,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 ## The `pm` CLI
 
-`bin/pm` is a standard-library-only Python CLI that holds all task state. Every command takes `-p/--project NAME` (default: the git repo's directory name, also from inside a linked worktree), `--repo PATH` (default: cwd), and `--json` (one JSON document; errors exit 2 with `{"error": ...}`). `pm --version` prints the version; `pm <command> --help` lists each command's flags.
+`bin/pm` is a standard-library-only Python CLI that holds all task state. Every command takes `-p/--project NAME` (default: the git repo's directory name, also from inside a linked worktree), `--repo PATH` (default: cwd), and `--json` (one JSON document; errors exit 2 with `{"error": ...}`). `pm --version` prints the version; `pm <command> --help` lists each command's flags. `--no-plugins` (or `PM_NO_PLUGINS=1`) runs one command with every [plugin](#plugins) unmounted.
 
 **Database:** SQLite at `~/.claude/pm/pm.db`, created and migrated on first use. Set `PM_DB=/path/to/file.db` to use another one (the tests do this). `PM_HOME`, if set, is where `pm serve --ensure` and the squad leads keep their state files; it defaults to the directory holding the database.
 
@@ -98,10 +99,15 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm project set` | create or update the project brief and settings |
 | `pm project show` | show the project brief |
 | `pm project list` | list all projects |
+| `pm comment add SLUG [TEXT] [--author pm\|worker\|you]` | comment on a task (author `pm` by default; TEXT or stdin); `pm task comment SLUG TEXT` does the same |
+| `pm comment list [SLUG] [--author A] [--since EVENT_ID\|TIME]` | a task's comments, or the whole project's (with `--author`/`--since`), oldest first, plus `latest_event_id` |
+| `pm comment edit ID [TEXT]` / `pm comment delete ID` | replace a comment's text / delete it |
 | `pm task add SLUG TITLE` | add a task |
 | `pm task list [--status S]` | list tasks |
-| `pm task show SLUG [--events N]` | a task and its recent events (default 20) |
+| `pm task show SLUG [--events N]` | a task, its recent events (default 20), runs and `comments` |
+| `pm task unrelate A B [--kind K]` | remove the duplicate or related links between two tasks |
 | `pm task move SLUG STATUS` | change a task's status |
+| `pm task relate A duplicate\|related B [--force]` | mark A a duplicate of B (A moves to done), or link two related tasks |
 | `pm task update SLUG` | edit a task's fields |
 | `pm task drop SLUG --yes` | delete a task (its branch is left alone) |
 | `pm next [--sprint NAME\|all] [--squad NAME\|-]` | ready tasks, by priority |
@@ -114,6 +120,8 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line.
 - `pm next` lists ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any; `--sprint all` for every task), by priority. `--squad NAME` limits it to one squad, `-` to supervisor-level tasks. A dependency in another squad that was merged into `squad/<name>` only counts once `pm squad integrate <name>` has put it in the base; `--json` lists tasks held back this way under `waiting_on_integration` (also on `pm task show`).
 - `pm status` is headed by the sprint's name and goal (default: the active sprint). Its JSON has `needs_you` and `escalations` (see [Needs you and escalations](#needs-you-and-escalations)). `--all` gives one standup across every project in the DB; `--squads` gives one line per squad, needs-you first (see [Squads](#squads)).
+- Sub-tasks and links: `pm task add --parent SLUG` and `pm task update --parent SLUG|-` make a task a sub-task (same project, one level deep: a sub-task can't have sub-tasks). `pm next` skips a parent with open sub-tasks, and `pm status` lists parents whose sub-tasks are all done under `ready_to_close` (the PM closes them; nothing closes or merges by itself). `pm task relate A duplicate B` moves A to done with the note "Duplicate of B", keeping its detail; it refuses when A's branch has commits not on the base or a run is unfinished, unless `--force`, and never touches git. Duplicates don't count as delivered in `pm stats`, sprint retros (listed under `duplicates`), the burn-up or the QA brief. Every task in `--json` output has `parent`, `children` (`[{slug, title, status}]`), `progress` (`{done, total}` for a parent), `duplicate_of`, `duplicates` and `related`; `pm task drop` makes a parent's sub-tasks top level. See `pmtool/relations.py`.
+- Comments are a task's thread (`pmtool/comments.py`): the user writes them on the board's detail sheet, the PM and workers with `pm comment add` (or `pm task comment`). `notes` stays the task's short current summary; questions for the user and review details go in comments. `pm comment list --author you --since EVENT_ID --json` is how the PM finds what the user wrote since its last look (pass the previous output's `latest_event_id`). `pm task show --json` includes the whole thread as `comments` (bodies are at most 16 KiB each).
 - Labels: `pm task add --label NAME` (repeatable, or `a,b`); `pm task update --labels a,b` replaces them (`""` clears), `--add-label NAME` and `--remove-label NAME` (repeatable) change one. `pm task list --label NAME` and `pm next --label NAME` keep tasks that have every label given. A label is trimmed and lowercased, 1–32 characters of a-z, 0-9, space, `-` and `_`, starting with a letter or digit; a task has at most 8, stored sorted. An invalid label exits 2. Every task in `--json` output has a `labels` list, and label changes are logged like other field changes. The PM labels follow-ups a worker found (`found-by-worker`, `bug`, `ux`).
 
 ### Sprints
@@ -141,13 +149,17 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 | command | does |
 |---|---|
-| `pm run start SLUG [--model M] [--note TEXT] [--force]` | record that a worker started on a task |
-| `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
+| `pm run start SLUG [--model M] [--note TEXT] [--force] [--transcript PATH]` | record that a worker started on a task |
+| `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--no-archive]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and their summary |
+| `pm run archive-transcript SLUG [--run N]` | keep a compacted copy of a run's transcript next to the DB (what `pm run finish` does) |
+| `pm run attach SLUG --transcript PATH [--run N]` | record where a run's agent transcript is (default: the open run, else the latest) |
+| `pm run transcript SLUG [--run N] [--tail N]` | print a run's agent transcript, one line per item (`--json`: the items) |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint |
 | `pm stats --burnup [--sprint NAME]` | a sprint's burn-up series: scope, started and completed over time |
 
 - Runs are stored as `run_start` and `run_finish` events, numbered per task from 1. A task has at most one open run: `pm run start` refuses while one is open unless `--force`, which first closes it as `abandoned`. `pm merge` closes the open run as `ok`.
+- **Transcripts.** A run can record its agent's transcript: a Claude Code session JSONL (the Agent tool's `output_file`, a symlink into `~/.claude/projects/`, is stored resolved, so it outlives the temp folder) or a `claude -p --output-format stream-json` log (squad leads, `pm worker launch`). It is a `run_transcript` event, so no migration. `pm run finish` (and `pm merge`, when it closes a run) copies it, compacted, to `<db dir>/transcripts/<project>/<slug>-run<N>.jsonl`: secrets masked, long tool output cut, at most 2 MB (the oldest items dropped, with a marker). pm reads a transcript only inside the DB folder, `~/.claude/projects`, the squad logs folder and the system temp folders (plus `PM_TRANSCRIPT_ROOTS`), after resolving symlinks, and masks API keys, tokens, `Authorization` headers, `.env`-style secrets and the models' keys before showing it.
 - `pm stats` reports done/total, average cycle time, rework rate and run success rate, then the slowest and reworked tasks (default: the active sprint, else all).
 - `pm stats --burnup` replays the event log for one sprint (default: the active one): at each point, the tasks in the sprint (scope, counting tasks added, moved out, deleted or carried over where they were), those ever started (moved to `in_progress`, or done), and those done (a reopened task drops out). The step is picked from the sprint's span (minutes, hours or days; at most 49 points), a closed sprint ends at its close and still counts the tasks it carried over, and with `--json` a closed sprint also gets an `ideal` line (0 at the start to the final scope at the close). No migration: it reads existing events.
 
@@ -157,7 +169,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
-| `pm merge SLUG [--no-tests] [--no-push] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
+| `pm merge SLUG [--no-tests] [--no-push] [--no-serve] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
 | `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
@@ -171,9 +183,11 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - `--json`: `{project, cwd, test_cmd, returncode, seconds, output}` (output truncated to the last 20000 characters).
 - Read-only; lets headless workers test their worktree under `Bash(pm *)`.
 
-**`pm merge`** merges a reviewed branch into the base in the main checkout (`--no-ff`), runs `test_cmd` (unless `--no-tests`), and rolls back its own merge if tests fail.
+**`pm merge`** merges a reviewed branch into the base (`--no-ff`). With a `test_cmd` (and no `--no-tests`) it builds the merge in a temporary worktree, runs the tests there, and only then fast-forwards the base in the main checkout, so the base only ever moves to a tested merge: a worker running `git merge <base>` meanwhile never picks up a merge that is about to be rejected. Failing tests leave the base, the checkout and the branch as they were.
 
-- On success it deletes the branch and its worktree, marks the task done, and pushes the base if `auto_push` is on (`--no-push` skips that once).
+- The tests run in a fresh checkout of the merge, as for `pm review`, so they don't see the main checkout's untracked files (`.env`, a virtualenv, `node_modules`). If a project's tests need them, `pm prefs set merge.test_in_checkout true` merges and tests in the real checkout instead and resets the base when the tests fail; while they run, the base points at the untested merge, and anyone who merges or pulls it then gets a commit that may be rolled back. This applies to single merges, `--into` and `pm squad integrate`; batches and `--prepare` always test in a temporary worktree.
+
+- On success it deletes the branch and its worktree, marks the task done, and pushes the base if `auto_push` is on (`--no-push` skips that once), and restarts the board server if the merge changed its code (`--no-serve` skips that).
 - It refuses if the checkout is dirty, not on the base, or the merge would conflict.
 - It also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; other checks still apply. It closes the task's open worker run as `ok`.
 - `--into squad/NAME` merges into a squad's integration branch instead (see [Integration branches](#integration-branches)).
@@ -223,6 +237,22 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 
+### Requests (Ask the PM)
+
+| command | does |
+|---|---|
+| `pm request add TEXT [--no-assistant]` | file a request to the PM in your own words and start the PM assistant on it (`--no-assistant`: just store it) |
+| `pm request list [--open \| --status S]` | requests, newest first, with what the assistant made of them; `--open`: those waiting on the PM (status `new`) |
+| `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost |
+| `pm request reply ID TEXT` | the PM's reply, shown on the board |
+| `pm request close ID --status planned\|declined\|answered [--task SLUG ...]` | close a request (`--task`: a task it became) |
+| `pm request ask ID --file F\|--data JSON` | assistant only: up to 3 multiple-choice questions for the user (`--file -` reads stdin) |
+| `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions |
+
+- The assistant (`pmtool/assistant.py`, prompt in `pmtool/templates/assistant_prompt.md`) is a headless `claude -p` session started like a squad lead (detached, stream-json log, pid, `--resume`), with Bash limited to `pm *` plus Read, Glob and Grep, the project's repository as its working directory when the board knows it, and the same `PM_DB`. It reads the request and the board, then asks the user multiple-choice questions (at most 2 rounds) or files backlog tasks labelled `from-user` and/or records an instruction for the PM. Its JSON is validated (`pm request ask`/`result` print what's wrong, so it can fix it); a run that ends without writing anything is reminded once, then marked failed.
+- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory).
+- Status: `working` while the assistant has it (running, or waiting on your answer), `new` when it's for the PM (an instruction, a failed assistant run, or `--no-assistant`), `planned` when tasks were filed, `answered`, `declined` (also after Undo removed everything).
+
 ### Models and API keys
 
 | command | does |
@@ -240,6 +270,26 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 - **Removing a key:** `pm model clear-key NAME`, or `pm model remove NAME` (removes the model too). By hand: `security delete-generic-password -s claude-pm -a NAME`, or delete the entry from `secrets.json`.
 - An env var named with `--api-key-env` wins over the stored key when it is set. Keys are write-only: no command, API response, event or log shows one, only `has_key` and the last 4 characters. On macOS the key reaches `security` on its stdin (`security -i`), never on a command line.
 
+### Plugins
+
+Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that add `pm` commands, react to events, or refuse a merge or a worker run. They are local code run as you, with no sandbox, so only you add and enable them: `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` is set (an agent is running them) or stdin is not a terminal (`PM_PLUGIN_TRUST=1` skips only the terminal check, for tests and your own scripts). The design, manifest and API are in [`docs/plugins/design.md`](docs/plugins/design.md).
+
+| command | does |
+|---|---|
+| `pm hooks add PATH` / `pm hooks list` / `pm hooks remove PATH` | with the built-in `hooks-bridge` plugin enabled: pin, list or drop a Claude-Code-style `hooks.json` whose commands run on events, merges and run starts |
+| `pm plugin add PATH [--link] [--enable] [--replace]` | install a plugin directory as a user plugin (copied, or symlinked with `--link`) |
+| `pm plugin disable NAME [--this-project]` | stop a plugin (and the plugins that require it) from mounting |
+| `pm plugin doctor [--log]` | mount the enabled plugins and report load errors, missing dependencies and conflicts; exit 1 if any |
+| `pm plugin enable NAME [--origin builtin\|user\|project]` | trust and enable a plugin (and what it requires), pinned to its files' digest |
+| `pm plugin info NAME [--origin O]` | one plugin: manifest, enable record, settings, last error |
+| `pm plugin list [--all]` | installed plugins: version, origin, enabled, status, what they provide |
+| `pm plugin remove NAME` | disable and delete a user plugin |
+
+- Plugins live in `<pm home>/plugins/<name>/` (user), `pmtool/plugins/builtin/` (shipped with pm, e.g. `hooks-bridge`) or a repo's `.pm/plugins/` (never enabled just by being there). Which ones run is kept in the reserved prefs `plugins.enabled` / `plugins.disabled`, which `pm prefs` and `PUT /api/prefs` refuse to write (403). A plugin whose files change after it was enabled stops mounting until it is enabled again.
+- **Vetoes.** A plugin's `before_merge` hook can refuse `pm merge` (`pm: error: merge refused by plugin NAME: reason`, exit 2, nothing merged and no tests run) and `pm squad integrate`; in a batch the refused task is dropped with `reason: "plugin_veto"` and the rest go on. A `before_run_start` hook can refuse `pm run start` and `pm worker launch`. `--force` does not skip a veto; `pm --no-plugins` does. Each refusal is logged as a `plugin_veto` event (on the task) and shows in the Activity feed.
+- **Failures never break pm.** A plugin that fails to import or mount is skipped (`pm plugin list` shows `failed` and why); a hook that raises or times out is logged in `<pm home>/plugins/plugins.log` and as a `plugin_error` event, and the command carries on. With no plugin enabled pm builds no plugin kernel, imports no plugin code and pays one pref read per command.
+- Event hooks see committed events after the command's output is written (`pm`) or after the board's API response is sent (`pm serve`, which also picks up enable/disable changes within 2 seconds).
+
 ### Squad commands
 
 | command | does |
@@ -256,7 +306,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 | `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
 | `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
 | `pm squad resume NAME [--message TEXT]` | relaunch a stopped lead with `--resume <session>` |
-| `pm squad integrate NAME [--no-tests] [--no-push]` | review a squad's integration branch and merge it into the base |
+| `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve]` | review a squad's integration branch and merge it into the base |
 
 The details are under [Squads](#squads) below.
 
@@ -268,19 +318,24 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 
 - **Lanes** for Backlog, In progress, Review, Blocked and Done, with project, sprint and squad filters. Each lane scrolls on its own under a sticky name and count. The Done lane shows the 10 most recently updated tasks with a "Show N more" button (remembered for the session); empty lanes shrink to a narrow column on wide boards.
 - **Cards** show the priority, owner and notes (clamped to 2 lines). They say "waits on X" only for unfinished dependencies (red, "(blocked)", when one is blocked) and hide a `pm/<slug>` branch. Run badges show "running · run N · 12m" for an open worker run, "rework N", and a red "last run failed", kept current from `GET /api/stats`.
+- **Display options** (`Shift+V`, or the Display button at the end of the filter row): *Layout* Board or List (`Ctrl+B` / `⌘B` switches; the list is the same cards as one dense row each, grouped by lane, with drag, Move, quick edits and the sheet working as on the board); *Group rows by* priority, owner, sprint, squad or label, which splits the lanes into collapsible swimlane rows with a sticky name and count ("Show empty groups" adds rows for known values with no tasks; a task with labels is in its first label's row); *Order by* priority (the default), last updated, created or title, in either direction; *Density* comfortable or compact (no notes, tighter cards); and which *card fields* show (slug, priority, owner, sprint, labels, run badges, git chip, "waits on", updated time). Dropping a card in another row's lane also sets that row's priority, owner or sprint, or swaps the row's label; the squad can't be changed from the board, so across squad rows only the status changes and the board says so. Arrow keys follow the rows (up and down through the same lane of every row) and the list. The options are kept per project in the `board.display` pref (`GET`/`PUT /api/prefs`; under All projects, the global one, which projects without their own also use), cached in the browser so the first paint already uses them; "Reset to default" clears them. The command menu has entries for the common switches.
 - **Closed sprints are hidden** by default: the Sprint picker lists only the active and planned sprints, and "All sprints" leaves out closed sprints' tasks (lanes, counts, the needs-you strip, search). The sprint strip says "N closed sprints hidden" with a Show button, and a "Show closed" checkbox next to the picker (remembered in the browser; only there when the project has closed sprints) brings them back, with their retros. If only closed sprints' tasks are left, the board says so instead of showing empty lanes. The Activity feed, the detail sheet's Sprint select and the Squads page are not affected.
 - **The sprint strip** above the lanes: the sprint's name, status, start or close date and goal, a stacked progress bar (done, review, in progress, blocked, with "11/15 done"), average cycle time, success and rework, and a closed sprint's retro.
 - **The burn-up graph** at the bottom of the sprint strip: scope (solid line), started (dashed) and completed (filled) over the sprint, plus a dotted ideal pace for a closed sprint, with a one-line summary ("5 of 8 done, 6 started; scope went from 6 to 8") that is also its text alternative and a table for screen readers. "Burn-up" folds it to the summary (remembered in the browser). It shows for a started or closed sprint, from `GET /api/burnup`, refetched only when task or sprint events arrive for an open sprint.
 - **The "Needs you" strip** (see below): its first 5 rows (3 on phones), then "Show all N" / "Show fewer".
-- **The detail sheet** (click a card): fields, notes, "Depends on" and "Blocks" (each a button that opens that task), a Sprint select, a Runs table (#, model, started, duration, outcome, verdict and note), and the task's recent events as sentences, with "Show older".
+- **The detail sheet** (click a card): fields, notes, "Depends on" and "Blocks" (each a button that opens that task), a Sprint select, a Runs table (#, model, started, duration, outcome, verdict and note), a Transcript section (the latest run's last 3 items, "Open full view" and a button per earlier run), and the **Activity** thread: the task's events as sentences (status changes, edits, runs, merges) and its comments, oldest first, with "Show older events" at the top. A review verdict shows as the PM's entry. Comments carry a You, PM or Worker badge and are plain text (line breaks kept; web links and task slugs become links). The box under the thread posts yours (`Ctrl+Enter`, `⌘+Enter` on a Mac) and keeps what you type as a draft per task for the browser session; your own comments have Edit and Delete (it asks inline). A new comment from the PM or a worker is announced while the sheet is open, and cards with comments show a small count.
+- **Transcripts:** a card whose run has a transcript gets a Transcript button next to its run chips (or press `T` on the card, or "View transcript" in the command menu). The viewer is a full-height panel: the task, run, model, "Live · 12m" or "Finished", and counts; agent text as prose, tool calls as one-line rows (`Bash · scripts/check.sh`) that expand to their input and output, errors labelled. While the run is open it follows the file as it grows (every 2 s, slower when idle) and stays at the end unless you scroll up ("Jump to latest"). Search, Tools only, Errors only, Copy per item; `J`/`K` or arrows move between items, `Enter` expands, `Esc` closes. Only the last 200 matching items are in the page at once ("Show earlier"). A done task shows its saved copy, or says the file is gone.
 - **The Activity feed:** the last 50 events of the selected project as sentences with task titles ("Merged *X* into main (fe0a4bb)", "You edited *X* on the board: priority → P0"). It is a right rail at 1280 px and wider, and a header drawer below that; rows open the task's sheet.
 - **Search and quick filters:** a search box (title, slug, notes, detail) and P0/P1/P2 and pm/worker/you chips narrow the lanes and the needs-you strip and compose with the other filters. The view shows "Showing X of Y" with a Clear button, and the filters live in the URL (`?q=&pri=P0,P1&owner=you`) so a filtered view survives a reload and back/forward.
 - **Git links:** cards show "3 commits" while a task's branch has work not on the base, and "merged abc1234" once it's merged (from the `merge` event or the "Merged into main (abc1234)" note). The detail sheet's Code section shows the branch, how far it is ahead of and behind the base, the diff stat, the commits, the merge commit and a `git diff` command with a Copy button. The board finds the repository from the directory `pm serve` runs in (or `pm --repo PATH serve`), else from paths in the project's events; when it can't, the section says so in one line. Git is only read, with a 5 s timeout, and results are cached until the next event (at most 10 s).
+- **Sub-tasks and links:** a parent card shows "3 of 5 done" with a small bar, a sub-task card "Part of <parent>" (click opens the parent), a duplicate "Duplicate of <task>". Under "Depends on" and "Blocks", the detail sheet lists the Parent, Sub-tasks (with "Add existing task" and "New sub-task", which opens the New task form for a child), Duplicate of / Duplicates ("Mark as duplicate" moves the task to Done; when its branch has unmerged commits or a run is unfinished it asks first, with "Mark anyway") and Related, each entry with Remove. Adding opens a task picker: type part of a title or slug, `↑`/`↓` and `Enter` pick, `Esc` closes it.
 - **Labels:** cards show up to 3 label chips in the meta row, then "+N". The detail sheet's Labels section adds a label (with suggestions from the board's other labels) and removes one with its × button. A Label select next to the filters (shown once any task has a label) keeps tasks with that label, as `?label=NAME` in the URL. A chip's colour comes from its name and is only decoration: the name is the text.
 
 The board lets you change a task's status (drag a card by its grip, the dotted handle next to Move, or use the Move button; card text stays selectable), priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync.
 
-**New tasks:** press `C`, or use the `+` in the Backlog lane's heading (on a phone, the "New task" button at the bottom right). The form asks for a title, a slug (made from the title, editable; the worker's branch is `pm/<slug>`), the detail, priority, owner and sprint (the sprint the board shows, else the active one), plus the project on "All projects". `Ctrl+Enter` (`⌘+Enter` on a Mac) creates it; `Esc` closes, asking first if you typed something. The task lands in Backlog, its card gets focus, and the PM picks it up on its next re-read of the board. Write the detail as a brief: what to change, and a done definition someone can check.
+**Ask the PM:** press `C` (on a phone, the "Ask the PM" button at the bottom right) and write a request in your own words: a change, a question, or "stop work on X". `Ctrl+Enter` (`⌘+Enter`) sends it; the PM assistant (see [Requests](#requests-ask-the-pm)) reads the board and either files it or asks you up to 3 multiple-choice questions first (radio buttons or checkboxes, the recommended answer first, "Other" with a text box on each; `1`–`5` pick, `Enter` continues; at most 2 rounds). The box shows its live status, then the result: what it understood, the tasks it filed (each opens its card), what it passed to the PM, its assumptions and what happens next, with Undo (drops filed tasks still untouched in Backlog and says which it couldn't) and "Ask something else". If the assistant can't run or fails, the box says why, the request stays stored for the PM as written, and Retry starts it again. Closing the box doesn't stop it; the header's **Requests** button (with a count of requests waiting on you, failed, or finished while closed) lists every request with its live status and reopens any of them.
+
+**New tasks yourself:** use the `+` in the Backlog lane's heading, or "Write the task myself" in the Ask box (it carries what you typed into the detail). The form asks for a title, a slug (made from the title, editable; the worker's branch is `pm/<slug>`), the detail, priority, owner and sprint (the sprint the board shows, else the active one), plus the project on "All projects". `Ctrl+Enter` (`⌘+Enter` on a Mac) creates it; `Esc` closes, asking first if you typed something. The task lands in Backlog, its card gets focus, and the PM picks it up on its next re-read of the board. Write the detail as a brief: what to change, and a done definition someone can check.
 
 ### Needs you and escalations
 
@@ -290,11 +345,13 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 
 `?` opens the full list on the board.
 
-- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task).
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task); `G` then `S` opens [Settings](#settings).
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens Ask the PM (in it, `Ctrl+Enter` or `⌘+Enter` sends; `1`–`5` and `Enter` answer its questions); in the New task form, `Ctrl+Enter` creates the task; `Shift+V` opens the display options and `Ctrl+B` (`⌘B`) switches between the board and the list.
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
 - **Command menu:** `Ctrl+K` or `Cmd+K` (anywhere, even in a text box), or the header's Command menu button (shown at 1280 px and wider and on touch screens; in the Filters disclosure on a phone), opens one search box over the board's tasks (slug, title) and commands: move the selected task (the card, needs-you row or open sheet that had focus) to a lane, set its priority or owner, switch sprint or project, go to Board or Squads, show or hide Activity, change the theme, show the shortcuts. `↑`/`↓` choose a row, `Enter` runs it, `Esc` closes and returns focus. Recently used rows come first (kept in `localStorage`). Edits go through the same writes as the sheet. Code adds commands with `registerCommand()` in `static/cmdk.js`.
+- **Transcript:** `T` on a card opens its transcript; in the viewer `J`/`K` or `↓`/`↑` move between items, `Home`/`End` go to the first or last, `Enter` expands a tool call, `/` searches and `Esc` closes.
 - **Quick edits** (the focused card, or the card under the mouse): `S` changes the status, `P` the priority and `A` the owner, each in a small list where `1`–`5` (or `↑`/`↓` and `Enter`) picks a value. `Shift+F10`, the `Menu` key or a right-click on a card opens a card menu: Open, Change status, Change priority, Change owner and Copy slug. A right-click on selected text or a long-press on a touch screen keeps the browser's own menu; on touch, the same edits are in the detail sheet and the Move menu.
 - **Undo:** after a move or edit made on the board (drag, Move menu, `Shift+←`/`→`, quick edits), a message at the bottom says what changed, with an Undo button; `Ctrl+Z` (`⌘Z` on a Mac) undoes the last one, but not while you're typing in a field or a dialog is open. Undo writes the previous value back the same way. If the task changed again since (a worker, the PM or another tab), it says so and leaves the task alone.
 
@@ -310,9 +367,18 @@ System / Light / Dark buttons at the right of the header (in the Filters disclos
 
 ### Live updates and a stale server
 
-The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting.
+The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting. Settings noise (preference writes such as the display options, inbox read state, favourites order) is logged but never shows in the Activity feed and refetches nothing; request events refresh only the Requests panel.
 
-`/api/info` reports a `build` fingerprint of the code the server started with. `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and the page reloads itself when the build changes, or shows "The board server is out of date" when a route it needs is missing. If you see that banner, run `pm serve --ensure`.
+`/api/info` reports a `build` fingerprint of the code the server started with (`/api/build` adds the code on disk and `stale`). `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and so do `pm merge` and `pm squad integrate` after a merge into the base (`board: {restarted, url, reason}` in their output; `--no-serve` skips it). The page then reloads itself once nothing would be lost (no dialog, menu or typed text, and you idle for a few seconds), keeping the URL, scroll, sprint and focused card; until then it shows "A new version of the board is ready" with a Reload button. "The board server is out of date" shows only when the server stays older than the files with nothing to restart it; then run `pm serve --ensure`.
+
+### Settings
+
+`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has four sections, each also at `/settings/<section>`:
+
+- **Project:** every `pm project set` field for the project picked in the header (goal, base branch, test command, conventions, merge without asking, push after each merge, pull requests, workers at once, worker model, and how many days done tasks stay before they are archived). Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions.
+- **Board:** the theme and "Show closed sprints" (the same choices as the header's, kept in this browser).
+- **Models:** the [model registry](#models-and-api-keys): each model's provider, model id, whether it is on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR") and the last Test result; add or edit one (provider picker, OpenAI / Ollama / LM Studio presets, Fetch models, an environment variable instead of a key), Test it, turn it on or off, remove it, or "Use for workers". The API key field is write-only: the key is sent once to `PUT /api/models/<name>/key`, the field is cleared, and only its last 4 characters are shown after that. The page says where it is stored (the macOS Keychain, or a private file next to the database).
+- **Server:** the address, database, build and process of the running `pm serve`, and where keys are stored.
 
 ### Squad pages
 
@@ -320,29 +386,42 @@ For a project split into squads, `/squads` shows one card per squad (plus the su
 
 ### JSON API
 
-All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/squad/<name>` all serve the same page.
+All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>` and `/settings[/<section>]` all serve the same page.
 
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects |
 | `GET /api/projects/<name>` | one project |
-| `GET /api/tasks?project=&status=&squad=` | tasks; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
+| `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
+| `GET /api/tasks?project=&status=&squad=` | tasks, each with `comment_count`; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
 | `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
-| `GET /api/events?project=&since=&limit=` | events with id > `since` |
+| `GET /api/events?project=&since=&limit=&skip=` | events with id > `since`; `skip` leaves out the comma-separated kinds before `limit` applies (the Activity feed skips quiet kinds) |
 | `GET /api/sprints?project=` | sprints: active, then planned by position, then closed (latest first); `retro` is an object |
 | `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
+| `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |
+| `GET /api/transcripts/<project>` | `{tasks: {slug: {run, open}}}`: tasks with a transcript recorded (the cards' Transcript button) |
 | `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
 | `GET /api/squads/<project>/<name>` | one such row |
 | `GET /api/info` | `{pid, db, url, build}` of this server |
 | `GET /api/code/<project>` | the cards' git chips: `tasks` maps a slug to `{merged, into}` or `{commits, branch}`; `available` and `reason` say whether the repository was found |
 | `GET /api/code/<project>/<slug>` | a task's `branch`, `state` (`branch`, `merged`, `none`), `ahead`/`behind`, `commits`, `diff`, `merge` and `diff_command` (read-only git) |
 | `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
+| `GET /api/comments/<project>/<slug>` | a task's thread: `comments` (oldest first) and `runs` (with each review `verdict`) |
+| `POST /api/comments/<project>/<slug>` | `{body}`: comment as `you` (the board can't pick another author); 201 and the comment. Empty or over 16 KiB: 400 |
+| `PUT /api/comments/<project>/<slug>/<id>` / `DELETE ...` | edit (`{body}`) / delete one of your own comments; the PM's or a worker's: 403 |
+| `GET /api/comments/<project>?author=&since=` | every comment of the project (`since`: an event id), with `latest_event_id` |
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
-| `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
+| `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?, parent?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
+| `POST /api/relations/<project>/<slug>/parent` | `{parent}`: make the task a sub-task (`""` = top level); a bad parent: 400 with `field` |
+| `POST /api/relations/<project>/<slug>`, `DELETE /api/relations/<project>/<slug>/<other>?kind=` | add `{kind: duplicate\|related, other, force?}` (a duplicate with unmerged commits or an unfinished run: 409 with `blockers` unless `force`) / remove the links (none: 404) |
+| `GET /api/requests?project=` | the project's requests (newest 50): `{project, requests: [{id, body, status, phase, label, cost_usd, tasks, understood, instructions, failure, ...}], settings}` |
+| `POST /api/requests` | `{project, body, assistant?}`: file a request and start the PM assistant; 201 and its view |
+| `GET /api/requests/<project>/<id>` | one request's view: `phase` (`running`, `waiting`, `done`, `failed`, `sent`, `closed`), `label`, `activity`, `questions`, `result`, `tasks`, `failure`, `next`, `cost_usd`, `turns` |
+| `POST /api/requests/<project>/<id>/answers` / `.../retry` / `.../undo` | answer the pending questions (`{answers: [{selected: [label], other}]}`, resumes the session) / start a failed request's assistant again / drop its filed tasks still untouched in Backlog (`{undo: {removed, kept}, view}`) |
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
 | `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
-| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}` |
+| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500) |
 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
@@ -407,8 +486,8 @@ A headless lead writes one `result` event per turn segment (each time a backgrou
 
 Each squad collects its workers' work on its own branch, `squad/<name>`; the supervisor reviews and merges that branch into the base.
 
-- **`pm merge SLUG --into squad/NAME [--no-tests]`** merges the task's branch into `squad/NAME` instead of the base. The squad branch is created from the base on first use and checked out in its own worktree, `~/projects/.pm-worktrees/<project>/_squad-NAME`, so the main checkout stays on the base. Otherwise it is like `pm merge`: it refuses on a dirty integration worktree or a conflict, runs `test_cmd` there and rolls back on failure, marks the task done, and removes the worker branch and worktree. A squad branch is never pushed, even with `auto_push`.
-- **`pm squad integrate NAME [--no-tests] [--no-push]`** checks `squad/NAME` against the base (commits, files, conflicts). If there is nothing new or a conflict, nothing changes. Otherwise it merges into the base in the main checkout, as `pm merge` does: `test_cmd` runs once, after the merge, and a failure resets the base. It keeps `squad/NAME` so the squad can go on using it. The base is pushed only when `auto_push` is on.
+- **`pm merge SLUG --into squad/NAME [--no-tests]`** merges the task's branch into `squad/NAME` instead of the base. The squad branch is created from the base on first use and checked out in its own worktree, `~/projects/.pm-worktrees/<project>/_squad-NAME`, so the main checkout stays on the base. Otherwise it is like `pm merge`: it refuses on a dirty integration worktree or a conflict, tests the merge in a temporary worktree and only then fast-forwards `squad/NAME` (so it never points at an untested merge), marks the task done, and removes the worker branch and worktree. A squad branch is never pushed, even with `auto_push`.
+- **`pm squad integrate NAME [--no-tests] [--no-push]`** checks `squad/NAME` against the base (commits, files, conflicts). If there is nothing new or a conflict, nothing changes. Otherwise it merges into the base as `pm merge` does: `test_cmd` runs once, on the merge built in a temporary worktree, and the base in the main checkout is fast-forwarded only when it passes (a failure leaves the base untouched). It keeps `squad/NAME` so the squad can go on using it. The base is pushed only when `auto_push` is on.
 - On a conflict, merge the base into `squad/NAME` in the integration worktree, resolve it there, and run `pm squad integrate` again. The refusal (exit 2) names the files and the worktree to run `git merge <base>` in, and re-creates that worktree if `pm gc --squads` removed it; the base, the squad branch, the DB and the event log are unchanged. A dirty main checkout or one not on the base is refused the same way.
 - A dependency merged into another squad's branch is met only after `pm squad integrate` (`waiting_on_integration` in `pm next --json` and `pm task show`).
 
@@ -484,9 +563,10 @@ All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed o
 
 ## Development
 
-- **`scripts/check.sh`** compiles the package, runs the unit tests and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose unittest output. Run it before committing.
+- **`scripts/check.sh`** compiles the package, runs the unit tests in parallel (with `scripts/run_tests.py`) and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose output; `CHECK_JOBS=N` sets the number of test processes and `CHECK_SERIAL=1` runs the tests in one process. Run it before committing.
+- **`scripts/run_tests.py [NAME ...] [--jobs N] [--serial] [-v] [--slowest N]`** runs the tests. With no NAME it runs every `tests/test_*.py` (new files are picked up automatically), in child processes, `--jobs` (default: the core count) at a time: one per test class, a big class split into chunks and quick classes grouped, slowest first (the times are remembered in the system temp directory). Each child gets its own `TMPDIR`, `PM_DB`, `PM_HOME` and working directory, even if the caller set none. Failures are printed in full with the test id, then the 10 slowest tests and a summary line with the number of tests run; it exits 1 on any failure or error. `--serial` runs everything in one process, like `python3 -m unittest discover -s tests`. A NAME runs just that module, class or test, e.g. `scripts/run_tests.py test_cli` or `scripts/run_tests.py test_cli.ProjectTest.test_set_show_list`.
 - **Changelog entries** go in `changes/<task-slug>.md` (one or more `- ` bullets), not in `CHANGELOG.md`, so parallel branches never conflict there. **`scripts/changelog.py check|preview|collect`** validates the fragments (a `scripts/check.sh` step), shows `[Unreleased]` with them, or moves them into `CHANGELOG.md` at release time. `CONTRIBUTING.md` lists where every other kind of addition goes.
-- **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `python3 -m unittest discover -s tests`. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
+- **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `scripts/run_tests.py` (parallel), `scripts/run_tests.py --serial` or `python3 -m unittest discover -s tests` (serial), or one module with `scripts/run_tests.py test_cli`. Tests must not depend on each other, on fixed ports (bind port 0), on shared temp paths or on the cwd, since they run side by side. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
 - **`scripts/contrast_check.py [--css PATH]`** reads the colour tokens in `pmtool/static/app.css` (and any `:root` block in `pmtool/static/css/*.css`) and checks the WCAG contrast of each foreground/background pair the board uses in both themes (4.5:1 for text, 3:1 for borders and focus rings); it exits 1 on a failure. `tests/test_contrast.py` runs it. Pairs come from its `PAIRS` list plus `/* contrast: fg on bg text|ui: note */` comments in the feature stylesheets.
 - **`scripts/board_shots.py --out DIR`** screenshots the board with headless Chrome. It is not part of `scripts/check.sh`.
   - It writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels).

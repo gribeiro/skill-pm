@@ -356,6 +356,24 @@ MIGRATIONS = [
     );
     CREATE INDEX idx_request_messages ON request_messages(request_id, id);
     """,
+    # v8: sub-tasks and relations (pmtool/relations.py). Additive only.
+    # tasks.parent is the parent task's id (NULL = top level). A
+    # 'duplicate' row means task_id is a duplicate of other_id; a 'related'
+    # row is symmetric, stored once with task_id < other_id.
+    """
+    ALTER TABLE tasks ADD COLUMN parent TEXT
+        REFERENCES tasks(id) ON DELETE SET NULL;
+    CREATE INDEX idx_tasks_parent ON tasks(parent);
+    CREATE TABLE task_relations (
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        other_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('duplicate','related')),
+        created TEXT NOT NULL,
+        PRIMARY KEY (task_id, other_id, kind),
+        CHECK (task_id <> other_id)
+    );
+    CREATE INDEX idx_task_relations_other ON task_relations(other_id);
+    """,
 ]
 
 
@@ -430,12 +448,20 @@ def _check_enum(field, value):
                          % (field, value, ", ".join(allowed)))
 
 
+# Set by the plugin kernel (``pmtool.plugins.hooks.install_observer``) only
+# while a plugin event hook is mounted: called with (event id, kind) after
+# each insert, inside the caller's transaction; the hooks run after commit.
+_on_log = None
+
+
 def _log(conn, project, kind, task_id=None, data=None):
     cur = conn.execute(
         "INSERT INTO events (ts, project, task_id, kind, data)"
         " VALUES (?, ?, ?, ?, ?)",
         (now(), project, task_id, kind, json.dumps(data or {}, sort_keys=True)),
     )
+    if _on_log is not None:
+        _on_log(cur.lastrowid, kind)
     return cur.lastrowid
 
 
@@ -459,7 +485,8 @@ def _task_dict(conn, row):
     d = dict(row)
     d["depends_on"] = _deps_of(conn, d["id"], d["project"])
     d["labels"] = _load_labels(d.get("labels"))
-    return d
+    from pmtool import relations  # relations imports db
+    return relations.decorate(conn, d)
 
 
 def _load_labels(raw):
@@ -594,7 +621,9 @@ def check_worker_model(value, conn=None):
     return value
 
 
-def upsert_project(conn, name, **fields):
+def upsert_project(conn, name, source=None, **fields):
+    """Create or update a project. ``source`` (e.g. ``"local-board"``),
+    when given, is recorded in the ``project`` event."""
     unknown = set(fields) - set(PROJECT_FIELDS)
     if unknown:
         raise ValueError("unknown project field(s): %s"
@@ -633,6 +662,8 @@ def upsert_project(conn, name, **fields):
                 [ts] + [fields[k] for k in fields] + [name],
             )
             data = {"action": "update", "changes": changes}
+        if source:
+            data["source"] = source
         _log(conn, name, "project", None, data)
     return get_project(conn, name)
 
@@ -805,6 +836,8 @@ def delete_task(conn, project, slug):
                              (tid,)).rowcount
             if n:
                 data[key] = n
+        from pmtool import relations  # v8: children go top-level, links go
+        data.update(relations.forget(conn, current))
         conn.execute("DELETE FROM tasks WHERE id = ?", (tid,))
         _log(conn, project, "task_delete", tid, data)
 
@@ -839,7 +872,10 @@ def ready_tasks(conn, project, sprint=None, squad=None, labels=None):
     out = [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
     if labels:
         out = [t for t in out if has_labels(t, labels)]
-    return [t for t in out if not waiting_on_integration(conn, project, t)]
+    # A parent with open sub-tasks isn't startable: the sub-tasks are the work.
+    return [t for t in out if not waiting_on_integration(conn, project, t)
+            and not (t.get("progress") and t["progress"]["done"]
+                     < t["progress"]["total"])]
 
 
 def _event_data(raw):
@@ -1086,7 +1122,11 @@ def _retro(conn, project, sprint, tasks):
     history = status_history(conn, task_ids=[t["id"] for t in tasks])
     from pmtool import runs  # runs imports db
     done, carried, rework, blocked, cycles = [], [], [], [], []
+    duplicates = []  # done as a duplicate (v8): closed, but not delivered
     for t in tasks:
+        if t["status"] == "done" and t.get("duplicate_of"):
+            duplicates.append(t["slug"])
+            continue
         # Same rule as pm stats: more than one worker run is rework.
         if runs.summary(conn, project, t["slug"])["rework"] > 0:
             rework.append(t["slug"])
@@ -1107,7 +1147,7 @@ def _retro(conn, project, sprint, tasks):
         if c is not None:
             cycles.append(c)
     return {"done": done, "carried": carried, "rework": rework,
-            "blocked": blocked,
+            "blocked": blocked, "duplicates": duplicates,
             "cycle_time_avg_s": (int(round(sum(cycles) / len(cycles)))
                                  if cycles else None)}
 
@@ -1161,9 +1201,11 @@ def log_event(conn, project, kind, task_id=None, data=None):
         return _log(conn, project, kind, task_id, data)
 
 
-def list_events(conn, project=None, task_id=None, limit=50, since=None):
+def list_events(conn, project=None, task_id=None, limit=50, since=None,
+                skip_kinds=()):
     """Events, newest first; or with ``since``, those with id > since,
-    oldest first (for polling). ``limit`` applies in SQL either way."""
+    oldest first (for polling). ``limit`` applies in SQL either way, after
+    leaving out events whose kind is in ``skip_kinds``."""
     if since is not None:
         if (isinstance(since, bool) or not isinstance(since, int)
                 or since < 0):
@@ -1179,6 +1221,9 @@ def list_events(conn, project=None, task_id=None, limit=50, since=None):
     if since is not None:
         where.append("id > ?")
         args.append(since)
+    if skip_kinds:
+        where.append("kind NOT IN (%s)" % ",".join("?" * len(skip_kinds)))
+        args.extend(skip_kinds)
     sql = "SELECT * FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)

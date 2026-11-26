@@ -13,6 +13,14 @@ logged on the project (global prefs under project ``""``).
 
 HTTP: ``GET /api/prefs?project=`` and ``PUT /api/prefs`` (pmtool.server).
 CLI: ``pm prefs get|set|unset``. Standard library only.
+
+Reserved: keys starting with ``plugins.`` (:data:`RESERVED_PREFIX`) record
+which plugins may run (``plugins.enabled``, ``plugins.disabled``). Only
+``pm plugin ...`` and the plugin kernel write them (through
+:func:`set_pref` directly); ``pm prefs set|unset`` and ``PUT /api/prefs``
+refuse them (:func:`check_writable`), so neither a web page nor an agent
+with ``pm prefs`` can grant a plugin trust. ``plugin.<name>.<key>``
+(singular) are plugin settings and stay writable.
 """
 
 import re
@@ -32,6 +40,24 @@ def check_key(key):
     if not isinstance(key, str) or not KEY_RE.match(key):
         raise ValueError("invalid pref key %r: use 1-64 characters of a-z, "
                          "0-9, '.', '_' and '-'" % (key,))
+    return key
+
+
+RESERVED_PREFIX = "plugins."
+
+
+def reserved(key):
+    """True for keys only the plugin commands may write."""
+    return isinstance(key, str) and key.startswith(RESERVED_PREFIX)
+
+
+def check_writable(key):
+    """``key`` if ``pm prefs`` / ``PUT /api/prefs`` may write it, else
+    PermissionError (a reserved ``plugins.`` key)."""
+    if reserved(key):
+        raise PermissionError(
+            "%s is reserved: which plugins may run is changed with `pm "
+            "plugin enable|disable NAME`, run by you" % key)
     return key
 
 

@@ -16,6 +16,7 @@ import { notifyBoard, syncChildren } from "/reconcile.js";
 import { runChips, runKey, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
 import { codeChip, codeKey, codeLabel, syncCode } from "/code.js";
+import { boardLayout, laneOrder } from "/display.js";
 
 var DONE_SHOWN = 10, DONE_KEY = "pm-local-board:done-expanded", MORE_ID = "done-more";
 // "Show N more" on the Done lane lasts for the browser session.
@@ -84,7 +85,7 @@ function renderNav() {
     st.textContent = status ? (STATUS_LABEL[status] || status) : "";
     st.dataset.status = status || "";
   }
-  var title = "PM Local Board";
+  var title = "ServicePM";
   if (state.view === "squads") title = "Squads · " + title;
   else if (inSquad) title = squadLabel(state.squad) + " · " + title;
   document.title = title;
@@ -129,29 +130,34 @@ export function render() {
 
   var changed = false, cache = {};
   var deps = depIndex();
-  var lanes = LANES.map(function (l) {
-    var key = l[0];
-    var items = shown.filter(function (t) { return (t.status || "backlog") === key; })
-      .sort(key === "done" ? byUpdatedDesc : byPriorityThenUpdated);
-    var L = laneShell(l);
-    L.lane.classList.toggle("is-empty", !items.length);
-    if (L.count.textContent !== String(items.length)) {
-      L.count.textContent = String(items.length);
-      L.unit.textContent = items.length === 1 ? " task" : " tasks";
-      changed = true;
-    }
-    var want = [L.h];
-    if (!items.length) want.push(L.empty);
-    var cut = key === "done" && !doneExpanded && items.length > DONE_SHOWN ? DONE_SHOWN : items.length;
-    items.slice(0, cut).forEach(function (t) { want.push(cardNode(t, deps, cache)); });
-    if (key === "done" && items.length > DONE_SHOWN) want.push(moreButton(items.length - DONE_SHOWN));
-    changed = syncChildren(L.lane, want) || changed;
-    return L.lane;
+  // Display options (display.js): #board's children are the five lanes, or
+  // swimlane rows of them (`g` names the row; null for the plain lanes), and
+  // laneOrder() is null for the default order.
+  var out = boardLayout(shown, function (tasks, g) {
+    return LANES.map(function (l) {
+      var key = l[0], cutOk = key === "done" && g === null;
+      var items = tasks.filter(function (t) { return (t.status || "backlog") === key; })
+        .sort(laneOrder(key) || (key === "done" ? byUpdatedDesc : byPriorityThenUpdated));
+      var L = laneShell(l, g);
+      L.lane.classList.toggle("is-empty", !items.length);
+      if (L.count.textContent !== String(items.length)) {
+        L.count.textContent = String(items.length);
+        L.unit.textContent = items.length === 1 ? " task" : " tasks";
+        changed = true;
+      }
+      var want = [L.h];
+      if (!items.length) want.push(L.empty);
+      var cut = cutOk && !doneExpanded && items.length > DONE_SHOWN ? DONE_SHOWN : items.length;
+      items.slice(0, cut).forEach(function (t) { want.push(cardNode(t, deps, cache)); });
+      if (cutOk && items.length > DONE_SHOWN) want.push(moreButton(items.length - DONE_SHOWN));
+      changed = syncChildren(L.lane, want) || changed;
+      return L.lane;
+    });
   });
   cards = cache;
   // The lanes stay (and keep their scroll positions); a first render inserts
   // them, which notifies #board's observers by itself.
-  if (!syncChildren(boardEl, lanes) && changed) notifyBoard();
+  if (!syncChildren(boardEl, out.nodes) && (changed || out.changed)) notifyBoard();
 
   // The sprint and project goals are in the sprint strip (sprint.js).
   var goalEl = $("goal");
@@ -175,15 +181,16 @@ function byUpdatedDesc(a, b) {
 // One section per lane, kept across renders: a named region (its heading:
 // name and count); tabindex -1 so the skip link (keys.js) can focus an empty
 // lane. Each lane scrolls on its own, so keeping the node keeps its scroll.
-var shells = {};
-function laneShell(l) {
-  var key = l[0];
+// A swimlane row (display.js) has its own five, under key `g`.
+var shells = {}, laneSeq = 0;
+function laneShell(l, g) {
+  var status = l[0], key = g === null ? status : g + "\n" + status;
   if (shells[key]) return shells[key];
-  var lane = el("section", "lane " + key);
-  lane.dataset.status = key;
+  var lane = el("section", "lane " + status);
+  lane.dataset.status = status;
   lane.tabIndex = -1;
   var h = el("h2", null), count = el("span", null, ""), unit = el("span", "sr-only", "");
-  h.id = "lane-" + key;
+  h.id = "lane-" + status + (g === null ? "" : "-" + (++laneSeq));
   h.append(el("b", null, l[1]), count, unit);
   lane.setAttribute("role", "region");
   lane.setAttribute("aria-labelledby", h.id);
@@ -311,7 +318,7 @@ function card(t, waits) {
       return d[0] + (d[1] === "blocked" ? " (blocked)" : "");
     }).join(", ")));
   }
-  if (t.sprint && state.sprint === ALL && state.sprints.length) meta.append(el("span", null, t.sprint));
+  if (t.sprint && state.sprint === ALL && state.sprints.length) meta.append(el("span", "sprint-tag", t.sprint));
   if (t.squad && state.squad === ALL && hasSquads()) meta.append(el("span", "squad-tag", t.squad));
   if (t.updated) {
     var u = el("span", null, ago(t.updated));
