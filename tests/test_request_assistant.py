@@ -450,6 +450,12 @@ class TestRuntime(CLICase):
     def test_lost_while_another_process_owned_it(self):
         rid = self.add_elsewhere("x [hang]")
         pid = self.wait_started(rid)
+        # A ps that fails (a loaded machine) doesn't end a live run.
+        conn = db.connect()
+        with mock.patch.object(squad_runtime, "cmdline", return_value=None):
+            self.assertEqual(assistant.view(conn, "demo", rid)["phase"],
+                             "running")
+        conn.close()
         killpg(pid)
         v = self.settle("demo", rid)
         self.assert_failed(v, "lost")

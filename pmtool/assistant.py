@@ -477,10 +477,27 @@ def _running(run):
         return False
     if not run.get("exit_file"):          # started before the wrapper
         return sr.lead_alive(run["pid"])
-    if os.path.exists(run["exit_file"]):
-        _reap(run["pid"])
+    pid = run["pid"]
+    if os.path.exists(run["exit_file"]) or not _wrapper_alive(pid):
+        _reap(pid)
         return False
-    return wr.wrapper_alive(run["pid"])
+    return True
+
+
+def _wrapper_alive(pid):
+    """Whether the run's wrapper is still going. This process's own child
+    is asked directly; another one's by pid and command line. A ``ps``
+    that fails or times out (a loaded machine) counts as alive: the next
+    read checks again, rather than failing a running request."""
+    proc = sr._CHILDREN.get(pid)
+    if proc is not None:
+        return proc.poll() is None
+    if not sr.pid_exists(pid):
+        return False
+    cmd = sr.cmdline(pid)
+    if cmd is None:
+        return True
+    return "worker_wrap" in cmd and "<defunct>" not in cmd
 
 
 def _reap(pid, seconds=2.0):
