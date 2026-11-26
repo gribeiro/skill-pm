@@ -29,6 +29,18 @@ DEFAULT_RESUME_MESSAGE = "Continue: run pm recover --squad {name} and keep going
 STOP_GRACE = 10.0       # seconds to wait after SIGINT before SIGTERM
 TERM_GRACE = 5.0        # seconds to wait after SIGTERM before SIGKILL
 TAIL_BYTES = 2 * 1024 * 1024
+DENIED_CAP = 10         # distinct denied commands listed by `pm squad ps`
+DENIED_SNIP = 100       # characters of a denied Bash command kept
+
+# Variables a Claude Code session sets for its own process tree (identity,
+# messaging, IDE bridge, child-session plumbing). A lead started from inside
+# a Claude session must not inherit them. Auth and configuration (API keys,
+# CLAUDE_CONFIG_DIR, model/provider settings, proxies) are kept.
+ENV_DROP = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT",
+            "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT")
+ENV_DROP_PREFIXES = ("CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_",
+                     "CLAUDE_CODE_BRIDGE_")
 
 LEAD_TOOLS = ("Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent",
               "Skill", "ListAgents", "SendMessage", "TaskStop")
@@ -187,22 +199,94 @@ def _events(lines):
             yield ev
 
 
+def _denials(ev):
+    d = ev.get("permission_denials")
+    return [x for x in d if isinstance(x, dict)] if isinstance(d, list) else []
+
+
+def _result_summary(ev):
+    return {"subtype": ev.get("subtype"),
+            "is_error": ev.get("is_error"),
+            "terminal_reason": ev.get("terminal_reason"),
+            "cost_usd": ev.get("total_cost_usd"),
+            "num_turns": ev.get("num_turns"),
+            "permission_denials": len(_denials(ev))}
+
+
 def last_result(path):
     """Summary of the last ``result`` event in a stream-json log, or None."""
     found = None
     for ev in _events(_tail_lines(path)):
         if ev.get("type") == "result":
             found = ev
-    if found is None:
-        return None
-    denials = found.get("permission_denials") or []
-    return {"subtype": found.get("subtype"),
-            "is_error": found.get("is_error"),
-            "terminal_reason": found.get("terminal_reason"),
-            "cost_usd": found.get("total_cost_usd"),
-            "num_turns": found.get("num_turns"),
-            "permission_denials": len(denials)
-            if isinstance(denials, list) else 0}
+    return _result_summary(found) if found is not None else None
+
+
+def _all_lines(path):
+    """Every line of a log, read incrementally (no tail limit)."""
+    try:
+        with open(path, "rb") as f:
+            for raw in f:
+                yield raw.decode("utf-8", "replace")
+    except OSError:
+        return
+
+
+def _denied_label(d):
+    tool = d.get("tool_name") or "?"
+    inp = d.get("tool_input")
+    if tool == "Bash" and isinstance(inp, dict) and inp.get("command"):
+        return "Bash(%s)" % _snip(inp["command"], DENIED_SNIP)
+    return str(tool)
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) \
+        else None
+
+
+def session_totals(path):
+    """Totals over every ``result`` event in a lead's stream-json log.
+
+    A headless lead writes one ``result`` per turn segment (each
+    background-task wake-up) and each resume appends more to the same
+    log. ``num_turns`` and ``permission_denials`` are per segment, so they
+    are summed. ``total_cost_usd`` is already cumulative for the session,
+    across resumes too (seen in real logs), so the cost is its last value;
+    should it ever drop (a counter that restarted), the earlier value is
+    carried forward instead of lost.
+    """
+    turns = segments = denials = 0
+    denied, seen_ids = [], set()
+    base = prev = None
+    last = None
+    for ev in _events(_all_lines(path) if path else ()):
+        if ev.get("type") != "result":
+            continue
+        segments += 1
+        last = ev
+        turns += _num(ev.get("num_turns")) or 0
+        for d in _denials(ev):
+            tid = d.get("tool_use_id")
+            if tid and tid in seen_ids:
+                continue
+            if tid:
+                seen_ids.add(tid)
+            denials += 1
+            label = _denied_label(d)
+            if label not in denied:
+                denied.append(label)
+        cost = _num(ev.get("total_cost_usd"))
+        if cost is not None:
+            if prev is not None and cost < prev:
+                base = (base or 0) + prev
+            prev = cost
+    cost = prev if base is None else round(base + prev, 6)
+    return {"turns": turns, "denials": denials,
+            "denied": denied[:DENIED_CAP],
+            "denied_distinct": len(denied),
+            "cost_usd": cost, "segments": segments,
+            "last": _result_summary(last) if last is not None else None}
 
 
 def _snip(text, n=160):
@@ -336,14 +420,34 @@ def _refuse_if_running(ctx, sq):
         _mark_exited(ctx, sq, read_state(ctx.project, sq["name"]))
 
 
-def _spawn(argv, cwd, log, err):
+def _env_dropped(name):
+    return name in ENV_DROP or name.startswith(ENV_DROP_PREFIXES)
+
+
+def lead_env(base=None):
+    """``(env, overrides, dropped)`` for a lead process.
+
+    ``env`` is ``base`` (default ``os.environ``) minus the parent Claude
+    session's variables (``ENV_DROP``/``ENV_DROP_PREFIXES``), plus
+    ``overrides``: ``PM_DB`` (absolute) and ``PM_HOME`` (absolute, if set).
+    ``dropped`` is the sorted names removed (never their values).
+    """
+    base = dict(os.environ if base is None else base)
+    dropped = sorted(k for k in base if _env_dropped(k))
+    env = {k: v for k, v in base.items() if not _env_dropped(k)}
+    overrides = {"PM_DB": os.path.abspath(str(db.db_path()))}
+    if base.get("PM_HOME"):
+        overrides["PM_HOME"] = state_dir()
+    env.update(overrides)
+    return env, overrides, dropped
+
+
+def _spawn(argv, cwd, log, err, env):
     exe = argv[0]
     resolved = shutil.which(exe)
     if resolved is None:
         raise cli.PMError("claude executable %r not found (set PM_CLAUDE_BIN)"
                           % exe)
-    env = dict(os.environ)
-    env["PM_DB"] = os.path.abspath(str(db.db_path()))
     os.makedirs(os.path.dirname(log), exist_ok=True)
     with open(os.devnull, "rb") as stdin, open(log, "ab") as out, \
             open(err, "ab") as errf:
@@ -359,10 +463,22 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run):
     log, err = log_paths(ctx.project, sq["name"], sid)
     info = {"squad": sq["name"], "session": sid, "argv": argv, "cwd": cwd,
             "log": log, "err": err}
+    env, overrides, dropped = lead_env()
     if dry_run:
-        info["dry_run"] = True
-        return info, shlex.join(argv)
-    pid = _spawn(argv, cwd, log, err)
+        info.update({"dry_run": True, "env": overrides,
+                     "env_dropped": dropped})
+        lines = [shlex.join(argv), "cwd: " + cwd,
+                 "env: " + " ".join("%s=%s" % (k, shlex.quote(v))
+                                    for k, v in sorted(overrides.items()))]
+        if dropped:
+            lines.append("env dropped: " + ", ".join(dropped))
+        if kind == "launch":
+            info["note"] = ("dry run: --session-id (and the log name) is "
+                            "made up for this preview; the real launch "
+                            "generates a new one")
+            lines.append("note: " + info["note"])
+        return info, "\n".join(lines)
+    pid = _spawn(argv, cwd, log, err, env)
     ts = db.now()
     st = read_state(ctx.project, sq["name"])
     runs = st.get("runs") or []
@@ -443,16 +559,20 @@ def _squad_row(ctx, sq):
     log = st.get("log")
     if not log and sq.get("lead_session"):
         log = log_paths(ctx.project, sq["name"], sq["lead_session"])[0]
-    result = last_result(log) if log else None
+    totals = session_totals(log)
     status = sq["status"]
     exited = False
     if status == "running" and not alive:
         _mark_exited(ctx, sq, dict(st, log=log))
         status, exited = "stopped", True
-    return {"name": sq["name"], "status": status, "pid": pid,
-            "alive": alive, "session": sq.get("lead_session"), "log": log,
-            "model": st.get("model"), "started": st.get("started"),
-            "result": result, "exited_now": exited}
+    runs = st.get("runs")
+    row = {"name": sq["name"], "status": status, "pid": pid,
+           "alive": alive, "session": sq.get("lead_session"), "log": log,
+           "model": st.get("model"), "started": st.get("started"),
+           "runs": len(runs) if isinstance(runs, list) else None}
+    row.update(totals)
+    row["exited_now"] = exited
+    return row
 
 
 def fmt_row(r):
@@ -463,8 +583,19 @@ def fmt_row(r):
     if r["session"]:
         bits.append("session " + r["session"])
     line = "%s  (%s)" % (r["name"], "; ".join(bits))
-    res = r["result"]
+    res = r["last"]
     if res:
+        extra = ["%d result%s" % (r["segments"],
+                                  "" if r["segments"] == 1 else "s")]
+        if r.get("runs"):
+            extra.append("%d run%s" % (r["runs"],
+                                       "" if r["runs"] == 1 else "s"))
+        line += "\n  session: %d turns, $%s, %d denials (%s)" % (
+            r["turns"], r["cost_usd"], r["denials"], ", ".join(extra))
+        if r["denied"]:
+            more = r["denied_distinct"] - len(r["denied"])
+            line += "\n  denied: " + "; ".join(r["denied"]) + (
+                "; +%d more" % more if more > 0 else "")
         line += "\n  last result: %s, %s turns, $%s, %d denials" % (
             res["subtype"], res["num_turns"], res["cost_usd"],
             res["permission_denials"])
@@ -552,7 +683,8 @@ def _run_options(p, launch):
     p.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
                    help="default %d" % DEFAULT_MAX_TURNS)
     p.add_argument("--budget", type=float, metavar="USD",
-                   help="--max-budget-usd for the session")
+                   help="--max-budget-usd, passed to each launch and "
+                        "resume")
     p.add_argument("--trust", choices=TRUST_PROFILES,
                    help="permission profile (default %sbroad, which adds "
                         "Bash(python3 *); tight leaves it out)"
@@ -562,7 +694,8 @@ def _run_options(p, launch):
                    help="extra --allowedTools entry, e.g. 'Bash(npm *)' "
                         "(repeatable)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
-                   help="print the claude argv and exit")
+                   help="print the claude argv, cwd and environment "
+                        "changes, and exit")
 
 
 def register(ssub):
@@ -571,8 +704,8 @@ def register(ssub):
                         "start a squad lead as a headless claude session")
     _run_options(p, launch=True)
 
-    cli.add_command(ssub, "ps", cmd_ps, "squad leads: status, pid, last "
-                                        "result")
+    cli.add_command(ssub, "ps", cmd_ps, "squad leads: status, pid, session "
+                                        "totals, last result")
 
     p = cli.add_command(ssub, "stop", cmd_stop,
                         "stop a squad lead (SIGINT, then SIGTERM)")
