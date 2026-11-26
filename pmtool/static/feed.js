@@ -107,7 +107,8 @@ export function eventParts(ev, taskTitle) {
       x = changeList(d.changes);
       return x ? ["Updated ", T, ": " + x] : ["Updated ", T];
     case "board_edit":
-      x = changeList(d.fields);
+      // {field: {old, new}} since event-consistency; older events: {field: new}.
+      x = changeList(d.changes && typeof d.changes === "object" ? d.changes : d.fields);
       parts = d.source === "local-board" ? ["You edited ", T, " on the board"]
         : ["Edited ", T, " (" + plain(d.source) + ")"];
       if (x) parts.push(": " + x);
