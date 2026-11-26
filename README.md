@@ -55,7 +55,7 @@ You intervene through the local board or the chat. Board edits go straight into 
 | `pm log` | recent events (every write is logged) |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint: done/total, average cycle time, rework rate, run success rate, then the slowest and reworked tasks (default: the active sprint, else all) |
 | `pm review SLUG` | commits, files, diff stat, merge check, and tests in a scratch worktree |
-| `pm merge SLUG [--no-tests] [--no-push]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree, mark the task done, and push the base if `auto_push` is on. Refuses if the checkout is dirty, not on the base, or the merge would conflict |
+| `pm merge SLUG [--no-tests] [--no-push] [--force]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree, mark the task done, and push the base if `auto_push` is on. Refuses if the checkout is dirty, not on the base, or the merge would conflict. Also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; closes the task's open worker run as `ok` |
 | `pm recover [--apply]` | after a lost session: which `in_progress` tasks need review, which go back to backlog |
 | `pm serve [--port N] [--open]` | serve the local board and its JSON API in the foreground; `--ensure` starts it detached (or reuses the running one) and prints its URL, `--status` and `--stop` manage that server |
 
