@@ -223,6 +223,22 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 
+### Requests (Ask the PM)
+
+| command | does |
+|---|---|
+| `pm request add TEXT [--no-assistant]` | file a request to the PM in your own words and start the PM assistant on it (`--no-assistant`: just store it) |
+| `pm request list [--open \| --status S]` | requests, newest first, with what the assistant made of them; `--open`: those waiting on the PM (status `new`) |
+| `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost |
+| `pm request reply ID TEXT` | the PM's reply, shown on the board |
+| `pm request close ID --status planned\|declined\|answered [--task SLUG ...]` | close a request (`--task`: a task it became) |
+| `pm request ask ID --file F\|--data JSON` | assistant only: up to 3 multiple-choice questions for the user (`--file -` reads stdin) |
+| `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions |
+
+- The assistant (`pmtool/assistant.py`, prompt in `pmtool/templates/assistant_prompt.md`) is a headless `claude -p` session started like a squad lead (detached, stream-json log, pid, `--resume`), with Bash limited to `pm *` plus Read, Glob and Grep, the project's repository as its working directory when the board knows it, and the same `PM_DB`. It reads the request and the board, then asks the user multiple-choice questions (at most 2 rounds) or files backlog tasks labelled `from-user` and/or records an instruction for the PM. Its JSON is validated (`pm request ask`/`result` print what's wrong, so it can fix it); a run that ends without writing anything is reminded once, then marked failed.
+- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory).
+- Status: `working` while the assistant has it (running, or waiting on your answer), `new` when it's for the PM (an instruction, a failed assistant run, or `--no-assistant`), `planned` when tasks were filed, `answered`, `declined` (also after Undo removed everything).
+
 ### Models and API keys
 
 | command | does |
@@ -280,7 +296,9 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 
 The board lets you change a task's status (drag a card by its grip, the dotted handle next to Move, or use the Move button; card text stays selectable), priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync.
 
-**New tasks:** press `C`, or use the `+` in the Backlog lane's heading (on a phone, the "New task" button at the bottom right). The form asks for a title, a slug (made from the title, editable; the worker's branch is `pm/<slug>`), the detail, priority, owner and sprint (the sprint the board shows, else the active one), plus the project on "All projects". `Ctrl+Enter` (`⌘+Enter` on a Mac) creates it; `Esc` closes, asking first if you typed something. The task lands in Backlog, its card gets focus, and the PM picks it up on its next re-read of the board. Write the detail as a brief: what to change, and a done definition someone can check.
+**Ask the PM:** press `C` (on a phone, the "Ask the PM" button at the bottom right) and write a request in your own words: a change, a question, or "stop work on X". `Ctrl+Enter` (`⌘+Enter`) sends it; the PM assistant (see [Requests](#requests-ask-the-pm)) reads the board and either files it or asks you up to 3 multiple-choice questions first (radio buttons or checkboxes, the recommended answer first, "Other" with a text box on each; `1`–`5` pick, `Enter` continues; at most 2 rounds). The box shows its live status, then the result: what it understood, the tasks it filed (each opens its card), what it passed to the PM, its assumptions and what happens next, with Undo (drops filed tasks still untouched in Backlog and says which it couldn't) and "Ask something else". If the assistant can't run or fails, the box says why, the request stays stored for the PM as written, and Retry starts it again. Closing the box doesn't stop it; the header's **Requests** button (with a count of requests waiting on you, failed, or finished while closed) lists every request with its live status and reopens any of them.
+
+**New tasks yourself:** use the `+` in the Backlog lane's heading, or "Write the task myself" in the Ask box (it carries what you typed into the detail). The form asks for a title, a slug (made from the title, editable; the worker's branch is `pm/<slug>`), the detail, priority, owner and sprint (the sprint the board shows, else the active one), plus the project on "All projects". `Ctrl+Enter` (`⌘+Enter` on a Mac) creates it; `Esc` closes, asking first if you typed something. The task lands in Backlog, its card gets focus, and the PM picks it up on its next re-read of the board. Write the detail as a brief: what to change, and a done definition someone can check.
 
 ### Needs you and escalations
 
@@ -291,6 +309,7 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 `?` opens the full list on the board.
 
 - **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task); `G` then `S` opens [Settings](#settings).
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens Ask the PM (in it, `Ctrl+Enter` or `⌘+Enter` sends; `1`–`5` and `Enter` answer its questions); in the New task form, `Ctrl+Enter` creates the task.
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
@@ -349,6 +368,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
+| `GET /api/requests?project=` | the project's requests (newest 50): `{project, requests: [{id, body, status, phase, label, cost_usd, tasks, understood, instructions, failure, ...}], settings}` |
+| `POST /api/requests` | `{project, body, assistant?}`: file a request and start the PM assistant; 201 and its view |
+| `GET /api/requests/<project>/<id>` | one request's view: `phase` (`running`, `waiting`, `done`, `failed`, `sent`, `closed`), `label`, `activity`, `questions`, `result`, `tasks`, `failure`, `next`, `cost_usd`, `turns` |
+| `POST /api/requests/<project>/<id>/answers` / `.../retry` / `.../undo` | answer the pending questions (`{answers: [{selected: [label], other}]}`, resumes the session) / start a failed request's assistant again / drop its filed tasks still untouched in Backlog (`{undo: {removed, kept}, view}`) |
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
 | `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
