@@ -13,7 +13,7 @@
 // The dialog is outside #board, so polls never touch what is typed in it.
 import {
   $, ALL, NO_SPRINT, OWNERS, PRIORITIES, SPRINT_PREFIX, SUPERVISOR, api, boardEl,
-  cssEscape, enc, findTask, showNotice, state, ui
+  cssEscape, enc, feature, findTask, showNotice, state, ui
 } from "/core.js";
 import { announce } from "/keys.js";
 
@@ -359,3 +359,5 @@ export function bindCreate() {
     openCreate(document.activeElement);
   });
 }
+
+feature({ name: "create", order: 150, bind: bindCreate });

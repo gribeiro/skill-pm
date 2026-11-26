@@ -5,87 +5,11 @@ address serves a small JSON API over :mod:`pmtool.db` plus the static files
 in ``pmtool/static/`` (the board page). Each request opens its own SQLite
 connection, since connections must not be shared across threads.
 
-API (all JSON; errors are ``{"error": "..."}``)::
+API (all JSON; errors are ``{"error": "..."}``). Each route is registered
+by a module in ``pmtool/routes/`` (one per feature; see that package), and
+this table is built from those registrations::
 
-    GET  /api/projects
-    GET  /api/projects/<name>
-    GET  /api/tasks?project=&status=&squad=   ``squad`` needs ``project``; a
-                                              squad name, or ``(supervisor)``
-                                              for tasks in no squad
-    GET  /api/tasks/<project>/<slug>?events=  task + its newest ``events``
-                                              (default 20, max 200; larger
-                                              is clamped), ``events_more``
-                                              (true if older ones exist),
-                                              ``runs`` (``runs.list_runs``,
-                                              oldest first) and
-                                              ``run_summary`` (``runs.summary``)
-    GET  /api/events?project=&since=&limit=   events with id > since
-    GET  /api/sprints?project=                sprints ([] before the sprints
-                                              schema exists): active, then
-                                              planned by position, then
-                                              closed (latest first); ``retro``
-                                              is an object (``{}`` if unset)
-    GET  /api/stats?project=&sprint=          ``stats.stats`` (as ``pm stats
-                                              --json``); ``project`` is
-                                              required, ``sprint`` defaults
-                                              to the active sprint (else
-                                              all), ``all`` = every sprint;
-                                              unknown project/sprint -> 404
-    GET  /api/squads?project=&sprint=         one row per squad plus the
-                                              ``(supervisor)`` bucket: counts,
-                                              needs-you, in-progress tasks
-                                              (all tasks unless ``sprint``)
-    GET  /api/squads/<project>/<name>         one such row
-    GET  /api/info                            {pid, db, url, build} of this
-                                              server (lets ``pm serve
-                                              --ensure`` adopt a server it
-                                              didn't start, and spot one that
-                                              runs older code: ``build`` is
-                                              ``code_fingerprint()`` at start)
-    POST /api/tasks/<project>/<slug>          {status, priority, owner, notes,
-                                              sprint, labels}; ``sprint`` "" =
-                                              no sprint, unknown/closed -> 400;
-                                              ``labels`` a list of names (the
-                                              whole new set; invalid -> 400)
-    GET  /api/burnup?project=&sprint=         ``burnup.burnup`` (as ``pm stats
-                                              --burnup --json``): a sprint's
-                                              scope/started/completed series;
-                                              ``sprint`` defaults to the
-                                              active one; ``all`` or no
-                                              active sprint -> 400, unknown
-                                              project/sprint -> 404
-    POST /api/tasks                           {project, title, slug?, detail?,
-                                              priority?, owner?, sprint?}:
-                                              ``db.add_task`` as ``pm task
-                                              add`` (slug from the title if
-                                              left out; sprint defaults to
-                                              the active one, "" = none);
-                                              201 + the task. Bad values ->
-                                              400, a taken slug -> 409, both
-                                              with ``field``; unknown project
-                                              -> 404
-    GET  /api/prefs?project=                  ``prefs.prefs_view``: {project,
-                                              global, overrides, prefs}
-                                              (``prefs`` = global merged
-                                              with the project's); unknown
-                                              project -> 404
-    PUT  /api/prefs                           {scope, project?, key, value}:
-                                              ``prefs.set_pref``; ``value``
-                                              null deletes; 200 + the GET
-                                              payload for that project. Bad
-                                              scope/key/value -> 400,
-                                              unknown project -> 404
-    GET  /api/code/<project>                  per-task card chips: {slug:
-                                              {merged, into} or {commits,
-                                              branch}} (``gitlinks``)
-    GET  /api/code/<project>/<slug>           the task's branch, ahead/behind,
-                                              commits, diff stat, merge and a
-                                              diff command; read-only git,
-                                              ``available``/``reason`` when
-                                              the repo can't be found
-    *    /api/models[/<name>[/test|/key]]     the worker-model registry
-                                              (GET/POST/DELETE, PUT/DELETE
-                                              .../key); see ``model_api``
+<API>
 
 Security, since any web page the user visits can talk to localhost:
 
@@ -120,23 +44,19 @@ import socket
 import subprocess
 import sys
 import time
-import types
 import urllib.parse
 import webbrowser
 
-from pmtool import burnup, cli, db, prefs, runs, squads, stats
-from pmtool import gitlinks
+from pmtool import board_assets, cli, db, routes
+from pmtool.routes import HTTPError
+# Re-exported for older callers and tests.
+from pmtool.routes.core import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT  # noqa: F401
+from pmtool.routes.tasks import (CREATE_FIELDS, EDITABLE_FIELDS,  # noqa: F401
+                                 TASK_EVENTS_LIMIT, TASK_EVENTS_MAX_LIMIT)
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
 MAX_BODY = 64 * 1024
-EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
-CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
-                 "sprint")
-TASK_EVENTS_LIMIT = 20
-TASK_EVENTS_MAX_LIMIT = 200
-EVENTS_DEFAULT_LIMIT = 100
-EVENTS_MAX_LIMIT = 500
 
 # Names accepted for --host, mapped to the address actually bound.
 LOOPBACK_HOSTS = {"127.0.0.1": "127.0.0.1", "localhost": "127.0.0.1",
@@ -147,16 +67,22 @@ _HOST_ALIASES = {"127.0.0.1": ("127.0.0.1", "localhost"),
 
 
 def code_fingerprint(root=PKG_DIR):
-    """Short hash of the board's code: ``<root>/*.py`` and ``<root>/static``.
+    """Short hash of the board's code: every ``*.py`` under ``root`` (its
+    subpackages too, such as ``routes/``) and everything in ``<root>/static``.
 
     Covers each file's path relative to ``root`` and its contents, skipping
     ``__pycache__`` and dotfiles, so it changes whenever a merge changes the
     Python or the page, and is stable otherwise.
     """
     files = []
-    for name in os.listdir(root):
-        if name.endswith(".py") and not name.startswith("."):
-            files.append(name)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames
+                             if d not in ("__pycache__", "static")
+                             and not d.startswith("."))
+        for name in filenames:
+            if name.endswith(".py") and not name.startswith("."):
+                files.append(os.path.relpath(os.path.join(dirpath, name),
+                                             root))
     static = os.path.join(root, "static")
     for dirpath, dirnames, filenames in os.walk(static):
         dirnames[:] = sorted(d for d in dirnames
@@ -175,15 +101,6 @@ def code_fingerprint(root=PKG_DIR):
         h.update(b"%s\0%d\0" % (rel.encode("utf-8"), len(data)))
         h.update(data)
     return h.hexdigest()[:12]
-
-
-class HTTPError(Exception):
-    def __init__(self, status, message, headers=None, field=None):
-        super().__init__(message)
-        self.status = status
-        self.message = message
-        self.headers = headers or {}
-        self.field = field  # the request field at fault, sent as ``field``
 
 
 def _url_host(addr):
@@ -234,8 +151,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             super().log_message(fmt, *args)
 
     def __getattr__(self, name):
-        # Any method other than GET/HEAD/POST/PUT gets a JSON 405, not a 501.
+        # A method some API route uses (POST, PUT, ...) goes to the route
+        # table; any other gets a JSON 405, not a 501.
         if name.startswith("do_"):
+            method = name[3:]
+            if method != "GET" and method in routes.methods():
+                return lambda: self._dispatch(lambda: self._write(method))
             return self._method_not_allowed
         raise AttributeError(name)
 
@@ -279,12 +200,6 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def _dispatch(self, func):
         try:
             self._check_host()
-            # Worker-model registry (/api/models...): all methods, routed
-            # and documented in pmtool/model_api.py.
-            from pmtool import model_api
-            if model_api.owns(self.path):
-                model_api.handle(self)
-                return
             func()
         except HTTPError as e:
             if self.command not in ("GET", "HEAD"):
@@ -329,51 +244,54 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):
         self._dispatch(self._get)
 
-    def do_POST(self):
-        self._dispatch(self._post)
-
-    def do_PUT(self):
-        self._dispatch(self._put)
-
     def _get(self):
         path, query = self._split()
         if path == "/api" or path.startswith("/api/"):
-            data = self._api_get(self._api_parts(path), query)
-            self._send_json(200, data)
+            self._api("GET", path, query)
         else:
             self._static(path)
 
-    def _post(self):
-        path, _ = self._split()
-        parts = (self._api_parts(path)
-                 if path == "/api" or path.startswith("/api/") else None)
-        if parts == ["tasks"]:
-            self._check_origin()
-            task = self._create_task(self._read_json())
-            self._send_json(201, task, {"Location": "/api/tasks/%s/%s" % (
-                urllib.parse.quote(task["project"], safe=""),
-                urllib.parse.quote(task["slug"], safe=""))})
-            return
-        if parts is None or not _is_task_route(parts):
-            if parts is not None and _route_exists(parts):
-                raise HTTPError(405, "method POST not allowed",
-                                {"Allow": _allow_header(path)})
+    def _write(self, method):
+        path, query = self._split()
+        if path == "/api" or path.startswith("/api/"):
+            self._api(method, path, query)
+        elif method in ("POST", "PUT"):
             raise HTTPError(404, "not found: %s" % path)
-        self._check_origin()
-        body = self._read_json()
-        self._send_json(200, self._edit_task(parts[1], parts[2], body))
+        else:
+            # Pages and static files are GET/HEAD only.
+            raise HTTPError(405, "method %s not allowed" % self.command,
+                            {"Allow": "GET, HEAD"})
 
-    def _put(self):
-        path, _ = self._split()
-        parts = (self._api_parts(path)
-                 if path == "/api" or path.startswith("/api/") else None)
-        if parts != ["prefs"]:
-            if parts is not None and _route_exists(parts):
-                raise HTTPError(405, "method PUT not allowed",
+    def _api(self, method, path, query):
+        """Run the route registered for ``method`` on ``path``
+        (``pmtool/routes/``): 404 for a path no route has, 405 for one
+        that exists for other methods. Writes pass the Origin check and
+        must carry a JSON object before the handler runs."""
+        parts = self._api_parts(path)
+        found = routes.match(method, parts)
+        if found is None:
+            if routes.methods_for(parts):
+                raise HTTPError(405, "method %s not allowed" % self.command,
                                 {"Allow": _allow_header(path)})
-            raise HTTPError(404, "not found: %s" % path)
-        self._check_origin()
-        self._send_json(200, self._put_prefs(self._read_json()))
+            raise HTTPError(404, "not found: %s" % (
+                "/api/" + "/".join(parts) if method == "GET" else path))
+        r, params = found
+        req = routes.Request(self.server, parts, params, query,
+                             client_address=self.client_address)
+        try:
+            if method != "GET":
+                self._check_origin()
+            if r.guard:
+                r.guard(req)
+            if r.body:
+                req.body = self._read_json()
+            result = r.handler(req)
+        finally:
+            req.close()
+        status, headers = 200, None
+        if isinstance(result, tuple):
+            status, result, headers = result
+        self._send_json(status, result, headers)
 
     # ------------------------------------------------------------ guards
 
@@ -414,204 +332,23 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             raise HTTPError(400, "request body must be a JSON object")
         return body
 
-    # ------------------------------------------------------------ API
-
-    def _api_get(self, parts, query):
-        if not _route_exists(parts):
-            raise HTTPError(404, "not found: /api/" + "/".join(parts))
-        conn = self.server.connect()
-        try:
-            if parts[0] == "info":
-                return {"pid": os.getpid(), "db": self.server.db_path,
-                        "url": self.server.url, "build": self.server.build}
-            if parts[0] == "projects":
-                if len(parts) == 1:
-                    return {"projects": db.list_projects(conn)}
-                p = db.get_project(conn, parts[1])
-                if p is None:
-                    raise HTTPError(404, "unknown project %r" % parts[1])
-                return p
-            if parts[0] == "tasks":
-                if len(parts) == 1:
-                    project = query.get("project") or None
-                    status = query.get("status") or None
-                    squad = query.get("squad") or None
-                    if project and db.get_project(conn, project) is None:
-                        raise HTTPError(404, "unknown project %r" % project)
-                    data = {"project": project, "status": status,
-                            "tasks": db.list_tasks(conn, project, status)}
-                    if squad is not None:
-                        data.update(_squad_tasks(conn, project, squad,
-                                                 data["tasks"]))
-                    return data
-                t = _require_task(conn, parts[1], parts[2])
-                limit = min(_int_param(query, "events", TASK_EVENTS_LIMIT, 1),
-                            TASK_EVENTS_MAX_LIMIT)
-                events = db.list_events(conn, parts[1], task_id=t["id"],
-                                        limit=limit + 1)
-                return {"task": t, "events": events[:limit],
-                        "events_more": len(events) > limit,
-                        "runs": runs.list_runs(conn, parts[1], t["slug"]),
-                        "run_summary": runs.summary(conn, parts[1],
-                                                    t["slug"])}
-            if parts[0] == "sprints":
-                project = query.get("project") or None
-                if project and db.get_project(conn, project) is None:
-                    raise HTTPError(404, "unknown project %r" % project)
-                return {"project": project,
-                        "sprints": _sprints(conn, project)}
-            if parts[0] == "squads":
-                return _squads(conn, parts, query)
-            if parts[0] == "stats":
-                return _stats(conn, query)
-            if parts[0] == "code":
-                return gitlinks.api(conn, parts, self.server.repo_hint)
-            if parts[0] == "burnup":
-                return _burnup(conn, query)
-            if parts[0] == "prefs":
-                return prefs.prefs_view(conn, query.get("project") or None)
-            return _events(conn, query)
-        finally:
-            conn.close()
-
-    def _edit_task(self, project, slug, body):
-        unknown = sorted(set(body) - set(EDITABLE_FIELDS))
-        if unknown:
-            raise HTTPError(400, "field(s) not editable from the board: %s "
-                            "(allowed: %s)" % (", ".join(unknown),
-                                               ", ".join(EDITABLE_FIELDS)))
-        if not body:
-            raise HTTPError(400, "no fields to update (allowed: %s)"
-                            % ", ".join(EDITABLE_FIELDS))
-        for k, v in body.items():
-            if k == "labels":
-                if not isinstance(v, list) or not all(
-                        isinstance(x, str) for x in v):
-                    raise HTTPError(400, "field 'labels' must be a list of "
-                                    "strings")
-                try:
-                    body[k] = db.clean_labels(v)
-                except ValueError as e:
-                    raise HTTPError(400, str(e)) from None
-            elif not isinstance(v, str):
-                raise HTTPError(400, "field %r must be a string" % k)
-        conn = self.server.connect()
-        try:
-            before = _require_task(conn, project, slug)
-            try:
-                after = db.update_task(conn, project, slug, **body)
-            except KeyError as e:
-                # The task exists (checked above), so this is a bad value
-                # such as an unknown sprint: the request is at fault.
-                raise HTTPError(400, cli._err_text(e)) from None
-            changed = {k: after[k] for k in body if before[k] != after[k]}
-            if changed:
-                # "fields" (new values) for older consumers; "changes" in
-                # the {field: {old, new}} shape of the CLI's update events.
-                db.log_event(conn, project, "board_edit", after["id"],
-                             {"source": "local-board", "fields": changed,
-                              "changes": {k: {"old": before[k],
-                                              "new": after[k]}
-                                          for k in changed}})
-            return after
-        finally:
-            conn.close()
-
-    def _create_task(self, body):
-        """``POST /api/tasks``: what ``pm task add`` does, from the board."""
-        unknown = sorted(set(body) - set(CREATE_FIELDS))
-        if unknown:
-            raise HTTPError(400, "unknown field(s): %s (allowed: %s)"
-                            % (", ".join(unknown), ", ".join(CREATE_FIELDS)))
-        for k, v in body.items():
-            if not isinstance(v, str):
-                raise HTTPError(400, "field %r must be a string" % k, field=k)
-        project = body.get("project", "").strip()
-        if not project:
-            raise HTTPError(400, "Project is required", field="project")
-        title = " ".join(body.get("title", "").split())
-        if not title:
-            raise HTTPError(400, "Title is required", field="title")
-        slug = body.get("slug", "").strip()
-        if not slug:
-            slug = db.slugify(title)
-            if not slug:
-                raise HTTPError(400, "Add a slug: the title has no letters "
-                                "or digits to make one from", field="slug")
-        elif db.slugify(slug) != slug:
-            raise HTTPError(400, "Slug must be lowercase letters, digits "
-                            "and single dashes, at most 48 characters "
-                            "(e.g. %r)" % (db.slugify(slug) or "fix-login"),
-                            field="slug")
-        for k, allowed in (("priority", db.PRIORITIES),
-                           ("owner", db.OWNERS)):
-            if k in body and body[k] not in allowed:
-                raise HTTPError(400, "%s must be one of %s"
-                                % (k.capitalize(), ", ".join(allowed)),
-                                field=k)
-        conn = self.server.connect()
-        try:
-            if db.get_project(conn, project) is None:
-                raise HTTPError(404, "unknown project %r" % project,
-                                field="project")
-            if db.get_task(conn, project, slug) is not None:
-                raise HTTPError(409, "A task with slug %r already exists in "
-                                "%s; pick another slug" % (slug, project),
-                                field="slug")
-            sprint = body.get("sprint")
-            if sprint is None:  # as `pm task add`: the active sprint
-                active = db.active_sprint(conn, project)
-                sprint = active["name"] if active else None
-            try:
-                db._check_task_sprint(conn, project, sprint)
-            except (KeyError, ValueError) as e:
-                raise HTTPError(400, cli._err_text(e), field="sprint") \
-                    from None
-            try:
-                return db.add_task(conn, project, slug, title,
-                                   detail=body.get("detail", "").strip(),
-                                   priority=body.get("priority", "P1"),
-                                   owner=body.get("owner", "pm"),
-                                   sprint=sprint, source="local-board")
-            except ValueError as e:
-                # A race with another writer (the slug was just taken).
-                if "already exists" in str(e):
-                    raise HTTPError(409, str(e), field="slug") from None
-                raise
-        finally:
-            conn.close()
-
-    def _put_prefs(self, body):
-        """``PUT /api/prefs``: set (or, with ``value: null``, delete) one
-        pref; returns the ``GET /api/prefs`` payload of its project."""
-        allowed = ("scope", "project", "key", "value")
-        unknown = sorted(set(body) - set(allowed))
-        if unknown:
-            raise HTTPError(400, "unknown field(s): %s (allowed: %s)"
-                            % (", ".join(unknown), ", ".join(allowed)))
-        for k in ("scope", "key", "value"):
-            if k not in body:
-                raise HTTPError(400, "field %r is required" % k, field=k)
-        project = body.get("project")
-        if project is not None and not isinstance(project, str):
-            raise HTTPError(400, "field 'project' must be a string",
-                            field="project")
-        conn = self.server.connect()
-        try:
-            prefs.set_pref(conn, body["scope"], body["key"], body["value"],
-                           project=project or None)
-            return prefs.prefs_view(conn, project or None)
-        finally:
-            conn.close()
-
     # ------------------------------------------------------------ static
 
     def _static(self, path):
+        if path == "/" + board_assets.GENERATED:
+            self._send(200, board_assets.modules_js().encode("utf-8"),
+                       "text/javascript; charset=utf-8")
+            return
         full = resolve_static("/" if _is_page_route(path) else path)
         if full is None:
             raise HTTPError(404, "not found: %s" % path)
-        with open(full, "rb") as f:
-            body = f.read()
+        if full == os.path.join(os.path.realpath(STATIC_DIR), "index.html"):
+            # The feature stylesheets, module preloads and shortcut entries
+            # are found in static/ (pmtool/board_assets.py).
+            body = board_assets.index_html().encode("utf-8")
+        else:
+            with open(full, "rb") as f:
+                body = f.read()
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript",
                                                   "application/json"):
@@ -621,35 +358,13 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
 
 # ---------------------------------------------------------------- helpers
 
-def _is_task_route(parts):
-    return len(parts) == 3 and parts[0] == "tasks"
-
-
-def _route_exists(parts):
-    if not parts:
-        return False
-    return ((parts[0] == "projects" and len(parts) in (1, 2))
-            or (parts[0] in ("tasks", "squads") and len(parts) in (1, 3))
-            or (parts[0] in ("events", "sprints", "stats", "info")
-                and len(parts) == 1)
-            or (parts[0] == "code" and len(parts) in (2, 3))
-            or (parts[0] == "burnup" and len(parts) == 1)
-            or (parts[0] == "prefs" and len(parts) == 1))
-
-
 def _allow_header(path):
-    """The ``Allow`` header for a 405 on ``path``: the methods that route
-    accepts (``GET, HEAD`` for other existing routes and pages; every
-    method the server handles for a path that matches no route)."""
+    """The ``Allow`` header for a 405 on ``path``: the methods its routes
+    accept (``GET, HEAD`` for pages and static files; every method the
+    server handles for an API path that matches no route)."""
     if path == "/api" or path.startswith("/api/"):
-        parts = BoardHandler._api_parts(path)
-        if parts == ["prefs"]:
-            return "GET, HEAD, PUT"
-        if parts == ["tasks"] or _is_task_route(parts):
-            return "GET, HEAD, POST"
-        if _route_exists(parts):
-            return "GET, HEAD"
-        return "GET, HEAD, POST, PUT"
+        found = routes.methods_for(BoardHandler._api_parts(path))
+        return routes.allow(found or routes.methods())
     return "GET, HEAD"
 
 
@@ -661,154 +376,6 @@ def _is_page_route(path):
     return (len(parts) == 3 and parts[1] == "squad" and parts[2] != ""
             or len(parts) == 4 and parts[1] == "squad" and parts[2] != ""
             and parts[3] == "")
-
-
-def _require_project(conn, project, what):
-    if not project:
-        raise HTTPError(400, "%s needs a project (?project=<name>)" % what)
-    if db.get_project(conn, project) is None:
-        raise HTTPError(404, "unknown project %r" % project)
-    return project
-
-
-def _squad_tasks(conn, project, squad, tasks):
-    """{"squad": name, "tasks": ...} for ``/api/tasks?squad=``."""
-    _require_project(conn, project, "squad filter")
-    keep = {t["id"] for t in squads.tasks_in(conn, project, squad)}
-    name = (squad if squad == squads.SUPERVISOR
-            else squads.get_squad(conn, project, squad)["name"])
-    return {"squad": name, "tasks": [t for t in tasks if t["id"] in keep]}
-
-
-def _squads(conn, parts, query):
-    """``/api/squads?project=`` and ``/api/squads/<project>/<name>``."""
-    if len(parts) == 1:
-        project = _require_project(conn, query.get("project"), "squads")
-        sprint = query.get("sprint") or "*"
-        return {"project": project, "sprint": None if sprint == "*"
-                else sprint, "squads": squads.board_rows(conn, project,
-                                                         sprint)}
-    project, name = parts[1], parts[2]
-    _require_project(conn, project, "squads")
-    if name != squads.SUPERVISOR:
-        sq = squads.get_squad(conn, project, name)
-        if sq is None:
-            raise HTTPError(404, "no squad %r in project %r"
-                            % (name, project))
-        name = sq["name"]
-    row = [r for r in squads.board_rows(conn, project)
-           if r["name"] == name][0]
-    return {"project": project, "squad": row}
-
-
-def _require_task(conn, project, slug):
-    if db.get_project(conn, project) is None:
-        raise HTTPError(404, "unknown project %r" % project)
-    t = db.get_task(conn, project, slug)
-    if t is None:
-        raise HTTPError(404, "no task %r in project %r" % (slug, project))
-    return t
-
-
-def _sprints(conn, project):
-    """Sprints (all columns), or [] if there's no table.
-
-    Per project: the active sprint, then planned ones by position, then
-    closed ones by ``closed`` descending. ``retro`` is parsed into an
-    object (``{}`` when empty, invalid or missing). Read-only and
-    schema-tolerant so the board works against databases from before the
-    sprints migration as well as after it.
-    """
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
-                    " AND name = 'sprints'").fetchone() is None:
-        return []
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(sprints)")}
-    sql, args = "SELECT rowid AS _rowid, * FROM sprints", []
-    if project and "project" in cols:
-        sql += " WHERE project = ?"
-        args.append(project)
-    rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
-    for r in rows:
-        r["retro"] = _parse_retro(r.get("retro"))
-    # Stable sorts, least significant key first.
-    rows.sort(key=lambda r: (r.get("position") or 0, r.get("id") or 0,
-                             r["_rowid"]))
-    rows.sort(key=lambda r: r.get("closed") or "", reverse=True)
-    rows.sort(key=lambda r: _SPRINT_STATUS_ORDER.get(r.get("status"), 3))
-    rows.sort(key=lambda r: r.get("project") or "")
-    for r in rows:
-        del r["_rowid"]
-    return rows
-
-
-_SPRINT_STATUS_ORDER = {"active": 0, "planned": 1, "closed": 2}
-
-
-def _parse_retro(raw):
-    if isinstance(raw, dict):
-        return raw
-    try:
-        value = json.loads(raw) if raw else {}
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-def _stats(conn, query):
-    """``/api/stats?project=&sprint=``: the ``pm stats --json`` payload."""
-    project = _require_project(conn, query.get("project"), "stats")
-    raw = query.get("sprint", "")
-    # Same selector as ``pm stats --sprint``; blank means the default.
-    sel = (cli._sprint_selector(types.SimpleNamespace(sprint=raw))
-           if raw.strip() else None)
-    return stats.stats(conn, project, sel)
-
-
-def _int_param(query, name, default, minimum=0):
-    raw = query.get(name, "")
-    if raw == "":
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        raise HTTPError(400, "%s must be an integer" % name) from None
-    if value < minimum:
-        raise HTTPError(400, "%s must be >= %d" % (name, minimum))
-    return value
-
-
-def _events(conn, query):
-    """Events with id > since, oldest first.
-
-    Without ``since`` it returns the most recent ``limit`` events (still
-    oldest first), so a page can render recent history and then poll with
-    ``since=latest_id``. ``more`` is true when events past the returned
-    batch exist; poll again with ``since`` = the last returned id.
-    """
-    project = query.get("project") or None
-    limit = min(_int_param(query, "limit", EVENTS_DEFAULT_LIMIT, 1),
-                EVENTS_MAX_LIMIT)
-    since = _int_param(query, "since", None)
-    latest_id = db.latest_event_id(conn, project)
-    if since is None:
-        events = db.list_events(conn, project, limit=limit)[::-1]
-        more = False
-    else:
-        newer = db.list_events(conn, project, limit=limit + 1, since=since)
-        events, more = newer[:limit], len(newer) > limit
-    return {"project": project, "since": since, "latest_id": latest_id,
-            "more": more, "events": events}
-
-
-def _burnup(conn, query):
-    """``/api/burnup?project=&sprint=``: the ``pm stats --burnup --json``
-    payload. Same sprint selector as ``/api/stats``, but per sprint only."""
-    project = _require_project(conn, query.get("project"), "burnup")
-    raw = query.get("sprint", "")
-    sel = (cli._sprint_selector(types.SimpleNamespace(sprint=raw))
-           if raw.strip() else None)
-    # ValueError ("all", no active sprint) -> 400, KeyError -> 404.
-    return burnup.burnup(conn, project, sel)
 
 
 def resolve_static(url_path, root=STATIC_DIR):
@@ -1292,3 +859,6 @@ def register(sub):
                       help="stop the server started by --ensure")
     mode.add_argument("--status", action="store_true",
                       help="say whether the --ensure server is running")
+
+
+__doc__ = __doc__.replace("<API>", routes.api_doc())

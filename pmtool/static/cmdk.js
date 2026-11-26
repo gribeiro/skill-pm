@@ -14,7 +14,7 @@
 // after each board render (a poll), keeping the row the user was on.
 import {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, OWNERS, PRIORITIES, boardEl,
-  byPriorityThenUpdated, cssEscape, el, findTask, state
+  byPriorityThenUpdated, cssEscape, el, feature, findTask, state
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
 import { announce, moveTask, showHelp } from "/keys.js";
@@ -388,3 +388,5 @@ export function bindCmdk() {
   // A poll re-rendered the lanes: new tasks, lanes or sprints.
   if (window.MutationObserver) new MutationObserver(function () { if (ctx) refresh(); }).observe(boardEl, { childList: true });
 }
+
+feature({ name: "cmdk", order: 100, bind: bindCmdk });

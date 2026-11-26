@@ -9,8 +9,9 @@ ValueError, KeyError, GitError or PMError; ``main`` turns them into
 Adding a command from another module
 ------------------------------------
 Write ``register(subparsers)`` in the module, using :func:`add_command` to
-create its parser (so it accepts the global options), then add the module's
-name to ``PLUGINS`` below. Example::
+create its parser (so it accepts the global options), and name the module
+``pmtool/<something>_cli.py``: every such module is found by listing the
+package (``plugins()``), so no shared list needs a new line. Example::
 
     from pmtool import cli
 
@@ -33,18 +34,21 @@ from datetime import datetime, timezone
 from pmtool import db, gitops
 from pmtool.gitops import GitError
 
-# Modules (dotted names) exposing ``register(subparsers)``; each adds commands.
-PLUGINS = [
-    "pmtool.gc",
-    "pmtool.model_cli",
-    "pmtool.prefs_cli",
-    "pmtool.qa_cli",
-    "pmtool.runs_cli",
-    "pmtool.server",
-    "pmtool.squad_cli",
-    "pmtool.stats_cli",
-    "pmtool.test_cli",
-]
+# Modules with a register(subparsers) that predate the ``*_cli`` naming.
+_LEGACY_PLUGINS = ("pmtool.gc", "pmtool.server")
+
+
+def plugins():
+    """Modules whose ``register(subparsers)`` adds commands: every
+    ``pmtool/*_cli.py`` plus the legacy ones, sorted by name (the order of
+    ``pm --help``)."""
+    pkg = os.path.dirname(os.path.abspath(__file__))
+    found = {"pmtool." + n[:-3] for n in os.listdir(pkg)
+             if n.endswith("_cli.py") and not n.startswith(".")}
+    return sorted(found | set(_LEGACY_PLUGINS))
+
+
+PLUGINS = plugins()
 
 # Columns in standup order.
 STATUS_ORDER = ("blocked", "review", "in_progress", "backlog", "done")

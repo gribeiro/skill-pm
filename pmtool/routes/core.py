@@ -1,0 +1,144 @@
+"""Core board routes: the server's identity, projects, events, sprints."""
+
+import json
+import os
+
+from pmtool import db
+from pmtool.routes import HTTPError, route
+
+EVENTS_DEFAULT_LIMIT = 100
+EVENTS_MAX_LIMIT = 500
+
+
+@route("GET", "info", doc="""{pid, db, url, build} of this server (lets ``pm
+       serve --ensure`` adopt a server it didn't start, and spot one that
+       runs older code: ``build`` is ``code_fingerprint()`` at start)""")
+def info(req):
+    srv = req.server
+    return {"pid": os.getpid(), "db": srv.db_path, "url": srv.url,
+            "build": srv.build}
+
+
+@route("GET", "projects")
+def projects(req):
+    return {"projects": db.list_projects(req.conn)}
+
+
+@route("GET", "projects/<name>")
+def project(req):
+    p = db.get_project(req.conn, req.params["name"])
+    if p is None:
+        raise HTTPError(404, "unknown project %r" % req.params["name"])
+    return p
+
+
+@route("GET", "events", query="project=&since=&limit=",
+       doc="events with id > since")
+def events(req):
+    """Events with id > since, oldest first.
+
+    Without ``since`` it returns the most recent ``limit`` events (still
+    oldest first), so a page can render recent history and then poll with
+    ``since=latest_id``. ``more`` is true when events past the returned
+    batch exist; poll again with ``since`` = the last returned id.
+    """
+    conn, query = req.conn, req.query
+    project = query.get("project") or None
+    limit = min(int_param(query, "limit", EVENTS_DEFAULT_LIMIT, 1),
+                EVENTS_MAX_LIMIT)
+    since = int_param(query, "since", None)
+    latest_id = db.latest_event_id(conn, project)
+    if since is None:
+        events = db.list_events(conn, project, limit=limit)[::-1]
+        more = False
+    else:
+        newer = db.list_events(conn, project, limit=limit + 1, since=since)
+        events, more = newer[:limit], len(newer) > limit
+    return {"project": project, "since": since, "latest_id": latest_id,
+            "more": more, "events": events}
+
+
+@route("GET", "sprints", query="project=", doc="""sprints ([] before the
+       sprints schema exists): active, then planned by position, then
+       closed (latest first); ``retro`` is an object (``{}`` if unset)""")
+def sprints(req):
+    project = req.query.get("project") or None
+    if project and db.get_project(req.conn, project) is None:
+        raise HTTPError(404, "unknown project %r" % project)
+    return {"project": project, "sprints": list_sprints(req.conn, project)}
+
+
+# ---------------------------------------------------------------- helpers
+
+def require_project(conn, project, what):
+    if not project:
+        raise HTTPError(400, "%s needs a project (?project=<name>)" % what)
+    if db.get_project(conn, project) is None:
+        raise HTTPError(404, "unknown project %r" % project)
+    return project
+
+
+def require_task(conn, project, slug):
+    if db.get_project(conn, project) is None:
+        raise HTTPError(404, "unknown project %r" % project)
+    t = db.get_task(conn, project, slug)
+    if t is None:
+        raise HTTPError(404, "no task %r in project %r" % (slug, project))
+    return t
+
+
+def int_param(query, name, default, minimum=0):
+    raw = query.get(name, "")
+    if raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise HTTPError(400, "%s must be an integer" % name) from None
+    if value < minimum:
+        raise HTTPError(400, "%s must be >= %d" % (name, minimum))
+    return value
+
+
+def list_sprints(conn, project):
+    """Sprints (all columns), or [] if there's no table.
+
+    Per project: the active sprint, then planned ones by position, then
+    closed ones by ``closed`` descending. ``retro`` is parsed into an
+    object (``{}`` when empty, invalid or missing). Read-only and
+    schema-tolerant so the board works against databases from before the
+    sprints migration as well as after it.
+    """
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                    " AND name = 'sprints'").fetchone() is None:
+        return []
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(sprints)")}
+    sql, args = "SELECT rowid AS _rowid, * FROM sprints", []
+    if project and "project" in cols:
+        sql += " WHERE project = ?"
+        args.append(project)
+    rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
+    for r in rows:
+        r["retro"] = _parse_retro(r.get("retro"))
+    # Stable sorts, least significant key first.
+    rows.sort(key=lambda r: (r.get("position") or 0, r.get("id") or 0,
+                             r["_rowid"]))
+    rows.sort(key=lambda r: r.get("closed") or "", reverse=True)
+    rows.sort(key=lambda r: _SPRINT_STATUS_ORDER.get(r.get("status"), 3))
+    rows.sort(key=lambda r: r.get("project") or "")
+    for r in rows:
+        del r["_rowid"]
+    return rows
+
+
+_SPRINT_STATUS_ORDER = {"active": 0, "planned": 1, "closed": 2}
+
+
+def _parse_retro(raw):
+    if isinstance(raw, dict):
+        return raw
+    try:
+        value = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}

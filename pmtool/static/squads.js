@@ -1,7 +1,7 @@
 // PM local board: the squad views (the /squads overview of squad cards and
 // the squad filter that switches the board to /squad/<name>).
 import {
-  $, ALL, STATUS_LABEL, el, go, hasSquads, routeUrl, squadLabel, state
+  $, ALL, STATUS_LABEL, el, feature, go, hasSquads, routeUrl, squadLabel, state
 } from "/core.js";
 import { openDetail } from "/detail.js";
 
@@ -170,3 +170,5 @@ export function bindSquads() {
     go(routeUrl("board", squadSel.value));
   });
 }
+
+feature({ name: "squads", order: 30, bind: bindSquads, ui: { renderSquadPicker: renderSquadPicker } });

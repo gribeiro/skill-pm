@@ -4,7 +4,17 @@
 Usage:
     scripts/contrast_check.py [--css PATH]
 
-Reads the tokens from the first ``:root`` block, where each colour token is
+By default it reads app.css and then every ``pmtool/static/css/*.css`` file
+(the page's stylesheets, in their order). A feature adds its own pairs
+next to its rules, as comments in its stylesheet, instead of editing PAIRS:
+
+    /* contrast: you on you-soft text: label chip tone 1 */
+    /* contrast: border on card ui: widget outline */
+
+(``text`` needs 4.5:1, ``ui`` 3:1), and may add colour tokens in a
+``:root { ... }`` block of its own stylesheet.
+
+Reads the tokens from the ``:root`` blocks, where each colour token is
 either one hex value (both themes) or a ``light-dark(#light, #dark)`` pair
 (the only copy of the dark palette: ``data-theme`` on ``<html>`` and the OS
 only switch ``color-scheme``), computes the WCAG 2.x contrast ratio of each foreground/background pair the page uses,
@@ -20,6 +30,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CSS = ROOT / "pmtool" / "static" / "app.css"
+CSS_DIR = ROOT / "pmtool" / "static" / "css"
+PAIR_RE = re.compile(r"/\*\s*contrast:\s*([\w-]+)\s+on\s+([\w-]+)\s+(text|ui)\s*:\s*(.*?)\s*\*/")
 
 TEXT, UI = 4.5, 3.0
 
@@ -84,19 +96,31 @@ TOKEN_RE = re.compile(r"--([\w-]+)\s*:\s*(?:(%s)|light-dark\(\s*(%s)\s*,\s*(%s)\
                       % (HEX, HEX, HEX))
 
 
+def css_pairs(css):
+    """(fg, bg, minimum, note) for each ``/* contrast: ... */`` comment."""
+    return [(fg, bg, TEXT if kind == "text" else UI, note)
+            for fg, bg, kind, note in PAIR_RE.findall(css)]
+
+
+def page_css():
+    """app.css, then every static/css/*.css file in file-name order."""
+    files = [CSS] + sorted(CSS_DIR.glob("*.css"))
+    return "".join(f.read_text(encoding="utf-8") for f in files)
+
+
 def themes(css):
-    """{"light": {...}, "dark": {...}} from the first :root block: a plain
+    """{"light": {...}, "dark": {...}} from the :root blocks: a plain
     hex token is the same in both, light-dark(a, b) gives a to light and b
     to dark, as the browser resolves it."""
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    root = ROOT_RE.search(css)
-    if not root:
+    roots = ROOT_RE.findall(css)
+    if not roots:
         raise ValueError("app.css: no :root block")
     if DARK_RE.search(css):
         raise ValueError("app.css: dark tokens in a prefers-color-scheme block; "
                          "give each token a light-dark() pair in :root instead")
     lt, dk = {}, {}
-    for name, both, light, dark in TOKEN_RE.findall(root.group(1)):
+    for name, both, light, dark in TOKEN_RE.findall("\n".join(roots)):
         lt[name] = (both or light).lower()
         dk[name] = (both or dark).lower()
     return {"light": lt, "dark": dk}
@@ -126,7 +150,7 @@ def check(css_text):
     """[(theme, fg, bg, ratio, minimum, ok, note)] for every pair."""
     out = []
     for theme, t in themes(css_text).items():
-        for fg, bg, minimum, note in PAIRS:
+        for fg, bg, minimum, note in PAIRS + css_pairs(css_text):
             if fg not in t or bg not in t:
                 raise KeyError("%s theme: no --%s or --%s token" % (theme, fg, bg))
             r = ratio(t[fg], t[bg])
@@ -138,9 +162,11 @@ def check(css_text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--css", default=str(CSS), help="stylesheet to read (default: app.css)")
+    ap.add_argument("--css", help="stylesheet to read (default: app.css and static/css/*.css)")
     args = ap.parse_args(argv)
-    rows = check(pathlib.Path(args.css).read_text(encoding="utf-8"))
+    text = (pathlib.Path(args.css).read_text(encoding="utf-8") if args.css
+            else page_css())
+    rows = check(text)
     bad = 0
     for theme, fg, bg, r, minimum, ok, note in rows:
         bad += not ok
