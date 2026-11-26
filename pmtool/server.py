@@ -12,10 +12,13 @@ API (all JSON; errors are ``{"error": "..."}``)::
     GET  /api/tasks?project=&status=&squad=   ``squad`` needs ``project``; a
                                               squad name, or ``(supervisor)``
                                               for tasks in no squad
-    GET  /api/tasks/<project>/<slug>          task + recent events, ``runs``
-                                              (``runs.list_runs``, oldest
-                                              first) and ``run_summary``
-                                              (``runs.summary``)
+    GET  /api/tasks/<project>/<slug>?events=  task + its newest ``events``
+                                              (default 20, max 200; larger
+                                              is clamped), ``events_more``
+                                              (true if older ones exist),
+                                              ``runs`` (``runs.list_runs``,
+                                              oldest first) and
+                                              ``run_summary`` (``runs.summary``)
     GET  /api/events?project=&since=&limit=   events with id > since
     GET  /api/sprints?project=                sprints ([] before the sprints
                                               schema exists): active, then
@@ -39,7 +42,9 @@ API (all JSON; errors are ``{"error": "..."}``)::
                                               didn't start, and spot one that
                                               runs older code: ``build`` is
                                               ``code_fingerprint()`` at start)
-    POST /api/tasks/<project>/<slug>          {status, priority, owner, notes}
+    POST /api/tasks/<project>/<slug>          {status, priority, owner, notes,
+                                              sprint}; ``sprint`` "" = no
+                                              sprint, unknown/closed -> 400
 
 Security, since any web page the user visits can talk to localhost:
 
@@ -83,8 +88,9 @@ from pmtool import cli, db, runs, squads, stats
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
 MAX_BODY = 64 * 1024
-EDITABLE_FIELDS = ("status", "priority", "owner", "notes")
+EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint")
 TASK_EVENTS_LIMIT = 20
+TASK_EVENTS_MAX_LIMIT = 200
 EVENTS_DEFAULT_LIMIT = 100
 EVENTS_MAX_LIMIT = 500
 
@@ -360,9 +366,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                                                  data["tasks"]))
                     return data
                 t = _require_task(conn, parts[1], parts[2])
+                limit = min(_int_param(query, "events", TASK_EVENTS_LIMIT, 1),
+                            TASK_EVENTS_MAX_LIMIT)
                 events = db.list_events(conn, parts[1], task_id=t["id"],
-                                        limit=TASK_EVENTS_LIMIT)
-                return {"task": t, "events": events,
+                                        limit=limit + 1)
+                return {"task": t, "events": events[:limit],
+                        "events_more": len(events) > limit,
                         "runs": runs.list_runs(conn, parts[1], t["slug"]),
                         "run_summary": runs.summary(conn, parts[1],
                                                     t["slug"])}
@@ -395,7 +404,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         conn = self.server.connect()
         try:
             before = _require_task(conn, project, slug)
-            after = db.update_task(conn, project, slug, **body)
+            try:
+                after = db.update_task(conn, project, slug, **body)
+            except KeyError as e:
+                # The task exists (checked above), so this is a bad value
+                # such as an unknown sprint: the request is at fault.
+                raise HTTPError(400, cli._err_text(e)) from None
             changed = {k: after[k] for k in body if before[k] != after[k]}
             if changed:
                 db.log_event(conn, project, "board_edit", after["id"],
