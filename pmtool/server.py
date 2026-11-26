@@ -47,6 +47,23 @@ API (all JSON; errors are ``{"error": "..."}``)::
                                               no sprint, unknown/closed -> 400;
                                               ``labels`` a list of names (the
                                               whole new set; invalid -> 400)
+    GET  /api/burnup?project=&sprint=         ``burnup.burnup`` (as ``pm stats
+                                              --burnup --json``): a sprint's
+                                              scope/started/completed series;
+                                              ``sprint`` defaults to the
+                                              active one; ``all`` or no
+                                              active sprint -> 400, unknown
+                                              project/sprint -> 404
+    POST /api/tasks                           {project, title, slug?, detail?,
+                                              priority?, owner?, sprint?}:
+                                              ``db.add_task`` as ``pm task
+                                              add`` (slug from the title if
+                                              left out; sprint defaults to
+                                              the active one, "" = none);
+                                              201 + the task. Bad values ->
+                                              400, a taken slug -> 409, both
+                                              with ``field``; unknown project
+                                              -> 404
 
 Security, since any web page the user visits can talk to localhost:
 
@@ -85,12 +102,14 @@ import types
 import urllib.parse
 import webbrowser
 
-from pmtool import cli, db, runs, squads, stats
+from pmtool import burnup, cli, db, runs, squads, stats
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
 MAX_BODY = 64 * 1024
 EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
+CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
+                 "sprint")
 TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 EVENTS_DEFAULT_LIMIT = 100
@@ -136,11 +155,12 @@ def code_fingerprint(root=PKG_DIR):
 
 
 class HTTPError(Exception):
-    def __init__(self, status, message, headers=None):
+    def __init__(self, status, message, headers=None, field=None):
         super().__init__(message)
         self.status = status
         self.message = message
         self.headers = headers or {}
+        self.field = field  # the request field at fault, sent as ``field``
 
 
 def _url_host(addr):
@@ -238,7 +258,10 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             if self.command not in ("GET", "HEAD"):
                 # The body may be unread; don't reuse the connection.
                 self.close_connection = True
-            self._send_json(e.status, {"error": e.message}, e.headers)
+            body = {"error": e.message}
+            if e.field:
+                body["field"] = e.field
+            self._send_json(e.status, body, e.headers)
         except KeyError as e:
             self._send_json(404, {"error": cli._err_text(e)})
         except ValueError as e:
@@ -289,6 +312,13 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         path, _ = self._split()
         parts = (self._api_parts(path)
                  if path == "/api" or path.startswith("/api/") else None)
+        if parts == ["tasks"]:
+            self._check_origin()
+            task = self._create_task(self._read_json())
+            self._send_json(201, task, {"Location": "/api/tasks/%s/%s" % (
+                urllib.parse.quote(task["project"], safe=""),
+                urllib.parse.quote(task["slug"], safe=""))})
+            return
         if parts is None or not _is_task_route(parts):
             if parts is not None and _route_exists(parts):
                 raise HTTPError(405, "method POST not allowed",
@@ -387,6 +417,8 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 return _squads(conn, parts, query)
             if parts[0] == "stats":
                 return _stats(conn, query)
+            if parts[0] == "burnup":
+                return _burnup(conn, query)
             return _events(conn, query)
         finally:
             conn.close()
@@ -434,6 +466,70 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    def _create_task(self, body):
+        """``POST /api/tasks``: what ``pm task add`` does, from the board."""
+        unknown = sorted(set(body) - set(CREATE_FIELDS))
+        if unknown:
+            raise HTTPError(400, "unknown field(s): %s (allowed: %s)"
+                            % (", ".join(unknown), ", ".join(CREATE_FIELDS)))
+        for k, v in body.items():
+            if not isinstance(v, str):
+                raise HTTPError(400, "field %r must be a string" % k, field=k)
+        project = body.get("project", "").strip()
+        if not project:
+            raise HTTPError(400, "Project is required", field="project")
+        title = " ".join(body.get("title", "").split())
+        if not title:
+            raise HTTPError(400, "Title is required", field="title")
+        slug = body.get("slug", "").strip()
+        if not slug:
+            slug = db.slugify(title)
+            if not slug:
+                raise HTTPError(400, "Add a slug: the title has no letters "
+                                "or digits to make one from", field="slug")
+        elif db.slugify(slug) != slug:
+            raise HTTPError(400, "Slug must be lowercase letters, digits "
+                            "and single dashes, at most 48 characters "
+                            "(e.g. %r)" % (db.slugify(slug) or "fix-login"),
+                            field="slug")
+        for k, allowed in (("priority", db.PRIORITIES),
+                           ("owner", db.OWNERS)):
+            if k in body and body[k] not in allowed:
+                raise HTTPError(400, "%s must be one of %s"
+                                % (k.capitalize(), ", ".join(allowed)),
+                                field=k)
+        conn = self.server.connect()
+        try:
+            if db.get_project(conn, project) is None:
+                raise HTTPError(404, "unknown project %r" % project,
+                                field="project")
+            if db.get_task(conn, project, slug) is not None:
+                raise HTTPError(409, "A task with slug %r already exists in "
+                                "%s; pick another slug" % (slug, project),
+                                field="slug")
+            sprint = body.get("sprint")
+            if sprint is None:  # as `pm task add`: the active sprint
+                active = db.active_sprint(conn, project)
+                sprint = active["name"] if active else None
+            try:
+                db._check_task_sprint(conn, project, sprint)
+            except (KeyError, ValueError) as e:
+                raise HTTPError(400, cli._err_text(e), field="sprint") \
+                    from None
+            try:
+                return db.add_task(conn, project, slug, title,
+                                   detail=body.get("detail", "").strip(),
+                                   priority=body.get("priority", "P1"),
+                                   owner=body.get("owner", "pm"),
+                                   sprint=sprint, source="local-board")
+            except ValueError as e:
+                # A race with another writer (the slug was just taken).
+                if "already exists" in str(e):
+                    raise HTTPError(409, str(e), field="slug") from None
+                raise
+        finally:
+            conn.close()
+
     # ------------------------------------------------------------ static
 
     def _static(self, path):
@@ -461,7 +557,8 @@ def _route_exists(parts):
     return ((parts[0] == "projects" and len(parts) in (1, 2))
             or (parts[0] in ("tasks", "squads") and len(parts) in (1, 3))
             or (parts[0] in ("events", "sprints", "stats", "info")
-                and len(parts) == 1))
+                and len(parts) == 1)
+            or (parts[0] == "burnup" and len(parts) == 1))
 
 
 def _is_page_route(path):
@@ -609,6 +706,17 @@ def _events(conn, query):
         events, more = newer[:limit], len(newer) > limit
     return {"project": project, "since": since, "latest_id": latest_id,
             "more": more, "events": events}
+
+
+def _burnup(conn, query):
+    """``/api/burnup?project=&sprint=``: the ``pm stats --burnup --json``
+    payload. Same sprint selector as ``/api/stats``, but per sprint only."""
+    project = _require_project(conn, query.get("project"), "burnup")
+    raw = query.get("sprint", "")
+    sel = (cli._sprint_selector(types.SimpleNamespace(sprint=raw))
+           if raw.strip() else None)
+    # ValueError ("all", no active sprint) -> 400, KeyError -> 404.
+    return burnup.burnup(conn, project, sel)
 
 
 def resolve_static(url_path, root=STATIC_DIR):

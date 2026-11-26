@@ -485,7 +485,10 @@ def list_projects(conn):
 # ---------------------------------------------------------------- tasks
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
-             owner="pm", depends_on=(), sprint=None, squad=None, labels=()):
+             owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
+             source=None):
+    """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
+    is recorded in the ``task_add`` event."""
     slug = _clean_slug(slug)
     labels = clean_labels(labels)
     _check_enum("priority", priority)
@@ -516,10 +519,12 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
             raise ValueError("could not add task %r to project %r: %s"
                              % (slug, project, e)) from None
         _set_deps(conn, project, slug, deps)
-        _log(conn, project, "task_add", tid,
-             {"slug": slug, "title": title, "priority": priority,
-              "owner": owner, "depends_on": deps, "sprint": sprint,
-              "squad": squad, "labels": labels})
+        data = {"slug": slug, "title": title, "priority": priority,
+                "owner": owner, "depends_on": deps, "sprint": sprint,
+                "squad": squad, "labels": labels}
+        if source:
+            data["source"] = source
+        _log(conn, project, "task_add", tid, data)
     return get_task(conn, project, slug)
 
 

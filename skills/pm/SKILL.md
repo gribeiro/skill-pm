@@ -96,6 +96,8 @@ pm recover --json
 
 Then read `pm status --json` and `pm log --json` (board edits are logged with source `local-board`), so you see what the user changed since last time.
 
+The user can also add tasks on the board (`task_add` events with source `local-board`): treat each as an instruction, and pick it up on your next state re-read: plan it in (priority, sprint, dependencies), and if its detail has no checkable done definition, add one with `pm task update` before a worker starts it.
+
 ## 1. What to do, by argument
 
 | `$ARGUMENTS` | do |

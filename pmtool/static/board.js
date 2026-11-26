@@ -5,6 +5,7 @@ import {
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
+import { closedEmpty, fallbackSprint, renderClosed, sprintListed } from "/closed.js";
 import { openDetail } from "/detail.js";
 import { bindLaneDrop, dragHandle, selecting } from "/drag.js";
 import { taskMatches } from "/filter.js";
@@ -36,26 +37,27 @@ export function renderProjectPicker() {
 
 export function renderSprintPicker() {
   var wrap = $("sprint-wrap");
-  if (!state.sprints.length) { wrap.hidden = true; state.sprint = ALL; return; }
+  if (!state.sprints.length) { wrap.hidden = true; state.sprint = ALL; renderClosed(); return; }
   if (state.sprintFor !== state.project) {
-    var active = state.sprints.filter(function (s) { return s.status === "active"; })[0];
-    state.sprint = active ? SPRINT_PREFIX + active.name : ALL;
+    state.sprint = fallbackSprint();
     state.sprintFor = state.project;
   }
   sprintSel.textContent = "";
   sprintSel.append(new Option("All sprints", ALL));
   var names = {};
-  state.sprints.forEach(function (s) {
+  // Closed sprints only with "Show closed" on (closed.js).
+  state.sprints.filter(sprintListed).forEach(function (s) {
     names[SPRINT_PREFIX + s.name] = true;
     var label = String(s.name) + (s.status && s.status !== "planned" ? " (" + s.status + ")" : "");
     sprintSel.append(new Option(label, SPRINT_PREFIX + s.name));
   });
   sprintSel.append(new Option("No sprint", NO_SPRINT));
   if (state.sprint !== ALL && state.sprint !== NO_SPRINT && !names[state.sprint]) {
-    state.sprint = ALL;
+    state.sprint = fallbackSprint(); // e.g. a closed sprint, now hidden
   }
   sprintSel.value = state.sprint;
   wrap.hidden = false;
+  renderClosed();
 }
 
 // ------------------------------------------------------------ board
@@ -102,7 +104,10 @@ export function render() {
     $("squad-missing-title").textContent = "No squad “" + state.squad + "”";
     $("squad-missing-text").textContent = state.squadMissing;
   }
-  boardEl.hidden = squadsView || missing || noProjects;
+  // Only closed sprints' tasks (all hidden): say so instead of empty lanes.
+  var onlyClosed = !squadsView && !missing && !noProjects && closedEmpty();
+  renderClosed(onlyClosed);
+  boardEl.hidden = squadsView || missing || noProjects || onlyClosed;
   $("skip-board").hidden = boardEl.hidden; // it targets a lane
   if (squadsView || missing || noProjects) renderNeedsStrip(stripEl, [], openDetail);
   ui.renderSprint(state.tasks.filter(sprintMatch), squadsView || missing || noProjects);

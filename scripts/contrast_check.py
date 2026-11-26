@@ -68,6 +68,12 @@ PAIRS = [
     ("fg", "lane", TEXT, "label chip tone 2"),
     ("p1", "card", TEXT, "label chip tone 3"),
     ("border", "card", UI, "label chip tone 3 border"),
+    # Burn-up graph lines on the sprint strip (burnup.js)
+    ("muted", "card", UI, "burn-up scope line"),
+    ("focus", "card", UI, "burn-up started line (dashed)"),
+    ("accent", "card", UI, "burn-up completed line"),
+    ("accent", "accent-soft", UI, "burn-up completed line on its area"),
+    ("border", "card", UI, "burn-up ideal line (dotted)"),
 ]
 
 ROOT_RE = re.compile(r":root\s*\{([^}]*)\}")

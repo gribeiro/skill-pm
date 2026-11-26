@@ -64,6 +64,13 @@ h1 { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
 label.filter { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 label.filter select { text-transform: none; letter-spacing: 0; max-width: 46vw; }
 .toggle { display: inline-flex; align-items: center; gap: 6px; }
+/* "Show closed" (closed.js): a checkbox after the Sprint picker; the whole
+   label is the 24 px target. Mid widths show just "closed" (see below). */
+label.closed-filter { min-height: 24px; gap: 4px; cursor: pointer; white-space: nowrap; }
+label.closed-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.closed-count { display: none; } /* "(7)": phones only, where the strip's note is folded */
+.closed-note { font-size: 12px; color: var(--muted); }
+.closed-note button.link { min-height: 24px; color: var(--accent); font-size: 12px; }
 .toggle .count { font-family: var(--font-mono); font-size: 11px; background: var(--you-soft); color: var(--you); border-radius: 10px; padding: 0 6px; }
 .toggle[aria-pressed="true"] { background: var(--you); border-color: var(--you); color: var(--card); }
 .toggle[aria-pressed="true"] .count { background: var(--card); }
@@ -100,10 +107,17 @@ button.link { background: none; border: 0; color: inherit; text-decoration: unde
 /* Mid widths: keep the header bar one row (1024 px with Project, Squad and
    Sprint pickers). Tighter gaps; the live status and the Squad/Sprint
    pickers keep their words for screen readers only (their options read
-   "All squads" / the sprint's name). Below about 1000 px it still wraps. */
+   "All squads" / the sprint's name), and "Show closed" shows only "closed"
+   (plain case, so the checkbox reads as a control, not a picker's name).
+   Below about 1000 px it still wraps. */
 @media (min-width: 641px) and (max-width: 1279px) {
   .bar { column-gap: 8px; }
   #live-text, .filter-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .closed-show { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  /* Room for "closed": tighter gaps, and a long sprint name is cut short. */
+  .bar:has(> #closed-wrap:not([hidden])) { column-gap: 5px; }
+  .bar:has(> #closed-wrap:not([hidden])) #sprint { max-width: 160px; }
+  label.closed-filter { gap: 3px; text-transform: none; letter-spacing: 0; }
 }
 @media (max-width: 640px) {
   header.top:not(.filters-open) .theme-switch { display: none; }
@@ -453,6 +467,9 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
   .filters-open .bar { flex-wrap: wrap; }
   .filters-open label.filter { order: 10; flex: 1 1 100%; justify-content: space-between; gap: 12px; }
   .filters-open label.filter select { flex: 1 1 auto; max-width: 70%; min-height: 40px; font-size: 16px; }
+  .filters-open label.closed-filter { min-height: 44px; }
+  .filters-open label.closed-filter input { width: 22px; height: 22px; }
+  .closed-count { display: inline; }
   .lane-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 0 16px 6px; }
   .lane-tab { min-height: 44px; min-width: 0; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 12px; line-height: 1.2; background: transparent; }
   .lane-tab-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -470,7 +487,7 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
   .sprint-strip.compact > :not(.sprint-head):not(.sprint-bar):not(.sprint-toggle) { display: none; }
   .compact .sprint-head { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; gap: 8px; }
   .compact .sprint-head h2 { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .compact .sprint-status, .compact .sprint-dates { display: none; }
+  .compact .sprint-status, .compact .sprint-dates, .compact .closed-note { display: none; }
   .compact .sprint-count { margin-left: 0; white-space: nowrap; font-size: 12px; }
   .compact .sprint-bar { flex: 1 1 48px; min-width: 40px; height: 6px; }
   .sprint-toggle { flex: none; width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--muted); }
@@ -546,3 +563,76 @@ button.feed-row:hover { background: var(--lane); border-color: var(--line); }
 /* The Label select keeps its place in the filter row on a phone, before the
    count and Clear (the header's pickers go last there). */
 @media (max-width: 640px) { .filters-open .filter-row label.filter { order: 0; } }
+/* Burn-up graph in the sprint strip (burnup.js): scope, started, completed */
+.burnup { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.burnup-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.burnup-head h3 { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
+.burnup-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 4px 0 0; background: none; border: 0; border-radius: 4px; font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--muted); cursor: pointer; }
+.burnup-toggle:hover { color: var(--fg); }
+.burnup-toggle svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-90deg); transition: transform var(--t); }
+.burnup-toggle[aria-expanded="true"] svg { transform: none; }
+.burnup-summary { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.burnup-body { display: flex; flex-direction: column; gap: 4px; max-width: 760px; min-width: 0; }
+.burnup-body[hidden] { display: none; }
+.burnup-figure { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: 96px auto; column-gap: 6px; }
+.burnup-y, .burnup-x { font-family: var(--font-mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.burnup-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; margin: -6px 0; }
+.burnup-x { display: flex; justify-content: space-between; gap: 8px; }
+.burnup-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.burnup .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.burnup .line { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.burnup .line.scope { stroke: var(--muted); }
+.burnup .line.started { stroke: var(--focus); }
+.burnup .line.completed { stroke: var(--accent); }
+.burnup .area.completed { fill: var(--accent-soft); stroke: none; }
+.burnup .line.ideal { stroke: var(--border); stroke-width: 1.5; stroke-linecap: round; }
+.burnup-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); }
+.burnup-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.burnup-legend b { font-family: var(--font-mono); color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.burnup-key { flex: none; }
+@media (max-width: 640px) {
+  .burnup-toggle { min-height: 44px; }
+  .burnup-figure { grid-template-rows: 80px auto; }
+/* New task (create.js): the dialog, the Backlog lane's "+" and, on a phone,
+   a "New task" button at the bottom right. */
+dialog#create { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); }
+dialog#create::backdrop { background: rgb(0 0 0 / 0.35); }
+.create .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.create .field > label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.create input[type="text"] { font: inherit; font-size: 14px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; width: 100%; min-height: 32px; }
+.create input.mono { font-family: var(--font-mono); font-size: 13px; }
+.create input[type="text"]:hover, .create textarea:hover { border-color: var(--muted); }
+.create textarea::placeholder { color: var(--muted); opacity: 1; }
+.create select { width: 100%; min-height: 32px; }
+.create [aria-invalid="true"] { border-color: var(--error); }
+.create code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.create .controls { align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.field-error { margin: 0; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
+.field-error::before { content: "! "; font-weight: 700; }
+.create-confirm { border: 1px solid var(--error); background: var(--error-soft); color: var(--error); border-radius: var(--radius); padding: 8px 10px; }
+.create-confirm p { font-size: 13px; font-weight: 600; }
+.create-confirm .row { margin-top: 6px; }
+.create-actions { flex-wrap: wrap; margin-top: 0; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+button.primary:hover { border-color: var(--fg); }
+.create-actions button { min-height: 32px; }
+.lane h2:has(> .lane-add) { justify-content: flex-start; align-items: center; }
+.lane h2:has(> .lane-add) > b + span { margin-left: auto; }
+.lane-add { flex: none; min-width: 24px; min-height: 24px; padding: 0 6px; font-size: 16px; line-height: 1; font-weight: 600; color: var(--muted); background: transparent; letter-spacing: 0; writing-mode: horizontal-tb; margin-block: -4px; }
+.lane-add:hover { color: var(--fg); background: var(--card); }
+.lane.is-empty h2 > b + span { margin-left: 0; }
+.card.just-added { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.new-task-fab { display: none; }
+@media (max-width: 640px) {
+  .create .controls { grid-template-columns: 1fr; }
+  .create input[type="text"], .create select, .create textarea { font-size: 16px; min-height: 44px; }
+  .create-actions button { min-height: 44px; }
+  .create-actions { justify-content: flex-start; }
+  #create-hint { display: none; }
+  .new-task-fab { position: fixed; z-index: 4; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 16px; border-radius: 24px; font-size: 15px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+  .new-task-fab span { font-size: 20px; line-height: 1; }
+  main .wrap { padding-bottom: 88px; }
+}
+@media (pointer: coarse) {
+  .lane-add { min-width: 44px; min-height: 44px; margin-block: -12px; }
+}
