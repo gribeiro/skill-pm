@@ -1,0 +1,137 @@
+/* Settings (settings*.js): the gear link in the header, and the /settings
+   page. Structural rules on the board's tokens only, so a restyle of
+   app.css applies here too. */
+/* contrast: muted on bg text: the page's intro line */
+/* contrast: muted on card text: settings help lines and field labels */
+/* contrast: error on error-soft text: the Remove confirmation */
+/* contrast: accent on card text: the "Workers use this" badge */
+/* contrast: fg on card text: model rows and the model form */
+/* contrast: error on card text: field errors in the model form */
+/* contrast: live on card text: a passing Test result */
+/* contrast: accent-fg on accent text: the current section, primary buttons */
+
+/* While /settings shows, the board's own parts are hidden whatever their
+   modules set; the header keeps the project picker and the views. */
+html.view-settings main .wrap > :not(#settings-view),
+html.view-settings #filter-row,
+html.view-settings #needs,
+html.view-settings #activity-toggle,
+html.view-settings #sprint-wrap,
+html.view-settings #squad-wrap,
+html.view-settings #closed-wrap,
+html.view-settings .new-task-fab { display: none !important; }
+
+.settings-open { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-width: 24px; min-height: 24px; padding: 4px 7px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); text-decoration: none; font-size: 13px; }
+.settings-open:hover { border-color: var(--muted); }
+.settings-open svg { fill: none; stroke: currentColor; flex: none; }
+.settings-open[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.settings-open-text { display: none; }
+
+.settings-view { padding-block: 16px 48px; max-width: 1040px; }
+.settings-head h2 { margin: 0; font-size: 20px; }
+.settings-head p { margin: 2px 0 12px; }
+.settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.settings-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 72px; }
+.settings-nav a { display: flex; align-items: center; min-height: 32px; padding: 4px 10px; border-radius: var(--radius); color: var(--fg); text-decoration: none; }
+.settings-nav a:hover { background: var(--lane); }
+.settings-nav a[aria-current="page"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.settings-section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px 20px; min-width: 0; }
+.settings-section-title { margin: 0 0 4px; font-size: 17px; width: fit-content; }
+.settings-section-title:focus { outline: none; }
+.settings-section-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.settings-intro { margin: 0 0 16px; }
+.settings-form, .settings-pick { display: flex; flex-direction: column; gap: 18px; }
+.settings-pick { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.settings-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.settings-field-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.settings-field label, .settings-label { font-weight: 600; margin: 0; }
+.settings-field input[type="text"], .settings-field input[type="number"], .settings-field input[type="password"],
+.settings-field textarea, .settings-field select, .settings-pick select { font: inherit; font-size: 14px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; min-height: 32px; width: 100%; max-width: 560px; }
+.settings-field input.mono, .settings-field textarea.mono { font-family: var(--font-mono); font-size: 13px; }
+.settings-field textarea { resize: vertical; }
+.settings-field input[type="number"] { width: 7em; }
+.settings-field input[readonly] { background: var(--lane); }
+.settings-field [aria-invalid="true"] { border-color: var(--error); }
+.settings-unit { display: flex; align-items: center; gap: 8px; }
+.settings-help { margin: 0; max-width: 64ch; }
+.settings-state { color: var(--muted); }
+.settings-switch label, .mf-check, .model-switch, .mf-radio { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
+.settings-switch input, .mf-check input, .model-switch input, .mf-radio input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
+.settings-theme { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.settings-theme button { min-height: 32px; min-width: 72px; }
+.settings-theme button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.settings-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0 0 16px; }
+.settings-facts dt { color: var(--muted); }
+.settings-facts dd { margin: 0; overflow-wrap: anywhere; }
+.settings-section button { min-height: 32px; }
+button.danger { color: var(--error); }
+
+/* Models */
+#model-add { margin-bottom: 12px; }
+.models-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.model-row { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.model-row.is-off .model-name { color: var(--muted); }
+.model-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.model-name { margin: 0; font-size: 15px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.model-provider { color: var(--muted); font-size: 12px; }
+.model-badge { font-size: 12px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 0 8px; }
+.model-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; }
+.model-facts dt { color: var(--muted); }
+.model-facts dd { margin: 0; overflow-wrap: anywhere; }
+.test-ok { color: var(--live); }
+.test-bad { color: var(--error); }
+.model-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.model-switch { margin-right: 4px; }
+.model-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; border: 1px solid var(--error); background: var(--error-soft); color: var(--error); border-radius: var(--radius); padding: 6px 10px; }
+.model-confirm p { margin: 0; flex: 1 1 100%; font-weight: 600; }
+.model-row .field-error, .model-row p { margin: 0; }
+
+.model-form { border: 1px solid var(--accent); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 14px; }
+.model-form h4 { margin: 0; font-size: 15px; }
+.model-form h4:focus { outline: none; }
+.mf-providers { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; min-width: 0; }
+.mf-providers legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.mf-presets { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.settings-field[data-field="model_id"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 4px; max-width: 680px; }
+.settings-field[data-field="model_id"] > :not(input):not(button) { grid-column: 1 / -1; }
+.settings-field[data-field="key"] { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 8px; row-gap: 4px; max-width: 720px; }
+.settings-field[data-field="key"] > :not(input):not(button) { grid-column: 1 / -1; }
+.settings-field[data-field="key"] > button[hidden] { display: none; }
+.mf-keybox { display: flex; flex-direction: column; gap: 6px; }
+.mf-key-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-weight: 600; }
+.mf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.model-result { margin: 0; font-size: 13px; }
+.model-result:empty { display: none; }
+
+/* Mid widths: the header keeps one row; the gear shows as an icon. */
+@media (max-width: 860px) and (min-width: 641px) {
+  .settings-layout { grid-template-columns: 140px minmax(0, 1fr); gap: 16px; }
+}
+/* Phone: the gear lives in the Filters disclosure with its word, as the
+   command menu does; the section list becomes a row of links. */
+@media (max-width: 640px) {
+  header.top:not(.filters-open) .settings-open:not([aria-current="page"]) { display: none; }
+  .settings-open { min-width: 40px; min-height: 40px; }
+  .filters-open .settings-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: 14px; }
+  .filters-open .settings-open-text { display: inline; }
+  .settings-view { padding-top: 12px; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .settings-nav ul { position: static; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .settings-nav a { min-height: 44px; padding: 4px 14px; border: 1px solid var(--border); }
+  .settings-section { padding: 12px; }
+  .settings-field input[type="text"], .settings-field input[type="number"], .settings-field input[type="password"],
+  .settings-field textarea, .settings-field select, .settings-pick select { font-size: 16px; min-height: 44px; }
+  .settings-section button, .settings-theme button { min-height: 44px; }
+  .settings-switch label, .mf-check, .model-switch, .mf-radio { min-height: 44px; }
+  .settings-field[data-field="key"] { grid-template-columns: minmax(0, 1fr); }
+  .settings-field[data-field="key"] > button { justify-self: start; }
+  .settings-facts, .model-facts { grid-template-columns: minmax(0, 1fr); }
+  .settings-facts dd, .model-facts dd { margin-bottom: 6px; }
+}
+@media (pointer: coarse) {
+  .settings-open { min-width: 44px; min-height: 44px; }
+  .settings-nav a, .settings-section button, .settings-theme button { min-height: 44px; }
+  .settings-switch label, .mf-check, .model-switch, .mf-radio { min-height: 44px; }
+}
+.settings-section > .settings-field + .settings-field { margin-top: 18px; }

@@ -22,7 +22,8 @@ Arguments: `$ARGUMENTS`
   - a card moved to `blocked` or `backlog`: don't start or merge it; if a worker is running on it, let it finish but don't merge its branch;
   - a priority change: re-order accordingly;
   - owner `you`: never start, merge, or touch that task;
-  - a card moved back to `backlog` from `review` or `done`: it needs redoing or re-reviewing; read its notes and do that.
+  - a card moved back to `backlog` from `review` or `done`: it needs redoing or re-reviewing; read its notes and do that;
+  - a project setting changed on the board's Settings page (`project` events with source `local-board`: auto-merge, auto-push, max workers, worker model, test command and the rest): follow the new value from then on, and re-read the brief with `pm project show --json` before each decision instead of relying on what you read at the start.
 - **`/pm stop`** (or the user saying stop in chat): start no new workers. Let running workers finish, review what lands, merge what passes, then report and stop.
 - **Still ask first, and only for these:**
   - pushing to a remote or opening PRs (except pushing `<base>` after `pm merge` when `auto_push` is on; see *Merging details*);
