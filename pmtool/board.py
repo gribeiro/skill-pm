@@ -10,7 +10,10 @@ plus the doc versions from the tool's reply. Standard library only.
 Board model
 -----------
 ``tasks/<project>--<slug>``: project, title, detail, status, priority,
-depends_on (slugs), owner, branch, notes, updated.
+depends_on (slugs), owner, branch, notes, sprint (name, "" if none), squad
+(name, "" if none), updated.
+``sprints/<project>--<sprint-slug>``: project, name, goal, status, position,
+started, closed, updated.
 ``projects/<project>``: goal, base, test_cmd, conventions, prefers_pr,
 auto_merge, max_workers, worker_model, updated.
 """
@@ -24,7 +27,10 @@ from pmtool import cli, db
 
 BATCH_LIMIT = 50
 TASK_DOC_FIELDS = ("project", "title", "detail", "status", "priority",
-                   "depends_on", "owner", "branch", "notes", "updated")
+                   "depends_on", "owner", "branch", "notes", "sprint",
+                   "squad", "updated")
+SPRINT_DOC_FIELDS = ("project", "name", "goal", "status", "position",
+                     "started", "closed", "updated")
 PROJECT_DOC_FIELDS = ("goal", "base", "test_cmd", "conventions",
                       "prefers_pr", "auto_merge", "max_workers",
                       "worker_model", "updated")
@@ -85,7 +91,23 @@ def task_doc(t):
         "owner": t["owner"],
         "branch": _s(t["branch"]),
         "notes": _s(t["notes"]),
+        "sprint": _s(t.get("sprint")),
+        "squad": _s(t.get("squad")),
         "updated": t["updated"],
+    }
+
+
+def sprint_doc(s):
+    """The board doc data for a DB sprint row."""
+    return {
+        "project": s["project"],
+        "name": s["name"],
+        "goal": _s(s["goal"]),
+        "status": s["status"],
+        "position": int(s["position"]),
+        "started": _s(s["started"]),
+        "closed": _s(s["closed"]),
+        "updated": s["updated"],
     }
 
 
@@ -134,24 +156,45 @@ def _check_doc(doc, where):
     return {"id": doc_id, "data": data, "version": version}
 
 
+class Board(tuple):
+    """``(tasks, projects)`` from :func:`parse_board`, plus ``.sprints``."""
+
+    def __new__(cls, tasks, projects, sprints=None):
+        b = super().__new__(cls, (tasks, projects))
+        b.sprints = sprints or {}
+        return b
+
+
+def _board_sprints(board):
+    return getattr(board, "sprints", None) or {}
+
+
 def parse_board(obj, source="board"):
     """Normalise a saved ArtifactData ``list`` result.
 
-    Accepts a list of docs (ids containing ``--`` are tasks, others are
-    projects) or ``{"tasks": [...], "projects": [...]}``. Returns
-    ``(tasks, projects)``, each a dict of doc id -> doc.
+    Accepts a list of docs (ids without ``--`` are projects; docs with a
+    ``position`` and no ``title`` are sprints; the rest are tasks) or
+    ``{"tasks": [...], "projects": [...], "sprints": [...]}``. Returns
+    ``Board(tasks, projects, sprints)``, each a dict of doc id -> doc.
     """
-    tasks, projects = {}, {}
+    tasks, projects, sprints = {}, {}, {}
     if isinstance(obj, list):
         for i, d in enumerate(obj):
             doc = _check_doc(d, "%s[%d]" % (source, i))
-            (tasks if "--" in doc["id"] else projects)[doc["id"]] = doc
+            if "--" not in doc["id"]:
+                target = projects
+            elif "position" in doc["data"] and "title" not in doc["data"]:
+                target = sprints
+            else:
+                target = tasks
+            target[doc["id"]] = doc
     elif isinstance(obj, dict):
-        known = {"tasks", "projects"}
+        known = {"tasks", "projects", "sprints"}
         if not known & set(obj):
             raise ValueError("%s: expected a list of docs or an object with "
                              "'tasks' and/or 'projects' lists" % source)
-        for key, target in (("tasks", tasks), ("projects", projects)):
+        for key, target in (("tasks", tasks), ("projects", projects),
+                            ("sprints", sprints)):
             docs = obj.get(key, [])
             if docs is None:
                 docs = []
@@ -165,7 +208,7 @@ def parse_board(obj, source="board"):
         raise ValueError("%s: expected a list of docs or an object with "
                          "'tasks' and/or 'projects' lists, got %s"
                          % (source, type(obj).__name__))
-    return tasks, projects
+    return Board(tasks, projects, sprints)
 
 
 def load_board(path):
@@ -184,7 +227,7 @@ def load_board(path):
 
 
 def _project_task_docs(tasks, project):
-    """Board task docs belonging to ``project`` (by data.project or id)."""
+    """Board task (or sprint) docs of ``project`` (by data.project or id)."""
     prefix = db.task_id(project, "")
     out = {}
     for doc_id, doc in tasks.items():
@@ -253,6 +296,25 @@ def export_writes(conn, project, board=None):
                            "if_version": _version(mine[doc_id])})
             deletes += 1
 
+    bsprints = _board_sprints(board)
+    my_sprints = _project_task_docs(bsprints, project)
+    seen = set()
+    for sp in db.list_sprints(conn, project):
+        doc_id = db.sprint_doc_id(project, sp["name"])
+        seen.add(doc_id)
+        want = sprint_doc(sp)
+        have = bsprints.get(doc_id)
+        if have is not None and _same(want, have["data"], SPRINT_DOC_FIELDS):
+            unchanged += 1
+        else:
+            writes.append(_set_write("sprints", doc_id, want, have))
+    for doc_id in sorted(my_sprints):
+        if doc_id not in seen:
+            writes.append({"op": "delete", "collection": "sprints",
+                           "doc_id": doc_id,
+                           "if_version": _version(my_sprints[doc_id])})
+            deletes += 1
+
     return {"project": project, "batches": _chunks(writes),
             "counts": {"set": len(writes) - deletes, "delete": deletes,
                        "unchanged": unchanged}}
@@ -307,6 +369,9 @@ def plan_import(conn, project, board):
         _plan_project_update(conn, project, bprojects.get(project),
                              changes, warnings)
 
+    sprints = _plan_sprints(conn, project, _board_sprints(board), changes,
+                            warnings)
+    squads = _db_squads(conn, project)
     mine = _project_task_docs(btasks, project)
     if (db.get_project(conn, project) is None and project not in bprojects
             and mine):
@@ -335,6 +400,16 @@ def plan_import(conn, project, board):
                                     % (doc_id, k, data[k]))
                     continue
                 diff[k] = {"old": current[k], "new": data[k]}
+        if "sprint" in data:
+            new = _board_sprint_value(doc_id, data["sprint"], sprints,
+                                      current["sprint"], warnings)
+            if new is not _SKIP and new != current["sprint"]:
+                diff["sprint"] = {"old": current["sprint"], "new": new}
+        if "squad" in data:
+            new = _board_squad_value(doc_id, data["squad"], squads,
+                                     current["squad"], warnings)
+            if new is not _SKIP and new != current["squad"]:
+                diff["squad"] = {"old": current["squad"], "new": new}
         if not diff:
             continue
         if bts is None:
@@ -381,11 +456,148 @@ def plan_import(conn, project, board):
             warnings.append("%s: dropped unknown dependency task(s): %s"
                             % (doc_id, ", ".join(missing)))
         fields["depends_on"] = sorted(deps)
+        sp = _board_sprint_value(doc_id, data.get("sprint"), sprints, None,
+                                 warnings, allow_closed=True)
+        fields["sprint"] = None if sp is _SKIP else sp
+        sq = _board_squad_value(doc_id, data.get("squad"), squads, None,
+                                warnings)
+        fields["squad"] = None if sq is _SKIP else sq
         if bts is not None:
             fields["updated"] = fmt_ts(bts)
         changes.append({"doc_id": doc_id, "action": "create",
                         "fields": fields})
     return changes, warnings
+
+
+_SKIP = object()
+
+
+def _plan_sprints(conn, project, bsprints, changes, warnings):
+    """Plan ``create_sprint`` changes for board sprints missing in the DB.
+
+    Returns the sprint names known after the import -> status.
+    """
+    known = {}
+    if db.get_project(conn, project) is not None:
+        known = {sp["name"]: sp["status"]
+                 for sp in db.list_sprints(conn, project)}
+    has_active = "active" in known.values()
+    docs = _project_task_docs(bsprints, project)
+
+    def order(doc_id):
+        pos = docs[doc_id]["data"].get("position")
+        ok = isinstance(pos, int) and not isinstance(pos, bool)
+        return (not ok, pos if ok else 0, doc_id)
+
+    for doc_id in sorted(docs, key=order):
+        data = docs[doc_id]["data"]
+        try:
+            name = db._clean_sprint_name(data.get("name"))
+        except ValueError as e:
+            warnings.append("skipped board sprint %r: %s" % (doc_id, e))
+            continue
+        if name in known:
+            continue
+        if any(db.slugify(k) == db.slugify(name) for k in known):
+            warnings.append("skipped board sprint %r: name %r clashes with "
+                            "an existing sprint" % (doc_id, name))
+            continue
+        status = data.get("status", "planned")
+        if status not in db.SPRINT_STATUSES:
+            warnings.append("%s: invalid sprint status %r on the board; "
+                            "using 'planned'" % (doc_id, status))
+            status = "planned"
+        if status == "active" and has_active:
+            warnings.append("%s: another sprint is already active; %r is "
+                            "created as planned" % (doc_id, name))
+            status = "planned"
+        has_active = has_active or status == "active"
+        pos = data.get("position")
+        if not isinstance(pos, int) or isinstance(pos, bool):
+            pos = None
+        fields = {"name": name, "goal": _s(data.get("goal")),
+                  "status": status, "position": pos}
+        for k in ("started", "closed", "updated"):
+            ts = parse_ts(data.get(k))
+            if ts is not None:
+                fields[k] = fmt_ts(ts)
+        changes.append({"doc_id": doc_id, "action": "create_sprint",
+                        "fields": fields})
+        known[name] = status
+    return known
+
+
+def _board_sprint_value(doc_id, value, sprints, current, warnings,
+                        allow_closed=False):
+    """A board task's sprint as a DB value, or _SKIP if it can't be used."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        warnings.append("%s: ignored non-string sprint %r on the board"
+                        % (doc_id, value))
+        return _SKIP
+    name = " ".join(value.split())
+    if not name:
+        return None
+    if name == current:
+        return name
+    if name not in sprints:
+        warnings.append("%s: ignored unknown sprint %r on the board"
+                        % (doc_id, name))
+        return _SKIP
+    if sprints[name] == "closed" and not allow_closed:
+        warnings.append("%s: ignored closed sprint %r on the board"
+                        % (doc_id, name))
+        return _SKIP
+    return name
+
+
+def _db_squads(conn, project):
+    """Names of the DB squads of ``project``."""
+    return {r["name"] for r in conn.execute(
+        "SELECT name FROM squads WHERE project = ?", (project,))}
+
+
+def _board_squad_value(doc_id, value, squads, current, warnings):
+    """A board task's squad as a DB value, or _SKIP if it can't be used."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        warnings.append("%s: ignored non-string squad %r on the board"
+                        % (doc_id, value))
+        return _SKIP
+    if not value.strip():
+        return None
+    name = db.slugify(value)
+    if name == current:
+        return name
+    if name not in squads:
+        warnings.append("%s: ignored unknown squad %r on the board"
+                        % (doc_id, value.strip()))
+        return _SKIP
+    return name
+
+
+def _apply_create_sprint(conn, project, f):
+    db.add_sprint(conn, project, f["name"], goal=f["goal"],
+                  position=f["position"])
+    if f["status"] == "active":
+        db.start_sprint(conn, project, f["name"])
+    elif f["status"] == "closed":
+        ts = f.get("closed") or db.now()
+        with conn:
+            conn.execute("UPDATE sprints SET status = 'closed', closed = ?"
+                         " WHERE project = ? AND name = ?",
+                         (ts, project, f["name"]))
+    sets, args = [], []
+    for k in ("started", "updated"):
+        if f.get(k):
+            sets.append("%s = ?" % k)
+            args.append(f[k])
+    if sets:
+        with conn:
+            conn.execute("UPDATE sprints SET %s WHERE project = ? AND name = ?"
+                         % ", ".join(sets), args + [project, f["name"]])
 
 
 def _board_project_value(field, value):
@@ -459,12 +671,26 @@ def apply_import(conn, project, changes):
     if db.get_project(conn, project) is None and changes:
         db.upsert_project(conn, project)
 
+    for c in changes:
+        if c["action"] != "create_sprint":
+            continue
+        _apply_create_sprint(conn, project, c["fields"])
+        db.log_event(conn, project, "board_import", None, c)
+
     creates = [c for c in changes if c["action"] == "create"]
     for c in creates:
         f = c["fields"]
         slug = _slug_of(c["doc_id"], project)
+        sp = f.get("sprint")
+        closed = sp is not None and db.get_sprint(
+            conn, project, sp)["status"] == "closed"
         db.add_task(conn, project, slug, f["title"], detail=f["detail"],
-                    priority=f["priority"], owner=f["owner"])
+                    priority=f["priority"], owner=f["owner"],
+                    sprint=None if closed else sp, squad=f.get("squad"))
+        if closed:  # A done task of a past sprint: keep it in that sprint.
+            with conn:
+                conn.execute("UPDATE tasks SET sprint = ? WHERE id = ?",
+                             (sp, c["doc_id"]))
         extra = {k: f[k] for k in ("branch", "notes") if f[k]}
         if f["status"] != "backlog":
             extra["status"] = f["status"]
@@ -492,7 +718,7 @@ def apply_import(conn, project, changes):
 
 # ---------------------------------------------------------------- snapshot
 
-SNAPSHOT_COLLECTIONS = ("tasks", "projects")
+SNAPSHOT_COLLECTIONS = ("tasks", "projects", "sprints")
 
 
 def parse_versions(values):
@@ -515,10 +741,11 @@ def parse_versions(values):
 
 
 def build_snapshot(directory, versions):
-    """Board file ``{"tasks": [...], "projects": [...]}`` from a saved listing.
+    """Board file ``{"tasks": [...], "projects": [...], "sprints": [...]}``.
 
-    ``directory`` holds ``tasks/<id>.json`` and ``projects/<id>.json``, each
-    containing only that doc's data; ``versions`` maps doc id -> version.
+    ``directory`` is a saved listing holding ``tasks/<id>.json``,
+    ``projects/<id>.json`` and ``sprints/<id>.json``, each containing only
+    that doc's data; ``versions`` maps doc id -> version.
     """
     if not os.path.isdir(directory):
         raise ValueError("snapshot directory %s does not exist" % directory)
@@ -644,8 +871,8 @@ def cmd_board_snapshot(ctx, args):
         json.dump(snap, f, indent=2, sort_keys=True, ensure_ascii=False)
         f.write("\n")
     data = {"file": args.output, "counts": counts}
-    return data, "wrote %s (%d task(s), %d project(s))" % (
-        args.output, counts["tasks"], counts["projects"])
+    return data, "wrote %s (%d task(s), %d project(s), %d sprint(s))" % (
+        args.output, counts["tasks"], counts["projects"], counts["sprints"])
 
 
 def register(sub):
@@ -672,7 +899,8 @@ def register(sub):
                         "build a board file from a saved ArtifactData "
                         "listing directory plus doc versions")
     s.add_argument("dir", metavar="DIR",
-                   help="directory with tasks/<id>.json, projects/<id>.json")
+                   help="directory with tasks/<id>.json, projects/<id>.json, "
+                        "sprints/<id>.json")
     s.add_argument("--version", action="append", default=[],
                    metavar="ID=N", help="a doc's version (repeat per doc)")
     s.add_argument("-o", "--output", metavar="FILE",

@@ -11,7 +11,8 @@ FUTURE = "2099-01-01T00:00:00Z"
 def tdoc(project, slug, version=1, **data):
     d = {"project": project, "title": slug.upper(), "detail": "",
          "status": "backlog", "priority": "P1", "depends_on": [],
-         "owner": "pm", "branch": "", "notes": "", "updated": OLD}
+         "owner": "pm", "branch": "", "notes": "", "sprint": "",
+         "squad": "", "updated": OLD}
     d.update(data)
     return {"id": "%s--%s" % (project, slug), "data": d, "version": version,
             "updatedAt": "x"}
@@ -52,7 +53,7 @@ class BoardTestCase(CLITestCase):
         docs = {"tasks": [], "projects": []}
         for w in self.writes(out):
             if w["op"] == "set":
-                docs[w["collection"]].append(
+                docs.setdefault(w["collection"], []).append(
                     {"id": w["doc_id"], "data": w["data"],
                      "version": version})
         return docs
@@ -457,7 +458,8 @@ class SnapshotTest(BoardTestCase):
 
         target = os.path.join(self.tmp, "board.json")
         res = self.j("board", "snapshot", d, *vs, "-o", target)
-        self.assertEqual(res["counts"], {"tasks": 2, "projects": 1})
+        self.assertEqual(res["counts"], {"tasks": 2, "projects": 1,
+                                         "sprints": 0})
         with open(target) as f:
             self.assertEqual(json.load(f), out)
         self.j(*self.P, "board", "import", target, "--apply")
@@ -496,7 +498,7 @@ class SnapshotTest(BoardTestCase):
         d = os.path.join(self.tmp, "empty")
         os.makedirs(os.path.join(d, "projects"))
         self.assertEqual(self.j("board", "snapshot", d),
-                         {"tasks": [], "projects": []})
+                         {"tasks": [], "projects": [], "sprints": []})
 
 
 class WorkerSettingsBoardTest(BoardTestCase):

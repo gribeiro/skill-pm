@@ -1,5 +1,7 @@
 import os
 
+from pmtool import board, db
+from tests.test_board import BoardTestCase, tdoc
 from tests.test_cli import CLITestCase
 
 
@@ -183,3 +185,131 @@ class SquadCLITest(CLITestCase):
         self.pm_fail("-p", "fresh", "status", "--squads")
         # Plain status is unchanged.
         self.assertIn("columns", self.pj("status"))
+
+
+FUTURE = "2099-01-01T00:00:00Z"
+OLD_TS = "2000-01-01T00:00:00Z"
+
+
+class SquadSprintTest(BoardTestCase):
+    """Squads and sprints together: filters, output, board sync."""
+
+    def setUp(self):
+        super().setUp()
+        P = self.P
+        self.ok(*P, "squad", "add", "api")
+        self.ok(*P, "squad", "add", "ui")
+        self.ok(*P, "sprint", "add", "S1")
+        self.ok(*P, "sprint", "add", "S2")
+        self.ok(*P, "sprint", "start", "S1")
+        # a, b, c in S1 (the active sprint); d, e in S2; f unscheduled.
+        self.ok(*P, "task", "add", "a", "A", "--squad", "api")
+        self.ok(*P, "task", "add", "b", "B", "--squad", "ui")
+        self.ok(*P, "task", "add", "c", "C")
+        self.ok(*P, "task", "add", "d", "D", "--squad", "api",
+                "--sprint", "S2")
+        self.ok(*P, "task", "add", "e", "E", "--sprint", "S2")
+        self.ok(*P, "task", "add", "f", "F", "--squad", "api", "--sprint", "")
+
+    def test_task_has_both_and_fmt_shows_both(self):
+        t = self.j(*self.P, "task", "show", "a")
+        self.assertEqual((t["sprint"], t["squad"]), ("S1", "api"))
+        out = self.ok(*self.P, "task", "add", "g", "G", "--squad", "ui")
+        self.assertIn("sprint: S1; squad: ui", out)
+        out = self.ok(*self.P, "task", "update", "g", "--sprint", "S2",
+                      "--squad", "api")
+        self.assertIn("sprint: S2; squad: api", out)
+        self.assertIn("squad: api", self.ok(*self.P, "task", "list"))
+
+    def test_ready_tasks_combines_filters(self):
+        conn = self.conn()
+
+        def slugs(**kw):
+            return [t["slug"] for t in db.ready_tasks(conn, "demo", **kw)]
+        self.assertEqual(slugs(), ["a", "b", "c"])
+        self.assertEqual(slugs(squad="api"), ["a"])
+        self.assertEqual(slugs(squad=""), ["c"])
+        self.assertEqual(slugs(sprint="S2", squad="api"), ["d"])
+        self.assertEqual(slugs(sprint="S2", squad=""), ["e"])
+        self.assertEqual(slugs(sprint="*", squad="api"), ["a", "d", "f"])
+        self.assertEqual(slugs(sprint="S2", squad="ui"), [])
+
+    def test_next_sprint_and_squad(self):
+        def slugs(*extra):
+            return [t["slug"] for t in self.j(*self.P, "next",
+                                              *extra)["tasks"]]
+        self.assertEqual(slugs("--squad", "api"), ["a"])
+        self.assertEqual(slugs("--sprint", "S2", "--squad", "api"), ["d"])
+        self.assertEqual(slugs("--sprint", "all", "--squad", "api"),
+                         ["a", "d", "f"])
+        self.assertEqual(slugs("--sprint", "S2", "--squad", "-"), ["e"])
+        d = self.j(*self.P, "next", "--sprint", "S2", "--squad", "api")
+        self.assertEqual((d["sprint"]["name"], d["squad"]), ("S2", "api"))
+        self.assertIn("S2:", self.ok(*self.P, "next", "--sprint", "S2",
+                                     "--squad", "api"))
+        self.pm_fail(*self.P, "next", "--sprint", "nope", "--squad", "api")
+        self.pm_fail(*self.P, "next", "--sprint", "S2", "--squad", "nope")
+
+    def test_status_squads_respects_sprint(self):
+        def counts(*extra):
+            d = self.j(*self.P, "status", "--squads", *extra)
+            return {r["name"]: sum(r["counts"].values()) for r in d["squads"]}
+        self.assertEqual(counts(), {"api": 1, "ui": 1, "(supervisor)": 1})
+        self.assertEqual(counts("--sprint", "S2"),
+                         {"api": 1, "ui": 0, "(supervisor)": 1})
+        self.assertEqual(counts("--sprint", "all"),
+                         {"api": 3, "ui": 1, "(supervisor)": 2})
+        d = self.j(*self.P, "status", "--squads", "--sprint", "S2")
+        self.assertEqual(d["sprint"]["name"], "S2")
+        api = next(r for r in d["squads"] if r["name"] == "api")
+        self.assertEqual(api["ready"], ["d"])
+        self.assertIsNone(self.j(*self.P, "status", "--squads", "--sprint",
+                                 "all")["sprint"])
+        self.assertTrue(self.ok(*self.P, "status", "--squads").splitlines()[0]
+                        .startswith("demo squads (2), S1"))
+        self.pm_fail(*self.P, "status", "--squads", "--all")
+        self.pm_fail(*self.P, "status", "--squads", "--all", "--sprint", "S2")
+        self.pm_fail(*self.P, "status", "--squads", "--sprint", "nope")
+
+    def test_board_export_has_squad(self):
+        out = self.j(*self.P, "board", "export")
+        by = {w["doc_id"]: w["data"] for w in self.writes(out)
+              if w.get("collection") == "tasks"}
+        self.assertEqual((by["demo--a"]["squad"], by["demo--a"]["sprint"]),
+                         ("api", "S1"))
+        self.assertEqual(by["demo--c"]["squad"], "")
+        self.assertEqual(sorted(by["demo--a"]), sorted(board.TASK_DOC_FIELDS))
+        # Round trip: the board it produced needs no writes.
+        again = self.j(*self.P, "board", "export", "--board",
+                       self.write(self.board_from_export(out)))
+        self.assertEqual(again["counts"]["set"], 0)
+        # No squads collection on the board yet.
+        self.assertFalse(any(w.get("collection") == "squads"
+                             for w in self.writes(out)))
+
+    def test_board_import_squad_edits(self):
+        f = self.write({"tasks": [
+            tdoc("demo", "a", squad="ui", sprint="S1", updated=FUTURE),
+            tdoc("demo", "b", squad="", sprint="S1", updated=FUTURE),
+            tdoc("demo", "c", squad="Ghost", sprint="S1", updated=FUTURE),
+            tdoc("demo", "d", squad="ui", sprint="S2", updated=OLD_TS),
+            tdoc("demo", "new", squad="api", sprint="S2", updated=FUTURE),
+            tdoc("demo", "new2", squad="Ghost", updated=FUTURE)]})
+        out = self.j(*self.P, "board", "import", f)
+        self.assertTrue(any("unknown squad 'Ghost'" in w
+                            for w in out["warnings"]), out["warnings"])
+        self.j(*self.P, "board", "import", f, "--apply")
+        show = lambda s: self.j(*self.P, "task", "show", s)
+        self.assertEqual(show("a")["squad"], "ui")       # board newer wins
+        self.assertIsNone(show("b")["squad"])            # "" unassigns
+        self.assertIsNone(show("c")["squad"])            # unknown ignored
+        self.assertEqual(show("d")["squad"], "api")      # DB newer kept
+        self.assertEqual((show("new")["squad"], show("new")["sprint"]),
+                         ("api", "S2"))
+        self.assertIsNone(show("new2")["squad"])
+        # A board doc without a squad field changes nothing.
+        doc = tdoc("demo", "a", status="review", sprint="S1", updated=FUTURE)
+        del doc["data"]["squad"]
+        out = self.j(*self.P, "board", "import", self.write({"tasks": [doc]}))
+        self.assertEqual([list(c["fields"]) for c in out["changes"]],
+                         [["status"]])

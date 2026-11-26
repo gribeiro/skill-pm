@@ -19,7 +19,61 @@ PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
                   "auto_merge", "max_workers", "worker_model")
 BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
-               "notes", "depends_on", "squad")
+               "notes", "depends_on", "sprint", "squad")
+SPRINT_STATUSES = ("planned", "active", "closed")
+# Sprint names that would clash with CLI selectors (``--sprint all``).
+RESERVED_SPRINT_NAMES = ("all", "*")
+_SPRINT_NOTE_RE = re.compile(r"^\s*Sprint\s+(\d+)\s*:\s*(.*)$")
+
+
+def _backfill_sprints(conn):
+    """v3 backfill: tasks whose notes start ``Sprint N: <label>``.
+
+    Creates sprint ``Sprint N`` (goal = the label, position N) per project
+    and assigns those tasks to it. Sprints whose tasks are all done are
+    closed; the lowest-numbered remaining one becomes active.
+    """
+    ts = now()
+    found = {}  # (project, n) -> goal
+    rows = conn.execute(
+        "SELECT id, project, notes, status FROM tasks"
+        " ORDER BY project, created, rowid").fetchall()
+    members = {}
+    for r in rows:
+        first = (r["notes"] or "").splitlines()[0] if r["notes"] else ""
+        m = _SPRINT_NOTE_RE.match(first)
+        if not m:
+            continue
+        key = (r["project"], int(m.group(1)))
+        found.setdefault(key, m.group(2).strip())
+        members.setdefault(key, []).append((r["id"], r["status"]))
+    for (project, n), goal in sorted(found.items()):
+        name = "Sprint %d" % n
+        tasks = members[(project, n)]
+        closed = all(st == "done" for _, st in tasks)
+        conn.execute(
+            "INSERT INTO sprints (project, name, goal, status, position,"
+            " closed, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (project, name, goal, "closed" if closed else "planned", n,
+             ts if closed else None, ts, ts))
+        conn.executemany("UPDATE tasks SET sprint = ? WHERE id = ?",
+                         [(name, tid) for tid, _ in tasks])
+        _log(conn, project, "sprint_add", None,
+             {"sprint": name, "goal": goal, "backfill": True,
+              "tasks": len(tasks), "status":
+              "closed" if closed else "planned"})
+    for (project,) in conn.execute(
+            "SELECT DISTINCT project FROM sprints").fetchall():
+        row = conn.execute(
+            "SELECT name FROM sprints WHERE project = ? AND status = 'planned'"
+            " ORDER BY position, id LIMIT 1", (project,)).fetchone()
+        if row is not None:
+            conn.execute("UPDATE sprints SET status = 'active', started = ?"
+                         " WHERE project = ? AND name = ?",
+                         (ts, project, row["name"]))
+            _log(conn, project, "sprint_start", None,
+                 {"sprint": row["name"], "backfill": True})
+
 
 # Ordered list of migrations; index i brings the schema to version i + 1.
 # Append new entries to evolve the schema; never edit applied ones.
@@ -78,9 +132,30 @@ MIGRATIONS = [
     ALTER TABLE projects ADD COLUMN max_workers INTEGER NOT NULL DEFAULT 6;
     ALTER TABLE projects ADD COLUMN worker_model TEXT NOT NULL DEFAULT 'opus';
     """,
-    # squads: a project split into squads, each with its own lead PM agent
-    # and workers. scope is a JSON list of repo-relative path globs the squad
-    # owns. tasks.squad names the owning squad (NULL = supervisor-level).
+    # v3: sprints. tasks.sprint holds the sprint name (NULL = unscheduled).
+    # At most one active sprint per project (enforced in code).
+    ("""
+    CREATE TABLE sprints (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'planned'
+            CHECK (status IN ('planned','active','closed')),
+        position INTEGER NOT NULL,
+        started TEXT,
+        closed TEXT,
+        retro TEXT NOT NULL DEFAULT '{}',
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        UNIQUE (project, name)
+    );
+    CREATE INDEX idx_sprints_project ON sprints(project, position);
+    ALTER TABLE tasks ADD COLUMN sprint TEXT;
+    """, _backfill_sprints),
+    # v4: squads. A project split into squads, each with its own lead PM
+    # agent and workers. scope is a JSON list of repo-relative path globs
+    # the squad owns. tasks.squad names the owning squad (NULL = supervisor-level).
     # See pmtool/squads.py.
     """
     CREATE TABLE IF NOT EXISTS squads (
@@ -126,13 +201,27 @@ def connect(path=None):
 
 
 def migrate(conn):
+    """Apply pending MIGRATIONS. An entry is SQL, or ``(sql, fn)`` where
+    ``fn(conn)`` runs in the same transaction after the SQL."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     for i in range(version, len(MIGRATIONS)):
         target = i + 1
-        conn.executescript(
-            "BEGIN;\n" + MIGRATIONS[i]
-            + "\nPRAGMA user_version = %d;\nCOMMIT;" % target
-        )
+        step = MIGRATIONS[i]
+        if isinstance(step, str):
+            conn.executescript(
+                "BEGIN;\n" + step
+                + "\nPRAGMA user_version = %d;\nCOMMIT;" % target
+            )
+            continue
+        sql, fn = step
+        conn.executescript("BEGIN;\n" + sql)
+        try:
+            fn(conn)
+            conn.execute("PRAGMA user_version = %d" % target)
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
     return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
@@ -306,7 +395,7 @@ def list_projects(conn):
 # ---------------------------------------------------------------- tasks
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
-             owner="pm", depends_on=(), squad=None):
+             owner="pm", depends_on=(), sprint=None, squad=None):
     slug = _clean_slug(slug)
     _check_enum("priority", priority)
     _check_enum("owner", owner)
@@ -316,6 +405,7 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
     if get_project(conn, project) is None:
         raise ValueError("unknown project %r" % (project,))
     squad = _check_squad(conn, project, squad)
+    sprint = _check_task_sprint(conn, project, sprint)
     tid = task_id(project, slug)
     if conn.execute("SELECT 1 FROM tasks WHERE project = ? AND slug = ?",
                     (project, slug)).fetchone():
@@ -326,10 +416,10 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
         try:
             conn.execute(
                 "INSERT INTO tasks (id, project, slug, title, detail, status,"
-                " priority, owner, squad, created, updated)"
-                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?)",
+                " priority, owner, sprint, squad, created, updated)"
+                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?)",
                 (tid, project, slug, title, detail or "", priority, owner,
-                 squad, ts, ts),
+                 sprint, squad, ts, ts),
             )
         except sqlite3.IntegrityError as e:
             raise ValueError("could not add task %r to project %r: %s"
@@ -337,7 +427,8 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
         _set_deps(conn, project, slug, deps)
         _log(conn, project, "task_add", tid,
              {"slug": slug, "title": title, "priority": priority,
-              "owner": owner, "depends_on": deps, "squad": squad})
+              "owner": owner, "depends_on": deps, "sprint": sprint,
+              "squad": squad})
     return get_task(conn, project, slug)
 
 
@@ -383,6 +474,8 @@ def update_task(conn, project, slug, **fields):
         fields["depends_on"] = _norm_deps(slug, fields["depends_on"])
     if "squad" in fields:
         fields["squad"] = _check_squad(conn, project, fields["squad"])
+    if "sprint" in fields and fields["sprint"] != current["sprint"]:
+        fields["sprint"] = _check_task_sprint(conn, project, fields["sprint"])
 
     changes = {}
     for k, v in fields.items():
@@ -428,28 +521,260 @@ def delete_task(conn, project, slug):
               "status": current["status"]})
 
 
-def ready_tasks(conn, project, squad=None):
-    """Backlog tasks not owned by you whose deps are all done.
+def ready_tasks(conn, project, sprint=None, squad=None):
+    """Backlog tasks whose deps are done and that aren't owned by ``you``.
 
-    ``squad``: None = all tasks; a name = only that squad's; "" = only
-    unassigned (supervisor-level) tasks.
+    ``sprint``: None scopes to the project's active sprint when there is
+    one (else all tasks); ``"*"`` means all tasks; a name means that sprint.
+    ``squad``: None = any squad; a name = only that squad's tasks; "" = only
+    unassigned (supervisor-level) tasks. Both filters apply together.
     """
+    sql = ("SELECT * FROM tasks t WHERE t.project = ? AND t.status = 'backlog'"
+           " AND t.owner != 'you' AND NOT EXISTS ("
+           "   SELECT 1 FROM task_deps d LEFT JOIN tasks dt ON dt.id = d.dep_id"
+           "   WHERE d.task_id = t.id AND (dt.id IS NULL OR dt.status != 'done'))")
     args = [project]
-    where = ""
+    name = sprint_scope(conn, project, sprint)
+    if name is not None:
+        sql += " AND t.sprint = ?"
+        args.append(name)
     if squad == "":
-        where = " AND t.squad IS NULL"
+        sql += " AND t.squad IS NULL"
     elif squad is not None:
-        where = " AND t.squad = ?"
+        sql += " AND t.squad = ?"
         args.append(slugify(squad))
+    sql += " ORDER BY %s, t.created, t.rowid" % _PRIORITY_ORDER
+    return [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
+
+
+# ---------------------------------------------------------------- sprints
+
+def _clean_sprint_name(name):
+    name = " ".join(str(name or "").split())
+    if not name:
+        raise ValueError("sprint name must not be empty")
+    if name.lower() in RESERVED_SPRINT_NAMES:
+        raise ValueError("sprint name %r is reserved" % name)
+    if not slugify(name):
+        raise ValueError("invalid sprint name %r (needs a letter or digit)"
+                         % name)
+    return name
+
+
+def sprint_doc_id(project, name):
+    return "%s--%s" % (project, slugify(name))
+
+
+def _sprint_dict(row):
+    if row is None:
+        return None
+    d = dict(row)
+    try:
+        d["retro"] = json.loads(d["retro"]) if d["retro"] else {}
+    except ValueError:
+        d["retro"] = {}
+    return d
+
+
+def _require_sprint(conn, project, name):
+    s = get_sprint(conn, project, name)
+    if s is None:
+        raise KeyError("no sprint %r in project %r" % (name, project))
+    return s
+
+
+def _check_task_sprint(conn, project, sprint):
+    """A task's sprint value: None/"" -> None; else an open sprint's name."""
+    if sprint is None or not str(sprint).strip():
+        return None
+    s = _require_sprint(conn, project, " ".join(str(sprint).split()))
+    if s["status"] == "closed":
+        raise ValueError("sprint %r is closed" % s["name"])
+    return s["name"]
+
+
+def sprint_scope(conn, project, sprint=None):
+    """The sprint name a ``sprint`` selector means, or None for all tasks."""
+    if sprint == "*":
+        return None
+    if sprint is None:
+        s = active_sprint(conn, project)
+        return s["name"] if s else None
+    return _require_sprint(conn, project, sprint)["name"]
+
+
+def add_sprint(conn, project, name, goal="", position=None):
+    name = _clean_sprint_name(name)
+    if get_project(conn, project) is None:
+        raise ValueError("unknown project %r" % (project,))
+    if get_sprint(conn, project, name) is not None:
+        raise ValueError("sprint %r already exists in project %r"
+                         % (name, project))
+    for s in list_sprints(conn, project):
+        if slugify(s["name"]) == slugify(name):
+            raise ValueError("sprint %r clashes with existing sprint %r"
+                             % (name, s["name"]))
+    if position is None:
+        position = conn.execute(
+            "SELECT COALESCE(MAX(position), 0) + 1 FROM sprints"
+            " WHERE project = ?", (project,)).fetchone()[0]
+    ts = now()
+    with conn:
+        conn.execute(
+            "INSERT INTO sprints (project, name, goal, status, position,"
+            " created, updated) VALUES (?, ?, ?, 'planned', ?, ?, ?)",
+            (project, name, goal or "", int(position), ts, ts))
+        _log(conn, project, "sprint_add", None,
+             {"sprint": name, "goal": goal or "", "position": int(position)})
+    return get_sprint(conn, project, name)
+
+
+def get_sprint(conn, project, name):
+    return _sprint_dict(conn.execute(
+        "SELECT * FROM sprints WHERE project = ? AND name = ?",
+        (project, name)).fetchone())
+
+
+def list_sprints(conn, project):
+    return [_sprint_dict(r) for r in conn.execute(
+        "SELECT * FROM sprints WHERE project = ? ORDER BY position, id",
+        (project,)).fetchall()]
+
+
+def active_sprint(conn, project):
+    return _sprint_dict(conn.execute(
+        "SELECT * FROM sprints WHERE project = ? AND status = 'active'"
+        " ORDER BY position, id LIMIT 1", (project,)).fetchone())
+
+
+def start_sprint(conn, project, name):
+    """Make ``name`` the active sprint; only one may be active at a time."""
+    s = _require_sprint(conn, project, name)
+    if s["status"] == "active":
+        return s
+    if s["status"] == "closed":
+        raise ValueError("sprint %r is closed and cannot be restarted"
+                         % s["name"])
+    cur = active_sprint(conn, project)
+    if cur is not None:
+        raise ValueError("sprint %r is already active in project %r; close "
+                         "it first (pm sprint close)" % (cur["name"], project))
+    ts = now()
+    with conn:
+        conn.execute("UPDATE sprints SET status = 'active', started = ?,"
+                     " updated = ? WHERE id = ?", (ts, ts, s["id"]))
+        _log(conn, project, "sprint_start", None, {"sprint": s["name"]})
+    return get_sprint(conn, project, s["name"])
+
+
+def _next_planned(conn, project, sprint):
+    planned = [s for s in list_sprints(conn, project)
+               if s["status"] == "planned" and s["id"] != sprint["id"]]
+    planned.sort(key=lambda s: (s["position"] <= sprint["position"],
+                                s["position"], s["id"]))
+    return planned[0] if planned else None
+
+
+def _sprint_task_events(conn, tids, since):
+    """Status/review events for task ids since ``since``, oldest first."""
+    out = {tid: [] for tid in tids}
+    if not tids:
+        return out
+    marks = ",".join("?" * len(tids))
     rows = conn.execute(
-        "SELECT * FROM tasks t WHERE t.project = ? AND t.status = 'backlog'"
-        " AND t.owner != 'you'" + where + " AND NOT EXISTS ("
-        "   SELECT 1 FROM task_deps d LEFT JOIN tasks dt ON dt.id = d.dep_id"
-        "   WHERE d.task_id = t.id AND (dt.id IS NULL OR dt.status != 'done'))"
-        " ORDER BY %s, t.created, t.rowid" % _PRIORITY_ORDER,
-        args,
-    ).fetchall()
-    return [_task_dict(conn, r) for r in rows]
+        "SELECT ts, task_id, kind, data FROM events WHERE task_id IN (%s)"
+        " AND kind IN ('status', 'review') AND ts >= ? ORDER BY id"
+        % marks, list(tids) + [since or ""]).fetchall()
+    for r in rows:
+        try:
+            data = json.loads(r["data"]) if r["data"] else {}
+        except ValueError:
+            data = {}
+        out[r["task_id"]].append((r["ts"], r["kind"], data))
+    return out
+
+
+def _parse_now_ts(ts):
+    try:
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _retro(conn, project, sprint, tasks):
+    """Retro numbers for a sprint's tasks (before carry-over)."""
+    events = _sprint_task_events(conn, [t["id"] for t in tasks],
+                                 sprint["started"] or sprint["created"])
+    done, carried, rework, blocked, cycles = [], [], [], [], []
+    for t in tasks:
+        evs = events[t["id"]]
+        (done if t["status"] == "done" else carried).append(t["slug"])
+        if t["status"] == "blocked":
+            blocked.append(t["slug"])
+        reviewed = False
+        for ts, kind, data in evs:
+            if kind == "review":
+                reviewed = True
+            elif data.get("to") == "backlog" and (
+                    data.get("from") in ("review", "done") or reviewed):
+                rework.append(t["slug"])
+                break
+        if t["status"] == "done":
+            start = next((ts for ts, k, d in evs
+                          if k == "status" and d.get("to") == "in_progress"),
+                         None)
+            end = next((ts for ts, k, d in reversed(evs)
+                        if k == "status" and d.get("to") == "done"), None)
+            a, b = _parse_now_ts(start), _parse_now_ts(end)
+            if a is not None and b is not None and b >= a:
+                cycles.append((b - a).total_seconds())
+    return {"done": done, "carried": carried, "rework": rework,
+            "blocked": blocked,
+            "cycle_time_avg_s": (int(round(sum(cycles) / len(cycles)))
+                                 if cycles else None)}
+
+
+def close_sprint(conn, project, name, carry_to=None):
+    """Close a sprint, move its unfinished tasks on, and return the retro.
+
+    Unfinished tasks go to ``carry_to``; by default the next planned sprint
+    by position, else they become unscheduled. ``carry_to=""`` forces
+    unscheduled. The retro is stored on the sprint and returned::
+
+        {done, carried, rework, blocked: [slugs], cycle_time_avg_s,
+         sprint, goal, carried_to}
+    """
+    s = _require_sprint(conn, project, name)
+    if s["status"] == "closed":
+        raise ValueError("sprint %r is already closed" % s["name"])
+    if carry_to is None:
+        nxt = _next_planned(conn, project, s)
+        target = nxt["name"] if nxt else None
+    elif not str(carry_to).strip():
+        target = None
+    else:
+        t = _require_sprint(conn, project, " ".join(str(carry_to).split()))
+        if t["id"] == s["id"]:
+            raise ValueError("cannot carry sprint %r over to itself"
+                             % s["name"])
+        if t["status"] == "closed":
+            raise ValueError("cannot carry over to closed sprint %r"
+                             % t["name"])
+        target = t["name"]
+    tasks = [t for t in list_tasks(conn, project) if t["sprint"] == s["name"]]
+    retro = _retro(conn, project, s, tasks)
+    retro.update({"sprint": s["name"], "goal": s["goal"],
+                  "carried_to": target})
+    for slug in retro["carried"]:
+        update_task(conn, project, slug, sprint=target)
+    ts = now()
+    with conn:
+        conn.execute("UPDATE sprints SET status = 'closed', closed = ?,"
+                     " updated = ?, retro = ? WHERE id = ?",
+                     (ts, ts, json.dumps(retro, sort_keys=True), s["id"]))
+        _log(conn, project, "sprint_close", None, retro)
+    return retro
 
 
 # ---------------------------------------------------------------- events

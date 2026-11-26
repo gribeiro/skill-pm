@@ -16,6 +16,7 @@ In progress; nothing here is promised for a particular release.
 - `pm gc` to clean up finished worktrees and branches.
 - `scripts/check.sh` to run the checks in one step.
 - `pm serve` to serve the board locally.
+- Sprints: `pm sprint add|list|start|close|show`, `--sprint` on tasks, `pm next` and `pm status`, sprint retros, and a `sprints` board collection.
 
 ## [0.2.0] - 2026-11-26
 

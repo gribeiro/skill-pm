@@ -149,12 +149,18 @@ def status_squads(ctx, args):
     if getattr(args, "all", False):
         raise cli.PMError("--squads cannot be combined with --all")
     ctx.require_project()
-    rows = squads.rollup(ctx.conn, ctx.project)
+    name, sprint = cli._scope(ctx, args)
+    rows = squads.rollup(ctx.conn, ctx.project,
+                         sprint=name if name is not None else "*")
     rows.sort(key=lambda r: (-r["needs_you"], r["supervisor"], r["name"]))
-    lines = ["%s squads (%d):" % (ctx.project, len(rows) - 1)]
+    head = "%s squads (%d)" % (ctx.project, len(rows) - 1)
+    if sprint is not None:
+        head += ", %s" % sprint["name"]
+    lines = [head + ":"]
     lines += ["  " + fmt_rollup_row(r) for r in rows]
     return {"project": ctx.project, "order": list(cli.STATUS_ORDER),
-            "squads": rows}, "\n".join(lines)
+            "sprint": cli._sprint_brief(sprint), "squads": rows}, \
+        "\n".join(lines)
 
 
 def register(sub):

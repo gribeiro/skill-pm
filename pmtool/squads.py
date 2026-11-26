@@ -269,13 +269,19 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
                             if t["status"] == "in_progress"]}
 
 
-def rollup(conn, project):
+def rollup(conn, project, sprint=None):
     """One row per squad (by name), then a ``(supervisor)`` row for tasks
-    with no squad (or a squad that no longer exists)."""
+    with no squad (or a squad that no longer exists).
+
+    ``sprint`` is a ``db.ready_tasks`` selector: None = the active sprint
+    (all tasks if none), ``"*"`` = all tasks, a name = that sprint.
+    """
     squads = list_squads(conn, project)
     names = {s["name"] for s in squads}
-    tasks = db.list_tasks(conn, project)
-    ready = db.ready_tasks(conn, project)
+    scope = db.sprint_scope(conn, project, sprint)
+    tasks = [t for t in db.list_tasks(conn, project)
+             if scope is None or t.get("sprint") == scope]
+    ready = db.ready_tasks(conn, project, sprint=sprint)
     out = []
     for sq in squads:
         out.append(_row_for(

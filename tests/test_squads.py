@@ -2,16 +2,47 @@ import pathlib
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 from pmtool import db, squads
 
 
 def squads_migration_index():
     """Index in MIGRATIONS of the squads migration (found, not hardcoded)."""
-    for i, sql in enumerate(db.MIGRATIONS):
+    for i, step in enumerate(db.MIGRATIONS):
+        sql = step if isinstance(step, str) else step[0]
         if "CREATE TABLE IF NOT EXISTS squads" in sql:
             return i
     raise AssertionError("squads migration not found")
+
+
+def make_v3_db(path):
+    """A v3 DB (the first three migrations, sprints included) with sprints
+    data: two backfilled from task notes plus one added at v3."""
+    old = sqlite3.connect(str(path))
+    old.row_factory = sqlite3.Row
+    with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:2]):
+        db.migrate(old)
+    ts = "2024-01-01T00:00:00Z"
+    old.execute("INSERT INTO projects (name, updated) VALUES ('legacy', ?)",
+                (ts,))
+    for slug, status, notes in (("a", "done", "Sprint 1: Core"),
+                                ("b", "backlog", "Sprint 2: Polish"),
+                                ("t", "backlog", "")):
+        old.execute(
+            "INSERT INTO tasks (id, project, slug, title, status, notes,"
+            " created, updated) VALUES (?, 'legacy', ?, ?, ?, ?, ?, ?)",
+            ("legacy--" + slug, slug, slug.upper(), status, notes, ts, ts))
+    old.commit()
+    with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:3]):
+        assert db.migrate(old) == 3
+    old.execute(
+        "INSERT INTO sprints (project, name, goal, status, position, created,"
+        " updated) VALUES ('legacy', 'Later', 'someday', 'planned', 9, ?, ?)",
+        (ts, ts))
+    old.execute("UPDATE tasks SET sprint = 'Later' WHERE id = 'legacy--t'")
+    old.commit()
+    old.close()
 
 
 class SquadsTestCase(unittest.TestCase):
@@ -30,15 +61,48 @@ class SquadsTestCase(unittest.TestCase):
 
 
 class TestMigration(unittest.TestCase):
+    def test_squads_is_v4_after_sprints(self):
+        self.assertEqual(squads_migration_index(), 3)
+        self.assertIn("CREATE TABLE sprints", db.MIGRATIONS[2][0])
+
+    def test_v3_db_with_sprints_upgrades_to_v4(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "v3.db"
+            make_v3_db(path)
+            conn = db.connect(path)
+            try:
+                self.assertEqual(
+                    conn.execute("PRAGMA user_version").fetchone()[0], 4)
+                self.assertEqual(
+                    [(s["name"], s["goal"], s["status"], s["position"])
+                     for s in db.list_sprints(conn, "legacy")],
+                    [("Sprint 1", "Core", "closed", 1),
+                     ("Sprint 2", "Polish", "active", 2),
+                     ("Later", "someday", "planned", 9)])
+                self.assertEqual(
+                    {t["slug"]: (t["sprint"], t["squad"])
+                     for t in db.list_tasks(conn, "legacy")},
+                    {"a": ("Sprint 1", None), "b": ("Sprint 2", None),
+                     "t": ("Later", None)})
+                squads.add_squad(conn, "legacy", "api")
+                db.update_task(conn, "legacy", "b", squad="api")
+                t = db.get_task(conn, "legacy", "b")
+                self.assertEqual((t["sprint"], t["squad"]),
+                                 ("Sprint 2", "api"))
+                self.assertEqual(
+                    [r["slug"] for r in db.ready_tasks(conn, "legacy",
+                                                       squad="api")], ["b"])
+            finally:
+                conn.close()
+
     def test_previous_version_db_migrates(self):
         idx = squads_migration_index()
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "old.db"
             old = sqlite3.connect(str(path))
-            for i in range(idx):
-                old.executescript("BEGIN;\n" + db.MIGRATIONS[i]
-                                  + "\nPRAGMA user_version = %d;\nCOMMIT;"
-                                  % (i + 1))
+            old.row_factory = sqlite3.Row
+            with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:idx]):
+                db.migrate(old)
             old.execute("INSERT INTO projects (name, updated)"
                         " VALUES ('legacy', 'x')")
             old.execute("INSERT INTO tasks (id, project, slug, title, created,"
