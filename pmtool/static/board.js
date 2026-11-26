@@ -1,19 +1,19 @@
-// PM local board: the header pickers, the lanes, the cards and drag and drop.
+// PM local board: the header pickers, the lanes and the cards (dragging: drag.js).
 import {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, SPRINT_PREFIX, STATUS_LABEL, SUPERVISOR,
-  ago, boardEl, byPriorityThenUpdated, el, findTask, hasSquads, isEscalation,
+  ago, boardEl, byPriorityThenUpdated, el, hasSquads, isEscalation,
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
-import { edit, openDetail } from "/detail.js";
+import { openDetail } from "/detail.js";
+import { bindLaneDrop, dragHandle, selecting } from "/drag.js";
 import { taskMatches } from "/filter.js";
 import { moveButton } from "/keys.js";
 import { badge, escalationBadge, needsReason, reasonKey, renderNeedsStrip } from "/needs.js";
 import { notifyBoard, syncChildren } from "/reconcile.js";
-import { runChips, runLabel, syncRuns } from "/runs.js";
+import { runChips, runKey, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
 
-var DRAG_TYPE = "application/x-pm-task";
 var DONE_SHOWN = 10, DONE_KEY = "pm-local-board:done-expanded", MORE_ID = "done-more";
 // "Show N more" on the Done lane lasts for the browser session.
 var doneExpanded = false;
@@ -207,7 +207,8 @@ function moreButton(hidden) {
 // task id -> {key, node} of the cards on the board. A card is rebuilt only
 // when its key changes: everything it shows, including what comes from
 // elsewhere (run chips, the needs-you reason, the "waits on" line from other
-// tasks' statuses, the board scope). The "ago" label is moved by tickAgo().
+// tasks' statuses, the board scope). The "ago" label is moved by tickAgo(),
+// a running chip's elapsed time (and its copy in the description) by tickRuns().
 var cards = {};
 
 function cardNode(t, deps, cache) {
@@ -215,7 +216,7 @@ function cardNode(t, deps, cache) {
   var key = JSON.stringify([
     t.updated, t.title, t.priority, t.notes, t.owner, t.branch, t.slug, t.status,
     t.project, t.sprint, t.squad, !!state.pending[t.id], needsYou(t), needsReason(t),
-    reasonKey(t), isEscalation(t), runLabel(t), waits, state.project === ALL,
+    reasonKey(t), isEscalation(t), runKey(t), waits, state.project === ALL,
     state.sprint === ALL && !!state.sprints.length, state.squad === ALL && hasSquads()
   ]);
   var c = cards[t.id];
@@ -239,7 +240,9 @@ function waitsOn(t, deps) {
     .filter(function (d) { return d[1] !== "done"; });
 }
 
-// Keep the lanes inside the window under the sticky top bar.
+// Keep the lanes (and the Activity rail, app.css) inside the window under
+// the sticky top bar: its whole height, with the filter row, wrapped rows
+// and a notice.
 function trackTopBar() {
   var bar = document.querySelector("header.top");
   if (!bar || !window.ResizeObserver) return;
@@ -259,7 +262,6 @@ function card(t, waits) {
   var c = el("article", "card");
   c.dataset.id = t.id;
   c.dataset.slug = t.slug || "";
-  c.draggable = true;
   var you = needsYou(t);
   if (you) c.classList.add("you");
   if (state.pending[t.id]) c.classList.add("saving");
@@ -305,61 +307,25 @@ function card(t, waits) {
     u.title = when(t.updated);
     meta.append(u);
   }
-  meta.append(moveButton(t));
+  meta.append(dragHandle(t, c), moveButton(t));
   // Hidden, but still read as the title button's description.
   var desc = el("span", null, (t.priority ? t.priority + ", " : "") + (LANE_LABEL[t.status] || t.status) +
-                ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : esc ? ", " + esc.title.toLowerCase() : "") + runLabel(t));
+                ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : esc ? ", " + esc.title.toLowerCase() : ""));
+  desc.append(runLabel(t));
   desc.id = "card-d" + n;
   desc.hidden = true;
   c.append(meta, desc);
 
   // The title button (click, Enter, Space) and a click anywhere else on the
-  // card that isn't another control open the sheet.
+  // card that isn't another control (or the grip) open the sheet, unless the
+  // click ends a text selection in the card.
   c.addEventListener("click", function (e) {
-    var ctl = e.target.closest ? e.target.closest("a, button, input, select, textarea") : null;
+    var ctl = e.target.closest ? e.target.closest("a, button, input, select, textarea, .drag-handle") : null;
     if (ctl && ctl !== title) return;
+    if (selecting(c, e)) return;
     openDetail(t.id);
   });
-  c.addEventListener("dragstart", function (e) {
-    state.dragging = t.id;
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData(DRAG_TYPE, t.id);
-    e.dataTransfer.setData("text/plain", t.title || t.id);
-    c.classList.add("dragging");
-  });
-  c.addEventListener("dragend", function () {
-    state.dragging = null;
-    c.classList.remove("dragging");
-    boardEl.querySelectorAll(".lane.drop").forEach(function (n) { n.classList.remove("drop"); });
-    if (state.renderQueued) render();
-  });
   return c;
-}
-
-function hasTaskDrag(e) {
-  var types = e.dataTransfer && e.dataTransfer.types;
-  return !!types && Array.prototype.indexOf.call(types, DRAG_TYPE) >= 0;
-}
-
-function bindLaneDrop(lane) {
-  lane.addEventListener("dragover", function (e) {
-    if (!hasTaskDrag(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    lane.classList.add("drop");
-  });
-  lane.addEventListener("dragleave", function (e) {
-    if (!lane.contains(e.relatedTarget)) lane.classList.remove("drop");
-  });
-  lane.addEventListener("drop", function (e) {
-    if (!hasTaskDrag(e)) return;
-    e.preventDefault();
-    lane.classList.remove("drop");
-    var id = e.dataTransfer.getData(DRAG_TYPE);
-    state.dragging = null;
-    if (id && findTask(id)) edit(id, { status: lane.dataset.status });
-    else if (state.renderQueued) render();
-  });
 }
 
 // ------------------------------------------------------------ wiring

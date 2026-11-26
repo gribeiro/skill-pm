@@ -103,10 +103,27 @@ class TestWiring(unittest.TestCase):
         self.assertNotIn("boardEl.replaceChildren", board)
         self.assertIn("if (!c || c.key !== key) c = { key: key, node: card(t, waits) };", board)
         # What a card shows from elsewhere is part of its key.
-        for part in ("needsReason(t)", "reasonKey(t)", "runLabel(t)", "waits",
+        key = board[board.index("function cardNode"):board.index("// project + slug")]
+        for part in ("needsReason(t)", "reasonKey(t)", "runKey(t)", "waits",
                      "!!state.pending[t.id]", "t.updated"):
-            self.assertIn(part, board[board.index("function cardNode"):board.index("// project + slug")])
+            self.assertIn(part, key)
+        # Not the run text: its elapsed time ("12m") moves in place.
+        self.assertNotIn("runLabel(t)", key)
         self.assertIn("notifyBoard();", board)
+
+    def test_run_elapsed_times_move_in_place(self):
+        runs = read("runs.js")
+        # runKey() is the chips' content without the elapsed time.
+        key = runs[runs.index("export function runKey"):runs.index("// An elapsed-time label")]
+        self.assertNotIn("elapsed(", key)
+        # The chip and the card's hidden description hold since() labels...
+        self.assertIn("s.dataset.since = iso;", runs)
+        self.assertIn('text.append(" · ", since(i.started));', runs)
+        self.assertIn('out.append(" for ", since(i.started));', runs)
+        self.assertIn("desc.append(runLabel(t));", read("board.js"))
+        # ...which tickRuns() updates on the runs timer.
+        self.assertIn('querySelectorAll("[data-since]")', runs)
+        self.assertRegex(runs, r"loadRuns\(\);\n    tickRuns\(\);")
 
     def test_sheet_and_runs_reuse_the_single_task_fetch(self):
         app = read("app.js")

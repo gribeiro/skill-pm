@@ -1,7 +1,8 @@
 // PM local board: why a task needs you, the `pm status` ranking, and the
 // "Needs you" strip above the lanes. The predicate itself is needsYou() in
 // state.js (it mirrors db.needs_you); this module only imports core.js.
-import { ALL, ago, cssEscape, el, isEscalation, needsYou, state, when } from "/core.js";
+import { ALL, ago, el, isEscalation, needsYou, state, when } from "/core.js";
+import { syncChildren } from "/reconcile.js";
 
 // db.NEEDS_YOU_RANK: blocked first, then review, then the rest.
 var RANK = { blocked: 0, review: 1, in_progress: 2, backlog: 3 };
@@ -116,25 +117,45 @@ if (mq) {
   else if (mq.addListener) mq.addListener(rerender);
 }
 
+// The strip's nodes, kept across renders: the heading, the list, the
+// "Show all" button and one row per task id ({key, li, b}), so a row whose
+// task didn't change keeps its node (focus, hover) when the strip re-renders.
+var head = null, count = null, list = null, more = null, rows = {};
+
 function moreButton(n) {
-  var m = el("button", "needs-more", expanded ? "Show fewer" : "Show all " + n);
-  m.type = "button";
-  m.id = "needs-more";
-  m.setAttribute("aria-controls", "needs-list");
-  m.setAttribute("aria-expanded", expanded ? "true" : "false");
-  m.addEventListener("click", function () {
-    expanded = !expanded;
-    try { window.sessionStorage.setItem(KEY, expanded ? "1" : ""); } catch (e) { /* ignore */ }
-    rerender();
-    var again = document.getElementById("needs-more");
-    if (again) again.focus({ preventScroll: true });
-  });
-  return m;
+  if (!more) {
+    more = el("button", "needs-more");
+    more.type = "button";
+    more.id = "needs-more";
+    more.setAttribute("aria-controls", "needs-list");
+    more.addEventListener("click", function () {
+      expanded = !expanded;
+      try { window.sessionStorage.setItem(KEY, expanded ? "1" : ""); } catch (e) { /* ignore */ }
+      rerender();
+      more.focus({ preventScroll: true });
+    });
+  }
+  var text = expanded ? "Show fewer" : "Show all " + n;
+  if (more.textContent !== text) more.textContent = text;
+  more.setAttribute("aria-expanded", expanded ? "true" : "false");
+  return more;
+}
+
+function shell() {
+  if (head) return;
+  head = el("h2", "needs-strip-title", "Needs you");
+  head.id = "needs-strip-title";
+  count = el("span", "count", "");
+  head.append(count);
+  list = el("ol", "needs-list");
+  list.id = "needs-list";
 }
 
 // Fill the strip with `tasks` (already filtered to the ones needing you),
 // ranked like the CLI. Empty: the strip has no children and stays hidden.
-// Focus on a row (by task id) or on the button survives the re-render.
+// Rows are reconciled by task id (reconcile.js), so focus on a kept row
+// stays; focus on a row that was rebuilt goes to its new node, and on one
+// that was hidden or removed to the Tab stop.
 export function renderNeedsStrip(strip, tasks, open) {
   last = { strip: strip, tasks: tasks, open: open };
   bind(strip);
@@ -144,31 +165,57 @@ export function renderNeedsStrip(strip, tasks, open) {
   var moreFocused = inside && active.classList.contains("needs-more");
   if (!tasks.length) {
     strip.hidden = true;
-    strip.replaceChildren();
+    rows = {};
+    syncChildren(strip, []);
     return;
   }
+  shell();
   var ranked = tasks.slice().sort(byNeedsRank);
   var shown = shownCount(ranked.length, !!mq && mq.matches, expanded);
-  var h = el("h2", "needs-strip-title", "Needs you");
-  h.id = "needs-strip-title";
-  h.append(el("span", "count", ranked.length));
-  var list = el("ol", "needs-list");
-  list.id = "needs-list";
-  ranked.forEach(function (t, i) {
-    var li = el("li");
-    li.hidden = i >= shown;
-    li.append(row(t, open));
-    list.append(li);
+  if (count.textContent !== String(ranked.length)) count.textContent = String(ranked.length);
+  var next = {};
+  var lis = ranked.map(function (t, i) {
+    var r = rowFor(t, open);
+    next[t.id] = r;
+    if (r.li.hidden !== (i >= shown)) r.li.hidden = i >= shown;
+    return r.li;
   });
-  strip.replaceChildren(h, list);
-  if (ranked.length > shownCount(ranked.length, !!mq && mq.matches, false)) strip.append(moreButton(ranked.length));
+  rows = next;
+  syncChildren(list, lis);
+  var want = [head, list];
+  if (ranked.length > shownCount(ranked.length, !!mq && mq.matches, false)) want.push(moreButton(ranked.length));
+  syncChildren(strip, want);
   strip.hidden = false;
   var stop = applyRoving(strip);
   if (!inside) return;
-  var more = document.getElementById("needs-more");
-  var again = focusedId && strip.querySelector('.needs-list > li:not([hidden]) > .needs-row[data-id="' + cssEscape(focusedId) + '"]');
-  var target = again || (moreFocused && more) || stop;
+  var now = document.activeElement;
+  if (now && now !== document.body && strip.contains(now) && !now.closest("[hidden]")) return;
+  var again = focusedId && rows[focusedId] && !rows[focusedId].li.hidden ? rows[focusedId].b : null;
+  var target = again || (moreFocused && more.isConnected && more) || stop;
   if (target) target.focus({ preventScroll: true });
+}
+
+// The kept row for `t`, or a new one when what it shows changed. The age
+// label moves by itself (tickAgo); the name's "updated 5m ago" follows here.
+function rowFor(t, open) {
+  var key = JSON.stringify([t.title, t.priority, t.status, t.owner, t.updated, needsReason(t),
+                            reasonKey(t), !!state.pending[t.id], state.project === ALL && t.project]);
+  var r = rows[t.id];
+  if (!r || r.key !== key) {
+    var li = el("li");
+    var b = row(t, function (id, from) { (last ? last.open : open)(id, from); });
+    li.append(b);
+    r = { key: key, li: li, b: b };
+  }
+  label(r.b, t);
+  return r;
+}
+
+function label(b, t) {
+  var age = t.updated ? ago(t.updated) : "";
+  var name = (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") + ", " +
+             needsReason(t) + (age ? ", updated " + age : "");
+  if (b.getAttribute("aria-label") !== name) b.setAttribute("aria-label", name);
 }
 
 function row(t, open) {
@@ -194,8 +241,6 @@ function row(t, open) {
     meta.append(time);
   }
   b.append(meta);
-  b.setAttribute("aria-label", (t.priority ? t.priority + " " : "") + title + ", " +
-                 needsReason(t) + (age ? ", updated " + age : ""));
   b.addEventListener("click", function () { open(t.id, b); });
   return b;
 }

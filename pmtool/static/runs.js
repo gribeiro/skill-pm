@@ -157,15 +157,33 @@ function info(t) {
   };
 }
 
+// What the chips and the card's description show, minus the elapsed time
+// (board.js's card key: a running chip's "12m" moves in place, tickRuns()).
+export function runKey(t) {
+  var i = info(t);
+  return i ? [i.open, i.run, i.started, i.rework, i.lastFailed] : null;
+}
+
+// An elapsed-time label ("12m") that tickRuns() keeps current.
+function since(iso) {
+  var s = el("span", "since", elapsed(iso));
+  s.dataset.since = iso;
+  return s;
+}
+
 // The chips for a card (maybe none). An open run replaces "last run failed".
 export function runChips(t) {
   var i = info(t);
   if (!i) return null;
   var chips = [];
   if (i.open) {
-    var text = "running · run " + i.run + (i.started ? " · " + elapsed(i.started) : "");
-    var c = el("span", "run-chip running", text);
-    if (i.started) c.title = "Run " + i.run + " started " + when(i.started);
+    // One inline box inside the flex chip, so the space before "12m" stays.
+    var c = el("span", "run-chip running"), text = el("span", null, "running · run " + i.run);
+    if (i.started) {
+      text.append(" · ", since(i.started));
+      c.title = "Run " + i.run + " started " + when(i.started);
+    }
+    c.append(text);
     chips.push(c);
   } else if (i.lastFailed) {
     chips.push(el("span", "run-chip failed", "last run failed"));
@@ -177,15 +195,27 @@ export function runChips(t) {
   return row;
 }
 
-// Text for the card's aria-label: ", running run 2 for 12m, rework 1".
+// The end of the card's description: ", running run 2 for 12m, rework 1"
+// (the elapsed time a since() label), or "".
 export function runLabel(t) {
   var i = info(t);
   if (!i) return "";
-  var parts = [];
-  if (i.open) parts.push("running run " + i.run + (i.started ? " for " + elapsed(i.started) : ""));
-  else if (i.lastFailed) parts.push("last run failed");
+  var out = document.createDocumentFragment(), parts = [];
+  if (i.open) {
+    out.append(", running run " + i.run);
+    if (i.started) out.append(" for ", since(i.started));
+  } else if (i.lastFailed) parts.push("last run failed");
   if (i.rework) parts.push("rework " + i.rework);
-  return parts.length ? ", " + parts.join(", ") : "";
+  if (parts.length) out.append(", " + parts.join(", "));
+  return out;
+}
+
+// Move every elapsed label ([data-since]: chips, card descriptions) in place.
+export function tickRuns(root) {
+  (root || document).querySelectorAll("[data-since]").forEach(function (n) {
+    var s = elapsed(n.dataset.since);
+    if (n.textContent !== s) n.textContent = s;
+  });
 }
 
 // ------------------------------------------------------------ detail sheet
@@ -258,12 +288,13 @@ function shortWhen(iso) {
 
 // ------------------------------------------------------------ timer
 
-// Refetch at least every 30 s while visible; that also moves the elapsed
-// times on the chips and in the sheet.
+// Refetch at least every 30 s while visible, and move the elapsed times on
+// the chips (in place) and in the sheet.
 export function bindRuns() {
   setInterval(function () {
     if (document.hidden || !state.ready) return;
     if (Date.now() - fetchedAt >= STATS_MS - 1000) loadRuns();
+    tickRuns();
     renderRunsTable();
   }, STATS_MS / 2);
   document.addEventListener("visibilitychange", function () {

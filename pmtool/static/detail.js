@@ -12,6 +12,9 @@ var dialog = $("detail");
 var writeSeq = 0;
 var opener = null;   // the strip/feed row that opened the sheet, if any
 var originId = null; // the task whose sheet was opened first (dependency links chain)
+var shown = null;    // {id, project, slug, title, status} of the task the sheet shows
+var goneLane = null; // the lane to focus when the sheet closed because its task went
+var deleted = {};    // task ids a poll's task_delete events named
 var EVENTS_STEP = 20, EVENTS_MAX = 200; // the server's default and maximum
 var eventsLimit = EVENTS_STEP, eventsMore = false;
 
@@ -67,8 +70,28 @@ function onDialogClosed() {
     var c = (from && from.isConnected ? from : null) ||
             (from && $("needs-strip").querySelector(".needs-row" + sel)) ||
             boardEl.querySelector(".card-title" + sel);
+    // The task is gone: its lane (a region named by its heading) instead.
+    if (!c && goneLane) c = boardEl.querySelector('.lane[data-status="' + cssEscape(goneLane) + '"]');
     if (c) c.focus();
   }
+  goneLane = null;
+}
+
+// app.js hook: the events of one poll, before the board refetches.
+export function onEvents(events) {
+  events.forEach(function (e) { if (e.kind === "task_delete" && e.task_id) deleted[e.task_id] = true; });
+}
+
+// The task in the open sheet is no longer on the board (a poll dropped it,
+// or its endpoint said 404): close the sheet and say why, telling a deleted
+// task from one that only left this view (e.g. moved to another squad).
+function taskGone(is404) {
+  var s = shown;
+  shown = null;
+  if (!s || !dialog.open) return;
+  goneLane = s.status || "backlog";
+  closeDetail();
+  showNotice("\u201c" + s.title + "\u201d " + (is404 || deleted[s.id] ? "was deleted" : "is no longer on this board"));
 }
 
 export function fetchDetail() {
@@ -79,7 +102,7 @@ export function fetchDetail() {
   var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit;
   return api("GET", path).then(function (data) { applyDetail(id, limit, data); }, function (err) {
     if (state.openId !== id) return;
-    if (err.status === 404) { closeDetail(); return; }
+    if (err.status === 404) { taskGone(true); return; }
     $("detail-events-state").textContent = "";
     var list = $("detail-events");
     list.replaceChildren(el("li", "muted", "Couldn't load events: " + err.message));
@@ -104,7 +127,8 @@ export function renderDetail() {
   var id = state.openId;
   if (!id) return;
   var t = findTask(id);
-  if (!t) return;
+  if (!t) { if (shown && shown.id === id) taskGone(); return; }
+  shown = { id: id, project: t.project, slug: t.slug, title: t.title || t.slug || "Untitled task", status: t.status };
   var pri = $("detail-pri");
   pri.className = "pri " + (t.priority || "");
   pri.textContent = t.priority || "";

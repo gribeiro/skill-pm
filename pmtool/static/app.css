@@ -205,7 +205,7 @@ main .wrap { padding-block: 16px 40px; }
    the title button's max-width lets break-word see the line's width). */
 .card h3 { font-size: 14px; font-weight: 600; margin: 0; overflow-wrap: break-word; flex: 1 1 9ch; min-width: 9ch; }
 /* The title is the card's open button (board.js); it looks like the heading. */
-.card-title { display: block; font: inherit; color: inherit; background: none; border: 0; border-radius: 3px; margin: 0; padding: 0; text-align: left; overflow-wrap: break-word; max-width: 100%; }
+.card-title { display: block; font: inherit; color: inherit; background: none; border: 0; border-radius: 3px; margin: 0; padding: 0; text-align: left; overflow-wrap: break-word; max-width: 100%; -webkit-user-select: text; user-select: text; }
 /* Narrow lanes (under 200 px: 176 px inside the lane's padding and border;
    five lanes at 1024 px, or beside the Activity rail at 1280-1399 px): the
    title gets its own full-width line under the priority and badges, so it
@@ -237,6 +237,16 @@ main .wrap { padding-block: 16px 40px; }
 
 /* Moving cards without dragging (keys.js): Move button, menu, shortcuts */
 .card .meta { align-items: center; }
+/* The drag grip (drag.js), left of Move: six dots, shown on hover and focus
+   (always on touch screens). Only it is draggable, so card text selects. */
+.card .drag-handle { flex: none; box-sizing: content-box; width: 12px; height: 18px; padding: 3px 2px; margin-left: auto; color: var(--muted); cursor: grab; border-radius: 3px; background: radial-gradient(circle, currentColor 1.25px, transparent 1.75px) center / 6px 6px space content-box; opacity: 0; transition: opacity var(--t); -webkit-user-select: none; user-select: none; }
+.card .drag-handle:hover { color: var(--fg); }
+.card .drag-handle:active { cursor: grabbing; }
+.card:hover .drag-handle, .card:focus-within .drag-handle, .card.dragging .drag-handle { opacity: 1; }
+@media (hover: none), (pointer: coarse) {
+  .card .drag-handle { opacity: 1; padding: 11px 6px; }
+}
+.card .drag-handle + .move { margin-left: 0; }
 .card .move { margin-left: auto; font-family: var(--font-body); font-size: 12px; line-height: 1.2; padding: 3px 8px; min-height: 26px; color: var(--muted); background: none; }
 .card .move:hover, .card .move[aria-expanded="true"] { color: var(--fg); border-color: var(--muted); background: var(--lane); }
 .card:focus-within .move { color: var(--fg); }
@@ -422,7 +432,7 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
   .bar { flex-wrap: nowrap; gap: 6px; padding-block: 6px; }
   header.top h1, #live-text { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .views { gap: 2px; flex: none; }
-  .views a { display: inline-flex; align-items: center; min-height: 40px; }
+  .views a { display: inline-flex; align-items: center; min-height: 40px; padding-inline: 6px; }
   .bar .toggle { min-height: 40px; padding: 4px 8px; flex: none; white-space: nowrap; }
   .toggle svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
   #activity-toggle { font-size: 0; gap: 0; min-width: 40px; justify-content: center; }
@@ -430,7 +440,12 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
   .filters-toggle { min-width: 40px; justify-content: center; }
   .filters-toggle .count { background: var(--accent-soft); color: var(--accent); }
   .filters-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
-  .live { flex: none; padding: 0 2px; }
+  /* No spacer here: it is one more gap in a row that doesn't wrap (the 1 px
+     overflow at 390 px with a filter count); the live dot takes the end.
+     With the tighter Board/Squads links, a 3-digit needs count and a filter
+     count still fit 390 px. */
+  .bar > .spacer { display: none; }
+  .live { flex: none; padding: 0 2px; margin-left: auto; }
   /* /squads: its summary line goes under the row (there is no lane bar). */
   .bar:has(> .summary:not([hidden])) { flex-wrap: wrap; }
   .bar .summary { order: 9; flex: 1 1 100%; }
@@ -490,7 +505,10 @@ button.feed-row:hover { background: var(--lane); border-color: var(--line); }
 .feed-flag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--error); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; }
 @media (min-width: 1280px) {
   .board-layout:has(> .activity:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
-  .activity, .activity.open { display: flex; position: sticky; z-index: auto; top: calc(var(--feed-top, 60px) + 12px); width: auto; max-height: calc(100vh - var(--feed-top, 60px) - 24px); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+  /* No taller than the lanes' column (a lane's max-height plus the board's
+     8 px padding), or at the bottom of the page the taller rail would lift
+     the lanes' headers under the top bar. */
+  .activity, .activity.open { display: flex; position: sticky; z-index: auto; top: calc(var(--top-h, 64px) + 12px); width: auto; max-height: calc(100dvh - var(--top-h, 64px) - 56px); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
   #activity-toggle, #activity-close { display: none; }
 }
 
