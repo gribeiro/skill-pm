@@ -189,6 +189,16 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.
 - `--ensure` reuses the recorded server, else starts one, trying the next 20 ports if `--port` is taken. It restarts a server that runs older code than the checkout (one it can identify as a `pm serve` for the same DB); its output then has `restarted` and `reason`. The server is recorded in `serve.json` in the state directory (`$PM_HOME`, else the database's directory).
 
+### Preferences
+
+| command | does |
+|---|---|
+| `pm prefs get [KEY] [--global]` | the project's prefs merged over the global ones, with where each comes from (`--global`: global only) |
+| `pm prefs set KEY VALUE [--global]` | set a project pref (`--global`: a global one); VALUE is JSON (`true`, `3`, `"x"`, `[1]`), other text is a string |
+| `pm prefs unset KEY [--global]` | delete a pref |
+
+- Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
+
 ### Squad commands
 
 | command | does |
@@ -282,8 +292,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
+| `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
+| `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
-Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
+Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
 
 ## Squads
 
@@ -363,6 +375,10 @@ Each squad collects its workers' work on its own branch, `squad/<name>`; the sup
 
 `pm gc --squads [--apply]` also removes the integration worktree of an existing squad when `squad/NAME` has no commits the base lacks, the worktree is clean, and no task of the squad is `in_progress` or `review`; anything else is kept with a reason (`ahead of <base> by N`, `dirty`, `squad has work in progress`). It removes only the worktree: the squad, its tasks and the `squad/NAME` branch stay, and the next `pm merge SLUG --into squad/NAME` re-creates the worktree from the branch (a branch left behind the base is fine; the worker branch brings the base's commits with it).
 
+## Storage
+
+All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own.
+
 ## Development
 
 - **`scripts/check.sh`** compiles the package, runs the unit tests and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose unittest output. Run it before committing.
@@ -383,3 +399,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
+- `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).

@@ -1,0 +1,153 @@
+# Storage for the board features (migration v7)
+
+Migration v7 (the 7th entry of `db.MIGRATIONS`) adds every table the queued
+board features need, so **a feature adds no migration of its own**: it
+uses the module listed for its table. If a feature needs a schema change
+after all, it appends v8; it never edits v7.
+
+## Conventions
+
+- Every function takes an open `conn` (from `db.connect()`) first, as the
+  functions in `pmtool/db.py` do, and returns plain dicts.
+- Bad input raises `ValueError` (the CLI exits 2, the server answers 400);
+  a missing project, task or row raises `KeyError` (exit 2, 404). Ids of
+  comments, views, sprint updates and requests are scoped: a function takes
+  the project too, and an id from another project is a `KeyError`.
+- Every write logs an event (`db._log`) in the same transaction; a write
+  that changes nothing logs nothing. Global rows (global prefs, models) log
+  under project `""`, so they don't show in a project's feed. Each event
+  kind has a sentence in `static/feed.js` (a test checks this), and a kind
+  logged with a task id that changes only that task is in `TASK_KINDS` in
+  `static/poll.js` (the board then refetches just that task).
+- Limits (`pmtool/storage.py`): bodies 16 KiB of text (a request's reply
+  32 KiB), JSON values 16 KiB, names 64 characters. Text is stripped;
+  control characters other than newline and tab are refused.
+- Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ` (`db.now()`).
+- `pm task drop` (`db.delete_task`) removes the task's comments, task
+  favourites and inbox rows; its `task_delete` event counts them
+  (`comments`, `favourites`, `inbox_items`).
+
+## Tables and modules
+
+| feature | table(s) | module |
+|---|---|---|
+| task comments | `comments` | `pmtool/comments.py` |
+| sprint updates | `sprint_updates` | `pmtool/sprint_updates.py` |
+| saved views, favourites | `views`, `favourites` | `pmtool/views.py` |
+| inbox | `inbox_state`, `inbox_seen` | `pmtool/inbox.py` |
+| board display options, Settings page | `prefs` | `pmtool/prefs.py` (+ `GET`/`PUT /api/prefs`, `pm prefs`) |
+| auto-archive | `projects.archive_after_days` | `db.upsert_project(conn, name, archive_after_days=N)` |
+| worker-model registry | `models` | `pmtool/models.py` |
+| Ask the PM | `requests`, `request_messages` | `pmtool/requests_store.py` |
+
+### `comments`: `pmtool/comments.py`
+
+`id`, `task_id` (FK `tasks`, cascades), `author` (`you`/`pm`/`worker`),
+`body`, `created`, `edited` (NULL until edited). Index `(task_id, id)`.
+
+- `add_comment(conn, project, slug, body, author="you")`
+- `get_comment(conn, project, comment_id)`, `list_comments(conn, project, slug)` (oldest first)
+- `comment_counts(conn, project)` -> `{slug: n}` for card badges
+- `edit_comment(conn, project, comment_id, body)`, `delete_comment(conn, project, comment_id)`
+- Events (on the task): `comment_add`, `comment_edit`, `comment_delete`.
+
+### `sprint_updates`: `pmtool/sprint_updates.py`
+
+`id`, `project`, `sprint` (FK `sprints(project, name)`, follows renames and
+deletes), `health` (`on-track`/`at-risk`/`off-track`), `body` (may be
+empty), `author` (`you`/`pm`/`worker`), `created`.
+
+- `add_sprint_update(conn, project, sprint, health, body="", author="pm")`
+- `get_sprint_update`, `list_sprint_updates(conn, project, sprint=None)` (newest first), `latest_sprint_update(conn, project, sprint)` (or None)
+- `delete_sprint_update(conn, project, update_id)`
+- Events: `sprint_update`, `sprint_update_delete`.
+
+### `views` and `favourites`: `pmtool/views.py`
+
+`views`: `id`, `project`, `name` (unique per project), `definition` (JSON
+object), `position`, `created`, `updated`. A definition's keys are
+`VIEW_KEYS`: `q`, `pri`, `owner`, `status` (lists of those values), `labels`,
+`sprint`, `squad`, `sort`, `group` and `needs_you`; `clean_definition()`
+validates them. To add a key, extend `VIEW_KEYS` and `clean_definition`.
+
+`favourites`: `project`, `kind` (`task`/`view`), `ref` (task slug or view
+id as text), `position`, `created`; the hidden `task_id` / `view_id`
+columns are foreign keys, so favourites go with their task or view.
+
+- `add_view(conn, project, name, definition, position=None)`, `update_view(conn, project, view_id, name=None, definition=None, position=None)`, `delete_view`
+- `get_view(conn, project, view_id)`, `find_view(conn, project, name)`, `list_views(conn, project)`
+- `add_favourite(conn, project, kind, ref, position=None)` (again: moves it), `remove_favourite`, `is_favourite`, `list_favourites(conn, project)`
+- Events: `view_add`, `view_update`, `view_delete`, `favourite_add`, `favourite_move`, `favourite_remove`.
+
+### `inbox_state` and `inbox_seen`: `pmtool/inbox.py`
+
+The inbox computes its items itself (from tasks and events); the tables keep
+only what the user did. `inbox_state`: `project`, `item_key`, `task_id`,
+`read_at`, `snoozed_until`, `updated`; `inbox_seen`: `project`,
+`last_seen`, `last_event_id`.
+
+`item_key` is the feature's stable id of an item: up to 200 characters, no
+spaces. **Start keys about a task with `task:<slug>`** (for example
+`task:fix-login:review`): the row is then linked to that task and is
+deleted with it. Other keys (`event:1234`, `sprint:S3:update`) are not
+linked to anything.
+
+- `mark_read(conn, project, key, read=True)`, `snooze(conn, project, key, until)` (`None` un-snoozes), `clear_item`
+- `get_item(conn, project, key)`, `inbox_state(conn, project)` -> `{project, last_seen, last_event_id, items: {key: {...}}}`
+- `set_last_seen(conn, project, event_id=None)` (default: the newest event)
+- Events: `inbox_read`, `inbox_unread`, `inbox_snooze`, `inbox_clear`, `inbox_seen`. These are logged too, so ignore `inbox_*` kinds when counting what's new.
+
+### `prefs`: `pmtool/prefs.py`
+
+`scope` (`global`/`project`), `project` (`""` for global), `key`
+(`[a-z0-9._-]{1,64}`), `value` (JSON, not `null`, at most 16 KiB),
+`updated`. A project pref overrides the global one with the same key.
+Namespace keys by feature (`board.density`, `board.card.fields`,
+`settings.<name>`).
+
+- `set_pref(conn, scope, key, value, project=None)` (`value=None` deletes), `unset_pref`
+- `get_pref(conn, key, project=None, default=None)` (merged), `get_prefs(conn, project=None)` (merged dict), `list_prefs(conn, scope, project=None)` (one layer), `prefs_view(conn, project=None)`
+- HTTP: `GET /api/prefs?project=` returns `prefs_view`: `{project, global, overrides, prefs}`. `PUT /api/prefs` with `{scope, project?, key, value}` sets or deletes one pref (`value: null`) and returns the same payload. Both have the server's write guards (Host, Origin, JSON content type, 64 KiB body).
+- CLI: `pm prefs get [KEY]`, `pm prefs set KEY VALUE`, `pm prefs unset KEY` (`--global` for global prefs).
+- Events: `pref_set` (with the value when it is at most 200 bytes, else `bytes`), `pref_unset`.
+
+### `models`: `pmtool/models.py`
+
+`name` (PK; what `worker_model` holds), `provider`
+(`anthropic`/`openai`/`openai-compatible`/`command`), `model_id`,
+`base_url`, `api_key_env` (optional env var name), `runner` (`agent` = the
+Agent tool's `model` parameter), `options` (JSON object), `enabled`,
+`has_key`, `key_hint` (at most 4 characters, enforced by a CHECK),
+`created`, `updated`.
+
+**No column holds an API key.** The secret store (task `model-registry`)
+keeps the key; it calls `set_key_state(conn, name, has_key, key_hint)`
+with the key's last 4 characters. Seeded: `opus`, `sonnet`, `haiku` (provider
+`anthropic`, runner `agent`), plus any other `worker_model` in use when the
+DB was upgraded.
+
+- `add_model(conn, name, provider, model_id="", **fields)`, `update_model(conn, name, **fields)` (`FIELDS`), `delete_model(conn, name)`: refused (ValueError) while a project or squad uses it as `worker_model`
+- `get_model(conn, name)` (or None), `list_models(conn, enabled=None)`, `model_users(conn, name)` -> `{projects, squads}`
+- Events (project `""`): `model_add`, `model_update`, `model_key` (never the hint), `model_delete`.
+- `db.check_worker_model` does not check the registry yet; that is up to `model-registry`.
+
+### `requests` and `request_messages`: `pmtool/requests_store.py`
+
+`requests`: `id`, `project`, `body` (the opening message), `status`
+(`new`/`working`/`answered`/`planned`/`declined`), `reply`, `task_slugs`
+(JSON list, at most 50, not checked against tasks), `session_id`, `pid`,
+`cost_usd`, `created`, `updated`. `request_messages`: `id`, `request_id`
+(FK, cascades), `author` (`you`/`assistant`/`pm`), `body`, `created`.
+
+- `add_request(conn, project, body)`, `update_request(conn, project, request_id, **fields)` (`FIELDS`), `delete_request`
+- `get_request(conn, project, request_id, messages=False)`, `list_requests(conn, project, status=None)` (newest first)
+- `add_message(conn, project, request_id, body, author="you")`, `list_messages(conn, project, request_id)`
+- Events: `request_add`, `request_update`, `request_message`, `request_delete`.
+
+## Not here
+
+- HTTP endpoints other than `/api/prefs`, and the feature CLI commands
+  (`pm task comment`, `pm view`, `pm inbox`, `pm model`, `pm request`,
+  `pm sprint update`): each feature adds its own.
+- Export/import: `pm board export|import` was removed (see the
+  CHANGELOG), and there is no other export, so the new tables have none.

@@ -36,6 +36,7 @@ from pmtool.gitops import GitError
 # Modules (dotted names) exposing ``register(subparsers)``; each adds commands.
 PLUGINS = [
     "pmtool.gc",
+    "pmtool.prefs_cli",
     "pmtool.runs_cli",
     "pmtool.server",
     "pmtool.squad_cli",
