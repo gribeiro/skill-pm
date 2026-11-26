@@ -8,6 +8,7 @@ functions return plain dicts and every write logs an event and commits.
 
 import fnmatch
 import json
+import time
 
 from pmtool import db
 
@@ -16,6 +17,13 @@ SQUAD_FIELDS = ("goal", "scope", "status", "lead_session", "lead_pid",
                 "max_workers", "worker_model")
 SUPERVISOR = "(supervisor)"
 _GLOB_CHARS = "*?["
+# Seconds a lead liveness check is reused by the board (:func:`board_rows`).
+# CLI commands pass ttl=0 and always check afresh.
+LIVENESS_TTL = 3.0
+# Time source for the liveness cache; tests replace it.
+clock = time.monotonic
+_LIVE_CACHE = {}        # pid -> (checked at, alive)
+_LIVE_CACHE_MAX = 256
 
 
 # ---------------------------------------------------------------- helpers
@@ -271,12 +279,32 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
                             if t["status"] == "in_progress"]}
 
 
-def lead_running(sq):
+def lead_running(sq, ttl=0):
     """True if squad ``sq``'s lead process is alive (as ``pm squad ps``
-    checks it: the recorded pid exists and runs claude)."""
-    from pmtool import squad_runtime  # squad_runtime imports cli
+    checks it: the recorded pid exists and runs claude).
+
+    With ``ttl`` > 0, an answer for the same pid checked less than ``ttl``
+    seconds ago (by :data:`clock`) is reused instead of running ``ps``
+    again; ``ttl=0`` (the default, used by every CLI command) always
+    checks afresh, and every fresh check refreshes the cache.
+    """
     pid = sq.get("lead_pid")
-    return bool(pid) and squad_runtime.lead_alive(pid)
+    if not pid:
+        return False
+    now = clock()
+    hit = _LIVE_CACHE.get(pid)
+    if ttl > 0 and hit is not None and 0 <= now - hit[0] < ttl:
+        return hit[1]
+    from pmtool import squad_runtime  # squad_runtime imports cli
+    alive = bool(squad_runtime.lead_alive(pid))
+    if len(_LIVE_CACHE) >= _LIVE_CACHE_MAX:
+        _LIVE_CACHE.clear()
+    _LIVE_CACHE[pid] = (now, alive)
+    return alive
+
+
+def clear_liveness_cache():
+    _LIVE_CACHE.clear()
 
 
 def resume_cmd(sq):
@@ -286,14 +314,20 @@ def resume_cmd(sq):
                                else "launch", sq["name"])
 
 
-def resume_info(sq, ready, in_progress, alive=None):
+def resume_info(sq, ready, in_progress, alive=None, stop_reason=None):
     """``needs_resume`` fields for squad ``sq``: its lead is not running
     and it has ready tasks (``ready``: slugs, readiness as
     :func:`db.ready_tasks`) or ``in_progress`` tasks no live lead tends.
-    ``alive`` defaults to :func:`lead_running`."""
+    ``alive`` defaults to :func:`lead_running`. ``stop_reason`` (see
+    :func:`squad_runtime.stop_reason`) is why the lead's last segment
+    ended; a cap or an error leads the ``resume_reason``."""
     if alive is None:
         alive = lead_running(sq)
     why = []
+    if not alive and (ready or in_progress) and stop_reason in (
+            "max_turns", "budget", "error"):
+        from pmtool import squad_runtime
+        why.append(squad_runtime.STOP_TEXT[stop_reason])
     if not alive and ready:
         why.append("%d ready: %s" % (len(ready), ", ".join(ready)))
     if not alive and in_progress:
@@ -304,15 +338,26 @@ def resume_info(sq, ready, in_progress, alive=None):
             "resume_cmd": resume_cmd(sq) if why else None}
 
 
-def rollup(conn, project, sprint=None, alive=None):
+def _stop_reason(project, sq):
+    from pmtool import squad_runtime
+    if not sq.get("lead_session"):
+        return None
+    return squad_runtime.last_stop_reason(project, sq)
+
+
+def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0):
     """One row per squad (by name), then a ``(supervisor)`` row for tasks
     with no squad (or a squad that no longer exists).
 
     ``sprint`` is a ``db.ready_tasks`` selector: None = the active sprint
     (all tasks if none), ``"*"`` = all tasks, a name = that sprint.
-    Squad rows carry :func:`resume_info`; ``alive`` (``{name: bool}``)
-    overrides the lead liveness check. The supervisor row never needs a
-    resume.
+    Squad rows carry :func:`resume_info`, ``alive`` (the lead process is
+    running, whatever ``status`` says: this never writes) and
+    ``stop_reason`` (why a lead that is not running ended its last
+    segment, if not normally; None otherwise). ``alive`` and ``stops``
+    (``{name: value}``) override the liveness check and the log read;
+    ``ttl`` is passed to :func:`lead_running`. The supervisor row never
+    needs a resume.
     """
     squads = list_squads(conn, project)
     names = {s["name"] for s in squads}
@@ -327,15 +372,23 @@ def rollup(conn, project, sprint=None, alive=None):
             [t for t in tasks if t.get("squad") == sq["name"]],
             [t for t in ready if t.get("squad") == sq["name"]],
             squad=sq["name"]))
+        live = (alive or {}).get(sq["name"])
+        if live is None:
+            live = lead_running(sq, ttl=ttl)
+        stop = None
+        if not live:
+            stop = (stops[sq["name"]] if stops and sq["name"] in stops
+                    else _stop_reason(project, sq))
+        out[-1].update({"alive": live, "stop_reason": stop})
         out[-1].update(resume_info(sq, out[-1]["ready"],
-                                   out[-1]["in_progress"],
-                                   (alive or {}).get(sq["name"])))
+                                   out[-1]["in_progress"], live, stop))
     proj = db.get_project(conn, project) or {}
     out.append(_row_for(
         SUPERVISOR, proj.get("goal") or "", None,
         [t for t in tasks if t.get("squad") not in names],
         [t for t in ready if t.get("squad") not in names]))
-    out[-1].update({"needs_resume": False, "resume_reason": None,
+    out[-1].update({"alive": None, "stop_reason": None,
+                    "needs_resume": False, "resume_reason": None,
                     "resume_cmd": None})
     return out
 
@@ -349,13 +402,15 @@ def board_rows(conn, project, sprint="*"):
     tasks as ``{slug, title, owner, branch}`` dicts (``running``).
 
     ``sprint`` is a :func:`rollup` selector; the default counts all tasks.
+    The board polls this, so lead liveness is cached for
+    :data:`LIVENESS_TTL` seconds per pid (see :func:`lead_running`).
     """
     records = {s["name"]: s for s in list_squads(conn, project)}
     scope = db.sprint_scope(conn, project, sprint)
     titles = {t["slug"]: t for t in db.list_tasks(conn, project)
               if scope is None or t.get("sprint") == scope}
     out = []
-    for row in rollup(conn, project, sprint=sprint):
+    for row in rollup(conn, project, sprint=sprint, ttl=LIVENESS_TTL):
         row = dict(row)
         row["squad"] = None if row["supervisor"] else records.get(row["name"])
         row["total"] = sum(row["counts"].values())

@@ -145,11 +145,8 @@ def cmd_integrate(ctx, args):
         raise PMError("%s has no commits that are not on %s; nothing to "
                       "integrate" % (sbranch, base))
     if not rv["merge"]["clean"]:
-        raise PMError("merging %s into %s would conflict in: %s; merge %s "
-                      "into %s in the integration worktree, resolve, and "
-                      "retry" % (sbranch, base,
-                                 ", ".join(rv["merge"]["conflicts"]),
-                                 base, sbranch))
+        raise PMError(_conflict_message(ctx, root, sq, sbranch, base,
+                                        rv["merge"]["conflicts"]))
     r = gitops.merge_branch(root, base, sbranch, test_cmd=test_cmd,
                             keep_branch=True,
                             message="Merge %s into %s" % (sbranch, base))
@@ -183,6 +180,31 @@ def cmd_integrate(ctx, args):
     lines += rlines
     lines += ["warning: " + w for w in r["warnings"]]
     return data, "\n".join(lines)
+
+
+def _conflict_message(ctx, root, sq, sbranch, base, conflicts):
+    """Refusal text for an integrate that would conflict: how to resolve
+    it in the squad's integration worktree, which is re-created if it is
+    gone (``pm gc --squads`` retires it once merged). Nothing else changes:
+    not the base, the squad branch, the DB or the event log."""
+    head = "merging %s into %s would conflict in: %s" % (
+        sbranch, base, ", ".join(conflicts) or "(unknown files)")
+    try:
+        wt = gitops.ensure_worktree(root, sbranch,
+                                    integration_path(ctx.project, sq["name"]),
+                                    base)
+    except gitops.GitError as e:
+        return ("%s; to resolve, check out %s in a worktree (could not "
+                "create %s: %s), merge %s into it, fix the conflicts, commit, "
+                "and run `pm squad integrate %s` again"
+                % (head, sbranch, integration_path(ctx.project, sq["name"]),
+                   " ".join(str(e).split()), base, sq["name"]))
+    made = (" (created integration worktree %s)" % wt["path"]
+            if wt["created_worktree"] else "")
+    return ("%s; to resolve, in the integration worktree%s run "
+            "`cd %s && git merge %s`, fix the conflicts and commit, then run "
+            "`pm squad integrate %s` again"
+            % (head, made, wt["path"], base, sq["name"]))
 
 
 def _ready_slugs(ctx):

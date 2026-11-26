@@ -45,16 +45,30 @@ out({"type": "assistant", "session_id": sid, "parent_tool_use_id": None,
 out({"type": "user", "session_id": sid, "message": {"content": [
     {"type": "tool_result", "tool_use_id": "t1", "content": "orient ok"}]}})
 
-def result(subtype, reason):
-    out({"type": "result", "subtype": subtype, "is_error": subtype != "success",
-         "num_turns": 3, "total_cost_usd": 0.0123, "session_id": sid,
-         "terminal_reason": reason, "result": "done here",
-         "permission_denials": [{"tool_name": "Bash"}]})
+def result(subtype, reason, **extra):
+    ev = {"type": "result", "subtype": subtype,
+          "is_error": subtype != "success",
+          "num_turns": 3, "total_cost_usd": 0.0123, "session_id": sid,
+          "terminal_reason": reason, "result": "done here",
+          "permission_denials": [{"tool_name": "Bash"}]}
+    ev.update(extra)
+    out(ev)
 
 mode = os.environ.get("FAKE_CLAUDE_MODE", "wait")
 if mode == "exit":
     result("success", "completed")
     sys.exit(0)
+# Capped runs, shaped like Claude Code 2.1.332's result schema (subtype
+# error_max_turns / error_max_budget_usd, terminal_reason max_turns /
+# budget_exhausted, an errors list, no "result" text).
+if mode == "max_turns":
+    result("error_max_turns", "max_turns", result=None, stop_reason=None,
+           errors=["Reached maximum number of turns (3)"])
+    sys.exit(1)
+if mode == "budget":
+    result("error_max_budget_usd", "budget_exhausted", result=None,
+           stop_reason=None, errors=["Reached maximum budget ($0.01)"])
+    sys.exit(1)
 
 def on_int(signum, frame):
     result("error_during_execution", "aborted_tools")
@@ -70,7 +84,9 @@ while time.time() < deadline:
 '''
 
 
-class SquadRuntimeTest(CLITestCase):
+class SquadRuntimeCase(CLITestCase):
+    """Fake claude on PATH-less ``PM_CLAUDE_BIN``, project demo, squad api."""
+
     def setUp(self):
         super().setUp()
         self.home = os.path.join(self.tmp, "home")
@@ -166,6 +182,8 @@ class SquadRuntimeTest(CLITestCase):
     def allowed(argv):
         return argv[argv.index("--allowedTools") + 1:]
 
+
+class SquadRuntimeTest(SquadRuntimeCase):
     # ------------------------------------------------------------ dry run
 
     def test_dry_run_broad_default(self):
