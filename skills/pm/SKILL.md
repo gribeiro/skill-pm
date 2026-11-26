@@ -69,7 +69,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint and totals: `done`/`total`, `avg_cycle_seconds` (first `in_progress` to last `done`), `rework_rate` (done tasks with rework / done), `success_rate` (ok runs / finished runs), plus per-task `cycle_seconds`, `runs`, `rework`, `outcomes`, the 5 slowest and reworked tasks (default: the active sprint, else all) |
-| `pm serve --ensure [--port 8765]` | make sure the local board server is running (reuses the recorded one, else starts it detached, trying the next ports if 8765 is taken); `--json`: `{url, pid, port, reused}` |
+| `pm serve --ensure [--port 8765]` | make sure the local board server is running (reuses the recorded one, else starts it detached, trying the next ports if 8765 is taken); `--json`: `{url, pid, port, reused, restarted}` |
 | `pm serve --status` | whether that server is running, and its URL |
 | `pm serve --stop` | stop it; `--json`: `{stopped, pid}` |
 
@@ -83,7 +83,7 @@ pm orient --json
 pm recover --json
 ```
 
-- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails, mention the error in one line and carry on; the user can still steer through chat.
+- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). `--ensure` restarts a server that runs older code than the checkout (`restarted` in its output). Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails, mention the error in one line and carry on; the user can still steer through chat.
 
 - **Not a git repo:** say so, and offer to work on a repo the user names (look for likely ones under `~/projects`). Workers need a repo.
 - **Repo with no commits:** workers can't branch from it. Offer to make an initial commit.
