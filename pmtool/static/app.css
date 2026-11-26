@@ -129,13 +129,11 @@ button.link { background: none; border: 0; color: inherit; text-decoration: unde
 .filter-count { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #filter-clear { white-space: nowrap; font-size: 13px; }
 @media (max-width: 640px) {
-  .filter-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; }
-  #filter-q { flex: 0 0 8rem; width: 8rem; }
-  /* Clear right after the box; the chips follow (the cut-off one hints that
-     the row scrolls) and the count comes last. */
-  #filter-clear { order: 1; }
-  .chips { order: 2; }
-  .filter-count { order: 3; }
+  /* Inside the phone "Filters" disclosure (phone.js): the box on its own
+     line, then the chips, the count and Clear. */
+  .filter-row { gap: 8px; }
+  #filter-q { flex: 1 1 100%; width: auto; min-height: 40px; font-size: 16px; }
+  .chip { min-height: 36px; min-width: 40px; }
 }
 
 /* Board */
@@ -319,6 +317,62 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
   .runs-table td.verdict:not(:empty)::before { content: "Verdict: "; color: var(--muted); }
   h1 { font-size: 18px; }
   .views a { padding: 4px 8px; }
+}
+
+/* Phone layout (phone.js). Header: one row (Board/Squads, Needs you,
+   Filters, Activity, live dot; the title is kept for screen readers), the
+   pickers and search fold into the Filters disclosure, and a lane bar sits
+   under the row. Lanes are full width and snap. */
+@media (max-width: 640px) {
+  .bar { flex-wrap: nowrap; gap: 6px; padding-block: 6px; }
+  header.top h1, #live-text { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .views { gap: 2px; flex: none; }
+  .views a { display: inline-flex; align-items: center; min-height: 40px; }
+  .bar .toggle { min-height: 40px; padding: 4px 8px; flex: none; white-space: nowrap; }
+  .toggle svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+  #activity-toggle { font-size: 0; gap: 0; min-width: 40px; justify-content: center; }
+  .filters-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .filters-toggle { min-width: 40px; justify-content: center; }
+  .filters-toggle .count { background: var(--accent-soft); color: var(--accent); }
+  .filters-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .live { flex: none; padding: 0 2px; }
+  .bar .summary { flex: 1 1 0; min-width: 0; }
+  header.top:not(.filters-open) label.filter, header.top:not(.filters-open) .filter-row { display: none; }
+  .filters-open .bar { flex-wrap: wrap; }
+  .filters-open label.filter { order: 10; flex: 1 1 100%; justify-content: space-between; gap: 12px; }
+  .filters-open label.filter select { flex: 1 1 auto; max-width: 70%; min-height: 40px; font-size: 16px; }
+  .lane-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 0 16px 6px; }
+  .lane-tab { min-height: 44px; min-width: 0; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 12px; line-height: 1.2; background: transparent; }
+  .lane-tab-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lane-tab-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+  .lane-tab.blocked .lane-tab-name { color: var(--blocked); }
+  .lane-tab[aria-current="true"] { background: var(--accent); border-color: var(--accent); }
+  .lane-tab[aria-current="true"] .lane-tab-name, .lane-tab[aria-current="true"] .lane-tab-count { color: var(--accent-fg); }
+  main .wrap { padding-top: 10px; }
+  .board { scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .lane { flex: 0 0 100%; max-width: none; scroll-snap-align: start; scroll-snap-stop: always; }
+  /* The sprint strip: one tappable line (name, done count, thin bar). */
+  .sprint-strip { position: relative; margin-bottom: 10px; }
+  .sprint-strip:not(.compact) .sprint-head { padding-right: 40px; }
+  .sprint-strip.compact { flex-direction: row; align-items: center; gap: 10px; padding: 0 0 0 12px; }
+  .sprint-strip.compact > :not(.sprint-head):not(.sprint-bar):not(.sprint-toggle) { display: none; }
+  .compact .sprint-head { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; gap: 8px; }
+  .compact .sprint-head h2 { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .compact .sprint-status, .compact .sprint-dates { display: none; }
+  .compact .sprint-count { margin-left: 0; white-space: nowrap; font-size: 12px; }
+  .compact .sprint-bar { flex: 1 1 48px; min-width: 40px; height: 6px; }
+  .sprint-toggle { flex: none; width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--muted); }
+  .sprint-toggle::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+  .sprint-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--t); }
+  .sprint-strip:not(.compact) .sprint-toggle { position: absolute; top: 2px; right: 2px; }
+  .sprint-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  /* The needs-you strip: the first three rows, then "Show all N". */
+  .needs-strip { margin-bottom: 10px; }
+  .needs-strip.capped .needs-list > li:nth-child(n+4) { display: none; }
+  .needs-more { width: 100%; min-height: 40px; margin-top: 4px; color: var(--you); font-weight: 600; background: transparent; border-style: dashed; }
+}
+@media (min-width: 440px) and (max-width: 640px) {
+  .filters-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
 }
 
 /* Activity feed (feed.js): a rail beside the board at >= 1280px, a drawer below */
