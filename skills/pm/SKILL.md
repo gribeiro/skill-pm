@@ -65,7 +65,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
 | `pm status --all` / `pm status --squads` | one standup across every project (needs-you first) / one line per squad of this project |
-| `pm gc [--apply]` | list worker worktrees under `~/projects/.pm-worktrees/<project>/` that are merged or gone; `--apply` removes those (never unmerged, dirty or active ones, nor an existing squad's `_squad-NAME` integration worktree) |
+| `pm gc [--apply]` | list worker worktrees under `~/projects/.pm-worktrees/<project>/` that are merged or gone; `--apply` removes those (never unmerged, dirty or active ones, nor an existing squad's `_squad-NAME` integration worktree unless `--squads`: then a merged, clean one whose squad has nothing in progress or in review goes, keeping the squad, its tasks and its branch); an emptied project directory is removed too |
 | `pm run start SLUG [--model M] [--note TEXT] [--force]` | record that a worker started on a task (errors if a run is still open; `--force` abandons it) |
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
@@ -214,7 +214,7 @@ The default `/pm` when the project has squads, or once you decide to create them
 5. **Unblock:** escalations are supervisor-level tasks (`pm next --squad - --json`) and blocked squad tasks with owner `pm` (counted as `escalations` in `pm status --squads`; "needs you" there is the user's). To answer: `pm task update <esc> --notes "<decision>"`, then `pm task move <esc> done`. Work for another squad: `pm task add <slug> ... --squad <owner>` and `pm task update <esc> --deps <slug>`; when `<slug>` is done, `pm squad integrate <owner>`, and only then move `<esc>` to `done`, so the waiting squad starts from a `<base>` that has the code. Unblock a blocked task with `pm task move <slug> backlog --owner pm`. A question only the user can answer: owner `you`, as in step 4.
 6. **Integrate:** when a squad has new work (tasks `done` with notes `Merged into squad/<name>`), `pm squad integrate <name> --json`, one squad at a time (with `auto_merge` off, list it under **Needs you** instead). On a conflict: `git -C <integration worktree> merge <base>`, resolve, run `test_cmd`, commit, integrate again.
 7. **Dead or stopped lead:** `pm squad ps` marks a lead whose process is gone `stopped`. If its squad has open work, `pm squad resume <name> --message "<what changed>; run pm recover --squad <name> and continue"` (a squad never really launched has no session: `pm squad launch` it). An exited lead sees new answers or tasks only when resumed; to redirect a running one, `pm squad stop <name>`, then resume it with the change.
-8. **Close:** when no squad has anything ready or running, integrate what's left, close the sprint (*Sprints*), seed the next one and resume the leads.
+8. **Close:** when no squad has anything ready or running, integrate what's left, close the sprint (*Sprints*), seed the next one and resume the leads. When the goal is done and every squad is integrated, `pm gc --squads --apply` removes the integration worktrees and keeps the squads (the next `pm merge --into squad/NAME` re-creates one).
 
 ### Squad-lead mode
 
