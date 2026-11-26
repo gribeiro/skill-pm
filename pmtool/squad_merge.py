@@ -14,10 +14,10 @@ Behaviour:
 - A merge into a squad branch runs ``test_cmd`` in the integration
   worktree, rolls back on failure, marks the task done and deletes the
   worker branch and worktree, like ``pm merge``. It is never pushed.
-- ``pm squad integrate`` refuses when the squad branch has nothing new,
-  would conflict, or fails ``test_cmd`` on the trial merge; otherwise it
-  merges into the base in the main checkout (tests again, rollback on
-  failure), keeps ``squad/<name>`` for further work, and pushes the base
+- ``pm squad integrate`` refuses when the squad branch has nothing new or
+  would conflict (a merge check, no trial test run); otherwise it merges
+  into the base in the main checkout, runs ``test_cmd`` once there (base
+  rolled back on failure), keeps ``squad/<name>`` for further work, and pushes the base
   only through the usual ``auto_push`` path.
 
 Registered from :mod:`pmtool.squad_cli` (``pm squad integrate``);
@@ -52,10 +52,6 @@ def _require_squad(ctx, name):
 def _tests_brief(tests):
     return ({"returncode": tests["returncode"], "seconds": tests["seconds"]}
             if tests else None)
-
-
-def _tail(output, n=30):
-    return "\n".join(output.splitlines()[-n:])
 
 
 # ---------------------------------------------------------------- merge --into
@@ -142,7 +138,9 @@ def cmd_integrate(ctx, args):
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
 
-    rv = gitops.review(root, base, sbranch, test_cmd=test_cmd)
+    # Merge check only: the tests run once, after the real merge below
+    # (merge_branch rolls the base back if they fail).
+    rv = gitops.review(root, base, sbranch)
     if rv["commits"] == 0:
         raise PMError("%s has no commits that are not on %s; nothing to "
                       "integrate" % (sbranch, base))
@@ -152,19 +150,12 @@ def cmd_integrate(ctx, args):
                       "retry" % (sbranch, base,
                                  ", ".join(rv["merge"]["conflicts"]),
                                  base, sbranch))
-    if rv["tests"] is not None and rv["tests"]["returncode"] != 0:
-        raise PMError("tests failed on %s merged into %s (rc %s); not "
-                      "integrating. Test output tail:\n%s"
-                      % (sbranch, base, rv["tests"]["returncode"],
-                         _tail(rv["tests"]["output"])))
-
     r = gitops.merge_branch(root, base, sbranch, test_cmd=test_cmd,
                             keep_branch=True,
                             message="Merge %s into %s" % (sbranch, base))
     tests = _tests_brief(r["tests"])
     review = {"commits": rv["commits"], "files": len(rv["files"]),
-              "log": rv["log"],
-              "tests": _tests_brief(rv["tests"])}
+              "log": rv["log"]}
     push = None
     if proj.get("auto_push") and not args.no_push:
         push = cli._push_base(ctx, root, base, None, r)

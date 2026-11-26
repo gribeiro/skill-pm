@@ -848,14 +848,18 @@ def cmd_review(ctx, args):
     branch = t["branch"] or "pm/" + t["slug"]
     if not gitops.branch_exists(root, branch):
         raise PMError("branch %r does not exist in %s" % (branch, root))
+    target = _review_target(ctx, t, root, base, args.against)
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
     test_target = "branch" if args.test_branch_only else "merge"
-    r = gitops.review(root, base, branch, test_cmd=test_cmd,
+    r = gitops.review(root, target, branch, test_cmd=test_cmd,
                       test_target=test_target)
+    r["target"] = target
+    r["base"] = base
     summary = {
         "branch": branch,
         "base": base,
+        "target": target,
         "commits": r["commits"],
         "files": len(r["files"]),
         "merge_clean": r["merge"]["clean"],
@@ -885,7 +889,7 @@ def cmd_review(ctx, args):
             "merge" if r["tests"]["target"] == "merge" else "branch alone",
             rc, r["tests"]["seconds"])
     lines = ["review %s vs %s: %d commit(s), %d file(s), merge %s, %s"
-             % (branch, base, r["commits"], len(r["files"]),
+             % (branch, target, r["commits"], len(r["files"]),
                 "clean" if r["merge"]["clean"] else "CONFLICTS", tests)]
     lines += ["  " + l for l in r["log"]]
     if r["diff_stat"]:
@@ -906,6 +910,25 @@ def cmd_review(ctx, args):
         lines.append("test output (last %d lines):" % len(tail))
         lines += ["  " + l for l in tail]
     return data, "\n".join(lines)
+
+
+def _review_target(ctx, t, root, base, against=None):
+    """Branch ``pm review`` checks the merge against.
+
+    ``--against`` wins; otherwise a squad task's integration branch
+    ``squad/<name>`` once it exists (that is what ``pm merge --into`` will
+    hit), else the base.
+    """
+    if against:
+        if not gitops.branch_exists(root, against):
+            raise PMError("--against branch %r does not exist in %s"
+                          % (against, root))
+        return against
+    if t.get("squad"):
+        sbranch = "squad/" + t["squad"]
+        if gitops.branch_exists(root, sbranch):
+            return sbranch
+    return base
 
 
 def _scope_check(ctx, t, files):
@@ -1170,7 +1193,12 @@ def register_git(sub):
     r.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command")
     r.add_argument("--test-branch-only", action="store_true",
-                   help="test the branch alone instead of merged into base")
+                   help="test the branch alone instead of merged into "
+                        "the target")
+    r.add_argument("--against", metavar="BRANCH",
+                   help="check the merge against BRANCH (default: the "
+                        "task's squad/NAME branch if it exists, else the "
+                        "base)")
     m = add_command(sub, "merge", cmd_merge,
                     "merge a reviewed task branch into the base")
     m.add_argument("slug")
