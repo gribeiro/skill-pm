@@ -26,6 +26,7 @@ var PROJECTS_EVERY = 15; // refetch the project list every N quiet polls
 var STORE_KEY = "pm-local-board:project";
 var pollTimer = null;
 var polling = false;
+var renamed = {}; // old project name -> current name (GET /api/projects)
 
 function readStore() {
   try { return window.localStorage.getItem(STORE_KEY); } catch (e) { return null; }
@@ -39,6 +40,13 @@ function writeStore(v) {
 function pickProject(names) {
   var want = state.ready ? state.project : (state.urlProject || readStore());
   if (want === ALL && needsProject()) want = null;
+  // `pm project rename` moved it: follow it (project-rename.js tells the user).
+  var moved = want && want !== ALL && renamed[want];
+  if (moved && names.indexOf(want) < 0 && names.indexOf(moved) >= 0) {
+    if (ui.projectRenamed) ui.projectRenamed(want, moved);
+    writeStore(moved);
+    return moved;
+  }
   if (want !== null && (want === ALL ? names.length !== 1 : names.indexOf(want) >= 0)) {
     return want;
   }
@@ -57,6 +65,7 @@ function applyTasks(tasks) {
 function loadProjects() {
   return api("GET", "/api/projects").then(function (data) {
     state.projects = (data && data.projects) || [];
+    renamed = (data && data.renamed) || {};
     var names = state.projects.map(function (p) { return p.name; });
     var next = pickProject(names);
     if (next !== state.project) switchProject(next, false);
@@ -236,6 +245,10 @@ function step() {
   return api("GET", q).then(function (data) {
     if (gen !== state.gen) return true;
     var events = (data && data.events) || [];
+    if (data.renamed_to) { // the project was renamed: reload under its new name
+      renamed[state.project] = data.renamed_to;
+      return loadProjects().then(function () { return refresh(); }).then(function () { return false; });
+    }
     if (data.latest_id < state.latestId) {
       // The store was reset or replaced: start over.
       state.latestId = data.latest_id;

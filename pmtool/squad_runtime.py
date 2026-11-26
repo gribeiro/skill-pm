@@ -534,13 +534,17 @@ def lead_env(base=None):
 
     ``env`` is ``base`` (default ``os.environ``) minus the parent Claude
     session's variables (``ENV_DROP``/``ENV_DROP_PREFIXES``), plus
-    ``overrides``: ``PM_DB`` (absolute) and ``PM_HOME`` (absolute, if set).
+    ``overrides``: ``PM_DB`` (absolute), ``PM_HOME`` (absolute, if set)
+    and ``PM_AGENT=1``, which marks the process tree as an agent's so it
+    can't grant plugin trust (``pmtool.plugin_trust``). Squad leads,
+    ``pm worker`` runs and the request assistant all get this env.
     ``dropped`` is the sorted names removed (never their values).
     """
     base = dict(os.environ if base is None else base)
     dropped = sorted(k for k in base if _env_dropped(k))
     env = {k: v for k, v in base.items() if not _env_dropped(k)}
-    overrides = {"PM_DB": os.path.abspath(str(db.db_path()))}
+    overrides = {"PM_DB": os.path.abspath(str(db.db_path())),
+                 "PM_AGENT": "1"}
     if base.get("PM_HOME"):
         overrides["PM_HOME"] = state_dir()
     env.update(overrides)

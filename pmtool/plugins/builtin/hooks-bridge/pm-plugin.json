@@ -16,6 +16,8 @@
       "type": "array",
       "default": [],
       "scope": "global",
+      "trusted": true,
+      "set_with": "pm hooks add|remove PATH",
       "description": "hooks.json files to run, each {\"path\": absolute path, \"digest\": \"sha256:...\"}; add them with `pm hooks add PATH`"
     }
   }
