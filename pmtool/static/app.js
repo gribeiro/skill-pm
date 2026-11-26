@@ -20,6 +20,7 @@
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
 //   deps.js    the detail sheet's Depends on / Blocks lists
 //   reconcile.js  keeping nodes across renders; the "ago" labels
+//   burnup.js  the sprint strip's burn-up graph (/api/burnup)
 //   create.js  the New task dialog (C, the Backlog "+"), POST /api/tasks
 // Classic scripts, not modules: theme.js (the System/Light/Dark switch, run
 // in <head> before the first paint) and stale.js (the "server is older" banner).
@@ -41,6 +42,7 @@ import { bindFilter, renderFilters } from "/filter.js";
 import { bindKeys } from "/keys.js";
 import { bindPhone } from "/phone.js";
 import { bindAgo } from "/reconcile.js";
+import { bindBurnup, onEvents as burnupEvents } from "/burnup.js";
 import { bindCreate } from "/create.js";
 
 Object.assign(ui, {
@@ -70,6 +72,11 @@ bindFeed(openDetail);
 bindFilter();
 bindKeys();
 bindPhone();
+// The burn-up graph: its fold toggle, and each poll's events after the above.
+bindBurnup();
+ui.onEvents = (function (base) {
+  return function (events) { base(events); burnupEvents(events); };
+})(ui.onEvents);
 bindCreate();
 
 // In-page navigation for links marked data-route (plain links still work).

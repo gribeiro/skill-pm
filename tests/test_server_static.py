@@ -22,6 +22,7 @@ MODULES = ("app.js", "core.js",
            "keys.js",
            "phone.js",
            "reconcile.js",
+           "burnup.js",
            "create.js")
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js", "theme.js")

@@ -134,9 +134,11 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and their summary |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint |
+| `pm stats --burnup [--sprint NAME]` | a sprint's burn-up series: scope, started and completed over time |
 
 - Runs are stored as `run_start` and `run_finish` events, numbered per task from 1. A task has at most one open run: `pm run start` refuses while one is open unless `--force`, which first closes it as `abandoned`. `pm merge` closes the open run as `ok`.
 - `pm stats` reports done/total, average cycle time, rework rate and run success rate, then the slowest and reworked tasks (default: the active sprint, else all).
+- `pm stats --burnup` replays the event log for one sprint (default: the active one): at each point, the tasks in the sprint (scope, counting tasks added, moved out, deleted or carried over where they were), those ever started (moved to `in_progress`, or done), and those done (a reopened task drops out). The step is picked from the sprint's span (minutes, hours or days; at most 49 points), a closed sprint ends at its close and still counts the tasks it carried over, and with `--json` a closed sprint also gets an `ideal` line (0 at the start to the final scope at the close). No migration: it reads existing events.
 
 ### Git: review, test, merge, recover, gc
 
@@ -216,6 +218,7 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 - **Cards** show the priority, owner and notes (clamped to 2 lines). They say "waits on X" only for unfinished dependencies (red, "(blocked)", when one is blocked) and hide a `pm/<slug>` branch. Run badges show "running · run N · 12m" for an open worker run, "rework N", and a red "last run failed", kept current from `GET /api/stats`.
 - **Closed sprints are hidden** by default: the Sprint picker lists only the active and planned sprints, and "All sprints" leaves out closed sprints' tasks (lanes, counts, the needs-you strip, search). The sprint strip says "N closed sprints hidden" with a Show button, and a "Show closed" checkbox next to the picker (remembered in the browser; only there when the project has closed sprints) brings them back, with their retros. If only closed sprints' tasks are left, the board says so instead of showing empty lanes. The Activity feed, the detail sheet's Sprint select and the Squads page are not affected.
 - **The sprint strip** above the lanes: the sprint's name, status, start or close date and goal, a stacked progress bar (done, review, in progress, blocked, with "11/15 done"), average cycle time, success and rework, and a closed sprint's retro.
+- **The burn-up graph** at the bottom of the sprint strip: scope (solid line), started (dashed) and completed (filled) over the sprint, plus a dotted ideal pace for a closed sprint, with a one-line summary ("5 of 8 done, 6 started; scope went from 6 to 8") that is also its text alternative and a table for screen readers. "Burn-up" folds it to the summary (remembered in the browser). It shows for a started or closed sprint, from `GET /api/burnup`, refetched only when task or sprint events arrive for an open sprint.
 - **The "Needs you" strip** (see below): its first 5 rows (3 on phones), then "Show all N" / "Show fewer".
 - **The detail sheet** (click a card): fields, notes, "Depends on" and "Blocks" (each a button that opens that task), a Sprint select, a Runs table (#, model, started, duration, outcome, verdict and note), and the task's recent events as sentences, with "Show older".
 - **The Activity feed:** the last 50 events of the selected project as sentences with task titles ("Merged *X* into main (fe0a4bb)", "You edited *X* on the board: priority → P0"). It is a right rail at 1280 px and wider, and a header drawer below that; rows open the task's sheet.
@@ -275,6 +278,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `GET /api/squads/<project>/<name>` | one such row |
 | `GET /api/info` | `{pid, db, url, build}` of this server |
 | `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes` or `sprint` (`""` = no sprint; unknown or closed: 400) |
+| `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.

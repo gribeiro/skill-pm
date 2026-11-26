@@ -1,0 +1,113 @@
+"""``GET /api/burnup`` and the board's burn-up graph (static/burnup.js)."""
+
+import json
+import re
+
+from pmtool import burnup, db
+from tests.test_server import ServerTestCase
+
+
+class TestBurnupEndpoint(ServerTestCase):
+    def setUp(self):
+        super().setUp()
+        conn = db.connect()
+        db.add_sprint(conn, "alpha", "S1")
+        db.add_sprint(conn, "alpha", "S2")
+        db.update_task(conn, "alpha", "api", sprint="S1")
+        db.start_sprint(conn, "alpha", "S1")
+        db.update_task(conn, "alpha", "api", status="in_progress")
+        db.update_task(conn, "alpha", "ui", sprint="S1")
+        db.close_sprint(conn, "alpha", "S1", carry_to="S2")
+        db.start_sprint(conn, "alpha", "S2")
+        conn.close()
+
+    def expected(self, sprint):
+        conn = db.connect()
+        try:
+            return json.loads(json.dumps(burnup.burnup(conn, "alpha",
+                                                       sprint)))
+        finally:
+            conn.close()
+
+    def test_named_closed_sprint(self):
+        data = self.get("/api/burnup?project=alpha&sprint=S1")
+        self.assertEqual(data, self.expected("S1"))
+        self.assertEqual((data["sprint"], data["status"]), ("S1", "closed"))
+        # Both tasks were carried to S2 at close, and still count for S1.
+        self.assertEqual(data["totals"],
+                         {"scope": 2, "started": 1, "completed": 0})
+        self.assertIsNotNone(data["ideal"])
+        self.assertEqual(self.get("/api/burnup?project=alpha&sprint=%20S1"),
+                         data)
+
+    def test_default_is_the_active_sprint(self):
+        for q in ("", "&sprint=", "&sprint=%20"):
+            data = self.get("/api/burnup?project=alpha" + q)
+            self.assertEqual((data["sprint"], data["status"]),
+                             ("S2", "active"))
+            self.assertEqual(data["points"][-1]["scope"], 2)
+            self.assertEqual(set(data["points"][0]),
+                             {"t", "scope", "started", "completed"})
+            self.assertIn(data["unit"], ("minute", "hour", "day"))
+
+    def test_errors(self):
+        for q, status in (("", 400), ("?project=ghost", 404),
+                          ("?project=alpha&sprint=nope", 404),
+                          ("?project=alpha&sprint=all", 400),
+                          ("?project=beta", 400)):
+            with self.subTest(q=q):
+                data = self.get("/api/burnup" + q, status=status)
+                self.assertIn("error", data)
+        self.get("/api/burnup/alpha", status=404)
+
+    def test_post_is_not_allowed(self):
+        resp, _ = self.request("POST", "/api/burnup?project=alpha", body={},
+                               headers={"Content-Type": "application/json"})
+        self.assertIn(resp.status, (404, 405))
+
+
+class TestBurnupStatic(ServerTestCase):
+    def test_section_sits_in_the_sprint_strip_and_starts_hidden(self):
+        _, html = self.request("GET", "/")
+        strip = re.search(rb'<section class="sprint-strip".*?</section>\s*'
+                          rb'<section class="needs-strip"', html, re.S)
+        self.assertIsNotNone(strip)
+        m = re.search(rb'<section[^>]*\bid="burnup"[^>]*>', strip.group(0))
+        self.assertIsNotNone(m)
+        self.assertIn(b"hidden", m.group(0))
+        self.assertIn(b'id="burnup-summary"', strip.group(0))
+        # The fold toggle is a real button that says what it controls.
+        b = re.search(rb'<button[^>]*\bid="burnup-toggle"[^>]*>', html)
+        self.assertIsNotNone(b)
+        self.assertIn(b'aria-expanded="true"', b.group(0))
+        self.assertIn(b'aria-controls="burnup-body"', b.group(0))
+
+    def test_module_exports_and_wiring(self):
+        _, js = self.request("GET", "/burnup.js")
+        for name in (b"renderBurnup", b"onEvents", b"bindBurnup",
+                     b"summary"):
+            self.assertIn(b"export function " + name, js)
+        self.assertIn(b"/api/burnup?project=", js)
+        # Inline SVG from DOM calls, with a text alternative and a table.
+        self.assertIn(b"createElementNS(SVG", js)
+        self.assertIn(b'"aria-labelledby": "burnup-summary"', js)
+        self.assertIn(b'el("table", "sr-only")', js)
+        # The fold choice is remembered, guarded for blocked storage.
+        self.assertIn(b"localStorage.getItem(STORE_KEY)", js)
+        self.assertIn(b"catch (e)", js)
+        # The legend tells the lines apart by dash, not only by colour.
+        self.assertRegex(js, rb'key: "started", label: "Started", '
+                             rb'dash: "[0-9 ]+"')
+        _, sprint = self.request("GET", "/sprint.js")
+        self.assertIn(b'import { renderBurnup } from "/burnup.js";', sprint)
+        self.assertIn(b"renderBurnup(sc.sprint, inSquad);", sprint)
+        _, app = self.request("GET", "/app.js")
+        self.assertIn(b"bindBurnup();", app)
+        self.assertIn(b"burnupEvents(events)", app)
+
+    def test_series_lines_use_contrast_checked_tokens(self):
+        _, css = self.request("GET", "/app.css")
+        for cls, token in ((b"scope", b"muted"), (b"started", b"focus"),
+                           (b"completed", b"accent"), (b"ideal", b"border")):
+            self.assertRegex(css, rb"\.burnup \.line\." + cls +
+                             rb" \{ stroke: var\(--" + token + rb"\)")
