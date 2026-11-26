@@ -534,6 +534,23 @@ button.feed-row:hover { background: var(--lane); border-color: var(--line); }
 .stale-banner code { font-family: var(--font-mono); background: var(--card); color: var(--fg); padding: 1px 6px; border-radius: 4px; }
 .pm-stale .live { display: none; }
 
+/* code.js: the cards' git chip and the detail sheet's Code section */
+.run-chip.code { color: var(--muted); border-color: var(--border); font-weight: 500; }
+.run-chip.code.merged { color: var(--accent); border-color: currentColor; }
+.code-box { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.code-line { overflow-wrap: anywhere; }
+.code-box code { font-family: var(--font-mono); font-size: 12px; }
+.code-branch { background: var(--lane); padding: 0 5px; border-radius: 4px; }
+.code-sha { color: var(--accent); }
+.code-commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.code-commits li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 2px 8px; align-items: baseline; }
+.code-subject { overflow-wrap: anywhere; }
+.code-commits time { color: var(--muted); font-family: var(--font-mono); white-space: nowrap; }
+.code-cmd { display: flex; align-items: flex-start; gap: 8px; }
+.code-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: var(--lane); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; user-select: all; }
+.code-cmd button { flex: none; min-height: 24px; }
+@media (max-width: 640px), (pointer: coarse) {
+  .code-cmd button { min-height: 44px; min-width: 44px; }
 /* quick.js: the S/P/A pickers and the card menu (in .move-menu's box);
    undo.js: the toast with Undo */
 .quick-menu { min-width: 200px; }
