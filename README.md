@@ -1,6 +1,35 @@
 # claude-pm
 
-An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and it:
+An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and Claude plans the goal into tasks, runs worker agents on them in their own git worktrees, reviews and merges their branches, and keeps going until the goal is done.
+
+It has three parts that share one SQLite database:
+
+- **The `pm` CLI** (`bin/pm`, package `pmtool/`): a standard-library-only Python tool that holds all state (projects, sprints, tasks, worker runs, squads and an event log) and wraps the git work (review, merge, recover, clean up).
+- **The `/pm` skill** (`skills/pm/SKILL.md`): the instructions that make Claude the project manager. It does everything through the `pm` CLI. The skill file is the source of truth for how the PM behaves; this README only summarizes it.
+- **The board** (`pm serve`): a local web page over the same database, where you watch progress and steer by editing tasks.
+
+## Install
+
+```sh
+./install.sh
+```
+
+This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bin/pm`, so editing them here changes the installed ones. An existing non-symlink at either path is moved to a `.bak.<timestamp>` backup. It's safe to run again. If `~/.local/bin` isn't on your `PATH`, it says so. Start a new Claude Code session to pick up the skill.
+
+The CLI also runs as `python3 -m pmtool`.
+
+## Quick start
+
+1. In a git repo, start Claude Code and type `/pm <goal>`, for example `/pm add input validation to the signup form`.
+2. The PM reads the repo, splits the goal into prioritized tasks with checkable done definitions, groups them into sprints (one active, the next ones planned), and shows you the plan with the board link. It does not wait for a go-ahead.
+3. It starts the board with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). Open it to watch the lanes move.
+4. Ready tasks go to worker agents, each on a `pm/<task>` branch in its own worktree under `~/projects/.pm-worktrees/<project>/`. As each finishes, the PM reviews the branch, merges it if it passes, and starts whatever became ready.
+5. Steer from the board (move a card, change a priority, set the owner to `you`) or in the chat (`/pm status`, `/pm stop`, `/pm merge <task>`). See [Steering it](#steering-it).
+6. When the goal's tasks are done or nothing is ready, it gives a final report. Run `/pm` again later to carry on with open work.
+
+## How `/pm` works
+
+`skills/pm/SKILL.md` is the source of truth; this is the short version. Run `/pm <goal>` in any git repo and it:
 
 1. reads the repo and splits the goal into prioritized tasks with checkable done definitions, grouped into sprints (one active, the next ones planned),
 2. records them in a local task store (the `pm` CLI) and shows them on a local kanban board (`pm serve`, started by `/pm`),
@@ -12,7 +41,15 @@ An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git
 
 It doesn't ask before starting workers or merging. It does ask before pushing (unless `auto_push` is on: then it pushes the base after each merge) or opening PRs, before anything that would discard unmerged work, about non-trivial merge conflicts, and when a goal is too ambiguous to plan. It never touches your uncommitted changes.
 
-## Steering it
+Each worker start and its reviewed outcome are recorded as a run (`pm run start`, `pm run finish`), which is what `pm stats`, the sprint retro and the board's run badges count. After a lost session, the PM runs `pm recover` to sort out tasks left `in_progress` (see [Git: review, test, merge, recover, gc](#git-review-test-merge-recover-gc)).
+
+### Project settings
+
+- **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
+- **`auto_push`** is a per-project flag (default off). When on, `pm merge` pushes the base branch (only it, never forced) to its upstream, or `origin`, after each successful merge; `--no-push` skips one. If a push is rejected or fails, the merge stays, a `push_failed` event is logged and later merges don't push until you run `pm project set --auto-push` again.
+- **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`.
+
+### Steering it
 
 You intervene through the local board or the chat. Board edits go straight into the task store; the PM re-reads state with `pm status`/`pm task show` before every decision (starting a worker, merging, each time a worker finishes), and treats your edits as instructions:
 
@@ -23,7 +60,7 @@ You intervene through the local board or the chat. Board edits go straight into 
 - **Turn off `auto_merge`** (`pm project set --no-auto-merge`, or ask the PM): passing branches wait in `review` with owner `you`; reply `/pm merge <task>` to merge one.
 - **`/pm stop`:** no new workers start; running ones finish and are reviewed.
 
-## Skill commands
+### Skill commands
 
 | command | does |
 |---|---|
@@ -37,91 +74,300 @@ You intervene through the local board or the chat. Board edits go straight into 
 | `/pm stop` | stop starting new workers |
 | `/pm squad-lead <name>: <goal>` | run as a squad's lead (started headless by `pm squad launch`, not typed by you) |
 
-**Squads.** A small goal runs as above, with one PM. A large goal that splits along component boundaries (own paths, a small interface between them) gets squads: `/pm` becomes the **supervisor**. It creates the squads with their scopes, seeds each one's tasks, launches a headless lead per squad (`pm squad launch`), watches them (`pm status --squads`: per squad, needs-you and escalations, i.e. blocked tasks with owner `pm`; `pm squad ps`), answers their escalations, and merges each squad's branch into the base (`pm squad integrate`). Each lead runs the normal sprint loop on its own squad's tasks, merges its workers into `squad/<name>` (never the base, never pushed), and escalates cross-squad needs to the supervisor as supervisor-level tasks in the DB. A walkthrough is in `docs/squad-skill-dry-run.md`.
+### Modes
+
+- **Single PM** (the default): everything above, one PM for the whole goal.
+- **Supervisor:** a large goal that splits along component boundaries (own paths, a small interface between them) gets squads, and `/pm` becomes the supervisor. It creates the squads with their scopes, seeds each one's tasks, launches a headless lead per squad (`pm squad launch`), watches them (`pm status --squads`: per squad, needs-you and escalations, i.e. blocked tasks with owner `pm`; `pm squad ps`), answers their escalations, and merges each squad's branch into the base (`pm squad integrate`). `/pm` with no argument is the supervisor whenever the project has squads.
+- **Squad lead** (`/pm squad-lead <name>: <goal>`): each lead runs the normal sprint loop on its own squad's tasks, merges its workers into `squad/<name>` (never the base, never pushed), and escalates cross-squad needs to the supervisor as supervisor-level tasks in the DB.
+
+A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads](#squads).
 
 ## The `pm` CLI
 
-`bin/pm` is a standard-library-only Python CLI that holds all task state. Every command takes `-p/--project NAME` (default: the git repo's directory name, also from inside a linked worktree), `--repo PATH`, and `--json` (one JSON document; errors exit 2 with `{"error": ...}`).
+`bin/pm` is a standard-library-only Python CLI that holds all task state. Every command takes `-p/--project NAME` (default: the git repo's directory name, also from inside a linked worktree), `--repo PATH` (default: cwd), and `--json` (one JSON document; errors exit 2 with `{"error": ...}`). `pm --version` prints the version; `pm <command> --help` lists each command's flags.
+
+**Database:** SQLite at `~/.claude/pm/pm.db`, created and migrated on first use. Set `PM_DB=/path/to/file.db` to use another one (the tests do this). `PM_HOME`, if set, is where `pm serve --ensure` and the squad leads keep their state files; it defaults to the directory holding the database.
+
+### Project and tasks
 
 | command | does |
 |---|---|
-| `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief |
-| `pm project set\|show\|list` | the project brief: `--goal`, `--base`, `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME` |
-| `pm task add\|list\|show\|move\|update\|drop` | manage tasks (status, priority, owner, branch, notes, dependencies, `--sprint NAME`; new tasks default to the active sprint, `--sprint ""` unschedules). `move --note TEXT` sets the notes and logs a `note` event; `update --notes TEXT` replaces them and `update --append-notes TEXT` (or `move --append-note TEXT`) adds TEXT on a new line |
+| `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
+| `pm project set` | create or update the project brief and settings |
+| `pm project show` | show the project brief |
+| `pm project list` | list all projects |
+| `pm task add SLUG TITLE` | add a task |
+| `pm task list [--status S]` | list tasks |
+| `pm task show SLUG [--events N]` | a task and its recent events (default 20) |
+| `pm task move SLUG STATUS` | change a task's status |
+| `pm task update SLUG` | edit a task's fields |
+| `pm task drop SLUG --yes` | delete a task (its branch is left alone) |
+| `pm next [--sprint NAME\|all] [--squad NAME\|-]` | ready tasks, by priority |
+| `pm status [--sprint NAME\|all] [--all] [--squads]` | standup summary by column |
+| `pm log [--task SLUG] [--limit N]` | recent events (every write is logged; default 20) |
+
+- `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME` (see [Project settings](#project-settings)).
+- Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME` and `--sprint NAME`; new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
+- `pm task move` takes `--owner` and `--branch`. `--note TEXT` sets the notes and logs a `note` event; `--append-note TEXT` adds TEXT on a new line instead.
+- `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line.
+- `pm next` lists ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any; `--sprint all` for every task), by priority. `--squad NAME` limits it to one squad, `-` to supervisor-level tasks. A dependency in another squad that was merged into `squad/<name>` only counts once `pm squad integrate <name>` has put it in the base; `--json` lists tasks held back this way under `waiting_on_integration` (also on `pm task show`).
+- `pm status` is headed by the sprint's name and goal (default: the active sprint). Its JSON has `needs_you` and `escalations` (see [Needs you and escalations](#needs-you-and-escalations)). `--all` gives one standup across every project in the DB; `--squads` gives one line per squad, needs-you first (see [Squads](#squads)).
+
+### Sprints
+
+| command | does |
+|---|---|
 | `pm sprint add NAME [--goal G]` | add a planned sprint |
 | `pm sprint list` | sprints by position with task counts, plus unscheduled tasks |
 | `pm sprint start NAME` | make a planned sprint active (at most one per project) |
-| `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint, move unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled), print the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, average cycle time (first `in_progress` to last `done`, formatted as in `pm stats`: `55s`, `3m 20s`, `2h 5m`) |
+| `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint and print its retro |
 | `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
-| `pm next [--sprint NAME\|all] [--squad NAME\|-]` | ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any), by priority. A dependency in another squad that was merged into `squad/<name>` only counts once `pm squad integrate <name>` has put it in the base; `--json` lists tasks held back this way under `waiting_on_integration` (also on `pm task show`) |
-| `pm status [--sprint NAME\|all]` | standup summary by column, headed by the sprint's name and goal (default: the active sprint) |
-| `pm log` | recent events (every write is logged) |
-| `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint: done/total, average cycle time, rework rate, run success rate, then the slowest and reworked tasks (default: the active sprint, else all) |
-| `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` with cwd = PATH (default: cwd), which must be the main checkout or a worktree of the project's repo; prints the command, directory, output tail and `PASS` / `FAIL (rc N)`. Exit code 0 on pass, 1 on failing (or timed-out, rc -1) tests, 2 on pm errors. `--json`: `{project, cwd, test_cmd, returncode, seconds, output}` (output truncated to the last 20000 characters). Read-only; lets headless workers test their worktree under `Bash(pm *)` |
-| `pm review SLUG [--against BRANCH]` | commits, files, diff stat, merge check, and tests in a scratch worktree, against the base, or against `squad/NAME` for a task in a squad once that branch exists (what `pm merge --into` will hit); the output names the target. Commits, files, diff stat and the squad scope check cover only the branch's own work: base commits the target lacks, and merges the worker made of the base or target, are left out (the output says how many base commits the merge also brings into the target) |
-| `pm merge SLUG [--no-tests] [--no-push] [--force]` | merge a reviewed branch into the base in the main checkout (`--no-ff`), run `test_cmd`, roll back its own merge if tests fail; on success delete the branch and its worktree, mark the task done, and push the base if `auto_push` is on. Refuses if the checkout is dirty, not on the base, or the merge would conflict. Also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; closes the task's open worker run as `ok` |
-| `pm recover [--apply] [--squad NAME\|-]` | after a lost session: which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog. `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists. Left alone: `starting` (no branch yet and a run started under 2 minutes ago) and `held` (owner `you`). `--squad` limits it to one squad's tasks (`-`: supervisor-level tasks). An unknown project gives an empty result |
-| `pm serve [--port N] [--open]` | serve the local board and its JSON API in the foreground; `--ensure` starts it detached (or reuses the running one, restarting it if it runs older code than the checkout) and prints its URL, `--status` (with `stale`) and `--stop` manage that server |
 
-**`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
+`pm sprint close` moves unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled) and prints the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, and average cycle time (first `in_progress` to last `done`, formatted as in `pm stats`: `55s`, `3m 20s`, `2h 5m`).
 
-**`auto_push`** is a per-project flag (default off). When on, `pm merge` pushes the base branch (only it, never forced) to its upstream, or `origin`, after each successful merge; `--no-push` skips one. If a push is rejected or fails, the merge stays, a `push_failed` event is logged and later merges don't push until you run `pm project set --auto-push` again.
-
-**`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`.
-
-**Database:** SQLite at `~/.claude/pm/pm.db`, created and migrated on first use. Set `PM_DB=/path/to/file.db` to use another one (the tests do this).
-
-Run the tests with `python3 -m unittest discover -s tests`.
-
-## Squad leads (headless sessions)
-
-A squad's lead PM can run as a detached headless Claude Code session (design: `docs/squads-spike.md`).
+### Runs and stats
 
 | command | does |
 |---|---|
-| `pm squad launch NAME [--goal TEXT] [--model M] [--max-turns N] [--budget USD] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start `claude -p "/pm squad-lead NAME: <goal>"` detached in the repo root with a new `--session-id`, stream-json output and the same `PM_DB`; set the squad `running` with its session and pid. Refuses while the lead is alive. `--dry-run` prints the argv, cwd and environment changes (JSON: `env`, `env_dropped`, and a `note` that the preview's `--session-id` is not the one the real launch will use) |
-| `pm squad ps` | each squad's status, pid (alive or dead), session, log and session totals over every `result` event in the session's log: `turns` and `denials` (permission denials) summed, `denied` (the distinct denied commands or tools, first 10; `denied_distinct` counts them all), `cost_usd`, `segments` (result events), `runs` (launch plus resumes) and `last`, the final `result` (subtype, turns, cost, denials). A `running` squad whose pid is gone becomes `stopped`. `needs_resume` (with `resume_reason` and `resume_cmd`, also in `pm status --squads`) is true when the lead isn't alive and the squad has ready tasks (in the active sprint, if any; not ones still waiting on integration) or `in_progress` tasks; the text adds `resume: pm squad resume NAME`, or `pm squad launch NAME` for a squad with no session yet |
-| `pm squad stop NAME` | SIGINT, then SIGTERM after 10 s (SIGKILL after 5 more); refuses unless the pid's command line contains `claude` |
-| `pm squad logs NAME [--lines N] [--raw]` | a readable summary of the stream (text, tool calls, tool output, results), or the raw jsonl tail |
-| `pm squad resume NAME [--message TEXT]` | relaunch with `--resume <session>` and the launch's flags (default prompt: "Continue: run pm recover --squad NAME and keep going") |
+| `pm run start SLUG [--model M] [--note TEXT] [--force]` | record that a worker started on a task |
+| `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
+| `pm run list SLUG` | a task's runs and their summary |
+| `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint |
 
-Defaults: model = the squad's `worker_model`, `--max-turns 400`, no budget cap. `--max-turns` and `--budget` (`--max-budget-usd`) are passed again to each launch and resume, so they apply to each launch or resume; `claude --help` doesn't say whether the budget also counts a resumed session's earlier spend. The executable is `$PM_CLAUDE_BIN` (default `claude`). Logs and launch flags live in `$PM_HOME/squads/<project>/` (default: next to the DB): `<name>-<session>.jsonl` (stdout), `.err`, and `<name>.json`.
+- Runs are stored as `run_start` and `run_finish` events, numbered per task from 1. A task has at most one open run: `pm run start` refuses while one is open unless `--force`, which first closes it as `abandoned`. `pm merge` closes the open run as `ok`.
+- `pm stats` reports done/total, average cycle time, rework rate and run success rate, then the slowest and reworked tasks (default: the active sprint, else all).
 
-**Totals.** A headless lead writes one `result` event per turn segment (each time a background worker wakes it up), and each resume appends more to the same log, so the last `result` alone undercounts. `num_turns` and `permission_denials` are per segment and `ps` sums them. `total_cost_usd` is already cumulative for the session, resumes included (checked in real logs: a resumed run's first `result` carries the previous run's total), so `cost_usd` is the last value.
+### Git: review, test, merge, recover, gc
 
-**Environment.** The lead gets your environment with `PM_DB` (absolute) and `PM_HOME` (absolute, if set) added, minus the variables a parent Claude Code session sets for its own process tree, so a lead launched from inside a Claude session doesn't take on that session's identity or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_` or `CLAUDE_CODE_BRIDGE_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
+| command | does |
+|---|---|
+| `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
+| `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
+| `pm merge SLUG [--no-tests] [--no-push] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
+| `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
+| `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
 
-**Permission profiles.** Every lead runs with `--permission-mode dontAsk` (passed explicitly, so it never inherits your default mode), `--strict-mcp-config` (no MCP servers) and `--tools Bash,Read,Write,Edit,Glob,Grep,Agent,Skill,ListAgents,SendMessage,TaskStop`. Anything not pre-approved is denied, never prompted. `--dangerously-skip-permissions` and `bypassPermissions` are never passed.
+**`pm review`** runs in a scratch worktree, against the base, or against `squad/NAME` for a task in a squad once that branch exists (what `pm merge --into` will hit); `--against BRANCH` overrides the target, and the output names it. Tests run on the branch merged into the target (`--test-branch-only`: the branch alone; `--no-tests`: none). Commits, files, diff stat and the squad scope check cover only the branch's own work: base commits the target lacks, and merges the worker made of the base or target, are left out (the output says how many base commits the merge also brings into the target). For a task in a squad it also warns about files outside the squad's scope (see [Review scope](#review-scope)).
+
+**`pm test`** runs the project's `test_cmd` with cwd = PATH (default: cwd), which must be the main checkout or a worktree of the project's repo; prints the command, directory, output tail and `PASS` / `FAIL (rc N)`.
+
+- Exit code 0 on pass, 1 on failing (or timed-out, rc -1) tests, 2 on pm errors. `--timeout` defaults to 900 seconds.
+- `--json`: `{project, cwd, test_cmd, returncode, seconds, output}` (output truncated to the last 20000 characters).
+- Read-only; lets headless workers test their worktree under `Bash(pm *)`.
+
+**`pm merge`** merges a reviewed branch into the base in the main checkout (`--no-ff`), runs `test_cmd` (unless `--no-tests`), and rolls back its own merge if tests fail.
+
+- On success it deletes the branch and its worktree, marks the task done, and pushes the base if `auto_push` is on (`--no-push` skips that once).
+- It refuses if the checkout is dirty, not on the base, or the merge would conflict.
+- It also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; other checks still apply. It closes the task's open worker run as `ok`.
+- `--into squad/NAME` merges into a squad's integration branch instead (see [Integration branches](#integration-branches)).
+
+**`pm recover`** checks which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog.
+
+- `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists.
+- Left alone: `starting` (no branch yet and a run started under 2 minutes ago) and `held` (owner `you`).
+- `--squad` limits it to one squad's tasks (`-`: supervisor-level tasks). An unknown project gives an empty result.
+
+**`pm gc`** looks at every worktree of the repo under the worktree root (`--root`, default `~/projects/.pm-worktrees/<project>`) and classifies it: `active` (its task is `in_progress`), `squad` (a squad's integration worktree), `dirty`, `gone` (branch deleted or prunable), `merged` or `unmerged`.
+
+- Without `--apply` nothing changes. With `--apply` only `merged` and `gone` worktrees are removed (never forced), merged `pm/*` branches are deleted with `git branch -d`, empty directories under the root are deleted, and the project's directory itself is removed once it is empty (`removed_root` in `--json`).
+- `--squads` also considers the integration worktrees of existing squads (see [Cleanup](#cleanup)).
+
+### Board server
+
+| command | does |
+|---|---|
+| `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
+| `pm serve --ensure` | start the board detached (or reuse the running one) and print its URL |
+| `pm serve --status` | say whether the `--ensure` server is running, and whether it is `stale` |
+| `pm serve --stop` | stop the server started by `--ensure` |
+
+- `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.
+- `--ensure` reuses the recorded server, else starts one, trying the next 20 ports if `--port` is taken. It restarts a server that runs older code than the checkout (one it can identify as a `pm serve` for the same DB); its output then has `restarted` and `reason`. The server is recorded in `serve.json` in the state directory (`$PM_HOME`, else the database's directory).
+
+### Squad commands
+
+| command | does |
+|---|---|
+| `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M]` | add a squad |
+| `pm squad list` | list squads |
+| `pm squad show NAME` | a squad, its tasks and counts |
+| `pm squad update NAME` | edit a squad's fields |
+| `pm squad remove NAME [--force]` | delete a squad |
+| `pm squad assign SLUG NAME\|-` | put a task in a squad (`-`: supervisor-level) |
+| `pm squad which PATH` | which squad owns a path |
+| `pm squad launch NAME [--goal G] [--model M] [--max-turns N] [--budget USD] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start the squad's lead as a detached headless Claude Code session |
+| `pm squad ps` | each lead's status, pid, session totals and last result |
+| `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
+| `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
+| `pm squad resume NAME [--message TEXT]` | relaunch a stopped lead with `--resume <session>` |
+| `pm squad integrate NAME [--no-tests] [--no-push]` | review a squad's integration branch and merge it into the base |
+
+The details are under [Squads](#squads) below.
+
+## The board
+
+The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It only listens on loopback and has no authentication.
+
+### What it shows
+
+- **Lanes** for Backlog, In progress, Review, Blocked and Done, with project, sprint and squad filters. Each lane scrolls on its own under a sticky name and count. The Done lane shows the 10 most recently updated tasks with a "Show N more" button (remembered for the session); empty lanes shrink to a narrow column on wide boards.
+- **Cards** show the priority, owner and notes (clamped to 2 lines). They say "waits on X" only for unfinished dependencies (red, "(blocked)", when one is blocked) and hide a `pm/<slug>` branch. Run badges show "running · run N · 12m" for an open worker run, "rework N", and a red "last run failed", kept current from `GET /api/stats`.
+- **The sprint strip** above the lanes: the sprint's name, status, start or close date and goal, a stacked progress bar (done, review, in progress, blocked, with "11/15 done"), average cycle time, success and rework, and a closed sprint's retro.
+- **The "Needs you" strip** (see below): its first 5 rows (3 on phones), then "Show all N" / "Show fewer".
+- **The detail sheet** (click a card): fields, notes, "Depends on" and "Blocks" (each a button that opens that task), a Sprint select, a Runs table (#, model, started, duration, outcome, verdict and note), and the task's recent events as sentences, with "Show older".
+- **The Activity feed:** the last 50 events of the selected project as sentences with task titles ("Merged *X* into main (fe0a4bb)", "You edited *X* on the board: priority → P0"). It is a right rail at 1280 px and wider, and a header drawer below that; rows open the task's sheet.
+- **Search and quick filters:** a search box (title, slug, notes, detail) and P0/P1/P2 and pm/worker/you chips narrow the lanes and the needs-you strip and compose with the other filters. The view shows "Showing X of Y" with a Clear button, and the filters live in the URL (`?q=&pri=P0,P1&owner=you`) so a filtered view survives a reload and back/forward.
+
+The board lets you change a task's status (drag a card, or use its Move button), priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync.
+
+### Needs you and escalations
+
+The "Needs you" strip and toggle list the tasks waiting on you: in review, owned by `you`, or blocked with an owner other than `pm`. Badges say why ("Blocked", "Review", "Assigned to you"), in `pm status` order. One rule (`db.needs_you`) drives the board, `pm status` (`needs_you`), `pm status --all` and `pm status --squads`. A blocked task owned by `pm` is an escalation instead (waiting on the PM, or a squad lead's supervisor): it stays in the Blocked lane with an "Escalation" badge and is listed under `escalations` in `pm status --json` and `--all`.
+
+### Keyboard shortcuts
+
+`?` opens the full list on the board.
+
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts.
+- **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
+- **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
+- **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
+
+A "Skip to In progress" link comes first in the Tab order.
+
+### Phone layout
+
+At most 640 px wide: a one-row header with a Filters disclosure (project, squad, sprint, search and chips; a count when any is set), a sticky lane bar with every lane's name and count (tap to jump; follows swipes), full-width snapping lanes that open on In progress (or the first non-empty lane through Done), a one-line sprint strip that expands on tap, and a needs-you strip capped at 3 rows. On phones and touch screens, close buttons, Dismiss and chips are 44 px and the Move button 40 px. Wider screens are unchanged.
+
+### Themes and browser requirements
+
+System / Light / Dark buttons at the right of the header (in the Filters disclosure on a phone) set `data-theme` on `<html>`; the choice is kept in `localStorage` and applied before the first paint by `static/theme.js`. Every colour token is one CSS `light-dark()` pair in `:root`, and `scripts/contrast_check.py` checks both themes. The page has no build step: it is plain ES modules, a `<dialog>` for the shortcuts and `light-dark()` colours, so it needs a browser that supports those.
+
+### Live updates and a stale server
+
+The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting.
+
+`/api/info` reports a `build` fingerprint of the code the server started with. `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and the page reloads itself when the build changes, or shows "The board server is out of date" when a route it needs is missing. If you see that banner, run `pm serve --ensure`.
+
+### Squad pages
+
+For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you, its escalations (a count next to needs-you and a list that opens each task) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter.
+
+### JSON API
+
+All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/squad/<name>` all serve the same page.
+
+| route | returns |
+|---|---|
+| `GET /api/projects` | all projects |
+| `GET /api/projects/<name>` | one project |
+| `GET /api/tasks?project=&status=&squad=` | tasks; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
+| `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
+| `GET /api/events?project=&since=&limit=` | events with id > `since` |
+| `GET /api/sprints?project=` | sprints: active, then planned by position, then closed (latest first); `retro` is an object |
+| `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
+| `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
+| `GET /api/squads/<project>/<name>` | one such row |
+| `GET /api/info` | `{pid, db, url, build}` of this server |
+| `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes` or `sprint` (`""` = no sprint; unknown or closed: 400) |
+
+Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
+
+## Squads
+
+A small goal runs with one PM. A large goal that splits along component boundaries gets squads, each with its own lead PM and workers, under the supervisor (see [Modes](#modes)). The skill's *Squads* section says when to split and how the supervisor and leads behave; this section covers the CLI side.
+
+### Squads and scopes
+
+A squad owns a set of repo-relative path globs, its scope (`pm squad add NAME --scope GLOB ...`; `pm squad update NAME --scope` with no globs clears it). Matching is `fnmatch` (`*` also crosses `/`), and a pattern without glob characters also matches everything under it as a directory. The longest matching pattern wins; two squads tied on the longest match is an error. `pm squad which PATH` tells you the owner.
+
+- Tasks carry an optional squad (`pm task add --squad`, `pm task update --squad`, `pm squad assign`); a task in no squad is supervisor-level, shown as `(supervisor)` in the API and "No squad" on the board.
+- A squad has its own `max_workers` (default 3) and `worker_model` (default `opus`). `pm squad update` also sets `--goal`, `--status idle|running|stopped`, and the lead's session and pid (`--lead-session`, `--lead-pid`, `--clear-lead`).
+- `pm squad remove NAME` refuses while the squad has open tasks unless `--force`; its tasks (open and done) then become supervisor-level.
+- `pm status --squads` gives one line per squad, needs-you first, with its escalations (blocked tasks with owner `pm`).
+
+### Launching leads
+
+A squad's lead PM runs as a detached headless Claude Code session (design: `docs/squads-spike.md`; a live run is in `docs/squad-live-dogfood.md`).
+
+- **`pm squad launch NAME`** starts `claude -p "/pm squad-lead NAME: <goal>"` detached in the repo root with a new `--session-id`, stream-json output and the same `PM_DB`, and sets the squad `running` with its session and pid. The goal is `--goal` or the squad's goal; one of them is required. It refuses while the lead is alive.
+- **`--dry-run`** prints the argv, cwd and environment changes (JSON: `env`, `env_dropped`, and a `note` that the preview's `--session-id` is not the one the real launch will use).
+- **Defaults:** model = the squad's `worker_model`, `--max-turns 400`, no budget cap. `--max-turns` and `--budget` (`--max-budget-usd`) are passed again to each launch and resume, so they apply to each launch or resume; `claude --help` doesn't say whether the budget also counts a resumed session's earlier spend.
+- **`pm squad resume NAME`** relaunches with `--resume <session>` and the launch's flags; `--model`, `--max-turns`, `--budget`, `--trust`, `--allow` and `--dry-run` also work here and override them. The default prompt is "Continue: run pm recover --squad NAME and keep going"; `--message TEXT` replaces it. A squad with no session yet needs `pm squad launch`.
+- **`pm squad stop NAME`** sends SIGINT, then SIGTERM after 10 s (SIGKILL after 5 more); it refuses unless the pid's command line contains `claude`.
+- **Files:** the executable is `$PM_CLAUDE_BIN` (default `claude`). Logs and launch flags live in `$PM_HOME/squads/<project>/` (default: next to the DB): `<name>-<session>.jsonl` (stdout), `.err`, and `<name>.json`.
+
+### Permission profiles
+
+Every lead runs with `--permission-mode dontAsk` (passed explicitly, so it never inherits your default mode), `--strict-mcp-config` (no MCP servers) and `--tools Bash,Read,Write,Edit,Glob,Grep,Agent,Skill,ListAgents,SendMessage,TaskStop`. Anything not pre-approved is denied, never prompted. `--dangerously-skip-permissions` and `bypassPermissions` are never passed.
 
 - `tight`: `--allowedTools` = `Bash(git *)`, `Bash(pm *)`, `Bash(<test_cmd>*)` if the project has a `test_cmd`, and the non-Bash tools above.
 - `broad` (default, chosen by the user): tight plus `Bash(python3 *)` (the spike's list). Note that this lets the lead run arbitrary Python without asking. Use `--trust tight` for a squad you want kept to git, `pm` and the test command.
 - `--allow PATTERN` adds entries to either, e.g. `--allow 'Bash(npm *)'`.
 
-## Squad integration branches
+Because `Bash(pm *)` is always allowed, headless workers run their tests with `pm test <worktree>`.
+
+### Environment
+
+The lead gets your environment with `PM_DB` (absolute) and `PM_HOME` (absolute, if set) added, minus the variables a parent Claude Code session sets for its own process tree, so a lead launched from inside a Claude session doesn't take on that session's identity or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_` or `CLAUDE_CODE_BRIDGE_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
+
+### Watching leads: `ps`, totals and logs
+
+`pm squad ps` shows each squad's status, pid (alive or dead), session, log and session totals over every `result` event in the session's log:
+
+- `turns` and `denials` (permission denials) summed; `denied` (the distinct denied commands or tools, first 10; `denied_distinct` counts them all); `cost_usd`; `segments` (result events); `runs` (launch plus resumes); and `last`, the final `result` (subtype, turns, cost, denials).
+- A `running` squad whose pid is gone becomes `stopped`.
+
+A headless lead writes one `result` event per turn segment (each time a background worker wakes it up), and each resume appends more to the same log, so the last `result` alone undercounts. `num_turns` and `permission_denials` are per segment and `ps` sums them. `total_cost_usd` is already cumulative for the session, resumes included (checked in real logs: a resumed run's first `result` carries the previous run's total), so `cost_usd` is the last value.
+
+`pm squad logs NAME` prints a readable summary of the stream (text, tool calls, tool output, results), or with `--raw` the raw jsonl; `--lines N` keeps the last N lines (default 40).
+
+### Needs resume and released
+
+- **`needs_resume`** (with `resume_reason` and `resume_cmd`; in `pm squad ps`, `pm status --squads` and `/api/squads`) is true when the lead isn't alive and the squad has ready tasks (in the active sprint, if any; not ones still waiting on integration) or `in_progress` tasks. The text adds `resume: pm squad resume NAME`, or `pm squad launch NAME` for a squad with no session yet.
+- **`released`** in `pm squad integrate` lists, per squad (`(supervisor)` for no squad), the tasks this integration made ready; the text says `released: web: web-greeting (resume: pm squad resume web)`, with the hint when that squad's lead isn't running.
+
+### Integration branches
 
 Each squad collects its workers' work on its own branch, `squad/<name>`; the supervisor reviews and merges that branch into the base.
 
-| Command | What it does |
-|---|---|
-| `pm merge SLUG --into squad/NAME [--no-tests]` | merge the task's branch into `squad/NAME` instead of the base. The squad branch is created from the base on first use and checked out in its own worktree, `~/projects/.pm-worktrees/<project>/_squad-NAME`, so the main checkout stays on the base. Otherwise like `pm merge`: refuses on a dirty integration worktree or a conflict, runs `test_cmd` there and rolls back on failure, marks the task done, removes the worker branch and worktree. A squad branch is never pushed, even with `auto_push` |
-| `pm squad integrate NAME [--no-tests] [--no-push]` | check `squad/NAME` against the base (commits, files, conflicts). If there is nothing new or a conflict, nothing changes. Otherwise it merges into the base in the main checkout, as `pm merge` does: `test_cmd` runs once, after the merge, and a failure resets the base. It keeps `squad/NAME` so the squad can go on using it. The base is pushed only when `auto_push` is on. `released` lists, per squad (`(supervisor)` for no squad), the tasks this integration made ready; the text says `released: web: web-greeting (resume: pm squad resume web)`, with the hint when that squad's lead isn't running |
+- **`pm merge SLUG --into squad/NAME [--no-tests]`** merges the task's branch into `squad/NAME` instead of the base. The squad branch is created from the base on first use and checked out in its own worktree, `~/projects/.pm-worktrees/<project>/_squad-NAME`, so the main checkout stays on the base. Otherwise it is like `pm merge`: it refuses on a dirty integration worktree or a conflict, runs `test_cmd` there and rolls back on failure, marks the task done, and removes the worker branch and worktree. A squad branch is never pushed, even with `auto_push`.
+- **`pm squad integrate NAME [--no-tests] [--no-push]`** checks `squad/NAME` against the base (commits, files, conflicts). If there is nothing new or a conflict, nothing changes. Otherwise it merges into the base in the main checkout, as `pm merge` does: `test_cmd` runs once, after the merge, and a failure resets the base. It keeps `squad/NAME` so the squad can go on using it. The base is pushed only when `auto_push` is on.
+- On a conflict, merge the base into `squad/NAME` in the integration worktree, resolve it there, and run `pm squad integrate` again.
+- A dependency merged into another squad's branch is met only after `pm squad integrate` (`waiting_on_integration` in `pm next --json` and `pm task show`).
 
-On a conflict, merge the base into `squad/NAME` in the integration worktree, resolve it there, and run `pm squad integrate` again. `pm review SLUG` for a task in a squad warns about changed files outside the squad's scope and names the squad that owns each one, or says no squad does. It skips the check when the squad has no scope. `pm gc` never removes the integration worktree of a squad that still exists (it lists it as `squad`, "squad integration worktree"), even right after an integration when its branch is fully merged; once the squad is removed it is cleaned up like any other worktree. `pm gc --squads [--apply]` also removes the integration worktree of an existing squad when `squad/NAME` has no commits the base lacks, the worktree is clean, and no task of the squad is `in_progress` or `review`; anything else is kept with a reason (`ahead of <base> by N`, `dirty`, `squad has work in progress`). It removes only the worktree: the squad, its tasks and the `squad/NAME` branch stay, and the next `pm merge SLUG --into squad/NAME` re-creates the worktree from the branch (a branch left behind the base is fine; the worker branch brings the base's commits with it). With `--apply`, `pm gc` also removes the project's directory under the worktrees root once it is empty (`removed_root` in `--json`).
+### Review scope
 
-## Install
+`pm review SLUG` for a task in a squad checks the merge against `squad/NAME` once that branch exists (against the base before the squad's first merge). It warns about changed files outside the squad's scope (`out_of_scope`) and names the squad that owns each one, or says no squad does. It skips the check when the squad has no scope.
 
-```sh
-./install.sh
-```
+### Recovery
 
-This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bin/pm`, so editing them here changes the installed ones. An existing non-symlink at either path is moved to a `.bak.<timestamp>` backup. It's safe to run again. If `~/.local/bin` isn't on your `PATH`, it says so. Start a new Claude Code session to pick up the skill.
+`pm recover --squad NAME` limits recovery to one squad's tasks (`-` for supervisor-level ones); the default `pm squad resume` prompt tells the lead to run it. See [`pm recover`](#git-review-test-merge-recover-gc) for what it reports and what `--apply` changes.
 
-## The board
+### Cleanup
 
-The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It lists tasks by column with sprint and project filters, and a "Needs you" strip and toggle with the tasks waiting on you: in review, owned by `you`, or blocked with an owner other than `pm`. One rule (`db.needs_you`) drives the board, `pm status` (`needs_you`), `pm status --all` and `pm status --squads`; a blocked task owned by `pm` is an escalation instead (waiting on the PM, or a squad lead's supervisor): it stays in the Blocked lane with an "Escalation" badge and is listed under `escalations` in `pm status --json` and `--all`. The board lets you change a task's status, priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync. It only listens on loopback and has no authentication. `/api/info` reports a `build` fingerprint of the code the server started with; `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and the page reloads itself when the build changes, or shows "The board server is out of date" when a route it needs is missing.
+`pm gc` never removes the integration worktree of a squad that still exists (it lists it as `squad`, "squad integration worktree"), even right after an integration when its branch is fully merged; once the squad is removed it is cleaned up like any other worktree.
 
-**Squad boards.** For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you (in review, owned by you, or blocked with an owner other than `pm`; a blocked task with owner `pm` is an escalation to the PM or supervisor, counted as `escalations` in the JSON and `pm status --squads`) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter. The JSON behind them is `GET /api/squads?project=`, `GET /api/squads/<project>/<name>` and `GET /api/tasks?project=&squad=` (`(supervisor)` for tasks in no squad).
+`pm gc --squads [--apply]` also removes the integration worktree of an existing squad when `squad/NAME` has no commits the base lacks, the worktree is clean, and no task of the squad is `in_progress` or `review`; anything else is kept with a reason (`ahead of <base> by N`, `dirty`, `squad has work in progress`). It removes only the worktree: the squad, its tasks and the `squad/NAME` branch stay, and the next `pm merge SLUG --into squad/NAME` re-creates the worktree from the branch (a branch left behind the base is fine; the worker branch brings the base's commits with it).
 
 ## Development
 
-`scripts/check.sh` compiles the package, runs the unit tests and a CLI smoke test. `scripts/board_shots.py --out DIR` screenshots the board with headless Chrome and writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels). It serves a throwaway DB seeded with demo data (`--tasks N`, default 40) or, with `--db PATH`, a temp copy of that DB, which it never opens or writes. `--path /squads` (repeatable) adds the same four shots of another page, prefixed with its name (`squads-desk-light.png`), and `--project NAME` picks the project. It needs Chrome (`$CHROME`, the standard macOS location, or `google-chrome`/`chromium` on `PATH`) and exits with code 2 without it. It uses only the standard library, cleans up Chrome, the server and its temp files even when interrupted, and is not part of `scripts/check.sh`.
+- **`scripts/check.sh`** compiles the package, runs the unit tests and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose unittest output. Run it before committing.
+- **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `python3 -m unittest discover -s tests`. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
+- **`scripts/contrast_check.py [--css PATH]`** reads the colour tokens in `pmtool/static/app.css` and checks the WCAG contrast of each foreground/background pair the board uses in both themes (4.5:1 for text, 3:1 for borders and focus rings); it exits 1 on a failure. `tests/test_contrast.py` runs it.
+- **`scripts/board_shots.py --out DIR`** screenshots the board with headless Chrome. It is not part of `scripts/check.sh`.
+  - It writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels).
+  - It serves a throwaway DB seeded with demo data (`--tasks N`, default 40) or, with `--db PATH`, a temp copy of that DB, which it never opens or writes.
+  - `--path /squads` (repeatable) adds the same four shots of another page, prefixed with its name (`squads-desk-light.png`), and `--project NAME` picks the project.
+  - It needs Chrome (`$CHROME`, the standard macOS location, or `google-chrome`/`chromium` on `PATH`) and exits with code 2 without it. It uses only the standard library and cleans up Chrome, the server and its temp files even when interrupted.
+
+## Docs
+
+The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
+
+- `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
+- `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
+- `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
+- `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
+- `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
