@@ -1,4 +1,4 @@
-# ServicePM
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="pmtool/static/logo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="pmtool/static/logo-light.svg"><img src="pmtool/static/logo-light.svg" alt="ServicePM" width="342" height="64"></picture></h1>
 
 ServicePM (`pm`) is an autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and Claude plans the goal into tasks, runs worker agents on them in their own git worktrees, reviews and merges their branches, and keeps going until the goal is done.
 
@@ -87,7 +87,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 ## The `pm` CLI
 
-`bin/pm` is a standard-library-only Python CLI that holds all task state. Every command takes `-p/--project NAME` (default: the git repo's directory name, also from inside a linked worktree), `--repo PATH` (default: cwd), and `--json` (one JSON document; errors exit 2 with `{"error": ...}`). `pm --version` prints the version; `pm <command> --help` lists each command's flags.
+`bin/pm` is a standard-library-only Python CLI that holds all task state. Every command takes `-p/--project NAME` (default: the git repo's directory name, also from inside a linked worktree), `--repo PATH` (default: cwd), and `--json` (one JSON document; errors exit 2 with `{"error": ...}`). `pm --version` prints the version; `pm <command> --help` lists each command's flags. `--no-plugins` (or `PM_NO_PLUGINS=1`) runs one command with every [plugin](#plugins) unmounted.
 
 **Database:** SQLite at `~/.claude/pm/pm.db`, created and migrated on first use. Set `PM_DB=/path/to/file.db` to use another one (the tests do this). `PM_HOME`, if set, is where `pm serve --ensure` and the squad leads keep their state files; it defaults to the directory holding the database.
 
@@ -270,6 +270,26 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 - **Removing a key:** `pm model clear-key NAME`, or `pm model remove NAME` (removes the model too). By hand: `security delete-generic-password -s claude-pm -a NAME`, or delete the entry from `secrets.json`.
 - An env var named with `--api-key-env` wins over the stored key when it is set. Keys are write-only: no command, API response, event or log shows one, only `has_key` and the last 4 characters. On macOS the key reaches `security` on its stdin (`security -i`), never on a command line.
 
+### Plugins
+
+Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that add `pm` commands, react to events, or refuse a merge or a worker run. They are local code run as you, with no sandbox, so only you add and enable them: `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` is set (an agent is running them) or stdin is not a terminal (`PM_PLUGIN_TRUST=1` skips only the terminal check, for tests and your own scripts). The design, manifest and API are in [`docs/plugins/design.md`](docs/plugins/design.md).
+
+| command | does |
+|---|---|
+| `pm hooks add PATH` / `pm hooks list` / `pm hooks remove PATH` | with the built-in `hooks-bridge` plugin enabled: pin, list or drop a Claude-Code-style `hooks.json` whose commands run on events, merges and run starts |
+| `pm plugin add PATH [--link] [--enable] [--replace]` | install a plugin directory as a user plugin (copied, or symlinked with `--link`) |
+| `pm plugin disable NAME [--this-project]` | stop a plugin (and the plugins that require it) from mounting |
+| `pm plugin doctor [--log]` | mount the enabled plugins and report load errors, missing dependencies and conflicts; exit 1 if any |
+| `pm plugin enable NAME [--origin builtin\|user\|project]` | trust and enable a plugin (and what it requires), pinned to its files' digest |
+| `pm plugin info NAME [--origin O]` | one plugin: manifest, enable record, settings, last error |
+| `pm plugin list [--all]` | installed plugins: version, origin, enabled, status, what they provide |
+| `pm plugin remove NAME` | disable and delete a user plugin |
+
+- Plugins live in `<pm home>/plugins/<name>/` (user), `pmtool/plugins/builtin/` (shipped with pm, e.g. `hooks-bridge`) or a repo's `.pm/plugins/` (never enabled just by being there). Which ones run is kept in the reserved prefs `plugins.enabled` / `plugins.disabled`, which `pm prefs` and `PUT /api/prefs` refuse to write (403). A plugin whose files change after it was enabled stops mounting until it is enabled again.
+- **Vetoes.** A plugin's `before_merge` hook can refuse `pm merge` (`pm: error: merge refused by plugin NAME: reason`, exit 2, nothing merged and no tests run) and `pm squad integrate`; in a batch the refused task is dropped with `reason: "plugin_veto"` and the rest go on. A `before_run_start` hook can refuse `pm run start` and `pm worker launch`. `--force` does not skip a veto; `pm --no-plugins` does. Each refusal is logged as a `plugin_veto` event (on the task) and shows in the Activity feed.
+- **Failures never break pm.** A plugin that fails to import or mount is skipped (`pm plugin list` shows `failed` and why); a hook that raises or times out is logged in `<pm home>/plugins/plugins.log` and as a `plugin_error` event, and the command carries on. With no plugin enabled pm builds no plugin kernel, imports no plugin code and pays one pref read per command.
+- Event hooks see committed events after the command's output is written (`pm`) or after the board's API response is sent (`pm serve`, which also picks up enable/disable changes within 2 seconds).
+
 ### Squad commands
 
 | command | does |
@@ -347,7 +367,7 @@ System / Light / Dark buttons at the right of the header (in the Filters disclos
 
 ### Live updates and a stale server
 
-The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting.
+The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting. Settings noise (preference writes such as the display options, inbox read state, favourites order) is logged but never shows in the Activity feed and refetches nothing; request events refresh only the Requests panel.
 
 `/api/info` reports a `build` fingerprint of the code the server started with (`/api/build` adds the code on disk and `stale`). `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and so do `pm merge` and `pm squad integrate` after a merge into the base (`board: {restarted, url, reason}` in their output; `--no-serve` skips it). The page then reloads itself once nothing would be lost (no dialog, menu or typed text, and you idle for a few seconds), keeping the URL, scroll, sprint and focused card; until then it shows "A new version of the board is ready" with a Reload button. "The board server is out of date" shows only when the server stays older than the files with nothing to restart it; then run `pm serve --ensure`.
 
@@ -375,7 +395,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
 | `GET /api/tasks?project=&status=&squad=` | tasks, each with `comment_count`; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
 | `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
-| `GET /api/events?project=&since=&limit=` | events with id > `since` |
+| `GET /api/events?project=&since=&limit=&skip=` | events with id > `since`; `skip` leaves out the comma-separated kinds before `limit` applies (the Activity feed skips quiet kinds) |
 | `GET /api/sprints?project=` | sprints: active, then planned by position, then closed (latest first); `retro` is an object |
 | `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
 | `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |

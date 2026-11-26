@@ -52,7 +52,7 @@ import shlex
 import shutil
 import sys
 
-from pmtool import cli, db, gitops, model_registry, runs, secrets_store
+from pmtool import cli, db, gitops, model_registry, paths, runs, secrets_store
 from pmtool import squad_runtime as sr
 
 KINDS = ("agent", "claude", "codex", "command")
@@ -98,7 +98,7 @@ def codex_bin():
 # ---------------------------------------------------------------- paths
 
 def worker_dir(project):
-    return os.path.join(sr.state_dir(), "workers", project)
+    return os.path.join(paths.state_dir(), "workers", project)
 
 
 def state_file(project, slug):
@@ -464,6 +464,11 @@ def cmd_launch(ctx, args):
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
                           "%s, runner %s)" % (argv[0], m["name"], kind))
+    # Plugin vetoes (before_run_start hooks), as for `pm run start`.
+    from types import SimpleNamespace
+    from pmtool.plugins import boot
+    boot.before_run_start(ctx, t, SimpleNamespace(
+        model=m["name"], note=args.note, force=args.force))
 
     made = gitops.ensure_worktree(root, branch, wt, base)
     wt = made["path"]

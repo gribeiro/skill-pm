@@ -14,7 +14,10 @@ This module adds:
     message as a single ``pm merge`` (``Merge pm/<slug>: <title>``), so the
     history keeps one merge commit per task. A branch that conflicts with
     what is already on the train is dropped (``reason: "conflict"``) and
-    the rest continue. ``test_cmd`` runs once on the combined tree. If it
+    the rest continue. A task a plugin's before_merge hook refuses is
+    dropped before the train starts (``reason: "plugin_veto"``, with
+    ``plugin``, ``error`` and ``message``; ``--force`` doesn't skip it).
+    ``test_cmd`` runs once on the combined tree. If it
     fails, the train is bisected by halves (test the first half of the
     merges, then a half of the failing half, ...) to find the first merge
     that breaks the tests; that branch is dropped (``reason:
@@ -566,13 +569,32 @@ def _indent(text, pad="      "):
     return "\n".join(pad + l for l in text.splitlines())
 
 
+def _plugin_vetoes(ctx, args, tasks):
+    """Ask the plugins' before_merge hooks about each task (``--force``
+    doesn't skip them): ``(allowed tasks, dropped entries)``, a vetoed task
+    dropped with reason ``plugin_veto``."""
+    from pmtool.plugins import boot
+    kept, vetoed = [], []
+    for t in tasks:
+        v = boot.merge_veto(ctx, t, args)
+        if v is None:
+            kept.append(t)
+        else:
+            vetoed.append(dict(_drop({"key": t["slug"], "branch": _branch(t)},
+                                     "plugin_veto"),
+                               plugin=v["plugin"], error=v["reason"],
+                               message=v["message"]))
+    return kept, vetoed
+
+
 def _batch(ctx, args, root, base, tasks):
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
     by_slug = {t["slug"]: t for t in tasks}
+    allowed, vetoed = _plugin_vetoes(ctx, args, tasks)
     items = [{"key": t["slug"], "branch": _branch(t),
               "message": "Merge %s: %s" % (_branch(t), t["title"])}
-             for t in tasks]
+             for t in allowed]
     mode = "ready" if args.ready else "batch"
     if items:
         r = run_train(root, base, items, test_cmd=test_cmd,
@@ -582,6 +604,7 @@ def _batch(ctx, args, root, base, tasks):
         r = {"head_before": head, "head_after": head, "merged": [],
              "dropped": [], "tests": {"runs": 0, "seconds": 0,
                                       "max_runs": 0, "exhausted": False}}
+    r["dropped"] = vetoed + r["dropped"]
     tests = dict(r["tests"], test_cmd=test_cmd)
     batch_id = uuid.uuid4().hex[:12]
     warnings, merged, lines = [], [], []
@@ -657,6 +680,8 @@ def _drop_line(d):
         return "%s: not tested (test-run budget used up); merge it again" % s
     if why == "no_branch":
         return "%s: branch %s does not exist" % (s, d["branch"])
+    if why == "plugin_veto":
+        return "%s: %s" % (s, d["message"])
     if why == "no_commits":
         return "%s: %s has no commits that are not on the base" % (
             s, d["branch"])

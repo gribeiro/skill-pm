@@ -2,7 +2,9 @@
 // turns an event into a sentence (the detail sheet's "Recent events" uses it
 // too). The feed is a right rail at >= 1280 px and a drawer below that.
 // Its first 50 events come from one /api/events?limit=50 fetch per project;
-// after that it only takes what core.js's poll hands to onEvents().
+// after that it only takes what core.js's poll hands to onEvents(). Quiet
+// kinds (eventKind(k, { quiet: true })) never show: the server skips them
+// (ui.quietKinds, from feed-quiet.js).
 import {
   $, ALL, LANE_LABEL, ago, api, el, enc, eventKindSpec, feature, findTask, state, ui, when
 } from "/core.js";
@@ -261,7 +263,8 @@ var openTask = null;   // detail.js openDetail, set by bindFeed
 function merge(events) {
   var seen = {};
   items = events.concat(items).filter(function (ev) {
-    if (seen[ev.id]) return false;
+    var spec = eventKindSpec(ev.kind);
+    if (seen[ev.id] || (spec && spec.quiet)) return false;
     seen[ev.id] = true;
     return true;
   }).sort(function (a, b) { return b.id - a.id; }).slice(0, LIMIT);
@@ -272,7 +275,9 @@ function load() {
   loadedFor = p;
   items = [];
   rows = {};
-  api("GET", "/api/events?limit=" + LIMIT + (p ? "&project=" + enc(p) : "")).then(function (data) {
+  var skip = ui.quietKinds ? ui.quietKinds().join(",") : "";
+  api("GET", "/api/events?limit=" + LIMIT + (p ? "&project=" + enc(p) : "") +
+      (skip ? "&skip=" + enc(skip) : "")).then(function (data) {
     if (loadedFor !== p) return;
     merge((data && data.events) || []);
     renderFeed();

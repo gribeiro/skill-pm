@@ -16,7 +16,10 @@ after all, it appends v8; it never edits v7.
 - Every write logs an event (`db._log`) in the same transaction; a write
   that changes nothing logs nothing. Global rows (global prefs, models) log
   under project `""`, so they don't show in a project's feed. Each event
-  kind has a sentence in `static/feed.js` (a test checks this), and a kind
+  kind has a sentence in `static/feed.js` or is registered quiet with
+  `eventKind(k, { quiet: true })` (`static/feed-quiet.js`: `pref_*`,
+  `inbox_*`, `favourite_move`, no feed row and no refetch; a test checks
+  this), and a kind
   logged with a task id that changes only that task is in `TASK_KINDS` in
   `static/poll.js` (the board then refetches just that task).
 - Limits (`pmtool/storage.py`): bodies 16 KiB of text (a request's reply

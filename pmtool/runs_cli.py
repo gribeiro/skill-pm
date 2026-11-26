@@ -29,6 +29,8 @@ def fmt_summary(s):
 
 def cmd_run_start(ctx, args):
     t = cli._get_task(ctx, args.slug)
+    from pmtool.plugins import boot
+    boot.before_run_start(ctx, t, args)  # PMError on a plugin veto
     out = runs.start_run(ctx.conn, ctx.project, t["slug"], model=args.model,
                          note=args.note, force=args.force)
     text = "started run #%d on %s" % (out["run"], t["slug"])
