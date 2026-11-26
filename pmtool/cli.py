@@ -1564,7 +1564,7 @@ def build_parser(argv=None, plugins=True):
     and, if ``plugins``, the enabled plugins' (``argv`` says which project
     and repo they mount for)."""
     import pmtool
-    parser = _Parser(prog="pm", description="Project manager task store.")
+    parser = _Parser(prog="pm", description="ServicePM project manager task store.")
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
                         version="pm %s" % pmtool.__version__)
