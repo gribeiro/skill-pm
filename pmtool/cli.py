@@ -634,8 +634,11 @@ def add_command(subparsers, name, func, help=None):
 
 
 def build_parser():
+    import pmtool
     parser = _Parser(prog="pm", description="Project manager task store.")
     _add_globals(parser, suppress=False)
+    parser.add_argument("--version", action="version",
+                        version="pm %s" % pmtool.__version__)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND",
                                 required=True)
     for register in REGISTRARS:
