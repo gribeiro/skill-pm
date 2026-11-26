@@ -28,9 +28,9 @@ from the code on disk (or that has none), so a server started before a merge
 doesn't keep running old Python against new static files. The state dir is ``$PM_HOME`` if set, else the
 directory holding the database (``~/.claude/pm`` by default).
 
-Page routes: ``/``, ``/squads`` (squad overview) and ``/squad/<name>`` (one
-squad's lanes) all serve ``index.html``; ``app.js`` picks the view from the
-path.
+Page routes: ``/``, ``/squads`` (squad overview), ``/squad/<name>`` (one
+squad's lanes) and ``/settings[/<section>]`` all serve ``index.html``;
+``app.js`` picks the view from the path.
 """
 
 import hashlib
@@ -39,6 +39,7 @@ import http.server
 import json
 import mimetypes
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -370,9 +371,12 @@ def _allow_header(path):
 
 def _is_page_route(path):
     """True for the board's client-side views, which serve index.html."""
-    if path in ("/squads", "/squads/"):
+    if path in ("/squads", "/squads/", "/settings", "/settings/"):
         return True
     parts = path.split("/")
+    if len(parts) in (3, 4) and parts[1] == "settings" and \
+            re.match(r"^[a-z]{1,32}$", parts[2]) and parts[3:] in ([], [""]):
+        return True  # /settings/<section> (settings.js)
     return (len(parts) == 3 and parts[1] == "squad" and parts[2] != ""
             or len(parts) == 4 and parts[1] == "squad" and parts[2] != ""
             and parts[3] == "")
