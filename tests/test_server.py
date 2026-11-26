@@ -360,8 +360,9 @@ class TestRouting(ServerTestCase):
         resp, data = self.request("GET", "/")
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.getheader("Content-Type").startswith("text/html"))
-        self.assertIn(b'<script src="app.js"></script>', data)
-        self.assertIn(b'href="app.css"', data)
+        # Absolute asset paths, so /squad/<name> loads them too.
+        self.assertIn(b'<script src="/app.js"></script>', data)
+        self.assertIn(b'href="/app.css"', data)
         # CSP is default-src 'self': no inline scripts or styles.
         self.assertNotIn(b"<script>", data)
         self.assertNotIn(b"<style", data)
