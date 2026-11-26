@@ -28,6 +28,7 @@ import json
 import os
 import sqlite3
 import sys
+from datetime import datetime, timezone
 
 from pmtool import db, gitops
 from pmtool.gitops import GitError
@@ -352,7 +353,11 @@ def cmd_task_show(ctx, args):
     out["events"] = events
     out["runs"] = run_list
     out["run_summary"] = run_summary
+    waiting = db.waiting_on_integration(ctx.conn, ctx.project, t)
+    out["waiting_on_integration"] = waiting
     text = fmt_task_full(t)
+    if waiting:
+        text += "\n  waiting on integration: " + ", ".join(waiting)
     if run_list:
         text += "\n  " + runs_cli.fmt_summary(run_summary) + "\n" + \
             "\n".join("    " + runs_cli.fmt_run(r) for r in run_list)
@@ -619,8 +624,9 @@ def _scope(ctx, args):
                   if name is not None else None)
 
 
-def cmd_next(ctx, args):
-    ctx.require_project()
+def _squad_filter(ctx, args):
+    """``--squad NAME|-`` as a filter: None (absent), "" (supervisor-level
+    tasks, no squad) or the squad's name. Unknown squad -> KeyError."""
     squad = getattr(args, "squad", None)
     if squad is not None:
         squad = _squad_opt(squad) or ""
@@ -631,15 +637,39 @@ def cmd_next(ctx, args):
                 raise KeyError("no squad %r in project %r"
                                % (squad, ctx.project))
             squad = sq["name"]
+    return squad
+
+
+def _in_squad_filter(t, squad):
+    if squad is None:
+        return True
+    return (t.get("squad") or "") == squad
+
+
+def cmd_next(ctx, args):
+    ctx.require_project()
+    squad = _squad_filter(ctx, args)
     name, sprint = _scope(ctx, args)
-    tasks = db.ready_tasks(ctx.conn, ctx.project,
-                           sprint=name if name is not None else "*",
-                           squad=squad)
+    sel = name if name is not None else "*"
+    tasks = db.ready_tasks(ctx.conn, ctx.project, sprint=sel, squad=squad)
+    # Backlog tasks held back only because a dep is on another squad's
+    # integration branch and not yet in the base.
+    waiting = {}
+    for t in db.list_tasks(ctx.conn, ctx.project, status="backlog"):
+        if (name is None or t["sprint"] == name) and \
+                _in_squad_filter(t, squad) and t["owner"] != "you":
+            w = db.waiting_on_integration(ctx.conn, ctx.project, t)
+            if w:
+                waiting[t["slug"]] = w
     text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
     if sprint is not None:
         text = "%s:\n%s" % (sprint["name"], text)
+    if waiting:
+        text += "\nwaiting on integration: " + ", ".join(
+            "%s (%s)" % (k, ", ".join(v)) for k, v in waiting.items())
     return {"project": ctx.project, "sprint": _sprint_brief(sprint),
-            "squad": squad, "tasks": tasks}, text
+            "squad": squad, "tasks": tasks,
+            "waiting_on_integration": waiting}, text
 
 
 def _status_data(ctx, args=None):
@@ -966,6 +996,21 @@ def _scope_check(ctx, t, files):
 
 
 RECOVER_DIRTY_CAP = 20
+RECOVER_STARTING_S = 120    # an open run younger than this is "starting"
+
+
+def _run_just_started(ctx, t):
+    """True if the task's open run started under RECOVER_STARTING_S ago."""
+    from pmtool import runs
+    open_runs = [r for r in runs.list_runs(ctx.conn, ctx.project, t["slug"])
+                 if r["finished"] is None]
+    if not open_runs:
+        return False
+    started = runs._ts(open_runs[-1]["started"])
+    if started is None:
+        return False
+    age = (datetime.now(timezone.utc) - started).total_seconds()
+    return age < RECOVER_STARTING_S
 
 
 def _recover_worktree(root, branch):
@@ -1006,12 +1051,21 @@ def cmd_recover(ctx, args):
         return ({"project": ctx.project, "base": None,
                  "apply": bool(args.apply), "tasks": []},
                 "no in_progress tasks")
-    tasks = db.list_tasks(ctx.conn, ctx.project, status="in_progress")
+    squad = _squad_filter(ctx, args)
+    tasks = [t for t in db.list_tasks(ctx.conn, ctx.project,
+                                      status="in_progress")
+             if _in_squad_filter(t, squad)]
     root = ctx.repo_root() if tasks else None
     base = _base_branch(ctx, root) if tasks else None
     results, lines = [], []
     for t in tasks:
         branch = t["branch"] or "pm/" + t["slug"]
+        if t["owner"] == "you":
+            # The user's task: report it, never change it.
+            lines.append("held: %s (owner you)" % t["slug"])
+            results.append({"slug": t["slug"], "branch": branch,
+                            "action": "held", "applied": False})
+            continue
         exists = gitops.branch_exists(root, branch)
         ahead = gitops.branch_commits(root, base, branch) if exists else None
         worktree, dirty = _recover_worktree(root, branch)
@@ -1028,6 +1082,12 @@ def cmd_recover(ctx, args):
             # A dead worker left uncommitted work: never reset it.
             action = "needs_resume"
             lines.append("needs resume: %s (%s)" % (t["slug"], dirty_txt))
+        elif not exists and _run_just_started(ctx, t):
+            # A worker that just started and hasn't made its branch yet.
+            action = "starting"
+            lines.append("starting: %s (%s: no branch yet, run started "
+                         "under %ds ago)" % (t["slug"], branch,
+                                             RECOVER_STARTING_S))
         else:
             action = "reset"
             why = "no commits ahead of %s" % base if exists else "no branch"
@@ -1054,7 +1114,7 @@ def cmd_recover(ctx, args):
     elif not args.apply and any(r["action"] == "reset" for r in results):
         lines.append("(dry run; pass --apply to move reset tasks to backlog)")
     return ({"project": ctx.project, "base": base, "apply": bool(args.apply),
-             "tasks": results}, "\n".join(lines))
+             "squad": squad, "tasks": results}, "\n".join(lines))
 
 
 HELD_STATUSES = ("backlog", "blocked")
@@ -1217,6 +1277,8 @@ def register_git(sub):
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",
                     help="move tasks with no work to backlog")
+    rc.add_argument("--squad", metavar="NAME|-",
+                    help="only this squad's tasks; - for supervisor-level")
 
 
 REGISTRARS = [register_project, register_task, register_sprint,
