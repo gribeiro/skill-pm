@@ -1,0 +1,334 @@
+// PM local board: plugins. Loads the board modules and stylesheets of the
+// mounted plugins (GET /api/plugins, served under /x/<plugin>/) after the
+// core modules, and hands each module a small API. A plugin module is:
+//   export function mount(board) { ...; return function unmount() {}; }
+// with board (docs/plugins/design.md, "Board modules"):
+//   board.name                        the plugin's name
+//   board.api(method, path, body)     fetch /api/x/<name>/<path> (JSON)
+//   board.onEvents(fn)                fn(events) on each poll's new events
+//   board.command(spec)               a command-menu row: {id?, title,
+//                                     keywords?, hint?, when?(ctx), run(ctx)}
+//   board.shortcut(spec)              {key: "a".."z"/"0".."9", title, run(e)}
+//   board.detailSection(spec)         {title, render(box, task)} in the sheet
+//   board.cardChip(fn)                fn(task) -> null | text | {text, title}
+//   board.settingsSection(spec)       {title, build(box), render?(box)} in
+//                                     Settings > Plugins
+//   board.el, board.enc, board.state, board.findTask   core.js helpers
+// Every registration returns an off() and is dropped when the plugin is
+// unloaded (disabled, failed, or gone from the list). A module that fails to
+// import, or a mount() or callback that throws, shows a banner and never
+// breaks the board. The list is refetched when a plugins.* pref changes,
+// every REFRESH_MS while the tab shows, and when Settings > Plugins opens.
+import { $, api, boardEl, el, enc, feature, findTask, state } from "/core.js";
+import { registerCommand } from "/cmdk.js";
+import { typing } from "/keys.js";
+
+var REFRESH_MS = 30000;
+var KEY_RE = /^[a-z0-9]$/;
+var loaded = {};        // name -> {name, key, links, unmounts}
+var regs = [];          // {plugin, kind, spec, off}
+var failures = {};      // name -> "what: message" (the banner)
+var listeners = [];
+var inflight = null, again = false, banner = null, keyList = null;
+
+// The last GET /api/plugins, for Settings > Plugins (plugins-settings.js).
+export var pluginList = { rows: [], safeMode: false, error: null, loadedAt: 0 };
+
+export function onPluginsChanged(fn) { listeners.push(fn); }
+
+function notify() {
+  listeners.forEach(function (fn) { try { fn(); } catch (e) { if (window.console) console.error(e); } });
+}
+
+// ------------------------------------------------------------ errors
+
+export function reportPluginError(name, what, e) {
+  if (window.console) console.error("plugin " + name + ": " + what + " failed", e);
+  failures[name] = what + ": " + ((e && e.message) || String(e));
+  renderBanner();
+}
+
+function guard(name, what, fn) {
+  try { return fn(); } catch (e) { reportPluginError(name, what, e); return undefined; }
+}
+
+function renderBanner() {
+  var wrap = document.querySelector("main .wrap");
+  if (!banner && wrap) {
+    banner = el("div", "plugins-banner");
+    banner.id = "plugins-banner";
+    banner.setAttribute("role", "status");
+    wrap.prepend(banner);
+  }
+  if (!banner) return;
+  var names = Object.keys(failures).sort();
+  banner.hidden = !names.length;
+  if (!names.length) { banner.replaceChildren(); return; }
+  var text = el("span", "plugins-banner-text", names.map(function (n) {
+    return "Plugin " + n + " failed (" + failures[n] + ")";
+  }).join("; ") + ". The board works without it.");
+  var link = el("a", null, "Plugin settings");
+  link.href = "/settings/plugins";
+  link.dataset.route = "";
+  var close = el("button", "icon", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "Dismiss plugin errors");
+  close.addEventListener("click", function () { failures = {}; renderBanner(); });
+  banner.replaceChildren(text, " ", link, close);
+}
+
+// ------------------------------------------------------------ registry
+
+export function pluginRegs(kind) {
+  return regs.filter(function (r) { return r.kind === kind; });
+}
+
+function add(entry, kind, spec, ok, need) {
+  if (!ok) throw new Error("board." + kind + "() needs " + need);
+  if (loaded[entry.name] !== entry) return function () {}; // unloaded meanwhile
+  var r = { plugin: entry.name, kind: kind, spec: spec };
+  r.off = function () {
+    var i = regs.indexOf(r);
+    if (i < 0) return;
+    regs.splice(i, 1);
+    if (r.box) r.box.remove();
+    if (kind === "shortcut") renderKeys();
+    if (kind === "chip") decorate();
+    notify();
+  };
+  regs.push(r);
+  if (kind === "shortcut") renderKeys();
+  if (kind === "chip") decorate();
+  if (kind === "detail") syncSheet(true);
+  if (kind === "settings") notify();
+  return r.off;
+}
+
+function fn(x) { return typeof x === "function"; }
+
+function boardFor(entry) {
+  var name = entry.name;
+  return {
+    name: name,
+    api: function (method, path, body) {
+      return api(method, "/api/x/" + enc(name) + "/" + String(path || "").replace(/^\/+/, ""), body);
+    },
+    onEvents: function (f) { return add(entry, "events", f, fn(f), "a function"); },
+    command: function (s) { return add(entry, "command", s, s && s.title && fn(s.run), "{title, run}"); },
+    shortcut: function (s) {
+      return add(entry, "shortcut", s, s && KEY_RE.test(s.key || "") && s.title && fn(s.run),
+                 "{key: one of a-z 0-9, title, run}");
+    },
+    detailSection: function (s) { return add(entry, "detail", s, s && s.title && fn(s.render), "{title, render}"); },
+    cardChip: function (f) { return add(entry, "chip", f, fn(f), "a function"); },
+    settingsSection: function (s) { return add(entry, "settings", s, s && s.title && fn(s.build), "{title, build}"); },
+    el: el, enc: enc, state: state, findTask: findTask
+  };
+}
+
+// ------------------------------------------------------------ loading
+
+function key(p) { return [p.version, (p.modules || []).join(","), (p.css || []).join(",")].join("|"); }
+
+function withVersion(url, p) { return url + "?v=" + enc(p.version || ""); }
+
+function load(p) {
+  var entry = { name: p.name, key: key(p), links: [], unmounts: [] };
+  loaded[p.name] = entry;
+  delete failures[p.name];
+  (p.css || []).forEach(function (url) {
+    var link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = withVersion(url, p);
+    link.dataset.plugin = p.name;
+    link.addEventListener("error", function () { reportPluginError(p.name, "loading " + url, new Error("not found")); });
+    document.head.append(link);
+    entry.links.push(link);
+  });
+  var board = boardFor(entry);
+  (p.modules || []).forEach(function (url) {
+    var pending;
+    try { pending = import(withVersion(url, p)); } catch (e) { reportPluginError(p.name, "loading " + url, e); return; }
+    pending.then(function (m) {
+      if (loaded[p.name] !== entry || !m || !fn(m.mount)) return;
+      var off = guard(p.name, "mount()", function () { return m.mount(board); });
+      if (fn(off)) entry.unmounts.push(off);
+    }, function (e) {
+      if (loaded[p.name] === entry) reportPluginError(p.name, "loading " + url, e);
+    });
+  });
+}
+
+function unload(name) {
+  var entry = loaded[name];
+  if (!entry) return;
+  delete loaded[name];
+  entry.unmounts.forEach(function (off) { guard(name, "unmount", off); });
+  regs.filter(function (r) { return r.plugin === name; }).forEach(function (r) { r.off(); });
+  entry.links.forEach(function (l) { l.remove(); });
+  delete failures[name];
+  renderBanner();
+}
+
+function apply(data) {
+  var rows = (data && data.plugins) || [];
+  pluginList.rows = rows;
+  pluginList.safeMode = !!(data && data.safe_mode);
+  pluginList.error = null;
+  pluginList.loadedAt = Date.now();
+  var want = {};
+  rows.forEach(function (p) { if (p.status === "mounted") want[p.name] = p; });
+  Object.keys(loaded).forEach(function (n) { if (!want[n] || key(want[n]) !== loaded[n].key) unload(n); });
+  Object.keys(want).sort().forEach(function (n) { if (!loaded[n]) load(want[n]); });
+  notify();
+}
+
+// Fetch the list and load or unload what changed. Resolves when done.
+export function loadPlugins() {
+  if (inflight) { again = true; return inflight; }
+  inflight = api("GET", "/api/plugins").then(apply, function (e) {
+    pluginList.error = e.message;
+    notify();
+  }).then(function () {
+    inflight = null;
+    if (again) { again = false; return loadPlugins(); }
+  });
+  return inflight;
+}
+
+// A toggle's answer carries the new list (PUT /api/plugins/<name>).
+export function applyPluginList(data) { apply(data); }
+
+// ------------------------------------------------------------ hooks
+
+function onEvents(events) {
+  var prefs = events.some(function (e) {
+    var d = e && e.data && typeof e.data === "object" ? e.data : {};
+    return /^pref_(set|unset)$/.test(e.kind || "") && /^plugins\./.test(String(d.key || ""));
+  });
+  if (prefs) loadPlugins();
+  pluginRegs("events").forEach(function (r) { guard(r.plugin, "onEvents", function () { r.spec(events); }); });
+}
+
+// Card chips, after every board render (and renders that skip ui.render).
+function decorate() {
+  var chips = pluginRegs("chip").filter(function (r) { return !r.broken; });
+  boardEl.querySelectorAll(".card").forEach(function (c) {
+    var t = findTask(c.dataset.id), box = c.querySelector(".plugin-chips"), items = [];
+    if (t) chips.forEach(function (r) {
+      var v;
+      try { v = r.spec(t); } catch (e) { r.broken = true; reportPluginError(r.plugin, "card chip", e); return; }
+      if (v === null || v === undefined || v === false || v === "") return;
+      if (typeof v !== "object") v = { text: String(v) };
+      if (v.text) items.push([r.plugin, String(v.text), v.title ? String(v.title) : ""]);
+    });
+    if (!items.length) { if (box) box.remove(); return; }
+    var sig = JSON.stringify(items), meta = c.querySelector(".meta");
+    if (box && box.dataset.sig === sig) return;
+    if (!box) {
+      if (!meta) return;
+      box = el("span", "plugin-chips");
+      meta.prepend(box);
+    }
+    box.dataset.sig = sig;
+    box.replaceChildren.apply(box, items.map(function (i) {
+      var s = el("span", "plugin-chip", i[1]);
+      s.dataset.plugin = i[0];
+      if (i[2]) s.title = i[2];
+      return s;
+    }));
+  });
+}
+
+// Detail-sheet sections, before "Recent events". render(box, task) runs when
+// the sheet opens or its task changes; returning false hides the section.
+function syncSheet(force) {
+  var dlg = $("detail"), events = $("detail-events");
+  var anchor = events && events.closest("section");
+  if (!dlg || !anchor) return;
+  var t = dlg.open && state.openId ? findTask(state.openId) : null;
+  pluginRegs("detail").forEach(function (r) {
+    if (!r.box) {
+      r.box = el("section", "plugin-detail");
+      r.box.dataset.plugin = r.plugin;
+      r.box.hidden = true;
+      r.body = el("div", "plugin-detail-body");
+      r.box.append(el("h3", null, r.spec.title), r.body);
+      anchor.before(r.box);
+    }
+    if (!t) { r.box.hidden = true; r.key = null; return; }
+    var k = t.id + "|" + (t.updated || "");
+    if (!force && r.key === k) return;
+    r.key = k;
+    r.body.replaceChildren();
+    try {
+      r.box.hidden = r.spec.render(r.body, t) === false;
+    } catch (e) {
+      reportPluginError(r.plugin, "detail section", e);
+      r.body.replaceChildren(el("p", "muted small", "This plugin's section failed to show."));
+      r.box.hidden = false;
+    }
+  });
+}
+
+// Command-menu rows, rebuilt each time the menu lists them.
+registerCommand(function (c) {
+  return pluginRegs("command").map(function (r) {
+    var s = r.spec;
+    return {
+      id: "plugin:" + r.plugin + ":" + (s.id || s.title), title: String(s.title),
+      group: "Plugin: " + r.plugin, hint: s.hint, keywords: "plugin " + r.plugin + " " + (s.keywords || ""),
+      when: function (ctx) { return !fn(s.when) || !!guard(r.plugin, "command " + s.title, function () { return s.when(ctx); }); },
+      run: function (ctx) { guard(r.plugin, "command " + s.title, function () { s.run(ctx); }); }
+    };
+  });
+});
+
+// Plugin keys: one letter or digit, no modifier, not while typing or with a
+// dialog open. On window in the bubble phase, so the board's own keys (which
+// call preventDefault) go first.
+function onKey(e) {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+  if (typing(e.target) || typing(document.activeElement) || document.querySelector("dialog[open]")) return;
+  var k = (e.key || "").toLowerCase();
+  var r = pluginRegs("shortcut").filter(function (x) { return x.spec.key === k; })[0];
+  if (!r) return;
+  e.preventDefault();
+  guard(r.plugin, "shortcut " + k, function () { r.spec.run(e); });
+}
+
+// A "Plugins" list in the shortcuts dialog, while some plugin has keys.
+function renderKeys() {
+  var dlg = $("shortcuts"), wrap = dlg && dlg.querySelector(".shortcuts");
+  if (!wrap) return;
+  if (!keyList) {
+    keyList = el("div", "plugin-keys");
+    keyList.id = "plugin-keys";
+    wrap.append(keyList);
+  }
+  var rows = pluginRegs("shortcut");
+  keyList.hidden = !rows.length;
+  var dl = el("dl", "keys");
+  rows.forEach(function (r) {
+    var dt = el("dt");
+    dt.append(el("kbd", null, r.spec.key.toUpperCase()));
+    dl.append(dt, el("dd", null, String(r.spec.title) + " (plugin " + r.plugin + ")"));
+  });
+  keyList.replaceChildren(el("h3", null, "Plugins"), dl);
+}
+
+function bindPlugins() {
+  window.addEventListener("keydown", onKey);
+  var dlg = $("detail");
+  if (window.MutationObserver) {
+    new MutationObserver(decorate).observe(boardEl, { childList: true });
+    if (dlg) new MutationObserver(function () { syncSheet(false); }).observe(dlg, { attributes: true, attributeFilter: ["open"] });
+  }
+  setInterval(function () { if (!document.hidden) loadPlugins(); }, REFRESH_MS);
+  loadPlugins();
+}
+
+function render() { decorate(); syncSheet(false); }
+
+feature({ name: "plugins", order: 900, bind: bindPlugins, onEvents: onEvents, render: render,
+          taskFetched: function (t) { if (t && t.id === state.openId) syncSheet(true); } });

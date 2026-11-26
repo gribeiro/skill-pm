@@ -1,0 +1,1 @@
+- An example plugin, `examples/plugins/hello/` (a `pm hello` command, a hook on new tasks, an API route, a board card chip and command-menu entry), and a plugin authoring guide, `docs/plugins/authoring.md`: installing, the manifest, the Python and board APIs, testing, trust, safe mode and how failures show up.

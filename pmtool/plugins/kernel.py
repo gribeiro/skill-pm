@@ -35,7 +35,7 @@ import time
 
 from pmtool.plugins import manifest as manifest_mod
 from pmtool.plugins import state as state_mod
-from pmtool.plugins.api import PluginAPI, Registration
+from pmtool.plugins.api import PluginAPI, Registration, static_url
 
 BUILTIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "builtin")
@@ -503,7 +503,7 @@ class Kernel:
                 self._add(Registration(
                     kind, p.name, path=rel,
                     file=os.path.join(m.root, "static", *rel.split("/")),
-                    url="/plugins/%s/%s" % (p.name, rel)))
+                    url=static_url(p.name, rel)))
         p.state = "mounted"
         self.mounted.append(p.name)
         return True
@@ -645,7 +645,7 @@ class Kernel:
         return self.registrations(point)
 
     def find_route(self, plugin, method, parts):
-        """``(registration, params)`` for ``METHOD /api/plugins/<plugin>/
+        """``(registration, params)`` for ``METHOD /api/x/<plugin>/
         <parts...>``, or None. Literal segments beat placeholders."""
         best = None
         for r in self.registrations("route", plugin):
