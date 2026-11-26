@@ -1,12 +1,27 @@
-"""Squad integration branches: ``pm merge --into`` and ``pm integrate``.
+"""Squad integration branches: ``pm merge --into`` and ``pm squad integrate``.
 
 Each squad's lead PM merges its workers' branches into ``squad/<name>``,
 checked out in a dedicated integration worktree at
 ``~/projects/.pm-worktrees/<project>/_squad-<name>`` (the main checkout
 stays on the base). The supervisor PM then reviews ``squad/<name>``
-against the base and merges it there with ``pm integrate NAME``.
+against the base and merges it there with ``pm squad integrate NAME``.
 
-Registered through ``cli.PLUGINS``.
+Behaviour:
+
+- ``squad/<name>`` is created from the base the first time work is merged
+  into it; its worktree is created (or re-created, e.g. after ``pm gc``
+  removed it once fully merged) on demand.
+- A merge into a squad branch runs ``test_cmd`` in the integration
+  worktree, rolls back on failure, marks the task done and deletes the
+  worker branch and worktree, like ``pm merge``. It is never pushed.
+- ``pm squad integrate`` refuses when the squad branch has nothing new,
+  would conflict, or fails ``test_cmd`` on the trial merge; otherwise it
+  merges into the base in the main checkout (tests again, rollback on
+  failure), keeps ``squad/<name>`` for further work, and pushes the base
+  only through the usual ``auto_push`` path.
+
+Registered from :mod:`pmtool.squad_cli` (``pm squad integrate``);
+``--into`` is an option of ``pm merge`` in :mod:`pmtool.cli`.
 """
 
 import os
@@ -112,7 +127,7 @@ def merge_into_squad(ctx, args, t):
 # ---------------------------------------------------------------- integrate
 
 def cmd_integrate(ctx, args):
-    """``pm integrate SQUAD``: review squad/NAME, then merge it into base."""
+    """``pm squad integrate NAME``: review squad/NAME, merge it into base."""
     ctx.require_project()
     sq = _require_squad(ctx, args.squad)
     sbranch = squad_branch(sq["name"])
@@ -176,11 +191,12 @@ def cmd_integrate(ctx, args):
     return data, "\n".join(lines)
 
 
-def register(sub):
-    p = cli.add_command(sub, "integrate", cmd_integrate,
+def register(ssub):
+    """Add ``integrate`` to the ``pm squad`` subparsers."""
+    p = cli.add_command(ssub, "integrate", cmd_integrate,
                         "review a squad's integration branch and merge it "
                         "into the base")
-    p.add_argument("squad", metavar="SQUAD")
+    p.add_argument("squad", metavar="NAME")
     p.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command")
     p.add_argument("--no-push", action="store_true",

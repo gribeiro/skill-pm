@@ -38,7 +38,6 @@ PLUGINS = [
     "pmtool.runs_cli",
     "pmtool.server",
     "pmtool.squad_cli",
-    "pmtool.squad_merge",
     "pmtool.stats_cli",
 ]
 
@@ -915,16 +914,21 @@ def _scope_check(ctx, t, files):
     None when the task has no squad. Otherwise ``{squad, out_of_scope:
     [{path, owner}], note?}``; ``owner`` is the owning squad, "no squad",
     or "ambiguous: ..." when two squads tie on the path. If the squad no
-    longer exists, nothing is flagged and ``note`` says so.
+    longer exists or has an empty scope, nothing is flagged and ``note``
+    says so.
     """
     name = t.get("squad")
     if not name:
         return None
     from pmtool import squads
-    if squads.get_squad(ctx.conn, ctx.project, name) is None:
+    sq = squads.get_squad(ctx.conn, ctx.project, name)
+    if sq is None:
         return {"squad": name, "out_of_scope": [],
                 "note": "squad %r no longer exists; scope not checked"
                         % name}
+    if not sq["scope"]:
+        return {"squad": name, "out_of_scope": [],
+                "note": "squad %r has no scope; scope not checked" % name}
     out = []
     for path in files:
         try:

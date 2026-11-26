@@ -89,6 +89,17 @@ Defaults: model = the squad's `worker_model`, `--max-turns 400`, no budget cap. 
 - `broad`: tight plus `Bash(python3 *)` (the spike's list). Note that this lets the lead run arbitrary Python.
 - `--allow PATTERN` adds entries to either, e.g. `--allow 'Bash(npm *)'`.
 
+## Squad integration branches
+
+Each squad collects its workers' work on its own branch, `squad/<name>`; the supervisor reviews and merges that branch into the base.
+
+| Command | What it does |
+|---|---|
+| `pm merge SLUG --into squad/NAME [--no-tests]` | merge the task's branch into `squad/NAME` instead of the base. The squad branch is created from the base on first use and checked out in its own worktree, `~/projects/.pm-worktrees/<project>/_squad-NAME`, so the main checkout stays on the base. Otherwise like `pm merge`: refuses on a dirty integration worktree or a conflict, runs `test_cmd` there and rolls back on failure, marks the task done, removes the worker branch and worktree. A squad branch is never pushed, even with `auto_push` |
+| `pm squad integrate NAME [--no-tests] [--no-push]` | review `squad/NAME` against the base (commits, files, a trial merge with `test_cmd`). If there is nothing new, a conflict, or a test failure, nothing changes. Otherwise it merges into the base in the main checkout, as `pm merge` does, and keeps `squad/NAME` so the squad can go on using it. The base is pushed only when `auto_push` is on |
+
+On a conflict, merge the base into `squad/NAME` in the integration worktree, resolve it there, and run `pm squad integrate` again. `pm review SLUG` for a task in a squad warns about changed files outside the squad's scope and names the squad that owns each one, or says no squad does. It skips the check when the squad has no scope. After an integration `pm gc` may remove the integration worktree, since its branch is fully merged. The next `--into` merge creates it again.
+
 ## Install
 
 ```sh
