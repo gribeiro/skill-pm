@@ -1,0 +1,786 @@
+"""Agent transcripts of worker runs: where they are, how to read them.
+
+A run records the path of its agent's transcript (``pm run start --transcript``
+or ``pm run attach``, a ``run_transcript`` event, see :mod:`pmtool.runs`).
+Three shapes of JSONL are read, line by line:
+
+* Claude Code session transcripts (``~/.claude/projects/.../*.jsonl``, and
+  the Agent tool's ``output_file``, a symlink to one): lines with ``type``
+  ``user`` / ``assistant`` whose ``message.content`` holds ``text``,
+  ``tool_use``, ``tool_result`` and ``thinking`` blocks, ``isSidechain``
+  and ``timestamp``;
+* ``claude -p --output-format stream-json`` logs (squad leads, ``pm worker
+  launch``): the same messages plus ``system`` and ``result`` lines;
+* the compacted copy written by :func:`archive_run` (a ``pm-transcript``
+  header, then ``pm-item`` lines).
+
+Each becomes items ``{i, ts, kind, role, text, tool, ref, size, truncated,
+sub}`` with ``kind`` one of :data:`KINDS`. Unknown lines are skipped and
+counted; a partly written last line waits until it is complete. Every text
+is masked (:mod:`pmtool.transcript_mask`) and long ones are cut.
+
+Path safety: only the path recorded for a run (or its archive) is opened,
+after resolving symlinks, and only when it lies inside one of
+:func:`allowed_roots` and is a regular file. Reads go by byte offset with a
+budget per call, so a large file is never read whole. Standard library only.
+"""
+
+import collections
+import json
+import os
+import re
+import stat
+import tempfile
+import threading
+
+from pmtool import db, runs, transcript_mask
+
+KINDS = ("text", "tool_call", "tool_result", "error", "system", "final")
+TEXT_CAP = 20000        # characters kept of a message
+RESULT_CAP = 4000       # ... of a tool result or a tool call's input
+SYSTEM_CAP = 2000
+SUMMARY_CAP = 120
+READ_BUDGET = 4 << 20   # bytes read per page
+SCAN_BUDGET = 64 << 20  # bytes indexed per call
+MAX_LINE = 8 << 20      # longer lines are skipped
+ARCHIVE_CAP = 2 << 20   # bytes of a compacted copy
+CHECK_EVERY = 100       # items between index checkpoints
+MARK_BYTES = 1 << 20    # ... or bytes
+PAGE = 500
+PAGE_MAX = 2000
+FINAL_TOOLS = ("SubagentHandback",)
+# Line types that carry no conversation (Claude Code bookkeeping).
+IGNORED = frozenset((
+    "attachment", "api-request", "api-request-blob", "api-request-shape",
+    "data-flow-records", "summary", "file-history-snapshot",
+    "queue-operation", "progress", "stream_event", "custom-title",
+    "tag", "last-prompt", "permission-mode", "rate_limit_event"))
+HEADER = "pm-transcript"
+ITEM = "pm-item"
+
+
+# ---------------------------------------------------------------- paths
+
+def _db_dir(conn=None):
+    """The folder of ``conn``'s database (else of ``db.db_path()``)."""
+    path = None
+    if conn is not None:
+        from pmtool import model_registry
+        try:
+            path = model_registry.db_file(conn)
+        except Exception:  # noqa: BLE001 - e.g. a closed connection
+            path = None
+    return os.path.dirname(os.path.abspath(str(path or db.db_path())))
+
+
+def allowed_roots(conn=None):
+    """Folders a transcript may live in (resolved): the DB's folder, the
+    squad logs' folder, Claude Code's ``~/.claude/projects`` and the
+    system temp folders, plus any in ``PM_TRANSCRIPT_ROOTS``
+    (``os.pathsep``-separated)."""
+    from pmtool import squad_runtime
+    cands = [_db_dir(conn), _db_dir(),
+             squad_runtime.state_dir(),
+             os.path.join(os.path.expanduser("~"), ".claude", "projects"),
+             tempfile.gettempdir(), "/tmp", "/private/tmp", "/var/tmp"]
+    extra = os.environ.get("PM_TRANSCRIPT_ROOTS") or ""
+    cands += [p for p in extra.split(os.pathsep) if p.strip()]
+    out = []
+    for c in cands:
+        r = os.path.realpath(os.path.expanduser(c))
+        if os.path.isdir(r) and r not in out and r != os.path.sep:
+            out.append(r)
+    return out
+
+
+def _inside(real, roots):
+    return any(real == r or real.startswith(r.rstrip(os.sep) + os.sep)
+               for r in roots)
+
+
+def resolve(path, roots=None):
+    """``path`` (``~`` expanded, symlinks resolved), or ValueError when it
+    is outside :func:`allowed_roots`. The file need not exist yet."""
+    if not isinstance(path, str) or not path.strip() or "\0" in path:
+        raise ValueError("no transcript path given")
+    real = os.path.realpath(os.path.abspath(os.path.expanduser(path)))
+    roots = allowed_roots() if roots is None else roots
+    if not _inside(real, roots):
+        raise ValueError("transcript %s is outside the folders pm reads "
+                         "transcripts from (%s)" % (path, ", ".join(roots)))
+    return real
+
+
+def open_checked(path, roots=None):
+    """``(file, stat)`` for the recorded ``path``, opened read-only, or
+    ``(None, reason)``. Refuses a path outside the roots (after resolving
+    every symlink), a final symlink swapped in after resolving, and
+    anything but a regular file."""
+    try:
+        real = resolve(path, roots)
+    except ValueError:
+        return None, "outside"
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | \
+        getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(real, flags)
+    except FileNotFoundError:
+        return None, "gone"
+    except OSError:
+        return None, "unreadable"
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        os.close(fd)
+        return None, "not_file"
+    return os.fdopen(fd, "rb"), st
+
+
+# ---------------------------------------------------------------- items
+
+def _cut(text, cap):
+    """(text, truncated): the head and tail of ``text`` around a marker."""
+    if len(text) <= cap:
+        return text, False
+    tail = cap // 4
+    head = cap - tail
+    cut = len(text) - head - tail
+    return (text[:head] + "\n[... %d characters cut ...]\n" % cut
+            + text[-tail:]), True
+
+
+def _mask_cut(text, cap, keys):
+    """Masked, then cut. A very long text is masked in the two windows
+    that are kept (with a margin, so a key across a cut is still found)."""
+    if len(text) > cap * 2 + 4096:
+        tail = cap // 4
+        head = text[:cap - tail + 512]
+        end = text[-(tail + 512):]
+        masked = transcript_mask.mask(head, keys)[:cap - tail] + \
+            "\n[... %d characters cut ...]\n" % (len(text) - cap) + \
+            transcript_mask.mask(end, keys)[-tail:]
+        return masked, True
+    return _cut(transcript_mask.mask(text, keys), cap)
+
+
+def _content_text(content):
+    """The text of a message or tool result content (a string or blocks)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for c in content:
+            if isinstance(c, str):
+                parts.append(c)
+            elif isinstance(c, dict):
+                if c.get("type") == "text" or "text" in c:
+                    parts.append(str(c.get("text") or ""))
+                elif c.get("type") == "image":
+                    parts.append("[image]")
+        return "\n".join(p for p in parts if p)
+    if content is None:
+        return ""
+    return str(content)
+
+
+_HOME = os.path.expanduser("~")
+
+
+def _short_path(s, cwd):
+    if cwd and s.startswith(cwd.rstrip("/") + "/"):
+        return s[len(cwd.rstrip("/")) + 1:]
+    if _HOME and s.startswith(_HOME + "/"):
+        return "~" + s[len(_HOME):]
+    return s
+
+
+SUMMARY_KEYS = ("command", "file_path", "notebook_path", "path", "pattern",
+                "url", "query", "description", "skill", "prompt", "message",
+                "subject")
+
+
+def tool_summary(name, inp, cwd=None):
+    """A one-line summary of a tool call's input (not masked)."""
+    s = ""
+    if isinstance(inp, dict):
+        for k in SUMMARY_KEYS:
+            v = inp.get(k)
+            if isinstance(v, str) and v.strip():
+                s = v
+                break
+        else:
+            for v in inp.values():
+                if isinstance(v, str) and v.strip():
+                    s = v
+                    break
+    elif inp is not None:
+        s = str(inp)
+    s = s.strip().splitlines()[0] if s.strip() else ""
+    s = " ".join(_short_path(w, cwd) if w.startswith("/") else w
+                 for w in s.split())
+    return s if len(s) <= SUMMARY_CAP else s[:SUMMARY_CAP - 1] + "…"
+
+
+class Normaliser:
+    """Turns parsed JSONL lines into items. ``light`` skips masking and
+    keeps no text (for counting). ``tools`` maps tool_use ids to names, so
+    a result shows the tool it answers."""
+
+    def __init__(self, keys=(), light=False, tools=None, main_side=None):
+        self.keys = keys
+        self.light = light
+        self.tools = {} if tools is None else tools
+        self.main_side = main_side  # isSidechain of the first message
+        self.skipped = 0
+
+    def _item(self, kind, role, text, cap, ts, **extra):
+        text = text if isinstance(text, str) else _content_text(text)
+        it = {"kind": kind, "role": role, "ts": ts if isinstance(ts, str)
+              else None, "size": len(text), "truncated": False,
+              "tool": None, "ref": None, "sub": False}
+        it.update(extra)
+        if self.light:
+            it["text"] = ""
+        else:
+            it["text"], it["truncated"] = _mask_cut(text, cap, self.keys)
+            if it["tool"]:
+                it["tool"] = {"name": it["tool"]["name"],
+                              "summary": transcript_mask.mask(
+                                  it["tool"]["summary"], self.keys)}
+        return it
+
+    def line(self, obj):
+        """The items of one parsed line (maybe none)."""
+        if not isinstance(obj, dict):
+            self.skipped += 1
+            return []
+        t = obj.get("type")
+        if t == ITEM:
+            return self._archived(obj.get("item"))
+        if t == HEADER:
+            return []
+        if t in ("user", "assistant"):
+            return self._message(obj, t)
+        if t == "system":
+            return self._system(obj)
+        if t == "result":
+            return self._result(obj)
+        if t in IGNORED:
+            return []
+        self.skipped += 1
+        return []
+
+    def _archived(self, it):
+        if not isinstance(it, dict) or it.get("kind") not in KINDS:
+            self.skipped += 1
+            return []
+        tool = it.get("tool") if isinstance(it.get("tool"), dict) else None
+        out = self._item(it["kind"], str(it.get("role") or ""),
+                         str(it.get("text") or ""), TEXT_CAP, it.get("ts"),
+                         tool={"name": str(tool.get("name") or ""),
+                               "summary": str(tool.get("summary") or "")}
+                         if tool else None,
+                         ref=it.get("ref") if isinstance(it.get("ref"), str)
+                         else None, sub=bool(it.get("sub")))
+        out["size"] = it.get("size") if isinstance(it.get("size"), int) \
+            else out["size"]
+        out["truncated"] = bool(it.get("truncated")) or out["truncated"]
+        return [out]
+
+    def _sub(self, obj):
+        if obj.get("parent_tool_use_id"):
+            return True
+        side = obj.get("isSidechain")
+        if not isinstance(side, bool):
+            return False
+        if self.main_side is None:
+            self.main_side = side
+        return side != self.main_side
+
+    def _message(self, obj, t):
+        msg = obj.get("message")
+        if not isinstance(msg, dict):
+            self.skipped += 1
+            return []
+        ts, sub, cwd = obj.get("timestamp"), self._sub(obj), obj.get("cwd")
+        content = msg.get("content")
+        if t == "assistant" and (obj.get("isApiErrorMessage")
+                                 or obj.get("error")):
+            return [self._item("error", "assistant",
+                               _content_text(content) or str(obj.get("error")),
+                               TEXT_CAP, ts, sub=sub)]
+        if t == "user" and obj.get("isMeta"):
+            return [self._item("system", "user", _content_text(content),
+                               SYSTEM_CAP, ts, sub=sub)]
+        if isinstance(content, str):
+            return [self._item("text", t, content, TEXT_CAP, ts, sub=sub)] \
+                if content.strip() else []
+        if not isinstance(content, list):
+            self.skipped += 1
+            return []
+        out = []
+        for b in content:
+            if not isinstance(b, dict):
+                continue
+            bt = b.get("type")
+            if bt == "text" and str(b.get("text") or "").strip():
+                out.append(self._item("text", t, b["text"], TEXT_CAP, ts,
+                                      sub=sub))
+            elif bt == "thinking" and str(b.get("thinking") or "").strip():
+                out.append(self._item("text", "thinking", b["thinking"],
+                                      TEXT_CAP, ts, sub=sub))
+            elif bt == "tool_use":
+                out.append(self._tool_use(b, ts, sub, cwd))
+            elif bt == "tool_result":
+                ref = b.get("tool_use_id")
+                ref = ref if isinstance(ref, str) else None
+                name = self.tools.get(ref) if ref else None
+                if name in FINAL_TOOLS:
+                    continue  # "Report delivered": the final item says it
+                out.append(self._item(
+                    "error" if b.get("is_error") else "tool_result", "tool",
+                    _content_text(b.get("content")), RESULT_CAP, ts, ref=ref,
+                    sub=sub, tool={"name": name, "summary": ""}
+                    if name else None))
+        return out
+
+    def _tool_use(self, b, ts, sub, cwd):
+        name = str(b.get("name") or "tool")
+        ref = b.get("id") if isinstance(b.get("id"), str) else None
+        if ref:
+            self.tools[ref] = name
+        inp = b.get("input")
+        if name in FINAL_TOOLS and isinstance(inp, dict) and \
+                isinstance(inp.get("message"), str):
+            return self._item("final", "assistant", inp["message"], TEXT_CAP,
+                              ts, ref=ref, sub=sub)
+        try:
+            text = json.dumps(inp, indent=2, ensure_ascii=False,
+                              sort_keys=True)
+        except (TypeError, ValueError):
+            text = str(inp)
+        if isinstance(inp, dict) and len(inp) == 1 and \
+                isinstance(next(iter(inp.values())), str):
+            text = next(iter(inp.values()))  # e.g. a command: as is
+        return self._item("tool_call", "assistant", text, RESULT_CAP, ts,
+                          ref=ref, sub=sub, tool={
+                              "name": name,
+                              "summary": tool_summary(name, inp, cwd)})
+
+    def _system(self, obj):
+        st = obj.get("subtype")
+        ts = obj.get("timestamp")
+        if st == "init":
+            bits = ["Session started"]
+            if obj.get("model"):
+                bits.append("model " + str(obj["model"]))
+            if obj.get("permissionMode"):
+                bits.append("mode " + str(obj["permissionMode"]))
+            return [self._item("system", "system", " · ".join(bits),
+                               SYSTEM_CAP, ts)]
+        text = obj.get("content") or obj.get("description") or \
+            obj.get("status") or st or ""
+        text = _content_text(text)
+        if not text.strip():
+            return []
+        return [self._item("system", "system", text, SYSTEM_CAP, ts,
+                           sub=self._sub(obj))]
+
+    def _result(self, obj):
+        bits = []
+        if obj.get("num_turns") is not None:
+            bits.append("%s turns" % obj["num_turns"])
+        if obj.get("total_cost_usd") is not None:
+            bits.append("$%s" % obj["total_cost_usd"])
+        text = str(obj.get("result") or obj.get("subtype") or "")
+        err = bool(obj.get("is_error")) or str(
+            obj.get("subtype") or "").startswith("error")
+        return [self._item("error" if err else "final", "result", text,
+                           TEXT_CAP, obj.get("timestamp"),
+                           tool={"name": "Result", "summary": ", ".join(bits)}
+                           if bits else None)]
+
+
+def _counts_add(counts, it):
+    k = it["kind"]
+    if k == "text" and it["role"] in ("assistant", "user"):
+        counts["messages"] += 1
+    elif k == "tool_call":
+        counts["tool_calls"] += 1
+    elif k == "error":
+        counts["errors"] += 1
+
+
+def _lines(f, start, budget, final):
+    """``(offset, end, obj or None)`` for each complete line from ``start``
+    while fewer than ``budget`` bytes were read. A last line with no
+    newline is left for later (``final``: taken when it parses). A line over
+    :data:`MAX_LINE` comes back as None."""
+    f.seek(start)
+    pos, used = start, 0
+    while used < budget:
+        raw = f.readline(MAX_LINE + 1)
+        if not raw:
+            return
+        if not raw.endswith(b"\n"):
+            if len(raw) > MAX_LINE:       # too long: skip to its end
+                n = len(raw)
+                while True:
+                    more = f.readline(1 << 20)
+                    n += len(more)
+                    if not more or more.endswith(b"\n"):
+                        break
+                if not more:
+                    return                # still being written
+                yield pos, pos + n, None
+                pos += n
+                used += n
+                continue
+            if not final:
+                return
+            try:
+                obj = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                return
+            yield pos, pos + len(raw), obj
+            return
+        end = pos + len(raw)
+        line = raw.strip()
+        obj = None
+        if line:
+            try:
+                obj = json.loads(line.decode("utf-8", "replace"))
+            except ValueError:
+                obj = None
+            yield pos, end, obj if obj is not None else False
+        pos = end
+        used += len(raw)
+
+
+# ---------------------------------------------------------------- index
+
+class _Index:
+    """What is known about a file so far: indexed up to ``offset``; ``n``
+    items, ``counts``, ``skipped`` lines; ``marks`` [(offset, i)] at line
+    starts every :data:`CHECK_EVERY` items; tool ids -> names."""
+
+    def __init__(self, ident):
+        self.ident = ident
+        self.offset = 0
+        self.n = 0
+        self.counts = {"messages": 0, "tool_calls": 0, "errors": 0}
+        self.skipped = 0
+        self.marks = [(0, 0)]
+        self.tools = {}
+        self.main_side = None
+        self.lock = threading.Lock()
+
+
+_INDEX = collections.OrderedDict()
+_INDEX_LOCK = threading.Lock()
+_INDEX_MAX = 32
+
+
+def _index_for(real, st):
+    ident = (st.st_dev, st.st_ino)
+    with _INDEX_LOCK:
+        idx = _INDEX.get(real)
+        if idx is None or idx.ident != ident or st.st_size < idx.offset:
+            idx = _INDEX[real] = _Index(ident)
+        _INDEX.move_to_end(real)
+        while len(_INDEX) > _INDEX_MAX:
+            _INDEX.popitem(last=False)
+    return idx
+
+
+def _scan(idx, f, final):
+    """Index ``f`` from where the last scan stopped (at most SCAN_BUDGET)."""
+    norm = Normaliser(light=True, tools=idx.tools, main_side=idx.main_side)
+    for start, end, obj in _lines(f, idx.offset, SCAN_BUDGET, final):
+        last = idx.marks[-1]
+        if idx.n - last[1] >= CHECK_EVERY or (
+                start - last[0] >= MARK_BYTES and idx.n > last[1]):
+            idx.marks.append((start, idx.n))
+        if not isinstance(obj, dict) and not obj:
+            idx.skipped += 1
+        else:
+            for it in norm.line(obj):
+                idx.n += 1
+                _counts_add(idx.counts, it)
+        idx.offset = end
+    idx.skipped += norm.skipped
+    idx.main_side = norm.main_side
+
+
+# ---------------------------------------------------------------- reading
+
+def parse_cursor(text):
+    """``"offset:i"`` -> (offset, i); ValueError on anything else."""
+    m = re.fullmatch(r"(\d{1,15}):(\d{1,9})", str(text or ""))
+    if not m:
+        raise ValueError("invalid cursor %r (expected the `next` value of "
+                         "an earlier answer)" % (text,))
+    return int(m.group(1)), int(m.group(2))
+
+
+def read(path, after=None, limit=PAGE, tail=None, final=False, keys=(),
+         roots=None):
+    """A page of items from the transcript at ``path``.
+
+    ``after``: a cursor from an earlier page (``next``); else from the
+    start, or the last ``tail`` items. Returns ``{ok, reason, items, next,
+    more, counts, bytes, skipped}``; ``ok`` False (with ``reason`` gone,
+    outside, not_file or unreadable) when the file can't be read."""
+    f, st = open_checked(path, roots)
+    if f is None:
+        return {"ok": False, "reason": st, "items": [], "next": after,
+                "more": False, "counts": None, "bytes": None, "skipped": 0}
+    limit = max(1, min(int(limit or PAGE), PAGE_MAX))
+    with f:
+        real = os.path.realpath(path)
+        idx = _index_for(real, st)
+        with idx.lock:
+            _scan(idx, f, final)
+            want = 0
+            if after:
+                offset, i = parse_cursor(after)
+                if offset > idx.offset:
+                    offset, i = idx.offset, idx.n
+            elif tail:
+                want = max(0, idx.n - max(1, min(int(tail), PAGE_MAX)))
+                offset, i = [m for m in idx.marks if m[1] <= want][-1]
+            else:
+                offset, i = 0, 0
+            norm = Normaliser(keys=keys, tools=dict(idx.tools),
+                              main_side=idx.main_side)
+            items, pos = [], offset
+            for start, end, obj in _lines(f, offset, READ_BUDGET, final):
+                if end > idx.offset or len(items) >= limit:
+                    break
+                if isinstance(obj, dict):
+                    for it in norm.line(obj):
+                        if i >= want:
+                            it["i"] = i
+                            items.append(it)
+                        i += 1
+                pos = end
+            return {"ok": True, "reason": None, "items": items,
+                    "next": "%d:%d" % (pos, i), "more": pos < idx.offset,
+                    "counts": dict(idx.counts), "bytes": st.st_size,
+                    "skipped": idx.skipped, "total": idx.n}
+
+
+def read_all(path, final=True, keys=(), roots=None):
+    """Every item of ``path`` (for the archive and the CLI), or None."""
+    out, cursor = [], None
+    while True:
+        page = read(path, after=cursor, limit=PAGE_MAX, final=final,
+                    keys=keys, roots=roots)
+        if not page["ok"]:
+            return None if not out else out
+        out += page["items"]
+        if not page["more"] or page["next"] == cursor:
+            return out
+        cursor = page["next"]
+
+
+# ---------------------------------------------------------------- runs
+
+def _pick(run_list, run=None):
+    """The run numbered ``run``; else the latest with a transcript; else
+    the latest. KeyError when there is none."""
+    if run is not None:
+        for r in run_list:
+            if r["run"] == run:
+                return r
+        raise KeyError("no run #%s on this task" % run)
+    with_t = [r for r in run_list if r.get("transcript") or r.get("archive")]
+    if with_t:
+        return with_t[-1]
+    if run_list:
+        return run_list[-1]
+    raise KeyError("this task has no runs")
+
+
+def record(conn, project, slug, path, run=None):
+    """Record ``path`` as the transcript of run ``run`` of the task (default:
+    the open run, else the latest finished one). Stores the resolved path
+    (an Agent tool ``output_file`` is a symlink into ``~/.claude/projects``,
+    which outlives the temp folder). Returns ``{run, transcript, exists}``."""
+    t = runs._task(conn, project, slug)
+    run_list = runs.list_runs(conn, project, t["slug"])
+    if not run_list:
+        raise ValueError("task %r has no runs; start one with `pm run "
+                         "start %s`" % (t["slug"], t["slug"]))
+    if run is None:
+        open_runs = [r for r in run_list if r["finished"] is None]
+        r = (open_runs or run_list)[-1]
+    else:
+        r = _pick(run_list, run)
+    real = resolve(path, allowed_roots(conn))
+    if os.path.lexists(real) and not os.path.isfile(real):
+        raise ValueError("transcript %s is not a regular file" % path)
+    data = {"run": r["run"], "transcript": real}
+    db.log_event(conn, project, "run_transcript", t["id"], data)
+    return dict(data, exists=os.path.isfile(real))
+
+
+def _archive_dir(project, conn=None):
+    return os.path.join(_db_dir(conn), "transcripts",
+                        re.sub(r"[^A-Za-z0-9._-]", "_", project) or "_")
+
+
+def archive_path(project, slug, run, conn=None):
+    return os.path.join(_archive_dir(project, conn), "%s-run%d.jsonl" % (
+        re.sub(r"[^A-Za-z0-9._-]", "_", slug), int(run)))
+
+
+def compact(items, header, cap=ARCHIVE_CAP):
+    """The archive's lines: ``header``, then the items, oldest dropped (with
+    a marker item) until it fits in ``cap`` bytes."""
+    lines = [json.dumps({"type": ITEM, "item": it}, ensure_ascii=False,
+                        sort_keys=True) + "\n" for it in items]
+    sizes = [len(x.encode("utf-8")) for x in lines]
+    total = sum(sizes) + 1024
+    drop = 0
+    while drop < len(lines) and total > cap:
+        total -= sizes[drop]
+        drop += 1
+    head = dict(header, items=len(items), dropped=drop)
+    out = [json.dumps(dict(head, type=HEADER), sort_keys=True) + "\n"]
+    if drop:
+        first = items[drop]["i"] if drop < len(items) else len(items)
+        out.append(json.dumps({"type": ITEM, "item": {
+            "kind": "system", "role": "pm", "ts": None, "i": 0,
+            "text": "%d earlier items were dropped to keep this copy under "
+                    "%d MB" % (drop, max(1, cap >> 20)),
+            "size": 0, "truncated": True, "tool": None, "ref": None,
+            "sub": False, "first": first}}) + "\n")
+    return out + lines[drop:], drop
+
+
+def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
+    """Copy run ``run_row``'s transcript, compacted (masked, long texts cut,
+    at most ``cap`` bytes), to ``<db dir>/transcripts/<project>/
+    <slug>-run<N>.jsonl`` and log it. Never raises: returns ``{path, items,
+    dropped, bytes}``, or ``{error}`` (e.g. the file is gone)."""
+    src = run_row.get("transcript")
+    if not src:
+        return {"error": "no transcript recorded"}
+    try:
+        roots = allowed_roots(conn)
+        items = read_all(src, final=True, roots=roots,
+                         keys=transcript_mask.model_keys(conn))
+        if items is None:
+            f, why = open_checked(src, roots)
+            if f is not None:
+                f.close()
+            return {"error": "transcript can't be read (%s): %s"
+                    % (why, src)}
+        dest = archive_path(project, task["slug"], run_row["run"], conn)
+        os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+        lines, drop = compact(items, {"v": 1, "project": project,
+                                      "slug": task["slug"],
+                                      "run": run_row["run"], "source": src,
+                                      "created": db.now()}, cap)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest),
+                                   prefix=".tmp-", suffix=".jsonl")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.writelines(lines)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, dest)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+        size = os.path.getsize(dest)
+        db.log_event(conn, project, "run_transcript", task["id"],
+                     {"run": run_row["run"], "archive": dest,
+                      "items": len(items), "dropped": drop, "bytes": size})
+        return {"path": dest, "items": len(items), "dropped": drop,
+                "bytes": size}
+    except Exception as e:  # noqa: BLE001 - finishing a run must not fail
+        return {"error": "couldn't archive the transcript: %s" % e}
+
+
+def _run_view(r):
+    return {"run": r["run"], "model": r.get("model"),
+            "started": r.get("started"), "finished": r.get("finished"),
+            "outcome": r.get("outcome"), "open": r.get("finished") is None,
+            "seconds": r.get("seconds"),
+            "has_transcript": bool(r.get("transcript") or r.get("archive"))}
+
+
+MISSING_TEXT = {
+    "none": "No transcript was recorded for this run",
+    "gone": "The transcript file no longer exists (temporary folders are "
+            "cleaned up) and no copy was kept",
+    "outside": "The recorded transcript is outside the folders pm reads",
+    "not_file": "The recorded transcript is not a regular file",
+    "unreadable": "The transcript file can't be read",
+}
+
+
+def get(conn, project, slug, run=None, after=None, limit=PAGE, tail=None):
+    """The board's and ``pm run transcript``'s view of one run's transcript:
+    ``{run, runs, state, reason, message, source, items, next, more,
+    counts, bytes, skipped, total}``. ``state``: ``live`` (reading the
+    recorded file), ``archived`` (reading the compacted copy) or
+    ``missing``. A finished run reads its copy when there is one."""
+    t = runs._task(conn, project, slug)
+    run_list = runs.list_runs(conn, project, t["slug"])
+    r = _pick(run_list, run)
+    base = {"project": project, "slug": t["slug"], "title": t["title"],
+            "run": _run_view(r), "runs": [_run_view(x) for x in run_list]}
+    keys = transcript_mask.model_keys(conn)
+    roots = allowed_roots(conn)
+    open_ = r.get("finished") is None
+    order = [("live", r.get("transcript")), ("archived", r.get("archive"))]
+    if not open_:
+        order.reverse()
+    reason = "none"
+    for state, path in order:
+        if not path:
+            continue
+        page = read(path, after=after, limit=limit, tail=tail,
+                    final=not open_ or state == "archived", keys=keys,
+                    roots=roots)
+        if page["ok"]:
+            base.update(page, state=state, source=path, reason=None,
+                        message=None)
+            base.pop("ok")
+            return base
+        if reason in ("none", "gone"):
+            reason = page["reason"]
+    base.update(state="missing", reason=reason, message=MISSING_TEXT.get(
+        reason, MISSING_TEXT["unreadable"]),
+        source=r.get("transcript") or r.get("archive"), items=[],
+        next=None, more=False, counts=None, bytes=None, skipped=0, total=0)
+    return base
+
+
+def project_index(conn, project):
+    """``{slug: {run, open, transcript}}`` for the tasks of ``project``
+    whose latest run (or an earlier one) has a transcript recorded: the
+    latest such run. For the board's cards."""
+    rows = conn.execute(
+        "SELECT e.ts, e.kind, e.data, t.slug FROM events e JOIN tasks t ON "
+        "t.id = e.task_id WHERE e.project = ? AND e.kind IN (?, ?, ?) "
+        "ORDER BY e.id", (project, runs.START, runs.FINISH,
+                          runs.TRANSCRIPT)).fetchall()
+    by_slug = collections.OrderedDict()
+    for ts, kind, data, slug in rows:
+        try:
+            d = json.loads(data) if data else {}
+        except ValueError:
+            d = {}
+        by_slug.setdefault(slug, []).append({"ts": ts, "kind": kind,
+                                             "data": d})
+    out = {}
+    for slug, evs in by_slug.items():
+        rs = [r for r in runs._pair(evs)
+              if r.get("transcript") or r.get("archive")]
+        if rs:
+            r = rs[-1]
+            out[slug] = {"run": r["run"], "open": r["finished"] is None}
+    return out
