@@ -15,6 +15,7 @@
 <link rel="modulepreload" href="/squads.js">
 <link rel="modulepreload" href="/board.js">
 <link rel="modulepreload" href="/feed.js">
+<link rel="modulepreload" href="/filter.js">
 </head>
 <body>
 <header class="top">
@@ -38,6 +39,22 @@
     <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">0</span></button>
     <button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity">Activity</button>
     <span class="live" id="live" data-state="connecting" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">connecting</span></span>
+  </div>
+  <div class="wrap filter-row" id="filter-row" role="search" aria-label="Filter tasks">
+    <label class="sr-only" for="filter-q">Search tasks</label>
+    <input type="search" id="filter-q" placeholder="Search tasks  /" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
+    <div class="chips" role="group" aria-label="Priority">
+      <button type="button" class="chip" data-group="pri" data-value="P0" aria-pressed="false">P0</button>
+      <button type="button" class="chip" data-group="pri" data-value="P1" aria-pressed="false">P1</button>
+      <button type="button" class="chip" data-group="pri" data-value="P2" aria-pressed="false">P2</button>
+    </div>
+    <div class="chips" role="group" aria-label="Owner">
+      <button type="button" class="chip" data-group="owner" data-value="pm" aria-pressed="false">pm</button>
+      <button type="button" class="chip" data-group="owner" data-value="worker" aria-pressed="false">worker</button>
+      <button type="button" class="chip" data-group="owner" data-value="you" aria-pressed="false">you</button>
+    </div>
+    <span class="filter-count" id="filter-count" role="status" hidden></span>
+    <button type="button" class="link" id="filter-clear" hidden>Clear filters</button>
   </div>
   <div class="wrap notice" id="notice" role="alert" hidden>
     <span id="notice-text"></span>

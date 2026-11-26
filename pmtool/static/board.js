@@ -6,6 +6,7 @@ import {
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
+import { taskMatches } from "/filter.js";
 import { badge, needsReason, renderNeedsStrip } from "/needs.js";
 import { runChips, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
@@ -108,7 +109,8 @@ export function render() {
     ? document.activeElement.dataset.id : null;
   var moreFocused = !!document.activeElement && document.activeElement.id === MORE_ID;
 
-  var inSprint = state.tasks.filter(sprintMatch);
+  // Search and quick filters (filter.js) narrow the lanes and the strip.
+  var inSprint = state.tasks.filter(sprintMatch).filter(taskMatches);
   var needs = inSprint.filter(needsYou);
   var shown = state.needsOnly ? needs : inSprint;
 
