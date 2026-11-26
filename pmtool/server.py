@@ -12,10 +12,22 @@ API (all JSON; errors are ``{"error": "..."}``)::
     GET  /api/tasks?project=&status=&squad=   ``squad`` needs ``project``; a
                                               squad name, or ``(supervisor)``
                                               for tasks in no squad
-    GET  /api/tasks/<project>/<slug>          task + recent events
+    GET  /api/tasks/<project>/<slug>          task + recent events, ``runs``
+                                              (``runs.list_runs``, oldest
+                                              first) and ``run_summary``
+                                              (``runs.summary``)
     GET  /api/events?project=&since=&limit=   events with id > since
     GET  /api/sprints?project=                sprints ([] before the sprints
-                                              schema exists)
+                                              schema exists): active, then
+                                              planned by position, then
+                                              closed (latest first); ``retro``
+                                              is an object (``{}`` if unset)
+    GET  /api/stats?project=&sprint=          ``stats.stats`` (as ``pm stats
+                                              --json``); ``project`` is
+                                              required, ``sprint`` defaults
+                                              to the active sprint (else
+                                              all), ``all`` = every sprint;
+                                              unknown project/sprint -> 404
     GET  /api/squads?project=&sprint=         one row per squad plus the
                                               ``(supervisor)`` bucket: counts,
                                               needs-you, in-progress tasks
@@ -56,10 +68,11 @@ import socket
 import subprocess
 import sys
 import time
+import types
 import urllib.parse
 import webbrowser
 
-from pmtool import cli, db, squads
+from pmtool import cli, db, runs, squads, stats
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "static")
@@ -309,7 +322,10 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 t = _require_task(conn, parts[1], parts[2])
                 events = db.list_events(conn, parts[1], task_id=t["id"],
                                         limit=TASK_EVENTS_LIMIT)
-                return {"task": t, "events": events}
+                return {"task": t, "events": events,
+                        "runs": runs.list_runs(conn, parts[1], t["slug"]),
+                        "run_summary": runs.summary(conn, parts[1],
+                                                    t["slug"])}
             if parts[0] == "sprints":
                 project = query.get("project") or None
                 if project and db.get_project(conn, project) is None:
@@ -318,6 +334,8 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                         "sprints": _sprints(conn, project)}
             if parts[0] == "squads":
                 return _squads(conn, parts, query)
+            if parts[0] == "stats":
+                return _stats(conn, query)
             return _events(conn, query)
         finally:
             conn.close()
@@ -372,7 +390,7 @@ def _route_exists(parts):
         return False
     return ((parts[0] == "projects" and len(parts) in (1, 2))
             or (parts[0] in ("tasks", "squads") and len(parts) in (1, 3))
-            or (parts[0] in ("events", "sprints", "info")
+            or (parts[0] in ("events", "sprints", "stats", "info")
                 and len(parts) == 1))
 
 
@@ -434,22 +452,57 @@ def _require_task(conn, project, slug):
 
 
 def _sprints(conn, project):
-    """Sprints (all columns), ordered by position; [] if there's no table.
+    """Sprints (all columns), or [] if there's no table.
 
-    Read-only and schema-tolerant so the board works against databases
-    from before the sprints migration as well as after it.
+    Per project: the active sprint, then planned ones by position, then
+    closed ones by ``closed`` descending. ``retro`` is parsed into an
+    object (``{}`` when empty, invalid or missing). Read-only and
+    schema-tolerant so the board works against databases from before the
+    sprints migration as well as after it.
     """
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
                     " AND name = 'sprints'").fetchone() is None:
         return []
     cols = {r[1] for r in conn.execute("PRAGMA table_info(sprints)")}
-    sql, args = "SELECT * FROM sprints", []
+    sql, args = "SELECT rowid AS _rowid, * FROM sprints", []
     if project and "project" in cols:
         sql += " WHERE project = ?"
         args.append(project)
-    order = [c for c in ("project", "position", "id") if c in cols]
-    sql += " ORDER BY " + ", ".join(order + ["rowid"])
-    return [dict(r) for r in conn.execute(sql, args).fetchall()]
+    rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
+    for r in rows:
+        r["retro"] = _parse_retro(r.get("retro"))
+    # Stable sorts, least significant key first.
+    rows.sort(key=lambda r: (r.get("position") or 0, r.get("id") or 0,
+                             r["_rowid"]))
+    rows.sort(key=lambda r: r.get("closed") or "", reverse=True)
+    rows.sort(key=lambda r: _SPRINT_STATUS_ORDER.get(r.get("status"), 3))
+    rows.sort(key=lambda r: r.get("project") or "")
+    for r in rows:
+        del r["_rowid"]
+    return rows
+
+
+_SPRINT_STATUS_ORDER = {"active": 0, "planned": 1, "closed": 2}
+
+
+def _parse_retro(raw):
+    if isinstance(raw, dict):
+        return raw
+    try:
+        value = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _stats(conn, query):
+    """``/api/stats?project=&sprint=``: the ``pm stats --json`` payload."""
+    project = _require_project(conn, query.get("project"), "stats")
+    raw = query.get("sprint", "")
+    # Same selector as ``pm stats --sprint``; blank means the default.
+    sel = (cli._sprint_selector(types.SimpleNamespace(sprint=raw))
+           if raw.strip() else None)
+    return stats.stats(conn, project, sel)
 
 
 def _int_param(query, name, default, minimum=0):
