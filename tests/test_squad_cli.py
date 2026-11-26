@@ -1,5 +1,6 @@
 import os
 
+from pmtool import db
 from tests.test_cli import CLITestCase
 
 
@@ -205,6 +206,11 @@ class SquadSprintTest(CLITestCase):
                 "--sprint", "S2")
         self.ok(*P, "task", "add", "e", "E", "--sprint", "S2")
         self.ok(*P, "task", "add", "f", "F", "--squad", "api", "--sprint", "")
+
+    def conn(self):
+        c = db.connect(self.dbfile)
+        self.addCleanup(c.close)
+        return c
 
     def test_task_has_both_and_fmt_shows_both(self):
         t = self.j(*self.P, "task", "show", "a")
