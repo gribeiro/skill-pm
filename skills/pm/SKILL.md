@@ -13,6 +13,7 @@ Arguments: `$ARGUMENTS`
 ## Autonomy rules
 
 - **No approval gates.** Never ask before starting workers or before merging. When the project's `auto_merge` is on (the default), a branch that passes review is merged with `pm merge` right away. When it's off, the task goes to `review` with owner `you`, and you move on to other work.
+- **Work in sprints** (see *Sprints*): pull work only from the active sprint, and close it and start the next one without asking.
 - **Keep going** until every task for the goal is `done`, or nothing is ready (everything left is blocked, owned by `you`, or waiting on those). Each time a worker lands: sync, review, merge, then start whatever became ready. Then give one short final report.
 - **Stay inside the goal.** Don't invent work beyond it. Out-of-scope problems that workers report become `P2` backlog tasks; pick those up once no P0/P1 task is ready.
 - **The user steers through the board and chat.** Before every decision (starting a worker, merging, and each time a worker lands) pull from the board (see *Board sync*). Treat what the user changed as an instruction:
@@ -37,12 +38,16 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief and open counts |
 | `pm project set [--goal G] [--base B] [--test-cmd C] [--conventions T] [--auto-merge/--no-auto-merge] [--max-workers N] [--worker-model NAME] [--prefers-pr/--no-prefers-pr]` | create or update the brief |
 | `pm project show` | the brief, including `auto_merge`, `max_workers`, `worker_model` |
-| `pm task add SLUG TITLE --detail D --priority P0\|P1\|P2 [--dep SLUG ...] [--owner pm\|worker\|you]` | add a task (status `backlog`) |
+| `pm task add SLUG TITLE --detail D --priority P0\|P1\|P2 [--dep SLUG ...] [--owner pm\|worker\|you] [--sprint NAME]` | add a task (status `backlog`; sprint defaults to the active one, `--sprint ""` for none) |
 | `pm task move SLUG STATUS [--owner O] [--branch B] [--note N]` | change status |
-| `pm task update SLUG [--title] [--detail] [--priority] [--owner] [--branch] [--notes] [--deps a,b]` | edit fields |
+| `pm task update SLUG [--title] [--detail] [--priority] [--owner] [--branch] [--notes] [--deps a,b] [--sprint NAME]` | edit fields; `--sprint` moves it between sprints (`""` unschedules) |
 | `pm task show SLUG` / `pm task list [--status S]` | read tasks |
-| `pm next` | ready tasks, in priority order |
-| `pm status` | counts and columns, plus what's ready |
+| `pm next [--sprint NAME\|all]` | ready tasks, in priority order (default: the active sprint) |
+| `pm status [--sprint NAME\|all]` | sprint name and goal, counts and columns, plus what's ready (default: the active sprint) |
+| `pm sprint add NAME [--goal G]` / `pm sprint list` | add a planned sprint (positions follow creation order) / list sprints with counts and unscheduled tasks |
+| `pm sprint start NAME` | make a planned sprint active (only one can be active) |
+| `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint; unfinished tasks move to the next planned sprint (or `--carry-to`, `""` = unscheduled); returns the retro: `done`, `carried`, `rework`, `blocked`, `cycle_time_avg_s` |
+| `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
 | `pm review SLUG [--no-tests]` | commits, files, diff stat, merge check, tests in a scratch worktree |
 | `pm merge SLUG [--no-tests]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree and mark the task `done` |
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
@@ -85,19 +90,20 @@ Then pull from the board, so you see what the user changed since last time.
 
 1. Look at the repo just enough to plan: README, CLAUDE.md, the layout, `git log --oneline -15`, the test setup, TODO/FIXME comments. Find the real test or lint command.
 2. If the goal is so ambiguous that the plan would be a guess, ask one round of questions (AskUserQuestion, at most 3). Otherwise pick sensible defaults and say which you picked.
-3. Split the goal into tasks, aiming for 3-8 per round:
+3. Split the goal into tasks, aiming for 3-8 per sprint:
    - Size each task so one worker can finish it in one sitting.
    - Keep each task to its own files where you can, so tasks run in parallel without conflicts. If two tasks must change the same file, make one depend on the other.
    - Give each task a done definition that can be checked. "Works" is not one; "`npm test` passes and the new endpoint returns 404 for unknown ids" is.
    - Don't duplicate open tasks; extend them instead.
-4. Write the brief (`pm project set --goal ... --base ... --test-cmd ... --conventions ...`) and add the tasks with `pm task add`. Push to the board.
-5. Show the plan as a short list: priority, title, dependencies, and the board link. Then start delegating; don't wait for a go-ahead.
+4. Cut the work into sprints: the first sprint is the smallest increment that works end to end; 1-2 planned sprints after it hold the rest. Give each a one-line goal.
+5. Write the brief (`pm project set --goal ... --base ... --test-cmd ... --conventions ...`), add the sprints (`pm sprint add "Sprint 1" --goal ...`, then the planned ones), `pm sprint start` the first, and add the tasks with `pm task add ... --sprint NAME` so every task has a sprint. Push to the board.
+6. Show the plan as a short list grouped by sprint: priority, title, dependencies, and the board link. Then start delegating; don't wait for a go-ahead.
 
 ## 3. Delegate
 
-- **Ready** means what `pm next --json` returns: status `backlog`, every dependency `done`, owner not `you`, already ordered P0, P1, P2. Take P2 only when no P0/P1 is ready.
+- **Ready** means what `pm next --json` returns: status `backlog`, every dependency `done`, owner not `you`, in the active sprint, already ordered P0, P1, P2. Take P2 only when no P0/P1 is ready. Don't start tasks from other sprints; if one must happen now, move it into the active sprint first (`pm task update <slug> --sprint <active>`).
 - Pull from the board first. Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Push to the board, then start them all in one message with the `Agent` tool, `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo.
-- Workers run in the background and you're notified as each one finishes. Don't poll and don't wait idle.
+- Workers run in the background and you're notified as each one finishes. Don't poll and don't wait idle: groom the upcoming sprints while they run (see *Sprints*).
 - Each worker's prompt must stand on its own, because the worker sees nothing else:
   - the project goal in one line, and this task's title, detail and done definition;
   - the relevant files, conventions and `test_cmd` from your look at the repo;
@@ -131,7 +137,7 @@ Then pick one outcome and record it with `pm`:
 
 Issues a worker reported outside its scope become new `P2` backlog tasks (`pm task add ... --priority P2`).
 
-After each outcome, push to the board, report if something merged (step 6), and go back to step 3 for anything newly ready.
+After each outcome, push to the board, report if something merged (step 6), and go back to step 3 for anything newly ready. If nothing in the active sprint is ready or running, end the sprint (see *Sprints*).
 
 ## 5. Merging details
 
@@ -142,25 +148,35 @@ After each outcome, push to the board, report if something merged (step 6), and 
 
 ## 6. Report
 
-After each merge or round, give a short standup:
+After each merge or round, give a short standup, headed by the active sprint's name and goal (`pm status` prints them first):
 - **Done:** titles of tasks finished since the last report.
 - **Needs you:** blocked tasks with their questions first, then tasks in `review` waiting on you. Make them easy to act on: "reply `merge auth-refresh`", or "move the card back to backlog on the board".
 - **Running:** what's in progress.
 - **Next:** what starts next.
 
-Keep it to a few lines, followed by the board link. When the goal is finished or nothing is ready, give a final report in the same shape.
+Keep it to a few lines, followed by the board link. When a sprint closes, add its **retro**: done, carried over (and to which sprint), rework (sent back after review), blockers, average cycle time, and one line on what you'll change for the next sprint. When the goal is finished or nothing is ready, give a final report in the same shape.
+
+## Sprints
+
+The goal is delivered in sprints: one `active` sprint, the next ones `planned`. Each task belongs to a sprint; `pm next` and `pm status` show the active sprint by default (`--sprint all` for everything).
+
+- **Plan:** a new goal gets an active sprint for its first increment and 1-2 planned sprints after it (step 2). New tasks land in the active sprint unless you pass `--sprint`.
+- **Run:** only start ready tasks from the active sprint (step 3).
+- **Groom while workers run:** refine the details and done definitions of tasks in the upcoming sprints, split tasks that are too big, reprioritize, add tasks from worker findings (out-of-scope issues usually go to a planned sprint, not the active one), and move tasks between sprints (`pm task update <slug> --sprint NAME`). Push to the board after grooming.
+- **End the sprint** when nothing in it can be started or is running (everything left is done, blocked, owned by `you`, or waiting on those): `pm sprint close --json`, put the retro in the standup, `pm sprint start` the next planned sprint, push to the board, and carry on with step 3. Unfinished tasks move to the next planned sprint on their own; use `--carry-to` to send them elsewhere.
+- **No next sprint** but the goal isn't done: plan one (`pm sprint add`, add or move its tasks, `pm sprint start`), then carry on. When the goal is done, close the last sprint and give the final report.
 
 ## Board sync
 
 - URL: https://claude.ai/artifact/Fd7WjgoT8EkYwVUPzkRrZg
 - Tool: `ArtifactData`. If it's deferred, load it with ToolSearch `select:ArtifactData`.
-- Collections: `tasks` (doc id `<project>--<slug>`) and `projects` (doc id `<project>`). `pm` builds every doc; you only carry them.
+- Collections: `tasks` (doc id `<project>--<slug>`), `projects` (doc id `<project>`) and `sprints` (doc id `<project>--<sprint-slug>`). `pm` builds every doc; you only carry them.
 
 **Pull** (before every decision):
 1. Make a fresh scratch dir `DIR` (e.g. from `mktemp -d`), so no stale docs from an earlier pull are left in it.
-2. ArtifactData `list` collection `tasks`, then collection `projects`, both with `out_dir` set to `DIR`. The docs land as `DIR/tasks/<id>.json` and `DIR/projects/<id>.json`, holding only each doc's data; each doc's version is only in the tool's text reply.
+2. ArtifactData `list` collection `tasks`, then `projects`, then `sprints`, each with `out_dir` set to `DIR`. The docs land as `DIR/tasks/<id>.json`, `DIR/projects/<id>.json` and `DIR/sprints/<id>.json`, holding only each doc's data; each doc's version is only in the tool's text reply.
 3. `pm board snapshot DIR --version <id>=<N> --version <id>=<N> ... -o DIR/board.json`, one `--version` per listed doc (it errors naming any doc you missed).
-4. `pm board import DIR/board.json --apply --json`. Its `changes` are the user's board edits (status, priority, owner, and the project's auto_merge, max_workers, worker_model); act on them as instructions. Note its `warnings`.
+4. `pm board import DIR/board.json --apply --json`. Its `changes` are the user's board edits (status, priority, owner, sprint, sprints added on the board, and the project's auto_merge, max_workers, worker_model); act on them as instructions. Note its `warnings`.
 
 **Push** (after changing state):
 1. Pull (steps 1-3) so `board.json` has current versions.
