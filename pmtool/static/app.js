@@ -7,18 +7,24 @@
 //   squads.js  the /squads overview and the squad filter
 //   needs.js   needs-you reasons, the `pm status` ranking, the strip
 //   runs.js    worker runs: /api/stats polling, card chips, the Runs table
+//   sprint.js  the sprint strip: progress bar, stats totals, retro
+//   feed.js    the Activity feed and describeEvent() (event sentences)
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
   state, ui, $
 } from "/core.js";
 import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/board.js";
-import { bindDetail, closeDetail, fetchDetail, renderDetail } from "/detail.js";
+import { bindDetail, closeDetail, fetchDetail, openDetail, renderDetail } from "/detail.js";
 import { bindSquads, renderSquadPicker } from "/squads.js";
 import { bindRuns, onEvents } from "/runs.js";
+import { renderSprint } from "/sprint.js";
+import { bindFeed, onEvents as feedEvents, renderFeed } from "/feed.js";
 
 Object.assign(ui, {
-  onEvents: onEvents,
-  render: render,
+  // Each poll's new events go to both runs.js and the Activity feed.
+  onEvents: function (events) { onEvents(events); feedEvents(events); },
+  render: function () { render(); renderFeed(); },
+  renderSprint: renderSprint,
   renderProjectPicker: renderProjectPicker,
   renderSprintPicker: renderSprintPicker,
   renderSquadPicker: renderSquadPicker,
@@ -31,6 +37,7 @@ bindBoard();
 bindSquads();
 bindDetail();
 bindRuns();
+bindFeed(openDetail);
 
 // In-page navigation for links marked data-route (plain links still work).
 document.addEventListener("click", function (e) {
@@ -44,7 +51,7 @@ window.addEventListener("popstate", applyRoute);
 $("notice-close").addEventListener("click", clearNotice);
 bindVisibility();
 // Keep the "5m ago" labels honest while nothing changes.
-setInterval(function () { if (!document.hidden && state.ready) render(); }, 60000);
+setInterval(function () { if (!document.hidden && state.ready) ui.render(); }, 60000);
 
 initRoute();
 setLive("connecting");

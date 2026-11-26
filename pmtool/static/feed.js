@@ -1,0 +1,323 @@
+// PM local board: the Activity feed, and describeEvent(), the one place that
+// turns an event into a sentence (the detail sheet's "Recent events" uses it
+// too). The feed is a right rail at >= 1280 px and a drawer below that.
+// Its first 50 events come from one /api/events?limit=50 fetch per project;
+// after that it only takes what core.js's poll hands to onEvents().
+import { $, ALL, LANE_LABEL, ago, api, el, enc, findTask, state, when } from "/core.js";
+import { duration } from "/runs.js";
+
+var LIMIT = 50;
+var TITLE_MAX = 60, TEXT_MAX = 140;
+var LONG = /^(notes|detail|goal|conventions|text|verdict)$/; // too long to quote
+
+// ------------------------------------------------------------ sentences
+
+function clip(s, n) {
+  s = String(s).replace(/\s+/g, " ").trim();
+  return s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
+}
+
+// Any value as short text: never "null", "undefined", JSON or [object Object].
+export function plain(v) {
+  if (v === null || v === undefined || v === "") return "none";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v)) return v.length ? clip(v.map(plain).join(", "), TEXT_MAX) : "none";
+  if (typeof v === "object") {
+    var keys = Object.keys(v);
+    if (!keys.length) return "none";
+    return clip(keys.map(function (k) { return k + " " + plain(v[k]); }).join(", "), TEXT_MAX);
+  }
+  return clip(v, TEXT_MAX);
+}
+
+function sha(s) { return s ? String(s).slice(0, 7) : ""; }
+function lane(s) { return LANE_LABEL[s] ? LANE_LABEL[s].toLowerCase() : plain(s); }
+function n(count, word) { return count + " " + word + (count === 1 ? "" : "s"); }
+function len(v) { return Array.isArray(v) ? v.length : (typeof v === "number" ? v : 0); }
+
+// "priority P1 → P0, notes edited" from {field: {old, new}} (or {field: value}).
+function changeList(changes) {
+  if (!changes || typeof changes !== "object") return "";
+  return Object.keys(changes).map(function (k) {
+    var v = changes[k];
+    var pair = v && typeof v === "object" && !Array.isArray(v) && "new" in v;
+    if (LONG.test(k)) return k + " edited";
+    if (k === "status") {
+      return pair ? "status " + lane(v.old) + " → " + lane(v["new"]) : "status → " + lane(v);
+    }
+    return pair ? k + " " + plain(v.old) + " → " + plain(v["new"]) : k + " → " + plain(v);
+  }).join(", ");
+}
+
+function testsText(t) {
+  if (!t || typeof t !== "object") return "";
+  return t.returncode === 0 ? "tests passed" : "tests failed (exit " + plain(t.returncode) + ")";
+}
+
+function fallback(kind, d) {
+  var keys = d && typeof d === "object" && !Array.isArray(d) ? Object.keys(d) : [];
+  if (!keys.length) return [kind || "event"];
+  return [(kind || "event") + ": " + keys.map(function (k) {
+    return k + ": " + plain(d[k]);
+  }).join(" · ")];
+}
+
+// The sentence as parts: strings, and {title} where the task's title goes.
+export function eventParts(ev, taskTitle) {
+  var d = ev && ev.data && typeof ev.data === "object" ? ev.data : {};
+  var kind = ev && ev.kind ? String(ev.kind) : "";
+  var slug = ev && ev.task_id && ev.project && ev.task_id.indexOf(ev.project + "--") === 0
+    ? ev.task_id.slice(ev.project.length + 2) : (ev && ev.task_id) || "";
+  var T = { title: clip(taskTitle || d.title || slug || "a task", TITLE_MAX) };
+  var x, parts;
+  switch (kind) {
+    case "run_start":
+      parts = ["Worker started run " + plain(d.run) + " on ", T];
+      if (d.model) parts.push(" (" + plain(d.model) + ")");
+      if (d.note) parts.push(": " + plain(d.note));
+      return parts;
+    case "run_finish":
+      parts = ["Run " + plain(d.run) + " on ", T, " finished: " + plain(d.outcome)];
+      if (d.verdict) parts.push(" — " + plain(d.verdict));
+      if (typeof d.seconds === "number") parts.push(" (" + duration(d.seconds) + ")");
+      return parts;
+    case "merge":
+      parts = ["Merged ", T, " into " + plain(d.into || d.base)];
+      if (d.merge_sha) parts.push(" (" + sha(d.merge_sha) + ")");
+      x = [testsText(d.tests)];
+      if (len(d.warnings)) x.push(n(len(d.warnings), "warning"));
+      x = x.filter(Boolean);
+      if (x.length) parts.push(", " + x.join(", "));
+      return parts;
+    case "push":
+      return ["Pushed " + plain(d.branch) + (d.merge_sha ? " (" + sha(d.merge_sha) + ")" : "")];
+    case "push_failed":
+      parts = ["Push of " + plain(d.branch) + " to " + plain(d.remote) +
+               " failed; auto-push is paused"];
+      if (d.error) parts.push(": " + plain(d.error));
+      return parts;
+    case "push_resumed":
+      return ["Auto-push resumed"];
+    case "status":
+      parts = ["Moved ", T, " " + lane(d.from) + " → " + lane(d.to)];
+      x = changeList(d.changes);
+      if (x) parts.push("; " + x);
+      return parts;
+    case "update":
+      x = changeList(d.changes);
+      return x ? ["Updated ", T, ": " + x] : ["Updated ", T];
+    case "board_edit":
+      x = changeList(d.fields);
+      parts = d.source === "local-board" ? ["You edited ", T, " on the board"]
+        : ["Edited ", T, " (" + plain(d.source) + ")"];
+      if (x) parts.push(": " + x);
+      return parts;
+    case "review":
+      x = [d.merge_clean ? "clean" : n(len(d.conflicts), "conflict")];
+      if (!d.test_cmd && d.tests_returncode === null) x.push("no tests");
+      else x.push(testsText({ returncode: d.tests_returncode }) +
+                  (d.test_target === "branch" ? " on the branch" : ""));
+      if (len(d.out_of_scope)) x.push(n(len(d.out_of_scope), "file") + " out of scope");
+      return ["Reviewed ", T, ": " + x.join(", ")];
+    case "task_add":
+      x = [plain(d.priority), "owner " + plain(d.owner)];
+      if (d.sprint) x.push(plain(d.sprint));
+      if (d.squad) x.push("squad " + plain(d.squad));
+      return ["Added ", T, " (" + x.join(", ") + ")"];
+    case "task_delete":
+      return ["Deleted ", T, d.status ? " (was " + lane(d.status) + ")" : ""];
+    case "note":
+      return ["Note on ", T, d.text ? ": " + plain(d.text) : ""];
+    case "sprint_add":
+      parts = [plain(d.sprint) + " added"];
+      if (d.goal) parts.push(": " + plain(d.goal));
+      if (d.backfill) parts.push(" (backfilled, " + n(len(d.tasks), "task") + ")");
+      return parts;
+    case "sprint_start":
+      return [plain(d.sprint) + " started"];
+    case "sprint_close":
+      parts = [plain(d.sprint) + " closed: " + len(d.done) + " done"];
+      if (len(d.carried)) parts.push(", " + len(d.carried) + " carried to " + plain(d.carried_to));
+      if (len(d.blocked)) parts.push(", " + len(d.blocked) + " blocked");
+      return parts;
+    case "project":
+      if (d.action === "create") return ["Project created"];
+      x = changeList(d.changes);
+      return ["Project settings changed" + (x ? ": " + x : "")];
+    case "board_import":
+      if (ev.task_id) return ["Imported ", T, " from the board"];
+      return ["Imported the project from the board"];
+    case "gc":
+      return ["Cleaned up worktrees: " + len(d.removed) + " removed, " + len(d.kept) + " kept" +
+              (len(d.branches_deleted) ? ", " + n(len(d.branches_deleted), "branch") + " deleted" : "")];
+    case "squad":
+      x = "Squad " + plain(d.name);
+      if (d.action === "create") return [x + " created"];
+      if (d.action === "remove") {
+        return [x + " removed" + (len(d.unassigned) ? " (" + n(len(d.unassigned), "task") + " unassigned)" : "")];
+      }
+      x += " changed";
+      return [x + (changeList(d.changes) ? ": " + changeList(d.changes) : "")];
+    case "squad_launch": case "squad_resume": case "squad_exit": case "squad_stop":
+      x = { squad_launch: "launched", squad_resume: "resumed",
+            squad_exit: "exited", squad_stop: "stopped" }[kind];
+      parts = ["Squad " + plain(d.squad) + " lead " + x];
+      if (d.pid && (kind === "squad_launch" || kind === "squad_resume")) parts.push(" (pid " + d.pid + ")");
+      if (d.result && typeof d.result === "object" && d.result.subtype) {
+        parts.push(": " + plain(d.result.subtype) + (d.result.is_error ? ", with an error" : ""));
+      }
+      return parts;
+    case "squad_integrate":
+      parts = ["Integrated squad " + plain(d.squad) + " into " + plain(d.base)];
+      if (d.merge_sha) parts.push(" (" + sha(d.merge_sha) + ")");
+      x = [testsText(d.tests)];
+      if (d.push && typeof d.push === "object") x.push(d.push.pushed ? "pushed" : "not pushed");
+      x = x.filter(Boolean);
+      if (x.length) parts.push(", " + x.join(", "));
+      return parts;
+  }
+  return fallback(kind, d);
+}
+
+// The event as one plain sentence.
+export function describeEvent(ev, taskTitle) {
+  return eventParts(ev, taskTitle).map(function (p) {
+    return typeof p === "string" ? p : p.title;
+  }).join("");
+}
+
+export function isAlert(ev) { return ev.kind === "push_failed"; }
+
+// Parts into a node: the title in <b>.
+export function sentence(cls, ev, taskTitle) {
+  var span = el("span", cls);
+  eventParts(ev, taskTitle).forEach(function (p) {
+    span.append(typeof p === "string" ? document.createTextNode(p) : el("b", null, p.title));
+  });
+  return span;
+}
+
+// ------------------------------------------------------------ the feed
+
+var aside = $("activity"), list = $("activity-list"), toggle = $("activity-toggle");
+var items = [];        // newest first, at most LIMIT
+var loadedFor = null;  // project the first page was fetched for
+var rows = {};         // event id -> {sig, li}
+var openTask = null;   // detail.js openDetail, set by bindFeed
+
+function merge(events) {
+  var seen = {};
+  items = events.concat(items).filter(function (ev) {
+    if (seen[ev.id]) return false;
+    seen[ev.id] = true;
+    return true;
+  }).sort(function (a, b) { return b.id - a.id; }).slice(0, LIMIT);
+}
+
+function load() {
+  var p = state.project;
+  loadedFor = p;
+  items = [];
+  rows = {};
+  api("GET", "/api/events?limit=" + LIMIT + (p ? "&project=" + enc(p) : "")).then(function (data) {
+    if (loadedFor !== p) return;
+    merge((data && data.events) || []);
+    renderFeed();
+  }, function (err) {
+    if (loadedFor !== p) return;
+    loadedFor = null; // retry on the next render
+    list.replaceChildren(el("li", "muted feed-empty", "Couldn't load activity: " + err.message));
+  });
+}
+
+// core.js hook (via app.js): the events of one poll.
+export function onEvents(events) {
+  var mine = events.filter(function (ev) {
+    return state.project === ALL || ev.project === state.project;
+  });
+  if (!mine.length || loadedFor !== state.project) return;
+  merge(mine);
+  renderFeed();
+}
+
+function row(ev) {
+  var t = ev.task_id ? findTask(ev.task_id) : null;
+  var title = t ? t.title : null;
+  var sig = (t ? "1" : "0") + "|" + (title || "");
+  var cached = rows[ev.id];
+  if (cached && cached.sig === sig) return cached.li;
+  var li = el("li");
+  var box = el(t ? "button" : "div", "feed-row");
+  box.dataset.ev = String(ev.id);
+  if (isAlert(ev)) {
+    box.dataset.tone = "alert";
+    box.append(el("span", "feed-flag", "Push failed"));
+  }
+  if (state.project === ALL && ev.project) box.append(el("span", "proj", ev.project));
+  box.append(sentence("feed-text", ev, title));
+  var tm = el("time", "feed-age");
+  tm.dateTime = ev.ts || "";
+  tm.title = when(ev.ts);
+  box.append(tm);
+  if (t) {
+    box.type = "button";
+    box.dataset.id = t.id;
+    box.setAttribute("aria-haspopup", "dialog");
+    box.addEventListener("click", function () { if (openTask) openTask(t.id, box); });
+  }
+  li.append(box);
+  rows[ev.id] = { sig: sig, li: li };
+  return li;
+}
+
+// Called with every board render (app.js) and on new events.
+export function renderFeed() {
+  var hide = state.view === "squads" || (state.ready && !state.projects.length);
+  toggle.hidden = hide;
+  aside.hidden = hide;
+  if (hide) { setOpen(false, false); return; }
+  if (!state.projects.length) return;
+  if (loadedFor !== state.project) { load(); list.replaceChildren(el("li", "muted feed-empty", "Loading…")); return; }
+  if (!items.length) { list.replaceChildren(el("li", "muted feed-empty", "No events yet")); return; }
+  var next = items.map(row);
+  var keep = {};
+  items.forEach(function (ev) { keep[ev.id] = rows[ev.id]; });
+  rows = keep;
+  next.forEach(function (li, i) {
+    var ev = items[i];
+    li.querySelector(".feed-age").textContent = ago(ev.ts);
+  });
+  var same = next.length === list.children.length &&
+    next.every(function (li, i) { return list.children[i] === li; });
+  if (!same) {
+    var active = document.activeElement;
+    var had = active && list.contains(active);
+    list.replaceChildren.apply(list, next);
+    if (had && active.isConnected) active.focus({ preventScroll: true });
+  }
+  var head = document.querySelector("header.top");
+  if (head) aside.style.setProperty("--feed-top", head.offsetHeight + "px");
+}
+
+// ------------------------------------------------------------ the drawer
+
+function setOpen(open, restore) {
+  var was = aside.classList.contains("open");
+  aside.classList.toggle("open", open);
+  toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open && !was) $("activity-close").focus();
+  if (!open && was && restore) toggle.focus();
+}
+
+export function bindFeed(open) {
+  openTask = open;
+  toggle.addEventListener("click", function () {
+    setOpen(!aside.classList.contains("open"), true);
+  });
+  $("activity-close").addEventListener("click", function () { setOpen(false, true); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !aside.classList.contains("open")) return;
+    if ($("detail").open) return; // Esc closes the sheet first
+    setOpen(false, true);
+  });
+}

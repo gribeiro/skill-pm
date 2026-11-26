@@ -1,4 +1,5 @@
 """The board's static files: the page script is split into ES modules."""
+import json
 import os
 import re
 import unittest
@@ -8,7 +9,9 @@ from tests.test_server import ServerTestCase
 
 MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
            "needs.js",
-           "runs.js")
+           "runs.js",
+           "sprint.js",
+           "feed.js")
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js",)
 MAX_LINES = 400
@@ -129,7 +132,8 @@ class TestRunBadges(ServerTestCase):
         _, core = self.request("GET", "/core.js")
         self.assertIn(b"if (ui.onEvents) ui.onEvents(events);", core)
         _, app = self.request("GET", "/app.js")
-        self.assertIn(b"onEvents: onEvents", app)
+        # runs.js and the Activity feed both get each poll's events.
+        self.assertIn(b"onEvents(events); feedEvents(events);", app)
         self.assertIn(b"bindRuns();", app)
         _, board = self.request("GET", "/board.js")
         for part in (b'from "/runs.js"', b"syncRuns();", b"runChips(t)",
@@ -148,6 +152,143 @@ class TestRunBadges(ServerTestCase):
         self.assertIn(b'id="detail-runs"', html)
         self.assertLess(html.index(b'id="detail-runs-wrap"'),
                         html.index(b"Recent events"))
+
+
+class TestSprintStrip(ServerTestCase):
+    def test_strip_sits_before_the_needs_strip_and_starts_hidden(self):
+        _, html = self.request("GET", "/")
+        m = re.search(rb'<section[^>]*\bid="sprint-strip"[^>]*>', html)
+        self.assertIsNotNone(m)
+        self.assertIn(b" hidden", m.group(0))
+        self.assertLess(html.index(b'id="sprint-strip"'),
+                        html.index(b'id="needs-strip"'))
+        for part in (b'id="sprint-done"', b'id="sprint-bar"',
+                     b'id="sprint-legend"', b'id="sprint-stats"',
+                     b'id="sprint-retro"'):
+            self.assertIn(part, html)
+
+    def test_one_aria_live_region_holding_the_done_text(self):
+        _, html = self.request("GET", "/")
+        self.assertEqual(re.findall(rb'<[^>]*\baria-live=[^>]*>', html),
+                         [b'<span id="sprint-done" aria-live="polite">'])
+        # The header summary stays for /squads only, and is not live.
+        self.assertIn(b'<span class="summary" id="summary" hidden></span>',
+                      html)
+        for name in MODULES + SCRIPTS:
+            _, js = self.request("GET", "/" + name)
+            with self.subTest(module=name):
+                self.assertNotIn(b"aria-live", js)
+        _, board = self.request("GET", "/board.js")
+        self.assertNotIn(b'$("summary")', board)
+
+    def test_stats_come_from_runs_js_not_a_second_fetch(self):
+        _, runs = self.request("GET", "/runs.js")
+        self.assertIn(b"export function statsPayload(project)", runs)
+        _, js = self.request("GET", "/sprint.js")
+        self.assertIn(b'from "/runs.js"', js)
+        self.assertIn(b"statsPayload(state.project)", js)
+        self.assertNotIn(b"api(", js)
+        self.assertNotIn(b"fetch(", js)
+        self.assertIn(b"export function renderSprint(tasks, hide)", js)
+        _, app = self.request("GET", "/app.js")
+        self.assertIn(b"renderSprint: renderSprint", app)
+        _, board = self.request("GET", "/board.js")
+        self.assertEqual(board.count(b"ui.renderSprint("), 1)
+
+    def test_fields_read_by_the_strip_exist_in_the_api(self):
+        from pmtool import db
+        conn = db.connect()
+        db.add_sprint(conn, "alpha", "S1", goal="first")
+        db.add_sprint(conn, "alpha", "S2")
+        db.start_sprint(conn, "alpha", "S1")
+        db.update_task(conn, "alpha", "api", sprint="S1")
+        db.close_sprint(conn, "alpha", "S1")
+        conn.close()
+        _, js = self.request("GET", "/sprint.js")
+        _, data = self.request("GET", "/api/sprints?project=alpha")
+        s1 = [s for s in json.loads(data)["sprints"] if s["name"] == "S1"][0]
+        self.assertEqual(s1["status"], "closed")
+        self.assertTrue(s1["closed"])
+        for key in ("carried", "carried_to", "blocked", "cycle_time_avg_s",
+                    "rework"):
+            with self.subTest(retro=key):
+                self.assertIn(key, s1["retro"])
+                self.assertIn(("r." + key).encode(), js)
+        _, data = self.request("GET", "/api/stats?project=alpha&sprint=S1")
+        totals = json.loads(data)["totals"]
+        for key in ("avg_cycle_seconds", "success_rate", "rework_rate",
+                    "ok_runs", "finished_runs", "reworked", "done", "total"):
+            with self.subTest(totals=key):
+                self.assertIn(key, totals)
+                self.assertIn(("t." + key).encode(), js)
+
+    def test_css_block_follows_the_header_rules(self):
+        with open(os.path.join(server.STATIC_DIR, "app.css"),
+                  encoding="utf-8") as f:
+            css = f.read()
+        start = css.index("/* Sprint strip")
+        self.assertLess(css.index("/* Header */"), start)
+        self.assertLess(start, css.index("/* Board */"))
+
+
+class TestActivityFeed(ServerTestCase):
+    def test_feed_module_exports(self):
+        _, js = self.request("GET", "/feed.js")
+        for name in (b"describeEvent", b"eventParts", b"sentence", b"plain",
+                     b"isAlert", b"onEvents", b"renderFeed", b"bindFeed"):
+            with self.subTest(export=name):
+                self.assertIn(b"export function " + name + b"(", js)
+        # The first page is one fetch of the latest 50; then only the poll.
+        self.assertIn(b'"/api/events?limit=" + LIMIT', js)
+        self.assertIn(b"var LIMIT = 50;", js)
+        self.assertEqual(js.count(b'api("GET"'), 1)
+        self.assertIn(b'"local-board"', js)
+        self.assertIn(b'"Push failed"', js)
+
+    def test_every_logged_kind_has_a_sentence(self):
+        # Kinds the Python side logs with a literal name.
+        pat = re.compile(r'(?:log_event|_log)\(\s*[\w.]+,\s*[\w.]+,\s*'
+                         r'"([a-z_]+)"\s*,', re.S)
+        kinds = set()
+        pkg = os.path.dirname(server.STATIC_DIR)
+        for f in os.listdir(pkg):
+            if f.endswith(".py"):
+                with open(os.path.join(pkg, f), encoding="utf-8") as fh:
+                    kinds.update(pat.findall(fh.read()))
+        # Built from a variable: squad_runtime's "squad_" + kind, runs.py.
+        kinds.update({"squad_launch", "squad_resume", "squad_exit",
+                      "squad_stop", "run_start", "run_finish"})
+        self.assertIn("board_edit", kinds)
+        self.assertIn("push_failed", kinds)
+        _, js = self.request("GET", "/feed.js")
+        for kind in sorted(kinds):
+            with self.subTest(kind=kind):
+                self.assertTrue(('case "%s":' % kind).encode() in js, kind)
+
+    def test_sheet_uses_the_feed_sentences(self):
+        _, detail = self.request("GET", "/detail.js")
+        self.assertIn(b'from "/feed.js"', detail)
+        self.assertIn(b"sentence(", detail)
+        self.assertNotIn(b"function describeEvent", detail)
+        _, app = self.request("GET", "/app.js")
+        for part in (b'from "/feed.js"', b"bindFeed(openDetail);",
+                     b"renderFeed();"):
+            self.assertIn(part, app)
+
+    def test_panel_markup(self):
+        _, html = self.request("GET", "/")
+        m = re.search(rb'<button[^>]*\bid="activity-toggle"[^>]*>', html)
+        self.assertIsNotNone(m)
+        self.assertIn(b'aria-expanded="false"', m.group(0))
+        self.assertIn(b'aria-controls="activity"', m.group(0))
+        self.assertLess(html.index(b'id="needs"'),
+                        html.index(b'id="activity-toggle"'))
+        board = html.index(b'id="board"')
+        aside = html.index(b'<aside class="activity" id="activity"')
+        self.assertLess(board, aside)
+        self.assertLess(aside, html.index(b'id="squads-view"'))
+        self.assertIn(b'id="activity-list"', html)
+        self.assertIn(b'id="activity-close"', html)
 
 
 if __name__ == "__main__":

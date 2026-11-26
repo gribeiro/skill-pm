@@ -10,6 +10,7 @@ import { ALL, SPRINT_PREFIX, api, el, enc, state, ui, when } from "/core.js";
 var STATS_MS = 30000;
 var KINDS = /^(run_start|run_finish|status|sprint_.*)$/;
 var stats = {};    // "project/slug" -> a stats.task_stats row
+var payloads = {}; // project -> the whole /api/stats payload (sprint.js)
 var details = {};  // "project/slug" -> {sig, runs} from the task endpoint
 var scope = null;  // scopeKey() the map was built for
 var fetchedAt = 0;
@@ -52,18 +53,20 @@ function loadRuns() {
     : state.projects.map(function (p) { return p.name; });
   inflight = Promise.all(projects.map(function (p) {
     return api("GET", "/api/stats?project=" + enc(p) + "&sprint=" + enc(sprint))
-      .then(function (d) { return { p: p, tasks: (d && d.tasks) || [] }; }, function (err) {
-        if (err.status === 404) return { p: p, tasks: [] };
+      .then(function (d) { return { p: p, tasks: (d && d.tasks) || [], data: d }; }, function (err) {
+        if (err.status === 404) return { p: p, tasks: [], data: null };
         throw err;
       });
   })).then(function (res) {
-    var next = {};
+    var next = {}, nextPayloads = {};
     res.forEach(function (r) {
+      nextPayloads[r.p] = r.data;
       r.tasks.forEach(function (t) { next[key(r.p, t.slug)] = Object.assign({ project: r.p }, t); });
     });
     return fillDetails(next).then(function () {
       if (sk !== scopeKey()) return;
       stats = next;
+      payloads = nextPayloads;
       scope = sk;
       fetchedAt = Date.now();
       ui.render();
@@ -87,6 +90,12 @@ function fillDetails(rows) {
       details[k] = { sig: listSig(list), runs: list };
     }, function () { /* no detail: the chip shows without the elapsed time */ });
   }));
+}
+
+// The /api/stats payload for `project` in the board's current sprint scope
+// (totals, sprints, ...), or null until it has been fetched for that scope.
+export function statsPayload(project) {
+  return scope === scopeKey() ? payloads[project] || null : null;
 }
 
 // ------------------------------------------------------------ formatting
