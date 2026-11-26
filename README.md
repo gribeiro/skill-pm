@@ -85,8 +85,8 @@ Defaults: model = the squad's `worker_model`, `--max-turns 400`, no budget cap. 
 
 **Permission profiles.** Every lead runs with `--permission-mode dontAsk` (passed explicitly, so it never inherits your default mode), `--strict-mcp-config` (no MCP servers) and `--tools Bash,Read,Write,Edit,Glob,Grep,Agent,Skill,ListAgents,SendMessage,TaskStop`. Anything not pre-approved is denied, never prompted. `--dangerously-skip-permissions` and `bypassPermissions` are never passed.
 
-- `tight` (default): `--allowedTools` = `Bash(git *)`, `Bash(pm *)`, `Bash(<test_cmd>*)` if the project has a `test_cmd`, and the non-Bash tools above.
-- `broad`: tight plus `Bash(python3 *)` (the spike's list). Note that this lets the lead run arbitrary Python.
+- `tight`: `--allowedTools` = `Bash(git *)`, `Bash(pm *)`, `Bash(<test_cmd>*)` if the project has a `test_cmd`, and the non-Bash tools above.
+- `broad` (default, chosen by the user): tight plus `Bash(python3 *)` (the spike's list). Note that this lets the lead run arbitrary Python without asking. Use `--trust tight` for a squad you want kept to git, `pm` and the test command.
 - `--allow PATTERN` adds entries to either, e.g. `--allow 'Bash(npm *)'`.
 
 ## Install
