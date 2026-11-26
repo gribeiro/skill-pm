@@ -2,14 +2,14 @@
 
 import urllib.parse
 
-from pmtool import cli, comments, db, runs
+from pmtool import cli, comments, db, relations, runs
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import int_param, require_task
 from pmtool.routes.squads import squad_tasks
 
 EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
 CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
-                 "sprint")
+                 "sprint", "parent")
 TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
@@ -96,8 +96,8 @@ def edit_task(req):
 
 
 @route("POST", "tasks", doc="""{project, title, slug?, detail?, priority?,
-       owner?, sprint?}: ``db.add_task`` as ``pm task add`` (slug from the
-       title if left out; sprint defaults to the active one, "" = none);
+       owner?, sprint?, parent?}: ``db.add_task`` as ``pm task add`` (slug
+       from the title if left out; sprint defaults to the active one, "" = none);
        201 + the task. Bad values -> 400, a taken slug -> 409, both with
        ``field``; unknown project -> 404""")
 def create_task(req):
@@ -156,14 +156,24 @@ def _create(req):
         db._check_task_sprint(conn, project, sprint)
     except (KeyError, ValueError) as e:
         raise HTTPError(400, cli._err_text(e), field="sprint") from None
+    parent = body.get("parent", "").strip()
+    if parent:  # a sub-task (pmtool/relations.py); checked before adding
+        try:
+            relations.check_parent(conn, project, None, parent)
+        except (KeyError, ValueError) as e:
+            raise HTTPError(400, cli._err_text(e), field="parent") from None
     try:
-        return db.add_task(conn, project, slug, title,
-                           detail=body.get("detail", "").strip(),
-                           priority=body.get("priority", "P1"),
-                           owner=body.get("owner", "pm"),
-                           sprint=sprint, source="local-board")
+        t = db.add_task(conn, project, slug, title,
+                        detail=body.get("detail", "").strip(),
+                        priority=body.get("priority", "P1"),
+                        owner=body.get("owner", "pm"),
+                        sprint=sprint, source="local-board")
     except ValueError as e:
         # A race with another writer (the slug was just taken).
         if "already exists" in str(e):
             raise HTTPError(409, str(e), field="slug") from None
         raise
+    if parent:
+        t = relations.set_parent(conn, project, slug, parent,
+                                 source="local-board")
+    return t
