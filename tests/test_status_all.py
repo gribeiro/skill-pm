@@ -8,13 +8,6 @@ from tests.test_cli import CLITestCase
 
 
 class StatusAllTest(CLITestCase):
-    # CLITestCase.fail is a pm-error helper that shadows TestCase.fail, which
-    # assertions call on failure -- restore it so failures are reported.
-    fail = unittest.TestCase.fail
-
-    def pm_fail(self, *argv):
-        return CLITestCase.fail(self, *argv)
-
     def seed(self):
         # alpha: one in progress, two backlog (one ready), nothing needs you.
         self.ok("-p", "alpha", "task", "add", "a1", "Alpha one")
