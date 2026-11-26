@@ -255,8 +255,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         path, query = self._split()
         if path == "/api" or path.startswith("/api/"):
             self._api(method, path, query)
-        else:
+        elif method in ("POST", "PUT"):
             raise HTTPError(404, "not found: %s" % path)
+        else:
+            # Pages and static files are GET/HEAD only.
+            raise HTTPError(405, "method %s not allowed" % self.command,
+                            {"Allow": "GET, HEAD"})
 
     def _api(self, method, path, query):
         """Run the route registered for ``method`` on ``path``
