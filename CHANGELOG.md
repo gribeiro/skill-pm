@@ -67,6 +67,7 @@ In progress; nothing here is promised for a particular release.
 ### Removed
 
 - The claude.ai board page (`board/pm-board.html`) and its sync commands (`pm board export|import|snapshot`, `pmtool/board.py`). The local board served by `pm serve` is now the only board; its edits go straight into the DB.
+- Merge trains: `pm merge SLUG SLUG...` and `pm merge --ready` merge several reviewed branches onto the base in a temporary worktree, run `test_cmd` once, bisect a failing batch to drop the offender, fast-forward the base and push once; `pm merge --prepare` merges the base into task branches and tests them concurrently (`--jobs`); every `pm merge` takes a per-project lock.
 
 ## [0.2.0] - 2026-11-26
 
