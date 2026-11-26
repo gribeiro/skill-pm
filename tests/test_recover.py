@@ -29,6 +29,19 @@ class RecoverTest(CLITestCase):
         with open(os.path.join(path, name), "w") as f:
             f.write(text)
 
+    def age_runs(self, ts="2020-01-01T00:00:00Z", slug=None):
+        """Backdate run_start events (all, or one task's) to ``ts``."""
+        conn = db.connect(self.dbfile)
+        with conn:
+            if slug is None:
+                conn.execute("UPDATE events SET ts = ? WHERE kind = "
+                             "'run_start'", (ts,))
+            else:
+                conn.execute("UPDATE events SET ts = ? WHERE kind = "
+                             "'run_start' AND task_id = ?",
+                             (ts, db.task_id("proj", slug)))
+        conn.close()
+
     def by_slug(self, *extra):
         d = self.j(*self.G, "recover", *extra)
         return d, {t["slug"]: t for t in d["tasks"]}
@@ -122,6 +135,8 @@ class RecoverTest(CLITestCase):
         git(self.repo, "branch", "pm/kept")
         self.ok(*self.G, "run", "start", "kept")
         self.start("norun")
+        # Runs older than the "starting" window, so no-branch tasks reset.
+        self.age_runs()
 
         d, by = self.by_slug()
         self.assertIsNone(by["gone"]["run_closed"])
@@ -154,6 +169,7 @@ class RecoverTest(CLITestCase):
         # The next worker start needs no --force.
         self.ok(*self.G, "task", "move", "gone", "in_progress")
         self.ok(*self.G, "run", "start", "gone")
+        self.age_runs()
 
         out = self.ok(*self.G, "recover", "--apply")
         self.assertIn("reset: gone (pm/gone: no branch) -> moved to backlog, "

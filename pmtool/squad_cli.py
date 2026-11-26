@@ -43,6 +43,9 @@ def fmt_rollup_row(r):
     if r["needs_you"]:
         line += "; needs you %d (%s)" % (r["needs_you"],
                                          ", ".join(r["needs_you_tasks"]))
+    if r.get("escalations"):
+        line += "; escalations %d (%s)" % (r["escalations"],
+                                           ", ".join(r["escalation_tasks"]))
     if r["in_progress"]:
         line += "; in progress: " + ", ".join(r["in_progress"])
     return line
@@ -145,7 +148,9 @@ def cmd_squad_which(ctx, args):
 
 
 def status_squads(ctx, args):
-    """``pm status --squads``: one line per squad, needs-you first."""
+    """``pm status --squads``: one line per squad, needs-you first.
+    Blocked tasks with owner ``pm`` count as escalations (to the
+    supervisor), not as needs-you."""
     if getattr(args, "all", False):
         raise cli.PMError("--squads cannot be combined with --all")
     ctx.require_project()

@@ -350,8 +350,10 @@ class TestRollup(SquadsTestCase):
                           api["ready"], api["in_progress"],
                           api["open_total"], api["supervisor"]),
                          ("http", "idle", 1, ["a"], ["b"], 3, False))
+        # d is blocked with owner pm: an escalation, not needs-you.
         self.assertEqual((ui["needs_you"], ui["needs_you_tasks"],
-                          ui["ready"]), (1, ["d"], []))
+                          ui["escalations"], ui["escalation_tasks"],
+                          ui["ready"]), (0, [], 1, ["d"], []))
         self.assertEqual((sup["goal"], sup["status"], sup["supervisor"],
                           sup["counts"]["done"], sup["ready"],
                           sup["needs_you"]),
