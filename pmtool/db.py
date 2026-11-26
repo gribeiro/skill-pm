@@ -407,7 +407,14 @@ def log_event(conn, project, kind, task_id=None, data=None):
         return _log(conn, project, kind, task_id, data)
 
 
-def list_events(conn, project=None, task_id=None, limit=50):
+def list_events(conn, project=None, task_id=None, limit=50, since=None):
+    """Events, newest first; or with ``since``, those with id > since,
+    oldest first (for polling). ``limit`` applies in SQL either way."""
+    if since is not None:
+        if (isinstance(since, bool) or not isinstance(since, int)
+                or since < 0):
+            raise ValueError("since must be a non-negative int, got %r"
+                             % (since,))
     where, args = [], []
     if project is not None:
         where.append("project = ?")
@@ -415,10 +422,13 @@ def list_events(conn, project=None, task_id=None, limit=50):
     if task_id is not None:
         where.append("task_id = ?")
         args.append(task_id)
+    if since is not None:
+        where.append("id > ?")
+        args.append(since)
     sql = "SELECT * FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY id DESC"
+    sql += " ORDER BY id ASC" if since is not None else " ORDER BY id DESC"
     if limit is not None:
         sql += " LIMIT ?"
         args.append(int(limit))
@@ -431,3 +441,13 @@ def list_events(conn, project=None, task_id=None, limit=50):
             d["data"] = {"raw": d["data"]}
         out.append(d)
     return out
+
+
+def latest_event_id(conn, project=None):
+    """Highest event id (optionally within ``project``), or 0 if none."""
+    if project is None:
+        row = conn.execute("SELECT MAX(id) FROM events").fetchone()
+    else:
+        row = conn.execute("SELECT MAX(id) FROM events WHERE project = ?",
+                           (project,)).fetchone()
+    return row[0] or 0

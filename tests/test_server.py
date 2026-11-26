@@ -177,6 +177,25 @@ class TestReadEndpoints(ServerTestCase):
         for bad in ("since=x", "since=-1", "limit=0", "limit=abc"):
             self.error("GET", "/api/events?" + bad, 400)
 
+    def test_events_more_boundary(self):
+        latest = self.get("/api/events")["latest_id"]
+        conn = db.connect()
+        db.update_task(conn, "alpha", "api", notes="1")
+        db.update_task(conn, "alpha", "api", notes="2")
+        conn.close()
+        data = self.get("/api/events?since=%d&limit=2" % latest)
+        self.assertEqual([e["id"] for e in data["events"]],
+                         [latest + 1, latest + 2])
+        self.assertFalse(data["more"])
+        self.assertEqual(data["since"], latest)
+        self.assertEqual(data["latest_id"], latest + 2)
+        data = self.get("/api/events?since=%d&limit=1" % latest)
+        self.assertTrue(data["more"])
+        data = self.get("/api/events?project=nope&since=0")
+        self.assertEqual(data, {"project": "nope", "since": 0,
+                                "latest_id": 0, "more": False,
+                                "events": []})
+
     def test_head(self):
         resp, data = self.request("HEAD", "/api/projects")
         self.assertEqual(resp.status, 200)
