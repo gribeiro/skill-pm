@@ -48,6 +48,7 @@ Each worker start and its reviewed outcome are recorded as a run (`pm run start`
 - **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
 - **`auto_push`** is a per-project flag (default off). When on, `pm merge` pushes the base branch (only it, never forced) to its upstream, or `origin`, after each successful merge; `--no-push` skips one. If a push is rejected or fails, the merge stays, a `push_failed` event is logged and later merges don't push until you run `pm project set --auto-push` again.
 - **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`. It must be an enabled model in the registry (see [Models and API keys](#models-and-api-keys)); `opus`, `sonnet` and `haiku` are there from the start.
+- **`qa`** (default off): `pm project set --qa` gives the project a permanent QA squad that tests what each sprint delivered; see [QA at sprint end](#qa-at-sprint-end).
 
 ### Steering it
 
@@ -107,7 +108,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm status [--sprint NAME\|all] [--all] [--squads]` | standup summary by column |
 | `pm log [--task SLUG] [--limit N]` | recent events (every write is logged; default 20) |
 
-- `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME` (see [Project settings](#project-settings)).
+- `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...` (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
 - Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME` and `--sprint NAME`; new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
 - `pm task move` takes `--owner` and `--branch`. `--note TEXT` sets the notes and logs a `note` event; `--append-note TEXT` adds TEXT on a new line instead.
 - `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line.
@@ -125,7 +126,16 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint and print its retro |
 | `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
 
-`pm sprint close` moves unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled) and prints the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, and average cycle time (first `in_progress` to last `done`, formatted as in `pm stats`: `55s`, `3m 20s`, `2h 5m`).
+`pm sprint close` moves unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled) and prints the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, and average cycle time (first `in_progress` to last `done`, formatted as in `pm stats`: `55s`, `3m 20s`, `2h 5m`). With QA on it also adds the sprint's QA task (`qa` in its output; see [QA at sprint end](#qa-at-sprint-end)).
+
+### QA
+
+| command | does |
+|---|---|
+| `pm qa checklist` | print the built-in QA checklist template (to copy to `docs/qa/checklist.md`) |
+| `pm qa status` | QA on or off, each sprint's QA task and its state, and the `qa` + `bug` tasks, open and closed |
+| `pm qa report SPRINT` | the path of the sprint's report, `docs/qa/<sprint-slug>.md`, if it exists |
+| `pm qa plan [SPRINT]` | add the QA task for a closed sprint (default: the last closed), as `pm sprint close` does; idempotent |
 
 ### Runs and stats
 
@@ -183,7 +193,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 **`pm recover`** checks which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog.
 
 - `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists.
-- Left alone: `starting` (no branch yet and a run started under 2 minutes ago) and `held` (owner `you`).
+- Left alone: `starting` (no branch yet and a run started under 2 minutes ago), `held` (owner `you`) and `running` (a live [`pm worker`](#workers-on-other-models) process).
 - `--squad` limits it to one squad's tasks (`-`: supervisor-level tasks). An unknown project gives an empty result.
 
 **`pm gc`** looks at every worktree of the repo under the worktree root (`--root`, default `~/projects/.pm-worktrees/<project>`) and classifies it: `active` (its task is `in_progress`), `squad` (a squad's integration worktree), `dirty`, `gone` (branch deleted or prunable), `merged` or `unmerged`.
@@ -416,6 +426,58 @@ Each squad collects its workers' work on its own branch, `squad/<name>`; the sup
 
 `pm gc --squads [--apply]` also removes the integration worktree of an existing squad when `squad/NAME` has no commits the base lacks, the worktree is clean, and no task of the squad is `in_progress` or `review`; anything else is kept with a reason (`ahead of <base> by N`, `dirty`, `squad has work in progress`). It removes only the worktree: the squad, its tasks and the `squad/NAME` branch stay, and the next `pm merge SLUG --into squad/NAME` re-creates the worktree from the branch (a branch left behind the base is fine; the worker branch brings the base's commits with it).
 
+## Workers on other models
+
+Claude Code's Agent tool only runs Claude models (the seeded `opus`, `sonnet` and `haiku`, runner `agent`). For any other registered model, `pm worker` starts the worker itself, as a detached process in the task's worktree.
+
+| command | does |
+|---|---|
+| `pm worker launch SLUG [--model NAME] [--runner claude\|codex\|command] [--brief FILE] [--max-turns N] [--note T] [--force] [--dry-run]` | make or reuse `~/projects/.pm-worktrees/<project>/<slug>` on `pm/<slug>` (from `<base>`), move the task to `in_progress` (owner `worker`), start the runner there, record a run; the brief comes from `--brief` or stdin |
+| `pm worker ps` | each task's latest worker: `status` (`running`, `exited`, `failed`), pid, `exit_code`, `stop_reason`, transcript path (turns and cost for `claude`) |
+| `pm worker logs SLUG [--lines N] [--raw]` | the transcript's tail (a readable summary for `claude`'s stream-json), with the model's key redacted |
+| `pm worker stop SLUG` | SIGINT, then SIGTERM, then SIGKILL to the worker's process group; its run is closed as `abandoned` |
+
+- **Where things go.** The brief, transcript and exit record are in `<state>/workers/<project>/<slug>/run-<n>/` (`brief.md`, `transcript.log`, `exit.json`; `<state>` is `$PM_HOME`, else the DB's directory), never in the worktree, so a worker can't commit them. The `run_start` event has `runner`, `pid`, `transcript`, `brief_file`, `worktree`, `format` (`stream-json` or `text`) and `argv` (with the brief shown as its path).
+- **On exit.** A worker that exits 0 leaves its run open for review: `pm recover` says `needs_review` once the branch has commits, then review and `pm run finish` as for any worker. Any other end (a non-zero exit, a signal, or no exit record: `stop_reason` `error`, `interrupted`, `killed`, or `max_turns`/`budget` from `claude`'s result) closes the run once as `failed`, with a verdict such as `pm worker: exited with an error (exit 3)`; `pm worker stop` closes it as `abandoned` (`stopped`). The branch is kept either way, so its commits can still be reviewed. Exits are noticed by `pm worker ps`, `pm recover` and the next launch; there is no notification. `pm recover` reports a live worker as `running` (never reset by `--apply`) and adds `worker` to each task it has one for.
+- **Runners.** The model's `runner` picks one; empty means `claude` for provider `anthropic`, `codex` for `openai` and `openai-compatible`, `command` for `command`. `--runner` overrides it (e.g. `--model sonnet --runner claude` runs a seeded model headless).
+  - `claude`: `claude -p <brief> --model <model_id> --max-turns N --output-format stream-json --verbose --permission-mode dontAsk --strict-mcp-config --tools Bash,Read,Write,Edit,Glob,Grep --allowedTools 'Bash(git *)' 'Bash(pm *)' 'Bash(<test_cmd>*)' Read Write Edit Glob Grep` (plus `options.allow`). `$PM_CLAUDE_BIN` overrides the executable.
+  - `codex`: `codex exec --model <model_id> --cd <worktree> --sandbox workspace-write --json --skip-git-repo-check -` with the brief on stdin. `$PM_CODEX_BIN` overrides the executable.
+  - `command`: the argv list in `options.command`, run without a shell. Placeholders: `{worktree}`, `{brief_file}`, `{brief}`, `{model}` (the model id), `{base_url}`, `{max_turns}`, `{slug}`. `options.command` also replaces the `claude` or `codex` template.
+  - Other options: `stdin` (`"brief"` or `"none"`), `env` (`{"api_key": NAME or [NAMES], "base_url": NAME or [NAMES]}`), `format` (`"stream-json"` or `"text"`).
+- **The API key** (from `--api-key-env`'s variable, else `pm model set-key`) goes to the child **only in its environment**, never on its command line, in the brief, in a file `pm` writes, in the run record or in an event. Default variables: `OPENAI_API_KEY` for `openai`/`openai-compatible` (plus `CODEX_API_KEY` for `codex`), `ANTHROPIC_API_KEY` for `anthropic`, `PM_WORKER_API_KEY` for `command`; the base URL goes in `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` or `PM_WORKER_BASE_URL`. With no key nothing is set (the CLI may use its own login). Every runner also gets `PM_DB`, `PM_WORKER_TASK`, `PM_WORKER_RUN`, `PM_WORKER_BRIEF` and `PM_WORKER_MODEL`, and loses the parent Claude session's variables, as squad leads do. `--dry-run` prints the argv, cwd and the *names* of the variables it would set.
+- **What was tried.** No runner CLI has been run with a real provider: the tests use fake runner scripts. `claude`'s flags are the ones `pm squad launch` uses (checked against Claude Code 2.1.332's `--help`). The `codex` template follows the Codex CLI's non-interactive docs (`codex exec`, `--json`, `--sandbox`, `--skip-git-repo-check`, prompt from stdin with `-`, `CODEX_API_KEY`); `codex` was not installed here, so it is **untried**, and whether it reads `OPENAI_BASE_URL` is not documented: override the template with `options.command` if your version differs.
+
+OpenAI, with the Codex CLI:
+
+```sh
+pm model add gpt --preset openai --model-id gpt-5-codex      # runner: codex by provider
+pbpaste | pm model set-key gpt                               # or export OPENAI_API_KEY
+pm worker launch add-login --model gpt --brief /tmp/add-login.md --dry-run
+pm worker launch add-login --model gpt --brief /tmp/add-login.md
+pm worker ps --json
+```
+
+A local Ollama server, with any agent CLI that talks to an OpenAI-compatible API (here a hypothetical `my-agent` taking a prompt file):
+
+```sh
+pm model add qwen --preset ollama --model-id qwen2.5-coder:14b --runner command \
+  --option 'command=["my-agent", "--model", "{model}", "--prompt-file", "{brief_file}"]'
+pm project set --worker-model qwen
+pm worker launch add-login --brief /tmp/add-login.md         # OPENAI_BASE_URL=http://localhost:11434/v1
+pm worker logs add-login
+```
+
+To use the Codex CLI with Ollama instead, leave `--runner` empty (it defaults to `codex`) and the base URL goes in `OPENAI_BASE_URL`; check that your Codex version honours it, or set `options.command` to its `--oss` form.
+## QA at sprint end
+
+A per-project option, off by default (the `/pm` skill turns it on for goals of more than one sprint and says so in the plan):
+
+- **`pm project set --qa [--qa-squad NAME] [--qa-scope GLOB ...]`** turns it on. The QA squad (default `qa`) is created if missing, with a QA goal and the scope `tests/qa/**`, `docs/qa/**`, `scripts/qa/**`; an existing squad of that name is adopted as it is (`--qa-scope` replaces its globs). `--no-qa` stops creating QA tasks and keeps the squad and its history. `pm project show` and `pm orient` report `qa: {enabled, squad, scope, squad_exists}`.
+- The option is stored as project prefs `qa.enabled` and `qa.squad` (no migration), so `GET`/`PUT /api/prefs` read and write it too; a squad missing when QA was turned on that way is created at the next close.
+- **`pm sprint close`** then adds the task `qa-<sprint-slug>` for the QA squad (label `qa`, P1) in the next planned sprint, adding a planned sprint (`Sprint 3` after `Sprint 2`) if there is none. Its brief has the closed sprint's name and goal; each delivered task's slug, title, done definition and merge sha; the tasks carried over; and the checklist and report paths. The output gains `qa: {task, squad, sprint, launch_cmd, created, created_sprint, created_squad, delivered, reason}`; `launch_cmd` is `pm squad launch <squad>`, or `pm squad resume <squad> --message "..."` once the lead has a session. It is printed, never run. Closing again (or `pm qa plan`) never adds a second task, a sprint that delivered nothing but QA tasks gets none (`reason` says why), and QA tasks are never in the delivered list, so QA never tests QA. Bug fixes labelled `qa` + `bug` are delivered work and are tested.
+- **The checklist** starts as a generic template shipped in the package (`pm qa checklist`): verify each done definition on the base branch, run `test_cmd`, use the product as a user would (a web UI in a real browser at phone, tablet and desktop widths; a CLI or library through its public commands or API), re-run earlier QA scripts, file bugs, write the report. `pm` never writes it into your checkout; the QA lead's first step is to create `docs/qa/checklist.md` from it on its own branch. This repo's copy, [`docs/qa/checklist.md`](docs/qa/checklist.md), adds the board steps (headless Chrome at 390/1024/1440 in both themes, accessibility, the CLI against a temp DB).
+- **The QA lead** tests and reports, and never edits product code: each bug is a supervisor-level task labelled `qa` and `bug` with steps to reproduce (P0 when it breaks a done definition), and the report goes to `docs/qa/<sprint-slug>.md`. The QA squad is permanent: `pm gc --squads` keeps its integration worktree (`permanent QA squad`) while QA is on, and gc never removes a squad.
+
 ## Storage
 
 All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own.
@@ -442,3 +504,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
 - `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).
+- `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points) and, later, `authoring.md`.

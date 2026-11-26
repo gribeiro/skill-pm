@@ -506,12 +506,21 @@ class TestProviderCalls(TempDBCase):
         self.assertFalse(r["ok"])
         self.assertIn("no API key", r["error"])
         model_registry.add(self.conn, "cmd", provider="command",
-                           model_id="x", runner="sh")
+                           model_id="x", runner="command",
+                           options={"command": ["sh", "-c", "true"]})
         self.assertTrue(model_registry.test_model(self.conn, "cmd")["ok"])
+        model_registry.add(self.conn, "cmd1", provider="command",
+                           model_id="x", options={"command": "sh -c true"})
+        self.assertTrue(model_registry.test_model(self.conn, "cmd1")["ok"])
         model_registry.add(self.conn, "cmd2", provider="command",
-                           model_id="x", runner="no-such-runner-xyz")
+                           model_id="x",
+                           options={"command": ["no-such-runner-xyz"]})
         r = model_registry.test_model(self.conn, "cmd2")
         self.assertIn("not found", r["error"])
+        model_registry.add(self.conn, "cmd3", provider="command",
+                           model_id="x", runner="command")
+        r = model_registry.test_model(self.conn, "cmd3")
+        self.assertIn("no runner command", r["error"])
         self.assertTrue(model_registry.test_model(self.conn, "opus")["ok"])
 
 

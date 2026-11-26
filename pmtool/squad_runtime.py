@@ -79,22 +79,32 @@ def _state_file(project, name):
     return os.path.join(squad_dir(project), name + ".json")
 
 
-def read_state(project, name):
+def read_json(path):
+    """The JSON object in ``path``, or ``{}`` (missing, unreadable, not an
+    object)."""
     try:
-        with open(_state_file(project, name)) as f:
+        with open(path) as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def write_state(project, name, data):
-    path = _state_file(project, name)
+def write_json(path, data):
+    """Write ``data`` to ``path`` atomically (temp file, then rename)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(data, f, indent=2, sort_keys=True)
     os.replace(tmp, path)
+
+
+def read_state(project, name):
+    return read_json(_state_file(project, name))
+
+
+def write_state(project, name, data):
+    write_json(_state_file(project, name), data)
 
 
 def log_paths(project, name, sid):
@@ -167,6 +177,28 @@ def _wait_gone(pid, seconds):
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.1)
+
+
+def terminate(pid, kill=None, graces=None):
+    """Send ``pid`` SIGINT, then SIGTERM, then SIGKILL, waiting
+    ``STOP_GRACE``/``TERM_GRACE`` seconds after each for it to exit.
+
+    ``kill(pid, sig)`` defaults to ``os.kill`` (``os.killpg`` signals the
+    whole process group). Returns ``(gone, signals_sent)``.
+    """
+    kill = kill or os.kill
+    graces = graces or (STOP_GRACE, TERM_GRACE, TERM_GRACE)
+    sent = []
+    for sig, grace in zip((signal.SIGINT, signal.SIGTERM, signal.SIGKILL),
+                          graces):
+        try:
+            kill(pid, sig)
+        except ProcessLookupError:
+            return True, sent
+        sent.append(signal.Signals(sig).name)
+        if _wait_gone(pid, grace):
+            return True, sent
+    return False, sent
 
 
 # ---------------------------------------------------------------- stream-json
@@ -713,19 +745,7 @@ def cmd_stop(ctx, args):
                           "not claude (%r); clear it with `pm squad update "
                           "%s --clear-lead --status stopped`"
                           % (pid, cmd, sq["name"]))
-    gone = False
-    for sig, grace in ((signal.SIGINT, STOP_GRACE),
-                       (signal.SIGTERM, TERM_GRACE),
-                       (signal.SIGKILL, TERM_GRACE)):
-        try:
-            os.kill(pid, sig)
-        except ProcessLookupError:
-            gone = True
-            break
-        out["signals"].append(signal.Signals(sig).name)
-        if _wait_gone(pid, grace):
-            gone = True
-            break
+    gone, out["signals"] = terminate(pid)
     if not gone:
         raise cli.PMError("pid %s did not exit after %s"
                           % (pid, ", ".join(out["signals"])))
