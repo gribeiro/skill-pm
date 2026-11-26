@@ -11,6 +11,10 @@ import { runChips, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
 
 var DRAG_TYPE = "application/x-pm-task";
+var DONE_SHOWN = 10, DONE_KEY = "pm-local-board:done-expanded", MORE_ID = "done-more";
+// "Show N more" on the Done lane lasts for the browser session.
+var doneExpanded = false;
+try { doneExpanded = window.sessionStorage.getItem(DONE_KEY) === "1"; } catch (e) { /* ignore */ }
 var projSel = $("project"), sprintSel = $("sprint"), stripEl = $("needs-strip");
 
 // ------------------------------------------------------------ pickers
@@ -102,6 +106,7 @@ export function render() {
 
   var focusedId = document.activeElement && document.activeElement.dataset
     ? document.activeElement.dataset.id : null;
+  var moreFocused = !!document.activeElement && document.activeElement.id === MORE_ID;
 
   var inSprint = state.tasks.filter(sprintMatch);
   var needs = inSprint.filter(needsYou);
@@ -112,23 +117,28 @@ export function render() {
   if (!missing && !noProjects) renderNeedsStrip(stripEl, needs, openDetail);
 
   var counts = {};
+  var scrolls = laneScrolls();
+  var deps = depIndex();
   var lanes = LANES.map(function (l) {
     var key = l[0];
     var items = shown.filter(function (t) { return (t.status || "backlog") === key; })
-      .sort(byPriorityThenUpdated);
+      .sort(key === "done" ? byUpdatedDesc : byPriorityThenUpdated);
     counts[key] = items.length;
-    var lane = el("section", "lane " + key);
+    var lane = el("section", "lane " + key + (items.length ? "" : " is-empty"));
     lane.dataset.status = key;
     lane.setAttribute("aria-label", l[1] + ", " + items.length + " tasks");
-    var h = el("h2", null, l[1]);
-    h.append(el("span", null, items.length));
+    var h = el("h2", null);
+    h.append(el("b", null, l[1]), el("span", null, items.length));
     lane.append(h);
     if (!items.length) lane.append(el("div", "lane-empty", "Nothing here"));
-    items.forEach(function (t) { lane.append(card(t)); });
+    var cut = key === "done" && !doneExpanded && items.length > DONE_SHOWN ? DONE_SHOWN : items.length;
+    items.slice(0, cut).forEach(function (t) { lane.append(card(t, deps)); });
+    if (key === "done" && items.length > DONE_SHOWN) lane.append(moreButton(items.length - DONE_SHOWN));
     bindLaneDrop(lane);
     return lane;
   });
   boardEl.replaceChildren.apply(boardEl, lanes);
+  lanes.forEach(function (lane) { lane.scrollTop = scrolls[lane.dataset.status] || 0; });
 
   // The sprint and project goals are in the sprint strip (sprint.js).
   var goalEl = $("goal");
@@ -139,15 +149,67 @@ export function render() {
     goalEl.replaceChildren(el("b", null, "Squad goal: "), document.createTextNode(String(goalText)));
   }
 
-  if (focusedId) {
+  if (moreFocused && $(MORE_ID)) $(MORE_ID).focus({ preventScroll: true });
+  else if (focusedId) {
     var again = boardEl.querySelector('.card[data-id="' + cssEscape(focusedId) + '"]');
     if (again) again.focus({ preventScroll: true });
   }
 }
 
-function card(t) {
+// ------------------------------------------------------------ lanes
+
+function byUpdatedDesc(a, b) {
+  return String(b.updated || "").localeCompare(String(a.updated || ""));
+}
+
+// Each lane scrolls on its own; a re-render must not jump it back to the top.
+function laneScrolls() {
+  var out = {};
+  boardEl.querySelectorAll(".lane").forEach(function (l) { out[l.dataset.status] = l.scrollTop; });
+  return out;
+}
+
+function moreButton(hidden) {
+  var b = el("button", "lane-more", doneExpanded ? "Show fewer" : "Show " + hidden + " more");
+  b.type = "button";
+  b.id = MORE_ID;
+  b.setAttribute("aria-expanded", doneExpanded ? "true" : "false");
+  b.addEventListener("click", function () {
+    doneExpanded = !doneExpanded;
+    try { window.sessionStorage.setItem(DONE_KEY, doneExpanded ? "1" : ""); } catch (e) { /* ignore */ }
+    render();
+  });
+  return b;
+}
+
+// project + slug -> status, for the "waits on" line.
+function depIndex() {
+  var out = {};
+  state.tasks.forEach(function (t) { out[t.project + "\n" + t.slug] = t.status; });
+  return out;
+}
+
+// Unfinished dependencies of `t`: [[slug, status]]. A dependency the page
+// doesn't have (e.g. outside the squad filter) counts as unfinished.
+function waitsOn(t, deps) {
+  if (!Array.isArray(t.depends_on) || t.status === "done") return [];
+  return t.depends_on.map(function (d) { return [d, deps[t.project + "\n" + d]]; })
+    .filter(function (d) { return d[1] !== "done"; });
+}
+
+// Keep the lanes inside the window under the sticky top bar.
+function trackTopBar() {
+  var bar = document.querySelector("header.top");
+  if (!bar || !window.ResizeObserver) return;
+  new ResizeObserver(function () {
+    document.documentElement.style.setProperty("--top-h", Math.ceil(bar.getBoundingClientRect().height) + "px");
+  }).observe(bar);
+}
+
+function card(t, deps) {
   var c = el("article", "card");
   c.dataset.id = t.id;
+  c.dataset.slug = t.slug || "";
   c.tabIndex = 0;
   c.draggable = true;
   c.setAttribute("role", "button");
@@ -168,9 +230,13 @@ function card(t) {
   var meta = el("div", "meta");
   if (state.project === ALL && t.project) meta.append(el("span", "proj", t.project));
   if (t.owner) meta.append(el("span", t.owner === "you" ? "owner-you" : null, t.owner));
-  if (t.branch) meta.append(el("span", null, t.branch));
-  if (Array.isArray(t.depends_on) && t.depends_on.length && t.status !== "done") {
-    meta.append(el("span", null, "after " + t.depends_on.join(", ")));
+  if (t.branch && t.branch !== "pm/" + t.slug) meta.append(el("span", null, t.branch));
+  var waits = waitsOn(t, deps || depIndex());
+  if (waits.length) {
+    var blocked = waits.some(function (d) { return d[1] === "blocked"; });
+    meta.append(el("span", "waits" + (blocked ? " blocked" : ""), "waits on " + waits.map(function (d) {
+      return d[0] + (d[1] === "blocked" ? " (blocked)" : "");
+    }).join(", ")));
   }
   if (t.sprint && state.sprint === ALL && state.sprints.length) meta.append(el("span", null, t.sprint));
   if (t.squad && state.squad === ALL && hasSquads()) meta.append(el("span", "squad-tag", t.squad));
@@ -234,6 +300,7 @@ function bindLaneDrop(lane) {
 // ------------------------------------------------------------ wiring
 
 export function bindBoard() {
+  trackTopBar();
   projSel.addEventListener("change", function () {
     switchProject(projSel.value, true);
     state.squad = ALL; // squads belong to one project

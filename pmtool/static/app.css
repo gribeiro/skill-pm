@@ -120,13 +120,26 @@ button.link { background: none; border: 0; color: inherit; text-decoration: unde
 main .wrap { padding-block: 16px 40px; }
 .goal { font-size: 13px; color: var(--muted); margin: 0 0 14px; max-width: 70ch; overflow-wrap: anywhere; }
 .goal b { color: var(--fg); font-weight: 600; }
-.board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: start; }
-.lane { background: var(--lane); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 120px; border: 2px dashed transparent; transition: background var(--t), border-color var(--t); }
+/* Lanes share the board's width (a container, so a side rail can narrow it).
+   Each lane is at most one window tall under the sticky top bar (--top-h is
+   set by board.js) and scrolls on its own; its title sticks to its top. */
+.board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; container-type: inline-size; }
+.lane { flex: 1 1 0; background: var(--lane); border-radius: 8px; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 200px; max-width: 480px; min-height: 120px; max-height: calc(100dvh - var(--top-h, 64px) - 64px); overflow-y: auto; scrollbar-width: thin; border: 2px dashed transparent; transition: background var(--t), border-color var(--t); }
 .lane.drop { background: var(--lane-drop); border-color: var(--accent); }
-.lane h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 2px 4px 4px; display: flex; justify-content: space-between; }
+.lane h2 { position: sticky; top: 0; z-index: 1; flex: none; background: inherit; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0 -10px; padding: 12px 14px 6px; display: flex; justify-content: space-between; gap: 8px; }
+.lane h2 b { font-weight: inherit; }
 .lane h2 span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .lane.blocked h2 { color: var(--blocked); }
 .lane-empty { font-size: 12px; color: var(--muted); padding: 10px 4px; }
+.lane-more { flex: none; width: 100%; min-height: 36px; color: var(--accent); font-weight: 600; background: transparent; border-style: dashed; }
+.lane-more:hover { background: var(--card); }
+/* Wide boards: an empty lane shrinks to a narrow column (name and count
+   written sideways); it stays full height, so it is still a drop target. */
+@container (min-width: 1100px) {
+  .lane.is-empty { flex: 0 0 52px; min-width: 0; align-self: stretch; padding: 0 4px 10px; }
+  .lane.is-empty h2 { writing-mode: vertical-rl; justify-content: flex-start; align-items: center; margin: 0 -4px; padding: 14px 0; gap: 10px; }
+  .lane.is-empty .lane-empty { display: none; }
+}
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; box-shadow: var(--shadow); transition: border-color var(--t), opacity var(--t); }
 .card:hover { border-color: var(--muted); }
@@ -135,7 +148,7 @@ main .wrap { padding-block: 16px 40px; }
 .card.dragging { opacity: 0.4; }
 .card .head { display: flex; gap: 8px; align-items: baseline; }
 .card h3 { font-size: 14px; font-weight: 600; margin: 0; overflow-wrap: anywhere; flex: 1; }
-.card p.note { margin: 0; color: var(--fg); font-size: 12px; border-left: 2px solid var(--line); padding-left: 8px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card p.note { margin: 0; color: var(--fg); font-size: 12px; border-left: 2px solid var(--line); padding-left: 8px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pri { font-family: var(--font-mono); font-size: 11px; font-weight: 500; padding: 1px 5px; border-radius: 4px; border: 1px solid currentColor; flex: none; }
 .pri.P0 { color: var(--p0); } .pri.P1 { color: var(--p1); } .pri.P2 { color: var(--p2); }
 .needs-badge { font-size: 11px; font-weight: 600; color: var(--you); background: var(--you-soft); padding: 1px 6px; border-radius: 4px; flex: none; margin: 0; align-self: flex-start; }
@@ -161,10 +174,11 @@ main .wrap { padding-block: 16px 40px; }
 .needs-row-meta .needs-badge { font-family: var(--font-body); }
 .needs-row-meta .proj { color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
 .needs-age { font-variant-numeric: tabular-nums; }
-.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); min-width: 0; }
 .meta span { overflow-wrap: anywhere; }
 .meta .proj { color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
 .meta .owner-you { color: var(--you); font-weight: 600; }
+.meta .waits.blocked { color: var(--blocked); font-weight: 600; }
 
 .empty { max-width: 560px; margin: 48px auto; text-align: center; color: var(--muted); }
 .empty h2 { color: var(--fg); font-size: 18px; margin: 0 0 8px; }
@@ -256,8 +270,8 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
 .outcome[data-outcome="failed"] { color: var(--error); background: var(--error-soft); border-color: currentColor; }
 
 @media (max-width: 640px) {
-  .board { grid-template-columns: repeat(5, minmax(82vw, 1fr)); scroll-snap-type: x mandatory; }
-  .lane { scroll-snap-align: start; }
+  .board { scroll-snap-type: x mandatory; }
+  .lane { flex: 0 0 82%; scroll-snap-align: start; }
   .controls { grid-template-columns: 1fr; }
   /* Runs table: the verdict gets its own full-width line under each run */
   .runs-table, .runs-table thead, .runs-table tbody { display: block; }
