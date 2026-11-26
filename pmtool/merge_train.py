@@ -1,7 +1,11 @@
 """Batch merges ("merge train") and parallel preparation for ``pm merge``.
 
-``pm merge SLUG`` (one slug) merges one branch in the main checkout, as
-it always has (see :func:`pmtool.cli.cmd_merge`). This module adds:
+``pm merge SLUG`` (one slug) merges one branch (see
+:func:`pmtool.cli.cmd_merge` and :func:`pmtool.gitops.merge_branch`): the
+merge is built and tested in a temporary worktree and the main checkout's
+``<base>`` is only fast-forwarded to it once the tests pass, unless the
+project pref ``merge.test_in_checkout`` is on (:func:`test_in_checkout`).
+This module adds:
 
 ``pm merge SLUG SLUG... | --ready`` (a batch)
     The candidates are merged, in priority order then age, onto ``<base>``
@@ -10,7 +14,10 @@ it always has (see :func:`pmtool.cli.cmd_merge`). This module adds:
     message as a single ``pm merge`` (``Merge pm/<slug>: <title>``), so the
     history keeps one merge commit per task. A branch that conflicts with
     what is already on the train is dropped (``reason: "conflict"``) and
-    the rest continue. ``test_cmd`` runs once on the combined tree. If it
+    the rest continue. A task a plugin's before_merge hook refuses is
+    dropped before the train starts (``reason: "plugin_veto"``, with
+    ``plugin``, ``error`` and ``message``; ``--force`` doesn't skip it).
+    ``test_cmd`` runs once on the combined tree. If it
     fails, the train is bisected by halves (test the first half of the
     merges, then a half of the failing half, ...) to find the first merge
     that breaks the tests; that branch is dropped (``reason:
@@ -124,6 +131,28 @@ def merge_lock(project):
         f.close()
 
 
+# ---------------------------------------------------------------- prefs
+
+TEST_IN_CHECKOUT_PREF = "merge.test_in_checkout"
+
+
+def test_in_checkout(ctx):
+    """Whether single merges and squad integrations of ``ctx.project`` run
+    ``test_cmd`` in the real checkout (pref ``merge.test_in_checkout``,
+    project or global) instead of a temporary worktree. Off by default:
+    the old behaviour, for tests that need the checkout's untracked files,
+    briefly leaves the base pointing at an untested merge that is reset
+    if the tests fail."""
+    from pmtool import prefs
+    try:
+        v = prefs.get_pref(ctx.conn, TEST_IN_CHECKOUT_PREF, ctx.project)
+    except KeyError:  # project not registered yet
+        v = prefs.get_pref(ctx.conn, TEST_IN_CHECKOUT_PREF)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return bool(v)
+
+
 # ---------------------------------------------------------------- git
 
 def default_max_runs(n):
@@ -136,32 +165,14 @@ def _tail(output, lines=TAIL_LINES):
     return "\n".join((output or "").splitlines()[-lines:])
 
 
-def _dirty(path):
-    out = _git(path, ["status", "--porcelain", "--untracked-files=no"]).stdout
-    return [l[3:] for l in out.splitlines() if l.strip()]
-
-
-def _merging(path):
-    return _git(path, ["rev-parse", "-q", "--verify", "MERGE_HEAD"],
-                check=False).returncode == 0
+_dirty = gitops.dirty_files
+_merging = gitops.merge_in_progress
 
 
 def require_base_checkout(root, base):
     """MergeError unless the main checkout ``root`` is on ``base`` with no
     uncommitted changes to tracked files (the checks ``pm merge`` makes)."""
-    current = gitops._current_branch(root)
-    if current != base:
-        raise MergeError("main checkout %s is on %s, not %s; check out %s "
-                         "first" % (root, current or "a detached HEAD", base,
-                                    base))
-    dirty = _dirty(root)
-    if dirty:
-        raise MergeError("main checkout %s has uncommitted changes (%s); "
-                         "commit or stash them first"
-                         % (root, ", ".join(dirty[:5])))
-    if _merging(root):
-        raise MergeError("main checkout %s has a merge in progress; finish "
-                         "or abort it first" % root)
+    gitops.require_clean_checkout(root, base)
 
 
 class _Train:
@@ -326,20 +337,8 @@ def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None):
 def _fast_forward(root, base, head, tip):
     """Fast-forward the main checkout from ``head`` to ``tip``; MergeError
     (checkout unchanged) if it is no longer clean on ``base`` at ``head``."""
-    require_base_checkout(root, base)
-    now = run_git(root, "rev-parse", "refs/heads/" + base)
-    if now != head:
-        raise MergeError("%s moved from %s to %s while the batch was being "
-                         "built; nothing was merged, run it again"
-                         % (base, head[:7], now[:7]))
-    proc = _git(root, ["merge", "--ff-only", "-q", tip], check=False)
-    if proc.returncode != 0:
-        if run_git(root, "rev-parse", "HEAD") != head:
-            _git(root, ["reset", "-q", "--hard", head], check=False)
-        raise MergeError("could not fast-forward %s in %s to the batch "
-                         "(%s): %s; nothing was merged"
-                         % (base, root, tip[:7],
-                            (proc.stderr or proc.stdout).strip()))
+    gitops.fast_forward(root, base, head, tip,
+                        what="the batch was being built", to="the batch")
 
 
 def cleanup_branch(root, branch):
@@ -570,13 +569,32 @@ def _indent(text, pad="      "):
     return "\n".join(pad + l for l in text.splitlines())
 
 
+def _plugin_vetoes(ctx, args, tasks):
+    """Ask the plugins' before_merge hooks about each task (``--force``
+    doesn't skip them): ``(allowed tasks, dropped entries)``, a vetoed task
+    dropped with reason ``plugin_veto``."""
+    from pmtool.plugins import boot
+    kept, vetoed = [], []
+    for t in tasks:
+        v = boot.merge_veto(ctx, t, args)
+        if v is None:
+            kept.append(t)
+        else:
+            vetoed.append(dict(_drop({"key": t["slug"], "branch": _branch(t)},
+                                     "plugin_veto"),
+                               plugin=v["plugin"], error=v["reason"],
+                               message=v["message"]))
+    return kept, vetoed
+
+
 def _batch(ctx, args, root, base, tasks):
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
     by_slug = {t["slug"]: t for t in tasks}
+    allowed, vetoed = _plugin_vetoes(ctx, args, tasks)
     items = [{"key": t["slug"], "branch": _branch(t),
               "message": "Merge %s: %s" % (_branch(t), t["title"])}
-             for t in tasks]
+             for t in allowed]
     mode = "ready" if args.ready else "batch"
     if items:
         r = run_train(root, base, items, test_cmd=test_cmd,
@@ -586,6 +604,7 @@ def _batch(ctx, args, root, base, tasks):
         r = {"head_before": head, "head_after": head, "merged": [],
              "dropped": [], "tests": {"runs": 0, "seconds": 0,
                                       "max_runs": 0, "exhausted": False}}
+    r["dropped"] = vetoed + r["dropped"]
     tests = dict(r["tests"], test_cmd=test_cmd)
     batch_id = uuid.uuid4().hex[:12]
     warnings, merged, lines = [], [], []
@@ -661,6 +680,8 @@ def _drop_line(d):
         return "%s: not tested (test-run budget used up); merge it again" % s
     if why == "no_branch":
         return "%s: branch %s does not exist" % (s, d["branch"])
+    if why == "plugin_veto":
+        return "%s: %s" % (s, d["message"])
     if why == "no_commits":
         return "%s: %s has no commits that are not on the base" % (
             s, d["branch"])

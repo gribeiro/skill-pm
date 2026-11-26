@@ -150,6 +150,7 @@ export var ui = {};
 export function enc(s) { return encodeURIComponent(s); }
 export function needsProject() { return false; }
 export function eventKindSpec() { return null; }
+export function offBoard() { return false; }
 export function squadRow(name) { return state.squadRows.filter(function (r) { return r.name === name; })[0] || null; }
 """
 

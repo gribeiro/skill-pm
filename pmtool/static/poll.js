@@ -1,7 +1,9 @@
 // PM local board: fetching tasks, sprints and projects, and the events poll.
 
 import { api, setLive } from "/api.js";
-import { ALL, SUPERVISOR, enc, eventKindSpec, needsProject, squadRow, state, ui } from "/state.js";
+import {
+  ALL, SUPERVISOR, enc, eventKindSpec, needsProject, offBoard, squadRow, state, ui
+} from "/state.js";
 
 var POLL_MS = 2000;
 // A poll whose events all name one of at most PATCH_MAX tasks, with kinds
@@ -121,6 +123,12 @@ function targets(events, id) {
 function isTaskKind(kind) {
   var spec = eventKindSpec(kind);
   return TASK_KINDS.indexOf(kind) >= 0 || !!(spec && spec.task);
+}
+
+// The events that can change the board: not those of kinds registered with
+// eventKind(k, { quiet: true }) or { board: false } (state.js offBoard).
+export function boardEvents(events) {
+  return events.filter(function (e) { return !offBoard(e.kind); });
 }
 
 export function patchPlan(events) {
@@ -259,7 +267,9 @@ function step() {
     if (ui.onEvents) ui.onEvents(events);
     state.latestId = data.more ? events[events.length - 1].id : data.latest_id;
     var projectsChanged = events.some(function (e) { return /^project/.test(e.kind || ""); });
-    var plan = due || projectsChanged ? null : patchPlan(events);
+    var board = boardEvents(events);
+    if (!board.length && !due) return !!data.more; // quiet or panel-only kinds
+    var plan = due || projectsChanged ? null : patchPlan(board);
     var done = plan ? patchTasks(plan).catch(function () { return refresh(events); })
       : (projectsChanged ? loadProjects() : Promise.resolve())
           .then(function () { return refresh(events); });

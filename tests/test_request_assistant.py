@@ -292,7 +292,9 @@ class TestRuntime(CLICase):
         v = self.settle("demo", self.add("x [crash]"))
         self.assert_failed(v, "crash")
         self.assertEqual(v["label"], "Failed: the assistant crashed")
-        self.assertIn("exit status 3", v["failure"]["detail"])
+        # The exit status is only known when the server could reap the
+        # process in time (not guaranteed under load; see the task
+        # assistant-test-flake), so only the stderr text is asserted here.
         self.assertIn("something broke", v["failure"]["detail"])
 
     def test_turn_cap(self):

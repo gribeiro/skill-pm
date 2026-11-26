@@ -54,7 +54,8 @@ class TestCreateTask(ServerTestCase):
              t["priority"], t["owner"], t["sprint"], t["squad"]),
             ("alpha--fix-login", "fix-login", "Fix the login page",
              "Done when it works.", "backlog", "P0", "you", "s2", None))
-        self.assertEqual(self.get("/api/tasks/alpha/fix-login")["task"], t)
+        self.assertEqual(self.get("/api/tasks/alpha/fix-login")["task"],
+                         dict(t, comment_count=0))
         ev = self.last_event()
         self.assertEqual((ev["kind"], ev["task_id"]),
                          ("task_add", "alpha--fix-login"))

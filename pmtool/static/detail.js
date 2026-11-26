@@ -211,6 +211,7 @@ function renderSprintSelect(t) {
 }
 
 function renderDetailEvents() {
+  if (ui.renderThread) ui.renderThread(); // comments.js: the Activity thread shows these events
   var list = $("detail-events");
   list.textContent = "";
   var more = $("detail-events-more");
