@@ -116,8 +116,11 @@ Namespace keys by feature (`board.density`, `board.card.fields`,
 
 `name` (PK; what `worker_model` holds), `provider`
 (`anthropic`/`openai`/`openai-compatible`/`command`), `model_id`,
-`base_url`, `api_key_env` (optional env var name), `runner` (`agent` = the
-Agent tool's `model` parameter), `options` (JSON object), `enabled`,
+`base_url`, `api_key_env` (optional env var name), `runner` (a runner
+kind: `agent` = the Agent tool's `model` parameter; `claude`, `codex`,
+`command` = how `pm worker launch` runs it; `""` = by provider, see
+`pmtool/worker_runtime.py`), `options` (JSON object; for `pm worker`:
+`command` argv template, `stdin`, `env`, `allow`, `format`), `enabled`,
 `has_key`, `key_hint` (at most 4 characters, enforced by a CHECK),
 `created`, `updated`.
 
