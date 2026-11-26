@@ -430,12 +430,20 @@ def _check_enum(field, value):
                          % (field, value, ", ".join(allowed)))
 
 
+# Set by the plugin kernel (``pmtool.plugins.hooks.install_observer``) only
+# while a plugin event hook is mounted: called with (event id, kind) after
+# each insert, inside the caller's transaction; the hooks run after commit.
+_on_log = None
+
+
 def _log(conn, project, kind, task_id=None, data=None):
     cur = conn.execute(
         "INSERT INTO events (ts, project, task_id, kind, data)"
         " VALUES (?, ?, ?, ?, ?)",
         (now(), project, task_id, kind, json.dumps(data or {}, sort_keys=True)),
     )
+    if _on_log is not None:
+        _on_log(cur.lastrowid, kind)
     return cur.lastrowid
 
 

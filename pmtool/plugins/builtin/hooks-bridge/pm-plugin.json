@@ -1,0 +1,22 @@
+{
+  "manifest": 1,
+  "name": "hooks-bridge",
+  "version": "1.0.0",
+  "description": "Run Claude-Code-style hooks.json command hooks on pm events, merges and run starts.",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "bridge.py",
+  "default_enabled": false,
+  "provides": {
+    "commands": ["hooks"],
+    "hooks": ["event:*", "before_merge", "before_run_start"]
+  },
+  "settings": {
+    "files": {
+      "type": "array",
+      "default": [],
+      "scope": "global",
+      "description": "hooks.json files to run, each {\"path\": absolute path, \"digest\": \"sha256:...\"}; add them with `pm hooks add PATH`"
+    }
+  }
+}
