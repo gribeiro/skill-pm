@@ -1,5 +1,5 @@
 /* stale.js: the board server runs older code than this page */
-.stale-banner { padding: 8px 16px; background: var(--error-soft); color: var(--error); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.stale-banner code { font-family: var(--font-mono); background: var(--card); color: var(--fg); padding: 1px 6px; border-radius: 4px; }
+.stale-banner { padding: var(--space-2) var(--space-4); background: var(--danger-soft); color: var(--danger); font-size: var(--text-sm); font-weight: var(--weight-semibold); border-bottom: var(--border-width) solid var(--line); overflow-wrap: anywhere; }
+.stale-banner code { font-family: var(--font-mono); background: var(--card); color: var(--fg); padding: 1px var(--space-1-5); border-radius: var(--radius-sm); }
 .pm-stale .live { display: none; }
 

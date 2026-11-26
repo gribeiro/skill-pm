@@ -1,17 +1,18 @@
 /* quick.js: the S/P/A pickers and the card menu (in .move-menu's box);
    undo.js: the toast with Undo */
 .quick-menu { min-width: 200px; }
-.quick-item { display: flex; align-items: center; gap: 8px; }
+.quick-item { display: flex; align-items: center; gap: var(--space-2); }
 .quick-check { width: 1em; flex: none; visibility: hidden; color: var(--accent); }
 .quick-item[aria-checked="true"] .quick-check { visibility: visible; }
-.quick-item[aria-checked="true"] .quick-label { font-weight: 600; }
+.quick-item[aria-checked="true"] .quick-label { font-weight: var(--weight-semibold); }
 .quick-label { flex: 1; }
-.quick-hint { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.quick-hint { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); }
 .quick-item:hover .quick-hint, .quick-item:focus .quick-hint { color: var(--fg); }
 .quick-item:hover .quick-check, .quick-item:focus .quick-check { color: var(--fg); }
-.toast { position: fixed; z-index: 21; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--card); color: var(--fg); border: 1px solid var(--muted); border-radius: var(--radius); box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); font-size: 13px; }
+/* Toast: elevation 3, like the menus. */
+.toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: var(--space-2) var(--space-2) var(--space-2) 14px; background: var(--card); color: var(--fg); border: var(--border-width) solid var(--muted); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: var(--text-sm); }
 #undo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#undo-btn { flex: none; min-height: 28px; font-weight: 600; color: var(--accent); }
+#undo-btn { flex: none; min-height: 28px; font-weight: var(--weight-semibold); color: var(--accent); }
 @media (max-width: 640px), (pointer: coarse) {
   .toast { width: calc(100vw - 32px); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   #undo-btn { min-height: 44px; min-width: 64px; }

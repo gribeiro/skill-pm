@@ -26,11 +26,14 @@
   --accent-soft: light-dark(#dcebe2, #24382d);
   --focus: light-dark(#1f5fbf, #8ab4ff);
   /* Semantic hues */
-  --p0: light-dark(#b4352a, #ef7b6f); --p1: light-dark(#9a6414, #e2b05a); --p2: light-dark(#5f6a63, #9aa59d);
+  /* --p1 and --live are a shade darker in light than before the design
+     tokens, so escalation and running text also pass 4.5:1 on --lane (the
+     supervisor squad card). */
+  --p0: light-dark(#b4352a, #ef7b6f); --p1: light-dark(#8f5d12, #e2b05a); --p2: light-dark(#5f6a63, #9aa59d);
   --blocked: light-dark(#b4352a, #ef7b6f);
   --you: light-dark(#7a3fb0, #c9a2ef); --you-soft: light-dark(#efe4f8, #352a40);
   --error: light-dark(#b4352a, #ef7b6f); --error-soft: light-dark(#fbe7e4, #3b2522);
-  --live: light-dark(#287a4d, #6fd39a); --warn: light-dark(#93600f, #e2b05a);
+  --live: light-dark(#257349, #6fd39a); --warn: light-dark(#93600f, #e2b05a);
 
   /* -- Semantic roles: aliases of the palette. Use these in new feature
         CSS; the contrast pairs are checked on the palette tokens they name. */
@@ -124,6 +127,16 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --t: var(--dur-fast);
 }
+/* The semantic roles, checked on the palette tokens they alias (the base
+   pairs are in scripts/contrast_check.py; feature pairs sit by their rules). */
+/* contrast: focus on card ui: --status-progress, sprint bar segment and key */
+/* contrast: you on card ui: --status-review, sprint bar segment and key */
+/* contrast: accent on card ui: --status-done, sprint bar segment and key */
+/* contrast: blocked on card ui: --status-blocked, sprint bar stripes */
+/* contrast: p1 on lane text: --escalation on a supervisor squad card */
+/* contrast: live on lane text: --success, running status on a supervisor card */
+/* contrast: muted on card ui: --border-hover, hovered controls, menu and toast outline */
+/* contrast: muted on lane ui: --border-hover, hovered card on its lane */
 /* A chosen theme overrides the OS; that is the only place dark is chosen. */
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
