@@ -26,6 +26,11 @@ __all__ = [
     "changed_files",
     "merge_check",
     "run_tests_in_worktree",
+    "list_worktrees",
+    "worktree_dirty",
+    "remove_worktree",
+    "prune_worktrees",
+    "delete_branch",
     "review",
 ]
 
@@ -307,6 +312,112 @@ def run_tests_in_worktree(repo, branch, cmd, timeout=900):
     finally:
         _remove_worktree(repo, wt)
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- worktrees
+
+def list_worktrees(repo):
+    """Worktrees of the repo, from ``git worktree list --porcelain``.
+
+    Returns ``[{path, branch, head, detached, locked, prunable}]``; the main
+    worktree comes first. ``branch`` is the short name (``pm/x``) or None
+    when detached/bare; ``locked``/``prunable`` are booleans.
+    """
+    out = _git(repo, ["worktree", "list", "--porcelain"]).stdout
+    entries, cur = [], None
+    for line in out.splitlines() + [""]:
+        if not line.strip():
+            if cur is not None:
+                entries.append(cur)
+                cur = None
+            continue
+        key, _, value = line.partition(" ")
+        if key == "worktree":
+            if cur is not None:
+                entries.append(cur)
+            cur = {"path": value, "branch": None, "head": None,
+                   "detached": False, "locked": False, "prunable": False}
+        elif cur is None:
+            continue
+        elif key == "HEAD":
+            cur["head"] = value
+        elif key == "branch":
+            prefix = "refs/heads/"
+            cur["branch"] = value[len(prefix):] if value.startswith(prefix) \
+                else value
+        elif key == "detached":
+            cur["detached"] = True
+        elif key == "locked":
+            cur["locked"] = True
+        elif key == "prunable":
+            cur["prunable"] = True
+    return entries
+
+
+def _last_head(path):
+    """Last commit HEAD pointed at in this worktree (from its reflog), or None.
+
+    Used when HEAD's branch was deleted, so HEAD itself no longer resolves.
+    """
+    proc = _git(path, ["rev-parse", "--path-format=absolute",
+                       "--git-path", "logs/HEAD"], check=False)
+    log = proc.stdout.strip()
+    if proc.returncode != 0 or not log or not os.path.isfile(log):
+        return None
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            lines = [l for l in f.read().splitlines() if l.strip()]
+    except OSError:
+        return None
+    for line in reversed(lines):
+        parts = line.split()
+        if len(parts) >= 2 and _ref_exists(path, parts[1]) and \
+                parts[1].strip("0"):
+            return parts[1]
+    return None
+
+
+def worktree_dirty(path):
+    """True if the worktree at ``path`` has uncommitted or untracked changes.
+
+    If HEAD no longer resolves (its branch was deleted), the index is
+    compared with the last commit in the worktree's HEAD reflog instead
+    (any staged content counts as dirty when there is no reflog).
+    """
+    out = _git(path, ["status", "--porcelain"]).stdout
+    lines = [l for l in out.splitlines() if l.strip()]
+    if _ref_exists(path, "HEAD"):
+        return bool(lines)
+    # Unborn HEAD: every tracked file shows as staged ("A "); only worktree
+    # changes (second column) and untracked files are meaningful here.
+    if any(l.startswith("??") or l[1:2] not in (" ", "") for l in lines):
+        return True
+    last = _last_head(path)
+    if last is None:
+        return bool(lines)
+    proc = _git(path, ["diff", "--cached", "--quiet", last], check=False)
+    return proc.returncode != 0
+
+
+def remove_worktree(repo, path, force=False):
+    """``git worktree remove path``.
+
+    Without ``force`` git refuses worktrees with changes. ``force=True``
+    passes a single ``--force`` (needed when the branch was deleted, since
+    git then sees every file as staged); it still refuses locked worktrees.
+    """
+    _git(repo, ["worktree", "remove"] + (["--force"] if force else [])
+         + [path])
+
+
+def prune_worktrees(repo):
+    """``git worktree prune``."""
+    _git(repo, ["worktree", "prune"])
+
+
+def delete_branch(repo, branch):
+    """``git branch -d branch`` (safe delete: refuses unmerged branches)."""
+    _git(repo, ["branch", "-d", branch])
 
 
 def review(repo, base, branch, test_cmd=None):

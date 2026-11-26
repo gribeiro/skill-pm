@@ -288,6 +288,42 @@ class RunTestsTest(GitTestCase):
         self.assertNoLeftoverWorktrees()
 
 
+class WorktreeListTest(GitTestCase):
+    def test_list_and_dirty(self):
+        repo = self.make_repo()
+        commit(repo, "a.txt", "a\n", "init")
+        wt = os.path.join(self.tmp, "wt-feature")
+        det = os.path.join(self.tmp, "wt-detached")
+        git(repo, "worktree", "add", "-q", "-b", "pm/feature", wt)
+        git(repo, "worktree", "add", "-q", "--detach", det)
+        git(repo, "worktree", "lock", det)
+        gone = os.path.join(self.tmp, "wt-gone")
+        git(repo, "worktree", "add", "-q", "-b", "pm/gone", gone)
+        import shutil
+        shutil.rmtree(gone)
+
+        wts = gitops.list_worktrees(repo)
+        by = {w["path"]: w for w in wts}
+        self.assertEqual(wts[0]["path"], repo)
+        self.assertEqual(wts[0]["branch"], "main")
+        self.assertEqual(by[wt]["branch"], "pm/feature")
+        self.assertFalse(by[wt]["detached"])
+        self.assertEqual(by[wt]["head"], git(repo, "rev-parse", "HEAD"))
+        self.assertIsNone(by[det]["branch"])
+        self.assertTrue(by[det]["detached"])
+        self.assertTrue(by[det]["locked"])
+        self.assertFalse(by[wt]["locked"])
+        self.assertTrue(by[gone]["prunable"])
+        self.assertFalse(by[wt]["prunable"])
+
+        self.assertFalse(gitops.worktree_dirty(wt))
+        write(wt, "new.txt", "x")
+        self.assertTrue(gitops.worktree_dirty(wt))
+        os.remove(os.path.join(wt, "new.txt"))
+        write(wt, "a.txt", "changed")
+        self.assertTrue(gitops.worktree_dirty(wt))
+
+
 class ReviewTest(GitTestCase):
     def test_review(self):
         repo = self.make_repo()
