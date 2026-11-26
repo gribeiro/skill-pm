@@ -45,6 +45,7 @@ In progress; nothing here is promised for a particular release.
 - Board theme switch: System / Light / Dark buttons at the right of the header (in the Filters disclosure on a phone) set `data-theme` on `<html>`, remembered in `localStorage` and applied before the first paint by `static/theme.js`; each colour token is now one `light-dark()` pair in `:root` (the only copy of the dark palette), which `scripts/contrast_check.py` reads for both themes.
 - `pm test [PATH]` runs the project's `test_cmd` in a worktree (default: cwd) and exits 0/1 on pass/fail, so headless workers can test their own worktree under `Bash(pm *)`; the skill's worker briefs and squad-lead *Headless limits* now say to use it.
 - `pm gc --squads [--apply]` removes merged, clean integration worktrees of existing squads with no work in progress, keeping the squads, their tasks and `squad/NAME` branches; `pm gc --apply` also removes the project's worktree directory once it is empty (`removed_root`).
+- Board polish: the theme switch is three icon buttons (the header is one row at 1024 px and up), nav links and squad cards keep the active search/quick filters in their hrefs (not the Squads link), a page opened at `//` path works, the Blocked lane label is red only when it has tasks, and the `?` dialog lists the Needs you keys.
 
 ### Removed
 

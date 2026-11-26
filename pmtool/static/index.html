@@ -39,21 +39,21 @@
     <label class="filter" for="project">Project
       <select id="project" disabled><option value="">Loading&hellip;</option></select>
     </label>
-    <label class="filter" for="squad" id="squad-wrap" hidden>Squad
+    <label class="filter" for="squad" id="squad-wrap" hidden><span class="filter-name">Squad</span>
       <select id="squad"></select>
     </label>
-    <label class="filter" for="sprint" id="sprint-wrap" hidden>Sprint
+    <label class="filter" for="sprint" id="sprint-wrap" hidden><span class="filter-name">Sprint</span>
       <select id="sprint"></select>
     </label>
     <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">0</span></button>
     <button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity">Activity</button>
     <span class="live" id="live" data-state="connecting" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">connecting</span></span>
-    <div class="theme-switch" role="group" aria-labelledby="theme-label">
+    <div class="theme-switch" id="theme-switch" role="group" aria-labelledby="theme-label">
       <span class="theme-label" id="theme-label">Theme</span>
       <span class="theme-opts">
-        <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
-        <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
-        <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-theme-choice="system" aria-pressed="true" aria-label="System theme" title="System theme (follow the OS)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="9" rx="1"/><path d="M5.5 14h5M8 11.5V14"/></svg><span class="theme-text">System</span></button>
+        <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.06 1.06M11.54 11.54l1.06 1.06M3.4 12.6l1.06-1.06M11.54 4.46l1.06-1.06"/></svg><span class="theme-text">Light</span></button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark theme" title="Dark theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1z"/></svg><span class="theme-text">Dark</span></button>
       </span>
     </div>
   </div>
@@ -210,6 +210,12 @@
       <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Choose a lane (or type its first letter)</dd>
       <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Move the card there</dd>
       <dt><kbd>Esc</kbd></dt><dd>Close the menu</dd>
+    </dl>
+    <h3>Needs you list</h3>
+    <dl class="keys">
+      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Previous or next task in the list</dd>
+      <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>First or last task in the list</dd>
+      <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Open the task</dd>
     </dl>
   </div>
 </dialog>
