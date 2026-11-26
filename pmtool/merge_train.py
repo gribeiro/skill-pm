@@ -1,7 +1,11 @@
 """Batch merges ("merge train") and parallel preparation for ``pm merge``.
 
-``pm merge SLUG`` (one slug) merges one branch in the main checkout, as
-it always has (see :func:`pmtool.cli.cmd_merge`). This module adds:
+``pm merge SLUG`` (one slug) merges one branch (see
+:func:`pmtool.cli.cmd_merge` and :func:`pmtool.gitops.merge_branch`): the
+merge is built and tested in a temporary worktree and the main checkout's
+``<base>`` is only fast-forwarded to it once the tests pass, unless the
+project pref ``merge.test_in_checkout`` is on (:func:`test_in_checkout`).
+This module adds:
 
 ``pm merge SLUG SLUG... | --ready`` (a batch)
     The candidates are merged, in priority order then age, onto ``<base>``
@@ -124,6 +128,28 @@ def merge_lock(project):
         f.close()
 
 
+# ---------------------------------------------------------------- prefs
+
+TEST_IN_CHECKOUT_PREF = "merge.test_in_checkout"
+
+
+def test_in_checkout(ctx):
+    """Whether single merges and squad integrations of ``ctx.project`` run
+    ``test_cmd`` in the real checkout (pref ``merge.test_in_checkout``,
+    project or global) instead of a temporary worktree. Off by default:
+    the old behaviour, for tests that need the checkout's untracked files,
+    briefly leaves the base pointing at an untested merge that is reset
+    if the tests fail."""
+    from pmtool import prefs
+    try:
+        v = prefs.get_pref(ctx.conn, TEST_IN_CHECKOUT_PREF, ctx.project)
+    except KeyError:  # project not registered yet
+        v = prefs.get_pref(ctx.conn, TEST_IN_CHECKOUT_PREF)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return bool(v)
+
+
 # ---------------------------------------------------------------- git
 
 def default_max_runs(n):
@@ -136,32 +162,14 @@ def _tail(output, lines=TAIL_LINES):
     return "\n".join((output or "").splitlines()[-lines:])
 
 
-def _dirty(path):
-    out = _git(path, ["status", "--porcelain", "--untracked-files=no"]).stdout
-    return [l[3:] for l in out.splitlines() if l.strip()]
-
-
-def _merging(path):
-    return _git(path, ["rev-parse", "-q", "--verify", "MERGE_HEAD"],
-                check=False).returncode == 0
+_dirty = gitops.dirty_files
+_merging = gitops.merge_in_progress
 
 
 def require_base_checkout(root, base):
     """MergeError unless the main checkout ``root`` is on ``base`` with no
     uncommitted changes to tracked files (the checks ``pm merge`` makes)."""
-    current = gitops._current_branch(root)
-    if current != base:
-        raise MergeError("main checkout %s is on %s, not %s; check out %s "
-                         "first" % (root, current or "a detached HEAD", base,
-                                    base))
-    dirty = _dirty(root)
-    if dirty:
-        raise MergeError("main checkout %s has uncommitted changes (%s); "
-                         "commit or stash them first"
-                         % (root, ", ".join(dirty[:5])))
-    if _merging(root):
-        raise MergeError("main checkout %s has a merge in progress; finish "
-                         "or abort it first" % root)
+    gitops.require_clean_checkout(root, base)
 
 
 class _Train:
@@ -326,20 +334,8 @@ def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None):
 def _fast_forward(root, base, head, tip):
     """Fast-forward the main checkout from ``head`` to ``tip``; MergeError
     (checkout unchanged) if it is no longer clean on ``base`` at ``head``."""
-    require_base_checkout(root, base)
-    now = run_git(root, "rev-parse", "refs/heads/" + base)
-    if now != head:
-        raise MergeError("%s moved from %s to %s while the batch was being "
-                         "built; nothing was merged, run it again"
-                         % (base, head[:7], now[:7]))
-    proc = _git(root, ["merge", "--ff-only", "-q", tip], check=False)
-    if proc.returncode != 0:
-        if run_git(root, "rev-parse", "HEAD") != head:
-            _git(root, ["reset", "-q", "--hard", head], check=False)
-        raise MergeError("could not fast-forward %s in %s to the batch "
-                         "(%s): %s; nothing was merged"
-                         % (base, root, tip[:7],
-                            (proc.stderr or proc.stdout).strip()))
+    gitops.fast_forward(root, base, head, tip,
+                        what="the batch was being built", to="the batch")
 
 
 def cleanup_branch(root, branch):

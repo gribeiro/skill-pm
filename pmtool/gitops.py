@@ -37,6 +37,10 @@ __all__ = [
     "push_branch",
     "ensure_worktree",
     "merge_branch",
+    "dirty_files",
+    "merge_in_progress",
+    "require_clean_checkout",
+    "fast_forward",
     "main_worktree",
     "worktree_for_branch",
     "time_limit",
@@ -780,22 +784,152 @@ def ensure_worktree(repo, branch, path, start_point):
             "created_worktree": created_wt}
 
 
+def _checkout_state(path):
+    """``(branch or None if detached, HEAD sha, dirty tracked files)`` of
+    the checkout ``path``, from one ``git status``."""
+    out = _git(path, ["status", "--porcelain=v2", "--branch",
+                      "--untracked-files=no"]).stdout
+    branch = oid = None
+    dirty = []
+    for line in out.splitlines():
+        if line.startswith("# branch.head "):
+            branch = line[len("# branch.head "):]
+        elif line.startswith("# branch.oid "):
+            oid = line[len("# branch.oid "):]
+        elif line[:2] in ("1 ", "2 ", "u "):
+            n = {"1": 8, "2": 9, "u": 10}[line[0]]
+            dirty.append(line.split(" ", n)[n].split("\t")[0])
+    if branch == "(detached)":
+        branch = None
+    return branch, oid, dirty
+
+
+def dirty_files(path):
+    """Tracked files with uncommitted changes in the checkout ``path``."""
+    return _checkout_state(path)[2]
+
+
+def merge_in_progress(path):
+    """Whether the checkout ``path`` has a merge in progress."""
+    return _git(path, ["rev-parse", "-q", "--verify", "MERGE_HEAD"],
+                check=False).returncode == 0
+
+
+def _require_state(path, branch, label):
+    current, oid, dirty = _checkout_state(path)
+    if current != branch:
+        raise MergeError("%s %s is on %s, not %s; check out %s first"
+                         % (label, path, current or "a detached HEAD",
+                            branch, branch))
+    if dirty:
+        raise MergeError("%s %s has uncommitted changes (%s); "
+                         "commit or stash them first"
+                         % (label, path, ", ".join(dirty[:5])))
+    return oid
+
+
+def require_clean_checkout(path, branch, label="main checkout"):
+    """MergeError unless the checkout ``path`` is on ``branch`` with no
+    uncommitted changes to tracked files and no merge in progress (the
+    checks every ``pm merge`` makes before touching ``branch``). Returns
+    its HEAD sha."""
+    oid = _require_state(path, branch, label)
+    if merge_in_progress(path):
+        raise MergeError("%s %s has a merge in progress; finish or abort it "
+                         "first" % (label, path))
+    return oid
+
+
+def fast_forward(path, branch, head, tip, label="main checkout",
+                 what="the merge was being tested", to="the tested merge"):
+    """Fast-forward ``branch``, checked out at ``path``, from ``head`` to
+    ``tip`` (``git merge --ff-only``). MergeError, leaving the checkout as
+    it was, if it is no longer clean on ``branch`` at ``head`` (git itself
+    refuses while a merge is in progress)."""
+    now = _require_state(path, branch, label)
+    if now != head:
+        raise MergeError("%s moved from %s to %s while %s; nothing was "
+                         "merged, run it again"
+                         % (branch, head[:7], (now or "?")[:7], what))
+    proc = _git(path, ["merge", "--ff-only", "-q", tip], check=False)
+    if proc.returncode != 0:
+        if run_git(path, "rev-parse", "HEAD") != head:
+            _git(path, ["reset", "-q", "--hard", head], check=False)
+        raise MergeError("could not fast-forward %s in %s to %s (%s): %s; "
+                         "nothing was merged"
+                         % (branch, path, to, tip[:7],
+                            (proc.stderr or proc.stdout).strip()))
+
+
+def _merge_here(where, branch, head, msg):
+    """``git merge --no-ff`` in ``where``; its sha, or MergeError (undone)."""
+    proc = _git(where, ["merge", "--no-ff", "--no-edit", "-m", msg, branch],
+                check=False)
+    if proc.returncode != 0:
+        _git(where, ["merge", "--abort"], check=False)
+        if run_git(where, "rev-parse", "HEAD") != head:
+            _git(where, ["reset", "--hard", head], check=False)
+        raise MergeError("git merge %s failed: %s"
+                         % (branch, (proc.stderr or proc.stdout).strip()))
+    return run_git(where, "rev-parse", "HEAD")
+
+
+def _tests_failed(branch, tests, what):
+    tail = "\n".join(tests["output"].splitlines()[-30:])
+    return MergeError("tests failed after merging %s (rc %s); %s, branch "
+                      "kept. Test output tail:\n%s"
+                      % (branch, tests["returncode"], what, tail), tests=tests)
+
+
+def _merge_tested_aside(root, where, target, label, branch, head, msg,
+                        test_cmd, timeout):
+    """Build the merge in a temporary detached worktree at ``head``, run
+    ``test_cmd`` there, and only if it passes fast-forward ``target`` (in
+    ``where``) to it. ``target`` never points at an untested merge.
+    Returns ``(merge_sha, tests)``."""
+    tmp = tempfile.mkdtemp(prefix="pm-merge-")
+    wt = os.path.join(tmp, "wt")
+    try:
+        _git(root, ["worktree", "add", "-q", "--detach", wt, head])
+        merge_sha = _merge_here(wt, branch, head, msg)
+        tests = _run_cmd(wt, test_cmd, timeout)
+        if tests["returncode"] != 0:
+            raise _tests_failed(branch, tests, "%s not moved (still %s; the "
+                                "merge was tested in a temporary worktree)"
+                                % (target, head[:7]))
+        fast_forward(where, target, head, merge_sha, label=label)
+        return merge_sha, tests
+    finally:
+        if _git(root, ["worktree", "remove", "--force", "--force", wt],
+                check=False).returncode != 0:
+            _remove_worktree(root, wt)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def merge_branch(repo, base, branch, test_cmd=None, message=None,
-                 timeout=900, into=None, keep_branch=False):
+                 timeout=900, into=None, keep_branch=False,
+                 test_in_checkout=False):
     """Merge ``branch`` into ``base`` (or ``into``) with ``--no-ff``.
 
-    By default the merge happens in the main checkout, into ``base``. With
-    ``into`` (a target branch other than ``base``) it happens instead in
-    the worktree that has ``into`` checked out (see :func:`ensure_worktree`);
-    the main checkout is not touched.
+    By default the target is ``base``, checked out in the main checkout.
+    With ``into`` (a target branch other than ``base``) it is the worktree
+    that has ``into`` checked out (see :func:`ensure_worktree`); the main
+    checkout is not touched.
 
     Refuses (raising :class:`MergeError`, changing nothing) unless that
     checkout is on the target with no uncommitted changes to tracked files
-    and ``merge_check`` is clean. Runs ``test_cmd`` in that checkout after
-    merging; if it fails, resets the target to its pre-merge HEAD (undoing
-    only this merge) and raises with the output tail. On success removes a
-    worktree that has ``branch`` checked out (never forced) and deletes the
-    branch with ``git branch -d``, unless ``keep_branch``.
+    and ``merge_check`` is clean. With a ``test_cmd`` the merge commit is
+    built and tested in a temporary detached worktree, and the target
+    checkout is only fast-forwarded to it once the tests pass (checking
+    again that it is clean and has not moved): the target ref never points
+    at an untested or rejected merge. If the tests fail it raises with the
+    output tail, nothing changed. ``test_in_checkout`` restores the old
+    behaviour (merge in the target checkout, test there, reset on failure)
+    for projects whose tests need the checkout's untracked files. Without a
+    ``test_cmd`` the merge is made directly in the target checkout. On
+    success removes a worktree that has ``branch`` checked out (never
+    forced) and deletes the branch with ``git branch -d``, unless
+    ``keep_branch``.
     """
     root = main_worktree(repo)
     target = into or base
@@ -803,26 +937,14 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
         if not branch_exists(root, ref):
             raise MergeError("branch %r does not exist in %s" % (ref, root))
     if target == base:
-        where = root
-        current = _current_branch(root)
-        if current != base:
-            raise MergeError("main checkout %s is on %s, not %s; check out "
-                             "%s first" % (root, current or
-                                           "a detached HEAD", base, base))
-        label = "main checkout"
+        where, label = root, "main checkout"
     else:
         where = worktree_for_branch(root, target)
         if where is None:
             raise MergeError("no worktree has %s checked out; create one "
                              "first" % target)
         label = "%s worktree" % target
-    dirty = [l for l in _git(where, ["status", "--porcelain",
-                                     "--untracked-files=no"]).stdout
-             .splitlines() if l.strip()]
-    if dirty:
-        raise MergeError("%s %s has uncommitted changes (%s); "
-                         "commit or stash them first"
-                         % (label, where, ", ".join(l[3:] for l in dirty[:5])))
+    head = _require_state(where, target, label)
     check = merge_check(root, target, branch)
     if not check["clean"]:
         raise MergeError("merging %s into %s would conflict in: %s"
@@ -832,28 +954,19 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
         raise MergeError("%s has no commits that are not on %s"
                          % (branch, target))
 
-    head = run_git(where, "rev-parse", "HEAD")
     msg = message or "Merge %s" % branch
-    proc = _git(where, ["merge", "--no-ff", "--no-edit", "-m", msg, branch],
-                check=False)
-    if proc.returncode != 0:
-        _git(where, ["merge", "--abort"], check=False)
-        if run_git(where, "rev-parse", "HEAD") != head:
-            _git(where, ["reset", "--hard", head], check=False)
-        raise MergeError("git merge %s failed: %s"
-                         % (branch, (proc.stderr or proc.stdout).strip()))
-    merge_sha = run_git(where, "rev-parse", "HEAD")
-
     tests = None
-    if test_cmd:
-        tests = _run_cmd(where, test_cmd, timeout)
-        if tests["returncode"] != 0:
-            _git(where, ["reset", "--hard", head])
-            tail = "\n".join(tests["output"].splitlines()[-30:])
-            raise MergeError("tests failed after merging %s (rc %s); %s "
-                             "reset to %s, branch kept. Test output tail:\n%s"
-                             % (branch, tests["returncode"], target,
-                                head[:7], tail), tests=tests)
+    if test_cmd and not test_in_checkout:
+        merge_sha, tests = _merge_tested_aside(
+            root, where, target, label, branch, head, msg, test_cmd, timeout)
+    else:
+        merge_sha = _merge_here(where, branch, head, msg)
+        if test_cmd:
+            tests = _run_cmd(where, test_cmd, timeout)
+            if tests["returncode"] != 0:
+                _git(where, ["reset", "--hard", head])
+                raise _tests_failed(branch, tests, "%s reset to %s"
+                                    % (target, head[:7]))
 
     warnings = []
     wt = None if keep_branch else worktree_for_branch(root, branch)
@@ -880,6 +993,8 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
         "head_before": head,
         "merge_sha": merge_sha,
         "tests": tests,
+        "tested_in": (None if not test_cmd else
+                      "checkout" if test_in_checkout else "worktree"),
         "worktree": wt,
         "worktree_removed": removed,
         "branch_deleted": deleted,
