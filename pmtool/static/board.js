@@ -1,7 +1,7 @@
 // PM local board: the header pickers, the lanes and the cards (dragging: drag.js).
 import {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, SPRINT_PREFIX, STATUS_LABEL, SUPERVISOR,
-  ago, boardEl, byPriorityThenUpdated, el, hasSquads, isEscalation,
+  ago, boardEl, byPriorityThenUpdated, el, feature, hasSquads, isEscalation,
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
@@ -362,3 +362,6 @@ export function bindBoard() {
     render();
   });
 }
+
+feature({ name: "board", order: 10, bind: bindBoard, render: render,
+          ui: { renderProjectPicker: renderProjectPicker, renderSprintPicker: renderSprintPicker } });

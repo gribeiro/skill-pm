@@ -1,0 +1,35 @@
+/* Moving cards without dragging (keys.js): Move button, menu, shortcuts */
+.card .meta { align-items: center; }
+/* The drag grip (drag.js), left of Move: six dots, shown on hover and focus
+   (always on touch screens). Only it is draggable, so card text selects. */
+.card .drag-handle { flex: none; box-sizing: content-box; width: 12px; height: 18px; padding: 3px 2px; margin-left: auto; color: var(--muted); cursor: grab; border-radius: 3px; background: radial-gradient(circle, currentColor 1.25px, transparent 1.75px) center / 6px 6px space content-box; opacity: 0; transition: opacity var(--t); -webkit-user-select: none; user-select: none; }
+.card .drag-handle:hover { color: var(--fg); }
+.card .drag-handle:active { cursor: grabbing; }
+.card:hover .drag-handle, .card:focus-within .drag-handle, .card.dragging .drag-handle { opacity: 1; }
+@media (hover: none), (pointer: coarse) {
+  .card .drag-handle { opacity: 1; padding: 11px 6px; }
+}
+.card .drag-handle + .move { margin-left: 0; }
+.card .move { margin-left: auto; font-family: var(--font-body); font-size: 12px; line-height: 1.2; padding: 3px 8px; min-height: 26px; color: var(--muted); background: none; }
+.card .move:hover, .card .move[aria-expanded="true"] { color: var(--fg); border-color: var(--muted); background: var(--lane); }
+.card:focus-within .move { color: var(--fg); }
+.move-menu { position: fixed; z-index: 20; min-width: 160px; display: flex; flex-direction: column; padding: 4px; background: var(--card); color: var(--fg); border: 1px solid var(--muted); border-radius: var(--radius); box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
+.move-head { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); padding: 4px 8px 2px; }
+.move-item { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 4px; min-height: 32px; }
+.move-item:hover, .move-item:focus { background: var(--accent-soft); outline: none; }
+.move-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (max-width: 640px), (pointer: coarse) {
+  .card .move { min-height: 40px; min-width: 56px; font-size: 13px; }
+  .move-item { min-height: 44px; font-size: 14px; }
+}
+dialog#shortcuts { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); }
+dialog#shortcuts::backdrop { background: rgb(0 0 0 / 0.35); }
+.shortcuts { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.shortcuts .sheet-head { margin-bottom: 4px; }
+.shortcuts h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 8px 0 2px; }
+.keys { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
+.keys dt { white-space: nowrap; }
+.keys dd { margin: 0; }
+kbd { font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--lane); }
+@media (max-width: 480px) { .keys { grid-template-columns: 1fr; gap: 2px; } .keys dd { margin-bottom: 6px; } }
+

@@ -60,7 +60,7 @@ class TestSheetTaskGone(unittest.TestCase):
         self.assertIn("if (err.status === 404) { taskGone(true); return; }", js)
         # Deleted means a poll's task_delete event named it (no extra fetch).
         self.assertIn('if (e.kind === "task_delete" && e.task_id) deleted[e.task_id] = true;', js)
-        self.assertIn("detailEvents(events);", read("app.js"))
+        self.assertIn("bind: bindDetail, onEvents: onEvents", read("detail.js"))
         # Focus goes to the task's lane when its card is gone.
         self.assertIn("if (!c && goneLane) c = boardEl.querySelector", js)
 

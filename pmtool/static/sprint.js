@@ -6,7 +6,7 @@
 // already fetched (statsPayload()), so nothing is fetched twice. Stats are
 // always sprint-wide (the whole project), and labelled so.
 // board.js calls renderSprint() through `ui` (app.js wires it).
-import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, state } from "/core.js";
+import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, feature, state } from "/core.js";
 import { duration, statsPayload } from "/runs.js";
 import { renderBurnup } from "/burnup.js";
 
@@ -221,3 +221,5 @@ function renderRetro(s) {
   box.setAttribute("aria-labelledby", h.id);
   box.replaceChildren(h, list);
 }
+
+feature({ name: "sprint", order: 55, ui: { renderSprint: renderSprint } });

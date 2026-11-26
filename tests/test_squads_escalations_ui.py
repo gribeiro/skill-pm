@@ -6,6 +6,9 @@ import unittest
 from pmtool import server
 
 
+from tests import board_files  # noqa: E402
+
+
 def _read(name):
     with open(os.path.join(server.STATIC_DIR, name), encoding="utf-8") as f:
         return f.read()
@@ -14,7 +17,7 @@ def _read(name):
 class TestSquadsEscalationsMarkup(unittest.TestCase):
     def setUp(self):
         self.js = _read("squads.js")
-        self.css = _read("app.css")
+        self.css = board_files.css()  # every stylesheet, in cascade order
 
     def test_reads_the_api_fields(self):
         self.assertIn("r.escalations", self.js)

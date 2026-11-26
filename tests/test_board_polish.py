@@ -111,14 +111,13 @@ class TestShortcutsDialog(unittest.TestCase):
 
 
 class TestAppComment(unittest.TestCase):
-    def test_module_list_names_every_script(self):
-        app = read("app.js")
-        comment = app[:app.index("import {")]
-        self.assertNotIn("core.js    state, api()", comment)
+    def test_every_script_says_what_it_does(self):
+        # app.js no longer lists the modules (each new feature would edit
+        # that list): every script opens with its own "PM local board" line.
         for name in sorted(os.listdir(server.STATIC_DIR)):
-            if name.endswith(".js") and name != "app.js":
+            if name.endswith(".js"):
                 with self.subTest(module=name):
-                    self.assertIn(name, comment)
+                    self.assertRegex(read(name), r"^// PM local board\b")
 
 
 class TestBlockedLaneColour(unittest.TestCase):
@@ -157,6 +156,7 @@ export function enc(s) { return encodeURIComponent(s); }
 export function needsProject() { return false; }
 """
 CORE = """
+export function feature() {}  // state.js's registry: not used here
 export { ui, state } from "./state.js";
 export var PRIORITIES = ["P0", "P1", "P2"];
 export var OWNERS = ["pm", "worker", "you"];
