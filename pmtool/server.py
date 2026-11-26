@@ -33,9 +33,12 @@ API (all JSON; errors are ``{"error": "..."}``)::
                                               needs-you, in-progress tasks
                                               (all tasks unless ``sprint``)
     GET  /api/squads/<project>/<name>         one such row
-    GET  /api/info                            {pid, db, url} of this server
-                                              (lets ``pm serve --ensure``
-                                              adopt a server it didn't start)
+    GET  /api/info                            {pid, db, url, build} of this
+                                              server (lets ``pm serve
+                                              --ensure`` adopt a server it
+                                              didn't start, and spot one that
+                                              runs older code: ``build`` is
+                                              ``code_fingerprint()`` at start)
     POST /api/tasks/<project>/<slug>          {status, priority, owner, notes}
 
 Security, since any web page the user visits can talk to localhost:
@@ -50,7 +53,9 @@ Security, since any web page the user visits can talk to localhost:
 
 ``pm serve --ensure`` starts a detached server (or reuses a running one)
 and records it in ``<state dir>/serve.json``; ``--stop`` and ``--status``
-act on that record. The state dir is ``$PM_HOME`` if set, else the
+act on that record. ``--ensure`` restarts a server whose ``build`` differs
+from the code on disk (or that has none), so a server started before a merge
+doesn't keep running old Python against new static files. The state dir is ``$PM_HOME`` if set, else the
 directory holding the database (``~/.claude/pm`` by default).
 
 Page routes: ``/``, ``/squads`` (squad overview) and ``/squad/<name>`` (one
@@ -58,6 +63,7 @@ squad's lanes) all serve ``index.html``; ``app.js`` picks the view from the
 path.
 """
 
+import hashlib
 import http.client
 import http.server
 import json
@@ -74,8 +80,8 @@ import webbrowser
 
 from pmtool import cli, db, runs, squads, stats
 
-STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                          "static")
+PKG_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(PKG_DIR, "static")
 MAX_BODY = 64 * 1024
 EDITABLE_FIELDS = ("status", "priority", "owner", "notes")
 TASK_EVENTS_LIMIT = 20
@@ -88,6 +94,37 @@ LOOPBACK_HOSTS = {"127.0.0.1": "127.0.0.1", "localhost": "127.0.0.1",
 # Host-header names that refer to each bound address.
 _HOST_ALIASES = {"127.0.0.1": ("127.0.0.1", "localhost"),
                  "::1": ("[::1]", "localhost")}
+
+
+def code_fingerprint(root=PKG_DIR):
+    """Short hash of the board's code: ``<root>/*.py`` and ``<root>/static``.
+
+    Covers each file's path relative to ``root`` and its contents, skipping
+    ``__pycache__`` and dotfiles, so it changes whenever a merge changes the
+    Python or the page, and is stable otherwise.
+    """
+    files = []
+    for name in os.listdir(root):
+        if name.endswith(".py") and not name.startswith("."):
+            files.append(name)
+    static = os.path.join(root, "static")
+    for dirpath, dirnames, filenames in os.walk(static):
+        dirnames[:] = sorted(d for d in dirnames
+                             if d != "__pycache__" and not d.startswith("."))
+        for name in filenames:
+            if not name.startswith("."):
+                files.append(os.path.relpath(os.path.join(dirpath, name),
+                                             root))
+    h = hashlib.sha256()
+    for rel in sorted(f.replace(os.sep, "/") for f in files):
+        full = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(full):
+            continue
+        with open(full, "rb") as f:
+            data = f.read()
+        h.update(b"%s\0%d\0" % (rel.encode("utf-8"), len(data)))
+        h.update(data)
+    return h.hexdigest()[:12]
 
 
 class HTTPError(Exception):
@@ -117,6 +154,9 @@ class BoardServer(http.server.ThreadingHTTPServer):
         self.address_family = (socket.AF_INET6 if ":" in addr
                                else socket.AF_INET)
         self.db_path = str(db_path if db_path is not None else db.db_path())
+        # The code this process runs (static files are read per request, so
+        # this is the build the page should match).
+        self.build = code_fingerprint()
         super().__init__((addr, port), BoardHandler)
         self.addr = addr
         self.port = self.server_address[1]
@@ -298,7 +338,7 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         try:
             if parts[0] == "info":
                 return {"pid": os.getpid(), "db": self.server.db_path,
-                        "url": self.server.url}
+                        "url": self.server.url, "build": self.server.build}
             if parts[0] == "projects":
                 if len(parts) == 1:
                     return {"projects": db.list_projects(conn)}
@@ -668,6 +708,29 @@ def _probe(host, port, path, timeout=None):
     return resp.status, data
 
 
+def _info(host, port):
+    """The server's ``/api/info`` dict, or None if it doesn't answer one."""
+    res = _probe(host, port, "/api/info")
+    if res is None or res[0] != 200 or not isinstance(res[1], dict):
+        return None
+    return res[1]
+
+
+def stale_reason(info, current=None):
+    """Why a server whose ``/api/info`` is ``info`` runs other code than
+    the checkout (``code_fingerprint()``), or None if it's current."""
+    if info is None:
+        return "the running server has no /api/info (older code)"
+    build = info.get("build")
+    if not build:
+        return "the running server reports no build (older code)"
+    current = code_fingerprint() if current is None else current
+    if build != current:
+        return ("the running server's code (build %s) differs from the "
+                "code on disk (build %s)" % (build, current))
+    return None
+
+
 def _healthy(host, port):
     res = _probe(host, port, "/api/projects")
     return res is not None and res[0] == 200
@@ -742,14 +805,57 @@ def _log_tail(path, lines=20):
 
 def _adopt(addr, port, dbfile):
     """State for an untracked ``pm serve`` already on this port, or None."""
-    res = _probe(addr, port, "/api/info")
-    if res is None or res[0] != 200 or not isinstance(res[1], dict):
+    info = _info(addr, port)
+    if info is None:
         return None
-    pid = res[1].get("pid")
-    if not (_same_db(res[1].get("db"), dbfile) and _pid_alive(pid)
+    pid = info.get("pid")
+    if not (_same_db(info.get("db"), dbfile) and _pid_alive(pid)
             and _is_serve_process(pid)):
         return None
     return _state_for(pid, addr, port, dbfile)
+
+
+def _identified(state, info, dbfile):
+    """True if ``state``'s pid is verifiably a ``pm serve`` for ``dbfile``.
+
+    The same checks as adoption (``/api/info`` names this pid and DB, and
+    the pid's command line is a ``pm serve``). A server too old to have
+    ``/api/info`` falls back to what ``--stop`` trusts: the recorded pid.
+    """
+    pid = state.get("pid")
+    if not (_same_db(state.get("db"), dbfile) and _pid_alive(pid)
+            and _is_serve_process(pid)):
+        return False
+    if info is None:
+        return True
+    return info.get("pid") == pid and _same_db(info.get("db"), dbfile)
+
+
+def _restart(state, info, dbfile, reason):
+    """Stop the stale server ``state`` and start a new one on its port."""
+    addr, port, pid = state["host"], state["port"], state["pid"]
+    if not _identified(state, info, dbfile):
+        raise cli.PMError(
+            "the board server at %s runs older code (%s), but pid %s can't "
+            "be confirmed as a pm board server for %s, so it was left "
+            "alone; stop it yourself and rerun `pm serve --ensure`"
+            % (state.get("url"), reason, pid, dbfile))
+    if not _terminate(pid):
+        raise cli.PMError("board server (pid %d) runs older code but did "
+                          "not exit within %ds of SIGTERM"
+                          % (pid, STOP_TIMEOUT))
+    _remove_state()
+    deadline = time.monotonic() + STOP_TIMEOUT
+    while _port_in_use(addr, port) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    new, why = _spawn(addr, port, dbfile)
+    if new is None:
+        raise cli.PMError("stopped the stale board server (pid %d) but "
+                          "could not start a new one on port %d: %s"
+                          % (pid, port, "port still in use"
+                             if why == "in-use" else why))
+    _write_state(new)
+    return new
 
 
 def _spawn(addr, port, dbfile):
@@ -782,8 +888,12 @@ def _spawn(addr, port, dbfile):
 
 
 def ensure_server(host="127.0.0.1", port=8765):
-    """(state, reused) for a board server on the CLI's DB, starting one
-    if needed."""
+    """(state, reused, restart_reason) for a board server on the CLI's DB,
+    starting one if needed.
+
+    A running server whose build differs from the code on disk is stopped
+    and replaced on the same port; ``restart_reason`` says why (else None).
+    """
     if host not in LOOPBACK_HOSTS:
         raise ValueError(
             "refusing to serve on %r: the board has no authentication, "
@@ -796,7 +906,7 @@ def ensure_server(host="127.0.0.1", port=8765):
     state = running_server()
     if state is not None:
         if _same_db(state.get("db"), dbfile):
-            return state, True
+            return _reuse_or_restart(state, dbfile)
         raise cli.PMError(
             "a board server for another database (%s) is recorded in %s; "
             "stop it with `pm serve --stop` first"
@@ -809,18 +919,26 @@ def ensure_server(host="127.0.0.1", port=8765):
             adopted = _adopt(addr, p, dbfile)
             if adopted is not None:
                 _write_state(adopted)
-                return adopted, True
+                return _reuse_or_restart(adopted, dbfile)
             tried.append(p)
             continue
         state, why = _spawn(addr, p, dbfile)
         if state is not None:
             _write_state(state)
-            return state, False
+            return state, False, None
         if why != "in-use":
             raise cli.PMError("could not start the board server: " + why)
         tried.append(p)
     raise cli.PMError("could not start the board server: port(s) %s "
                       "already in use" % ", ".join(map(str, tried)))
+
+
+def _reuse_or_restart(state, dbfile):
+    info = _info(state["host"], state["port"])
+    reason = stale_reason(info)
+    if reason is None:
+        return state, True, None
+    return _restart(state, info, dbfile, reason), False, reason
 
 
 def _terminate(pid):
@@ -863,11 +981,17 @@ def stop_server():
 
 def cmd_serve(ctx, args):
     if args.ensure:
-        state, reused = ensure_server(args.host, args.port)
+        state, reused, reason = ensure_server(args.host, args.port)
         if args.open:
             webbrowser.open(state["url"])
         data = {"url": state["url"], "pid": state["pid"],
-                "port": state["port"], "reused": reused}
+                "port": state["port"], "reused": reused,
+                "restarted": reason is not None}
+        if reason is not None:
+            data["reason"] = reason
+            if not ctx.json:  # stdout stays just the URL
+                sys.stderr.write("pm: restarted the board server: %s\n"
+                                 % reason)
         return data, state["url"]
     if args.stop:
         data = stop_server()
@@ -880,12 +1004,22 @@ def cmd_serve(ctx, args):
         state = running_server()
         if state is None:
             return ({"running": False, "url": None, "pid": None,
-                     "port": None}, "pm: board server not running")
-        return ({"running": True, "url": state["url"], "pid": state["pid"],
-                 "port": state["port"], "db": state.get("db"),
-                 "started": state.get("started")},
-                "pm: board server running at %s (pid %d)"
+                     "port": None, "build": None, "stale": False},
+                    "pm: board server not running")
+        info = _info(state["host"], state["port"])
+        reason = stale_reason(info)
+        data = {"running": True, "url": state["url"], "pid": state["pid"],
+                "port": state["port"], "db": state.get("db"),
+                "started": state.get("started"),
+                "build": (info or {}).get("build"),
+                "stale": reason is not None}
+        text = ("pm: board server running at %s (pid %d)"
                 % (state["url"], state["pid"]))
+        if reason is not None:
+            data["reason"] = reason
+            text += ("\npm: it runs older code (%s); `pm serve --ensure` "
+                     "restarts it" % reason)
+        return data, text
 
     server = BoardServer(args.host, args.port)
     server.quiet = ctx.json
@@ -919,7 +1053,8 @@ def register(sub):
     mode.add_argument("--ensure", action="store_true",
                       help="make sure a detached server is running (reuse "
                       "the recorded one, else start one, trying the next 20 "
-                      "ports if --port is taken) and print its URL")
+                      "ports if --port is taken; restart one that runs older "
+                      "code than the checkout) and print its URL")
     mode.add_argument("--stop", action="store_true",
                       help="stop the server started by --ensure")
     mode.add_argument("--status", action="store_true",
