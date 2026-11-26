@@ -199,6 +199,46 @@ class SquadIntegrateTest(SquadMergeTestCase):
         self.assertEqual(git(self.repo, "rev-parse", "main"), before)
         self.assertNotIn("squad_integrate", self.kinds())
 
+    def counter_cmd(self, then="true"):
+        path = os.path.join(self.tmp, "test-runs")
+        self.ok(*self.G, "project", "set", "--test-cmd",
+                "echo run >> '%s' && %s" % (path, then))
+        return path
+
+    def runs(self, path):
+        if not os.path.exists(path):
+            return 0
+        with open(path) as f:
+            return len(f.read().splitlines())
+
+    def test_runs_tests_once(self):
+        self.fill("a")
+        counter = self.counter_cmd()
+        d = self.j(*self.G, "squad", "integrate", "api")
+        self.assertEqual(d["tests"]["returncode"], 0)
+        self.assertEqual(self.runs(counter), 1)
+        self.assertNotIn("tests", d["review"])
+
+    def test_failing_tests_run_once_and_roll_back(self):
+        self.fill("a")
+        before = git(self.repo, "rev-parse", "main")
+        counter = self.counter_cmd(then="false")
+        _, err = self.pm_fail(*self.G, "squad", "integrate", "api")
+        self.assertIn("tests failed", err)
+        self.assertEqual(self.runs(counter), 1)
+        self.assertEqual(git(self.repo, "rev-parse", "main"), before)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, "src/api/a.py")))
+        self.assertNotIn("squad_integrate", self.kinds())
+
+    def test_no_tests_skips_tests(self):
+        self.fill("a")
+        counter = self.counter_cmd(then="false")
+        d = self.j(*self.G, "squad", "integrate", "api", "--no-tests")
+        self.assertIsNone(d["tests"])
+        self.assertEqual(self.runs(counter), 0)
+
     def test_conflict_refuses(self):
         self.task("a", ["README"])
         self.ok(*self.G, "merge", "a", "--into", "squad/api")
@@ -249,3 +289,121 @@ class ReviewScopeTest(SquadMergeTestCase):
         d = self.j(*self.G, "review", "a")
         self.assertEqual(d["scope"]["out_of_scope"], [])
         self.assertIn("no scope", d["scope"]["note"])
+
+
+class ReviewTargetTest(SquadMergeTestCase):
+    def test_squad_task_reviewed_against_squad_branch(self):
+        self.task("a", ["src/api/x.py"])
+        self.ok(*self.G, "merge", "a", "--into", "squad/api")
+        # b edits the same file differently: fine on main, conflicts on
+        # squad/api.
+        self.task("b", ["src/api/x.py"])
+        d = self.j(*self.G, "review", "b")
+        self.assertEqual(d["summary"]["target"], "squad/api")
+        self.assertEqual(d["summary"]["base"], "main")
+        self.assertEqual(d["review"]["target"], "squad/api")
+        self.assertFalse(d["summary"]["merge_clean"])
+        self.assertEqual(d["review"]["merge"]["conflicts"], ["src/api/x.py"])
+        self.assertEqual(d["review"]["tests"]["target"], "branch")
+        self.assertIn("squad/api", d["review"]["tests"]["note"])
+        out = self.ok(*self.G, "review", "b", "--no-tests")
+        self.assertIn("review pm/b vs squad/api:", out)
+        self.assertIn("merge CONFLICTS", out)
+        self.assertIn("conflicts: src/api/x.py", out)
+        # The base would have said clean.
+        d = self.j(*self.G, "review", "b", "--against", "main")
+        self.assertEqual(d["summary"]["target"], "main")
+        self.assertTrue(d["summary"]["merge_clean"])
+        # ...and --into really does refuse.
+        _, err = self.pm_fail(*self.G, "merge", "b", "--into", "squad/api")
+        self.assertIn("conflict", err)
+
+    def test_commits_relative_to_squad_branch(self):
+        self.task("a", ["src/api/a.py"])
+        self.ok(*self.G, "merge", "a", "--into", "squad/api")
+        # c starts from squad/api: only its own commit is new there.
+        wt = os.path.join(self.tmp, "wt-c")
+        self.ok(*self.G, "task", "add", "c", "Task c", "--squad", "api")
+        self.ok(*self.G, "task", "move", "c", "in_progress",
+                "--branch", "pm/c", "--owner", "worker")
+        git(self.repo, "worktree", "add", "-q", wt, "-b", "pm/c",
+            "squad/api")
+        commit(wt, "src/api/c.py", "c\n")
+        d = self.j(*self.G, "review", "c", "--no-tests")
+        self.assertEqual(d["summary"]["target"], "squad/api")
+        self.assertEqual(d["summary"]["commits"], 1)
+        self.assertEqual(d["review"]["files"], ["src/api/c.py"])
+        self.assertTrue(d["summary"]["merge_clean"])
+        d = self.j(*self.G, "review", "c", "--no-tests", "--against", "main")
+        self.assertEqual(d["summary"]["commits"], 3)
+
+    def test_no_squad_branch_yet_uses_base(self):
+        self.task("a", ["src/api/a.py"])
+        self.assertNotIn("squad/api", self.branches())
+        d = self.j(*self.G, "review", "a")
+        self.assertEqual(d["summary"]["target"], "main")
+        self.assertEqual(d["review"]["tests"]["target"], "merge")
+        self.assertIn("review pm/a vs main:",
+                      self.ok(*self.G, "review", "a"))
+
+    def test_no_squad_uses_base(self):
+        self.task("a", ["src/api/x.py"])
+        self.ok(*self.G, "merge", "a", "--into", "squad/api")
+        self.task("b", ["src/api/x.py"], squad=None)
+        d = self.j(*self.G, "review", "b")
+        self.assertEqual(d["summary"]["target"], "main")
+        self.assertTrue(d["summary"]["merge_clean"])
+
+    def test_against_missing_branch(self):
+        self.task("a", ["src/api/a.py"])
+        _, err = self.pm_fail(*self.G, "review", "a", "--against", "nope")
+        self.assertIn("does not exist", err)
+
+
+class GCSquadWorktreeTest(SquadMergeTestCase):
+    def gc(self, *extra):
+        d = self.j(*self.G, "gc", *extra)
+        return {os.path.basename(i["path"]): i for i in d["worktrees"]}
+
+    def test_integration_worktree_kept_after_integrate(self):
+        self.task("a", ["src/api/a.py"])
+        self.ok(*self.G, "merge", "a", "--into", "squad/api")
+        self.ok(*self.G, "squad", "integrate", "api")
+        iwt = self.integration_wt()
+        # An ordinary merged worker worktree under the same root.
+        root = os.path.dirname(iwt)
+        wwt = os.path.join(root, "w")
+        git(self.repo, "worktree", "add", "-q", wwt, "-b", "pm/w", "main")
+        commit(wwt, "w.txt", "w\n")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "merge pm/w", "pm/w")
+
+        items = self.gc()
+        self.assertEqual(items["_squad-api"]["state"], "squad")
+        self.assertEqual(items["_squad-api"]["note"],
+                         "squad integration worktree")
+        self.assertEqual(items["w"]["state"], "merged")
+        out = self.ok(*self.G, "gc")
+        self.assertIn("squad integration worktree", out)
+
+        items = self.gc("--apply")
+        self.assertEqual(items["_squad-api"]["action"], "kept")
+        self.assertEqual(items["w"]["action"], "removed")
+        self.assertTrue(os.path.isdir(iwt))
+        self.assertFalse(os.path.exists(wwt))
+        self.assertIn("squad/api", self.branches())
+        # The squad keeps merging into the same worktree.
+        self.task("b", ["src/api/b.py"])
+        d = self.j(*self.G, "merge", "b", "--into", "squad/api")
+        self.assertFalse(d["created_worktree"])
+
+    def test_removed_once_squad_is_gone(self):
+        self.task("a", ["src/api/a.py"])
+        self.ok(*self.G, "merge", "a", "--into", "squad/api")
+        self.ok(*self.G, "squad", "integrate", "api")
+        self.ok(*self.G, "squad", "remove", "api", "--force")
+        items = self.gc()
+        self.assertEqual(items["_squad-api"]["state"], "merged")
+        self.assertNotIn("note", items["_squad-api"])
+        items = self.gc("--apply")
+        self.assertEqual(items["_squad-api"]["action"], "removed")
+        self.assertFalse(os.path.exists(self.integration_wt()))

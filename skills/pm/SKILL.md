@@ -51,7 +51,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm sprint start NAME` | make a planned sprint active (only one can be active) |
 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint; unfinished tasks move to the next planned sprint (or `--carry-to`, `""` = unscheduled); returns the retro: `done`, `carried`, `rework`, `blocked`, `cycle_time_avg_s` |
 | `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
-| `pm review SLUG [--no-tests]` | commits, files, diff stat, merge check, tests on the branch merged into base (`--test-branch-only` for the branch alone) |
+| `pm review SLUG [--no-tests] [--against BRANCH]` | commits, files, diff stat, merge check, tests on the branch merged into the target: `<base>`, or `squad/<name>` for a squad task once that branch exists (`summary.target`; `--test-branch-only` for the branch alone) |
 | `pm merge SLUG [--no-tests] [--no-push]` | merge into base in the main checkout, run tests, roll back on failure; on success delete the branch and its worktree, mark the task `done`, and push `<base>` if `auto_push` is on (`push` in the output) |
 | `pm merge SLUG --into squad/NAME [--no-tests]` | merge into the squad's integration branch, in its worktree `~/projects/.pm-worktrees/<project>/_squad-NAME` (created from `<base>` on first use); tests, rollback, done and cleanup as above; never pushed |
 | `pm squad add NAME --goal G --scope GLOB ... [--max-workers N] [--worker-model M]` / `pm squad update NAME [--goal] [--scope GLOB ...] [--max-workers] [--worker-model]` | create or edit a squad; `--scope` = repo-relative globs it owns (`api/` or `api/**`; longest match wins) |
@@ -60,11 +60,11 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm squad launch NAME [--goal G] [--model M] [--max-turns N] [--budget USD] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start the squad's lead headless: `claude -p "/pm squad-lead NAME: <goal>"` in the repo root, same `PM_DB` |
 | `pm squad ps` / `pm squad logs NAME [--lines N] [--raw]` | leads' status, pid alive/dead, last `result` (turns, cost, permission denials) / a readable tail of a lead's log |
 | `pm squad stop NAME` / `pm squad resume NAME [--message TEXT]` | SIGINT then SIGTERM / relaunch with `--resume` and the launch's flags |
-| `pm squad integrate NAME [--no-tests] [--no-push]` | review `squad/NAME` against `<base>` (trial merge + tests) and merge it into `<base>`; refuses with nothing changed on no new commits, a conflict, or failing tests; keeps the squad branch |
+| `pm squad integrate NAME [--no-tests] [--no-push]` | check `squad/NAME` against `<base>` (new commits, conflicts), merge it into `<base>` and run `test_cmd` once there; refuses with nothing changed on no new commits or a conflict, rolls `<base>` back on failing tests; keeps the squad branch |
 | `pm recover [--apply]` | find `in_progress` tasks left by a dead session |
 | `pm log [--task SLUG]` | recent events |
 | `pm status --all` / `pm status --squads` | one standup across every project (needs-you first) / one line per squad of this project |
-| `pm gc [--apply]` | list worker worktrees under `~/projects/.pm-worktrees/<project>/` that are merged or gone; `--apply` removes those (never unmerged, dirty or active ones) |
+| `pm gc [--apply]` | list worker worktrees under `~/projects/.pm-worktrees/<project>/` that are merged or gone; `--apply` removes those (never unmerged, dirty or active ones, nor an existing squad's `_squad-NAME` integration worktree) |
 | `pm run start SLUG [--model M] [--note TEXT] [--force]` | record that a worker started on a task (errors if a run is still open; `--force` abandons it) |
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT]` | record the reviewed outcome of the task's open run |
 | `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
@@ -221,7 +221,7 @@ The default `/pm` when the project has squads, or once you decide to create them
 
 - **Scope:** read `pm squad show <name> --json` (goal, scope, `max_workers`, `worker_model`) and use those limits. Start only `pm next --squad <name> --json`; add tasks with `--squad <name>`, only for paths in your scope.
 - **Workers:** each brief also says "Squad `<name>` owns `<scope globs>`; change nothing outside them. If the task needs a change elsewhere, stop and report it." Workers branch from `<base>`, or from `squad/<name>` when they need squad work not yet in `<base>`.
-- **Review:** `pm review` checks the merge against `<base>`, not your squad branch. Files in its `out_of_scope` (owner named) are a reason to send the branch back ("revert `<path>`"), or to escalate if the change is really needed.
+- **Review:** `pm review` checks the merge against `squad/<name>` once that branch exists (against `<base>` before your first merge); the output says which (`summary.target`). Files in its `out_of_scope` (owner named) are a reason to send the branch back ("revert `<path>`"), or to escalate if the change is really needed.
 - **Merge:** `pm merge <slug> --into squad/<name> --json`, never into `<base>`; never push or open PRs. On a conflict, merge `squad/<name>` into the worker's branch in its worktree, resolve, test, commit, retry. The supervisor integrates.
 - **Sprints are the supervisor's:** don't add, start or close them. When nothing in your squad is ready or running, report and end.
 - **Escalate through the DB** (cross-squad need, decision, anything for the user): `pm task add <name>-xs-<topic> "<request>" --owner pm --priority P1 --detail "From squad <name>: <need, why, options, paths>"` (no `--squad`: it's the supervisor's). Make the waiting task depend on it (`--dep` on a new task, `pm task update <slug> --deps <its deps>,<esc>` on an old one), or for work in progress, `pm task move <slug> blocked --owner pm` and `pm task update <slug> --notes "waiting on <esc>: <question>"`. Carry on with what isn't blocked.

@@ -349,8 +349,8 @@ class GitCommandsTest(CLITestCase):
         self.assertEqual(d["review"]["files"], ["f.txt"])
         self.assertEqual(d["review"]["tests"]["returncode"], 0)
         self.assertEqual(d["summary"], {
-            "branch": "pm/a", "base": "main", "commits": 1, "files": 1,
-            "merge_clean": True, "conflicts": 0,
+            "branch": "pm/a", "base": "main", "target": "main",
+            "commits": 1, "files": 1, "merge_clean": True, "conflicts": 0,
             "test_cmd": "test -f f.txt", "tests_returncode": 0,
             "test_target": "merge"})
         t = self.j(*self.G, "task", "show", "a")
