@@ -39,14 +39,31 @@ class ContrastScriptTest(unittest.TestCase):
         self.assertAlmostEqual(cc.ratio("#777777", "#ffffff"), 4.48, places=2)
         self.assertEqual(cc.ratio("#123456", "#123456"), 1.0)
 
-    def test_dark_inherits_light_tokens(self):
-        t = cc.themes(":root { --a: #ffffff; --b: #000000; }\n"
-                      "@media (prefers-color-scheme: dark) { :root { --a: #111111; } }")
+    def test_light_dark_pairs_and_shared_tokens(self):
+        t = cc.themes(":root { --a: light-dark(#ffffff, #111111); --b: #000000; }\n"
+                      ':root[data-theme="dark"] { color-scheme: dark; }')
         self.assertEqual(t["light"], {"a": "#ffffff", "b": "#000000"})
         self.assertEqual(t["dark"], {"a": "#111111", "b": "#000000"})
 
+    def test_a_second_dark_palette_is_refused(self):
+        # The dark values live only in light-dark() pairs; a hand-kept
+        # prefers-color-scheme copy could drift from them.
+        for sel in (":root", ':root:not([data-theme="light"])'):
+            css = (":root { --a: light-dark(#ffffff, #111111); }\n"
+                   "@media (prefers-color-scheme: dark) { %s { --a: #222222; } }" % sel)
+            with self.subTest(selector=sel), self.assertRaises(ValueError):
+                cc.themes(css)
+
+    def test_every_colour_token_has_a_dark_value(self):
+        t = cc.themes(cc.CSS.read_text(encoding="utf-8"))
+        self.assertEqual(set(t["light"]), set(t["dark"]))
+        self.assertEqual(len(t["light"]), 22)
+        self.assertEqual(t["light"]["bg"], "#f3f4f1")
+        self.assertEqual(t["dark"]["bg"], "#151a17")
+
     def test_a_weak_border_fails(self):
-        css = cc.CSS.read_text(encoding="utf-8").replace("--border: #7c857e;", "--border: #d3d8cf;")
+        css = cc.CSS.read_text(encoding="utf-8").replace(
+            "--border: light-dark(#7c857e,", "--border: light-dark(#d3d8cf,")
         self.assertNotEqual(css, cc.CSS.read_text(encoding="utf-8"))
         with tempfile.NamedTemporaryFile("w", suffix=".css", delete=False) as f:
             f.write(css)

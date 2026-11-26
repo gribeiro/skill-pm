@@ -6,44 +6,20 @@ is not done or has no such events, e.g. imported or backfilled tasks).
 Runs come from :mod:`pmtool.runs`. Standard library only.
 """
 
-from datetime import datetime, timezone
-
 from pmtool import db, runs
 
 OUTCOMES = runs.OUTCOMES
 SLOWEST = 5
 
 
-def _ts(text):
-    try:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=timezone.utc)
-    except (TypeError, ValueError):
-        return None
-
-
 def _status_events(conn, project):
     """``{task_id: [(ts, to), ...]}`` oldest first."""
-    out = {}
-    for e in db.list_events(conn, project=project, since=0, limit=None):
-        if e["kind"] == "status" and e["task_id"]:
-            out.setdefault(e["task_id"], []).append(
-                (e["ts"], (e.get("data") or {}).get("to")))
-    return out
+    return db.status_history(conn, project=project)
 
 
-def cycle_seconds(task, status_events):
-    """First move into in_progress -> last move into done, or None."""
-    if task["status"] != "done":
-        return None
-    starts = [ts for ts, to in status_events if to == "in_progress"]
-    ends = [ts for ts, to in status_events if to == "done"]
-    if not starts or not ends:
-        return None
-    a, b = _ts(starts[0]), _ts(ends[-1])
-    if a is None or b is None or b < a:
-        return None
-    return int((b - a).total_seconds())
+# One definition for pm stats and the sprint retro (lives in db, which
+# stats imports; db cannot import stats).
+cycle_seconds = db.cycle_seconds
 
 
 def task_stats(conn, project, task, status_events):

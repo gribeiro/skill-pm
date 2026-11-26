@@ -742,6 +742,47 @@ def _sprint_task_events(conn, tids, since):
     return out
 
 
+def status_history(conn, project=None, task_ids=None):
+    """``{task_id: [(ts, to), ...]}`` of all ``status`` events, oldest
+    first, for a project and/or a list of task ids."""
+    where, args = ["kind = 'status'", "task_id IS NOT NULL"], []
+    if project is not None:
+        where.append("project = ?")
+        args.append(project)
+    if task_ids is not None:
+        if not task_ids:
+            return {}
+        where.append("task_id IN (%s)" % ",".join("?" * len(task_ids)))
+        args.extend(task_ids)
+    out = {}
+    for r in conn.execute("SELECT ts, task_id, data FROM events WHERE %s"
+                          " ORDER BY id" % " AND ".join(where), args):
+        try:
+            data = json.loads(r["data"]) if r["data"] else {}
+        except ValueError:
+            data = {}
+        out.setdefault(r["task_id"], []).append(
+            (r["ts"], data.get("to") if isinstance(data, dict) else None))
+    return out
+
+
+def cycle_seconds(task, status_events):
+    """A done task's cycle time: first move into in_progress -> last move
+    into done, in whole seconds; None if not done or either is missing.
+    ``status_events`` is the task's ``[(ts, to), ...]``, oldest first
+    (see :func:`status_history`). Shared by ``pm stats`` and the retro."""
+    if task["status"] != "done":
+        return None
+    starts = [ts for ts, to in status_events if to == "in_progress"]
+    ends = [ts for ts, to in status_events if to == "done"]
+    if not starts or not ends:
+        return None
+    a, b = _parse_now_ts(starts[0]), _parse_now_ts(ends[-1])
+    if a is None or b is None or b < a:
+        return None
+    return int((b - a).total_seconds())
+
+
 def _parse_now_ts(ts):
     try:
         return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(
@@ -754,6 +795,9 @@ def _retro(conn, project, sprint, tasks):
     """Retro numbers for a sprint's tasks (before carry-over)."""
     events = _sprint_task_events(conn, [t["id"] for t in tasks],
                                  sprint["started"] or sprint["created"])
+    # Cycle time uses each task's whole status history, as pm stats does,
+    # not just the events since the sprint started.
+    history = status_history(conn, task_ids=[t["id"] for t in tasks])
     from pmtool import runs  # runs imports db
     done, carried, rework, blocked, cycles = [], [], [], [], []
     for t in tasks:
@@ -773,15 +817,9 @@ def _retro(conn, project, sprint, tasks):
                 if t["slug"] not in rework:
                     rework.append(t["slug"])
                 break
-        if t["status"] == "done":
-            start = next((ts for ts, k, d in evs
-                          if k == "status" and d.get("to") == "in_progress"),
-                         None)
-            end = next((ts for ts, k, d in reversed(evs)
-                        if k == "status" and d.get("to") == "done"), None)
-            a, b = _parse_now_ts(start), _parse_now_ts(end)
-            if a is not None and b is not None and b >= a:
-                cycles.append((b - a).total_seconds())
+        c = cycle_seconds(t, history.get(t["id"], []))
+        if c is not None:
+            cycles.append(c)
     return {"done": done, "carried": carried, "rework": rework,
             "blocked": blocked,
             "cycle_time_avg_s": (int(round(sum(cycles) / len(cycles)))

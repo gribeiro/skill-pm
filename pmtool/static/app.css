@@ -1,45 +1,36 @@
-/* PM local board. Tokens first; dark values follow prefers-color-scheme. */
+/* PM local board. Tokens first. Each colour token holds its light and dark
+   value in one light-dark() pair; the used colour-scheme picks one. It is
+   "light dark" by default (follow the OS), and theme.js pins it with
+   data-theme="light" or "dark" on <html> (the header's Theme switch). */
 :root {
-  color-scheme: light;
-  --bg: #f3f4f1;
-  --lane: #e8eae4;
-  --lane-drop: #d6e6dc;
-  --card: #ffffff;
-  --fg: #1d2420;
-  --muted: #5f6a63;
-  --line: #d3d8cf;     /* dividers */
-  --border: #7c857e;   /* component boundaries: cards, inputs, chips, badges (3:1) */
-  --accent: #2f6b4f;
-  --accent-fg: #ffffff;
-  --accent-soft: #dcebe2;
-  --focus: #1f5fbf;
-  --p0: #b4352a; --p1: #9a6414; --p2: #5f6a63;
-  --blocked: #b4352a;
-  --you: #7a3fb0; --you-soft: #efe4f8;
-  --error: #b4352a; --error-soft: #fbe7e4;
-  --live: #287a4d; --warn: #93600f;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-  --sheet-shadow: -8px 0 32px rgb(0 0 0 / 0.18);
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f1, #151a17);
+  --lane: light-dark(#e8eae4, #1d231f);
+  --lane-drop: light-dark(#d6e6dc, #24382d);
+  --card: light-dark(#ffffff, #252c27);
+  --fg: light-dark(#1d2420, #e4e9e4);
+  --muted: light-dark(#5f6a63, #9aa59d);
+  --line: light-dark(#d3d8cf, #38423b);     /* dividers */
+  --border: light-dark(#7c857e, #6f7a72);   /* component boundaries: cards, inputs, chips, badges (3:1) */
+  --accent: light-dark(#2f6b4f, #7cc39d);
+  --accent-fg: light-dark(#ffffff, #10251a);
+  --accent-soft: light-dark(#dcebe2, #24382d);
+  --focus: light-dark(#1f5fbf, #8ab4ff);
+  --p0: light-dark(#b4352a, #ef7b6f); --p1: light-dark(#9a6414, #e2b05a); --p2: light-dark(#5f6a63, #9aa59d);
+  --blocked: light-dark(#b4352a, #ef7b6f);
+  --you: light-dark(#7a3fb0, #c9a2ef); --you-soft: light-dark(#efe4f8, #352a40);
+  --error: light-dark(#b4352a, #ef7b6f); --error-soft: light-dark(#fbe7e4, #3b2522);
+  --live: light-dark(#287a4d, #6fd39a); --warn: light-dark(#93600f, #e2b05a);
+  --shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4));
+  --sheet-shadow: -8px 0 32px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.5));
   --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius: 6px;
   --t: 120ms;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #151a17; --lane: #1d231f; --lane-drop: #24382d; --card: #252c27;
-    --fg: #e4e9e4; --muted: #9aa59d; --line: #38423b; --border: #6f7a72;
-    --accent: #7cc39d; --accent-fg: #10251a; --accent-soft: #24382d;
-    --focus: #8ab4ff;
-    --p0: #ef7b6f; --p1: #e2b05a; --p2: #9aa59d; --blocked: #ef7b6f;
-    --you: #c9a2ef; --you-soft: #352a40;
-    --error: #ef7b6f; --error-soft: #3b2522;
-    --live: #6fd39a; --warn: #e2b05a;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-    --sheet-shadow: -8px 0 32px rgb(0 0 0 / 0.5);
-  }
-}
+/* A chosen theme overrides the OS; that is the only place dark is chosen. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
   :root { --t: 0ms; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -89,6 +80,22 @@ button.link { background: none; border: 0; color: inherit; text-decoration: unde
 /* Skip link (keys.js): off screen until focused. */
 .skip-link { position: absolute; z-index: 30; left: 8px; top: 8px; padding: 8px 12px; background: var(--card); color: var(--accent); font-weight: 600; border: 2px solid var(--focus); border-radius: var(--radius); transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
+/* Theme switch (theme.js): System / Light / Dark at the header's right end;
+   on a phone it sits in the Filters disclosure. 24 px targets (44 px on
+   phones and touch screens: see "Target sizes" below). */
+.theme-switch { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.theme-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.theme-opts { display: inline-flex; }
+.theme-opts button { min-width: 24px; min-height: 24px; padding: 2px 8px; font-size: 12px; border-radius: 0; }
+.theme-opts button + button { margin-left: -1px; }
+.theme-opts button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.theme-opts button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.theme-opts button[aria-pressed="true"] { position: relative; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.theme-opts button:focus-visible { position: relative; z-index: 1; }
+@media (max-width: 640px) {
+  header.top:not(.filters-open) .theme-switch { display: none; }
+  .filters-open .theme-switch { order: 10; flex: 1 1 100%; justify-content: space-between; gap: 12px; }
+}
 
 /* Sprint strip (sprint.js): name, dates, goal, progress bar, stats, retro */
 .sprint-strip { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
@@ -305,10 +312,11 @@ dialog#detail[open] { animation: slide var(--t) ease-out; }
 .sheet-head { display: flex; gap: 10px; align-items: baseline; }
 .sheet-head h2 { font-size: 17px; margin: 0; flex: 1; overflow-wrap: anywhere; }
 button.icon { font-size: 20px; line-height: 1; padding: 2px 8px; min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
-/* Target sizes: close buttons, Dismiss and chips are at least 24x24 px, and
+/* Target sizes: close buttons, Dismiss, chips and the theme switch are at least 24x24 px, and
    44x44 px on phones and touch screens (after their base rules, so it wins). */
 @media (max-width: 640px), (pointer: coarse) {
   button.icon, #notice-close, .chip { min-width: 44px; min-height: 44px; }
+  .theme-opts button { min-width: 44px; min-height: 44px; font-size: 14px; }
 }
 .sheet p { margin: 0; }
 .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

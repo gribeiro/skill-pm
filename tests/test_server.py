@@ -263,7 +263,10 @@ class TestEdit(ServerTestCase):
         self.assertEqual(events[0]["data"], {
             "source": "local-board",
             "fields": {"status": "in_progress", "owner": "worker",
-                       "notes": "picked up"}})
+                       "notes": "picked up"},
+            "changes": {"status": {"old": "backlog", "new": "in_progress"},
+                        "owner": {"old": "pm", "new": "worker"},
+                        "notes": {"old": "", "new": "picked up"}}})
         self.assertEqual(events[1]["kind"], "status")
 
     def test_post_shows_up_in_pm_status(self):
@@ -404,15 +407,35 @@ class TestEditSprint(ServerTestCase):
         self.assertEqual(t["sprint"], "s1")
         ev = self.last_event()
         self.assertEqual((ev["kind"], ev["data"]), ("board_edit", {
-            "source": "local-board", "fields": {"sprint": "s1"}}))
+            "source": "local-board", "fields": {"sprint": "s1"},
+            "changes": {"sprint": {"old": None, "new": "s1"}}}))
         t = self.post(self.path, {"sprint": "s2"})
         self.assertEqual(self.get(self.path)["task"]["sprint"], "s2")
+        self.assertEqual(self.last_event()["data"]["changes"],
+                         {"sprint": {"old": "s1", "new": "s2"}})
         t = self.post(self.path, {"sprint": ""})
         self.assertIsNone(t["sprint"])
         self.assertIsNone(self.get(self.path)["task"]["sprint"])
         ev = self.last_event()
         self.assertEqual((ev["kind"], ev["data"]), ("board_edit", {
-            "source": "local-board", "fields": {"sprint": None}}))
+            "source": "local-board", "fields": {"sprint": None},
+            "changes": {"sprint": {"old": "s2", "new": None}}}))
+
+    def test_status_change_and_noop_edit(self):
+        self.post(self.path, {"status": "review", "priority": "P1"})
+        ev = self.last_event()
+        self.assertEqual(ev["kind"], "board_edit")
+        self.assertEqual(ev["data"]["changes"], {
+            "status": {"old": "backlog", "new": "review"},
+            "priority": {"old": "P0", "new": "P1"}})
+        # A field set to its current value is left out of the event...
+        self.post(self.path, {"status": "review", "priority": "P2"})
+        self.assertEqual(self.last_event()["data"]["changes"],
+                         {"priority": {"old": "P1", "new": "P2"}})
+        # ...and an edit that changes nothing logs no event at all.
+        before = self.last_event()["id"]
+        self.post(self.path, {"status": "review", "priority": "P2"})
+        self.assertEqual(self.last_event()["id"], before)
 
     def test_unknown_or_closed_sprint_is_400(self):
         self.post(self.path, {"sprint": "s1"})
@@ -466,7 +489,8 @@ class TestRouting(ServerTestCase):
         self.assertIn("javascript", resp.getheader("Content-Type"))
         # The board script is split into modules (tests/test_server_static.py).
         data = b"".join(self.request("GET", "/%s.js" % m)[1]
-                        for m in ("app", "core", "board", "detail", "squads"))
+                        for m in ("app", "core", "poll", "board", "detail",
+                                  "squads"))
         for api in (b"/api/projects", b"/api/tasks", b"/api/events?since=",
                     b"/api/sprints"):
             self.assertIn(api, data)
@@ -474,7 +498,10 @@ class TestRouting(ServerTestCase):
         resp, data = self.request("GET", "/app.css")
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.getheader("Content-Type").startswith("text/css"))
-        self.assertIn(b"prefers-color-scheme: dark", data)
+        # Dark values: light-dark() tokens, switched by color-scheme
+        # (the OS, or data-theme from theme.js; tests/test_board_theme.py).
+        self.assertIn(b"color-scheme: light dark;", data)
+        self.assertIn(b"light-dark(", data)
         self.assertIn(b"prefers-reduced-motion", data)
         resp, data = self.request("GET", "/favicon.svg")
         self.assertEqual(resp.status, 200)

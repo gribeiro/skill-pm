@@ -412,8 +412,13 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 raise HTTPError(400, cli._err_text(e)) from None
             changed = {k: after[k] for k in body if before[k] != after[k]}
             if changed:
+                # "fields" (new values) for older consumers; "changes" in
+                # the {field: {old, new}} shape of the CLI's update events.
                 db.log_event(conn, project, "board_edit", after["id"],
-                             {"source": "local-board", "fields": changed})
+                             {"source": "local-board", "fields": changed,
+                              "changes": {k: {"old": before[k],
+                                              "new": after[k]}
+                                          for k in changed}})
             return after
         finally:
             conn.close()
