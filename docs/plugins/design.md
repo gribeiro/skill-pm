@@ -1,0 +1,1146 @@
+# Plugin system for pm: design
+
+Status: design for squad `plugins` (tasks: kernel, CLI, hooks, board). It
+describes code that does not exist yet. Where it names existing code
+(`pmtool/cli.py`, `pmtool/db.py`, ...) it refers to the code as of the v7
+storage merge (`2f00c57`).
+
+The short version: a plugin is a directory holding a `pm-plugin.json`
+manifest and a Python module with `setup(api)`. A small kernel
+(`pmtool/plugins/kernel.py`) discovers plugins in three places, mounts the
+enabled ones in dependency order, and records everything each one registers
+so it can unmount it again. Plugins add CLI commands, react to committed
+events, veto merges and run starts, serve API routes and board modules, and
+provide model and test runners. Every call into plugin code is guarded: a
+broken plugin is reported and skipped, never a broken `pm`.
+
+## 1. Goals and non-goals
+
+### Goals
+
+1. **Extend pm without editing core files.** Today a new command means a
+   line in `cli.PLUGINS`, a new API route means edits to `_api_get`,
+   `_route_exists` and `_allow_header` in `server.py`, and a board module
+   means edits to `index.html` and `app.js`. Parallel squads keep colliding
+   on exactly those lists. A plugin touches none of them.
+2. **A broken plugin never breaks pm or the board.** Bad manifest, import
+   error, exception in `setup`, crashing or hanging hook, failing route,
+   throwing JS module: each is contained and reported (`pm plugin list`,
+   `pm plugin doctor`, `<pm home>/plugins/plugins.log`, a board banner).
+   `PM_NO_PLUGINS=1` is a safe mode that loads nothing.
+3. **Explicit trust.** Plugins are local code run as the user. Nothing runs
+   until the user adds and enables it; nothing is enabled because it
+   appeared in a repository.
+4. **Removable and replaceable, not only additive.** Plugins mount and
+   unmount at runtime (the long-running board server re-syncs without a
+   restart), declare dependencies, and can replace another plugin
+   (`replaces`), so built-in features can later move out of core.
+5. **Standard library only**, like the rest of pm. Manifests are JSON,
+   versions are compared by a tiny parser, no `packaging`, no `jsonschema`.
+6. **The event log stays the integration bus.** Plugins observe the same
+   `events` rows the board and the PM read; they don't get a second channel.
+7. **Claude-Code-style `hooks.json` files keep working** through a
+   built-in bridge plugin.
+
+### Non-goals (v1)
+
+- No marketplace, registry or network install. `pm plugin add` takes a
+  local path; discovery is by convention (directories).
+- No sandbox or permission system. A plugin can do anything the user can.
+  The trust model is about *who decided to run it*, not about confining it.
+- No plugin-owned DB migrations. Plugins keep state in prefs
+  (`plugin.<name>.*`) or in their data dir. A plugin that needs tables waits
+  for a later design (it would append a migration, per `docs/storage.md`).
+- No overriding or wrapping of core commands (`task`, `merge`, ...) and no
+  adding options to existing parsers. Plugins add new top-level commands
+  only. Vetoing hooks cover the "stop this" cases.
+- No enabling plugins from the board. Trust decisions happen in the CLI.
+- No hot reload inside one CLI invocation (it lives for milliseconds).
+- No new event kinds for plugin bookkeeping in v1 (each kind needs a feed
+  sentence in `static/feed.js`, owned elsewhere; see open questions).
+
+## 2. Layout
+
+```
+pmtool/plugins/__init__.py        public names: Veto, PluginError, API_VERSION
+pmtool/plugins/boot.py            never-raising facade the core calls into
+pmtool/plugins/manifest.py        load + validate pm-plugin.json (no imports)
+pmtool/plugins/kernel.py          discover, resolve, mount, unmount, dispatch
+pmtool/plugins/state.py           enable/disable records (prefs), digests
+pmtool/plugins/api.py             PluginAPI, HookContext, Request objects
+pmtool/plugins/hooks.py           event observer + flush, before hooks (7.2)
+pmtool/plugins/builtin/<name>/    plugins shipped with pm (hooks-bridge, ...)
+pmtool/plugin_cli.py              `pm plugin ...`
+examples/plugins/freeze/          the minimal plugin of section 11
+tests/test_plugin_*.py            kernel, manifest, CLI, hooks, server tests
+```
+
+`boot.py` imports nothing from `pmtool` at module level and wraps every
+public function in `try/except Exception`, logging to the plugins log. The
+core only ever calls `boot.*`, so even a bug in the kernel itself cannot
+take `pm` down: the worst case is "no plugins this run".
+
+Naming note: `cli.PLUGINS` already exists and lists the *built-in command
+modules* (`pmtool.gc`, `pmtool.runs_cli`, ...). It is unrelated to this
+system; this doc never means that list when it says "plugin" (see open
+questions for a rename).
+
+## 3. Where plugins live
+
+The kernel looks in three places. Each subdirectory that contains a
+`pm-plugin.json` is a candidate; the directory name must equal the
+manifest's `name`.
+
+| origin | directory | trusted by default | default enabled |
+|---|---|---|---|
+| `builtin` | `pmtool/plugins/builtin/<name>/` | yes (ships with pm) | if the manifest says `"default_enabled": true` |
+| `user` | `<pm home>/plugins/<name>/` | after `pm plugin add` + `enable` | no |
+| `project` | `<repo root>/.pm/plugins/<name>/` | never; enable pins a digest | no |
+
+`<pm home>` follows the rule `server.state_dir()` already uses: `$PM_HOME`
+if set, else the directory holding the DB (`db.db_path().parent`,
+`~/.claude/pm` by default). So with a test `PM_DB`, plugins live next to
+the test DB. Plugin data (caches, files a plugin writes) goes in
+`<pm home>/plugin-data/<name>/`, never inside the plugin directory, so the
+plugin's digest stays stable. `api.data_dir` creates it on first use.
+
+`<repo root>` is `gitops.repo_root(ctx.repo)` in the CLI. The board server
+has no single repo, so for project plugins it uses the absolute path pinned
+in the enable record (section 5).
+
+The same name may exist in several origins. Listing shows all of them; only
+the one pinned by the enable record (or the built-in, if no record) mounts.
+
+Discovery reads directories and JSON only; it never imports plugin code.
+`pm plugin list` therefore works even when every plugin is broken.
+
+## 4. The manifest: `pm-plugin.json`
+
+### Fields
+
+| field | type | required | meaning |
+|---|---|---|---|
+| `manifest` | int | yes | manifest schema version; the kernel supports `1` |
+| `name` | string | yes | `^[a-z][a-z0-9-]{1,31}$`; equals the directory name |
+| `version` | string | yes | the plugin's own version, dotted numbers (`1.2.0`) |
+| `description` | string | yes | one line, at most 200 characters |
+| `pm` | string | yes | pm version range, e.g. `">=0.2.0,<0.4"` (section 10) |
+| `api` | int | yes | plugin API version the code is written for; kernel supports `1` |
+| `entry` | string | if any Python is provided | path (relative, inside the plugin dir) of the module with `setup(api)`; a package's `__init__.py` is fine |
+| `requires` | object | no | `{plugin-name: version-range}` that must be mounted first |
+| `replaces` | list | no | plugin names this one stands in for (section 9) |
+| `default_enabled` | bool | no | honoured for origin `builtin` only |
+| `provides` | object | no | the declared surface, below |
+| `settings` | object | no | settings schema, below |
+
+`provides` keys (all lists; omitted = empty):
+
+| key | items | registered by |
+|---|---|---|
+| `commands` | top-level command names (`[a-z][a-z0-9-]*`) | `api.command(...)` |
+| `hooks` | `"event:<kind glob>"`, `"before_merge"`, `"before_run_start"` | `api.on_event`, `api.before_merge`, `api.before_run_start` |
+| `routes` | `{"method": "GET"/"POST"/"PUT", "path": "a/b"}` | `api.route(...)` |
+| `static` | board ES modules, paths relative to `<plugin>/static/` | declarative, no Python |
+| `css` | stylesheets, paths relative to `<plugin>/static/` | declarative |
+| `model_runners` | runner names (`^[a-z0-9._-]{1,32}$`, as `models._RUNNER_RE`) | `api.model_runner(...)` |
+| `test_runners` | runner names (same pattern) | `api.test_runner(...)` |
+
+`provides` is a contract, enforced both ways: registering something not
+declared raises `PluginError` inside `setup` (so the plugin fails to mount,
+with a clear message), and `pm plugin list` can show what a plugin does
+without importing it. Declared commands are also checked for collisions
+before import.
+
+### Settings schema
+
+A deliberately small subset of JSON Schema, one entry per setting:
+
+```json
+"settings": {
+  "frozen": {"type": "boolean", "default": false, "scope": "project",
+             "description": "Refuse merges in this project"},
+  "max_open": {"type": "integer", "default": 5, "minimum": 1, "maximum": 50},
+  "channel": {"type": "string", "default": "", "max_length": 80},
+  "mode": {"type": "string", "enum": ["warn", "block"], "default": "warn"}
+}
+```
+
+- Keys: `^[a-z0-9_-]{1,32}$`, and `len("plugin.<name>.<key>") <= 64` (the
+  `prefs.KEY_RE` limit); the manifest check enforces both.
+- `type`: `string`, `boolean`, `integer`, `number`, `array`, `object`.
+  Optional: `default` (required for non-`string` types), `enum`, `minimum`,
+  `maximum`, `max_length`, `description`, `scope` (`global`, `project` or
+  `both`, default `both`).
+- Values are stored as prefs `plugin.<name>.<key>` with `prefs.set_pref`,
+  so they get the prefs rules for free: JSON, at most 16 KiB, project
+  overrides global (`prefs.get_prefs` merges), `pref_set`/`pref_unset`
+  events. A stored value that fails the schema is ignored (default used)
+  and reported by `pm plugin doctor`; it never raises in the plugin.
+
+### Example manifest (every field)
+
+```json
+{
+  "manifest": 1,
+  "name": "release-train",
+  "version": "1.3.0",
+  "description": "Batch reviewed tasks into scheduled release merges.",
+  "pm": ">=0.2.0,<0.4",
+  "api": 1,
+  "entry": "release_train/__init__.py",
+  "requires": {"hooks-bridge": ">=1.0"},
+  "replaces": [],
+  "provides": {
+    "commands": ["train"],
+    "hooks": ["event:merge", "event:status", "before_merge"],
+    "routes": [
+      {"method": "GET", "path": "status"},
+      {"method": "POST", "path": "depart"}
+    ],
+    "static": ["train.js"],
+    "css": ["train.css"],
+    "model_runners": [],
+    "test_runners": ["pytest-summary"]
+  },
+  "settings": {
+    "window": {"type": "string", "default": "17:00", "scope": "project",
+               "description": "Daily departure time (local)"},
+    "hold_p0": {"type": "boolean", "default": true,
+                "description": "Never hold P0 tasks for the train"}
+  }
+}
+```
+
+## 5. Enable/disable state and trust
+
+### Records (prefs)
+
+State lives in the `prefs` table through the real API in `pmtool/prefs.py`
+(`set_pref(conn, scope, key, value, project=None)`, `get_pref`,
+`list_prefs`, `unset_pref`). Two keys:
+
+- `plugins.enabled` (scope `global`): a JSON object
+  `{name: {"origin", "path", "digest", "version", "enabled_at"}}`.
+  `path` is the absolute plugin directory, `digest` is
+  `"sha256:<hex>"` over the directory (below), `enabled_at` is `db.now()`.
+  Built-in plugins with `default_enabled` need no record.
+- `plugins.disabled` (scope `global`, or `project` for one pm project): a
+  JSON list of names. It wins over both `default_enabled` and
+  `plugins.enabled`. `pm plugin disable NAME --project` writes the project
+  layer, which lets one project opt out of a globally enabled plugin.
+
+Both are read once per process with `prefs.list_prefs(conn, "global")` (and
+`list_prefs(conn, "project", project)` when a project is known). ~300 bytes
+per record keeps us far below the 16 KiB value cap for any sane number of
+plugins. Writes go through `prefs.set_pref`, so they log `pref_set` and show
+in the feed with no new event kind.
+
+The kernel never creates the DB just to read plugin state: if
+`db.db_path()` does not exist yet, only default-enabled built-ins mount.
+
+### Digest pinning
+
+`digest` = sha256 over the sorted relative paths and contents of every file
+in the plugin directory, skipping dotfiles and `__pycache__` (the same walk
+as `server.code_fingerprint`), capped at 2 MiB of content (bigger: refuse to
+enable). At mount time the kernel recomputes it; a mismatch puts the plugin
+in state `changed` and it does not mount until `pm plugin enable NAME` is
+run again. This matters most for project plugins (a `git pull` can change
+them) but applies to user plugins too. Built-ins are not hashed.
+
+### Trust rules
+
+1. Plugins are local code run as the user, with the user's files, keys and
+   git access. pm does not sandbox them.
+2. **Explicit add, explicit enable.** `pm plugin add PATH` copies a
+   directory into `<pm home>/plugins/<name>/` (refusing to overwrite unless
+   `--replace`) and does *not* enable it unless `--enable` is passed.
+   `pm plugin enable NAME` writes the record. Project plugins are never
+   copied; enabling one pins its path and digest.
+3. **Never auto-enabled from a repo.** A `.pm/plugins/` directory only makes
+   plugins show up as `available` in `pm plugin list`, with origin
+   `project` and the repo path. Cloning or checking out a branch runs
+   nothing.
+4. **Agents don't grant trust.** Workers and squad leads are allowed
+   `Bash(pm *)`, so `pm plugin add|enable` refuses to run when stdin is not
+   a TTY or `CLAUDECODE` is set in the environment, with a message telling
+   the user to run it themselves (e.g. with `!` in Claude Code). `disable`,
+   `list`, `show`, `doctor` always work. (Open question 9.)
+5. **The board can't enable plugins.** `PUT /api/prefs` must refuse keys in
+   the reserved `plugins.` namespace (open question 7); the board only
+   reads `GET /api/plugins`.
+6. `pm plugin list` always shows `name`, `version`, `origin`, `path`,
+   `state` and a one-line `provides` summary, so the user can see what is
+   running and from where.
+
+States shown by `pm plugin list`: `available` (found, not enabled),
+`enabled` (record present, will mount), `mounted`/`failed`/`blocked`
+(after a load; `blocked` = a dependency is missing, disabled or failed),
+`changed` (digest mismatch), `invalid` (bad manifest), `incompatible` (pm
+or API version), `replaced` (another enabled plugin `replaces` it),
+`disabled` (in `plugins.disabled`), `unmounted` (unmounted at runtime by
+`kernel.unmount`). A `requires` version mismatch is `blocked` too. The last
+load outcome per plugin is
+kept in `<pm home>/plugins/status.json`, rewritten only when it changes.
+
+## 6. The kernel
+
+### Lifecycle
+
+```
+discover -> validate manifests -> resolve -> load -> mount  ...  unmount
+```
+
+1. **Discover**: scan the three directories (section 3). JSON only.
+2. **Validate** (`manifest.load(path) -> Manifest`, raises
+   `ManifestError`): schema, name/dir match, `pm` and `api` compatibility,
+   settings keys, `provides` shapes, static/css files exist under
+   `static/`, entry path stays inside the directory.
+3. **Resolve**: the wanted set = default-enabled built-ins + `plugins.enabled`
+   records - `plugins.disabled` - `replaced`; check digests; check
+   `requires` (present in the wanted set, version in range); order
+   topologically (Kahn's algorithm, ties broken by name, so the order is
+   deterministic). Every plugin in a cycle is `failed: dependency cycle`.
+   Declared command names that collide with a built-in command or an
+   earlier plugin fail that plugin only (built-ins always win).
+4. **Load**: import the entry with
+   `importlib.util.spec_from_file_location("pm_plugin_<name_with_underscores>", path,
+   submodule_search_locations=[dirname(path)] if it is a package's
+   __init__.py)` and register it in `sys.modules` under that name. (The
+   package's own directory, not the plugin directory, so `from . import x`
+   finds the package's siblings.)
+5. **Mount**: call `module.setup(api)` with a `PluginAPI` bound to that
+   plugin. Every registration goes through `api`, and the kernel records it
+   in per-plugin tables (commands, event hooks, before hooks, routes,
+   runners, unmount callbacks). Static modules and CSS from the manifest are
+   recorded too.
+6. **Unmount** (`kernel.unmount(name)`): dependents first (reverse
+   topological order, they become `blocked`), then the plugin's
+   `api.on_unmount` callbacks (guarded), then removal of all its recorded
+   registrations, then `sys.modules` entries under `pm_plugin_<name>`.
+
+The kernel is a per-process singleton keyed on `(db_path(), pm home)`;
+when either changes (tests set a new `PM_DB`) it unmounts everything and
+starts over. `setup` runs once per process; CLI commands are re-applied to
+each new argparse tree (tests call `cli.main` many times in one process),
+which is why `api.command` takes a `configure(parser)` callback rather than
+returning a parser.
+
+### Contexts
+
+The kernel runs in two kinds of process:
+
+- `cli`: every `pm ...` invocation (including those made by workers and
+  squad leads). Mounted from `cli.build_parser` via `boot.mount_cli(sub)`.
+- `server`: `pm serve`. Mounted from `BoardServer.__init__` via
+  `boot.mount_server(server)`. The server calls `boot.sync()` at most every
+  2 seconds (from the request path): if `plugins.enabled`/`plugins.disabled`
+  changed, it unmounts and mounts the difference, so enabling or disabling
+  a plugin takes effect on the running board without a restart.
+
+In `server`, `api.command` is recorded but never applied; in `cli`, routes
+and static files are recorded but never served. A plugin doesn't need to
+know where it runs (`api.context` says, if it cares).
+
+### Failure isolation
+
+Every entry into plugin code goes through `kernel.guard(plugin, point, fn,
+*args)`, which catches `Exception` and `SystemExit` (not
+`KeyboardInterrupt`), logs one line plus the traceback to
+`<pm home>/plugins/plugins.log`, and records `last_error` for
+`pm plugin list`/`doctor`. It returns `(True, result)` or `(False,
+exception)`; with `timeout=` it runs `fn` in a daemon thread (below). A
+before hook that *raises* `Veto` comes back as `(False, Veto(...))`, so the
+caller checks for that before applying `on_error`.
+
+| failure | effect |
+|---|---|
+| invalid manifest | plugin `invalid`; others unaffected |
+| import error or exception in `setup` | its partial registrations are rolled back; plugin `failed`; dependents `blocked` |
+| `setup` slower than 200 ms | mounted, but `doctor` warns (CLI startup cost) |
+| command handler raises `ValueError`/`KeyError`/`PMError`/`GitError` | normal pm user error: `pm: error: ...`, exit 2 |
+| command handler raises anything else | `pm: error: plugin NAME crashed in command X: TypeError: ...`, exit 2, traceback only in the log |
+| event hook raises or times out | logged; other hooks and the command's result unaffected |
+| before hook raises or times out | treated per its `on_error` (`"allow"` by default, see 7.2) |
+| route handler raises | the server's `_dispatch` mapping: `KeyError` 404, `ValueError` 400, other 500 `{"error": "internal error: T"}`; no traceback to the client |
+| board module fails to import or `mount` throws | caught in the board; a small banner "plugin NAME failed to load"; the board works |
+| test runner raises | falls back to running `test_cmd` the plain way (`gitops._run_cmd`), with a warning |
+| the kernel itself raises | `boot` swallows it; pm runs with no plugins this time |
+
+Python hooks get timeouts by running in a daemon thread and
+`thread.join(timeout)`. A timed-out thread can't be killed; it keeps running
+until it returns or the process exits, but pm no longer waits for it. That's
+why `HookContext.conn` is opened lazily *inside* the hook thread (sqlite3
+connections are bound to their thread). Command hooks (subprocesses, from
+the bridge) are killed with their process group like `gitops._kill_group`.
+
+`PM_NO_PLUGINS=1` skips discovery entirely. `pm plugin ...` commands never
+import plugin code (except `pm plugin check` and `doctor`, which do so on
+purpose and report), so the user can always list, disable and remove.
+
+## 7. Extension points
+
+All of these are methods of `PluginAPI` (`pmtool/plugins/api.py`), the only
+object a plugin receives. API version 1:
+
+```python
+class PluginAPI:
+    name: str                 # "freeze"
+    version: str              # from the manifest
+    origin: str               # "builtin" | "user" | "project"
+    root: str                 # absolute plugin directory
+    context: str              # "cli" | "server"
+    data_dir: str             # <pm home>/plugin-data/<name>/ (created on use)
+
+    def log(self, message: str) -> None: ...
+    def settings(self, conn, project: str | None = None) -> dict: ...
+    def set_setting(self, conn, key: str, value, project: str | None = None) -> None: ...
+
+    def command(self, name: str, func, help: str | None = None,
+                configure=None) -> None: ...
+    def on_event(self, kinds, func, timeout: float = 5.0) -> None: ...
+    def before_merge(self, func, timeout: float = 10.0,
+                     on_error: str = "allow") -> None: ...
+    def before_run_start(self, func, timeout: float = 10.0,
+                         on_error: str = "allow") -> None: ...
+    def route(self, method: str, path: str, func) -> None: ...
+    def model_runner(self, name: str, runner) -> None: ...
+    def test_runner(self, name: str, func) -> None: ...
+    def on_unmount(self, func) -> None: ...
+```
+
+`settings(conn, project)` returns every declared setting: the stored value
+(`prefs.get_prefs(conn, project)` filtered to `plugin.<name>.`), validated,
+else the default. `set_setting` validates against the schema and calls
+`prefs.set_pref(conn, scope, "plugin.<name>.<key>", value, project)` with
+`scope = "project" if project else "global"`; `None` unsets.
+
+### 7.1 CLI commands
+
+pm's command contract (`cli.py` docstring) is: a handler is
+`handler(ctx, args) -> (data, text)`, `data` is what `--json` prints,
+`text` the human output, user errors are `ValueError`/`KeyError`/
+`GitError`/`PMError`, and parsers are made with `cli.add_command(subparsers,
+name, func, help)` so they accept `-p/--project`, `--repo`, `--json`.
+Built-in modules (`runs_cli.register`, `squad_cli.register`) follow it, and
+`cli.build_parser` calls each `register(sub)` from `cli.PLUGINS`.
+
+Plugins use the same contract:
+
+```python
+def setup(api):
+    def configure(p):              # p: the argparse parser for `pm hello`
+        p.add_argument("--loud", action="store_true")
+    api.command("hello", cmd_hello, "say hello", configure=configure)
+
+def cmd_hello(ctx, args):          # ctx: cli.Context (conn, project, repo, json)
+    return {"ok": True}, "HELLO" if args.loud else "hello"
+```
+
+For each declared command the kernel calls
+`p = cli.add_command(sub, name, guarded_func, help)` then `configure(p)`
+(guarded: a failing `configure` drops that command with a log line). For a
+group, `configure` adds subparsers with `cli.add_command(rsub, ...)` exactly
+as `runs_cli.register` does. Before adding, the kernel checks
+`name in sub.choices` (argparse raises on duplicate subparser names in
+Python 3.11+); a collision drops the plugin command, never a built-in.
+
+`ctx.exit_code` works as for `pm test`. `--help` lists plugin commands with
+their help prefixed `[plugin NAME]`.
+
+### 7.2 Event hooks
+
+#### Post-commit event hooks
+
+```python
+api.on_event(kinds, func, timeout=5.0)
+# kinds: a kind ("merge"), a glob ("sprint_*"), or a list of them; each must
+#        be covered by an "event:<glob>" entry in provides.hooks
+def func(hctx, event): ...         # return value ignored
+```
+
+`event` is a row as `db.list_events` returns it: `{"id", "ts", "project",
+"task_id", "kind", "data"}` with `data` already parsed. `hctx` is a
+`HookContext`: `project`, `context` (`"cli"`/`"server"`), `repo` (the CLI's
+`ctx.repo` or None), `conn` (lazy, own connection, closed after the hook),
+`plugin` (the `PluginAPI`).
+
+Hooks see **committed** events only. Every write in pm logs its event with
+`db._log(conn, project, kind, task_id, data)` inside the caller's
+transaction (`with conn:`), so `_log` is too early: the transaction may still
+roll back. The design:
+
+1. `db._log` gets one observer call after its `INSERT` (open question 3):
+   `if _on_log is not None: _on_log(cur.lastrowid)`. `_on_log` is `None`
+   unless the kernel has at least one event hook mounted, so pm without
+   plugins pays nothing.
+2. `boot.note_event(event_id)` appends the id to a **thread-local** list
+   (the board server runs one connection per request thread; a shared list
+   would let thread B look for thread A's not-yet-committed rows).
+3. At a flush point, `boot.flush_events(context)` takes the list, opens a
+   fresh connection, and reads `SELECT * FROM events WHERE id IN (...)`.
+   Rolled-back inserts are simply absent. (Implementation note: a rollback
+   also rolls back `sqlite_sequence`, so sqlite can hand a rolled-back id
+   to the next insert, possibly another process's. The observer therefore
+   passes the kind too, `_on_log(cur.lastrowid, kind)`, and a row whose
+   kind doesn't match what was noted is skipped. `note_event(id)` without a
+   kind still works.) What is found is dispatched in
+   id order to the matching hooks, in plugin dependency order.
+4. Flush points: the end of `cli.main` (after the output is written, so
+   hooks don't delay what the user sees, and on the error path too, since a
+   failing command may already have committed events), and the end of each
+   board request in `BoardHandler._dispatch` (after the response is sent).
+
+Each event is dispatched exactly once, by the process that wrote it: a
+worker's `pm task move` dispatches in that worker's `pm` process, a board
+drag in the server. Events written by code that never reaches a flush point
+(scripts calling `pmtool.db` directly) are not dispatched; that is
+acceptable for v1.
+
+Limits: per-hook `timeout` (default 5 s, max 60 s, and never more than
+what is left of the flush budget); a total budget of 15 s
+per flush, after which remaining dispatches are skipped and logged; events
+logged *by hooks* during a flush are not dispatched again (no feedback
+loops in v1); at most 1000 ids per flush (older ones dropped with a log
+line, which only matters for bulk operations like `pm gc`).
+
+#### Vetoing hooks: before-merge and before-run-start
+
+```python
+from pmtool.plugins import Veto
+
+api.before_merge(func, timeout=10.0, on_error="allow")
+api.before_run_start(func, timeout=10.0, on_error="allow")
+
+def func(hctx, req):
+    return None                    # allow
+    return Veto("reason")          # refuse (raising Veto("reason") works too)
+```
+
+`req` for `before_merge` (built by the caller, see open question 4):
+
+```python
+{"kind": "merge" | "integrate",   # pm merge / pm squad integrate
+ "project": "claude-pm",
+ "slug": "fix-login",             # None for integrate
+ "task": {...},                   # db.get_task row; None for integrate
+ "branch": "pm/fix-login",        # what is being merged
+ "target": "main" | "squad/api",  # where it goes
+ "squad": "api" | None,
+ "force": False,                  # pm merge --force
+ "no_tests": False}
+```
+
+`req` for `before_run_start`:
+`{"project", "slug", "task", "model", "note", "force"}` (the arguments of
+`runs.start_run`).
+
+Semantics:
+
+- Hooks run in plugin dependency order, then registration order. The first
+  `Veto` stops the chain; the caller raises
+  `PMError("merge refused by plugin NAME: reason")` (exit 2, nothing merged,
+  no tests run), so the PM agent sees the reason in the usual error line.
+- They run *before* any git work or test run, so a veto is cheap and leaves
+  nothing to undo.
+- `on_error="allow"` (default): a hook that raises or exceeds `timeout` is
+  logged and treated as allow, so a broken plugin can't block all merges.
+  `on_error="deny"` makes it fail closed with `Veto("plugin NAME failed:
+  ...")`, for policy plugins that must not be bypassed by crashing.
+- `timeout` default 10 s, max 120 s.
+- Implementation: `boot.before(point, req, context)` returns None or the
+  `Veto` (with `.plugin`); `boot.before_merge(ctx, task, args, kind=...,
+  branch=..., target=..., squad=...)` and `boot.before_run_start(ctx,
+  task, args)` build `req` and raise the `PMError`. A failure of the plugin
+  system itself (not of a hook) allows.
+- Hook failures go to the plugins log and the plugin's `error` (rewritten
+  to `status.json` after the flush or before-call). Logging them as
+  `plugin_error` events too is implemented behind
+  `hooks.PLUGIN_ERROR_EVENTS` (off; open question 12).
+- Whether `pm merge --force` bypasses vetoes is open question 5 (proposal:
+  no; `--force` only skips `cli._merge_guard`).
+
+### 7.3 API routes
+
+```python
+api.route(method, path, func)      # method: "GET" | "POST" | "PUT"
+def func(req): ...                 # returns a JSON-able object (200), or (status, obj)
+```
+
+Routes are namespaced: `api.route("GET", "status", f)` in plugin
+`release-train` serves `GET /api/plugins/release-train/status`. Path
+segments may be literals or `{name}` placeholders (`"tasks/{slug}"`); each
+`(method, path)` must be declared in `provides.routes`. Namespacing means
+two plugins can never collide with each other or with core routes.
+
+`req` (a `Request`): `method`, `parts` (path segments after the plugin
+name, unquoted as `BoardHandler._api_parts` does), `params` (placeholder
+values), `query` (`BoardHandler._split` style, last value wins), `body`
+(for POST/PUT: already parsed by `BoardHandler._read_json`, with all its
+guards: JSON content type, 64 KiB cap, Origin check via `_check_origin`),
+`conn` (a connection from `server.connect()`, closed after), `repo_hint`
+(`server.repo_hint`), `plugin`.
+
+Errors follow `BoardHandler._dispatch`: `KeyError` 404, `ValueError` 400,
+`HTTPError` as given, anything else 500 without a traceback.
+
+The kernel also serves `GET /api/plugins`: `{"plugins": [{name, version,
+origin, state, modules: [url...], css: [url...], error}]}` for mounted and
+failed plugins, which is what the board loads.
+
+Board routes and static modules **will build on the conflict-free-lists
+registries** (supervisor task `conflict-free-lists`: registries for routes,
+static modules, CSS and shortcuts in `server.py`/`static/`) once they land:
+the kernel registers its `/api/plugins/...` prefix, `/plugins/...` static
+prefix and modules into those registries instead of needing the server
+edits listed in open question 6. Until then, those edits are the fallback.
+
+### 7.4 Board static modules and CSS
+
+Files live in `<plugin>/static/` and are served at
+`/plugins/<name>/<path>` using the existing `server.resolve_static(path,
+root=<plugin>/static)` (it already rejects traversal, dotfiles and symlinks
+out of `root`). Same origin, so the CSP `default-src 'self'` that
+`BoardHandler._send` sets allows them with no change.
+
+A module is an ES module exporting `mount`:
+
+```js
+// <plugin>/static/train.js, served as /plugins/release-train/train.js
+export function mount(board) {
+  // board.api(path, opts): fetch wrapper scoped to /api/plugins/<name>/
+  // board.onEvents(fn):    called with each poll's new events (as runs.js/feed.js get them)
+  // board.el, board.state: the helpers core.js exports
+  // plus the conflict-free-lists registries once they land (panels, card badges, shortcuts)
+  var off = board.onEvents(function (events) { /* ... */ });
+  return function unmount() { off(); };
+}
+```
+
+After its own startup, `app.js` fetches `GET /api/plugins`, adds a
+`<link rel="stylesheet">` per css URL, and for each module does
+`import(url).then(m => m.mount && m.mount(board))` inside `try/catch` and
+`.catch()`, showing a banner on failure. When a later `GET /api/plugins`
+(re-fetched on `pref_set` events whose key starts with `plugins.`) drops a
+plugin, the board calls the stored `unmount` and removes its CSS; a newly
+enabled plugin is imported then. Exact board API is the board task's job.
+
+CSS rules: selectors must be scoped under `.plugin-<name>` or
+`[data-plugin="<name>"]` and should use the design squad's CSS custom
+properties rather than literal colours; `pm plugin check` warns about
+unscoped selectors. Plugin CSS is loaded after `app.css`.
+
+### 7.5 Model runners
+
+`models.py` stores a `runner` per model (`^[a-z0-9._-]{0,32}$`; `agent` =
+the Agent tool's `model` parameter; "others are defined by the
+model-registry feature"). A plugin can provide a runner name:
+
+```python
+api.model_runner("ollama-cli", OllamaRunner())
+
+class OllamaRunner:
+    def check(self, model: dict) -> list:
+        """Problems with a `models` row (models.get_model shape) for this
+        runner; [] = usable. Called by `pm model add/update` and doctor."""
+    def launch(self, model: dict, req: dict) -> dict:
+        """req: {"prompt", "cwd", "session_id", "max_turns", "budget_usd",
+        "allowed_tools", "env"}. Returns {"argv": [...], "env": {...}} for
+        the caller to spawn (as squad_runtime._spawn does); never spawns
+        itself and never sees an API key except via env names."""
+```
+
+`kernel.model_runner(name) -> runner | None`. The registry decides when to
+call it; coordinating the exact call site with the `model-registry` task is
+open question 11. Built-in runner names (`agent`) can't be taken.
+
+### 7.6 Test runners
+
+`test_cmd` is a shell string run by `gitops._run_cmd(cwd, cmd, timeout)` in
+`gitops.merge_branch`, `run_tests_in_worktree`, `run_tests_on_merge` and
+`test_cli.cmd_test`. A test runner wraps that run:
+
+```python
+api.test_runner("pytest-summary", run)
+
+def run(cwd: str, test_cmd: str, timeout: float) -> dict:
+    """Must return at least {"returncode": int, "output": str, "seconds":
+    float} (the _run_cmd shape); may add "summary": {"passed", "failed",
+    "skipped", "failures": [...]} which pm test --json and merge events
+    pass through."""
+```
+
+Selection: project pref `tests.runner` (`pm prefs set tests.runner
+pytest-summary`); unset = today's behaviour. If the named runner isn't
+mounted, or raises, pm warns and runs `test_cmd` the plain way, so a broken
+runner never turns into a false pass or a blocked merge. The call site
+(one indirection in `gitops`) is open question 10.
+
+### 7.7 Unmount callbacks
+
+`api.on_unmount(func)` with `func() -> None`: close files, stop threads.
+Called (guarded) before the plugin's registrations are removed.
+
+## 8. The `pm plugin` CLI (for the plugin-cli task)
+
+```
+pm plugin list [--all]                 name, version, origin, state, provides, path
+pm plugin show NAME                    manifest, record, last error, settings
+pm plugin add PATH [--enable] [--replace]
+pm plugin remove NAME                  user origin only: disable + delete the copy
+pm plugin enable NAME [--origin builtin|user|project]
+pm plugin disable NAME [--project]
+pm plugin config NAME [KEY [VALUE|--unset]] [--global]
+pm plugin check PATH                   validate a manifest, import it in isolation
+pm plugin doctor                       load everything enabled, report problems, tail the log
+```
+
+All accept `--json`. `enable` resolves `NAME` across origins and refuses if
+ambiguous without `--origin`; it prints which other plugins must also be
+enabled for `requires`, but never enables them itself (trust is explicit).
+
+### As implemented (`pmtool/plugin_cli.py`)
+
+The plugin-cli task changed a few points of the sketch above:
+
+```
+pm plugin list [--all]                 name, version, origin, enabled, status, provides
+pm plugin info NAME [--origin O]       manifest, enable record, settings, last error
+pm plugin add PATH [--link] [--enable] [--replace] [--yes]
+pm plugin enable NAME [--origin O] [--yes]
+pm plugin disable NAME [--this-project]
+pm plugin remove NAME
+pm plugin doctor [--log]
+```
+
+- `info`, not `show`. `config` and `check` are not written yet.
+- `add --link` symlinks the directory instead of copying it. The digest pin
+  still applies, so after editing a linked plugin it is `changed` until
+  `pm plugin enable NAME` is run again. A copy skips `.git`, `__pycache__`
+  and `*.pyc`. A directory over the 2 MiB digest cap is refused.
+- `enable NAME` **does** enable the plugins NAME `requires` (recursively,
+  each pinned like NAME), after checking that all of them are installed,
+  usable and in range, and before writing anything. The output lists them
+  (`greet requires base; enabling it too: base 1.0.0 (user, was
+  available)`). Nothing is prompted. The trust gate below covers the
+  dependencies too.
+- `disable NAME` first disables the enabled plugins that depend on NAME,
+  directly or not, furthest first, and lists them. `--this-project`
+  writes the project layer for `-p/--project` (or the detected project).
+  It is not called `--project` because `-p/--project NAME` is pm's global
+  option.
+- `remove NAME` only removes user plugins (`<pm home>/plugins/NAME`). If
+  NAME's enable record pins the user copy, it disables NAME and its
+  dependants and drops the record. NAME stays in `plugins.disabled`, so a
+  built-in or project copy of the same name doesn't start running in its
+  place. A linked plugin only loses its link. `plugin-data/NAME` is kept.
+- `doctor` mounts everything enabled, in-process. It reports load errors,
+  `changed`/`incompatible` plugins, missing, disabled or out-of-range
+  dependencies, and conflicts. A conflict is two enabled plugins declaring
+  the same command, model runner or test runner, or a plugin command that
+  is a built-in pm command. Routes are namespaced per plugin (7.3), so they
+  can't collide. Invalid manifests of plugins that aren't enabled, manifest
+  warnings and slow `setup` come out as warnings. Doctor exits 1 when it
+  finds a problem (2 stays for pm's own errors, as with `pm test`). With
+  `PM_NO_PLUGINS=1` it only resolves, without importing anything.
+- Trust gate (rule 4, open question 9 not answered yet): `add` and
+  `enable` refuse when `CLAUDECODE` is set or stdin is not a TTY, unless
+  `--yes` ("I am the user") is passed. `plugin_cli.TRUST_OVERRIDE` replaces
+  the whole check: `True` allows, `False` always refuses (even with
+  `--yes`), and `None` is the rule above. Tests set it to `True`. Note that
+  an agent allowed `Bash(pm *)` can pass `--yes` too, so the flag is an
+  honour system. If question 9's answer is "agents must never enable", drop
+  `--yes` or set the override to `False` for `CLAUDECODE` sessions.
+
+## 9. Built-in features as plugins later
+
+Built-ins ship in `pmtool/plugins/builtin/<name>/` with
+`"default_enabled": true`. Two candidates, chosen because they are leaf
+features that nothing else depends on:
+
+**Burn-up graph** (`pmtool/burnup.py`):
+today it is spread over `burnup.py` (pure computation over events:
+`burnup(conn, project, sprint=None, now=None)`, `fmt_text`),
+`stats_cli.py` (`pm stats --burnup`), `server.py` (`_burnup`,
+`/api/burnup`, `_route_exists`), `static/burnup.js` (+ its
+`modulepreload` in `index.html`, import and `onEvents` wiring in `app.js`,
+call from `sprint.js`) and burn-up rules in `app.css`. As a plugin
+`builtin/burnup/`: `burnup.py` moves in unchanged; `api.route("GET", "",
+...)` serves it; `static/burnup.js` moves to the plugin's `static/` and
+mounts into a sprint-strip slot from the registries; `pm stats --burnup`
+stays as a thin shim that calls the plugin (or says "burnup plugin is
+disabled"), since plugins can't add options to core commands.
+`/api/burnup` stays as a legacy alias for one release (a built-in-only
+manifest field `legacy_routes`).
+
+**Git links** (`pmtool/gitlinks.py`):
+`gitlinks.api(conn, parts, hint)` is already a route handler in all but
+name (served as `/api/code/<project>[/<slug>]`), and `static/code.js` is a
+self-contained board module. It keeps caches with a TTL and an event
+signature; as a plugin it can instead `api.on_event(["merge", "push",
+"update", "status"], ...)` in the server context to clear its cache
+(`gitlinks.clear_cache()`).
+
+Preconditions for either move: the conflict-free-lists registries have
+landed (so a plugin module can occupy a board slot), the kernel is stable,
+and the feature's tests move to `tests/test_plugin_builtin_<name>.py`
+unchanged except for imports. A user who wants a different burn-up writes a
+plugin with `"replaces": ["burnup"]`: when both are enabled the built-in
+goes to state `replaced` and doesn't mount.
+
+## 10. Versioning
+
+Three independent version numbers:
+
+1. **Manifest schema** (`"manifest": 1`). The kernel lists the versions it
+   reads (`MANIFEST_VERSIONS = (1,)`). New optional fields don't bump it;
+   unknown fields are ignored with a `doctor` warning. A change that alters
+   the meaning of an existing field bumps it, and the kernel keeps reading
+   the old one.
+2. **pm version range** (`"pm": ">=0.2.0,<0.4"`), checked against
+   `pmtool.__version__` (currently `0.2.0`). Grammar: comma-separated
+   clauses, each an operator in `>= > <= < == !=` followed by a dotted
+   number (`1`, `1.2`, `1.2.3`; missing parts are 0). No pre-release tags.
+   Out of range: state `incompatible`, not mounted. The same grammar is used
+   for `requires` ranges against other plugins' `version`.
+3. **Plugin API version** (`"api": 1`). The kernel supports
+   `API_VERSIONS = (1,)` and exports `pmtool.plugins.API_VERSION = 1`.
+   Additive changes (new `PluginAPI` methods, new keys in `req`/`event`
+   dicts) don't bump it. Removing or changing a signature bumps it to 2, and
+   the kernel keeps an adapter for `api: 1` for at least one minor pm
+   release.
+
+Plugins should depend only on `PluginAPI`, `HookContext`, `Request`,
+`Veto`, the `cli.Context` handed to commands, and the documented storage
+functions of `docs/storage.md`. Importing other `pmtool` internals works
+(it's all local Python) but is unsupported across pm versions.
+
+## 11. A minimal complete plugin: `freeze`
+
+Blocks merges in a project while it is frozen. Exercises a command, a
+vetoing hook, an event hook and project-scoped settings. It would live in
+`examples/plugins/freeze/` and install with
+`pm plugin add examples/plugins/freeze --enable`.
+
+`examples/plugins/freeze/pm-plugin.json`:
+
+```json
+{
+  "manifest": 1,
+  "name": "freeze",
+  "version": "1.0.0",
+  "description": "Refuse merges into a project while it is frozen.",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "provides": {
+    "commands": ["freeze"],
+    "hooks": ["before_merge", "event:merge"]
+  },
+  "settings": {
+    "frozen": {"type": "boolean", "default": false, "scope": "project",
+               "description": "Refuse merges in this project"},
+    "reason": {"type": "string", "default": "", "scope": "project",
+               "max_length": 200}
+  }
+}
+```
+
+`examples/plugins/freeze/plugin.py`:
+
+```python
+"""pm plugin `freeze`: `pm freeze on|off|status`; merges are refused while on."""
+
+from pmtool.plugins import Veto
+
+
+def setup(api):
+    def cmd_freeze(ctx, args):
+        ctx.require_project()
+        if args.state in ("on", "off"):
+            api.set_setting(ctx.conn, "frozen", args.state == "on",
+                            project=ctx.project)
+            api.set_setting(ctx.conn, "reason",
+                            args.reason if args.state == "on" else None,
+                            project=ctx.project)
+        s = api.settings(ctx.conn, ctx.project)
+        text = "%s is %s" % (ctx.project,
+                             "frozen" if s["frozen"] else "not frozen")
+        if s["frozen"] and s["reason"]:
+            text += ": " + s["reason"]
+        return ({"project": ctx.project, "frozen": s["frozen"],
+                 "reason": s["reason"]}, text)
+
+    def configure(p):
+        p.add_argument("state", nargs="?", default="status",
+                       choices=("on", "off", "status"))
+        p.add_argument("--reason", default="",
+                       help="why (shown when a merge is refused)")
+
+    def refuse_when_frozen(hctx, req):
+        s = api.settings(hctx.conn, req["project"])
+        if s["frozen"]:
+            return Veto("%s is frozen%s; run `pm freeze off` to thaw"
+                        % (req["project"],
+                           " (%s)" % s["reason"] if s["reason"] else ""))
+        return None
+
+    def note_merge(hctx, event):
+        api.log("merged %s into %s" % (event["data"].get("branch"),
+                                       event["data"].get("base")))
+
+    api.command("freeze", cmd_freeze, "freeze or thaw merges in a project",
+                configure=configure)
+    api.before_merge(refuse_when_frozen, timeout=2.0)
+    api.on_event("merge", note_merge)
+```
+
+Session:
+
+```
+$ pm freeze on --reason "release candidate"
+claude-pm is frozen: release candidate
+$ pm merge fix-login
+pm: error: merge refused by plugin freeze: claude-pm is frozen (release candidate); run `pm freeze off` to thaw
+$ pm freeze off
+claude-pm is not frozen
+```
+
+Tests (`tests/test_plugin_example_freeze.py`) set `PM_DB` and `PM_HOME` to
+temp paths, `pm plugin add` the example with the TTY check bypassed by a
+test-only kernel flag, and drive `cli.main` as the existing CLI tests do.
+
+## 12. Claude-Code-style `hooks.json` bridge
+
+A built-in plugin `pmtool/plugins/builtin/hooks-bridge/` (not
+default-enabled) runs command hooks written in the Claude Code `hooks.json`
+layout:
+
+```json
+{
+  "hooks": {
+    "PostEvent": [
+      {"matcher": "merge|push",
+       "hooks": [{"type": "command",
+                  "command": "$PM_PLUGIN_ROOT/notify.sh", "timeout": 30}]}
+    ],
+    "PreMerge": [
+      {"hooks": [{"type": "command", "command": "./scripts/release-gate.sh"}]}
+    ],
+    "PreRunStart": [
+      {"matcher": ".*", "hooks": [{"type": "command", "command": "check-budget"}]}
+    ]
+  }
+}
+```
+
+- **Event names**: `PostEvent` (each committed event, via `api.on_event("*")`),
+  `PreMerge` (via `api.before_merge`) and `PreRunStart` (via
+  `api.before_run_start`). Other Claude Code event names (`PreToolUse`,
+  `Stop`, ...) are ignored with a `doctor` warning, so a file can be shared.
+- **Matcher**: a regular expression `re.fullmatch`ed against the **event
+  kind** (`merge`, `status`, `sprint_close`, ...; for `PreMerge` the kind is
+  `merge` or `integrate`, for `PreRunStart` it is `run_start`). Missing or
+  `""` or `"*"` matches everything.
+- **Only `type: "command"`** entries run; other types are skipped with a
+  warning.
+- **Input**: JSON on stdin: `{"hook_event_name", "project", "cwd",
+  "event"}` for `PostEvent` (the event row), `{"hook_event_name", "project",
+  "cwd", "request"}` for the `Pre*` ones (the `req` dict of 7.2).
+  Environment: `PM_PROJECT`, `PM_EVENT_KIND`, `PM_PLUGIN_ROOT` (directory
+  of the hooks file), and `CLAUDE_PROJECT_DIR` (repo root, or the cwd) for
+  compatibility.
+- **Run**: `shell=True` in the repo root (CLI) or the hooks file's directory
+  (server), new process group, `timeout` seconds (default 30 for
+  `PostEvent`, 10 for `Pre*`, max 120), killed on timeout, output capped at
+  `gitops.OUTPUT_LIMIT`.
+- **Exit codes** as in Claude Code: `0` ok; `2` blocks a `Pre*` (stderr is
+  the reason shown in the veto); any other code is a non-blocking error
+  (logged). JSON on stdout `{"decision": "block", "reason": "..."}` also
+  blocks. For `PostEvent`, exit 2 is just logged. Timeouts and crashes are
+  `on_error="allow"` unless the entry sets `"on_error": "deny"` (a pm
+  extension).
+- **Which files**: only files in the bridge's `files` setting, each
+  `{"path": absolute path, "digest": "sha256:..."}`, added with the
+  bridge's own command `pm hooks add PATH` (which computes the digest and,
+  like `pm plugin add`, refuses without a TTY or with `CLAUDECODE` set;
+  `pm hooks list|remove PATH` too). A plain path written with
+  `pm plugin config hooks-bridge files` is unpinned and skipped; a changed
+  file is skipped until re-added. Exit codes other than 0 and 2, and
+  failures to start, count as crashes (so `"on_error": "deny"` applies).
+  `PostEvent` commands also stop being waited for at the flush budget. Typical: `<pm home>/hooks.json` and `<repo>/.pm/hooks.json`. A
+  repo's hooks file is never picked up just by existing.
+
+## 13. Implementation order
+
+1. **kernel** (`manifest.py`, `state.py`, `kernel.py`, `api.py`, `boot.py`,
+   `__init__.py`): discovery, validation, resolution, mount/unmount, guards,
+   settings, commands. Tests with fixture plugins in a temp dir. Needs open
+   questions 1 and 2.
+2. **CLI** (`plugin_cli.py`): section 8. Needs 8 and 9.
+3. **hooks**: event observer + flush, before hooks, the bridge plugin, the
+   `freeze` example. Needs 2, 3, 4, 5.
+4. **board**: routes, static, `/api/plugins`, the board loader. Needs 6 and
+   7, or the conflict-free-lists registries.
+5. Later: test runners (10), model runners (11), moving burn-up/git links.
+
+## Open questions for the supervisor
+
+These need a change outside the squad's files, or a product decision. Line
+numbers are against `2f00c57`.
+
+1. **CLI startup hook** (`pmtool/cli.py`, `build_parser`, after the
+   `for mod in PLUGINS:` loop, line 1427, before `return parser`):
+
+   ```python
+       from pmtool.plugins import boot
+       boot.mount_cli(sub)
+   ```
+
+   A local import keeps `import pmtool.cli` free of plugin code.
+   `boot.mount_cli` never raises.
+
+2. **CLI flush point** (`pmtool/cli.py`, `main`, line 1455): rename the
+   current `main` to `_main` and add:
+
+   ```python
+   def main(argv=None):
+       try:
+           return _main(argv)
+       finally:
+           from pmtool.plugins import boot
+           boot.flush_events("cli")
+   ```
+
+   This runs after the output is written and on error paths too (a failed
+   command may have committed events). It is also where before-hook
+   `PMError`s already flow through `_fail` unchanged.
+
+3. **Event observer in `db._log`** (`pmtool/db.py`, line 433): a
+   module-level `_on_log = None` next to `_log`, and after the `INSERT`
+   (before `return cur.lastrowid`):
+
+   ```python
+       if _on_log is not None:
+           _on_log(cur.lastrowid, kind)
+   ```
+
+   The kernel sets `db._on_log = boot.note_event` only while an event hook
+   is mounted. `boot.note_event` only appends to a thread-local list and
+   never raises. OK to put this in `db.py`, or would you rather put it in
+   `log_event` only (it would miss the `_log` calls inside larger
+   transactions, e.g. `prefs.set_pref`, `models.add_model`)?
+
+4. **Merge and run-start veto points**:
+   - `pmtool/cli.py`, `cmd_merge`, after the `_merge_guard(t)` block
+     (line 1253) and before `if getattr(args, "into", None):`:
+
+     ```python
+         from pmtool.plugins import boot
+         boot.before_merge(ctx, t, args)
+     ```
+
+     (`boot.before_merge` builds the `req` of 7.2 from `t` and `args`,
+     including `target` = `args.into` or the base, and raises `PMError` on a
+     veto.)
+   - `pmtool/squad_merge.py`, `cmd_integrate`, right before
+     `r = gitops.merge_branch(root, base, sbranch, ...)` (line 150):
+     `boot.before_merge(ctx, None, args, branch=sbranch, target=base,
+     squad=sq["name"])` with `kind = "integrate"`.
+   - `pmtool/runs_cli.py`, `cmd_run_start`, after `t = cli._get_task(...)`
+     (line 29): `boot.before_run_start(ctx, t, args)`. (`runs.start_run`
+     has no `ctx` and is only called from here.)
+
+   Should integrate (`pm squad integrate`) be vetoable at all, or only task
+   merges?
+
+5. **Does `pm merge --force` bypass plugin vetoes?** Proposal: no;
+   `--force` keeps its current meaning (skip `_merge_guard` only), and a
+   user who needs to bypass a plugin disables it (`pm plugin disable NAME
+   --project`). Alternative: a separate `--no-hooks` flag.
+
+6. **Server mounting** (`pmtool/server.py`), unless the conflict-free-lists
+   registries cover it first:
+   - `BoardServer.__init__`, after `self.url = ...` (line 217):
+     `from pmtool.plugins import boot; boot.mount_server(self)` (two lines).
+   - `_api_get`, first lines (line 411, before the `_route_exists` check):
+
+     ```python
+             if parts and parts[0] == "plugins":
+                 return boot.api(self, "GET", parts[1:], query, None)
+     ```
+
+   - `_post` and `_put`, before the 404/405 branches (lines 348 and 361):
+
+     ```python
+             if parts and parts[0] == "plugins":
+                 self._check_origin()
+                 status, obj = boot.api(self, self.command, parts[1:], {},
+                                        self._read_json())
+                 self._send_json(status, obj)
+                 return
+     ```
+
+   - `_route_exists` (line 619): `or parts[0] == "plugins"`; `_allow_header`:
+     `"GET, HEAD, POST, PUT"` for `/api/plugins/...`.
+   - `_static` (line 600), first line:
+     `full = boot.resolve_static(path) if path.startswith("/plugins/") else resolve_static("/" if _is_page_route(path) else path)`
+     (`boot.resolve_static` calls `server.resolve_static(rest,
+     root=<plugin>/static)`).
+   - `_dispatch` (line 276): add `finally: boot.flush_events("server")` and
+     a rate-limited `boot.sync()`.
+   - `app.js`: the loader of 7.4 (board task, in `static/`, outside our
+     files).
+
+7. **Reserved pref namespace**: `PUT /api/prefs` (`server._put_prefs`, after
+   the required-field checks, line 585) and `pm prefs set|unset`
+   (`prefs_cli.py`) should refuse keys starting with `plugins.`:
+   `if str(body["key"]).startswith("plugins."): raise HTTPError(403,
+   "plugin trust is managed with `pm plugin`", field="key")`. Otherwise a
+   web page or an agent with `Bash(pm *)` could write the enable records.
+   (`plugin.<name>.*` settings stay editable.) Alternatively enforce it in
+   `prefs.set_pref` with an `allow_reserved=False` parameter the kernel
+   passes as True.
+
+8. **Register `pm plugin`**: add `"pmtool.plugin_cli"` to `cli.PLUGINS`
+   (line 37). And README: `tests/test_readme.py` requires every `docs/`
+   file and every subcommand to be named in `README.md`, which is outside
+   the squad's files. **This task's `docs/plugins/design.md` already makes
+   `test_docs_are_mentioned` fail** until README gets a line such as
+   (in the docs list, after the `docs/storage.md` entry, line 408):
+   `- \`docs/plugins/design.md\`: design of the plugin system (kernel, manifest, trust model, extension points); not implemented yet.`
+   The plugin-cli task will need the same for `pm plugin`. Who edits
+   README: the supervisor at merge, or may the squad touch those lines?
+
+9. **Agents and trust**: OK that `pm plugin add|enable` refuse when stdin
+   is not a TTY or `CLAUDECODE` is set? It means the PM (Claude) can never
+   enable a plugin on the user's behalf; the user runs it with `!`. Is a
+   `--i-trust-this` escape hatch wanted, or is that the point?
+
+10. **Test runner call site**: proposal: `gitops.TEST_RUNNER = None` plus a
+    `gitops.run_tests(cwd, cmd, timeout)` that calls it when set (falling
+    back to `_run_cmd`), used in `merge_branch` (line 849),
+    `run_tests_in_worktree`, `run_tests_on_merge` and `test_cli.cmd_test`
+    (line 65). The CLI sets it per process from the project's `tests.runner`
+    pref. OK, or should `test_cmd` itself name the runner (e.g.
+    `runner:pytest-summary -q`)?
+
+11. **Model runner contract**: the `model-registry` task (in
+    `pmtool/models.py`) defines what non-`agent` runners are. Is the
+    `check(model)` / `launch(model, req) -> {argv, env}` shape of 7.5
+    compatible with its plan, and should `models._clean` accept only
+    built-in or mounted runner names?
+
+12. **Event kinds for plugins**: v1 adds none (enable/disable log
+    `pref_set`). Do you want `plugin_veto` (a merge or run start refused by
+    a plugin, on the task) in the feed? It needs a sentence in
+    `static/feed.js` and possibly `TASK_KINDS` in `static/poll.js`.
+
+13. **Naming**: rename `cli.PLUGINS` (built-in command modules) to
+    `cli.COMMAND_MODULES` to avoid confusion with this system? Purely
+    cosmetic; the doc works either way.
+
+14. **`<pm home>` helper**: `server.state_dir()` holds the `$PM_HOME` / DB
+    dir rule. The kernel shouldn't import `server` (it imports `cli`, which
+    will import the kernel). Move `state_dir()` to `pmtool/storage.py` or
+    `db.py`, or let the kernel keep its own three-line copy?
