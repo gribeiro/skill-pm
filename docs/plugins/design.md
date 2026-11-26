@@ -68,6 +68,7 @@ pmtool/plugins/manifest.py        load + validate pm-plugin.json (no imports)
 pmtool/plugins/kernel.py          discover, resolve, mount, unmount, dispatch
 pmtool/plugins/state.py           enable/disable records (prefs), digests
 pmtool/plugins/api.py             PluginAPI, HookContext, Request objects
+pmtool/plugins/hooks.py           event observer + flush, before hooks (7.2)
 pmtool/plugins/builtin/<name>/    plugins shipped with pm (hooks-bridge, ...)
 pmtool/plugin_cli.py              `pm plugin ...`
 examples/plugins/freeze/          the minimal plugin of section 11
@@ -478,8 +479,12 @@ roll back. The design:
    would let thread B look for thread A's not-yet-committed rows).
 3. At a flush point, `boot.flush_events(context)` takes the list, opens a
    fresh connection, and reads `SELECT * FROM events WHERE id IN (...)`.
-   Rolled-back inserts are simply absent, and `events.id` is `AUTOINCREMENT`,
-   so an id is never reused by another row. What is found is dispatched in
+   Rolled-back inserts are simply absent. (Implementation note: a rollback
+   also rolls back `sqlite_sequence`, so sqlite can hand a rolled-back id
+   to the next insert, possibly another process's. The observer therefore
+   passes the kind too, `_on_log(cur.lastrowid, kind)`, and a row whose
+   kind doesn't match what was noted is skipped. `note_event(id)` without a
+   kind still works.) What is found is dispatched in
    id order to the matching hooks, in plugin dependency order.
 4. Flush points: the end of `cli.main` (after the output is written, so
    hooks don't delay what the user sees, and on the error path too, since a
@@ -492,7 +497,8 @@ drag in the server. Events written by code that never reaches a flush point
 (scripts calling `pmtool.db` directly) are not dispatched; that is
 acceptable for v1.
 
-Limits: per-hook `timeout` (default 5 s, max 60 s); a total budget of 15 s
+Limits: per-hook `timeout` (default 5 s, max 60 s, and never more than
+what is left of the flush budget); a total budget of 15 s
 per flush, after which remaining dispatches are skipped and logged; events
 logged *by hooks* during a flush are not dispatched again (no feedback
 loops in v1); at most 1000 ids per flush (older ones dropped with a log
@@ -542,6 +548,15 @@ Semantics:
   `on_error="deny"` makes it fail closed with `Veto("plugin NAME failed:
   ...")`, for policy plugins that must not be bypassed by crashing.
 - `timeout` default 10 s, max 120 s.
+- Implementation: `boot.before(point, req, context)` returns None or the
+  `Veto` (with `.plugin`); `boot.before_merge(ctx, task, args, kind=...,
+  branch=..., target=..., squad=...)` and `boot.before_run_start(ctx,
+  task, args)` build `req` and raise the `PMError`. A failure of the plugin
+  system itself (not of a hook) allows.
+- Hook failures go to the plugins log and the plugin's `error` (rewritten
+  to `status.json` after the flush or before-call). Logging them as
+  `plugin_error` events too is implemented behind
+  `hooks.PLUGIN_ERROR_EVENTS` (off; open question 12).
 - Whether `pm merge --force` bypasses vetoes is open question 5 (proposal:
   no; `--force` only skips `cli._merge_guard`).
 
@@ -892,10 +907,15 @@ layout:
   blocks. For `PostEvent`, exit 2 is just logged. Timeouts and crashes are
   `on_error="allow"` unless the entry sets `"on_error": "deny"` (a pm
   extension).
-- **Which files**: only files added explicitly with
-  `pm plugin config hooks-bridge files` (a list of absolute paths), each
-  pinned by digest exactly like a plugin; a changed file is skipped until
-  re-added. Typical: `<pm home>/hooks.json` and `<repo>/.pm/hooks.json`. A
+- **Which files**: only files in the bridge's `files` setting, each
+  `{"path": absolute path, "digest": "sha256:..."}`, added with the
+  bridge's own command `pm hooks add PATH` (which computes the digest and,
+  like `pm plugin add`, refuses without a TTY or with `CLAUDECODE` set;
+  `pm hooks list|remove PATH` too). A plain path written with
+  `pm plugin config hooks-bridge files` is unpinned and skipped; a changed
+  file is skipped until re-added. Exit codes other than 0 and 2, and
+  failures to start, count as crashes (so `"on_error": "deny"` applies).
+  `PostEvent` commands also stop being waited for at the flush budget. Typical: `<pm home>/hooks.json` and `<repo>/.pm/hooks.json`. A
   repo's hooks file is never picked up just by existing.
 
 ## 13. Implementation order
@@ -949,7 +969,7 @@ numbers are against `2f00c57`.
 
    ```python
        if _on_log is not None:
-           _on_log(cur.lastrowid)
+           _on_log(cur.lastrowid, kind)
    ```
 
    The kernel sets `db._on_log = boot.note_event` only while an event hook
