@@ -5,6 +5,7 @@
 //   board.js   header pickers, lanes, cards, drag and drop
 //   detail.js  the task detail sheet and edit() (optimistic writes)
 //   squads.js  the /squads overview and the squad filter
+//   needs.js   needs-you reasons, the `pm status` ranking, the strip
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
   state, ui, $

@@ -8,6 +8,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <link rel="modulepreload" href="/core.js">
+<link rel="modulepreload" href="/needs.js">
 <link rel="modulepreload" href="/detail.js">
 <link rel="modulepreload" href="/squads.js">
 <link rel="modulepreload" href="/board.js">
@@ -53,6 +54,7 @@
       <p id="squad-missing-text"></p>
       <p><a href="/squads" data-route>See all squads</a></p>
     </div>
+    <section class="needs-strip" id="needs-strip" aria-labelledby="needs-strip-title" hidden></section>
     <div class="board" id="board" aria-label="Task lanes"></div>
     <section id="squads-view" aria-label="Squads" hidden>
       <div class="empty" id="squads-empty" hidden>
@@ -73,7 +75,7 @@
       <button type="button" class="icon" id="detail-close" aria-label="Close details">&times;</button>
     </div>
     <p class="mono muted" id="detail-id"></p>
-    <p class="needs-badge" id="detail-needs" hidden>Needs you</p>
+    <p class="needs-badge" id="detail-needs" hidden></p>
     <div class="controls">
       <label>Status <select id="detail-status"></select></label>
       <label>Priority <select id="detail-priority"></select></label>
