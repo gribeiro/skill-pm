@@ -6,8 +6,9 @@ root and classifies it:
 
 ``active``    its task is ``in_progress`` in the DB (never touched)
 ``squad``     the integration worktree (``_squad-NAME``, or any worktree on
-              ``squad/NAME``) of a squad that still exists (never touched;
-              once the squad is removed it is classified like any other)
+              ``squad/NAME``) of a squad that still exists (never touched
+              unless ``--squads`` is given; once the squad is removed it is
+              classified like any other)
 ``dirty``     uncommitted or untracked changes
 ``gone``      its branch was deleted, or git reports it prunable
 ``merged``    its branch (or detached HEAD) is fully merged into the base
@@ -16,8 +17,17 @@ root and classifies it:
 Without ``--apply`` nothing changes. With ``--apply`` only ``merged`` and
 ``gone`` worktrees are removed (``git worktree remove``, never forced, then
 ``git worktree prune``), empty parent directories under the root are
-deleted, merged ``pm/*`` branches are deleted with ``git branch -d`` and a
-``gc`` event is logged. Standard library only.
+deleted (the project directory itself too, when it ends up empty:
+``removed_root``), merged ``pm/*`` branches are deleted with
+``git branch -d`` and a ``gc`` event is logged.
+
+``--squads`` also considers ``squad`` worktrees: one is removable
+(``retire: true``) when its branch has no commits that the base lacks, it is
+clean, and no task of the squad is ``in_progress`` or ``review``; otherwise
+``reason`` says why it is kept. With ``--apply`` only the worktree goes: the
+squad, its tasks and the ``squad/NAME`` branch stay, and the next
+``pm merge --into squad/NAME`` re-creates the worktree from the branch.
+Standard library only.
 """
 
 import os
@@ -62,6 +72,49 @@ def _squad_names(ctx):
         return set()
     from pmtool import squads
     return {s["name"] for s in squads.list_squads(ctx.conn, ctx.project)}
+
+
+def squad_of(wt, squad_names):
+    """Name of the existing squad whose integration worktree ``wt`` is."""
+    branch = wt["branch"] or ""
+    if branch.startswith("squad/") and branch[len("squad/"):] in squad_names:
+        return branch[len("squad/"):]
+    name = os.path.basename(wt["path"].rstrip(os.sep))
+    if name.startswith("_squad-") and name[len("_squad-"):] in squad_names:
+        return name[len("_squad-"):]
+    return None
+
+
+def _busy_squads(ctx):
+    """Squads with a task in ``in_progress`` or ``review``."""
+    if db.get_project(ctx.conn, ctx.project) is None:
+        return set()
+    busy = set()
+    for status in ("in_progress", "review"):
+        for t in db.list_tasks(ctx.conn, ctx.project, status=status):
+            if t.get("squad"):
+                busy.add(t["squad"])
+    return busy
+
+
+def squad_retire_reasons(repo, base, wt, squad, busy_squads):
+    """Why squad integration worktree ``wt`` must stay ([] = removable)."""
+    reasons = []
+    if squad in busy_squads:
+        reasons.append("squad has work in progress")
+    if wt["prunable"] or not os.path.isdir(wt["path"]):
+        return reasons
+    if gitops.worktree_dirty(wt["path"]):
+        reasons.append("dirty")
+    ref = wt["branch"] or wt["head"]
+    if not ref or (wt["branch"] and
+                   not gitops.branch_exists(repo, wt["branch"])):
+        reasons.append("branch %s missing" % (wt["branch"] or "(detached)"))
+        return reasons
+    ahead = gitops.branch_commits(repo, base, ref)
+    if ahead:
+        reasons.append("ahead of %s by %d" % (base, ahead))
+    return reasons
 
 
 def is_squad_worktree(wt, squad_names):
@@ -118,6 +171,8 @@ def cmd_gc(ctx, args):
     here = _real(ctx.repo)
     active_branches, active_slugs = _active_keys(ctx)
     squad_names = _squad_names(ctx)
+    with_squads = bool(getattr(args, "squads", False))
+    busy = _busy_squads(ctx) if with_squads else set()
 
     results = []
     for wt in entries[1:]:
@@ -130,15 +185,28 @@ def cmd_gc(ctx, args):
                 "action": "kept"}
         if state == "squad":
             item["note"] = "squad integration worktree"
+            if with_squads:
+                sq = squad_of(wt, squad_names)
+                reasons = squad_retire_reasons(main_wt, base, wt, sq, busy)
+                item["squad"] = sq
+                item["retire"] = not reasons
+                item["reason"] = "; ".join(reasons) or None
         if os.path.isdir(path) and (here == path or _under(here, path)):
             item["note"] = "current worktree"
         results.append(item)
 
-    pruned = False
+    def removable(item):
+        if item.get("note") == "current worktree":
+            return False
+        if item.get("retire"):
+            return True
+        return item["state"] in REMOVABLE and not item.get("note")
+
+    pruned = removed_root = False
     branches_deleted = []
     if args.apply:
         for item in results:
-            if item["state"] not in REMOVABLE or item.get("note"):
+            if not removable(item):
                 continue
             path = item["path"]
             try:
@@ -156,6 +224,12 @@ def cmd_gc(ctx, args):
             _remove_empty_parents(_real(path), root_dir)
         gitops.prune_worktrees(main_wt)
         pruned = True
+        try:
+            if os.path.isdir(root_dir) and not os.listdir(root_dir):
+                os.rmdir(root_dir)
+                removed_root = True
+        except OSError:
+            pass
         for item in results:
             b = item["branch"]
             if (item["action"] != "removed" or not b or
@@ -176,16 +250,23 @@ def cmd_gc(ctx, args):
                         if i["action"] == "removed"],
             "branches_deleted": branches_deleted,
             "kept": len([i for i in results if i["action"] == "kept"]),
+            "squads": with_squads,
+            "removed_root": removed_root,
         })
 
     data = {"project": ctx.project, "root": root_dir, "base": base,
             "apply": bool(args.apply), "worktrees": results,
-            "pruned": pruned}
+            "squads": with_squads, "pruned": pruned,
+            "removed_root": removed_root}
     lines = []
     for i in results:
         extra = ""
         if i.get("note"):
             extra = "  (%s)" % i["note"]
+        if i.get("reason"):
+            extra += "  kept: %s" % i["reason"]
+        elif i.get("retire") and i["action"] != "removed":
+            extra += "  removable (branch merged into %s)" % base
         if i.get("branch_deleted"):
             extra += "  (branch deleted)"
         if i.get("error"):
@@ -195,8 +276,13 @@ def cmd_gc(ctx, args):
                                              i["path"], extra))
     if not results:
         lines.append("no worktrees under %s" % root_dir)
-    elif not args.apply and any(i["state"] in REMOVABLE for i in results):
+    elif not args.apply and any(removable(i) for i in results):
         lines.append("(dry run; pass --apply to remove merged/gone worktrees)")
+    if removed_root:
+        lines.append("removed empty directory %s" % root_dir)
+    if not with_squads and any(i["state"] == "squad" for i in results):
+        lines.append("(squad integration worktrees are kept; pass --squads "
+                     "to remove merged ones)")
     return data, "\n".join(lines)
 
 
@@ -205,6 +291,14 @@ def register(subparsers):
                         "remove worktrees whose branches are merged or gone")
     p.add_argument("--apply", action="store_true",
                    help="really remove merged/gone worktrees")
+    p.add_argument("--squads", action="store_true",
+                   help="also remove integration worktrees (_squad-NAME) of "
+                        "existing squads whose squad/NAME branch is fully "
+                        "merged into the base, that are clean, and whose "
+                        "squad has no in_progress/review task; keeps the "
+                        "squad, its tasks and the branch (the next "
+                        "`pm merge --into squad/NAME` re-creates the "
+                        "worktree)")
     p.add_argument("--root", metavar="DIR",
                    help="worktree root (default: "
                         "~/projects/.pm-worktrees/<project>)")

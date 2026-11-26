@@ -190,6 +190,37 @@ class GCTest(CLITestCase):
         self.assertTrue(os.path.isdir(path))
         self.assertIn("pm/u", git(self.repo, "branch"))
 
+    def test_empty_project_dir_removed(self):
+        path = self.add_wt("m")
+        d = self.j(*self.G, "gc", "--root", self.root)
+        self.assertFalse(d["removed_root"])  # dry run
+        d = self.j(*self.G, "gc", "--root", self.root, "--apply")
+        self.assertEqual(d["worktrees"][0]["action"], "removed")
+        self.assertTrue(d["removed_root"])
+        self.assertFalse(os.path.exists(self.root))
+        self.assertTrue(os.path.isdir(os.path.dirname(self.root)))
+        self.assertFalse(os.path.exists(path))
+        ev = self.j(*self.G, "log")["events"][0]
+        self.assertTrue(ev["data"]["removed_root"])
+        # Already-gone root: nothing to do, no error.
+        d = self.j(*self.G, "gc", "--root", self.root, "--apply")
+        self.assertFalse(d["removed_root"])
+
+    def test_non_empty_project_dir_kept(self):
+        self.add_wt("m")
+        keep = os.path.join(self.root, "notes.txt")
+        with open(keep, "w") as f:
+            f.write("mine\n")
+        d = self.j(*self.G, "gc", "--root", self.root, "--apply")
+        self.assertEqual(d["worktrees"][0]["action"], "removed")
+        self.assertFalse(d["removed_root"])
+        self.assertTrue(os.path.exists(keep))
+        # An empty project directory with no worktrees at all is removed.
+        os.remove(keep)
+        out = self.ok(*self.G, "gc", "--root", self.root, "--apply")
+        self.assertIn("removed empty directory", out)
+        self.assertFalse(os.path.exists(self.root))
+
     def test_current_worktree_kept(self):
         path = self.add_wt("me")
         d = self.j("--repo", path, "-p", "demo", "gc", "--root", self.root,
