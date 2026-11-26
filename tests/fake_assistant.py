@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""A fake ``claude`` for the PM assistant (tests/test_request_assistant.py
+and the browser checks). Copied to ``<tmp>/bin/claude`` so its command line
+says "claude". It reads its argv like the real one, writes stream-json, and
+makes the ``pm request ...`` calls a real assistant would.
+
+The scenario comes from a marker in the request body (or
+``$FAKE_ASSISTANT_MODE``): ``[ask]`` (questions, then a result after the
+resume), ``[ask2]`` (two rounds), ``[instruction]``, ``[crash]``,
+``[turns]``, ``[garbage]`` (never writes), ``[fixup]`` (writes only when
+nudged), ``[slow]`` (sleeps first; ``$FAKE_ASSISTANT_DELAY`` seconds,
+default 3), ``[hang]`` (waits for a signal). Default: files one task.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+argv = sys.argv[1:]
+prompt = argv[argv.index("-p") + 1]
+resume = "--resume" in argv
+sid = argv[argv.index("--resume" if resume else "--session-id") + 1]
+name = argv[argv.index("--name") + 1]           # ask-<project>-<id>
+project, rid = name[4:].rsplit("-", 1)
+turn = [0]
+rec = os.environ.get("FAKE_CLAUDE_RECORD")
+if rec:
+    with open(rec, "a") as f:
+        f.write(json.dumps({"argv": sys.argv, "cwd": os.getcwd(),
+                            "pm_db": os.environ.get("PM_DB"),
+                            "pid": os.getpid()}) + "\n")
+
+
+def out(ev):
+    ev.setdefault("session_id", sid)
+    sys.stdout.write(json.dumps(ev) + "\n")
+    sys.stdout.flush()
+
+
+def pm(*args, stdin=None):
+    cmd = ["pm", "-p", project] + list(args)
+    turn[0] += 1
+    tid = "t%d" % turn[0]
+    out({"type": "assistant", "parent_tool_use_id": None, "message": {
+        "content": [{"type": "tool_use", "id": tid, "name": "Bash",
+                     "input": {"command": " ".join(cmd)}}]}})
+    r = subprocess.run(cmd, input=stdin, capture_output=True, text=True)
+    out({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": tid,
+         "is_error": r.returncode != 0, "content": r.stdout + r.stderr}]}})
+    if r.returncode:
+        sys.stderr.write("pm failed: %s\n" % r.stderr)
+    return r
+
+
+def say(text):
+    out({"type": "assistant", "parent_tool_use_id": None,
+         "message": {"content": [{"type": "text", "text": text}]}})
+
+
+def result(subtype="success", reason="completed", text="Done.", **extra):
+    ev = {"type": "result", "subtype": subtype,
+          "is_error": subtype != "success", "num_turns": turn[0] + 1,
+          "total_cost_usd": round(0.01 * (turn[0] + 1), 4),
+          "terminal_reason": reason, "result": text,
+          "permission_denials": []}
+    ev.update(extra)
+    out(ev)
+
+
+out({"type": "system", "subtype": "init", "model": "fake",
+     "permissionMode": "dontAsk"})
+show = json.loads(pm("request", "show", rid, "--json").stdout)
+body = show["request"]["body"]
+mode = os.environ.get("FAKE_ASSISTANT_MODE") or (
+    re.search(r"\[(\w+)\]", body) or [None, "direct"])[1]
+if mode == "slow":
+    time.sleep(float(os.environ.get("FAKE_ASSISTANT_DELAY", "3")))
+pm("status", "--json")
+nudged = "You ended without recording anything" in prompt
+
+
+def file_task(slug, title, detail):
+    pm("task", "add", slug, title, "--priority", "P1", "--label",
+       "from-user", "--detail", detail)
+    return slug
+
+
+def finish(understood, tasks=(), instructions=(), answer="",
+           assumptions=()):
+    data = {"understood": understood, "tasks": list(tasks),
+            "instructions": list(instructions), "answer": answer,
+            "assumptions": list(assumptions)}
+    pm("request", "result", rid, "--file", "-", stdin=json.dumps(data))
+    result(text="Recorded the result.")
+
+
+QUESTION = {"questions": [
+    {"header": "Lane", "question": "Which lane should be renamed?",
+     "multi_select": False,
+     "options": [{"label": "Done", "description": "The last lane"},
+                 {"label": "Review", "description": "Waiting on you"}]},
+    {"header": "Where", "question": "Where should the new name show?",
+     "multi_select": True,
+     "options": [{"label": "Board", "description": "The lane heading"},
+                 {"label": "CLI", "description": "pm status output"},
+                 {"label": "Docs", "description": "README"}]}]}
+
+if mode == "crash":
+    sys.stderr.write("Error: something broke inside the fake\n")
+    sys.exit(3)
+if mode == "turns":
+    result("error_max_turns", "max_turns", text=None,
+           errors=["Reached maximum number of turns"])
+    sys.exit(1)
+if mode == "hang":
+    while True:
+        time.sleep(0.1)
+if mode == "garbage" or (mode == "fixup" and not nudged):
+    say("Here is what I'd do: rename the lane. (plain text, not recorded)")
+    result(text="I would rename the Done lane to Shipped.")
+    sys.exit(0)
+if mode in ("ask", "ask2") and show["rounds_left"] > (
+        0 if mode == "ask2" else 1) and not (resume and mode == "ask"):
+    pm("request", "ask", rid, "--file", "-", stdin=json.dumps(QUESTION))
+    result(text="Asked.")
+    sys.exit(0)
+if mode == "instruction":
+    finish("You want the PM to pause work on the export page.",
+           instructions=["Pause work on the export page until the user "
+                         "says otherwise."])
+    sys.exit(0)
+answers = [m for m in show["messages"] if m["kind"] == "answers"]
+picked = answers[-1]["data"]["answers"][0]["selected"] if answers else []
+slug = "rename-%s-lane-r%s" % ((picked or ["done"])[0].lower(), rid)
+file_task(slug, "Rename the %s lane to Shipped" % (picked or ["Done"])[0],
+          "Change the lane's label on the board. Done when the board "
+          "shows Shipped and the tests pass.")
+finish("You want the %s lane renamed to Shipped." % (picked or ["Done"])[0],
+       tasks=[slug], assumptions=["Only the label changes, not the status "
+                                  "name."])

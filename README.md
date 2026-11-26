@@ -161,7 +161,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
-| `pm merge SLUG [--no-tests] [--no-push] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
+| `pm merge SLUG [--no-tests] [--no-push] [--no-serve] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
 | `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
@@ -177,7 +177,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 **`pm merge`** merges a reviewed branch into the base in the main checkout (`--no-ff`), runs `test_cmd` (unless `--no-tests`), and rolls back its own merge if tests fail.
 
-- On success it deletes the branch and its worktree, marks the task done, and pushes the base if `auto_push` is on (`--no-push` skips that once).
+- On success it deletes the branch and its worktree, marks the task done, and pushes the base if `auto_push` is on (`--no-push` skips that once), and restarts the board server if the merge changed its code (`--no-serve` skips that).
 - It refuses if the checkout is dirty, not on the base, or the merge would conflict.
 - It also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; other checks still apply. It closes the task's open worker run as `ok`.
 - `--into squad/NAME` merges into a squad's integration branch instead (see [Integration branches](#integration-branches)).
@@ -227,6 +227,22 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 
+### Requests (Ask the PM)
+
+| command | does |
+|---|---|
+| `pm request add TEXT [--no-assistant]` | file a request to the PM in your own words and start the PM assistant on it (`--no-assistant`: just store it) |
+| `pm request list [--open \| --status S]` | requests, newest first, with what the assistant made of them; `--open`: those waiting on the PM (status `new`) |
+| `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost |
+| `pm request reply ID TEXT` | the PM's reply, shown on the board |
+| `pm request close ID --status planned\|declined\|answered [--task SLUG ...]` | close a request (`--task`: a task it became) |
+| `pm request ask ID --file F\|--data JSON` | assistant only: up to 3 multiple-choice questions for the user (`--file -` reads stdin) |
+| `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions |
+
+- The assistant (`pmtool/assistant.py`, prompt in `pmtool/templates/assistant_prompt.md`) is a headless `claude -p` session started like a squad lead (detached, stream-json log, pid, `--resume`), with Bash limited to `pm *` plus Read, Glob and Grep, the project's repository as its working directory when the board knows it, and the same `PM_DB`. It reads the request and the board, then asks the user multiple-choice questions (at most 2 rounds) or files backlog tasks labelled `from-user` and/or records an instruction for the PM. Its JSON is validated (`pm request ask`/`result` print what's wrong, so it can fix it); a run that ends without writing anything is reminded once, then marked failed.
+- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory).
+- Status: `working` while the assistant has it (running, or waiting on your answer), `new` when it's for the PM (an instruction, a failed assistant run, or `--no-assistant`), `planned` when tasks were filed, `answered`, `declined` (also after Undo removed everything).
+
 ### Models and API keys
 
 | command | does |
@@ -260,7 +276,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 | `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
 | `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
 | `pm squad resume NAME [--message TEXT]` | relaunch a stopped lead with `--resume <session>` |
-| `pm squad integrate NAME [--no-tests] [--no-push]` | review a squad's integration branch and merge it into the base |
+| `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve]` | review a squad's integration branch and merge it into the base |
 
 The details are under [Squads](#squads) below.
 
@@ -285,7 +301,9 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 
 The board lets you change a task's status (drag a card by its grip, the dotted handle next to Move, or use the Move button; card text stays selectable), priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync.
 
-**New tasks:** press `C`, or use the `+` in the Backlog lane's heading (on a phone, the "New task" button at the bottom right). The form asks for a title, a slug (made from the title, editable; the worker's branch is `pm/<slug>`), the detail, priority, owner and sprint (the sprint the board shows, else the active one), plus the project on "All projects". `Ctrl+Enter` (`⌘+Enter` on a Mac) creates it; `Esc` closes, asking first if you typed something. The task lands in Backlog, its card gets focus, and the PM picks it up on its next re-read of the board. Write the detail as a brief: what to change, and a done definition someone can check.
+**Ask the PM:** press `C` (on a phone, the "Ask the PM" button at the bottom right) and write a request in your own words: a change, a question, or "stop work on X". `Ctrl+Enter` (`⌘+Enter`) sends it; the PM assistant (see [Requests](#requests-ask-the-pm)) reads the board and either files it or asks you up to 3 multiple-choice questions first (radio buttons or checkboxes, the recommended answer first, "Other" with a text box on each; `1`–`5` pick, `Enter` continues; at most 2 rounds). The box shows its live status, then the result: what it understood, the tasks it filed (each opens its card), what it passed to the PM, its assumptions and what happens next, with Undo (drops filed tasks still untouched in Backlog and says which it couldn't) and "Ask something else". If the assistant can't run or fails, the box says why, the request stays stored for the PM as written, and Retry starts it again. Closing the box doesn't stop it; the header's **Requests** button (with a count of requests waiting on you, failed, or finished while closed) lists every request with its live status and reopens any of them.
+
+**New tasks yourself:** use the `+` in the Backlog lane's heading, or "Write the task myself" in the Ask box (it carries what you typed into the detail). The form asks for a title, a slug (made from the title, editable; the worker's branch is `pm/<slug>`), the detail, priority, owner and sprint (the sprint the board shows, else the active one), plus the project on "All projects". `Ctrl+Enter` (`⌘+Enter` on a Mac) creates it; `Esc` closes, asking first if you typed something. The task lands in Backlog, its card gets focus, and the PM picks it up on its next re-read of the board. Write the detail as a brief: what to change, and a done definition someone can check.
 
 ### Needs you and escalations
 
@@ -296,6 +314,7 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 `?` opens the full list on the board.
 
 - **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task); `G` then `S` opens [Settings](#settings).
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens Ask the PM (in it, `Ctrl+Enter` or `⌘+Enter` sends; `1`–`5` and `Enter` answer its questions); in the New task form, `Ctrl+Enter` creates the task.
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
@@ -318,7 +337,7 @@ System / Light / Dark buttons at the right of the header (in the Filters disclos
 
 The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting.
 
-`/api/info` reports a `build` fingerprint of the code the server started with. `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and the page reloads itself when the build changes, or shows "The board server is out of date" when a route it needs is missing. If you see that banner, run `pm serve --ensure`.
+`/api/info` reports a `build` fingerprint of the code the server started with (`/api/build` adds the code on disk and `stale`). `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and so do `pm merge` and `pm squad integrate` after a merge into the base (`board: {restarted, url, reason}` in their output; `--no-serve` skips it). The page then reloads itself once nothing would be lost (no dialog, menu or typed text, and you idle for a few seconds), keeping the URL, scroll, sprint and focused card; until then it shows "A new version of the board is ready" with a Reload button. "The board server is out of date" shows only when the server stays older than the files with nothing to restart it; then run `pm serve --ensure`.
 
 ### Settings
 
@@ -357,6 +376,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
+| `GET /api/requests?project=` | the project's requests (newest 50): `{project, requests: [{id, body, status, phase, label, cost_usd, tasks, understood, instructions, failure, ...}], settings}` |
+| `POST /api/requests` | `{project, body, assistant?}`: file a request and start the PM assistant; 201 and its view |
+| `GET /api/requests/<project>/<id>` | one request's view: `phase` (`running`, `waiting`, `done`, `failed`, `sent`, `closed`), `label`, `activity`, `questions`, `result`, `tasks`, `failure`, `next`, `cost_usd`, `turns` |
+| `POST /api/requests/<project>/<id>/answers` / `.../retry` / `.../undo` | answer the pending questions (`{answers: [{selected: [label], other}]}`, resumes the session) / start a failed request's assistant again / drop its filed tasks still untouched in Backlog (`{undo: {removed, kept}, view}`) |
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
 | `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
@@ -502,9 +525,10 @@ All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed o
 
 ## Development
 
-- **`scripts/check.sh`** compiles the package, runs the unit tests and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose unittest output. Run it before committing.
+- **`scripts/check.sh`** compiles the package, runs the unit tests in parallel (with `scripts/run_tests.py`) and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose output; `CHECK_JOBS=N` sets the number of test processes and `CHECK_SERIAL=1` runs the tests in one process. Run it before committing.
+- **`scripts/run_tests.py [NAME ...] [--jobs N] [--serial] [-v] [--slowest N]`** runs the tests. With no NAME it runs every `tests/test_*.py` (new files are picked up automatically), in child processes, `--jobs` (default: the core count) at a time: one per test class, a big class split into chunks and quick classes grouped, slowest first (the times are remembered in the system temp directory). Each child gets its own `TMPDIR`, `PM_DB`, `PM_HOME` and working directory, even if the caller set none. Failures are printed in full with the test id, then the 10 slowest tests and a summary line with the number of tests run; it exits 1 on any failure or error. `--serial` runs everything in one process, like `python3 -m unittest discover -s tests`. A NAME runs just that module, class or test, e.g. `scripts/run_tests.py test_cli` or `scripts/run_tests.py test_cli.ProjectTest.test_set_show_list`.
 - **Changelog entries** go in `changes/<task-slug>.md` (one or more `- ` bullets), not in `CHANGELOG.md`, so parallel branches never conflict there. **`scripts/changelog.py check|preview|collect`** validates the fragments (a `scripts/check.sh` step), shows `[Unreleased]` with them, or moves them into `CHANGELOG.md` at release time. `CONTRIBUTING.md` lists where every other kind of addition goes.
-- **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `python3 -m unittest discover -s tests`. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
+- **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `scripts/run_tests.py` (parallel), `scripts/run_tests.py --serial` or `python3 -m unittest discover -s tests` (serial), or one module with `scripts/run_tests.py test_cli`. Tests must not depend on each other, on fixed ports (bind port 0), on shared temp paths or on the cwd, since they run side by side. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
 - **`scripts/contrast_check.py [--css PATH]`** reads the colour tokens in `pmtool/static/app.css` (and any `:root` block in `pmtool/static/css/*.css`) and checks the WCAG contrast of each foreground/background pair the board uses in both themes (4.5:1 for text, 3:1 for borders and focus rings); it exits 1 on a failure. `tests/test_contrast.py` runs it. Pairs come from its `PAIRS` list plus `/* contrast: fg on bg text|ui: note */` comments in the feature stylesheets.
 - **`scripts/board_shots.py --out DIR`** screenshots the board with headless Chrome. It is not part of `scripts/check.sh`.
   - It writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels).

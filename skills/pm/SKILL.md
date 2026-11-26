@@ -18,7 +18,8 @@ Arguments: `$ARGUMENTS`
 - **Work in sprints** (see *Sprints*): pull work only from the active sprint, and close it and start the next one without asking.
 - **Keep going** until every task for the goal is `done`, or nothing is ready (everything left is blocked, owned by `you`, or waiting on those). Each time a worker lands: re-read state, review, merge, then start whatever became ready. Then give one short final report.
 - **Stay inside the goal.** Don't invent work beyond it. Out-of-scope problems that workers report become `P2` backlog tasks; pick those up once no P0/P1 task is ready.
-- **The user steers through the local board and chat.** Edits on the local board (`pm serve`) go straight into the DB. Before every decision (starting a worker, merging, and each time a worker lands) re-read state with `pm status --json` / `pm task show <slug> --json`; changes the user made on the local board are instructions:
+- **The user steers through the local board and chat.** Edits on the local board (`pm serve`) go straight into the DB. Before every decision (starting a worker, merging, and each time a worker lands) re-read state with `pm status --json` / `pm task show <slug> --json` and `pm request list --open --json`; changes the user made on the local board are instructions:
+  - an open request ("Ask the PM" on the board): an instruction from the user; act on it, answer with `pm request reply <id> "..."`, then `pm request close <id> --status planned|answered|declined` (`--task <slug>` for a task it became);
   - a card moved to `blocked` or `backlog`: don't start or merge it; if a worker is running on it, let it finish but don't merge its branch;
   - a priority change: re-order accordingly;
   - owner `you`: never start, merge, or touch that task;
@@ -93,7 +94,7 @@ pm orient --json
 pm recover --json
 ```
 
-- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). `--ensure` restarts a server that runs older code than the checkout (`restarted` in its output). Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails, mention the error in one line and carry on; the user can still steer through chat.
+- **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). `--ensure` restarts a server that runs older code than the checkout (`restarted` in its output). You don't need to run it after merges: `pm merge` and `pm squad integrate` restart the board when they changed its code (`board` in their output), and open pages reload themselves. Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails, mention the error in one line and carry on; the user can still steer through chat.
 
 - **Not a git repo:** say so, and offer to work on a repo the user names (look for likely ones under `~/projects`). Workers need a repo.
 - **Repo with no commits:** workers can't branch from it. Offer to make an initial commit.
@@ -104,7 +105,9 @@ pm recover --json
 
 Then read `pm status --json` and `pm log --json` (board edits are logged with source `local-board`), so you see what the user changed since last time.
 
-The user can also add tasks on the board (`task_add` events with source `local-board`): treat each as an instruction, and pick it up on your next state re-read: plan it in (priority, sprint, dependencies), and if its detail has no checkable done definition, add one with `pm task update` before a worker starts it.
+Also run `pm request list --open --json`: each open request is an instruction from the user, written on the board's "Ask the PM" box (`understood` and `instructions` are what the PM assistant made of it; a failed assistant run leaves just the user's `body`). Act on it, reply with `pm request reply <id> "..."` and close it with `pm request close <id> --status planned|answered|declined`.
+
+The user can also add tasks on the board (`task_add` events with source `local-board`, or the assistant's tasks labelled `from-user`): treat each as an instruction, and pick it up on your next state re-read: plan it in (priority, sprint, dependencies), and if its detail has no checkable done definition, add one with `pm task update` before a worker starts it.
 
 ## 1. What to do, by argument
 
