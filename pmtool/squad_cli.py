@@ -37,8 +37,8 @@ def fmt_squad_full(sq):
 
 def fmt_rollup_row(r):
     c = r["counts"]
-    head = r["name"] if r["supervisor"] else "%s [%s]" % (r["name"],
-                                                          r["status"])
+    head = r["name"] if r["supervisor"] else "%s [%s]" % (
+        r["name"], lead_state(r))
     line = "%s: %s; %d ready" % (head, cli._fmt_counts(c), len(r["ready"]))
     if r["needs_you"]:
         line += "; needs you %d (%s)" % (r["needs_you"],
@@ -50,7 +50,21 @@ def fmt_rollup_row(r):
         line += "; in progress: " + ", ".join(r["in_progress"])
     if r.get("needs_resume"):
         line += "; resume: " + r["resume_cmd"]
+        if r.get("stop_reason") in ("max_turns", "budget", "error"):
+            line += " (%s)" % squad_runtime.STOP_TEXT[r["stop_reason"]]
     return line
+
+
+STALE_RUNNING = "not running (was running; pm squad ps to update)"
+
+
+def lead_state(r):
+    """A rollup row's squad status as text. ``pm status --squads`` never
+    writes, so a lead that died while marked running still has status
+    ``running``; its ``alive`` is False and this says so."""
+    if r["status"] == "running" and r.get("alive") is False:
+        return STALE_RUNNING
+    return r["status"]
 
 
 # ---------------------------------------------------------------- commands
