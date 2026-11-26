@@ -166,13 +166,17 @@ A deliberately small subset of JSON Schema, one entry per setting:
 }
 ```
 
-- Keys: `^[a-z0-9_-]{1,32}$`, and `len("plugin.<name>.<key>") <= 64` (the
+- Keys: `^[a-z0-9_-]{1,32}$`, and the pref key (`plugin.<name>.<key>`, or
+  `plugins.<name>.<key>` for a trusted one) at most 64 characters (the
   `prefs.KEY_RE` limit); the manifest check enforces both.
 - `type`: `string`, `boolean`, `integer`, `number`, `array`, `object`.
   Optional: `default` (required for non-`string` types), `enum`, `minimum`,
   `maximum`, `max_length`, `description`, `scope` (`global`, `project` or
-  `both`, default `both`).
-- Values are stored as prefs `plugin.<name>.<key>` with `prefs.set_pref`,
+  `both`, default `both`), `trusted` (boolean: the setting decides what
+  code runs; see "Trust-gated settings" in section 5) and `set_with` (the
+  command that changes it, shown when `pm prefs` refuses it).
+- Values are stored as prefs `plugin.<name>.<key>` (trusted ones as
+  `plugins.<name>.<key>`) with `prefs.set_pref`,
   so they get the prefs rules for free: JSON, at most 16 KiB, project
   overrides global (`prefs.get_prefs` merges), `pref_set`/`pref_unset`
   events. A stored value that fails the schema is ignored (default used)
@@ -263,16 +267,120 @@ them) but applies to user plugins too. Built-ins are not hashed.
    `project` and the repo path. Cloning or checking out a branch runs
    nothing.
 4. **Agents don't grant trust.** Workers and squad leads are allowed
-   `Bash(pm *)`, so `pm plugin add|enable` refuses to run when stdin is not
-   a TTY or `CLAUDECODE` is set in the environment, with a message telling
-   the user to run it themselves (e.g. with `!` in Claude Code). `disable`,
-   `list`, `show`, `doctor` always work. (Open question 9.)
-5. **The board can't enable plugins.** `PUT /api/prefs` must refuse keys in
-   the reserved `plugins.` namespace (open question 7); the board only
-   reads `GET /api/plugins`.
+   `Bash(pm *)`, so the trust-granting commands (`pm plugin add|enable`,
+   the hooks-bridge's `pm hooks add`) refuse unless the user runs them at a
+   terminal, with a message telling the user to run it themselves.
+   `disable`, `remove`, `list`, `info`, `doctor` and `pm hooks
+   list|remove` always work. (Open question 9.) The exact check is
+   `plugin_trust.trust_problem` (see "The trust check" below).
+5. **The board can't grant trust.** `PUT /api/prefs` refuses keys in the
+   reserved `plugins.` namespace (open question 7), which holds the enable
+   records and the trust-gated settings. The board may later toggle a
+   plugin the user already trusted, under the rule in "The board and
+   trust" below, and nothing more.
 6. `pm plugin list` always shows `name`, `version`, `origin`, `path`,
    `state` and a one-line `provides` summary, so the user can see what is
    running and from where.
+
+### The trust check
+
+`pmtool/plugin_trust.py`, `trust_problem()`, in this order:
+
+1. `CLAUDECODE` set: refused (a Claude Code session is running pm).
+2. `PM_AGENT` set: refused. `squad_runtime.lead_env` puts `PM_AGENT=1`
+   into the environment of every agent process pm starts (squad leads,
+   `pm worker` runs, the request assistant: all three build their env
+   with it), and their children inherit it. It exists because those
+   environments drop `CLAUDECODE` (so the child isn't mistaken for the
+   parent Claude session), which left "no terminal" as the only signal.
+3. Otherwise stdin **and** stdout must both be terminals.
+   `PM_PLUGIN_TRUST=1` skips this step only when pm is not using the real
+   database: `PM_DB` is set and names another file (compared with
+   `os.path.samefile`, so a symlink or hard link to the real DB counts as
+   the real DB), and pm's home (`PM_HOME`, else the DB's directory: where
+   user plugins are installed) isn't `~/.claude/pm`. The real DB is
+   `~/.claude/pm/pm.db` under both `$HOME` and the home directory from the
+   password database. So tests and temp databases can grant trust from a
+   script, and the real database can never get trust granted without a
+   terminal, whatever the environment says.
+
+Nothing overrides 1 or 2, and there is no command-line flag.
+
+### Trust-gated settings
+
+Some settings decide what code runs: the hooks-bridge's `files` lists the
+`hooks.json` files whose commands it runs. Writing one is granting trust,
+so a manifest marks such a setting `"trusted": true` (optionally with
+`"set_with"`, the command that changes it, used in refusal messages):
+
+- It is stored as `plugins.<name>.<key>` (in the reserved namespace,
+  `manifest.setting_pref_key`) instead of `plugin.<name>.<key>`, so `pm
+  prefs set|unset` and `PUT /api/prefs` refuse it (403). The refusal says
+  which command to run, e.g. "plugins.hooks-bridge.files is a trust-gated
+  setting of plugin hooks-bridge (it decides what code runs), so only you
+  can change it: run `pm hooks add|remove PATH` yourself in a terminal".
+  The old `plugin.<name>.<key>` key of an installed plugin's trust-gated
+  setting is refused the same way.
+- Only the plugin writes it, with `api.set_setting`, from its own command,
+  which must call `plugin_trust.trust_problem()` first when the change
+  makes more code run (`pm hooks add` does; `pm hooks remove` doesn't need
+  to). pm has no generic "set a plugin setting" command.
+- Migration: a value stored under the old `plugin.<name>.<key>` key is
+  ignored (`pm plugin doctor`/`info` note it) and moved to the new key by
+  the next `pm plugin enable NAME`, which is trust-checked and prints the
+  value it moved so the user can check it (`plugin_trust.migrate_settings`;
+  a value already at the new key wins and the old one is dropped).
+
+### The board and trust
+
+The board may get a Settings control to turn an already-added plugin on or
+off: that is the user acting in their own browser. Any such route (none
+exists yet) must follow this rule:
+
+- It only toggles `plugins.disabled` (global or one project's), with
+  `state.disable`/`state.undisable`. It never writes `plugins.enabled`
+  (no new record, no re-pin), never installs or removes a plugin, never
+  writes a trust-gated setting, never calls `migrate_settings`.
+- "Enable" works only for a plugin the user already trusted from a
+  terminal: it has a record in `plugins.enabled` whose digest still
+  matches (state isn't `changed`), or it is a `default_enabled` built-in.
+  Anything else is refused (4xx) with a message naming `pm plugin enable
+  NAME`.
+- It is a write route, so the server's Origin check applies; it also
+  requires the `Origin` header to be present (browsers send it on
+  `fetch` writes) and loopback clients only (`guard=`).
+- Its tests use `tests/plugin_trust_asserts.py`:
+  `BoardTrustAssertions.assert_board_cannot_grant_trust(request, dbfile,
+  trusted_keys, toggle, added, not_added)` checks the prefs API refusals,
+  that a never-enabled plugin can't be enabled, that a cross-origin write
+  is refused, that disable/enable round-trips only through
+  `plugins.disabled`, and that no enable record or trust-gated setting
+  changed (`trust_snapshot`).
+
+The worst a script that can reach the board can do through it is turn
+back on a plugin the user had trusted and then disabled.
+
+### What this does and doesn't protect against
+
+Plugins and hook commands are local code run as the user, and so is every
+agent pm starts. These checks stop accidents and casual bypass: an agent
+running `pm plugin enable`, `pm hooks add` or `pm prefs set` because it
+seemed helpful, or a web page posting to the board. They do not stop a
+determined local process running as the user, which can:
+
+- edit `~/.claude/pm/pm.db` with `sqlite3` (the enable records and
+  trust-gated settings are ordinary rows), or edit a plugin's files and
+  re-pin nothing (the digest check catches that one: the plugin stops
+  mounting until re-enabled);
+- unset `PM_AGENT` and `CLAUDECODE` (which is why step 3 exists);
+- give `pm` a pseudo-terminal (`script -q /dev/null pm plugin enable X`
+  makes stdin and stdout terminals), or edit `~/.zshrc` and wait;
+- edit pm's own code.
+
+None of that is something pm can prevent from inside the same user
+account; the defence there is the agent's own permission settings (what
+its Bash tool may run). Running `pm` through Claude Code (even with `!`)
+may not give it a terminal: then run the command in a terminal window.
 
 States shown by `pm plugin list`: `available` (found, not enabled),
 `enabled` (record present, will mount), `mounted`/`failed`/`blocked`
@@ -411,9 +519,10 @@ class PluginAPI:
 ```
 
 `settings(conn, project)` returns every declared setting: the stored value
-(`prefs.get_prefs(conn, project)` filtered to `plugin.<name>.`), validated,
-else the default. `set_setting` validates against the schema and calls
-`prefs.set_pref(conn, scope, "plugin.<name>.<key>", value, project)` with
+(`prefs.get_prefs(conn, project)`, key `api.pref_key(key)`: `plugin.<name>.<key>`,
+or `plugins.<name>.<key>` for a trusted setting), validated, else the
+default. `set_setting` validates against the schema and calls
+`prefs.set_pref(conn, scope, api.pref_key(key), value, project)` with
 `scope = "project" if project else "global"`; `None` unsets.
 
 ### 7.1 CLI commands
@@ -860,10 +969,12 @@ pm plugin doctor [--log]
   `PM_NO_PLUGINS=1` it only resolves, without importing anything.
 - Trust gate (rule 4, open question 9: trust is granted by the user
   only): `add` and `enable` (and the bridge's `pm hooks add`) refuse when
-  `CLAUDECODE` is set or stdin is not a TTY. There is no flag to skip it.
-  `PM_PLUGIN_TRUST=1` is the documented override of the TTY check, for
-  tests and the user's own scripts; it never overrides `CLAUDECODE`
-  (`plugin_cli.trust_problem`).
+  `CLAUDECODE` or `PM_AGENT` is set, or stdin or stdout is not a terminal.
+  There is no flag to skip it. `PM_PLUGIN_TRUST=1` skips the terminal
+  check only on a non-default `PM_DB` (tests, temp databases); it never
+  overrides `CLAUDECODE` or `PM_AGENT` (`plugin_trust.trust_problem`,
+  section 5). `enable` also moves the plugin's trust-gated settings from
+  their old keys and says so.
 - `pm plugin ...` never mounts plugins (`cli._mount_plugins` skips it), so
   a plugin that hangs or crashes at import can always be listed, disabled
   and removed.
@@ -1140,9 +1251,11 @@ layout:
 - **Which files**: only files in the bridge's `files` setting, each
   `{"path": absolute path, "digest": "sha256:..."}`, added with the
   bridge's own command `pm hooks add PATH` (which computes the digest and,
-  like `pm plugin add`, refuses without a TTY or with `CLAUDECODE` set;
-  `pm hooks list|remove PATH` too). A plain path written with
-  `pm plugin config hooks-bridge files` is unpinned and skipped; a changed
+  like `pm plugin add`, refuses unless the user runs it at a terminal;
+  `pm hooks list|remove PATH` always work). `files` is a trust-gated
+  setting (`"trusted": true`), stored as `plugins.hooks-bridge.files`, so
+  `pm prefs` and `PUT /api/prefs` can't write it (section 5). A plain path
+  without a digest is unpinned and skipped; a changed
   file is skipped until re-added. Exit codes other than 0 and 2, and
   failures to start, count as crashes (so `"on_error": "deny"` applies).
   `PostEvent` commands also stop being waited for at the flush budget. Typical: `<pm home>/hooks.json` and `<repo>/.pm/hooks.json`. A

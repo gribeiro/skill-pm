@@ -99,6 +99,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm project set` | create or update the project brief and settings |
 | `pm project show` | show the project brief |
 | `pm project list` | list all projects |
+| `pm project rename OLD NEW [--dry-run] [--force] [--db-only]` | change a project's id everywhere: tasks, events, folders, worktrees and how pm finds it in the repo (see [Renaming a project](#renaming-a-project)) |
 | `pm comment add SLUG [TEXT] [--author pm\|worker\|you]` | comment on a task (author `pm` by default; TEXT or stdin); `pm task comment SLUG TEXT` does the same |
 | `pm comment list [SLUG] [--author A] [--since EVENT_ID\|TIME]` | a task's comments, or the whole project's (with `--author`/`--since`), oldest first, plus `latest_event_id` |
 | `pm comment edit ID [TEXT]` / `pm comment delete ID` | replace a comment's text / delete it |
@@ -123,6 +124,19 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - Sub-tasks and links: `pm task add --parent SLUG` and `pm task update --parent SLUG|-` make a task a sub-task (same project, one level deep: a sub-task can't have sub-tasks). `pm next` skips a parent with open sub-tasks, and `pm status` lists parents whose sub-tasks are all done under `ready_to_close` (the PM closes them; nothing closes or merges by itself). `pm task relate A duplicate B` moves A to done with the note "Duplicate of B", keeping its detail; it refuses when A's branch has commits not on the base or a run is unfinished, unless `--force`, and never touches git. Duplicates don't count as delivered in `pm stats`, sprint retros (listed under `duplicates`), the burn-up or the QA brief. Every task in `--json` output has `parent`, `children` (`[{slug, title, status}]`), `progress` (`{done, total}` for a parent), `duplicate_of`, `duplicates` and `related`; `pm task drop` makes a parent's sub-tasks top level. See `pmtool/relations.py`.
 - Comments are a task's thread (`pmtool/comments.py`): the user writes them on the board's detail sheet, the PM and workers with `pm comment add` (or `pm task comment`). `notes` stays the task's short current summary; questions for the user and review details go in comments. `pm comment list --author you --since EVENT_ID --json` is how the PM finds what the user wrote since its last look (pass the previous output's `latest_event_id`). `pm task show --json` includes the whole thread as `comments` (bodies are at most 16 KiB each).
 - Labels: `pm task add --label NAME` (repeatable, or `a,b`); `pm task update --labels a,b` replaces them (`""` clears), `--add-label NAME` and `--remove-label NAME` (repeatable) change one. `pm task list --label NAME` and `pm next --label NAME` keep tasks that have every label given. A label is trimmed and lowercased, 1–32 characters of a-z, 0-9, space, `-` and `_`, starting with a letter or digit; a task has at most 8, stored sorted. An invalid label exits 2. Every task in `--json` output has a `labels` list, and label changes are logged like other field changes. The PM labels follow-ups a worker found (`found-by-worker`, `bug`, `ux`).
+
+### Renaming a project
+
+`pm project rename OLD NEW` changes a project's id, which also prefixes every task id (`OLD--slug` becomes `NEW--slug`). Run it with `--dry-run` first: it prints the plan (rows per table, folders, worktrees, the git config change) and changes nothing. A real run:
+
+1. refuses if NEW exists or is not a valid name (lowercase letters, digits, `-`, `_`, `.`), if a target folder exists, or if the DB has a table the command doesn't know; and, unless `--force`, while the project has a running squad lead, a running `pm worker`, an open worker run, a request whose PM assistant is running, or a `pm merge` holding the merge lock;
+2. backs up the DB to `<db dir>/backups/pm-before-rename-OLD-to-NEW-<time>.db` and prints the path;
+3. renames every DB row in one transaction (projects, tasks and their ids, dependencies, sprints, squads, events, comments, views, favourites, inbox, prefs, requests; inside event data, task ids, `project` values and paths of moved folders; free text such as titles, notes and prompts is left alone), checked with SQLite's foreign-key and integrity checks before it commits;
+4. moves `squads/OLD`, `workers/OLD`, `requests/OLD` (under `PM_HOME`), `transcripts/OLD` and `merge-OLD.lock` (next to the DB), updating the paths inside their state files, and moves each git worktree under `~/projects/.pm-worktrees/OLD/` to `.pm-worktrees/NEW/` with `git worktree move`. Each step is written to a journal next to the backup; if one fails, the command exits 1 and prints what was done, what wasn't, and the commands that finish or undo it;
+5. sets `git config pm.project NEW` in the repo, so every `pm` command run inside it (or one of its worktrees) finds NEW instead of the folder name; renaming back to the folder's name removes the setting. You can set `pm.project` by hand too;
+6. logs a `project_rename` event. An open board on OLD switches to NEW by itself; `/api/tasks?project=OLD` is a 404 from then on.
+
+Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart squad leads and the PM session so they pick up NEW. `pm project rename NEW OLD` undoes it. `--db-only` renames the DB rows only (for trying it on a copy of a DB).
 
 ### Sprints
 
@@ -250,7 +264,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 | `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions |
 
 - The assistant (`pmtool/assistant.py`, prompt in `pmtool/templates/assistant_prompt.md`) is a headless `claude -p` session started like a squad lead (detached, stream-json log, pid, `--resume`), with Bash limited to `pm *` plus Read, Glob and Grep, the project's repository as its working directory when the board knows it, and the same `PM_DB`. It reads the request and the board, then asks the user multiple-choice questions (at most 2 rounds) or files backlog tasks labelled `from-user` and/or records an instruction for the PM. Its JSON is validated (`pm request ask`/`result` print what's wrong, so it can fix it); a run that ends without writing anything is reminded once, then marked failed.
-- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory).
+- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory); each run's `claude` runs under `pmtool/worker_wrap.py`, which writes its exit status, signal and end time to `<id>-<session>-<n>.exit.json` there, so a failure's details always start with the exit status (`exit status 3`, `killed by signal SIGTERM`), then the last stderr lines, even when a different server process notices the end.
 - Status: `working` while the assistant has it (running, or waiting on your answer), `new` when it's for the PM (an instruction, a failed assistant run, or `--no-assistant`), `planned` when tasks were filed, `answered`, `declined` (also after Undo removed everything).
 
 ### Models and API keys
@@ -272,7 +286,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 
 ### Plugins
 
-Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that add `pm` commands, react to events, or refuse a merge or a worker run. They are local code run as you, with no sandbox, so only you add and enable them: `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` is set (an agent is running them) or stdin is not a terminal (`PM_PLUGIN_TRUST=1` skips only the terminal check, for tests and your own scripts). The design, manifest and API are in [`docs/plugins/design.md`](docs/plugins/design.md).
+Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that add `pm` commands, react to events, or refuse a merge or a worker run. They are local code run as you, with no sandbox, so only you add and enable them: `pm plugin add`, `pm plugin enable` and `pm hooks add` refuse when `CLAUDECODE` or `PM_AGENT` is set (an agent is running them; pm sets `PM_AGENT=1` for the squad leads, worker runs and request assistant it starts) or when stdin or stdout is not a terminal. `PM_PLUGIN_TRUST=1` skips only the terminal check, and only when `PM_DB` points at a database other than your real one (tests, temp databases). Settings that decide what code runs (such as the hooks-bridge's list of `hooks.json` files) are changed only with the plugin's own command; `pm prefs` refuses them. These checks stop an agent driving `pm` from granting trust by accident, not a local process set on editing your files. The design, manifest and API are in [`docs/plugins/design.md`](docs/plugins/design.md).
 
 | command | does |
 |---|---|
@@ -390,12 +404,12 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 
 | route | returns |
 |---|---|
-| `GET /api/projects` | all projects |
+| `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
 | `GET /api/projects/<name>` | one project |
 | `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
 | `GET /api/tasks?project=&status=&squad=` | tasks, each with `comment_count`; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
 | `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
-| `GET /api/events?project=&since=&limit=&skip=` | events with id > `since`; `skip` leaves out the comma-separated kinds before `limit` applies (the Activity feed skips quiet kinds) |
+| `GET /api/events?project=&since=&limit=&skip=` | events with id > `since`; `skip` leaves out the comma-separated kinds before `limit` applies (the Activity feed skips quiet kinds); for a project that was renamed, `renamed_to` names its new name |
 | `GET /api/sprints?project=` | sprints: active, then planned by position, then closed (latest first); `retro` is an object |
 | `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
 | `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |
@@ -463,7 +477,7 @@ Because `Bash(pm *)` is always allowed, headless workers run their tests with `p
 
 ### Environment
 
-The lead gets your environment with `PM_DB` (absolute) and `PM_HOME` (absolute, if set) added, minus the variables a parent Claude Code session sets for its own process tree, so a lead launched from inside a Claude session doesn't take on that session's identity or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_` or `CLAUDE_CODE_BRIDGE_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
+The lead gets your environment with `PM_DB` (absolute), `PM_HOME` (absolute, if set) and `PM_AGENT=1` (so it can't enable plugins) added, minus the variables a parent Claude Code session sets for its own process tree, so a lead launched from inside a Claude session doesn't take on that session's identity or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_` or `CLAUDE_CODE_BRIDGE_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
 
 ### Watching leads: `ps`, totals and logs
 
@@ -585,3 +599,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
 - `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).
 - `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points) and, later, `authoring.md`.
+- `docs/design/`: the board's visual direction: `direction.md` (what the design is and why, the token system, component rules) and `shots/` (before and after screenshots).

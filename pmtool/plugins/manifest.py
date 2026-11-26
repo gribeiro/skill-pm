@@ -46,7 +46,7 @@ BEFORE_HOOKS = ("before_merge", "before_run_start")
 ROUTE_METHODS = ("GET", "POST", "PUT")
 SETTING_TYPES = ("string", "boolean", "integer", "number", "array", "object")
 SETTING_FIELDS = ("type", "default", "enum", "minimum", "maximum",
-                  "max_length", "description", "scope")
+                  "max_length", "description", "scope", "trusted", "set_with")
 SETTING_SCOPES = ("global", "project", "both")
 ORIGINS = ("builtin", "user", "project")
 
@@ -153,6 +153,23 @@ def check_setting(key, spec, value):
         raise ValueError("setting %s is longer than %d characters"
                          % (key, spec["max_length"]))
     return value
+
+
+def setting_pref_key(name, key, spec=None):
+    """The pref a setting is stored in: ``plugins.<name>.<key>`` (the
+    reserved prefix ``pm prefs`` and ``PUT /api/prefs`` refuse) for a
+    trust-gated setting (``"trusted": true``: it decides what code runs,
+    so only the plugin's own trust-checked command writes it, see
+    ``pmtool.plugin_trust``), else ``plugin.<name>.<key>``."""
+    if isinstance(spec, dict) and spec.get("trusted") is True:
+        return "plugins.%s.%s" % (name, key)
+    return legacy_pref_key(name, key)
+
+
+def legacy_pref_key(name, key):
+    """``plugin.<name>.<key>``: where every setting was stored before
+    trust-gated settings moved under ``plugins.``."""
+    return "plugin.%s.%s" % (name, key)
 
 
 def setting_default(spec):
@@ -363,13 +380,18 @@ def _check_settings(name, settings, errors, warnings):
             errors.append("%s: key must be 1-32 characters of a-z, 0-9, _ "
                           "and -" % where)
             continue
-        if isinstance(name, str) and len("plugin.%s.%s" % (name, key)) \
-                > PREF_KEY_MAX:
-            errors.append("%s: plugin.%s.%s is longer than %d characters"
-                          % (where, name, key, PREF_KEY_MAX))
         if not isinstance(spec, dict):
             errors.append("%s must be an object" % where)
             continue
+        pk = setting_pref_key(name, key, spec)
+        if isinstance(name, str) and len(pk) > PREF_KEY_MAX:
+            errors.append("%s: %s is longer than %d characters"
+                          % (where, pk, PREF_KEY_MAX))
+        if "trusted" in spec and not isinstance(spec["trusted"], bool):
+            errors.append("%s: trusted must be true or false" % where)
+        if "set_with" in spec and not isinstance(spec["set_with"], str):
+            errors.append("%s: set_with must be a string (the command that "
+                          "changes it)" % where)
         for k in sorted(set(spec) - set(SETTING_FIELDS)):
             warnings.append("%s: unknown field %r ignored" % (where, k))
         t = spec.get("type")

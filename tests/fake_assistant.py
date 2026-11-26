@@ -7,7 +7,7 @@ makes the ``pm request ...`` calls a real assistant would.
 The scenario comes from a marker in the request body (or
 ``$FAKE_ASSISTANT_MODE``): ``[ask]`` (questions, then a result after the
 resume), ``[ask2]`` (two rounds), ``[instruction]``, ``[crash]``,
-``[turns]``, ``[garbage]`` (never writes), ``[fixup]`` (writes only when
+``[turns]``, ``[budget]``, ``[garbage]`` (never writes), ``[fixup]`` (writes only when
 nudged), ``[slow]`` (sleeps first; ``$FAKE_ASSISTANT_DELAY`` seconds,
 default 3), ``[hang]`` (waits for a signal). Default: files one task.
 """
@@ -114,6 +114,11 @@ if mode == "crash":
 if mode == "turns":
     result("error_max_turns", "max_turns", text=None,
            errors=["Reached maximum number of turns"])
+    sys.exit(1)
+if mode == "budget":
+    sys.stderr.write("Budget exhausted\n")
+    result("error_max_budget_usd", "budget_exhausted", text=None,
+           errors=["Reached the budget cap"])
     sys.exit(1)
 if mode == "hang":
     while True:

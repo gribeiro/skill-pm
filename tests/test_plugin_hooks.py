@@ -648,10 +648,11 @@ class BridgeTest(HooksTestCase):
              "command": self.script("gate.py", GATE_SCRIPT)}]}]}}
         path = self.hooks_file(gate)
         req = {"kind": "merge", "project": "demo"}
-        # Listed without a digest (e.g. via pm plugin config): skipped.
+        # Listed without a digest (written to the reserved, trust-gated
+        # pref directly): skipped.
         prefs_value = [path]
         from pmtool import prefs
-        prefs.set_pref(self.conn, "global", "plugin.hooks-bridge.files",
+        prefs.set_pref(self.conn, "global", "plugins.hooks-bridge.files",
                        prefs_value)
         self.assertIsNone(boot.before("before_merge", req, kernel=k))
         self.assertIn("skipped: unpinned", self.read_log())
