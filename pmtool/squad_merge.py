@@ -179,6 +179,8 @@ def cmd_integrate(ctx, args):
         lines.append("pushed %s to %s" % (base, push["remote"]))
     lines += rlines
     lines += ["warning: " + w for w in r["warnings"]]
+    from pmtool import board_refresh
+    board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 
 
@@ -244,3 +246,6 @@ def register(ssub):
                    help="skip the project's test command")
     p.add_argument("--no-push", action="store_true",
                    help="don't push the base this time (with auto_push on)")
+    p.add_argument("--no-serve", action="store_true",
+                   help="don't restart the board server when the merge "
+                   "changed its code")

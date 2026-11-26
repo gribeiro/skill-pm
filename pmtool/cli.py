@@ -1303,6 +1303,9 @@ def cmd_merge(ctx, args):
             data, text = _merge_into_base(ctx, args, t)
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
+    if not getattr(args, "into", None):
+        from pmtool import board_refresh
+        board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 
 
@@ -1424,6 +1427,9 @@ def register_git(sub):
                    help="skip the project's test command after merging")
     m.add_argument("--no-push", action="store_true",
                    help="don't push the base this time (with auto_push on)")
+    m.add_argument("--no-serve", action="store_true",
+                   help="don't restart the board server when the merge "
+                        "changed its code")
     m.add_argument("--force", action="store_true",
                    help="merge even if the user is holding the task (owner "
                         "you, backlog, blocked) or it is done; other checks "
