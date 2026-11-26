@@ -48,6 +48,7 @@ Each worker start and its reviewed outcome are recorded as a run (`pm run start`
 - **`auto_merge`** is a per-project flag (default on). When on, the PM merges a branch with `pm merge` as soon as it passes review. When off, it leaves the task in `review` for you.
 - **`auto_push`** is a per-project flag (default off). When on, `pm merge` pushes the base branch (only it, never forced) to its upstream, or `origin`, after each successful merge; `--no-push` skips one. If a push is rejected or fails, the merge stays, a `push_failed` event is logged and later merges don't push until you run `pm project set --auto-push` again.
 - **`max_workers`** (default 6) caps how many workers run at once, and **`worker_model`** (default `opus`) is the model they run on: `pm project set --max-workers 8 --worker-model sonnet`. It must be an enabled model in the registry (see [Models and API keys](#models-and-api-keys)); `opus`, `sonnet` and `haiku` are there from the start.
+- **`qa`** (default off): `pm project set --qa` gives the project a permanent QA squad that tests what each sprint delivered; see [QA at sprint end](#qa-at-sprint-end).
 
 ### Steering it
 
@@ -107,7 +108,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm status [--sprint NAME\|all] [--all] [--squads]` | standup summary by column |
 | `pm log [--task SLUG] [--limit N]` | recent events (every write is logged; default 20) |
 
-- `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME` (see [Project settings](#project-settings)).
+- `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...` (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
 - Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME` and `--sprint NAME`; new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
 - `pm task move` takes `--owner` and `--branch`. `--note TEXT` sets the notes and logs a `note` event; `--append-note TEXT` adds TEXT on a new line instead.
 - `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line.
@@ -125,7 +126,16 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint and print its retro |
 | `pm sprint show [NAME]` | a sprint's goal, counts and tasks (default: active) |
 
-`pm sprint close` moves unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled) and prints the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, and average cycle time (first `in_progress` to last `done`, formatted as in `pm stats`: `55s`, `3m 20s`, `2h 5m`).
+`pm sprint close` moves unfinished tasks to the next planned sprint (or `--carry-to`; `""` = unscheduled) and prints the retro: done, carried, rework (more than one worker run, as in `pm stats`, or sent back after review), blocked, and average cycle time (first `in_progress` to last `done`, formatted as in `pm stats`: `55s`, `3m 20s`, `2h 5m`). With QA on it also adds the sprint's QA task (`qa` in its output; see [QA at sprint end](#qa-at-sprint-end)).
+
+### QA
+
+| command | does |
+|---|---|
+| `pm qa checklist` | print the built-in QA checklist template (to copy to `docs/qa/checklist.md`) |
+| `pm qa status` | QA on or off, each sprint's QA task and its state, and the `qa` + `bug` tasks, open and closed |
+| `pm qa report SPRINT` | the path of the sprint's report, `docs/qa/<sprint-slug>.md`, if it exists |
+| `pm qa plan [SPRINT]` | add the QA task for a closed sprint (default: the last closed), as `pm sprint close` does; idempotent |
 
 ### Runs and stats
 
@@ -458,6 +468,15 @@ pm worker logs add-login
 ```
 
 To use the Codex CLI with Ollama instead, leave `--runner` empty (it defaults to `codex`) and the base URL goes in `OPENAI_BASE_URL`; check that your Codex version honours it, or set `options.command` to its `--oss` form.
+## QA at sprint end
+
+A per-project option, off by default (the `/pm` skill turns it on for goals of more than one sprint and says so in the plan):
+
+- **`pm project set --qa [--qa-squad NAME] [--qa-scope GLOB ...]`** turns it on. The QA squad (default `qa`) is created if missing, with a QA goal and the scope `tests/qa/**`, `docs/qa/**`, `scripts/qa/**`; an existing squad of that name is adopted as it is (`--qa-scope` replaces its globs). `--no-qa` stops creating QA tasks and keeps the squad and its history. `pm project show` and `pm orient` report `qa: {enabled, squad, scope, squad_exists}`.
+- The option is stored as project prefs `qa.enabled` and `qa.squad` (no migration), so `GET`/`PUT /api/prefs` read and write it too; a squad missing when QA was turned on that way is created at the next close.
+- **`pm sprint close`** then adds the task `qa-<sprint-slug>` for the QA squad (label `qa`, P1) in the next planned sprint, adding a planned sprint (`Sprint 3` after `Sprint 2`) if there is none. Its brief has the closed sprint's name and goal; each delivered task's slug, title, done definition and merge sha; the tasks carried over; and the checklist and report paths. The output gains `qa: {task, squad, sprint, launch_cmd, created, created_sprint, created_squad, delivered, reason}`; `launch_cmd` is `pm squad launch <squad>`, or `pm squad resume <squad> --message "..."` once the lead has a session. It is printed, never run. Closing again (or `pm qa plan`) never adds a second task, a sprint that delivered nothing but QA tasks gets none (`reason` says why), and QA tasks are never in the delivered list, so QA never tests QA. Bug fixes labelled `qa` + `bug` are delivered work and are tested.
+- **The checklist** starts as a generic template shipped in the package (`pm qa checklist`): verify each done definition on the base branch, run `test_cmd`, use the product as a user would (a web UI in a real browser at phone, tablet and desktop widths; a CLI or library through its public commands or API), re-run earlier QA scripts, file bugs, write the report. `pm` never writes it into your checkout; the QA lead's first step is to create `docs/qa/checklist.md` from it on its own branch. This repo's copy, [`docs/qa/checklist.md`](docs/qa/checklist.md), adds the board steps (headless Chrome at 390/1024/1440 in both themes, accessibility, the CLI against a temp DB).
+- **The QA lead** tests and reports, and never edits product code: each bug is a supervisor-level task labelled `qa` and `bug` with steps to reproduce (P0 when it breaks a done definition), and the report goes to `docs/qa/<sprint-slug>.md`. The QA squad is permanent: `pm gc --squads` keeps its integration worktree (`permanent QA squad`) while QA is on, and gc never removes a squad.
 
 ## Storage
 
