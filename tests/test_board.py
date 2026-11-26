@@ -19,7 +19,7 @@ def tdoc(project, slug, version=1, **data):
 
 def pdoc(project, version=1, **data):
     d = {"goal": "", "base": "", "test_cmd": "", "conventions": "",
-         "prefers_pr": False, "updated": OLD}
+         "prefers_pr": False, "auto_merge": True, "updated": OLD}
     d.update(data)
     return {"id": project, "data": d, "version": version}
 
@@ -134,13 +134,13 @@ class ExportTest(BoardTestCase):
         self.assertEqual(out["counts"]["set"], 121)  # 120 tasks + brief
 
     def test_export_unknown_project(self):
-        self.fail(*self.P, "board", "export")
+        self.pm_fail(*self.P, "board", "export")
 
     def test_export_needs_versions(self):
         self.ok(*self.P, "task", "add", "a", "A")
         doc = tdoc("demo", "a", title="old")
         del doc["version"]
-        _, err = self.fail(*self.P, "board", "export", "--board",
+        _, err = self.pm_fail(*self.P, "board", "export", "--board",
                            self.write([doc]))
         self.assertIn("version", err)
 
@@ -198,7 +198,7 @@ class ImportTest(BoardTestCase):
                         pdoc("other", goal="theirs")])
         out = self.j(*self.P, "board", "import", f, "--apply")
         self.assertEqual(out["changes"], [])
-        self.fail("-p", "other", "project", "show")
+        self.pm_fail("-p", "other", "project", "show")
 
     def test_creates_missing_tasks(self):
         f = self.write({"tasks": [
@@ -212,7 +212,7 @@ class ImportTest(BoardTestCase):
         self.assertEqual(out["changes"][0]["fields"]["depends_on"],
                          ["a", "d"])
         self.assertTrue(any("nope" in w for w in out["warnings"]))
-        self.fail(*self.P, "task", "show", "c")  # dry run
+        self.pm_fail(*self.P, "task", "show", "c")  # dry run
         self.j(*self.P, "board", "import", f, "--apply")
         c = self.j(*self.P, "task", "show", "c")
         for k, v in (("title", "Cee"), ("detail", "d"), ("priority", "P0"),
@@ -226,9 +226,9 @@ class ImportTest(BoardTestCase):
         for bad in ("not json", '"str"', '{"foo": []}', '{"tasks": {}}',
                     '[{"data": {}}]', '[{"id": "demo--a"}]',
                     '[{"id": "demo--a", "data": {}, "version": "1"}]', "[1]"):
-            _, err = self.fail(*self.P, "board", "import", self.write(bad))
+            _, err = self.pm_fail(*self.P, "board", "import", self.write(bad))
             self.assertIn("board", err)
-        _, err = self.fail(*self.P, "board", "import",
+        _, err = self.pm_fail(*self.P, "board", "import",
                            os.path.join(self.tmp, "missing.json"))
         self.assertIn("cannot read", err)
 
@@ -255,9 +255,9 @@ class FreshImportTest(BoardTestCase):
             "doc_id": "demo", "action": "create_project",
             "fields": {"goal": "ship it", "base": "main",
                        "test_cmd": "make test", "conventions": "pep8",
-                       "prefers_pr": True,
+                       "prefers_pr": True, "auto_merge": True,
                        "updated": "2025-06-01T12:00:00Z"}})
-        self.fail(*self.P, "project", "show")  # dry run created nothing
+        self.pm_fail(*self.P, "project", "show")  # dry run created nothing
         self.j(*self.P, "board", "import", f, "--apply")
         p = self.j(*self.P, "project", "show")
         self.assertEqual((p["goal"], p["prefers_pr"]), ("ship it", True))
@@ -286,3 +286,122 @@ class FreshImportTest(BoardTestCase):
         out = self.j(*self.P, "board", "import", f, "--apply")
         self.assertTrue(any("brief" in w for w in out["warnings"]))
         self.assertEqual(self.j(*self.P, "task", "show", "a")["title"], "A")
+
+
+class AutoMergeBoardTest(BoardTestCase):
+    def test_project_set_show_auto_merge(self):
+        p = self.j(*self.P, "project", "set", "--goal", "g")
+        self.assertIs(p["auto_merge"], True)
+        p = self.j(*self.P, "project", "set", "--no-auto-merge")
+        self.assertIs(p["auto_merge"], False)
+        self.assertIs(self.j(*self.P, "project", "show")["auto_merge"], False)
+        self.assertIn("auto_merge: no", self.ok(*self.P, "project", "show"))
+        p = self.j(*self.P, "project", "set", "--auto-merge")
+        self.assertIs(p["auto_merge"], True)
+
+    def test_export_includes_auto_merge(self):
+        self.ok(*self.P, "project", "set", "--no-auto-merge")
+        out = self.j(*self.P, "board", "export")
+        proj = [w for w in self.writes(out) if w["collection"] == "projects"]
+        self.assertIs(proj[0]["data"]["auto_merge"], False)
+
+    def test_import_creates_project_with_auto_merge(self):
+        f = self.write({"projects": [pdoc("demo", auto_merge=False,
+                                          updated="2025-01-01T00:00:00Z")]})
+        out = self.j(*self.P, "board", "import", f, "--apply")
+        self.assertIs(out["changes"][0]["fields"]["auto_merge"], False)
+        self.assertIs(self.j(*self.P, "project", "show")["auto_merge"], False)
+
+    def test_import_board_toggle_newer(self):
+        self.ok(*self.P, "project", "set", "--goal", "g")
+        f = self.write({"projects": [pdoc("demo", auto_merge=False,
+                                          updated=FUTURE)]})
+        out = self.j(*self.P, "board", "import", f)
+        self.assertEqual(out["changes"], [{
+            "doc_id": "demo", "action": "update_project",
+            "fields": {"auto_merge": {"old": True, "new": False}}}])
+        self.assertIs(self.j(*self.P, "project", "show")["auto_merge"], True)
+        self.j(*self.P, "board", "import", f, "--apply")
+        p = self.j(*self.P, "project", "show")
+        self.assertIs(p["auto_merge"], False)
+        self.assertEqual(p["goal"], "g")
+
+    def test_import_board_toggle_older_ignored(self):
+        self.ok(*self.P, "project", "set", "--goal", "g")
+        f = self.write({"projects": [pdoc("demo", auto_merge=False)]})
+        self.assertEqual(self.j(*self.P, "board", "import", f)["changes"], [])
+        f = self.write({"projects": [pdoc("demo", auto_merge="nope",
+                                          updated=FUTURE)]})
+        out = self.j(*self.P, "board", "import", f)
+        self.assertEqual(out["changes"], [])
+        self.assertTrue(any("auto_merge" in w for w in out["warnings"]))
+
+
+class SnapshotTest(BoardTestCase):
+    def listing(self):
+        d = os.path.join(self.tmp, "listing")
+        docs = {"tasks": [tdoc("demo", "a", status="done"),
+                          tdoc("demo", "b", depends_on=["a"])],
+                "projects": [pdoc("demo", goal="ship")]}
+        for coll, items in docs.items():
+            os.makedirs(os.path.join(d, coll))
+            for doc in items:
+                with open(os.path.join(d, coll, doc["id"] + ".json"),
+                          "w") as f:
+                    json.dump(doc["data"], f)
+        return d, docs
+
+    def test_snapshot_stdout_and_import(self):
+        d, docs = self.listing()
+        vs = ["--version", "demo--a=3", "--version", "demo--b=7",
+              "--version", "demo=2"]
+        out = json.loads(self.ok("board", "snapshot", d, *vs))
+        self.assertEqual(out["projects"], [{"id": "demo", "version": 2,
+                                            "data": docs["projects"][0]["data"]}])
+        self.assertEqual([(t["id"], t["version"]) for t in out["tasks"]],
+                         [("demo--a", 3), ("demo--b", 7)])
+        self.assertEqual(out["tasks"][1]["data"], docs["tasks"][1]["data"])
+        self.assertEqual(self.j("board", "snapshot", d, *vs), out)
+
+        target = os.path.join(self.tmp, "board.json")
+        res = self.j("board", "snapshot", d, *vs, "-o", target)
+        self.assertEqual(res["counts"], {"tasks": 2, "projects": 1})
+        with open(target) as f:
+            self.assertEqual(json.load(f), out)
+        self.j(*self.P, "board", "import", target, "--apply")
+        self.assertEqual(self.j(*self.P, "task", "show", "b")["depends_on"],
+                         ["a"])
+        exp = self.j(*self.P, "board", "export", "--board", target)
+        self.assertEqual(exp["counts"]["unchanged"], 3)
+
+    def test_snapshot_missing_version(self):
+        d, _ = self.listing()
+        out, err = self.pm_fail("board", "snapshot", d, "--version",
+                                "demo--a=3", "--version", "demo=1")
+        self.assertIn("demo--b", err)
+        self.assertNotIn("demo--a", err)
+
+    def test_snapshot_bad_input(self):
+        d, _ = self.listing()
+        all_v = ["--version", "demo--a=3", "--version", "demo--b=7",
+                 "--version", "demo=2"]
+        out, err = self.pm_fail("board", "snapshot", d, *all_v,
+                                "--version", "ghost=1")
+        self.assertIn("ghost", err)
+        out, err = self.pm_fail("board", "snapshot", d, "--version", "x")
+        self.assertIn("ID=N", err)
+        out, err = self.pm_fail("board", "snapshot", d, "--version", "x=y")
+        self.assertIn("integer", err)
+        out, err = self.pm_fail("board", "snapshot",
+                                os.path.join(self.tmp, "nope"))
+        self.assertIn("does not exist", err)
+        with open(os.path.join(d, "tasks", "demo--a.json"), "w") as f:
+            f.write("{bad")
+        out, err = self.pm_fail("board", "snapshot", d, *all_v)
+        self.assertIn("not valid JSON", err)
+
+    def test_snapshot_empty_collections(self):
+        d = os.path.join(self.tmp, "empty")
+        os.makedirs(os.path.join(d, "projects"))
+        self.assertEqual(self.j("board", "snapshot", d),
+                         {"tasks": [], "projects": []})

@@ -1,18 +1,22 @@
-"""``pm board export`` / ``pm board import``: sync the DB with the web board.
+"""``pm board export|import|snapshot``: sync the DB with the web board.
 
 Python cannot reach the board, so the PM (a Claude session) moves the data
 with ArtifactData. ``export`` turns the DB into ArtifactData ``batch`` writes;
 ``import`` reads a saved ArtifactData ``list`` result and reconciles board
-edits back into the DB. Standard library only.
+edits back into the DB. ``snapshot`` builds that list result from a
+directory the ArtifactData tool saved (one JSON file of doc data per doc)
+plus the doc versions from the tool's reply. Standard library only.
 
 Board model
 -----------
 ``tasks/<project>--<slug>``: project, title, detail, status, priority,
 depends_on (slugs), owner, branch, notes, updated.
-``projects/<project>``: goal, base, test_cmd, conventions, prefers_pr, updated.
+``projects/<project>``: goal, base, test_cmd, conventions, prefers_pr,
+auto_merge, updated.
 """
 
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -22,7 +26,9 @@ BATCH_LIMIT = 50
 TASK_DOC_FIELDS = ("project", "title", "detail", "status", "priority",
                    "depends_on", "owner", "branch", "notes", "updated")
 PROJECT_DOC_FIELDS = ("goal", "base", "test_cmd", "conventions",
-                      "prefers_pr", "updated")
+                      "prefers_pr", "auto_merge", "updated")
+# Project fields a user can change on the board that import carries back.
+BOARD_PROJECT_EDIT_FIELDS = ("auto_merge",)
 # Fields a user can change on the board that import carries back.
 BOARD_EDIT_FIELDS = ("status", "priority", "owner")
 
@@ -85,6 +91,7 @@ def project_doc(p):
         "test_cmd": _s(p["test_cmd"]),
         "conventions": _s(p["conventions"]),
         "prefers_pr": bool(p["prefers_pr"]),
+        "auto_merge": bool(p["auto_merge"]),
         "updated": p["updated"],
     }
 
@@ -272,13 +279,18 @@ def plan_import(conn, project, board):
             for k in ("goal", "base", "test_cmd", "conventions"):
                 if data.get(k) is not None:
                     fields[k] = _s(data[k])
-            if "prefers_pr" in data:
-                fields["prefers_pr"] = bool(data["prefers_pr"])
+            for k in db.BOOL_PROJECT_FIELDS:
+                if k in data:
+                    fields[k] = bool(data[k])
             ts = parse_ts(data.get("updated"))
             if ts is not None:
                 fields["updated"] = fmt_ts(ts)
             changes.append({"doc_id": project, "action": "create_project",
                             "fields": fields})
+
+    else:
+        _plan_project_update(conn, project, bprojects.get(project),
+                             changes, warnings)
 
     mine = _project_task_docs(btasks, project)
     if (db.get_project(conn, project) is None and project not in bprojects
@@ -361,6 +373,33 @@ def plan_import(conn, project, board):
     return changes, warnings
 
 
+def _plan_project_update(conn, project, brief, changes, warnings):
+    """Carry board edits of the project brief (auto_merge) into the DB."""
+    if brief is None:
+        return
+    data = brief["data"]
+    current = db.get_project(conn, project)
+    diff = {}
+    for k in BOARD_PROJECT_EDIT_FIELDS:
+        if k not in data:
+            continue
+        if not isinstance(data[k], bool):
+            warnings.append("%s: ignored non-boolean %s %r on the board"
+                            % (project, k, data[k]))
+            continue
+        if data[k] != bool(current[k]):
+            diff[k] = {"old": bool(current[k]), "new": data[k]}
+    if not diff:
+        return
+    bts, dts = parse_ts(data.get("updated")), parse_ts(current["updated"])
+    if bts is None:
+        warnings.append("%s: board differs (%s) but has no valid 'updated'; "
+                        "DB kept" % (project, ", ".join(diff)))
+    elif dts is None or bts > dts:
+        changes.append({"doc_id": project, "action": "update_project",
+                        "fields": diff})
+
+
 def _set_timestamp(conn, table, key_col, key, ts, created=False):
     cols = "updated = ?" + (", created = ?" if created else "")
     args = [ts, ts] if created else [ts]
@@ -379,6 +418,13 @@ def apply_import(conn, project, changes):
         db.upsert_project(conn, project, **fields)
         if ts:
             _set_timestamp(conn, "projects", "name", project, ts)
+        db.log_event(conn, project, "board_import", None, c)
+
+    for c in changes:
+        if c["action"] != "update_project":
+            continue
+        db.upsert_project(conn, project,
+                          **{k: v["new"] for k, v in c["fields"].items()})
         db.log_event(conn, project, "board_import", None, c)
 
     if db.get_project(conn, project) is None and changes:
@@ -415,6 +461,76 @@ def apply_import(conn, project, changes):
         db.log_event(conn, project, "board_import", c["doc_id"], c)
 
 
+# ---------------------------------------------------------------- snapshot
+
+SNAPSHOT_COLLECTIONS = ("tasks", "projects")
+
+
+def parse_versions(values):
+    """``["id=3", ...]`` -> ``{"id": 3}``."""
+    out = {}
+    for v in values or ():
+        doc_id, sep, num = str(v).rpartition("=")
+        doc_id = doc_id.strip()
+        if not sep or not doc_id:
+            raise ValueError("bad --version %r; expected ID=N" % (v,))
+        try:
+            n = int(num.strip())
+        except ValueError:
+            raise ValueError("bad --version %r; N must be an integer"
+                             % (v,)) from None
+        if doc_id in out and out[doc_id] != n:
+            raise ValueError("conflicting --version values for %r" % doc_id)
+        out[doc_id] = n
+    return out
+
+
+def build_snapshot(directory, versions):
+    """Board file ``{"tasks": [...], "projects": [...]}`` from a saved listing.
+
+    ``directory`` holds ``tasks/<id>.json`` and ``projects/<id>.json``, each
+    containing only that doc's data; ``versions`` maps doc id -> version.
+    """
+    if not os.path.isdir(directory):
+        raise ValueError("snapshot directory %s does not exist" % directory)
+    out, missing, seen = {}, [], set()
+    for coll in SNAPSHOT_COLLECTIONS:
+        docs = []
+        cdir = os.path.join(directory, coll)
+        names = sorted(os.listdir(cdir)) if os.path.isdir(cdir) else []
+        for name in names:
+            if not name.endswith(".json"):
+                continue
+            doc_id = name[:-len(".json")]
+            path = os.path.join(cdir, name)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+            except OSError as e:
+                raise ValueError("cannot read %s: %s"
+                                 % (path, e.strerror or e)) from None
+            except ValueError as e:
+                raise ValueError("%s is not valid JSON: %s"
+                                 % (path, e)) from None
+            if not isinstance(data, dict):
+                raise ValueError("%s: expected a JSON object of doc data"
+                                 % path)
+            seen.add(doc_id)
+            if doc_id not in versions:
+                missing.append("%s/%s" % (coll, doc_id))
+                continue
+            docs.append({"id": doc_id, "version": versions[doc_id],
+                         "data": data})
+        out[coll] = docs
+    if missing:
+        raise ValueError("no --version given for: %s" % ", ".join(missing))
+    unknown = sorted(set(versions) - seen)
+    if unknown:
+        raise ValueError("--version given for docs not in %s: %s"
+                         % (directory, ", ".join(unknown)))
+    return out
+
+
 # ---------------------------------------------------------------- commands
 
 def _out(data):
@@ -437,6 +553,20 @@ def cmd_board_import(ctx, args):
                  "changes": changes, "warnings": warnings})
 
 
+def cmd_board_snapshot(ctx, args):
+    snap = build_snapshot(args.dir, parse_versions(args.version))
+    counts = {k: len(v) for k, v in snap.items()}
+    if not args.output:
+        return snap, json.dumps(snap, indent=2, sort_keys=True,
+                                ensure_ascii=False)
+    with open(args.output, "w", encoding="utf-8") as f:
+        json.dump(snap, f, indent=2, sort_keys=True, ensure_ascii=False)
+        f.write("\n")
+    data = {"file": args.output, "counts": counts}
+    return data, "wrote %s (%d task(s), %d project(s))" % (
+        args.output, counts["tasks"], counts["projects"])
+
+
 def register(sub):
     p = cli.add_command(sub, "board", None, "sync with the web board")
     bsub = p.add_subparsers(dest="board_cmd", metavar="COMMAND",
@@ -452,3 +582,12 @@ def register(sub):
                    help="saved ArtifactData list output")
     i.add_argument("--apply", action="store_true",
                    help="apply the changes (default: dry run)")
+    s = cli.add_command(bsub, "snapshot", cmd_board_snapshot,
+                        "build a board file from a saved ArtifactData "
+                        "listing directory plus doc versions")
+    s.add_argument("dir", metavar="DIR",
+                   help="directory with tasks/<id>.json, projects/<id>.json")
+    s.add_argument("--version", action="append", default=[],
+                   metavar="ID=N", help="a doc's version (repeat per doc)")
+    s.add_argument("-o", "--output", metavar="FILE",
+                   help="write the board file here (default: stdout)")

@@ -15,7 +15,9 @@ STATUSES = ("backlog", "in_progress", "review", "blocked", "done")
 PRIORITIES = ("P0", "P1", "P2")
 OWNERS = ("pm", "worker", "you")
 
-PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr")
+PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
+                  "auto_merge")
+BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
                "notes", "depends_on")
 
@@ -67,6 +69,10 @@ MIGRATIONS = [
     CREATE INDEX idx_task_deps_dep ON task_deps(dep_id);
     CREATE INDEX idx_events_project ON events(project, id);
     CREATE INDEX idx_events_task ON events(task_id, id);
+    """,
+    # v2: the PM merges reviewed branches itself unless this is off.
+    """
+    ALTER TABLE projects ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 1;
     """,
 ]
 
@@ -194,8 +200,9 @@ def upsert_project(conn, name, **fields):
                          % ", ".join(sorted(unknown)))
     if not name or not str(name).strip():
         raise ValueError("project name must not be empty")
-    if "prefers_pr" in fields:
-        fields["prefers_pr"] = 1 if fields["prefers_pr"] else 0
+    for k in BOOL_PROJECT_FIELDS:
+        if k in fields:
+            fields[k] = 1 if fields[k] else 0
     ts = now()
     with conn:
         existing = get_project(conn, name)
