@@ -170,10 +170,10 @@ return an `unmount` unless it holds other resources (timers, listeners on
 (`default-src 'self'`) allows only same-origin scripts, styles and
 requests, so a module can't load code or call services elsewhere.
 
-> Serving `/x/<name>/...` needs one hook in `pmtool/server.py` that is
-> still pending (`docs/plugins/core-wiring.md`, patch 1). Until it lands
-> the board shows "Plugin NAME failed" for plugins with board modules;
-> their commands, hooks and routes work.
+Two built-in plugins are complete examples of board modules:
+`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph) and
+`pmtool/plugins/builtin/gitlinks/` (the cards' git chips and the task
+sheet's Code section).
 
 ## 6. Testing a plugin
 

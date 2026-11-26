@@ -342,6 +342,9 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     # ------------------------------------------------------------ static
 
     def _static(self, path):
+        from pmtool.plugins import board as plugin_board
+        if plugin_board.serve_static(self, path):
+            return
         if path == "/" + board_assets.GENERATED:
             self._send(200, board_assets.modules_js().encode("utf-8"),
                        "text/javascript; charset=utf-8")

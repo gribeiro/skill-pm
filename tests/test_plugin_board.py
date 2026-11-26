@@ -5,12 +5,12 @@ static/plugins*.js).
 
 Each test runs a real BoardServer on port 0 over a temp PM_DB/PM_HOME with
 sample plugins in the temp user dir, and talks HTTP to it. Serving
-/x/<plugin>/ files needs the one-line hook in server._static described in
-docs/plugins/core-wiring.md; these tests install exactly that hook with a
-monkeypatch until it lands in server.py.
+/x/<plugin>/ files goes through the hook at the top of
+server.BoardHandler._static (docs/plugins/core-wiring.md, patch 1).
 """
 
 import http.client
+import inspect
 import json
 import os
 import re
@@ -25,22 +25,18 @@ from pmtool.plugins import state as state_mod
 from tests import board_files
 from tests.test_plugin_support import PluginTestCase
 
-ORIG_STATIC = server.BoardHandler._static
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# The lines of core-wiring.md's patch 1, as they stand in server._static.
+STATIC_HOOK = ("        from pmtool.plugins import board as plugin_board\n"
+               "        if plugin_board.serve_static(self, path):\n"
+               "            return\n")
 
 
 def read_doc(name):
     with open(os.path.join(ROOT, "docs", "plugins", name),
               encoding="utf-8") as f:
         return f.read()
-
-
-def _static_with_hook(self, path):
-    # docs/plugins/core-wiring.md, patch 1 (server.BoardHandler._static).
-    from pmtool.plugins import board as plugin_board
-    if plugin_board.serve_static(self, path):
-        return
-    return ORIG_STATIC(self, path)
 
 
 DEMO_CODE = """
@@ -98,11 +94,9 @@ class BoardPluginTestCase(PluginTestCase):
         db.upsert_project(conn, "alpha", base="main")
         db.add_task(conn, "alpha", "api", "Build the API")
         conn.close()
-        for patch in (mock.patch.object(boot, "SYNC_INTERVAL", 0),
-                      mock.patch.object(server.BoardHandler, "_static",
-                                        _static_with_hook)):
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(boot, "SYNC_INTERVAL", 0)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.srv = server.BoardServer("127.0.0.1", 0)
         self.srv.quiet = True
         self.port = self.srv.port
@@ -506,11 +500,16 @@ class TestBoardModules(BoardPluginTestCase):
 
 
 class TestCoreWiringDoc(PluginTestCase):
-    def test_patch_matches_the_test_hook(self):
+    def test_patch_1_is_applied(self):
         doc = read_doc("core-wiring.md")
+        self.assertIn("## Patch 1: serve `/x/<plugin>/...` (applied)", doc)
         self.assertIn("from pmtool.plugins import board as plugin_board", doc)
         self.assertIn("if plugin_board.serve_static(self, path):", doc)
         self.assertTrue(re.search(r"def _static\(self, path\):", doc))
+        # The hook is the first thing server._static does.
+        src = inspect.getsource(server.BoardHandler._static)
+        body = src.split("\n", 1)[1]
+        self.assertTrue(body.startswith(STATIC_HOOK), src)
         # Patch 2 (the reserved plugins. pref namespace) is applied: the doc
         # says so and describes the code as it is.
         self.assertIn("## Patch 2: reserve the `plugins.` pref namespace "
