@@ -173,8 +173,14 @@ class TestSprintStrip(ServerTestCase):
 
     def test_one_aria_live_region_holding_the_done_text(self):
         _, html = self.request("GET", "/")
+        # The visible count updates at once; sprint.js copies it into a
+        # hidden live region, at most once every 10 s.
         self.assertEqual(re.findall(rb'<[^>]*\baria-live=[^>]*>', html),
-                         [b'<span id="sprint-done" aria-live="polite">'])
+                         [b'<span class="sr-only" id="sprint-live" aria-live="polite">'])
+        self.assertIn(b'<span id="sprint-done"></span>', html)
+        _, sprint = self.request("GET", "/sprint.js")
+        self.assertIn(b"LIVE_MS = 10000", sprint)
+        self.assertIn(b'var live = $("sprint-live");', sprint)
         # The header summary stays for /squads only, and is not live.
         self.assertIn(b'<span class="summary" id="summary" hidden></span>',
                       html)

@@ -66,7 +66,7 @@ function onDialogClosed() {
     // kept), else the strip row (re-rendered since), else the card.
     var c = (from && from.isConnected ? from : null) ||
             (from && $("needs-strip").querySelector(".needs-row" + sel)) ||
-            boardEl.querySelector(".card" + sel);
+            boardEl.querySelector(".card-title" + sel);
     if (c) c.focus();
   }
 }
