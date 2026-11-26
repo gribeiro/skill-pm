@@ -36,10 +36,16 @@ from the board; ``declined`` = withdrawn (Undo removed everything) or
 declined by the PM. ``phase`` (:func:`view`) is what the board shows.
 
 Run bookkeeping (session, pid, log, the message id each run started after)
-lives in ``<state>/requests/<project>/<id>.json``. A finished run is
+lives in ``<state>/requests/<project>/<id>.json``. Each run's ``claude``
+is started under :mod:`pmtool.worker_wrap` (the ``pid`` is the wrapper's;
+it leads the process group), which writes the run's exit status, signal
+and end time to its ``exit_file`` whoever reaps it. A finished run is
 noticed on the next read (:func:`reconcile`): the board polls, and
 ``pm request list|show`` read too, so a run whose server restarted is
-still caught. A run that ends without writing anything is resumed once
+still caught, with its exit status. A failure's ``detail`` is always the
+exit line (``exit status N``, ``killed by signal SIGX`` or ``exit status
+unknown ...``), then the cap for ``turns``/``budget``, then the last
+stderr lines. A run that ends without writing anything is resumed once
 with a reminder; then it fails and its last text is shown. Standard
 library only.
 """
@@ -48,12 +54,14 @@ import json
 import os
 import shutil
 import signal
+import sys
 import threading
 import time
 import uuid
 
 from pmtool import db, gitlinks, prefs, requests_store as rs
 from pmtool import squad_runtime as sr
+from pmtool import worker_runtime as wr
 
 DEFAULT_MAX_TURNS = 40
 MAX_ROUNDS = 2
@@ -384,6 +392,12 @@ def _log_paths(project, rid, sid):
     return base + ".jsonl", base + ".err"
 
 
+def _exit_path(project, rid, sid, n):
+    """Run ``n``'s exit record (a resumed session shares its logs, not
+    this)."""
+    return os.path.join(_dir(project), "%d-%s-%d.exit.json" % (rid, sid, n))
+
+
 def _size(path):
     try:
         return os.path.getsize(path)
@@ -421,14 +435,18 @@ def _spawn(conn, project, rid, kind, prompt, sid, resume, hint, db_path):
         _fail(conn, project, rid, "missing",
               detail="%r not found on PATH" % argv[0])
         return
+    exit_file = _exit_path(project, rid, sid, len(st["runs"]))
+    wrap = [sys.executable, "-I", wr.WRAP, exit_file, "-", "--",
+            shutil.which(argv[0])] + argv[1:]
     try:
-        pid = sr._spawn(argv, cwd, log, err, env_for(db_path))
+        pid = sr._spawn(wrap, cwd, log, err, env_for(db_path))
     except Exception as e:  # noqa: BLE001 - recorded for the user
         run["done"] = True
         write_state(project, rid, st)
         _fail(conn, project, rid, "start", detail=str(e))
         return
     run["pid"] = pid
+    run["exit_file"] = exit_file
     st["session"] = sid
     write_state(project, rid, st)
     rs.update_request(conn, project, rid, status="working", session_id=sid,
@@ -451,14 +469,57 @@ def _resume(conn, project, rid, kind, message, hint, db_path):
     _spawn(conn, project, rid, kind, message, sid, True, hint, db_path)
 
 
-def _exit_code(pid):
-    proc = sr._CHILDREN.get(pid)
-    return proc.poll() if proc is not None else None
-
-
 def _running(run):
-    return bool(run and not run.get("done") and run.get("pid")
-                and sr.lead_alive(run["pid"]))
+    """Whether the run's process is still going. A wrapped run has ended
+    once its exit record exists, or once the wrapper is gone (SIGKILLed,
+    or the computer restarted: then there is no record)."""
+    if not run or run.get("done") or not run.get("pid"):
+        return False
+    if not run.get("exit_file"):          # started before the wrapper
+        return sr.lead_alive(run["pid"])
+    if os.path.exists(run["exit_file"]):
+        _reap(run["pid"])
+        return False
+    return wr.wrapper_alive(run["pid"])
+
+
+def _reap(pid, seconds=2.0):
+    """Collect the ended wrapper if this process started it (it exits
+    right after writing its record)."""
+    proc = sr._CHILDREN.get(pid)
+    if proc is None:
+        return
+    try:
+        proc.wait(timeout=seconds)
+    except Exception:  # noqa: BLE001 - reaped later by pid_exists
+        return
+    sr._CHILDREN.pop(pid, None)
+
+
+def _exit_info(run):
+    """The run's exit record (``{returncode, signal, signals_received,
+    ended, error}``), or ``{}`` when there is none. Read only after
+    :func:`_running` said the run ended: the wrapper writes it before it
+    exits, so it is there unless the wrapper was killed. A run started
+    before the wrapper has none."""
+    return sr.read_json(run["exit_file"]) if run.get("exit_file") else {}
+
+
+def exit_line(ex):
+    """How the process ended, as the first line of a failure's detail."""
+    if not ex or (ex.get("returncode") is None and not ex.get("signal")):
+        return ("exit status unknown (no exit record: the process was "
+                "killed, or the computer restarted)")
+    if ex.get("error"):
+        line = "exit status %s: %s" % (ex.get("returncode"), ex["error"])
+    elif ex.get("signal"):
+        line = "killed by signal %s" % ex["signal"]
+    else:
+        line = "exit status %d" % ex["returncode"]
+    got = [s for s in ex.get("signals_received") or [] if s]
+    if got:
+        line += " (after %s)" % ", ".join(got)
+    return line
 
 
 def _last_text(path, offset):
@@ -520,12 +581,13 @@ def reconcile(conn, project, rid, hint=None, db_path=None):
         run = _last_run(st)
         if not run or run.get("done"):
             return
-        code = _exit_code(run.get("pid")) if run.get("pid") else None
         if _running(run):
             return
+        ex = _exit_info(run)
+        code = ex.get("returncode")
         summary, _ = _segment(run)
-        run.update(done=True, ended=db.now(), exit=code,
-                   stop=sr.stop_reason(summary))
+        run.update(done=True, ended=ex.get("ended") or db.now(), exit=code,
+                   signal=ex.get("signal"), stop=sr.stop_reason(summary))
         cost, _ = total_cost(st)
         write_state(project, rid, st)
         msgs = [m for m in _messages(conn, project, rid)
@@ -542,8 +604,8 @@ def reconcile(conn, project, rid, hint=None, db_path=None):
         elif stop == "budget":
             reason = "budget"
         elif summary is None:
-            reason = "crash" if code not in (None, 0) or _err_tail(
-                run["err"]).strip() else "lost"
+            reason = "crash" if code not in (None, 0) or ex.get("signal") \
+                or _err_tail(run["err"]).strip() else "lost"
         elif stop is not None:
             reason = "crash"
         else:
@@ -553,14 +615,15 @@ def reconcile(conn, project, rid, hint=None, db_path=None):
             _resume(conn, project, rid, "nudge", nudge_message(project, rid),
                     hint, db_path)
             return
-        detail = _err_tail(run["err"])
+        lines = [exit_line(ex)]
         if reason == "turns":
-            detail = "turn cap: %d turns" % run.get("max_turns", 0)
+            lines.append("turn cap: %d turns" % run.get("max_turns", 0))
         elif reason == "budget":
-            detail = "budget cap: $%s" % run.get("budget_usd")
-        elif code not in (None, 0):
-            detail = ("exit status %d\n" % code) + detail
-        _fail(conn, project, rid, reason, text, detail)
+            lines.append("budget cap: $%s" % run.get("budget_usd"))
+        tail = _err_tail(run["err"]).strip("\n")
+        if tail:
+            lines.append(tail)
+        _fail(conn, project, rid, reason, text, "\n".join(lines))
 
 
 def nudge_message(project, rid):
@@ -590,16 +653,22 @@ def answers_message(round_, answers, left):
 
 
 def _settle(run, seconds=5.0):
-    """Let a run that already recorded its outcome exit; stop it if not."""
+    """Let a run that already recorded its outcome exit; stop it if not.
+    A wrapped run is signalled as a process group (the wrapper only notes
+    signals; ``claude`` gets them)."""
     pid = run.get("pid") if run else None
     if not pid or not sr.pid_exists(pid):
         return
     if sr._wait_gone(pid, seconds):
         return
-    if sr.is_claude(pid):
+    if run.get("exit_file"):
+        alive, kill = wr.wrapper_alive(pid), os.killpg
+    else:
+        alive, kill = sr.is_claude(pid), os.kill
+    if alive:
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
             try:
-                os.kill(pid, sig)
+                kill(pid, sig)
             except ProcessLookupError:
                 return
             if sr._wait_gone(pid, 3.0):

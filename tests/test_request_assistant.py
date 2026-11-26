@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import subprocess
 import sys
 import time
 import unittest
@@ -21,7 +22,19 @@ from tests.test_cli import CLITestCase
 from tests.test_server import ServerTestCase
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 FAKE = os.path.join(HERE, "fake_assistant.py")
+FAKE_ERR = "Error: something broke inside the fake"
+NO_RECORD = ("exit status unknown (no exit record: the process was killed, "
+             "or the computer restarted)")
+
+
+def killpg(pid, sig=signal.SIGKILL):
+    """Signal a run's whole process group (the wrapper and the fake)."""
+    try:
+        os.killpg(pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 class FakeClaude:
@@ -41,11 +54,14 @@ class FakeClaude:
         env.start()
         self.addCleanup(env.stop)
         self.addCleanup(self.kill_runs)
+        self.foreign = []       # runs started by another process
 
     def kill_runs(self):
+        for pid in self.foreign:
+            killpg(pid)
         for pid, proc in list(squad_runtime._CHILDREN.items()):
             if proc.poll() is None:
-                proc.kill()
+                killpg(pid)
             proc.wait(timeout=10)
             squad_runtime._CHILDREN.pop(pid, None)
 
@@ -56,7 +72,17 @@ class FakeClaude:
         except OSError:
             return []
 
-    def settle(self, project, rid, seconds=20):
+    def wait_exit(self, project, rid, until):
+        """Sleep until the last run's exit record appears (a cheap file
+        check; a full read runs ``ps``), or ``until``."""
+        run = assistant._last_run(assistant.read_state(project, rid)) or {}
+        path = run.get("exit_file")
+        while time.monotonic() < until:
+            if path and os.path.exists(path):
+                return
+            time.sleep(0.01)
+
+    def settle(self, project, rid, seconds=30):
         conn = db.connect()
         try:
             deadline = time.monotonic() + seconds
@@ -67,7 +93,8 @@ class FakeClaude:
                     return v
                 if time.monotonic() > deadline:
                     self.fail("request %d still running" % rid)
-                time.sleep(0.05)
+                self.wait_exit(project, rid, min(deadline, time.monotonic()
+                                                 + 0.25))
         finally:
             conn.close()
 
@@ -292,15 +319,37 @@ class TestRuntime(CLICase):
         v = self.settle("demo", self.add("x [crash]"))
         self.assert_failed(v, "crash")
         self.assertEqual(v["label"], "Failed: the assistant crashed")
-        # The exit status is only known when the server could reap the
-        # process in time (not guaranteed under load; see the task
-        # assistant-test-flake), so only the stderr text is asserted here.
-        self.assertIn("something broke", v["failure"]["detail"])
+        # The exit status first, then the last stderr lines; always.
+        self.assertEqual(v["failure"]["detail"], "exit status 3\n" + FAKE_ERR)
+
+    def test_exit_status_survives_someone_else_reaping(self):
+        # The old race: the process was reaped (here by the test, before
+        # the read) so the server couldn't learn its exit status.
+        rid = self.add("x [crash]")
+        pid = rs.get_request(db.connect(), "demo", rid)["pid"]
+        squad_runtime._CHILDREN.pop(pid).wait(timeout=30)
+        v = self.settle("demo", rid)
+        self.assert_failed(v, "crash")
+        self.assertEqual(v["failure"]["detail"], "exit status 3\n" + FAKE_ERR)
+        run = assistant.read_state("demo", rid)["runs"][-1]
+        self.assertEqual((run["exit"], run["signal"]), (3, None))
+        self.assertRegex(run["ended"], r"^\d{4}-\d\d-\d\dT")
 
     def test_turn_cap(self):
         v = self.settle("demo", self.add("x [turns]"))
         self.assert_failed(v, "turns")
-        self.assertEqual(v["failure"]["detail"], "turn cap: 40 turns")
+        self.assertEqual(v["failure"]["detail"],
+                         "exit status 1\nturn cap: 40 turns")
+
+    def test_budget_cap(self):
+        conn = db.connect()
+        prefs.set_pref(conn, "project", "assistant.budget_usd", 0.5, "demo")
+        conn.close()
+        v = self.settle("demo", self.add("x [budget]"))
+        self.assert_failed(v, "budget")
+        self.assertEqual(v["label"], "Failed: budget cap reached")
+        self.assertEqual(v["failure"]["detail"],
+                         "exit status 1\nbudget cap: $0.5\nBudget exhausted")
 
     def test_garbage_is_retried_once_then_shown(self):
         rid = self.add("x [garbage]")
@@ -308,6 +357,7 @@ class TestRuntime(CLICase):
         self.assert_failed(v, "malformed")
         self.assertEqual(v["failure"]["text"],
                          "I would rename the Done lane to Shipped.")
+        self.assertEqual(v["failure"]["detail"], "exit status 0")
         recs = self.records()
         self.assertEqual(len(recs), 2)
         self.assertIn("--resume", recs[1]["argv"])
@@ -337,6 +387,14 @@ class TestRuntime(CLICase):
             assistant.retry(conn, "demo", rid)
         conn.close()
 
+    def wait_started(self, rid):
+        """The hanging fake's pid, once it has logged its first call."""
+        deadline = time.monotonic() + 30
+        while not self.records():
+            self.assertLess(time.monotonic(), deadline, "the fake never ran")
+            time.sleep(0.02)
+        return rs.get_request(db.connect(), "demo", rid)["pid"]
+
     def test_dead_process_is_noticed_on_the_next_read(self):
         rid = self.add("x [hang]")
         conn = db.connect()
@@ -348,12 +406,54 @@ class TestRuntime(CLICase):
         pid = rs.get_request(conn, "demo", rid)["pid"]
         # As after a reboot: the process is gone and not our child.
         proc = squad_runtime._CHILDREN.pop(pid)
-        os.kill(pid, signal.SIGKILL)
+        killpg(pid)
         proc.wait(timeout=10)
         v = assistant.view(conn, "demo", rid)
         conn.close()
         self.assertEqual(v["failure"]["reason"], "lost")
         self.assert_failed(v, "lost")
+        self.assertEqual(v["failure"]["detail"], NO_RECORD)
+
+    def test_stopped_by_a_signal(self):
+        rid = self.add("x [hang]")
+        pid = self.wait_started(rid)
+        killpg(pid, signal.SIGTERM)
+        v = self.settle("demo", rid)
+        self.assert_failed(v, "crash")
+        self.assertEqual(v["failure"]["detail"],
+                         "killed by signal SIGTERM (after SIGTERM)")
+
+    def add_elsewhere(self, text):
+        """File a request from another process that exits at once, as when
+        the board server restarts while the assistant runs: this process
+        settles a run it didn't start and can't reap."""
+        r = subprocess.run(
+            [sys.executable, "-m", "pmtool", "--json", *self.P, "request",
+             "add", text], cwd=ROOT, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        v = json.loads(r.stdout)
+        self.foreign.append(v["request"]["pid"])
+        self.assertNotIn(v["request"]["pid"], squad_runtime._CHILDREN)
+        return v["request"]["id"]
+
+    def test_settled_by_another_process(self):
+        cases = (("x [crash]", "crash", "exit status 3\n" + FAKE_ERR),
+                 ("x [turns]", "turns", "exit status 1\nturn cap: 40 turns"),
+                 ("x [garbage]", "malformed", "exit status 0"))
+        for text, reason, detail in cases:
+            with self.subTest(reason=reason):
+                v = self.settle("demo", self.add_elsewhere(text))
+                self.assert_failed(v, reason)
+                self.assertEqual(v["failure"]["detail"], detail)
+
+    def test_lost_while_another_process_owned_it(self):
+        rid = self.add_elsewhere("x [hang]")
+        pid = self.wait_started(rid)
+        killpg(pid)
+        v = self.settle("demo", rid)
+        self.assert_failed(v, "lost")
+        self.assertEqual(v["failure"]["detail"], NO_RECORD)
 
     def test_undo_drops_only_untouched_tasks(self):
         rid = self.add("x")
