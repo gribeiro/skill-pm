@@ -83,6 +83,9 @@ API (all JSON; errors are ``{"error": "..."}``)::
                                               diff command; read-only git,
                                               ``available``/``reason`` when
                                               the repo can't be found
+    *    /api/models[/<name>[/test|/key]]     the worker-model registry
+                                              (GET/POST/DELETE, PUT/DELETE
+                                              .../key); see ``model_api``
 
 Security, since any web page the user visits can talk to localhost:
 
@@ -276,6 +279,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def _dispatch(self, func):
         try:
             self._check_host()
+            # Worker-model registry (/api/models...): all methods, routed
+            # and documented in pmtool/model_api.py.
+            from pmtool import model_api
+            if model_api.owns(self.path):
+                model_api.handle(self)
+                return
             func()
         except HTTPError as e:
             if self.command not in ("GET", "HEAD"):

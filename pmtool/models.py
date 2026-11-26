@@ -20,7 +20,7 @@ options, enabled, has_key, key_hint, created, updated}``.
 The migration seeds ``opus``, ``sonnet`` and ``haiku`` (provider
 ``anthropic``, runner ``agent``) plus any ``worker_model`` already in use.
 A model in use by a project's or squad's ``worker_model`` can't be
-deleted (ValueError).
+deleted or disabled (ValueError).
 
 Events (project ``""``): ``model_add``, ``model_update`` ``{model,
 changes}``, ``model_key`` ``{model, has_key}``, ``model_delete``.
@@ -150,7 +150,8 @@ def add_model(conn, name, provider, model_id="", **fields):
 
 def update_model(conn, name, **fields):
     """Change a model's fields (see ``FIELDS``); returns it. No change: no
-    event. KeyError for an unknown model."""
+    event. KeyError for an unknown model; ValueError when disabling a
+    model in use as ``worker_model``."""
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise ValueError("unknown model field(s): %s"
@@ -165,6 +166,8 @@ def update_model(conn, name, **fields):
             changes[k] = {"old": current[k], "new": new}
     if not changes:
         return current
+    if "enabled" in changes and not changes["enabled"]["new"]:
+        _refuse_in_use(conn, name, "disable")
     with conn:
         conn.execute("UPDATE models SET %s WHERE name = ?"
                      % ", ".join(["updated = ?"] + ["%s = ?" % k
@@ -196,16 +199,21 @@ def set_key_state(conn, name, has_key, key_hint=""):
     return get_model(conn, name)
 
 
+def _refuse_in_use(conn, name, action):
+    users = model_users(conn, name)
+    if users["projects"] or users["squads"]:
+        raise ValueError("can't %s model %r: it is in use as worker_model by "
+                         "%s (switch them to another model first)"
+                         % (action, name, ", ".join(
+                             ["project %s" % p for p in users["projects"]]
+                             + ["squad %s" % s for s in users["squads"]])))
+
+
 def delete_model(conn, name):
     """Delete a model; returns it. ValueError if a project or squad uses
     it as ``worker_model`` (switch them first); KeyError if unknown."""
     current = _require(conn, name)
-    users = model_users(conn, name)
-    if users["projects"] or users["squads"]:
-        raise ValueError("model %r is in use as worker_model by %s"
-                         % (name, ", ".join(
-                             ["project %s" % p for p in users["projects"]]
-                             + ["squad %s" % s for s in users["squads"]])))
+    _refuse_in_use(conn, name, "delete")
     with conn:
         conn.execute("DELETE FROM models WHERE name = ?", (name,))
         db._log(conn, GLOBAL_PROJECT, "model_delete", None, {"model": name})

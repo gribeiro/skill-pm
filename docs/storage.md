@@ -129,7 +129,22 @@ DB was upgraded.
 - `add_model(conn, name, provider, model_id="", **fields)`, `update_model(conn, name, **fields)` (`FIELDS`), `delete_model(conn, name)`: refused (ValueError) while a project or squad uses it as `worker_model`
 - `get_model(conn, name)` (or None), `list_models(conn, enabled=None)`, `model_users(conn, name)` -> `{projects, squads}`
 - Events (project `""`): `model_add`, `model_update`, `model_key` (never the hint), `model_delete`.
-- `db.check_worker_model` does not check the registry yet; that is up to `model-registry`.
+- `db.check_worker_model(value, conn)` requires an enabled registered model (when the DB has the table); `db.upsert_project` and `squads.add_squad`/`update_squad` call it. Disabling a model in use is refused like deleting it.
+
+#### API keys: `pmtool/secrets_store.py` and `pmtool/model_registry.py`
+
+Keys live outside the DB, in one of two backends with the same interface
+(`set_key`, `get_key`, `has_key`, `delete_key`, `backend_name`), picked by
+`secrets_store.get_backend(db_path)`:
+
+- **keychain** (macOS, default for the default DB): generic password, service `claude-pm`, account = model name, through `/usr/bin/security`. Stored with `security -i` and the `add-generic-password` command on stdin, so the key is never in argv; read with `find-generic-password -w` (key on a pipe).
+- **file** (`PM_SECRETS=file`, non-macOS, or any non-default `PM_DB`): `secrets.json` next to the DB, `{"version": 1, "keys": {name: key}}`, 0600, written atomically under an `flock` (`secrets.json.lock`); a too-open file gets a warning on read.
+
+Use `model_registry`, not the backends, so `has_key`/`key_hint` stay in step:
+
+- **`model_registry.resolve_key(conn, name) -> str | None`**: the key to use for a model: the env var named by `api_key_env` if set and non-empty, else the stored key, else None (KeyError for an unknown model). Pass it to a child process through its environment, never argv, and never log it.
+- `set_key(conn, name, key)`, `clear_key(conn, name)`, `remove(conn, name)` (deletes the key too), `add`/`update`/`set_enabled` (presets; option names that look like secrets are refused), `test_model(conn, name, timeout=None)`, `worker_model_error(conn, value)`.
+- Nothing here returns, logs or raises a key; provider error text is redacted (`secrets_store.redact`).
 
 ### `requests` and `request_messages`: `pmtool/requests_store.py`
 
