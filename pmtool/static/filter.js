@@ -80,10 +80,15 @@ var row = $("filter-row"), box = $("filter-q");
 
 function boardView() { return state.view !== "squads"; }
 
+// location.pathname with leading slashes collapsed (as route.js's
+// pagePath()): replaceState() rejects a "//..." URL as another origin.
+export function cleanPath(path) { return String(path).replace(/^\/{2,}/, "/"); }
+
 function syncUrl() {
   var search = withFilters(window.location.search, boardView() ? filters : { q: "", pri: [], owner: [] });
-  if (search !== window.location.search) {
-    try { history.replaceState(history.state, "", window.location.pathname + search); } catch (e) { /* ignore */ }
+  var path = cleanPath(window.location.pathname);
+  if (search !== window.location.search || path !== window.location.pathname) {
+    try { history.replaceState(history.state, "", path + search); } catch (e) { /* ignore */ }
   }
 }
 
@@ -135,6 +140,9 @@ function typing(t) {
 
 export function bindFilter() {
   setFilters(parseFilters(window.location.search));
+  // routeUrl() (route.js) builds the nav links' hrefs with this, so a
+  // middle-clicked link keeps the filters in-page navigation keeps.
+  ui.withFilters = function (search) { return withFilters(search, filters); };
   syncControls();
   // board.js re-renders the lanes on its own too (needs-you toggle, sprint
   // picker): keep the count in step with every render of the lanes.
@@ -179,7 +187,7 @@ export function bindFilter() {
   // Back/forward: the entry's own filters. Registered before app.js's
   // popstate handler, so applyRoute() renders with them.
   window.addEventListener("popstate", function () {
-    if (/^\/squads\/?$/.test(window.location.pathname)) return;
+    if (/^\/squads\/?$/.test(cleanPath(window.location.pathname))) return;
     if (timer) { clearTimeout(timer); timer = null; }
     setFilters(parseFilters(window.location.search));
     syncControls();

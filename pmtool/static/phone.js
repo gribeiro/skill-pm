@@ -157,6 +157,7 @@ function renderLaneBar(counts) {
     var b = tabs[l[0]], n = counts[l[0]] || 0;
     var c = b.querySelector(".lane-tab-count");
     if (c.textContent !== String(n)) c.textContent = String(n);
+    b.classList.toggle("is-empty", !n); // app.css: Blocked is red only with tasks in it
     b.setAttribute("aria-label", l[1] + ", " + n + (n === 1 ? " task" : " tasks"));
   });
 }
@@ -235,7 +236,7 @@ function buildFiltersButton() {
   filtersBtn.id = "filters-toggle";
   filtersBtn.hidden = true;
   filtersBtn.setAttribute("aria-expanded", "false");
-  filtersBtn.setAttribute("aria-controls", "project squad sprint filter-row");
+  filtersBtn.setAttribute("aria-controls", "project squad sprint filter-row theme-switch");
   filtersCount = el("span", "count");
   filtersCount.hidden = true;
   filtersBtn.append(icon(["M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z"]), el("span", "filters-label", "Filters"), filtersCount);
