@@ -5,6 +5,9 @@ branch ``pm/<slug>``. ``gc`` looks at every worktree of the repo under that
 root and classifies it:
 
 ``active``    its task is ``in_progress`` in the DB (never touched)
+``squad``     the integration worktree (``_squad-NAME``, or any worktree on
+              ``squad/NAME``) of a squad that still exists (never touched;
+              once the squad is removed it is classified like any other)
 ``dirty``     uncommitted or untracked changes
 ``gone``      its branch was deleted, or git reports it prunable
 ``merged``    its branch (or detached HEAD) is fully merged into the base
@@ -53,12 +56,35 @@ def _active_keys(ctx):
     return branches, slugs
 
 
-def classify(repo, base, wt, active_branches=(), active_slugs=()):
+def _squad_names(ctx):
+    """Names of the project's existing squads."""
+    if db.get_project(ctx.conn, ctx.project) is None:
+        return set()
+    from pmtool import squads
+    return {s["name"] for s in squads.list_squads(ctx.conn, ctx.project)}
+
+
+def is_squad_worktree(wt, squad_names):
+    """True if ``wt`` is the integration worktree of an existing squad."""
+    if not squad_names:
+        return False
+    name = os.path.basename(wt["path"].rstrip(os.sep))
+    if name.startswith("_squad-") and name[len("_squad-"):] in squad_names:
+        return True
+    branch = wt["branch"] or ""
+    return (branch.startswith("squad/") and
+            branch[len("squad/"):] in squad_names)
+
+
+def classify(repo, base, wt, active_branches=(), active_slugs=(),
+             squad_names=()):
     """State of one worktree entry from :func:`gitops.list_worktrees`."""
     branch = wt["branch"]
     if branch in active_branches or \
             os.path.basename(wt["path"]) in active_slugs:
         return "active"
+    if is_squad_worktree(wt, squad_names):
+        return "squad"
     if wt["prunable"] or not os.path.isdir(wt["path"]):
         return "gone"
     if gitops.worktree_dirty(wt["path"]):
@@ -91,15 +117,19 @@ def cmd_gc(ctx, args):
     base = cli._base_branch(ctx, main_wt)
     here = _real(ctx.repo)
     active_branches, active_slugs = _active_keys(ctx)
+    squad_names = _squad_names(ctx)
 
     results = []
     for wt in entries[1:]:
         path = _real(wt["path"]) if os.path.exists(wt["path"]) else wt["path"]
         if not _under(path, root_dir):
             continue
-        state = classify(main_wt, base, wt, active_branches, active_slugs)
+        state = classify(main_wt, base, wt, active_branches, active_slugs,
+                         squad_names)
         item = {"path": wt["path"], "branch": wt["branch"], "state": state,
                 "action": "kept"}
+        if state == "squad":
+            item["note"] = "squad integration worktree"
         if os.path.isdir(path) and (here == path or _under(here, path)):
             item["note"] = "current worktree"
         results.append(item)
