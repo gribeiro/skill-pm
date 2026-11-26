@@ -17,7 +17,7 @@ import sys
 import unittest
 from unittest import mock
 
-from pmtool import cli, db, plugin_cli
+from pmtool import cli, db, plugin_cli, plugin_trust
 from pmtool.plugins import boot, kernel as kernel_mod
 from pmtool.plugins import manifest as manifest_mod
 from pmtool.plugins import state as state_mod
@@ -35,9 +35,12 @@ class PluginCLITestCase(PluginTestCase):
         p = mock.patch.object(kernel_mod, "BUILTIN_DIR", self.builtin)
         p.start()
         self.addCleanup(p.stop)
-        # The documented test override of the terminal check; CLAUDECODE
-        # (set when the suite runs inside Claude Code) would still refuse.
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        # The documented test override of the terminal check (works since
+        # PM_DB is a temp file); CLAUDECODE (set when the suite runs inside
+        # Claude Code) and PM_AGENT (inside a pm-started agent) would still
+        # refuse.
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("CLAUDECODE", plugin_trust.AGENT_ENV)}
         env[plugin_cli.TRUST_ENV] = "1"
         p = mock.patch.dict(os.environ, env, clear=True)
         p.start()
@@ -461,23 +464,24 @@ class TrustGateTest(PluginCLITestCase):
         self.plugin("greet", HELLO, provides={"commands": ["hello"]})
 
     def tty(self, value):
-        stdin = mock.Mock()
-        stdin.isatty.return_value = value
-        return mock.patch.object(sys, "stdin", stdin)
+        """stdin and stdout are (not) terminals (``plugin_trust``)."""
+        return mock.patch.object(plugin_trust, "terminals", lambda: [
+            ("stdin", value), ("stdout", value)])
 
     def test_refuses_agents(self):
         src = self.source("other")
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), self.tty(True):
             err = self.pmj("enable", "greet", rc=2)["error"]
             self.assertIn("CLAUDECODE is set", err)
-            self.assertIn("! pm plugin enable", err)
+            self.assertIn("Run `pm plugin enable ...` yourself in a terminal",
+                          err)
             self.assertIn("CLAUDECODE", self.pmj("add", src, rc=2)["error"])
         self.assertFalse(os.path.exists(os.path.join(self.user, "other")))
         self.assertFalse(os.path.exists(self.dbfile))
 
     def test_refuses_without_tty(self):
         with self.tty(False):
-            self.assertIn("stdin is not a terminal",
+            self.assertIn("stdin and stdout are not a terminal",
                           self.pmj("enable", "greet", rc=2)["error"])
 
     def test_allows_user(self):

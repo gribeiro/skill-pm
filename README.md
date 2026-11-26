@@ -269,7 +269,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 
 ### Plugins
 
-Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that add `pm` commands, react to events, or refuse a merge or a worker run. They are local code run as you, with no sandbox, so only you add and enable them: `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` is set (an agent is running them) or stdin is not a terminal (`PM_PLUGIN_TRUST=1` skips only the terminal check, for tests and your own scripts). The design, manifest and API are in [`docs/plugins/design.md`](docs/plugins/design.md).
+Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that add `pm` commands, react to events, or refuse a merge or a worker run. They are local code run as you, with no sandbox, so only you add and enable them: `pm plugin add`, `pm plugin enable` and `pm hooks add` refuse when `CLAUDECODE` or `PM_AGENT` is set (an agent is running them; pm sets `PM_AGENT=1` for the squad leads, worker runs and request assistant it starts) or when stdin or stdout is not a terminal. `PM_PLUGIN_TRUST=1` skips only the terminal check, and only when `PM_DB` points at a database other than your real one (tests, temp databases). Settings that decide what code runs (such as the hooks-bridge's list of `hooks.json` files) are changed only with the plugin's own command; `pm prefs` refuses them. These checks stop an agent driving `pm` from granting trust by accident, not a local process set on editing your files. The design, manifest and API are in [`docs/plugins/design.md`](docs/plugins/design.md).
 
 | command | does |
 |---|---|
@@ -457,7 +457,7 @@ Because `Bash(pm *)` is always allowed, headless workers run their tests with `p
 
 ### Environment
 
-The lead gets your environment with `PM_DB` (absolute) and `PM_HOME` (absolute, if set) added, minus the variables a parent Claude Code session sets for its own process tree, so a lead launched from inside a Claude session doesn't take on that session's identity or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_` or `CLAUDE_CODE_BRIDGE_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
+The lead gets your environment with `PM_DB` (absolute), `PM_HOME` (absolute, if set) and `PM_AGENT=1` (so it can't enable plugins) added, minus the variables a parent Claude Code session sets for its own process tree, so a lead launched from inside a Claude session doesn't take on that session's identity or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_` or `CLAUDE_CODE_BRIDGE_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
 
 ### Watching leads: `ps`, totals and logs
 
