@@ -3,7 +3,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: sticky header with project filter, then a five-lane board that scrolls sideways inside its own container. */
+/* Layout: sticky header with filters, an optional goal + sprint line, then a five-lane board that scrolls sideways inside its own container.
+   Clicking a card opens a detail sheet (right side on desktop, full width on phones). */
 :root {
   --bg: #f3f4f1;
   --lane: #e8eae4;
@@ -13,6 +14,9 @@
   --line: #d3d8cf;
   --accent: #2f6b4f;
   --accent-soft: #dcebe2;
+  --attn: #8a4bd1;
+  --attn-soft: #efe6fa;
+  --scrim: rgba(20, 26, 22, 0.32);
   --p0: #b4352a; --p1: #b7791f; --p2: #6b7a72;
   --blocked: #b4352a;
   --font-display: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
@@ -21,25 +25,47 @@
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #151a17; --lane: #1d231f; --card: #252c27; --fg: #e4e9e4; --muted: #9aa59d; --line: #333c36;
-  --accent: #7cc39d; --accent-soft: #24382d; --p0: #ef7b6f; --p1: #e2b05a; --p2: #9aa59d; --blocked: #ef7b6f; color-scheme: dark } }
+  --accent: #7cc39d; --accent-soft: #24382d; --attn: #c4a1f0; --attn-soft: #33284a; --scrim: rgba(0, 0, 0, 0.55);
+  --p0: #ef7b6f; --p1: #e2b05a; --p2: #9aa59d; --blocked: #ef7b6f; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #151a17; --lane: #1d231f; --card: #252c27; --fg: #e4e9e4; --muted: #9aa59d; --line: #333c36;
-  --accent: #7cc39d; --accent-soft: #24382d; --p0: #ef7b6f; --p1: #e2b05a; --p2: #9aa59d; --blocked: #ef7b6f; color-scheme: dark }
+  --accent: #7cc39d; --accent-soft: #24382d; --attn: #c4a1f0; --attn-soft: #33284a; --scrim: rgba(0, 0, 0, 0.55);
+  --p0: #ef7b6f; --p1: #e2b05a; --p2: #9aa59d; --blocked: #ef7b6f; color-scheme: dark }
 
+[hidden] { display: none !important; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 14px; line-height: 1.45; }
+body.sheet-open { overflow: hidden; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
 .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
-header .wrap { padding-block: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+header .wrap { padding-block: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
 h1 { font-family: var(--font-display); font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-.summary { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.summary, .sync { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .spacer { flex: 1; }
-label.filter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-select { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; text-transform: none; letter-spacing: 0; }
-select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.filter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; min-width: 0; }
+select { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; text-transform: none; letter-spacing: 0; max-width: 60vw; }
+select:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.toggle { font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; color: var(--fg); }
+.toggle[aria-pressed="true"] { background: var(--attn-soft); border-color: var(--attn); color: var(--attn); font-weight: 600; }
+.toggle .n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .status-note { font-size: 12px; color: var(--muted); }
 
 main .wrap { padding-block: 18px 40px; }
+.goal { font-size: 13px; color: var(--muted); margin: 0 0 12px; max-width: 80ch; }
+.goal b { color: var(--fg); font-weight: 600; }
+.goal .settings { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.goal b ~ .settings::before { content: "·"; margin: 0 8px; }
+
+.sprint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.sprint .name { color: var(--fg); font-weight: 600; font-size: 14px; }
+.sprint .state { font-family: var(--font-mono); font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); }
+.sprint .state.active { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.sprint .sgoal { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.progress { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.progress .bar { width: 120px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.progress .bar i { display: block; height: 100%; background: var(--accent); }
+
 .board { display: grid; grid-template-columns: repeat(5, minmax(240px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
 .lane { background: var(--lane); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .lane h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 2px 4px 4px; display: flex; justify-content: space-between; }
@@ -47,33 +73,65 @@ main .wrap { padding-block: 18px 40px; }
 .lane.blocked h2 { color: var(--blocked); }
 .lane-empty { font-size: 12px; color: var(--muted); padding: 10px 4px; }
 
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; }
+.card:hover { border-color: var(--muted); }
+.card.needs { box-shadow: inset 3px 0 0 var(--attn); padding-left: 13px; }
 .card .top { display: flex; gap: 8px; align-items: baseline; }
 .pri { font-family: var(--font-mono); font-size: 11px; font-weight: 500; padding: 1px 5px; border-radius: 4px; border: 1px solid currentColor; flex: none; }
 .pri.P0 { color: var(--p0); } .pri.P1 { color: var(--p1); } .pri.P2 { color: var(--p2); }
+.chip { font-size: 11px; font-weight: 600; color: var(--attn); background: var(--attn-soft); padding: 1px 7px; border-radius: 999px; align-self: flex-start; }
 .card h3 { font-size: 14px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
-.card p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.card p.note { color: var(--fg); font-size: 12px; border-left: 2px solid var(--line); padding-left: 8px; }
-.goal { font-size: 13px; color: var(--muted); margin: 0 0 14px; max-width: 70ch; }
-.goal b { color: var(--fg); font-weight: 600; }
-.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.card p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.card p.note { color: var(--fg); font-size: 12px; border-left: 2px solid var(--line); padding-left: 8px; -webkit-line-clamp: 3; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); min-width: 0; }
+.meta span { overflow-wrap: anywhere; }
 .meta .proj { color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
 .card select { font-size: 12px; padding: 3px 6px; align-self: flex-start; }
 
 .empty { max-width: 560px; margin: 48px auto; text-align: center; color: var(--muted); }
 .empty h2 { color: var(--fg); font-size: 18px; margin: 0 0 8px; text-wrap: balance; }
 .empty code { font-family: var(--font-mono); background: var(--lane); padding: 2px 6px; border-radius: 4px; color: var(--fg); }
-@media (max-width: 640px) { .board { grid-template-columns: repeat(5, minmax(78vw, 1fr)); } }
+
+.scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; }
+.sheet { position: fixed; top: 0; right: 0; bottom: 0; z-index: 21; width: min(460px, 100vw); box-sizing: border-box; background: var(--card); border-left: 1px solid var(--line);
+  overflow-y: auto; overscroll-behavior: contain; padding: max(16px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) 20px; }
+.sheet:focus { outline: none; }
+.sheet-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.sheet-head h2 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.close { flex: none; width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); font-size: 18px; line-height: 1; }
+.sheet .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.sheet dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0 0 16px; font-size: 13px; }
+.sheet dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; padding-top: 1px; }
+.sheet dd { margin: 0; overflow-wrap: anywhere; }
+.sheet dd.mono { font-family: var(--font-mono); font-size: 12px; }
+.sheet h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 18px 0 6px; }
+.sheet .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-size: 14px; }
+.sheet .text.note { border-left: 2px solid var(--line); padding-left: 10px; font-size: 13px; }
+.deps { display: flex; flex-wrap: wrap; gap: 6px; }
+.dep { font-family: var(--font-mono); font-size: 12px; border: 1px solid var(--line); background: var(--bg); border-radius: 4px; padding: 1px 6px; }
+.dep.done { text-decoration: line-through; color: var(--muted); }
+.gone { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .board { grid-template-columns: repeat(5, minmax(78vw, 1fr)); }
+  .sheet { width: 100vw; border-left: none; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .progress .bar { width: 80px; }
+}
 </style>
 
 <header><div class="wrap">
   <h1>PM Board</h1>
   <span class="summary" id="summary">Loading tasks…</span>
+  <span class="sync" id="sync" hidden></span>
   <span class="spacer"></span>
+  <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="n">(0)</span></button>
   <label class="filter" for="project">Project
     <select id="project"><option value="">All projects</option></select>
   </label>
-  <span class="status-note" id="note"></span>
+  <label class="filter" for="sprint" id="sprint-filter" hidden>Sprint
+    <select id="sprint"><option value="">All sprints</option></select>
+  </label>
+  <span class="status-note" id="note" role="status"></span>
 </div></header>
 
 <main><div class="wrap">
@@ -82,31 +140,57 @@ main .wrap { padding-block: 18px 40px; }
     <p>Open Claude Code in any repo and run <code>/pm</code> with a goal. The project manager breaks it into tasks and they show up here as it works.</p>
   </div>
   <p class="goal" id="goal" hidden></p>
+  <div class="sprint" id="sprint-head" hidden></div>
   <div class="board" id="board"></div>
 </div></main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1" hidden>
+  <div class="sheet-head">
+    <h2 id="sheet-title"></h2>
+    <button type="button" class="close" id="sheet-close" aria-label="Close details">×</button>
+  </div>
+  <div id="sheet-body"></div>
+</aside>
 
 <script>
 const LANES = [
   ["backlog", "Backlog"], ["in_progress", "In progress"], ["review", "Review"], ["blocked", "Blocked"], ["done", "Done"]
 ];
+const LANE_LABEL = Object.fromEntries(LANES);
 const PRI_ORDER = { P0: 0, P1: 1, P2: 2 };
-const boardEl = document.getElementById("board");
-const emptyEl = document.getElementById("empty");
-const projSel = document.getElementById("project");
-const noteEl = document.getElementById("note");
-const summaryEl = document.getElementById("summary");
+const NO_SPRINT = "__none__";
+const $ = id => document.getElementById(id);
+const boardEl = $("board"), emptyEl = $("empty"), projSel = $("project"), sprintSel = $("sprint");
+const noteEl = $("note"), summaryEl = $("summary"), syncEl = $("sync"), needsBtn = $("needs");
+const sheetEl = $("sheet"), scrimEl = $("scrim"), sheetTitle = $("sheet-title"), sheetBody = $("sheet-body");
 let tasks = [];
 let briefs = {};
+let sprints = [];
 let db = null;
 let canWrite = true;
+let needsOnly = false;
+let sprintChoice = {};          // project -> "" (all) | NO_SPRINT | sprint name; absent = default to the active sprint
+let openId = null;              // task shown in the detail sheet
+let openSig = "";
+let opener = null;
+let pendingHash = null;
 
-try { const saved = localStorage.getItem("pm-project"); if (saved) projSel.dataset.want = saved; } catch (e) {}
-projSel.addEventListener("change", () => {
-  try { localStorage.setItem("pm-project", projSel.value); } catch (e) {}
-  render();
+function store(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
+function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+{ const saved = load("pm-project"); if (saved) projSel.dataset.want = saved; }
+try { sprintChoice = JSON.parse(load("pm-sprint") || "{}") || {}; if (typeof sprintChoice !== "object") sprintChoice = {}; } catch (e) { sprintChoice = {}; }
+needsOnly = load("pm-needs") === "1";
+
+projSel.addEventListener("change", () => { store("pm-project", projSel.value); renderSprints(); render(); });
+sprintSel.addEventListener("change", () => {
+  const proj = projSel.value; if (!proj) return;
+  sprintChoice[proj] = sprintSel.value; store("pm-sprint", JSON.stringify(sprintChoice)); render();
 });
+needsBtn.addEventListener("click", () => { needsOnly = !needsOnly; store("pm-needs", needsOnly ? "1" : "0"); render(); });
 
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function str(v) { return v == null ? "" : String(v); }
 function ago(iso) {
   const t = Date.parse(iso); if (!t) return "";
   const m = Math.round((Date.now() - t) / 60000);
@@ -114,88 +198,325 @@ function ago(iso) {
   const h = Math.round(m / 60); if (h < 48) return h + "h ago";
   return Math.round(h / 24) + "d ago";
 }
+function stamp(iso) { const t = Date.parse(iso); return t ? new Date(t).toLocaleString() : str(iso); }
+function newest(list) { let best = "", bt = 0; list.forEach(v => { const t = Date.parse(v); if (t && t > bt) { bt = t; best = v; } }); return best; }
+function needsYou(t) { return str(t.owner).trim().toLowerCase() === "you"; }
+function truthy(v) { return v === true || v === 1 || /^(1|true|yes|on)$/i.test(str(v)); }
+function laneOf(t) { return LANE_LABEL[t.status] ? t.status : "backlog"; }
 
+/* ---------- filters ---------- */
 function renderProjects() {
-  const names = [...new Set(tasks.map(t => t.project).filter(Boolean))].sort();
+  const names = [...new Set(tasks.map(t => t.project).filter(Boolean).map(String))].sort();
   const current = projSel.value || projSel.dataset.want || "";
   projSel.replaceChildren(new Option("All projects", ""), ...names.map(n => new Option(n, n)));
   projSel.value = names.includes(current) ? current : "";
 }
 
+function projectSprints(proj) {
+  const list = sprints.filter(s => s.project === proj && s.name)
+    .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || str(a.name).localeCompare(str(b.name)));
+  const known = new Set(list.map(s => String(s.name)));
+  // Tasks may name a sprint the sprints collection doesn't have (yet); still let people filter to it.
+  [...new Set(tasks.filter(t => t.project === proj && t.sprint).map(t => String(t.sprint)))].sort()
+    .forEach(n => { if (!known.has(n)) list.push({ name: n, project: proj, status: "", position: Infinity }); });
+  return list;
+}
+function activeSprint(proj) { return projectSprints(proj).find(s => s.status === "active") || null; }
+
+function renderSprints() {
+  const proj = projSel.value;
+  const list = proj ? projectSprints(proj) : [];
+  $("sprint-filter").hidden = !list.length;
+  if (!list.length) { sprintSel.replaceChildren(new Option("All sprints", "")); sprintSel.value = ""; return; }
+  const opts = [new Option("All sprints", "")];
+  list.forEach(s => {
+    const name = String(s.name);
+    const tag = s.status === "active" ? " · active" : s.status === "closed" ? " · closed" : "";
+    opts.push(new Option(name + tag, name));
+  });
+  opts.push(new Option("No sprint", NO_SPRINT));
+  sprintSel.replaceChildren(...opts);
+  const values = opts.map(o => o.value);
+  const chosen = Object.prototype.hasOwnProperty.call(sprintChoice, proj) ? str(sprintChoice[proj]) : null;
+  const act = activeSprint(proj);
+  sprintSel.value = chosen != null && values.includes(chosen) ? chosen : (act ? String(act.name) : "");
+}
+
+function currentSprint() { return $("sprint-filter").hidden ? "" : sprintSel.value; }
+
+/* ---------- board ---------- */
 function render() {
   const proj = projSel.value;
-  const shown = tasks.filter(t => !proj || t.project === proj);
+  const sprint = currentSprint();
+  const inScope = tasks.filter(t => (!proj || t.project === proj) &&
+    (!sprint || (sprint === NO_SPRINT ? !t.sprint : str(t.sprint) === sprint)));
+  const needCount = inScope.filter(needsYou).length;
+  const shown = needsOnly ? inScope.filter(needsYou) : inScope;
+
   emptyEl.hidden = tasks.length > 0;
   boardEl.hidden = tasks.length === 0;
+  needsBtn.hidden = tasks.length === 0;
+  needsBtn.setAttribute("aria-pressed", needsOnly ? "true" : "false");
+  needsBtn.lastElementChild.textContent = `(${needCount})`;
+
   const counts = {};
   boardEl.replaceChildren(...LANES.map(([key, label]) => {
-    const items = shown.filter(t => (t.status || "backlog") === key)
-      .sort((a, b) => (PRI_ORDER[a.priority] ?? 3) - (PRI_ORDER[b.priority] ?? 3) || String(b.updated || "").localeCompare(String(a.updated || "")));
+    const items = shown.filter(t => laneOf(t) === key)
+      .sort((a, b) => (PRI_ORDER[a.priority] ?? 3) - (PRI_ORDER[b.priority] ?? 3) || str(b.updated).localeCompare(str(a.updated)));
     counts[key] = items.length;
     const lane = el("section", "lane " + key);
+    lane.setAttribute("aria-label", label);
     const h = el("h2", null, label); h.append(el("span", null, String(items.length)));
     lane.append(h);
-    if (!items.length) lane.append(el("div", "lane-empty", "Nothing here"));
+    if (!items.length) lane.append(el("div", "lane-empty", needsOnly ? "Nothing needs you here" : "Nothing here"));
     items.forEach(t => lane.append(card(t)));
     return lane;
   }));
-  const goalEl = document.getElementById("goal");
-  const brief = proj && briefs[proj];
-  goalEl.hidden = !(brief && brief.goal);
-  if (brief && brief.goal) { const b = el("b", null, "Goal: "); goalEl.replaceChildren(b, document.createTextNode(String(brief.goal))); }
+
+  renderGoal(proj);
+  renderSprintHead(proj, sprint);
   const open = shown.length - (counts.done || 0);
   summaryEl.textContent = shown.length ? `${open} open · ${counts.done || 0} done${counts.blocked ? ` · ${counts.blocked} blocked` : ""}` : "";
+  renderSync();
+  renderSheet();
+}
+
+function renderGoal(proj) {
+  const goalEl = $("goal");
+  const brief = proj && briefs[proj];
+  if (!brief) { goalEl.hidden = true; goalEl.replaceChildren(); return; }
+  const parts = [];
+  if (brief.goal) parts.push(el("b", null, "Goal: "), document.createTextNode(str(brief.goal)));
+  const bits = [];
+  if (brief.auto_merge != null && brief.auto_merge !== "") bits.push("auto-merge " + (truthy(brief.auto_merge) ? "on" : "off"));
+  if (brief.max_workers != null && brief.max_workers !== "") bits.push("max " + str(brief.max_workers) + " workers");
+  if (brief.worker_model) bits.push("model " + str(brief.worker_model));
+  if (bits.length) parts.push(el("span", "settings", bits.join(" · ")));
+  goalEl.replaceChildren(...parts);
+  goalEl.hidden = !parts.length;
+}
+
+function renderSprintHead(proj, sprint) {
+  const head = $("sprint-head");
+  if (!proj || !sprint || sprint === NO_SPRINT) { head.hidden = true; head.replaceChildren(); return; }
+  const s = projectSprints(proj).find(x => String(x.name) === sprint) || { name: sprint };
+  const items = tasks.filter(t => t.project === proj && str(t.sprint) === sprint);
+  const done = items.filter(t => t.status === "done").length;
+  const pct = items.length ? Math.round(done / items.length * 100) : 0;
+  const parts = [el("span", "name", str(s.name))];
+  if (s.status) parts.push(el("span", "state " + (s.status === "active" ? "active" : ""), str(s.status)));
+  const prog = el("span", "progress");
+  const bar = el("span", "bar"); const fill = el("i"); fill.style.width = pct + "%"; bar.append(fill);
+  bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-label", "Sprint progress");
+  bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", String(items.length)); bar.setAttribute("aria-valuenow", String(done));
+  prog.append(bar, el("span", null, `${done} / ${items.length} done`));
+  parts.push(prog);
+  if (s.status === "closed" && s.closed) parts.push(el("span", "progress", "closed " + ago(s.closed)));
+  else if (s.started) parts.push(el("span", "progress", "started " + ago(s.started)));
+  if (s.goal) parts.push(el("span", "sgoal", str(s.goal)));
+  head.replaceChildren(...parts);
+  head.hidden = false;
+}
+
+function renderSync() {
+  const proj = projSel.value;
+  const scope = tasks.filter(t => !proj || t.project === proj);
+  const taskNewest = newest(scope.map(t => t.updated));
+  const projNewest = proj ? str(briefs[proj] && briefs[proj].updated) : newest(Object.values(briefs).map(b => b && b.updated));
+  if (!Date.parse(projNewest) && !Date.parse(taskNewest)) { syncEl.hidden = true; return; }
+  let text = Date.parse(projNewest) ? "synced " + ago(projNewest) : "updated " + ago(taskNewest);
+  if (Date.parse(projNewest) && Date.parse(taskNewest) > Date.parse(projNewest)) text += " · task " + ago(taskNewest);
+  syncEl.textContent = text;
+  const tip = [];
+  if (Date.parse(projNewest)) tip.push("Project synced " + stamp(projNewest));
+  if (Date.parse(taskNewest)) tip.push("Newest task change " + stamp(taskNewest));
+  syncEl.title = tip.join("\n");
+  syncEl.hidden = false;
+}
+setInterval(renderSync, 30000);
+
+function statusSelect(t) {
+  const s = document.createElement("select");
+  s.setAttribute("aria-label", "Move task " + str(t.title || "Untitled task"));
+  LANES.forEach(([k, l]) => s.append(new Option(l, k)));
+  s.value = laneOf(t);
+  s.addEventListener("click", e => e.stopPropagation());
+  s.addEventListener("keydown", e => e.stopPropagation());
+  s.addEventListener("change", async () => {
+    s.disabled = true;
+    try { await db.doc("tasks/" + t.id).update({ status: s.value, updated: new Date().toISOString() }); noteEl.textContent = ""; }
+    catch (e) { noteEl.textContent = "Couldn't move that task. Try again."; s.value = laneOf(t); }
+    s.disabled = false;
+  });
+  return s;
+}
+
+function needsChip(t) {
+  const st = t.status === "blocked" || t.status === "review" ? " · " + LANE_LABEL[t.status].toLowerCase() : "";
+  return el("span", "chip", "Needs you" + st);
 }
 
 function card(t) {
   const c = el("article", "card");
+  c.tabIndex = 0;
+  c.dataset.id = t.id;
+  c.setAttribute("aria-haspopup", "dialog");
+  const needs = needsYou(t);
+  if (needs) { c.classList.add("needs"); c.append(needsChip(t)); }
   const top = el("div", "top");
-  if (t.priority) top.append(el("span", "pri " + t.priority, t.priority));
-  top.append(el("h3", null, t.title || "Untitled task"));
+  if (t.priority) top.append(el("span", "pri " + (PRI_ORDER[t.priority] != null ? t.priority : ""), str(t.priority)));
+  top.append(el("h3", null, str(t.title) || "Untitled task"));
   c.append(top);
-  if (t.detail) c.append(el("p", null, t.detail));
-  if (t.notes) c.append(el("p", "note", t.notes));
+  if (t.detail) c.append(el("p", null, str(t.detail)));
+  if (t.notes) c.append(el("p", "note", str(t.notes)));
   const meta = el("div", "meta");
-  if (t.project) meta.append(el("span", "proj", t.project));
-  if (t.owner) meta.append(el("span", null, t.owner));
-  if (t.branch) meta.append(el("span", null, t.branch));
-  if (Array.isArray(t.depends_on) && t.depends_on.length && t.status !== "done") meta.append(el("span", null, "after " + t.depends_on.join(", ")));
+  if (t.project && !projSel.value) meta.append(el("span", "proj", str(t.project)));
+  if (t.sprint && !currentSprint()) meta.append(el("span", null, "▸ " + str(t.sprint)));
+  if (t.owner) meta.append(el("span", null, str(t.owner)));
+  if (t.branch) meta.append(el("span", null, str(t.branch)));
+  if (Array.isArray(t.depends_on) && t.depends_on.length && t.status !== "done") meta.append(el("span", null, "after " + t.depends_on.map(str).join(", ")));
   if (t.updated) meta.append(el("span", null, ago(t.updated)));
   c.append(meta);
-  if (db && canWrite) {
-    const s = document.createElement("select");
-    s.id = "status-" + t.id;
-    s.setAttribute("aria-label", "Move task");
-    LANES.forEach(([k, l]) => s.append(new Option(l, k)));
-    s.value = t.status || "backlog";
-    s.addEventListener("change", async () => {
-      s.disabled = true;
-      try { await db.doc("tasks/" + t.id).update({ status: s.value, updated: new Date().toISOString() }); }
-      catch (e) { noteEl.textContent = "Couldn't move that task. Try again."; s.value = t.status || "backlog"; }
-      s.disabled = false;
-    });
-    c.append(s);
-  }
+  if (db && canWrite) c.append(statusSelect(t));
+  c.addEventListener("click", e => { if (e.target.closest("select")) return; openDetail(t.id, c); });
+  c.addEventListener("keydown", e => { if (e.key === "Enter" && e.target === c) { e.preventDefault(); openDetail(t.id, c); } });
   return c;
 }
 
+/* ---------- detail sheet ---------- */
+function taskById(id) { return tasks.find(t => t.id === id) || null; }
+
+function openDetail(id, from) {
+  opener = from || document.activeElement;
+  openId = id; openSig = "";
+  try { history.replaceState(null, "", "#task-" + encodeURIComponent(id)); } catch (e) {}
+  sheetEl.hidden = false; scrimEl.hidden = false;
+  document.body.classList.add("sheet-open");
+  renderSheet();
+  $("sheet-close").focus();
+}
+
+function closeDetail() {
+  if (openId == null) return;
+  const id = openId;
+  openId = null; openSig = "";
+  sheetEl.hidden = true; scrimEl.hidden = true;
+  document.body.classList.remove("sheet-open");
+  try { if (location.hash) history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  let back = opener && opener.isConnected ? opener : null;
+  if (!back) back = [...boardEl.querySelectorAll(".card")].find(n => n.dataset.id === id) || null;
+  if (back) back.focus();
+  opener = null;
+}
+
+function row(dl, label, value, mono) {
+  if (value == null || value === "") return;
+  dl.append(el("dt", null, label));
+  const dd = el("dd", mono ? "mono" : null);
+  if (value instanceof Node) dd.append(value); else dd.textContent = str(value);
+  dl.append(dd);
+}
+
+function renderSheet() {
+  if (openId == null) return;
+  const t = taskById(openId);
+  const sig = t ? JSON.stringify(t) + "|" + canWrite + "|" + !!db : "gone";
+  if (sig === openSig) return;
+  const hadFocusInside = sheetBody.contains(document.activeElement);
+  openSig = sig;
+  if (!t) {
+    sheetTitle.textContent = "Task not found";
+    sheetBody.replaceChildren(el("p", "gone", tasks.length ? "This task was removed or isn't on the board." : "Loading…"));
+    return;
+  }
+  sheetTitle.textContent = str(t.title) || "Untitled task";
+  const chips = el("div", "chips");
+  if (needsYou(t)) chips.append(needsChip(t));
+  if (t.priority) chips.append(el("span", "pri " + (PRI_ORDER[t.priority] != null ? t.priority : ""), str(t.priority)));
+  const dl = el("dl");
+  if (db && canWrite) row(dl, "Status", statusSelect(t)); else row(dl, "Status", LANE_LABEL[laneOf(t)]);
+  row(dl, "Project", t.project);
+  row(dl, "Sprint", t.sprint);
+  row(dl, "Owner", t.owner);
+  row(dl, "Branch", t.branch, true);
+  if (Array.isArray(t.depends_on) && t.depends_on.length) {
+    const deps = el("div", "deps");
+    t.depends_on.forEach(slug => {
+      const dep = taskById(str(t.project) + "--" + str(slug));
+      if (dep) {
+        const b = el("button", "dep" + (dep.status === "done" ? " done" : ""), str(slug));
+        b.type = "button";
+        b.title = (str(dep.title) || "Untitled task") + " — " + LANE_LABEL[laneOf(dep)];
+        b.addEventListener("click", () => { const keep = opener; openDetail(dep.id); opener = keep; });
+        deps.append(b);
+      } else deps.append(el("span", "dep", str(slug)));
+    });
+    row(dl, "Depends on", deps);
+  }
+  if (t.updated) row(dl, "Updated", ago(t.updated) + " · " + stamp(t.updated));
+  row(dl, "ID", t.id, true);
+  const parts = [];
+  if (chips.childNodes.length) parts.push(chips);
+  parts.push(dl);
+  parts.push(el("h3", null, "Detail"), el("p", "text", str(t.detail) || "No detail."));
+  if (t.notes) parts.push(el("h3", null, "Notes"), el("p", "text note", str(t.notes)));
+  sheetBody.replaceChildren(...parts);
+  if (hadFocusInside) $("sheet-close").focus();
+}
+
+$("sheet-close").addEventListener("click", closeDetail);
+scrimEl.addEventListener("click", closeDetail);
+document.addEventListener("keydown", e => {
+  if (openId == null) return;
+  if (e.key === "Escape") { e.preventDefault(); closeDetail(); return; }
+  if (e.key === "Tab") {
+    const f = [...sheetEl.querySelectorAll("button, select, [href], [tabindex]:not([tabindex='-1'])")].filter(n => !n.disabled && n.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !sheetEl.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !sheetEl.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  }
+});
+
+function hashTask() {
+  const m = /^#task-(.+)$/.exec(location.hash || "");
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return null; }
+}
+window.addEventListener("hashchange", () => {
+  const id = hashTask();
+  if (id && id !== openId) openDetail(id);
+  else if (!id && openId != null) closeDetail();
+});
+pendingHash = hashTask();
+
+/* ---------- data ---------- */
 (async () => {
   if (!window.claude) { summaryEl.textContent = ""; emptyEl.hidden = false; return; }
   db = await claude.use("db");
   if (!db) { summaryEl.textContent = ""; noteEl.textContent = "Sign in to see the board."; emptyEl.hidden = false; return; }
-  const user = await claude.use("user");
-  if (user) { const w = await user.can("data.write"); if (w === false) canWrite = false; }
+  try {
+    const user = await claude.use("user");
+    if (user && (await user.can("data.write")) === false) canWrite = false;
+  } catch (e) {}
   const timer = setTimeout(() => { noteEl.textContent = "Can't reach the board yet. It may be out of date."; }, 10000);
   db.collection("tasks").onSnapshot(snap => {
     if (!snap.metadata.fromCache) { clearTimeout(timer); noteEl.textContent = ""; }
-    tasks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    tasks = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     renderProjects();
+    renderSprints();
     render();
+    if (pendingHash && taskById(pendingHash)) { const id = pendingHash; pendingHash = null; openDetail(id); }
   }, err => { clearTimeout(timer); noteEl.textContent = "The board stopped updating. Reload to reconnect."; });
   db.collection("projects").onSnapshot(snap => {
-    briefs = {}; snap.docs.forEach(d => { briefs[d.id] = d.data(); });
+    briefs = {}; snap.docs.forEach(d => { briefs[d.id] = d.data() || {}; });
     render();
   }, () => {});
+  db.collection("sprints").onSnapshot(snap => {
+    sprints = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    renderSprints();
+    render();
+  }, () => { sprints = []; renderSprints(); render(); });
 })();
 render();
 </script>
