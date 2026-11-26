@@ -7,13 +7,13 @@ records. Only ``doctor`` imports plugin code (on purpose, to report what
 breaks); the other commands read JSON and directories only, so a broken
 plugin can always be listed, disabled and removed.
 
-Trust gate (design 5, rule 4; open question 9): ``add`` and ``enable``
-make pm run new code as the user, so they refuse when ``CLAUDECODE`` is set
-(an agent is running them) or stdin is not a terminal, unless ``--yes`` is
-given ("I am the user"). :data:`TRUST_OVERRIDE` replaces the whole check
-(tests, or a later decision): ``True`` allows, ``False`` always refuses,
-``None`` (default) applies the rule above. ``disable``, ``remove``,
-``list``, ``info`` and ``doctor`` always work.
+Trust gate (design 5, rule 4; open question 9: trust is granted by the
+user only): ``add`` and ``enable`` make pm run new code as the user, so
+they refuse when ``CLAUDECODE`` is set (an agent is running them) or stdin
+is not a terminal. There is no flag to skip it. ``PM_PLUGIN_TRUST=1``
+(:data:`TRUST_ENV`) is the documented override of the terminal check, for
+tests and scripts the user runs; it never overrides ``CLAUDECODE``.
+``disable``, ``remove``, ``list``, ``info`` and ``doctor`` always work.
 
 Dependencies: ``enable NAME`` also enables (and pins) the plugins NAME
 ``requires`` that aren't enabled yet, and says which; ``disable NAME``
@@ -32,8 +32,8 @@ from pmtool.plugins import kernel as kernel_mod
 from pmtool.plugins import manifest as manifest_mod
 from pmtool.plugins import state as state_mod
 
-# None: TTY/CLAUDECODE rule (with --yes); True: always trusted; False: never.
-TRUST_OVERRIDE = None
+# Set to 1 to skip the terminal check (tests, the user's own scripts).
+TRUST_ENV = "PM_PLUGIN_TRUST"
 
 # Resolved states of a plugin the user asked to run (record or default).
 WANTED = ("enabled", "mounted", "failed", "blocked", "changed", "unmounted",
@@ -45,24 +45,24 @@ LOG_LINES = 20
 
 # ---------------------------------------------------------------- helpers
 
+def trust_problem():
+    """None when the user is running this, else why not: ``CLAUDECODE``
+    is set (always refused), or stdin is not a terminal and
+    ``PM_PLUGIN_TRUST`` is not ``1``. Also used by ``pm hooks add``."""
+    if os.environ.get("CLAUDECODE"):
+        return "CLAUDECODE is set, so an agent is running this"
+    if os.environ.get(TRUST_ENV, "").strip() == "1":
+        return None
+    try:
+        tty = sys.stdin is not None and sys.stdin.isatty()
+    except (AttributeError, ValueError, OSError):
+        tty = False
+    return None if tty else "stdin is not a terminal"
+
+
 def trust_check(args, action):
     """Raise PMError unless the user (not an agent) is running ``action``."""
-    if TRUST_OVERRIDE is True:
-        return
-    if TRUST_OVERRIDE is None and getattr(args, "yes", False):
-        return
-    why = None
-    if TRUST_OVERRIDE is False:
-        why = "plugin trust is turned off here"
-    elif os.environ.get("CLAUDECODE"):
-        why = "CLAUDECODE is set, so an agent is running this"
-    else:
-        try:
-            tty = sys.stdin is not None and sys.stdin.isatty()
-        except (AttributeError, ValueError, OSError):
-            tty = False
-        if not tty:
-            why = "stdin is not a terminal"
+    why = trust_problem()
     if why:
         raise cli.PMError(
             "`pm plugin %s` lets pm run plugin code as you, so only you can "
@@ -688,11 +688,6 @@ def register(subparsers):
     psub = p.add_subparsers(dest="plugin_cmd", metavar="COMMAND",
                             required=True)
 
-    def yes(q):
-        q.add_argument("--yes", action="store_true",
-                       help="I am the user: skip the check that refuses "
-                       "when an agent or a non-terminal runs this")
-
     def origin(q):
         q.add_argument("--origin", choices=manifest_mod.ORIGINS,
                        help="which copy, when the name exists in several "
@@ -718,13 +713,11 @@ def register(subparsers):
                    help="overwrite an installed plugin of the same name")
     q.add_argument("--enable", action="store_true",
                    help="enable it (and its dependencies) right away")
-    yes(q)
 
     q = cli.add_command(psub, "enable", cmd_enable,
                         "enable a plugin and the plugins it requires")
     q.add_argument("name")
     origin(q)
-    yes(q)
 
     q = cli.add_command(psub, "disable", cmd_disable,
                         "disable a plugin and the plugins that require it")

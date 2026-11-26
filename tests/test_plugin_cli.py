@@ -32,12 +32,16 @@ def setup(api):
 class PluginCLITestCase(PluginTestCase):
     def setUp(self):
         super().setUp()
-        for target, attr, value in (
-                (kernel_mod, "BUILTIN_DIR", self.builtin),
-                (plugin_cli, "TRUST_OVERRIDE", True)):
-            p = mock.patch.object(target, attr, value)
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch.object(kernel_mod, "BUILTIN_DIR", self.builtin)
+        p.start()
+        self.addCleanup(p.stop)
+        # The documented test override of the terminal check; CLAUDECODE
+        # (set when the suite runs inside Claude Code) would still refuse.
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        env[plugin_cli.TRUST_ENV] = "1"
+        p = mock.patch.dict(os.environ, env, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
         if "pmtool.plugin_cli" not in cli.PLUGINS:
             p = mock.patch.object(cli, "PLUGINS",
                                   cli.PLUGINS + ["pmtool.plugin_cli"])
@@ -453,9 +457,7 @@ class DoctorTest(PluginCLITestCase):
 class TrustGateTest(PluginCLITestCase):
     def setUp(self):
         super().setUp()
-        p = mock.patch.object(plugin_cli, "TRUST_OVERRIDE", None)
-        p.start()
-        self.addCleanup(p.stop)
+        os.environ.pop(plugin_cli.TRUST_ENV, None)
         self.plugin("greet", HELLO, provides={"commands": ["hello"]})
 
     def tty(self, value):
@@ -474,28 +476,38 @@ class TrustGateTest(PluginCLITestCase):
         self.assertFalse(os.path.exists(self.dbfile))
 
     def test_refuses_without_tty(self):
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
-        with mock.patch.dict(os.environ, env, clear=True), self.tty(False):
+        with self.tty(False):
             self.assertIn("stdin is not a terminal",
                           self.pmj("enable", "greet", rc=2)["error"])
 
     def test_allows_user(self):
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
-        with mock.patch.dict(os.environ, env, clear=True), self.tty(True):
+        with self.tty(True):
             self.pmj("enable", "greet")
         self.assertIn("greet", self.st().enabled)
 
-    def test_yes_flag(self):
+    def test_no_flag_grants_trust(self):
+        # Answer 9: an agent can't grant trust by passing a flag.
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), self.tty(False):
-            self.pmj("enable", "greet", "--yes")
-            self.pmj("add", self.source("other"), "--yes")
-        self.assertTrue(os.path.isdir(os.path.join(self.user, "other")))
+            code, out, err = self.pm("enable", "greet", "--yes")
+            self.assertEqual(code, 2)
+            self.assertIn("unrecognized arguments: --yes", err)
+            code, out, err = self.pm("add", self.source("other"), "--yes")
+            self.assertEqual(code, 2)
+        self.assertFalse(os.path.exists(os.path.join(self.user, "other")))
+        self.assertNotIn("greet", self.st().enabled)
 
-    def test_override_false_refuses_everything(self):
-        with mock.patch.object(plugin_cli, "TRUST_OVERRIDE", False), \
-                self.tty(True):
-            self.assertIn("turned off",
-                          self.pmj("enable", "greet", "--yes", rc=2)["error"])
+    def test_trust_env_skips_only_the_terminal_check(self):
+        with mock.patch.dict(os.environ, {plugin_cli.TRUST_ENV: "1"}), \
+                self.tty(False):
+            self.pmj("enable", "greet")
+            self.assertIn("greet", self.st().enabled)
+            with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+                err = self.pmj("add", self.source("other"), rc=2)["error"]
+        self.assertIn("CLAUDECODE is set", err)
+        self.assertFalse(os.path.exists(os.path.join(self.user, "other")))
+        with mock.patch.dict(os.environ, {plugin_cli.TRUST_ENV: "yes"}), \
+                self.tty(False):
+            self.pmj("add", self.source("other"), rc=2)  # only "1" counts
 
     def test_disable_list_doctor_always_work(self):
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), self.tty(False):
@@ -510,7 +522,7 @@ class MountTest(PluginCLITestCase):
     def test_enabled_plugin_command_in_help(self):
         self.plugin("greet", HELLO, provides={"commands": ["hello"]})
         self.pmj("enable", "greet")
-        parser = cli.build_parser()
+        parser = cli.build_parser(plugins=False)
         sub = next(a for a in parser._actions
                    if isinstance(a, argparse._SubParsersAction))
         self.assertIn("plugin", sub.choices)

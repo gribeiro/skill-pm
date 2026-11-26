@@ -549,7 +549,7 @@ def bad_configure(p):
                             "bad-result"]})
         k = self.kernel()
         k.load(self.state("greet"), builtin_commands={"task"})
-        parser = cli.build_parser()
+        parser = cli.build_parser(plugins=False)
         sub = next(a for a in parser._actions
                    if isinstance(a, argparse._SubParsersAction))
         added = k.apply_commands(sub, cli.add_command)
@@ -678,7 +678,7 @@ class BootTest(PluginTestCase):
 def setup(api):
     api.command("hi", lambda ctx, args: ({"hi": 1}, "hi there"))
 """, provides={"commands": ["hi"]}))
-        parser = cli.build_parser()
+        parser = cli.build_parser(plugins=False)
         sub = next(a for a in parser._actions
                    if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(boot.mount_cli(sub), ["hi"])
@@ -688,13 +688,13 @@ def setup(api):
         self.assertEqual(args.func(None, args), ({"hi": 1}, "hi there"))
         # Later calls (a new parser per cli.main) don't re-run setup.
         mod = sys.modules["pm_plugin_hi"]
-        sub2 = next(a for a in cli.build_parser()._actions
+        sub2 = next(a for a in cli.build_parser(plugins=False)._actions
                     if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(boot.mount_cli(sub2), ["hi"])
         self.assertIs(sys.modules["pm_plugin_hi"], mod)
         # Disabling takes effect on the next call.
         state_mod.disable(self.conn, "hi")
-        sub3 = next(a for a in cli.build_parser()._actions
+        sub3 = next(a for a in cli.build_parser(plugins=False)._actions
                     if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(boot.mount_cli(sub3), [])
         self.assertNotIn("pm_plugin_hi", sys.modules)
@@ -703,7 +703,7 @@ def setup(api):
         self.enable(self.plugin("grab", self.mark("grab")
                                 + "def setup(api): api.command('task', print)",
                                 provides={"commands": ["task"]}))
-        sub = next(a for a in cli.build_parser()._actions
+        sub = next(a for a in cli.build_parser(plugins=False)._actions
                    if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(boot.mount_cli(sub), [])
         self.assertFalse(self.marked("grab"))
@@ -742,7 +742,7 @@ def setup(api):
         self.enable(self.plugin("dies-import", "raise RuntimeError('x')\n"))
         self.enable(self.plugin("dies-setup",
                                 "def setup(api): raise RuntimeError('y')\n"))
-        sub = next(a for a in cli.build_parser()._actions
+        sub = next(a for a in cli.build_parser(plugins=False)._actions
                    if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(boot.mount_cli(sub), [])
         states = {i["name"]: i["state"] for i in boot.status()}

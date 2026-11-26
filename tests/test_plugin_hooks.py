@@ -262,7 +262,8 @@ def setup(api):
 """, provides={"hooks": ["event:*"]})
         k = self.load("broken", "fine")
         db.log_event(self.conn, "demo", "comment", None, {})
-        out = boot.flush_events("cli", kernel=k)
+        with mock.patch.object(hooks, "PLUGIN_ERROR_EVENTS", False):
+            out = boot.flush_events("cli", kernel=k)
         self.assertEqual(out["failures"], 2)
         self.assertEqual(self.calls(), ["broken:after", "fine"])
         log = self.read_log()
@@ -278,6 +279,9 @@ def setup(api):
         # No plugin_error events while the switch is off.
         kinds = [e["kind"] for e in db.list_events(self.conn, "demo")]
         self.assertNotIn("plugin_error", kinds)
+
+    def test_plugin_error_events_on_by_default(self):
+        self.assertTrue(hooks.PLUGIN_ERROR_EVENTS)
 
     def test_plugin_error_events_behind_switch(self):
         self.plugin("broken", """

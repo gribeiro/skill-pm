@@ -1308,6 +1308,9 @@ def cmd_merge(ctx, args):
     t = _get_task(ctx, args.slugs[0])
     if not getattr(args, "force", False):
         _merge_guard(t)
+    # Plugin vetoes (before_merge hooks); --force does not skip them.
+    from pmtool.plugins import boot
+    boot.before_merge(ctx, t, args)
     with merge_train.merge_lock(ctx.project):
         if getattr(args, "into", None):
             from pmtool import squad_merge
@@ -1474,6 +1477,9 @@ def _add_globals(p, suppress):
                    **kw)
     p.add_argument("--json", action="store_true",
                    help="print one JSON document", **kw)
+    p.add_argument("--no-plugins", action="store_true",
+                   help="run with every plugin unmounted (as PM_NO_PLUGINS=1)",
+                   **kw)
 
 
 def _common_parent():
@@ -1495,7 +1501,66 @@ def add_command(subparsers, name, func, help=None):
     return p
 
 
-def build_parser():
+def _argv_opt(argv, short, long):
+    """The value of option ``short``/``long`` in ``argv`` (last one wins),
+    or None; a pre-scan, before the parser exists."""
+    value = None
+    argv = list(argv or ())
+    for i, a in enumerate(argv):
+        if a in (short, long) and i + 1 < len(argv):
+            value = argv[i + 1]
+        elif a.startswith(long + "="):
+            value = a.split("=", 1)[1]
+    return value
+
+
+def _plugin_scope(argv):
+    """(project, repo root) for mounting plugins, from ``-p/--project`` and
+    ``--repo`` in ``argv`` (else the cwd's repository). Never raises."""
+    project = _argv_opt(argv, "-p", "--project")
+    repo = _argv_opt(argv, None, "--repo") or os.getcwd()
+    try:
+        root = gitops.repo_root(repo)
+    except Exception:
+        root = None
+    if not (project or "").strip():
+        try:
+            project = detect_project(repo)
+        except Exception:
+            project = None
+    return (project or "").strip() or None, root
+
+
+def _command_name(argv):
+    """The subcommand ``argv`` names (its first positional argument)."""
+    skip = False
+    for a in argv or ():
+        if skip:
+            skip = False
+        elif a in ("-p", "--project", "--repo"):
+            skip = True
+        elif not a.startswith("-"):
+            return a
+    return None
+
+
+def _mount_plugins(sub, argv):
+    """Add the enabled plugins' commands (``pmtool.plugins.boot``). With
+    no plugin enabled this costs one pref read and imports no plugin
+    code. ``pm plugin ...`` never mounts plugins, so a broken or hanging
+    plugin can always be listed, disabled and removed."""
+    if argv is not None and _command_name(argv) == "plugin":
+        return
+    from pmtool.plugins import boot
+    if boot.wanted():
+        project, root = _plugin_scope(argv)
+        boot.mount_cli(sub, project=project, repo_root=root)
+
+
+def build_parser(argv=None, plugins=True):
+    """The ``pm`` parser: the built-in commands, the ``*_cli`` modules'
+    and, if ``plugins``, the enabled plugins' (``argv`` says which project
+    and repo they mount for)."""
     import pmtool
     parser = _Parser(prog="pm", description="Project manager task store.")
     _add_globals(parser, suppress=False)
@@ -1507,6 +1572,8 @@ def build_parser():
         register(sub)
     for mod in PLUGINS:
         importlib.import_module(mod).register(sub)
+    if plugins:
+        _mount_plugins(sub, argv)
     return parser
 
 
@@ -1534,13 +1601,48 @@ def _err_text(e):
     return str(e)
 
 
+def _plugins_off(argv):
+    """True when this run has plugins off (``--no-plugins`` or
+    ``PM_NO_PLUGINS``); says so on stderr. ``--no-plugins`` unmounts a
+    kernel this process already has (tests call ``main`` many times)."""
+    flag = "--no-plugins" in argv
+    from pmtool.plugins import boot
+    env = boot.disabled()
+    if not (flag or env):
+        return False
+    if flag and "pmtool.plugins.kernel" in sys.modules:
+        boot.reset()
+    sys.stderr.write("pm: plugins are off for this run (%s): no plugin "
+                     "commands, hooks or vetoes\n"
+                     % ("--no-plugins" if flag else "PM_NO_PLUGINS is set"))
+    return True
+
+
+def _flush_plugin_events(argv):
+    """Hand this run's committed events to the plugins' event hooks
+    (after the output is written). A no-op unless a hook was mounted."""
+    if "pmtool.plugins.hooks" not in sys.modules:
+        return
+    from pmtool.plugins import boot
+    boot.flush_events("cli", repo=_argv_opt(argv, None, "--repo")
+                      or os.getcwd())
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     argv = list(argv)
+    off = _plugins_off(argv)
+    try:
+        return _main(argv, plugins=not off)
+    finally:
+        _flush_plugin_events(argv)
+
+
+def _main(argv, plugins=True):
     as_json = "--json" in argv
     try:
-        parser = build_parser()
+        parser = build_parser(argv, plugins=plugins)
         args = parser.parse_args(argv)
     except _UsageError as e:
         return _fail(e.args[0], as_json, usage=e.args[1])

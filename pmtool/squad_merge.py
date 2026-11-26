@@ -137,6 +137,9 @@ def cmd_integrate(ctx, args):
         raise PMError("base branch %r does not exist in %s" % (base, root))
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    from pmtool.plugins import boot
+    boot.before_merge(ctx, None, args, kind="integrate", branch=sbranch,
+                      target=base, squad=sq["name"])
 
     # Merge check only: the tests run once, after the real merge below
     # (merge_branch rolls the base back if they fail).

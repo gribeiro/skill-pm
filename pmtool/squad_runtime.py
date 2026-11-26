@@ -65,10 +65,8 @@ def claude_bin():
 
 
 def state_dir():
-    home = os.environ.get("PM_HOME")
-    if home:
-        return os.path.abspath(os.path.expanduser(home))
-    return os.path.dirname(os.path.abspath(str(db.db_path())))
+    from pmtool import paths
+    return paths.state_dir()
 
 
 def squad_dir(project):

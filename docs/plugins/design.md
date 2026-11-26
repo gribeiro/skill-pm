@@ -554,11 +554,16 @@ Semantics:
   task, args)` build `req` and raise the `PMError`. A failure of the plugin
   system itself (not of a hook) allows.
 - Hook failures go to the plugins log and the plugin's `error` (rewritten
-  to `status.json` after the flush or before-call). Logging them as
-  `plugin_error` events too is implemented behind
-  `hooks.PLUGIN_ERROR_EVENTS` (off; open question 12).
-- Whether `pm merge --force` bypasses vetoes is open question 5 (proposal:
-  no; `--force` only skips `cli._merge_guard`).
+  to `status.json` after the flush or before-call), and are logged as
+  `plugin_error` events (`hooks.PLUGIN_ERROR_EVENTS`, on). A veto is
+  logged as a `plugin_veto` event (on the task, if any: `{plugin, reason,
+  action, message, slug|branch, target, squad}`). Both have Activity-feed
+  sentences in `pmtool/static/plugin-events.js`.
+- `pm merge --force` does not bypass vetoes (open question 5); `pm
+  --no-plugins` / `PM_NO_PLUGINS=1` does. The batch path
+  (`merge_train._batch`) asks per task and drops a vetoed one with
+  `reason: "plugin_veto"`. `pm worker launch` asks `before_run_start`
+  too.
 
 ### 7.3 API routes
 
@@ -706,8 +711,8 @@ The plugin-cli task changed a few points of the sketch above:
 ```
 pm plugin list [--all]                 name, version, origin, enabled, status, provides
 pm plugin info NAME [--origin O]       manifest, enable record, settings, last error
-pm plugin add PATH [--link] [--enable] [--replace] [--yes]
-pm plugin enable NAME [--origin O] [--yes]
+pm plugin add PATH [--link] [--enable] [--replace]
+pm plugin enable NAME [--origin O]
 pm plugin disable NAME [--this-project]
 pm plugin remove NAME
 pm plugin doctor [--log]
@@ -743,14 +748,15 @@ pm plugin doctor [--log]
   warnings and slow `setup` come out as warnings. Doctor exits 1 when it
   finds a problem (2 stays for pm's own errors, as with `pm test`). With
   `PM_NO_PLUGINS=1` it only resolves, without importing anything.
-- Trust gate (rule 4, open question 9 not answered yet): `add` and
-  `enable` refuse when `CLAUDECODE` is set or stdin is not a TTY, unless
-  `--yes` ("I am the user") is passed. `plugin_cli.TRUST_OVERRIDE` replaces
-  the whole check: `True` allows, `False` always refuses (even with
-  `--yes`), and `None` is the rule above. Tests set it to `True`. Note that
-  an agent allowed `Bash(pm *)` can pass `--yes` too, so the flag is an
-  honour system. If question 9's answer is "agents must never enable", drop
-  `--yes` or set the override to `False` for `CLAUDECODE` sessions.
+- Trust gate (rule 4, open question 9: trust is granted by the user
+  only): `add` and `enable` (and the bridge's `pm hooks add`) refuse when
+  `CLAUDECODE` is set or stdin is not a TTY. There is no flag to skip it.
+  `PM_PLUGIN_TRUST=1` is the documented override of the TTY check, for
+  tests and the user's own scripts; it never overrides `CLAUDECODE`
+  (`plugin_cli.trust_problem`).
+- `pm plugin ...` never mounts plugins (`cli._mount_plugins` skips it), so
+  a plugin that hangs or crashes at import can always be listed, disabled
+  and removed.
 
 ## 9. Built-in features as plugins later
 
@@ -986,8 +992,15 @@ layout:
 
 ## Open questions for the supervisor
 
-These need a change outside the squad's files, or a product decision. Line
-numbers are against `2f00c57`.
+Answered in the task `plugins-xs-design-questions`; the core wiring for 1-5,
+7, 8, 12 and 14 is applied on main by `plugins-core-wiring` (`cli.py`,
+`db.py`, `merge_train.py`, `squad_merge.py`, `runs_cli.py`,
+`worker_runtime.py`, `server.py` (`_api`: flush + sync after each API
+request; `cmd_serve`: mount), `prefs.py`/`prefs_cli.py`/`routes/prefs.py`,
+`paths.py`). With no plugin enabled the CLI builds no kernel
+(`boot.wanted()`). 6 (board routes and static), 10 and 11 are left to the
+squad's later tasks. The text below is as the squad wrote it. Line numbers
+are against `2f00c57`.
 
 1. **CLI startup hook** (`pmtool/cli.py`, `build_parser`, after the
    `for mod in PLUGINS:` loop, line 1427, before `return parser`):

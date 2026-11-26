@@ -48,7 +48,7 @@ import time
 import urllib.parse
 import webbrowser
 
-from pmtool import board_assets, cli, db, routes
+from pmtool import board_assets, cli, db, paths, routes
 from pmtool.routes import HTTPError
 # Re-exported for older callers and tests.
 from pmtool.routes.core import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT  # noqa: F401
@@ -268,6 +268,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         (``pmtool/routes/``): 404 for a path no route has, 405 for one
         that exists for other methods. Writes pass the Origin check and
         must carry a JSON object before the handler runs."""
+        try:
+            self._api_route(method, path, query)
+        finally:
+            _plugins_after_request(self.server)
+
+    def _api_route(self, method, path, query):
         parts = self._api_parts(path)
         found = routes.match(method, parts)
         if found is None:
@@ -359,6 +365,33 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
 
 # ---------------------------------------------------------------- helpers
 
+_plugins_checked = [0.0]
+
+
+def _plugins_after_request(server):
+    """After an API request (every route goes through ``_api``; static
+    files never write events): hand the request's committed events to the
+    plugins' event hooks and pick up enable/disable changes (at most every
+    ``boot.SYNC_INTERVAL`` seconds). Until some plugin is enabled no kernel
+    exists and this is a rate-limited pref read. Never raises."""
+    if getattr(server, "no_plugins", False):
+        return
+    try:
+        from pmtool.plugins import boot
+        if boot.kernel() is None:
+            now = time.monotonic()
+            if now - _plugins_checked[0] < boot.SYNC_INTERVAL:
+                return
+            _plugins_checked[0] = now
+            if boot.wanted():
+                boot.mount_server(server)
+            return
+        boot.flush_events("server")
+        boot.sync()
+    except Exception:
+        pass
+
+
 def _allow_header(path):
     """The ``Allow`` header for a 405 on ``path``: the methods its routes
     accept (``GET, HEAD`` for pages and static files; every method the
@@ -420,10 +453,7 @@ _CHILDREN = {}
 
 def state_dir():
     """Where serve.json / serve.log live: $PM_HOME, else the DB's dir."""
-    home = os.environ.get("PM_HOME")
-    if home:
-        return os.path.abspath(os.path.expanduser(home))
-    return os.path.dirname(os.path.abspath(str(db.db_path())))
+    return paths.state_dir()
 
 
 def _state_path():
@@ -827,6 +857,11 @@ def cmd_serve(ctx, args):
     server = BoardServer(args.host, args.port)
     server.quiet = ctx.json
     server.repo_hint = os.path.abspath(ctx.repo)
+    server.no_plugins = bool(getattr(args, "no_plugins", False))
+    if not server.no_plugins:
+        from pmtool.plugins import boot
+        if boot.wanted():
+            boot.mount_server(server)
     out = sys.stderr if ctx.json else sys.stdout
     out.write("pm: serving the local board at %s (Ctrl-C to stop)\n"
               % server.url)
