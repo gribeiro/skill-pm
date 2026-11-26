@@ -20,6 +20,7 @@
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
 //   deps.js    the detail sheet's Depends on / Blocks lists
 //   reconcile.js  keeping nodes across renders; the "ago" labels
+//   cmdk.js    the Cmd/Ctrl+K command menu and registerCommand()
 //   code.js    git: the cards' "3 commits"/"merged abc1234" chips, the sheet's Code section
 //   undo.js    the undo stack for board edits, its toast, Ctrl/Cmd+Z
 //   quick.js   S/P/A pickers and the card menu (right-click, Shift+F10)
@@ -46,6 +47,7 @@ import { bindFilter, renderFilters } from "/filter.js";
 import { bindKeys } from "/keys.js";
 import { bindPhone } from "/phone.js";
 import { bindAgo } from "/reconcile.js";
+import { bindCmdk } from "/cmdk.js";
 import { bindCode } from "/code.js";
 import { bindUndo } from "/undo.js";
 import { bindQuick } from "/quick.js";
@@ -79,6 +81,7 @@ bindFeed(openDetail);
 bindFilter();
 bindKeys();
 bindPhone();
+bindCmdk();
 bindCode();
 bindUndo();
 bindQuick();
