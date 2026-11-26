@@ -7,6 +7,7 @@
 //   squads.js  the /squads overview and the squad filter
 //   needs.js   needs-you reasons, the `pm status` ranking, the strip
 //   runs.js    worker runs: /api/stats polling, card chips, the Runs table
+//   sprint.js  the sprint strip: progress bar, stats totals, retro
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
   state, ui, $
@@ -15,10 +16,12 @@ import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/boa
 import { bindDetail, closeDetail, fetchDetail, renderDetail } from "/detail.js";
 import { bindSquads, renderSquadPicker } from "/squads.js";
 import { bindRuns, onEvents } from "/runs.js";
+import { renderSprint } from "/sprint.js";
 
 Object.assign(ui, {
   onEvents: onEvents,
   render: render,
+  renderSprint: renderSprint,
   renderProjectPicker: renderProjectPicker,
   renderSprintPicker: renderSprintPicker,
   renderSquadPicker: renderSquadPicker,

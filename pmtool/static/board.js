@@ -3,7 +3,7 @@ import {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, SPRINT_PREFIX, STATUS_LABEL, SUPERVISOR,
   ago, boardEl, byPriorityThenUpdated, cssEscape, el, findTask, hasSquads,
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
-  squadRow, state, switchProject, syncUrl, when
+  squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
 import { badge, needsReason, renderNeedsStrip } from "/needs.js";
@@ -96,6 +96,7 @@ export function render() {
   }
   boardEl.hidden = squadsView || missing || noProjects;
   if (squadsView || missing || noProjects) renderNeedsStrip(stripEl, [], openDetail);
+  ui.renderSprint(state.tasks.filter(sprintMatch), squadsView || missing || noProjects);
   if (squadsView) { renderSquads(); return; }
   syncRuns();
 
@@ -129,27 +130,13 @@ export function render() {
   });
   boardEl.replaceChildren.apply(boardEl, lanes);
 
-  var done = counts.done || 0;
-  var parts = [];
-  if (shown.length) {
-    parts.push((shown.length - done) + " open", done + " done");
-    if (counts.blocked) parts.push(counts.blocked + " blocked");
-  }
-  $("summary").textContent = parts.join(" · ");
-
+  // The sprint and project goals are in the sprint strip (sprint.js).
   var goalEl = $("goal");
-  var proj = state.projects.filter(function (p) { return p.name === state.project; })[0];
-  var sprint = state.sprints.filter(function (s) {
-    return SPRINT_PREFIX + s.name === state.sprint;
-  })[0];
   var row = state.squad !== ALL && state.squad !== SUPERVISOR ? squadRow(state.squad) : null;
-  var goalLabel = "Goal: ", goalText = "";
-  if (row && row.goal) { goalLabel = "Squad goal: "; goalText = row.goal; }
-  else if (sprint && sprint.goal) { goalLabel = "Sprint goal: "; goalText = sprint.goal; }
-  else if (proj && proj.goal) goalText = proj.goal;
+  var goalText = row && row.goal ? row.goal : "";
   goalEl.hidden = !goalText || missing;
   if (goalText) {
-    goalEl.replaceChildren(el("b", null, goalLabel), document.createTextNode(String(goalText)));
+    goalEl.replaceChildren(el("b", null, "Squad goal: "), document.createTextNode(String(goalText)));
   }
 
   if (focusedId) {

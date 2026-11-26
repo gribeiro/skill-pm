@@ -1,0 +1,182 @@
+// PM local board: the sprint strip between the header and the needs-you strip.
+// Name, status and dates of the selected sprint, its goal, a stacked progress
+// bar with text labels, the `pm stats` totals and, for a closed sprint, its
+// retro. Counts come from the board's task list (so a squad board counts only
+// that squad's tasks); the stats come from the /api/stats payload runs.js
+// already fetched (statsPayload()), so nothing is fetched twice. Stats are
+// always sprint-wide (the whole project), and labelled so.
+// board.js calls renderSprint() through `ui` (app.js wires it).
+import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, state } from "/core.js";
+import { duration, statsPayload } from "/runs.js";
+
+// Bar segments, left to right; backlog is the unfilled rest of the track.
+var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog"];
+var LABEL = {};
+LANES.forEach(function (l) { LABEL[l[0]] = l[1].toLowerCase(); });
+
+// Same rounding as stats._pct: Python's round() (half to even).
+export function pct(r) {
+  if (r === null || r === undefined) return "—";
+  var x = r * 100, f = Math.floor(x), d = x - f;
+  var n = Math.abs(d - 0.5) < 1e-9 ? (f % 2 === 0 ? f : f + 1) : Math.round(x);
+  return n + "%";
+}
+
+// "Nov 26" (plus the year when it isn't this year); "" when unparseable.
+export function day(iso) {
+  var t = Date.parse(iso);
+  if (!t) return "";
+  var d = new Date(t), opts = { month: "short", day: "numeric" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString([], opts);
+}
+
+// {total, done, review, in_progress, blocked, backlog} for a task list.
+export function countTasks(tasks) {
+  var c = { total: tasks.length };
+  SEGMENTS.forEach(function (k) { c[k] = 0; });
+  tasks.forEach(function (t) {
+    var k = t.status || "backlog";
+    c[k in c ? k : "backlog"]++;
+  });
+  return c;
+}
+
+function selectedSprint() {
+  if (state.sprint.indexOf(SPRINT_PREFIX) !== 0) return null;
+  var name = state.sprint.slice(SPRINT_PREFIX.length);
+  return state.sprints.filter(function (s) { return s.name === name; })[0] || null;
+}
+
+function project() {
+  return state.projects.filter(function (p) { return p.name === state.project; })[0] || null;
+}
+
+// What the strip is about: {title, status, dates, goal, stats} or null.
+function scope() {
+  if (state.project === ALL) {
+    return { title: "All projects", dates: state.projects.length + " projects",
+             goal: "", stats: false };
+  }
+  var p = project();
+  var s = selectedSprint();
+  if (s) {
+    var dates = s.status === "closed" ? (s.closed ? "closed " + day(s.closed) : "closed")
+      : s.started ? "started " + day(s.started) : "not started";
+    return { title: s.name, status: s.status, dates: dates, goal: s.goal || "",
+             stats: "Sprint stats", sprint: s };
+  }
+  if (state.sprint === NO_SPRINT && state.sprints.length) {
+    return { title: "No sprint", dates: "tasks outside every sprint", goal: "", stats: false };
+  }
+  return { title: state.sprints.length ? "All sprints" : state.project,
+           dates: state.sprints.length ? state.project + " project totals" : "project totals",
+           goal: (p && p.goal) || "", stats: "Project stats" };
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+// tasks: the board's tasks for the sprint scope (before the needs-you
+// toggle). hide: true on /squads, an unknown squad, or with no projects.
+export function renderSprint(tasks, hide) {
+  var strip = $("sprint-strip");
+  // The header's mono summary is only used by /squads (squads.js) now.
+  $("summary").hidden = state.view !== "squads";
+  var sc = hide ? null : scope();
+  strip.hidden = !sc;
+  if (!sc) return;
+  var c = countTasks(tasks);
+  var inSquad = state.squad !== ALL;
+
+  setText($("sprint-name"), sc.title);
+  var st = $("sprint-status");
+  st.hidden = !sc.status;
+  setText(st, sc.status || "");
+  st.dataset.status = sc.status || "";
+  setText($("sprint-dates"), sc.dates);
+  var goal = $("sprint-goal");
+  goal.hidden = !sc.goal;
+  if (sc.goal) goal.replaceChildren(el("b", null, "Goal: "), document.createTextNode(String(sc.goal)));
+
+  // The page's one live region (polite): only the done/total text.
+  setText($("sprint-done"), c.done + "/" + c.total + " done");
+  setText($("sprint-scope"), inSquad ? "in this squad" : "");
+
+  renderBar(c);
+  renderStats(sc, inSquad);
+  renderRetro(sc.sprint);
+}
+
+function renderBar(c) {
+  var bar = $("sprint-bar"), legend = $("sprint-legend");
+  var segs = [], items = [];
+  SEGMENTS.forEach(function (k) {
+    var n = c[k];
+    if (k !== "backlog" && n) {
+      var s = el("span", "seg " + k);
+      s.style.width = (100 * n / c.total) + "%";
+      s.title = n + " " + LABEL[k];
+      segs.push(s);
+    }
+    if (!n && k !== "done") return;
+    var li = el("li", "key " + k);
+    li.append(el("span", "swatch"), el("b", null, n), document.createTextNode(" " + LABEL[k]));
+    items.push(li);
+  });
+  bar.replaceChildren.apply(bar, segs);
+  bar.setAttribute("aria-label", c.total ? items.map(function (li) { return li.textContent; })
+    .join(", ") + ", of " + c.total + " tasks" : "No tasks");
+  legend.replaceChildren.apply(legend, items);
+}
+
+function stat(label, value, raw, extra) {
+  var li = el("li");
+  li.append(document.createTextNode(label + " "));
+  var b = el("b", null, value);
+  b.dataset.value = raw === null || raw === undefined ? "" : String(raw);
+  li.append(b);
+  if (extra) li.append(el("span", "muted", " " + extra));
+  return li;
+}
+
+function renderStats(sc, inSquad) {
+  var box = $("sprint-stats");
+  var data = sc.stats ? statsPayload(state.project) : null;
+  var t = data && data.totals;
+  box.hidden = !t;
+  if (!t) { box.replaceChildren(); return; }
+  var label = sc.stats + (inSquad ? " (whole sprint, all squads)" : "");
+  var list = el("ul", "sprint-stat-list");
+  list.append(
+    stat("avg cycle", duration(t.avg_cycle_seconds), t.avg_cycle_seconds),
+    stat("success", pct(t.success_rate), t.success_rate,
+         t.finished_runs ? "(" + t.ok_runs + "/" + t.finished_runs + " runs)" : "(no finished runs)"),
+    stat("rework", pct(t.rework_rate), t.rework_rate,
+         t.done ? "(" + t.reworked + " of " + t.done + " done)" : ""));
+  if (inSquad) list.append(stat("done", t.done + "/" + t.total, t.done + "/" + t.total));
+  var h = el("h3", null, label);
+  h.id = "sprint-stats-title";
+  box.setAttribute("aria-labelledby", h.id);
+  box.replaceChildren(h, list);
+}
+
+function renderRetro(s) {
+  var box = $("sprint-retro");
+  var r = s && s.status === "closed" && s.retro && Object.keys(s.retro).length ? s.retro : null;
+  box.hidden = !r;
+  if (!r) { box.replaceChildren(); return; }
+  var n = function (v) { return Array.isArray(v) ? v.length : (v || 0); };
+  var list = el("ul", "sprint-stat-list");
+  list.append(
+    stat("carried", String(n(r.carried)), n(r.carried),
+         r.carried_to ? "to " + r.carried_to : ""),
+    stat("blocked", String(n(r.blocked)), n(r.blocked)),
+    stat("cycle", duration(r.cycle_time_avg_s), r.cycle_time_avg_s, "at close"),
+    stat("rework", String(n(r.rework)), n(r.rework), n(r.rework) === 1 ? "task" : "tasks"));
+  var h = el("h3", null, "Retro");
+  h.id = "sprint-retro-title";
+  box.setAttribute("aria-labelledby", h.id);
+  box.replaceChildren(h, list);
+}
