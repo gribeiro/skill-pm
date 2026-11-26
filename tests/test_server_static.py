@@ -93,12 +93,11 @@ class TestFeatureRegistry(unittest.TestCase):
     def test_bind_order(self):
         self.subsequence(board_files.chain(), (
             "board", "closed", "squads", "detail", "runs", "feed", "filter",
-            "keys", "phone", "cmdk", "code", "undo", "quick", "burnup",
-            "create"))
+            "keys", "phone", "cmdk", "undo", "quick", "create"))
 
     def test_hook_chains(self):
         self.subsequence(board_files.chain("onEvents"),
-                         ("runs", "feed", "detail", "burnup"))
+                         ("runs", "feed", "detail"))
         self.subsequence(board_files.chain("render"),
                          ("board", "feed", "filter"))
         self.assertIn("runs", board_files.chain("taskFetched"))

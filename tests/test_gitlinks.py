@@ -1,5 +1,6 @@
-"""GET /api/code: a task's branch, commits and merge, read from a throwaway
-git repository (pmtool/gitlinks.py)."""
+"""GET /api/x/gitlinks (the built-in plugin ``gitlinks``): a task's branch,
+commits and merge, read from a throwaway git repository
+(pmtool/gitlinks.py)."""
 import json
 import os
 import subprocess
@@ -97,7 +98,7 @@ class TaskCodeTest(CodeTestCase):
         self.srv = self.serve(self.repo)
 
     def test_open_branch(self):
-        d = self.get(self.srv, "/api/code/demo/feat")
+        d = self.get(self.srv, "/api/x/gitlinks/demo/feat")
         self.assertTrue(d["available"])
         self.assertIsNone(d["reason"])
         self.assertEqual(d["repo"], self.repo)
@@ -120,7 +121,7 @@ class TaskCodeTest(CodeTestCase):
                          "git -C %s diff main...pm/feat" % self.repo)
 
     def check_merged(self, slug, source):
-        d = self.get(self.srv, "/api/code/demo/" + slug)
+        d = self.get(self.srv, "/api/x/gitlinks/demo/" + slug)
         sha = self.merges[slug]
         self.assertEqual(d["state"], "merged")
         self.assertFalse(d["branch_exists"])
@@ -149,7 +150,7 @@ class TaskCodeTest(CodeTestCase):
         self.check_merged("logged", "log")
 
     def test_task_without_branch(self):
-        d = self.get(self.srv, "/api/code/demo/nobranch")
+        d = self.get(self.srv, "/api/x/gitlinks/demo/nobranch")
         self.assertTrue(d["available"])
         self.assertEqual((d["state"], d["branch"], d["branch_exists"]),
                          ("none", "pm/nobranch", False))
@@ -158,7 +159,7 @@ class TaskCodeTest(CodeTestCase):
         self.assertIsNone(d["diff_command"])
 
     def test_batch_for_cards(self):
-        d = self.get(self.srv, "/api/code/demo")
+        d = self.get(self.srv, "/api/x/gitlinks/demo")
         self.assertTrue(d["available"])
         self.assertEqual(d["base"], "main")
         tasks = d["tasks"]
@@ -172,18 +173,18 @@ class TaskCodeTest(CodeTestCase):
 
     def test_never_writes(self):
         before = snapshot(self.repo)
-        for path in ("/api/code/demo", "/api/code/demo/feat",
-                     "/api/code/demo/shipped", "/api/code/demo/logged",
-                     "/api/code/demo/nobranch"):
+        for path in ("/api/x/gitlinks/demo", "/api/x/gitlinks/demo/feat",
+                     "/api/x/gitlinks/demo/shipped", "/api/x/gitlinks/demo/logged",
+                     "/api/x/gitlinks/demo/nobranch"):
             self.get(self.srv, path)
         self.assertEqual(snapshot(self.repo), before)
 
     def test_errors(self):
-        self.get(self.srv, "/api/code/nope", 404)
-        self.get(self.srv, "/api/code/nope/feat", 404)
-        self.get(self.srv, "/api/code/demo/nope", 404)
-        self.get(self.srv, "/api/code/demo", 405, method="POST")
-        self.get(self.srv, "/api/code", 404)
+        self.get(self.srv, "/api/x/gitlinks/nope", 404)
+        self.get(self.srv, "/api/x/gitlinks/nope/feat", 404)
+        self.get(self.srv, "/api/x/gitlinks/demo/nope", 404)
+        self.get(self.srv, "/api/x/gitlinks/demo", 405, method="POST")
+        self.get(self.srv, "/api/x/gitlinks", 404)
 
     def test_unsafe_branch_never_reaches_git(self):
         evil = os.path.join(self.tmp, "evil")
@@ -214,12 +215,12 @@ class NoRepoTest(CodeTestCase):
         plain = os.path.join(self.tmp, "plain")
         os.makedirs(plain)
         srv = self.serve(plain)
-        d = self.get(srv, "/api/code/demo/shipped")
+        d = self.get(srv, "/api/x/gitlinks/demo/shipped")
         self.assertFalse(d["available"])
         self.assertEqual(d["reason"], gitlinks.NO_REPO)
         # The merge is known from the DB alone.
         self.assertEqual(d["merge"]["short"], self.merges["shipped"][:7])
-        b = self.get(srv, "/api/code/demo")
+        b = self.get(srv, "/api/x/gitlinks/demo")
         self.assertFalse(b["available"])
         self.assertEqual(b["reason"], gitlinks.NO_REPO)
         self.assertEqual(b["tasks"]["shipped"]["merged"],

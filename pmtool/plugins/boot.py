@@ -37,9 +37,17 @@ def _log(message, exc=None):
         pass
 
 
-def _builtin_default_enabled(builtin_dir):
+# What a CLI process can use from a plugin; routes, static and css are
+# only served by the board server (design section 6, "Contexts").
+CLI_PROVIDES = ("commands", "hooks", "model_runners", "test_runners")
+
+
+def _builtin_default_enabled(builtin_dir, context=None):
     """True if a built-in plugin's manifest says ``default_enabled``
-    (reads the JSON only)."""
+    (reads the JSON only). With ``context="cli"``, only built-ins that
+    provide something a CLI process uses count (``CLI_PROVIDES``), so the
+    default-enabled board features (burnup, gitlinks) don't make every
+    ``pm`` command build a kernel and import them."""
     try:
         names = os.listdir(builtin_dir)
     except OSError:
@@ -48,8 +56,14 @@ def _builtin_default_enabled(builtin_dir):
         path = os.path.join(builtin_dir, name, "pm-plugin.json")
         try:
             with open(path, encoding="utf-8") as f:
-                if json.load(f).get("default_enabled") is True:
-                    return True
+                raw = json.load(f)
+            if raw.get("default_enabled") is not True:
+                continue
+            if context != "cli":
+                return True
+            prov = raw.get("provides") or {}
+            if any(prov.get(k) for k in CLI_PROVIDES):
+                return True
         except (OSError, ValueError, AttributeError):
             continue
     return False
@@ -58,9 +72,10 @@ def _builtin_default_enabled(builtin_dir):
 def wanted():
     """Cheap check the CLI makes before :func:`mount_cli`: True if a
     kernel already exists in this process, a plugin has an enable record,
-    or a built-in plugin is enabled by default. With nothing enabled pm
-    never builds a kernel, imports no plugin code and installs no event
-    observer. Never raises (False on any problem)."""
+    or a built-in plugin with CLI commands, hooks or runners is enabled by
+    default. With nothing of that enabled pm never builds a kernel, imports
+    no plugin code and installs no event observer. Never raises (False on
+    any problem)."""
     if disabled():
         return False
     try:
@@ -70,7 +85,7 @@ def wanted():
         from pmtool.plugins import state
         if state.read().enabled:
             return True
-        return _builtin_default_enabled(kernel_mod.BUILTIN_DIR)
+        return _builtin_default_enabled(kernel_mod.BUILTIN_DIR, "cli")
     except Exception as e:
         _log("boot.wanted failed: %s: %s" % (type(e).__name__, e), e)
         return False
