@@ -127,16 +127,9 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --t: var(--dur-fast);
 }
-/* The semantic roles, checked on the palette tokens they alias (the base
-   pairs are in scripts/contrast_check.py; feature pairs sit by their rules). */
-/* contrast: focus on card ui: --status-progress, sprint bar segment and key */
-/* contrast: you on card ui: --status-review, sprint bar segment and key */
-/* contrast: accent on card ui: --status-done, sprint bar segment and key */
-/* contrast: blocked on card ui: --status-blocked, sprint bar stripes */
-/* contrast: p1 on lane text: --escalation on a supervisor squad card */
-/* contrast: live on lane text: --success, running status on a supervisor card */
-/* contrast: muted on card ui: --border-hover, hovered controls, menu and toast outline */
-/* contrast: muted on lane ui: --border-hover, hovered card on its lane */
+/* Contrast: the base pairs are in scripts/contrast_check.py (app.css holds
+   none); pairs for the semantic roles sit by the rules that use them, named
+   by the palette tokens the roles alias. */
 /* A chosen theme overrides the OS; that is the only place dark is chosen. */
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }

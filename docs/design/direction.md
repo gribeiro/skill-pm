@@ -168,8 +168,10 @@ darker so they pass 4.5:1 on `--lane`.
 
 A new pairing gets a `/* contrast: <fg> on <bg> text|ui: where */` comment
 next to its rule, naming the **palette** tokens (the script reads hex
-tokens, not aliases). The role pairs are in `app.css` under the `:root`
-block.
+tokens, not aliases). `app.css` holds no pairs (the base pairs are in
+`scripts/contrast_check.py`, and a test holds `app.css` to exactly those);
+the role pairs sit in the feature stylesheets that use the roles
+(`020-sprint.css`, `040-board.css`, `050-keys.css`, `070-squads.css`).
 
 ### Type
 

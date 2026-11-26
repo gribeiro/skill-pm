@@ -32,6 +32,7 @@ main .wrap { padding-block: var(--space-4) var(--space-10); }
 }
 
 .card { background: var(--card); border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: 10px 11px; display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; cursor: pointer; box-shadow: var(--shadow-1); transition: border-color var(--t) var(--ease-out), opacity var(--t) var(--ease-out); }
+/* contrast: muted on lane ui: --border-hover, a hovered card on its lane */
 .card:hover { border-color: var(--border-hover); }
 .card.you { border-left: 3px solid var(--you); }
 .card.saving { opacity: 0.65; }

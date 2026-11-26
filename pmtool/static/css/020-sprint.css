@@ -13,6 +13,10 @@
 .sprint-bar { display: flex; height: 10px; border-radius: var(--radius-pill); background: var(--status-backlog); overflow: hidden; }
 .sprint-bar .seg { height: 100%; min-width: 3px; }
 .sprint-bar .seg + .seg { border-left: 2px solid var(--card); }
+/* contrast: focus on card ui: --status-progress, sprint bar segment and key */
+/* contrast: you on card ui: --status-review, sprint bar segment and key */
+/* contrast: accent on card ui: --status-done, sprint bar segment and key */
+/* contrast: blocked on card ui: --status-blocked, sprint bar stripes */
 .seg.done, .key.done .swatch { background: var(--status-done); }
 .seg.review, .key.review .swatch { background: var(--status-review); }
 .seg.in_progress, .key.in_progress .swatch { background: var(--status-progress); }
