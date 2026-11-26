@@ -6,7 +6,7 @@ Registered through ``cli.PLUGINS``; the DB side lives in
 
 import os
 
-from pmtool import cli, db, squad_runtime, squads
+from pmtool import cli, db, squad_merge, squad_runtime, squads
 
 
 def fmt_squad(sq):
@@ -215,3 +215,4 @@ def register(sub):
     w.add_argument("path")
 
     squad_runtime.register(ssub)
+    squad_merge.register(ssub)

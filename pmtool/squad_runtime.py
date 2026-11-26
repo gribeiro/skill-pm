@@ -263,7 +263,7 @@ def summarize(lines):
 
 # ---------------------------------------------------------------- argv
 
-def allow_list(trust="tight", test_cmd=None, extra=()):
+def allow_list(trust="broad", test_cmd=None, extra=()):
     if trust not in TRUST_PROFILES:
         raise ValueError("invalid trust profile %r; expected one of: %s"
                          % (trust, ", ".join(TRUST_PROFILES)))
@@ -385,7 +385,7 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run):
 def _opts(ctx, sq, args, base=None):
     base = base or {}
     proj = db.get_project(ctx.conn, ctx.project) or {}
-    trust = args.trust or base.get("trust") or "tight"
+    trust = args.trust or base.get("trust") or "broad"
     allow = list(base.get("allow") or []) + list(args.allow or [])
     model = args.model or base.get("model") or sq["worker_model"]
     max_turns = args.max_turns if args.max_turns is not None else \

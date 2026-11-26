@@ -167,7 +167,7 @@ class SquadRuntimeTest(CLITestCase):
 
     # ------------------------------------------------------------ dry run
 
-    def test_dry_run_tight_default(self):
+    def test_dry_run_broad_default(self):
         d = self.pj("squad", "launch", "api", "--dry-run")
         argv = d["argv"]
         self.assertEqual(argv[0], self.fake)
@@ -185,10 +185,10 @@ class SquadRuntimeTest(CLITestCase):
                          "Bash,Read,Write,Edit,Glob,Grep,Agent,Skill,"
                          "ListAgents,SendMessage,TaskStop")
         self.assertEqual(self.allowed(argv), [
-            "Bash(git *)", "Bash(pm *)", "Bash(python3 -m unittest*)",
+            "Bash(git *)", "Bash(python3 *)", "Bash(pm *)",
+            "Bash(python3 -m unittest*)",
             "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill",
             "ListAgents", "SendMessage", "TaskStop"])
-        self.assertNotIn("Bash(python3 *)", argv)
         joined = " ".join(argv)
         self.assertNotIn("dangerously", joined)
         self.assertNotIn("bypassPermissions", joined)
@@ -202,6 +202,16 @@ class SquadRuntimeTest(CLITestCase):
         text = self.pm("squad", "launch", "api", "--dry-run")
         self.assertIn("--permission-mode dontAsk", text)
         self.assertIn("'Bash(git *)'", text)
+
+    def test_dry_run_tight_profile(self):
+        argv = self.pj("squad", "launch", "api", "--dry-run",
+                       "--trust", "tight")["argv"]
+        self.assertEqual(self.allowed(argv), [
+            "Bash(git *)", "Bash(pm *)", "Bash(python3 -m unittest*)",
+            "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill",
+            "ListAgents", "SendMessage", "TaskStop"])
+        self.assertNotIn("Bash(python3 *)", argv)
+        self.assertEqual(self.opt(argv, "--permission-mode"), "dontAsk")
 
     def test_dry_run_broad_allow_and_options(self):
         d = self.pj("squad", "launch", "api", "--dry-run", "--trust", "broad",
