@@ -14,14 +14,15 @@ import tempfile
 import unittest
 
 from pmtool import server
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 PHONE_MEDIA = "(max-width: 640px)"
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 def top_level_blocks(css):
@@ -44,8 +45,8 @@ def top_level_blocks(css):
 class TestPhoneWiring(unittest.TestCase):
     def test_app_js_binds_the_phone_module(self):
         app = read("app.js")
-        self.assertIn('import { bindPhone } from "/phone.js";', app)
-        self.assertRegex(app, r"(?m)^bindPhone\(\);$")
+        self.assertNotIn("phone.js", app)
+        self.assertRegex(read("phone.js"), r'(?m)^feature\(\{ name: "phone", order: 90, bind: bindPhone \}\);$')
 
     def test_breakpoint_matches_the_css(self):
         js = read("phone.js")
@@ -112,6 +113,7 @@ globalThis.window = {};
 globalThis.document = { querySelector() { return null; } };
 """
 STUB = """
+export function feature() {}  // state.js's registry: not used here
 export var LANES = [["backlog", "Backlog"], ["in_progress", "In progress"],
                     ["review", "Review"], ["blocked", "Blocked"], ["done", "Done"]];
 export var ALL = "", SPRINT_PREFIX = "s:";

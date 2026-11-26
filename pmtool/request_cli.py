@@ -1,0 +1,215 @@
+"""``pm request``: requests from the user to the PM ("Ask the PM").
+
+``add`` files one (and starts the PM assistant, :mod:`pmtool.assistant`,
+unless ``--no-assistant``); ``list [--open]`` and ``show`` read them (and
+notice finished assistant runs); ``reply`` and ``close`` are the PM's.
+``ask`` and ``result`` are for the assistant only: they take JSON
+(``--file F``, ``--file -`` for stdin, or ``--data JSON``) validated
+against the board's schemas. Standard library only.
+"""
+
+import json
+import sys
+
+from pmtool import assistant, cli, db, requests_store as rs
+
+CLOSE_STATUSES = ("planned", "declined", "answered")
+
+
+def _id(text):
+    try:
+        n = int(str(text).lstrip("#"))
+    except ValueError:
+        raise ValueError("invalid request id %r" % (text,)) from None
+    if n < 1:
+        raise ValueError("invalid request id %r" % (text,))
+    return n
+
+
+def _view(ctx, rid):
+    ctx.require_project()
+    return assistant.view(ctx.conn, ctx.project, rid, hint=ctx.repo)
+
+
+def _short(text, n=72):
+    s = " ".join(str(text).split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def fmt_row(r):
+    line = "#%d  %-8s  %s  %s" % (r["id"], r["status"], r["label"],
+                                  json.dumps(_short(r["body"]),
+                                             ensure_ascii=False))
+    if r["understood"]:
+        line += "\n    understood: " + r["understood"]
+    for i in r["instructions"]:
+        line += "\n    instruction: " + i
+    if r["tasks"]:
+        line += "\n    tasks: " + ", ".join(r["tasks"])
+    if r["failure"]:
+        line += "\n    assistant failed: " + r["failure"]
+    return line
+
+
+def fmt_view(v):
+    req = v["request"]
+    out = ["request #%d (%s): %s" % (req["id"], req["status"], v["label"]),
+           "  created %s, updated %s" % (req["created"], req["updated"]),
+           "  body: " + req["body"].replace("\n", "\n        ")]
+    res = v["result"]
+    if res:
+        out.append("  understood: " + res["understood"])
+        out += ["  instruction: " + i for i in res["instructions"]]
+        if res["answer"]:
+            out.append("  answer: " + res["answer"])
+        out += ["  assumption: " + a for a in res["assumptions"]]
+    for t in v["tasks"]:
+        out.append("  task %s: %s" % (t["slug"], "%s [%s, %s]" % (
+            t["title"], t["priority"], t["status"]) if t["exists"]
+            else "(dropped)"))
+    if v["questions"]:
+        out.append("  waiting on the user's answer to round %d:"
+                   % v["questions"]["round"])
+        out += ["    %s: %s" % (q["header"], q["question"])
+                for q in v["questions"]["questions"]]
+    if v["failure"]:
+        out.append("  assistant failed: " + v["failure"]["message"])
+    for m in v["messages"]:
+        if m["kind"] == "text":
+            out.append("  %s (%s): %s" % (m["author"], m["created"],
+                                          m["body"]))
+        elif m["kind"] == "answers":
+            for a in m["data"]["answers"]:
+                picked = a["selected"] + (["Other: " + a["other"]]
+                                          if a["other"] else [])
+                out.append("  you answered %s: %s"
+                           % (a["header"], "; ".join(picked)))
+    if v["cost_usd"] is not None:
+        out.append("  assistant: $%.4f, %d turns" % (v["cost_usd"],
+                                                     v["turns"]))
+    out.append("  next: " + v["next"])
+    return "\n".join(out)
+
+
+def cmd_add(ctx, args):
+    if db.get_project(ctx.conn, ctx.project) is None:
+        db.upsert_project(ctx.conn, ctx.project)
+    v = assistant.submit(ctx.conn, ctx.project, args.text, hint=ctx.repo,
+                         assistant=not args.no_assistant)
+    return v, "filed request #%d: %s" % (v["request"]["id"], v["label"])
+
+
+def cmd_list(ctx, args):
+    ctx.require_project()
+    # --open reads everything first: a run noticed as failed just now
+    # becomes open (status new) during the read.
+    rows = [assistant.row(v) for v in assistant.list_views(
+        ctx.conn, ctx.project, None if args.open else args.status,
+        hint=ctx.repo)]
+    if args.open:
+        rows = [r for r in rows if r["status"] == "new"]
+    text = "\n".join(fmt_row(r) for r in rows) or (
+        "no open requests" if args.open else "no requests")
+    return {"project": ctx.project, "open": bool(args.open),
+            "requests": rows}, text
+
+
+def cmd_show(ctx, args):
+    v = _view(ctx, _id(args.id))
+    return v, fmt_view(v)
+
+
+def cmd_reply(ctx, args):
+    rid = _id(args.id)
+    ctx.require_project()
+    rs.add_message(ctx.conn, ctx.project, rid, args.text, author="pm")
+    rs.update_request(ctx.conn, ctx.project, rid, reply=args.text)
+    v = _view(ctx, rid)
+    return v, "replied to request #%d" % rid
+
+
+def cmd_close(ctx, args):
+    rid = _id(args.id)
+    ctx.require_project()
+    req = rs.get_request(ctx.conn, ctx.project, rid)
+    slugs = list(req["task_slugs"])
+    for s in args.task:
+        t = cli._get_task(ctx, s)
+        if t["slug"] not in slugs:
+            slugs.append(t["slug"])
+    rs.update_request(ctx.conn, ctx.project, rid, status=args.status,
+                      task_slugs=slugs)
+    v = _view(ctx, rid)
+    return v, "closed request #%d as %s" % (rid, args.status)
+
+
+def _input(args):
+    if args.data is not None:
+        return assistant.load_input(args.data)
+    if args.file == "-":
+        return assistant.load_input(sys.stdin.read())
+    with open(args.file, encoding="utf-8") as f:
+        return assistant.load_input(f.read())
+
+
+def cmd_ask(ctx, args):
+    rid = _id(args.id)
+    ctx.require_project()
+    out = assistant.record_questions(ctx.conn, ctx.project, rid,
+                                     _input(args))
+    return out, ("recorded round %d of questions on request #%d; end your "
+                 "turn now" % (out["round"], rid))
+
+
+def cmd_result(ctx, args):
+    rid = _id(args.id)
+    ctx.require_project()
+    out = assistant.record_result(ctx.conn, ctx.project, rid, _input(args))
+    return out, "recorded the result of request #%d (status %s)" % (
+        rid, out["status"])
+
+
+def _json_args(p):
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--file", metavar="PATH",
+                   help="JSON file ('-' reads stdin)")
+    g.add_argument("--data", metavar="JSON", help="the JSON itself")
+
+
+def register(sub):
+    p = cli.add_command(sub, "request", None,
+                        "requests from the user to the PM (Ask the PM)")
+    rsub = p.add_subparsers(dest="request_cmd", metavar="COMMAND",
+                            required=True)
+    a = cli.add_command(rsub, "add", cmd_add,
+                        "file a request and start the PM assistant on it")
+    a.add_argument("text")
+    a.add_argument("--no-assistant", dest="no_assistant",
+                   action="store_true",
+                   help="just store it for the PM")
+    l = cli.add_command(rsub, "list", cmd_list, "list requests, newest "
+                                                 "first")
+    g = l.add_mutually_exclusive_group()
+    g.add_argument("--open", action="store_true",
+                   help="only requests waiting on the PM (status new)")
+    g.add_argument("--status", choices=rs.STATUSES)
+    s = cli.add_command(rsub, "show", cmd_show,
+                        "a request with its thread, result and tasks")
+    s.add_argument("id")
+    r = cli.add_command(rsub, "reply", cmd_reply,
+                        "the PM's reply (shown on the board)")
+    r.add_argument("id")
+    r.add_argument("text")
+    c = cli.add_command(rsub, "close", cmd_close, "close a request")
+    c.add_argument("id")
+    c.add_argument("--status", required=True, choices=CLOSE_STATUSES)
+    c.add_argument("--task", action="append", default=[], metavar="SLUG",
+                   help="a task it became (repeatable)")
+    k = cli.add_command(rsub, "ask", cmd_ask, "assistant only: ask the user "
+                                              "multiple-choice questions")
+    k.add_argument("id")
+    _json_args(k)
+    t = cli.add_command(rsub, "result", cmd_result,
+                        "assistant only: record what it did")
+    t.add_argument("id")
+    _json_args(t)

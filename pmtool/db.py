@@ -594,7 +594,9 @@ def check_worker_model(value, conn=None):
     return value
 
 
-def upsert_project(conn, name, **fields):
+def upsert_project(conn, name, source=None, **fields):
+    """Create or update a project. ``source`` (e.g. ``"local-board"``),
+    when given, is recorded in the ``project`` event."""
     unknown = set(fields) - set(PROJECT_FIELDS)
     if unknown:
         raise ValueError("unknown project field(s): %s"
@@ -633,6 +635,8 @@ def upsert_project(conn, name, **fields):
                 [ts] + [fields[k] for k in fields] + [name],
             )
             data = {"action": "update", "changes": changes}
+        if source:
+            data["source"] = source
         _log(conn, name, "project", None, data)
     return get_project(conn, name)
 

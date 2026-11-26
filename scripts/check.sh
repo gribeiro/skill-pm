@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Repo self-check: compile, unit tests, CLI smoke test.
-# Usage: scripts/check.sh   (CHECK_VERBOSE=1 for verbose unittest output)
+# Usage: scripts/check.sh   (CHECK_VERBOSE=1 for verbose test output,
+#   CHECK_JOBS=N for N test processes, CHECK_SERIAL=1 for one process)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,10 +37,17 @@ step_compile() {
   python3 -m compileall -q pmtool
 }
 
+step_changelog() {
+  python3 scripts/changelog.py check
+}
+
 step_tests() {
+  # In parallel, one test class per process (scripts/run_tests.py).
   local args=()
   if [[ "${CHECK_VERBOSE:-0}" == "1" ]]; then args+=(-v); fi
-  python3 -m unittest discover -s tests ${args[@]+"${args[@]}"}
+  if [[ "${CHECK_SERIAL:-0}" == "1" ]]; then args+=(--serial); fi
+  if [[ -n "${CHECK_JOBS:-}" ]]; then args+=(--jobs "$CHECK_JOBS"); fi
+  python3 scripts/run_tests.py ${args[@]+"${args[@]}"}
 }
 
 step_smoke() {
@@ -60,5 +68,6 @@ PY
 }
 
 run_step compile step_compile
+run_step changelog step_changelog
 run_step tests step_tests
 run_step smoke step_smoke

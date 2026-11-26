@@ -34,6 +34,17 @@ class ContrastScriptTest(unittest.TestCase):
                      ("muted", "lane", 4.5), ("warn", "bg", 4.5)):
             self.assertIn(need, pairs)
 
+    def test_feature_stylesheets_add_pairs_and_tokens(self):
+        css = (":root { --a: #000000; --b: #ffffff; }\n"
+               "/* contrast: a on b text: widget text */\n"
+               ":root { --c: light-dark(#767676, #ffffff); }\n"
+               "/* contrast: c on b ui: widget border */")
+        self.assertEqual(cc.css_pairs(css), [("a", "b", 4.5, "widget text"),
+                                             ("c", "b", 3.0, "widget border")])
+        self.assertEqual(cc.themes(css)["dark"]["c"], "#ffffff")
+        # The script reads app.css and then every static/css/*.css file.
+        self.assertTrue(cc.page_css().startswith(cc.CSS.read_text(encoding="utf-8")))
+
     def test_known_ratios(self):
         self.assertAlmostEqual(cc.ratio("#000000", "#ffffff"), 21.0, places=2)
         self.assertAlmostEqual(cc.ratio("#777777", "#ffffff"), 4.48, places=2)

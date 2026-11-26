@@ -1,0 +1,25 @@
+/* Activity feed (feed.js): a rail beside the board at >= 1280px, a drawer below */
+.board-layout { min-width: 0; }
+.activity { display: none; flex-direction: column; min-width: 0; background: var(--card); color: var(--fg); }
+.activity.open { display: flex; position: fixed; z-index: 6; top: 0; right: 0; bottom: 0; width: min(360px, 100vw); border-left: 1px solid var(--line); box-shadow: var(--sheet-shadow); }
+.activity-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; border-bottom: 1px solid var(--line); }
+.activity-head h2 { flex: 1; margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.activity-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.feed-empty { padding: 8px; font-size: 13px; }
+.feed-row { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; text-align: left; background: none; border: 1px solid transparent; border-radius: var(--radius); padding: 6px 8px; font-size: 13px; line-height: 1.4; color: var(--fg); }
+button.feed-row:hover { background: var(--lane); border-color: var(--line); }
+.feed-text { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.feed-text b { font-weight: 600; }
+.feed-age { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.feed-row .proj { font-family: var(--font-mono); font-size: 11px; color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
+.feed-row[data-tone="alert"] { border-left: 3px solid var(--error); background: var(--error-soft); }
+.feed-flag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--error); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; }
+@media (min-width: 1280px) {
+  .board-layout:has(> .activity:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+  /* No taller than the lanes' column (a lane's max-height plus the board's
+     8 px padding), or at the bottom of the page the taller rail would lift
+     the lanes' headers under the top bar. */
+  .activity, .activity.open { display: flex; position: sticky; z-index: auto; top: calc(var(--top-h, 64px) + 12px); width: auto; max-height: calc(100dvh - var(--top-h, 64px) - 56px); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+  #activity-toggle, #activity-close { display: none; }
+}
+

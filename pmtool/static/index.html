@@ -8,32 +8,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script src="/theme.js"></script>
 <link rel="stylesheet" href="/app.css">
-<link rel="modulepreload" href="/core.js">
-<link rel="modulepreload" href="/state.js">
-<link rel="modulepreload" href="/api.js">
-<link rel="modulepreload" href="/route.js">
-<link rel="modulepreload" href="/poll.js">
-<link rel="modulepreload" href="/needs.js">
-<link rel="modulepreload" href="/runs.js">
-<link rel="modulepreload" href="/sprint.js">
-<link rel="modulepreload" href="/detail.js">
-<link rel="modulepreload" href="/deps.js">
-<link rel="modulepreload" href="/squads.js">
-<link rel="modulepreload" href="/board.js">
-<link rel="modulepreload" href="/closed.js">
-<link rel="modulepreload" href="/drag.js">
-<link rel="modulepreload" href="/feed.js">
-<link rel="modulepreload" href="/filter.js">
-<link rel="modulepreload" href="/keys.js">
-<link rel="modulepreload" href="/phone.js">
-<link rel="modulepreload" href="/reconcile.js">
-<link rel="modulepreload" href="/cmdk.js">
-<link rel="modulepreload" href="/code.js">
-<link rel="modulepreload" href="/undo.js">
-<link rel="modulepreload" href="/quick.js">
-<link rel="modulepreload" href="/labels.js">
-<link rel="modulepreload" href="/burnup.js">
-<link rel="modulepreload" href="/create.js">
+<!-- pm:stylesheets -->
+<!-- pm:modulepreload -->
 </head>
 <body>
 <a class="skip-link" href="#board" id="skip-board">Skip to In progress</a>
@@ -241,51 +217,7 @@
       <h2 id="shortcuts-title">Keyboard shortcuts</h2>
       <button type="button" class="icon" id="shortcuts-close" aria-label="Close shortcuts">&times;</button>
     </div>
-    <h3>Anywhere</h3>
-    <dl class="keys">
-      <dt><kbd>/</kbd></dt><dd>Search tasks</dd>
-      <dt><kbd>Esc</kbd></dt><dd>Clear the search box; close a dialog or menu</dd>
-      <dt><kbd>?</kbd></dt><dd>Show these shortcuts</dd>
-      <dt><kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + <kbd>K</kbd></dt><dd>Open the command menu: search tasks and run commands</dd>
-      <dt><kbd>C</kbd></dt><dd>New task (in Backlog)</dd>
-    </dl>
-    <h3>On a card</h3>
-    <dl class="keys">
-      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Previous or next card in the lane</dd>
-      <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Card in the lane to the left or right</dd>
-      <dt><kbd>Shift</kbd> + <kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Move the card to the lane to the left or right</dd>
-      <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Open the card</dd>
-      <dt><kbd>Tab</kbd></dt><dd>The card&rsquo;s Move button, then out of the lanes</dd>
-    </dl>
-    <h3>Move menu (the card&rsquo;s Move button)</h3>
-    <dl class="keys">
-      <dt><kbd>Enter</kbd>, <kbd>Space</kbd> or <kbd>&darr;</kbd></dt><dd>Open the menu on the Move button</dd>
-      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Choose a lane (or type its first letter)</dd>
-      <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Move the card there</dd>
-      <dt><kbd>Esc</kbd></dt><dd>Close the menu</dd>
-    </dl>
-    <h3>Needs you list</h3>
-    <dl class="keys">
-      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Previous or next task in the list</dd>
-      <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>First or last task in the list</dd>
-      <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Open the task</dd>
-    </dl>
-    <h3>Command menu</h3>
-    <dl class="keys">
-      <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Previous or next row</dd>
-      <dt><kbd>Enter</kbd></dt><dd>Run the command or open the task</dd>
-      <dt><kbd>Esc</kbd></dt><dd>Close the menu and go back where you were</dd>
-    </dl>
-    <h3>Quick edits (the focused card, or the one under the mouse)</h3>
-    <dl class="keys">
-      <dt><kbd>S</kbd></dt><dd>Change the status</dd>
-      <dt><kbd>P</kbd></dt><dd>Change the priority</dd>
-      <dt><kbd>A</kbd></dt><dd>Change the owner</dd>
-      <dt><kbd>1</kbd>&ndash;<kbd>5</kbd></dt><dd>Pick that value (or <kbd>&uarr;</kbd> <kbd>&darr;</kbd> and <kbd>Enter</kbd>)</dd>
-      <dt><kbd>Shift</kbd> + <kbd>F10</kbd> or <kbd>Menu</kbd></dt><dd>Card menu: open, change status, priority or owner, copy slug</dd>
-      <dt>Right-click a card</dt><dd>The same card menu, at the pointer</dd>
-      <dt><kbd>Ctrl</kbd> or <kbd>&#8984;</kbd> + <kbd>Z</kbd></dt><dd>Undo the last change made on the board (also the Undo button in the message)</dd>
-    </dl>
+    <!-- pm:shortcuts -->
   </div>
 </dialog>
 
@@ -304,7 +236,7 @@
   </div>
 </dialog>
 
-<button type="button" class="new-task-fab" id="new-task-fab" aria-keyshortcuts="c" hidden><span aria-hidden="true">+</span> New task</button>
+<button type="button" class="new-task-fab" id="new-task-fab" aria-keyshortcuts="c" hidden><span aria-hidden="true">+</span> Ask the PM</button>
 
 <dialog id="create" aria-labelledby="create-h">
   <form class="sheet create" id="create-form" novalidate>

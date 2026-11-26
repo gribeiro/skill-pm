@@ -15,13 +15,14 @@ import tempfile
 import unittest
 
 from pmtool import server
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 class TestClosedMarkup(unittest.TestCase):
@@ -58,8 +59,10 @@ class TestClosedWiring(unittest.TestCase):
         self.assertIn('from "/closed.js";', board)
         self.assertIn("state.sprints.filter(sprintListed).forEach", board)
         self.assertIn("closedEmpty()", board)
-        self.assertIn('import { bindClosed } from "/closed.js";', app)
-        self.assertIn("bindClosed();", app)
+        # closed.js wires itself (feature() in state.js), not app.js.
+        self.assertNotIn("closed.js", app)
+        self.assertIn('feature({ name: "closed", order: 20, bind: bindClosed });',
+                      read("closed.js"))
 
     def test_every_task_view_goes_through_sprint_match(self):
         # The lanes, the needs-you strip and the filter count all start from
@@ -76,6 +79,7 @@ class TestClosedWiring(unittest.TestCase):
 
 NODE = shutil.which("node")
 CORE = """
+export function feature() {}  // state.js's registry: not used here
 export { $, ALL, NO_SPRINT, SPRINT_PREFIX, sprintMatch, state, ui } from "./state.js";
 """
 RUN = r"""

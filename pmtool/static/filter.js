@@ -3,7 +3,7 @@
 // ?owner=you, ?label=bug), so a filtered view can be bookmarked and survives
 // a reload and back/forward. board.js applies taskMatches() where it computes the visible
 // tasks; app.js calls renderFilters() after every render.
-import { $, OWNERS, PRIORITIES, needsYou, sprintMatch, state, ui } from "/core.js";
+import { $, OWNERS, PRIORITIES, feature, needsYou, sprintMatch, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 
 export var FILTER_KEYS = ["q", "pri", "owner", "label"];
@@ -87,7 +87,7 @@ export function taskMatches(t) {
 
 var row = $("filter-row"), box = $("filter-q"), labelSel = $("filter-label");
 
-function boardView() { return state.view !== "squads"; }
+function boardView() { return state.view === "board"; }
 
 // location.pathname with leading slashes collapsed (as route.js's
 // pagePath()): replaceState() rejects a "//..." URL as another origin.
@@ -224,3 +224,6 @@ export function bindFilter() {
     syncControls();
   });
 }
+
+// Binds before app.js's popstate listener, so back/forward renders its filters.
+feature({ name: "filter", order: 70, bind: bindFilter, render: renderFilters });

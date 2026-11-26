@@ -9,8 +9,9 @@ ValueError, KeyError, GitError or PMError; ``main`` turns them into
 Adding a command from another module
 ------------------------------------
 Write ``register(subparsers)`` in the module, using :func:`add_command` to
-create its parser (so it accepts the global options), then add the module's
-name to ``PLUGINS`` below. Example::
+create its parser (so it accepts the global options), and name the module
+``pmtool/<something>_cli.py``: every such module is found by listing the
+package (``plugins()``), so no shared list needs a new line. Example::
 
     from pmtool import cli
 
@@ -33,17 +34,21 @@ from datetime import datetime, timezone
 from pmtool import db, gitops
 from pmtool.gitops import GitError
 
-# Modules (dotted names) exposing ``register(subparsers)``; each adds commands.
-PLUGINS = [
-    "pmtool.gc",
-    "pmtool.model_cli",
-    "pmtool.prefs_cli",
-    "pmtool.runs_cli",
-    "pmtool.server",
-    "pmtool.squad_cli",
-    "pmtool.stats_cli",
-    "pmtool.test_cli",
-]
+# Modules with a register(subparsers) that predate the ``*_cli`` naming.
+_LEGACY_PLUGINS = ("pmtool.gc", "pmtool.server")
+
+
+def plugins():
+    """Modules whose ``register(subparsers)`` adds commands: every
+    ``pmtool/*_cli.py`` plus the legacy ones, sorted by name (the order of
+    ``pm --help``)."""
+    pkg = os.path.dirname(os.path.abspath(__file__))
+    found = {"pmtool." + n[:-3] for n in os.listdir(pkg)
+             if n.endswith("_cli.py") and not n.startswith(".")}
+    return sorted(found | set(_LEGACY_PLUGINS))
+
+
+PLUGINS = plugins()
 
 # Columns in standup order.
 STATUS_ORDER = ("blocked", "review", "in_progress", "backlog", "done")
@@ -269,6 +274,9 @@ def fmt_project(p):
             lines.append("  %s: %s" % (k, p[k]))
     for k in db.BOOL_PROJECT_FIELDS:
         lines.append("  %s: %s" % (k, "yes" if p.get(k) else "no"))
+    if p.get("qa") is not None:
+        from pmtool import qa
+        lines.append("  " + qa.fmt_settings(p["qa"]))
     lines.append("  updated: %s" % p["updated"])
     return "\n".join(lines)
 
@@ -282,7 +290,15 @@ def cmd_project_set(ctx, args):
         if v is not None:
             fields[k] = v
     row = _project_out(db.upsert_project(ctx.conn, ctx.project, **fields))
+    from pmtool import qa
+    if (args.qa, args.qa_squad, args.qa_scope) != (None, None, None):
+        row["qa"] = qa.configure(ctx.conn, ctx.project, enabled=args.qa,
+                                 squad=args.qa_squad, scope=args.qa_scope)
+    else:
+        row["qa"] = qa.settings(ctx.conn, ctx.project)
     text = fmt_project(row)
+    if row["qa"].get("created_squad"):
+        text += "\ncreated QA squad %s" % row["qa"]["squad"]
     if fields.get("auto_push"):
         paused = db.push_paused(ctx.conn, ctx.project)
         if paused is not None:
@@ -294,7 +310,9 @@ def cmd_project_set(ctx, args):
 
 
 def cmd_project_show(ctx, args):
+    from pmtool import qa
     row = _project_out(ctx.require_project())
+    row["qa"] = qa.settings(ctx.conn, ctx.project)
     return row, fmt_project(row)
 
 
@@ -330,6 +348,17 @@ def register_project(sub):
                    metavar="N", help="workers to run at once (default 6)")
     s.add_argument("--worker-model", dest="worker_model", metavar="NAME",
                    help="model for worker agents (default opus)")
+    s.add_argument("--qa", dest="qa", action=argparse.BooleanOptionalAction,
+                   default=None,
+                   help="QA at sprint end: `pm sprint close` adds a QA task "
+                        "for the QA squad (created if missing); --no-qa "
+                        "stops that and keeps the squad (default off)")
+    s.add_argument("--qa-squad", dest="qa_squad", metavar="NAME",
+                   help="the QA squad (default qa; an existing squad is "
+                        "adopted)")
+    s.add_argument("--qa-scope", dest="qa_scope", nargs="+", metavar="GLOB",
+                   help="the QA squad's path globs (default tests/qa/** "
+                        "docs/qa/** scripts/qa/**)")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 
@@ -611,7 +640,13 @@ def cmd_sprint_close(ctx, args):
     s = _pick_sprint(ctx, args.name)
     retro = db.close_sprint(ctx.conn, ctx.project, s["name"],
                             carry_to=args.carry_to)
-    return retro, fmt_retro(retro)
+    from pmtool import qa
+    q = qa.plan_after_close(ctx.conn, ctx.project, s["name"])
+    text = fmt_retro(retro)
+    if q is not None:
+        retro["qa"] = q
+        text = "\n".join([text] + qa.fmt_plan(q))
+    return retro, text
 
 
 def cmd_sprint_show(ctx, args):
@@ -932,9 +967,12 @@ def cmd_orient(ctx, args):
         for t in db.list_tasks(ctx.conn, name):
             if t["status"] in open_counts:
                 open_counts[t["status"]] += 1
+    from pmtool import qa
     data = {"git": g,
             "project": {"name": name, "exists": proj is not None,
                         "brief": _project_out(proj),
+                        "qa": (qa.settings(ctx.conn, name)
+                               if proj is not None else None),
                         "open_counts": open_counts,
                         "open_total": sum(open_counts.values())}}
     lines = ["repo: %s" % g["root"],
@@ -951,6 +989,7 @@ def cmd_orient(ctx, args):
         lines.append("project %s: %d open (%s)" % (
             name, data["project"]["open_total"],
             ", ".join("%s %d" % (k, v) for k, v in open_counts.items())))
+        lines.append(qa.fmt_settings(data["project"]["qa"]))
     return data, "\n".join(lines)
 
 
@@ -1161,11 +1200,21 @@ def cmd_recover(ctx, args):
             results.append({"slug": t["slug"], "branch": branch,
                             "action": "held", "applied": False})
             continue
+        from pmtool import worker_runtime
+        worker = worker_runtime.recover_info(ctx, t["slug"])
+        if worker and worker["alive"]:
+            # A `pm worker` process is still working on it: leave it be.
+            lines.append("running: %s (pm worker pid %s, run #%s)"
+                         % (t["slug"], worker["pid"], worker["run"]))
+            results.append({"slug": t["slug"], "branch": branch,
+                            "action": "running", "applied": False,
+                            "worker": worker})
+            continue
         exists = gitops.branch_exists(root, branch)
         ahead = gitops.branch_commits(root, base, branch) if exists else None
         worktree, dirty = _recover_worktree(root, branch)
         extra = {"worktree": worktree, "dirty": dirty[:RECOVER_DIRTY_CAP],
-                 "dirty_count": len(dirty)}
+                 "dirty_count": len(dirty), "worker": worker}
         dirty_txt = "%s: %d uncommitted file(s)" % (worktree, len(dirty))
         applied = False
         if ahead:
@@ -1201,6 +1250,9 @@ def cmd_recover(ctx, args):
                     done_txt += ", branch cleared"
             lines.append("reset: %s (%s: %s)%s"
                          % (t["slug"], branch, why, done_txt))
+        if worker:
+            lines[-1] += "; pm worker run #%s %s" % (
+                worker["run"], worker_runtime.exit_text(worker))
         results.append(dict({"slug": t["slug"], "branch": branch,
                              "branch_exists": exists, "ahead": ahead,
                              "action": action, "applied": applied}, **extra))
@@ -1264,6 +1316,9 @@ def cmd_merge(ctx, args):
             data, text = _merge_into_base(ctx, args, t)
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
+    if not getattr(args, "into", None):
+        from pmtool import board_refresh
+        board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 
 
@@ -1385,6 +1440,9 @@ def register_git(sub):
                    help="skip the project's test command after merging")
     m.add_argument("--no-push", action="store_true",
                    help="don't push the base this time (with auto_push on)")
+    m.add_argument("--no-serve", action="store_true",
+                   help="don't restart the board server when the merge "
+                        "changed its code")
     m.add_argument("--force", action="store_true",
                    help="merge even if the user is holding the task (owner "
                         "you, backlog, blocked) or it is done; other checks "

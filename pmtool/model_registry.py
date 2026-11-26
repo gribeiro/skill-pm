@@ -44,6 +44,7 @@ DEFAULT_BASE = {"anthropic": "https://api.anthropic.com/v1",
 ANTHROPIC_VERSION = "2023-06-01"
 TEST_TIMEOUT = 5.0
 MAX_RESPONSE = 1024 * 1024
+MAX_LISTED = 500
 _SECRET_OPTION = re.compile(r"key|token|secret|passw|auth|credential", re.I)
 
 
@@ -285,13 +286,14 @@ def test_model(conn, name, timeout=None):
     key_source, model_listed, url, note}`` (never the key).
 
     * ``agent`` runner (the seeded Claude models): nothing to call; ok.
-    * ``command``: ok if the runner executable (``options.command``, else
-      ``runner``) is on PATH.
+    * ``command``: ok if the runner executable (the first element of
+      ``options.command``, an argv list or a string) is on PATH.
     * HTTP providers: ``GET {base_url}/models`` (Bearer for openai /
       openai-compatible; ``x-api-key`` + ``anthropic-version`` for
       anthropic), ``timeout`` seconds, http/https only, redirects only to
       the same origin; ``model_listed`` = whether ``model_id`` is among the
-      returned ids. A local (loopback) server may need no key.
+      returned ids, ``model_ids`` = those ids (sorted, at most
+      ``MAX_LISTED``). A local (loopback) server may need no key.
     """
     if timeout is None:
         timeout = TEST_TIMEOUT
@@ -307,14 +309,17 @@ def test_model(conn, name, timeout=None):
         return out
     if m["provider"] == "command":
         opt = (m.get("options") or {}).get("command")
-        cmd = opt if isinstance(opt, str) and opt.strip() else m["runner"]
-        try:
-            exe = shlex.split(cmd)[0] if cmd else ""
-        except ValueError:
-            exe = ""
+        if isinstance(opt, list):  # an argv template (pm worker launch)
+            exe = opt[0] if opt and isinstance(opt[0], str) else ""
+        else:
+            cmd = opt if isinstance(opt, str) and opt.strip() else ""
+            try:
+                exe = shlex.split(cmd)[0] if cmd else ""
+            except ValueError:
+                exe = ""
         if not exe:
-            out["error"] = "no runner command set (--runner or " \
-                           "--option command=...)"
+            out["error"] = ("no runner command set (--option "
+                            "'command=[\"my-agent\", \"{brief_file}\"]')")
         elif shutil.which(exe) is None:
             out["error"] = "runner executable %r not found on PATH" % exe
         else:
@@ -401,4 +406,8 @@ def _http_test(m, key, timeout, out):
     out["ok"] = True
     out["model_listed"] = m["model_id"] in ids
     out["models_seen"] = len(ids)
+    # The ids themselves (sorted, at most MAX_LISTED) for the board's
+    # "Fetch models" list; older clients ignore the key.
+    out["model_ids"] = sorted({i for i in ids if isinstance(i, str) and
+                               0 < len(i) <= 200})[:MAX_LISTED]
     return out

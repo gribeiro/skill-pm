@@ -15,6 +15,7 @@ import tempfile
 import unittest
 
 from pmtool import server
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 PKG = os.path.dirname(STATIC)
@@ -22,13 +23,19 @@ NODE = shutil.which("node")
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 def task_kinds():
+    """poll.js's TASK_KINDS plus every kind a module registers with
+    eventKind("kind", { task: true, ... }) (state.js)."""
     m = re.search(r"var TASK_KINDS = \[([^\]]*)\]", read("poll.js"))
-    return re.findall(r'"([a-z_]+)"', m.group(1))
+    kinds = re.findall(r'"([a-z_]+)"', m.group(1))
+    for name in board_files.MODULES:
+        code = re.sub(r"(?m)^\s*//.*$", "", read(name))  # not the examples in comments
+        kinds += re.findall(r'eventKind\("([a-z_]+)",\s*\{\s*task: true\b', code)
+    return kinds
 
 
 def logged_kinds():
@@ -37,7 +44,7 @@ def logged_kinds():
     consts = {"START": "run_start", "FINISH": "run_finish"}
     call = re.compile(r'(?:_log|log_event)\(\s*[\w.]+,\s*[\w."\[\]]+,\s*'
                       r'("([a-z_]+)"|START|FINISH|kind|"squad_" \+ kind)\s*,\s*([^,)]*)')
-    for path in glob.glob(os.path.join(PKG, "*.py")):
+    for path in glob.glob(os.path.join(PKG, "**", "*.py"), recursive=True):
         with open(path, encoding="utf-8") as f:
             src = f.read()
         for m in call.finditer(src):
@@ -127,9 +134,11 @@ class TestWiring(unittest.TestCase):
 
     def test_sheet_and_runs_reuse_the_single_task_fetch(self):
         app = read("app.js")
-        for part in ("detailLimit: detailLimit", "applyDetail: applyDetail",
-                     "noteRuns(t, data.runs)"):
-            self.assertIn(part, app)
+        self.assertIn('taskFetched: chain("taskFetched")', app)
+        detail, runs = read("detail.js"), read("runs.js")
+        for part in ("detailLimit: detailLimit", "applyDetail: applyDetail"):
+            self.assertIn(part, detail[detail.index('feature({ name: "detail"'):])
+        self.assertIn("taskFetched: function (t, data) { noteRuns(t, data.runs); }", runs)
         self.assertIn("export function applyDetail(id, limit, data)", read("detail.js"))
         self.assertIn("export function noteRuns(t, runs)", read("runs.js"))
 
@@ -140,6 +149,7 @@ export var state = {view: "board", squad: "", project: "demo", squadsFor: "demo"
 export var ui = {};
 export function enc(s) { return encodeURIComponent(s); }
 export function needsProject() { return false; }
+export function eventKindSpec() { return null; }
 export function squadRow(name) { return state.squadRows.filter(function (r) { return r.name === name; })[0] || null; }
 """
 

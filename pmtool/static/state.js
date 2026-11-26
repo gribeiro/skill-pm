@@ -48,6 +48,49 @@ export var state = {
 // taskFetched (poll.js's single-task refetches, see patchTasks).
 export var ui = {};
 
+// ------------------------------------------------------------ features
+
+// Each view module registers itself here instead of being wired by hand in
+// app.js (CONTRIBUTING.md): feature({ name, order, bind, ui, onEvents,
+// render, taskFetched }). app.js copies every `ui` object into `ui`, runs
+// onEvents / render / taskFetched as chains, then calls each bind(). All of
+// them go by `order` (ties by name); onEventsOrder, renderOrder and
+// taskFetchedOrder override it for one chain. The server's /modules.js imports
+// every module, so a new feature only adds its own file.
+var FEATURES = [];
+
+export function feature(spec) {
+  if (!spec || !spec.name || typeof spec.order !== "number") {
+    throw new Error("feature() needs a name and a numeric order");
+  }
+  FEATURES.push(spec);
+}
+
+// ------------------------------------------------------------ event kinds
+
+// A feature that logs event kinds of its own registers them here, from its
+// module, instead of adding to poll.js's TASK_KINDS or feed.js's switch:
+//   eventKind("widget_add", { task: true,
+//     sentence: function (d, T, ev) { return ["Added a widget to ", T]; } });
+// task: true means the event changes nothing but its task's row (poll.js
+// refetches just that task); sentence returns the Activity feed's parts as
+// feed.js's eventParts does (strings, and T for the task's title link).
+var EVENT_KINDS = {};
+
+export function eventKind(kind, spec) { EVENT_KINDS[kind] = spec || {}; }
+
+export function eventKindSpec(kind) {
+  return Object.prototype.hasOwnProperty.call(EVENT_KINDS, kind) ? EVENT_KINDS[kind] : null;
+}
+
+export function features(key) {
+  var order = key ? key + "Order" : "order";
+  function rank(f) { return typeof f[order] === "number" ? f[order] : f.order; }
+  return FEATURES.filter(function (f) { return !key || f[key]; }).sort(function (a, b) {
+    return rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  });
+}
+
 export var $ = function (id) { return document.getElementById(id); };
 export var boardEl = $("board");
 

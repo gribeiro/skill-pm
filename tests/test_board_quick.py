@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import unittest
 
+from tests import board_files
 from tests.test_board_lanes import read, rule
 
 NODE = shutil.which("node")
@@ -56,11 +57,12 @@ class TestQuickMarkup(unittest.TestCase):
 
     def test_modules_are_wired(self):
         app = read("app.js")
-        self.assertIn('import { bindUndo } from "/undo.js";', app)
-        self.assertIn('import { bindQuick } from "/quick.js";', app)
-        self.assertIn("bindUndo();\nbindQuick();", app)
+        self.assertNotIn("undo.js", app)
+        self.assertIn('feature({ name: "undo", order: 120, bind: bindUndo });', read("undo.js"))
+        self.assertIn('feature({ name: "quick", order: 130, bind: bindQuick });', read("quick.js"))
+        page = board_files.page()
         for name in ("undo.js", "quick.js"):
-            self.assertIn('<link rel="modulepreload" href="/%s">' % name, self.html)
+            self.assertIn('<link rel="modulepreload" href="/%s">' % name, page)
 
     def test_card_title_advertises_the_keys(self):
         self.assertIn('"Enter Shift+ArrowLeft Shift+ArrowRight S P A Shift+F10"', read("board.js"))
@@ -128,6 +130,7 @@ class TestQuickScript(unittest.TestCase):
 
 # Stubs for undo.js's imports; run.mjs drives the stack.
 CORE = r"""
+export function feature() {}  // state.js's registry: not used here
 export var LANE_LABEL = { backlog: "Backlog", in_progress: "In progress", review: "Review", blocked: "Blocked", done: "Done" };
 export var state = { tasks: [], errors: {} };
 export var ui = {};
