@@ -979,11 +979,57 @@ def cmd_recover(ctx, args):
              "tasks": results}, "\n".join(lines))
 
 
+HELD_STATUSES = ("backlog", "blocked")
+
+
+def _merge_guard(t):
+    """Raise PMError if ``t`` must not be merged: the user holds it (owner
+    ``you``, status ``backlog``/``blocked``) or it is already ``done``.
+    ``pm merge --force`` skips this check (and only this one)."""
+    slug = t["slug"]
+    if t["status"] == "done":
+        raise PMError("task %s is already done; nothing to merge (move it "
+                      "back to review first, or pass --force)" % slug)
+    if t.get("owner") == "you":
+        raise PMError("task %s is owned by you (the user is holding it); set "
+                      "its owner back (e.g. `pm task move %s %s --owner pm`) "
+                      "or pass --force" % (slug, slug, t["status"]))
+    if t["status"] in HELD_STATUSES:
+        raise PMError("task %s is in %s (the user is holding it); move it to "
+                      "review (`pm task move %s review`) or pass --force"
+                      % (slug, t["status"], slug))
+
+
+def _close_run_after_merge(ctx, t, data, lines):
+    """Close the task's open worker run, if any, as ``ok`` after a merge.
+
+    Sets ``data["run_closed"]`` (the ``run_finish`` data, or None) and
+    appends a warning line when it closed one."""
+    from pmtool import runs
+    closed = None
+    if runs.summary(ctx.conn, ctx.project, t["slug"])["open"]:
+        closed = runs.finish_run(ctx.conn, ctx.project, t["slug"], "ok",
+                                 verdict="closed by pm merge")
+        lines.append("warning: closed open run #%d of %s (closed by pm merge)"
+                     % (closed["run"], t["slug"]))
+    data["run_closed"] = closed
+
+
 def cmd_merge(ctx, args):
     t = _get_task(ctx, args.slug)
+    if not getattr(args, "force", False):
+        _merge_guard(t)
     if getattr(args, "into", None):
         from pmtool import squad_merge
-        return squad_merge.merge_into_squad(ctx, args, t)
+        data, text = squad_merge.merge_into_squad(ctx, args, t)
+    else:
+        data, text = _merge_into_base(ctx, args, t)
+    lines = [text] if text else []
+    _close_run_after_merge(ctx, t, data, lines)
+    return data, "\n".join(lines)
+
+
+def _merge_into_base(ctx, args, t):
     root = ctx.repo_root()
     base = _base_branch(ctx, root)
     branch = t["branch"] or "pm/" + t["slug"]
@@ -1077,6 +1123,10 @@ def register_git(sub):
                    help="skip the project's test command after merging")
     m.add_argument("--no-push", action="store_true",
                    help="don't push the base this time (with auto_push on)")
+    m.add_argument("--force", action="store_true",
+                   help="merge even if the user is holding the task (owner "
+                        "you, backlog, blocked) or it is done; other checks "
+                        "still apply")
     m.add_argument("--into", metavar="squad/NAME",
                    help="merge into a squad's integration branch (in its "
                         "own worktree) instead of the base; never pushed")

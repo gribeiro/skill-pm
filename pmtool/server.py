@@ -9,11 +9,18 @@ API (all JSON; errors are ``{"error": "..."}``)::
 
     GET  /api/projects
     GET  /api/projects/<name>
-    GET  /api/tasks?project=&status=
+    GET  /api/tasks?project=&status=&squad=   ``squad`` needs ``project``; a
+                                              squad name, or ``(supervisor)``
+                                              for tasks in no squad
     GET  /api/tasks/<project>/<slug>          task + recent events
     GET  /api/events?project=&since=&limit=   events with id > since
     GET  /api/sprints?project=                sprints ([] before the sprints
                                               schema exists)
+    GET  /api/squads?project=&sprint=         one row per squad plus the
+                                              ``(supervisor)`` bucket: counts,
+                                              needs-you, in-progress tasks
+                                              (all tasks unless ``sprint``)
+    GET  /api/squads/<project>/<name>         one such row
     GET  /api/info                            {pid, db, url} of this server
                                               (lets ``pm serve --ensure``
                                               adopt a server it didn't start)
@@ -33,6 +40,10 @@ Security, since any web page the user visits can talk to localhost:
 and records it in ``<state dir>/serve.json``; ``--stop`` and ``--status``
 act on that record. The state dir is ``$PM_HOME`` if set, else the
 directory holding the database (``~/.claude/pm`` by default).
+
+Page routes: ``/``, ``/squads`` (squad overview) and ``/squad/<name>`` (one
+squad's lanes) all serve ``index.html``; ``app.js`` picks the view from the
+path.
 """
 
 import http.client
@@ -48,7 +59,7 @@ import time
 import urllib.parse
 import webbrowser
 
-from pmtool import cli, db
+from pmtool import cli, db, squads
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "static")
@@ -286,10 +297,15 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 if len(parts) == 1:
                     project = query.get("project") or None
                     status = query.get("status") or None
+                    squad = query.get("squad") or None
                     if project and db.get_project(conn, project) is None:
                         raise HTTPError(404, "unknown project %r" % project)
-                    return {"project": project, "status": status,
+                    data = {"project": project, "status": status,
                             "tasks": db.list_tasks(conn, project, status)}
+                    if squad is not None:
+                        data.update(_squad_tasks(conn, project, squad,
+                                                 data["tasks"]))
+                    return data
                 t = _require_task(conn, parts[1], parts[2])
                 events = db.list_events(conn, parts[1], task_id=t["id"],
                                         limit=TASK_EVENTS_LIMIT)
@@ -300,6 +316,8 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                     raise HTTPError(404, "unknown project %r" % project)
                 return {"project": project,
                         "sprints": _sprints(conn, project)}
+            if parts[0] == "squads":
+                return _squads(conn, parts, query)
             return _events(conn, query)
         finally:
             conn.close()
@@ -331,7 +349,7 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     # ------------------------------------------------------------ static
 
     def _static(self, path):
-        full = resolve_static(path)
+        full = resolve_static("/" if _is_page_route(path) else path)
         if full is None:
             raise HTTPError(404, "not found: %s" % path)
         with open(full, "rb") as f:
@@ -353,9 +371,57 @@ def _route_exists(parts):
     if not parts:
         return False
     return ((parts[0] == "projects" and len(parts) in (1, 2))
-            or (parts[0] == "tasks" and len(parts) in (1, 3))
+            or (parts[0] in ("tasks", "squads") and len(parts) in (1, 3))
             or (parts[0] in ("events", "sprints", "info")
                 and len(parts) == 1))
+
+
+def _is_page_route(path):
+    """True for the board's client-side views, which serve index.html."""
+    if path in ("/squads", "/squads/"):
+        return True
+    parts = path.split("/")
+    return (len(parts) == 3 and parts[1] == "squad" and parts[2] != ""
+            or len(parts) == 4 and parts[1] == "squad" and parts[2] != ""
+            and parts[3] == "")
+
+
+def _require_project(conn, project, what):
+    if not project:
+        raise HTTPError(400, "%s needs a project (?project=<name>)" % what)
+    if db.get_project(conn, project) is None:
+        raise HTTPError(404, "unknown project %r" % project)
+    return project
+
+
+def _squad_tasks(conn, project, squad, tasks):
+    """{"squad": name, "tasks": ...} for ``/api/tasks?squad=``."""
+    _require_project(conn, project, "squad filter")
+    keep = {t["id"] for t in squads.tasks_in(conn, project, squad)}
+    name = (squad if squad == squads.SUPERVISOR
+            else squads.get_squad(conn, project, squad)["name"])
+    return {"squad": name, "tasks": [t for t in tasks if t["id"] in keep]}
+
+
+def _squads(conn, parts, query):
+    """``/api/squads?project=`` and ``/api/squads/<project>/<name>``."""
+    if len(parts) == 1:
+        project = _require_project(conn, query.get("project"), "squads")
+        sprint = query.get("sprint") or "*"
+        return {"project": project, "sprint": None if sprint == "*"
+                else sprint, "squads": squads.board_rows(conn, project,
+                                                         sprint)}
+    project, name = parts[1], parts[2]
+    _require_project(conn, project, "squads")
+    if name != squads.SUPERVISOR:
+        sq = squads.get_squad(conn, project, name)
+        if sq is None:
+            raise HTTPError(404, "no squad %r in project %r"
+                            % (name, project))
+        name = sq["name"]
+    row = [r for r in squads.board_rows(conn, project)
+           if r["name"] == name][0]
+    return {"project": project, "squad": row}
 
 
 def _require_task(conn, project, slug):
