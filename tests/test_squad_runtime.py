@@ -24,6 +24,7 @@ if rec:
     with open(rec, "a") as f:
         f.write(json.dumps({"argv": sys.argv, "cwd": os.getcwd(),
                             "pm_db": os.environ.get("PM_DB"),
+                            "env": dict(os.environ),
                             "pid": os.getpid()}) + "\n")
 
 def out(ev):
@@ -290,7 +291,9 @@ class SquadRuntimeTest(CLITestCase):
         self.assertEqual((api["status"], api["alive"], api["pid"],
                           api["session"], api["log"]),
                          ("running", True, d["pid"], d["session"], d["log"]))
-        self.assertIsNone(api["result"])
+        self.assertIsNone(api["last"])
+        self.assertEqual((api["turns"], api["denials"], api["cost_usd"]),
+                         (0, 0, None))
         self.assertEqual((rows["ui"]["status"], rows["ui"]["alive"]),
                          ("idle", False))
 
@@ -313,10 +316,13 @@ class SquadRuntimeTest(CLITestCase):
         ps = self.pj("squad", "ps")
         api = ps["squads"][0]
         self.assertEqual(api["status"], "stopped")
-        self.assertEqual(api["result"], {
+        self.assertEqual(api["last"], {
             "subtype": "success", "is_error": False,
             "terminal_reason": "completed", "cost_usd": 0.0123,
             "num_turns": 3, "permission_denials": 1})
+        self.assertEqual((api["turns"], api["denials"], api["cost_usd"],
+                          api["segments"], api["runs"], api["denied"]),
+                         (3, 1, 0.0123, 1, 1, ["Bash"]))
         ev = self.events("squad_exit")
         self.assertEqual(ev[0]["data"]["result"]["subtype"], "success")
         text = self.pm("squad", "ps")
@@ -397,6 +403,7 @@ class SquadRuntimeTest(CLITestCase):
                          ["-p", "Continue: run pm recover --squad api and keep going"])
         self.assertEqual(self.opt(argv, "--resume"), d["session"])
         self.assertNotIn("--session-id", argv)
+        self.assertNotIn("note", dry)       # resume reuses the real session
         launch_argv = d["argv"]
         # Same flags as the launch apart from prompt and session flag.
         strip = lambda a: [x for i, x in enumerate(a)
@@ -421,4 +428,136 @@ class SquadRuntimeTest(CLITestCase):
                          ("running", r["pid"], d["session"]))
         self.assertEqual(len(self.events("squad_resume")), 1)
         self.wait_log(r["log"], '"tool_result"')
+        self.pj("squad", "stop", "api")
+
+    # ------------------------------------------------------------ totals
+
+    FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "fixtures", "lead-session.jsonl")
+    FIXTURE_SID = "00000000-0000-4000-8000-000000000001"
+
+    def _install_log(self, src=None, runs=2):
+        """Point squad api at a stopped session whose log is ``src``."""
+        log = squad_runtime.log_paths("demo", "api", self.FIXTURE_SID)[0]
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        if src is not None:
+            with open(src) as f, open(log, "w") as g:
+                g.write(f.read())
+        squad_runtime.write_state("demo", "api", {
+            "session": self.FIXTURE_SID, "log": log, "model": "sonnet",
+            "runs": [{"kind": "launch" if i == 0 else "resume", "pid": 1}
+                     for i in range(runs)]})
+        self.pm("squad", "update", "api", "--status", "stopped",
+                "--lead-session", self.FIXTURE_SID)
+        return log
+
+    def test_ps_session_totals_from_real_shaped_log(self):
+        # Anonymised from a real lead log: three result events (turns
+        # 9/6/11, denials 2/0/2) over a launch and a resume; total_cost_usd
+        # is cumulative, so the session cost is the last value.
+        self._install_log(self.FIXTURE)
+        api = self.pj("squad", "ps")["squads"][0]
+        self.assertEqual((api["turns"], api["denials"], api["segments"],
+                          api["runs"]), (26, 4, 3, 2))
+        self.assertEqual(api["cost_usd"], 0.9721412)
+        self.assertEqual(api["last"], {
+            "subtype": "success", "is_error": False,
+            "terminal_reason": "completed", "cost_usd": 0.9721412,
+            "num_turns": 11, "permission_denials": 2})
+        self.assertEqual(api["denied_distinct"], 4)
+        self.assertEqual(api["denied"][0], "Bash(python3 -m unittest "
+                         "discover -v -s /work/wt/web-footer -t "
+                         "/work/wt/web-footer)")
+        self.assertNotIn("result", api)
+        text = self.pm("squad", "ps")
+        self.assertIn("session: 26 turns, $0.9721412, 4 denials "
+                      "(3 results, 2 runs)", text)
+        self.assertIn("denied: Bash(python3 -m unittest discover", text)
+        self.assertIn("last result: success, 11 turns, $0.9721412, "
+                      "2 denials", text)
+
+    def test_ps_totals_absent_empty_and_no_result_yet(self):
+        log = self._install_log(None)              # no log file at all
+        api = self.pj("squad", "ps")["squads"][0]
+        self.assertEqual((api["turns"], api["denials"], api["cost_usd"],
+                          api["last"], api["segments"], api["denied"]),
+                         (0, 0, None, None, 0, []))
+        open(log, "w").close()                     # empty log
+        api = self.pj("squad", "ps")["squads"][0]
+        self.assertEqual((api["turns"], api["last"]), (0, None))
+        with open(log, "w") as f:                  # started, no result yet
+            f.write(json.dumps({"type": "system", "subtype": "init"}) + "\n")
+            f.write('{"type": "assistant", "mess')  # half-written line
+        api = self.pj("squad", "ps")["squads"][0]
+        self.assertEqual((api["turns"], api["denials"], api["last"]),
+                         (0, 0, None))
+        self.assertNotIn("session:", self.pm("squad", "ps"))
+        self.assertEqual(squad_runtime.session_totals(None)["turns"], 0)
+
+    def test_totals_cost_reset_and_denied_cap(self):
+        path = os.path.join(self.tmp, "x.jsonl")
+        evs = [{"type": "result", "num_turns": 1, "total_cost_usd": c,
+                "permission_denials": [
+                    {"tool_name": "Bash", "tool_use_id": "u%d-%d" % (i, j),
+                     "tool_input": {"command": "cmd %d" % (i * 4 + j)}}
+                    for j in range(4)]}
+               for i, c in enumerate((1.0, 1.5, 0.2))]
+        # A repeated denial (same tool_use_id) is counted once.
+        evs.append({"type": "result", "num_turns": 2, "total_cost_usd": 0.25,
+                    "permission_denials": [evs[0]["permission_denials"][0],
+                                           {"tool_name": "WebFetch"}]})
+        with open(path, "w") as f:
+            f.write("".join(json.dumps(e) + "\n" for e in evs))
+        t = squad_runtime.session_totals(path)
+        self.assertEqual(t["turns"], 5)
+        self.assertEqual(t["denials"], 13)
+        self.assertEqual(t["cost_usd"], 1.75)      # 1.5 carried past the drop
+        self.assertEqual(len(t["denied"]), squad_runtime.DENIED_CAP)
+        self.assertEqual(t["denied_distinct"], 13)
+        self.assertEqual(t["last"]["num_turns"], 2)
+
+    # ------------------------------------------------------------ env
+
+    PARENT_ENV = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "zzz",
+                  "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/sock",
+                  "CLAUDE_CODE_MESSAGING_TOKEN": "secret-token",
+                  "CLAUDE_CODE_CHILD_SESSION": "1",
+                  "ANTHROPIC_API_KEY": "dummy-key",
+                  "CLAUDE_CONFIG_DIR": "/tmp/claude-config"}
+
+    def test_dry_run_env(self):
+        with mock.patch.dict(os.environ, self.PARENT_ENV):
+            d = self.pj("squad", "launch", "api", "--dry-run")
+            text = self.pm("squad", "launch", "api", "--dry-run")
+        self.assertEqual(d["env"], {"PM_DB": os.path.abspath(self.dbfile),
+                                    "PM_HOME": self.home})
+        for name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
+                     "CLAUDE_CODE_MESSAGING_SOCKET",
+                     "CLAUDE_CODE_MESSAGING_TOKEN",
+                     "CLAUDE_CODE_CHILD_SESSION"):
+            self.assertIn(name, d["env_dropped"])
+        self.assertNotIn("ANTHROPIC_API_KEY", d["env_dropped"])
+        self.assertNotIn("CLAUDE_CONFIG_DIR", d["env_dropped"])
+        self.assertIn("new one", d["note"])
+        self.assertIn("env: PM_DB=" + os.path.abspath(self.dbfile), text)
+        self.assertIn("CLAUDE_CODE_SESSION_ID", text)
+        self.assertNotIn("secret-token", text)        # names only
+        self.assertNotIn("zzz", json.dumps(d))
+        # The argv line comes first, unchanged.
+        self.assertTrue(text.startswith(self.fake + " -p "))
+
+    def test_spawn_env_drops_parent_session_keeps_auth(self):
+        with mock.patch.dict(os.environ, self.PARENT_ENV):
+            d = self.launch()
+        env = self.records()[0]["env"]
+        self.assertEqual(env["PM_DB"], os.path.abspath(self.dbfile))
+        self.assertEqual(env["PM_HOME"], self.home)
+        for name in squad_runtime.ENV_DROP:
+            self.assertNotIn(name, env)
+        self.assertFalse([k for k in env if k.startswith(
+            squad_runtime.ENV_DROP_PREFIXES)])
+        self.assertEqual(env["ANTHROPIC_API_KEY"], "dummy-key")
+        self.assertEqual(env["CLAUDE_CONFIG_DIR"], "/tmp/claude-config")
+        self.assertNotIn("note", d)
+        self.assertNotIn("env", d)
         self.pj("squad", "stop", "api")
