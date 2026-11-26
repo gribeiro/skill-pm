@@ -18,6 +18,7 @@ In progress; nothing here is promised for a particular release.
 - Sprints: `pm sprint add|list|start|close|show`, `--sprint` on tasks, `pm next` and `pm status`, sprint retros, and a `sprints` board collection.
 - `auto_push` setting: `pm merge` pushes the base branch after each merge (`--no-push` to skip one); a failed push pauses it until `pm project set --auto-push`.
 - Squad integration branches: `pm merge SLUG --into squad/NAME` merges a worker into its squad's branch (in a dedicated worktree, never pushed); `pm squad integrate NAME` reviews and tests the squad branch and merges it into the base; `pm review` flags files outside the task's squad scope.
+- `/pm` skill: supervisor mode (split a large goal into squads, launch and watch headless leads, route escalations, integrate squad branches) and squad-lead mode (`/pm squad-lead NAME`: the sprint loop scoped to one squad, merging into `squad/NAME`, escalating through supervisor-level tasks); `docs/squad-skill-dry-run.md` records a two-squad dry run.
 
 ### Removed
 

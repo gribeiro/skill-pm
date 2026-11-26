@@ -35,6 +35,9 @@ You intervene through the local board or the chat. Board edits go straight into 
 | `/pm merge <task>` | merge a task now (for `review` tasks when `auto_merge` is off) |
 | `/pm drop <task>` | delete a task and its branch (asks first) |
 | `/pm stop` | stop starting new workers |
+| `/pm squad-lead <name>: <goal>` | run as a squad's lead (started headless by `pm squad launch`, not typed by you) |
+
+**Squads.** A small goal runs as above, with one PM. A large goal that splits along component boundaries (own paths, a small interface between them) gets squads: `/pm` becomes the **supervisor**. It creates the squads with their scopes, seeds each one's tasks, launches a headless lead per squad (`pm squad launch`), watches them (`pm status --squads`, `pm squad ps`), answers their escalations, and merges each squad's branch into the base (`pm squad integrate`). Each lead runs the normal sprint loop on its own squad's tasks, merges its workers into `squad/<name>` (never the base, never pushed), and escalates cross-squad needs to the supervisor as supervisor-level tasks in the DB. A walkthrough is in `docs/squad-skill-dry-run.md`.
 
 ## The `pm` CLI
 
