@@ -37,7 +37,7 @@
 .rel-picker-count { margin: 0; }
 .rel-create-note { margin: 0; font-weight: 600; }
 @media (max-width: 640px), (pointer: coarse) {
-  .rel-remove, .rel-add, .rel-option { min-height: 44px; }
+  .rel-remove, .rel-add, .rel-option, .rel-picker button, .rel-error button { min-height: 44px; }
   .rel-parent-link { min-height: 44px; }
   #rel-picker-q { min-height: 40px; font-size: 16px; }
 }
