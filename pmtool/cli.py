@@ -36,6 +36,7 @@ from pmtool.gitops import GitError
 PLUGINS = [
     "pmtool.board",
     "pmtool.gc",
+    "pmtool.server",
 ]
 
 # Columns in standup order.
