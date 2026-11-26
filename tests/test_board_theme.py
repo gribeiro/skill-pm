@@ -7,12 +7,13 @@ import re
 import unittest
 
 from pmtool import server
+from tests import board_files
 from tests.test_server import ServerTestCase
 
 
 def static(name):
-    with open(os.path.join(server.STATIC_DIR, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 class TestThemeSwitch(ServerTestCase):
@@ -66,9 +67,16 @@ class TestThemeSwitch(ServerTestCase):
         self.assertIn(':root[data-theme="dark"] { color-scheme: dark; }', css)
         # Nothing reads the OS scheme directly any more: app.css, the page
         # and its scripts all go through color-scheme on <html>.
-        for name in os.listdir(server.STATIC_DIR):
-            with self.subTest(file=name):
-                text = static(name)
+        for dirpath, _, names in os.walk(server.STATIC_DIR):
+            for name in names:
+                name = os.path.relpath(os.path.join(dirpath, name), server.STATIC_DIR)
+                with self.subTest(file=name):
+                    text = static(name)
+                    self.assertNotIn("prefers-color-scheme", text)
+                    self.assertNotRegex(text, r"matchMedia\([^)]*color-scheme")
+        if False:
+            with self.subTest():
+                text = ""
                 self.assertNotIn("prefers-color-scheme", text)
                 self.assertNotRegex(text, r"matchMedia\([^)]*color-scheme")
         # Nothing else sets color-scheme, which would break light-dark().

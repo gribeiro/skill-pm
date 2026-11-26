@@ -7,12 +7,13 @@ from pmtool import server
 
 # Every name core.js exported before the split (board-core-split); the view
 # modules import these from "/core.js", so none may go missing (isEscalation
-# came later, with needs-you-one-rule).
+# came later, with needs-you-one-rule; feature/features with
+# conflict-free-lists).
 CORE_EXPORTS = (
     "$", "ALL", "LANES", "LANE_LABEL", "NO_SPRINT", "OWNERS", "PRIORITIES",
     "SPRINT_PREFIX", "STATUS_LABEL", "SUPERVISOR", "ago", "api", "applyRoute",
     "bindVisibility", "boardEl", "byPriorityThenUpdated", "clearNotice",
-    "cssEscape", "el", "enc", "findTask", "go", "hasSquads", "initRoute",
+    "cssEscape", "el", "enc", "feature", "features", "findTask", "go", "hasSquads", "initRoute",
     "isEscalation", "needsProject", "needsYou", "parseRoute", "refresh", "routeUrl",
     "schedule", "setLive", "showNotice", "sprintMatch", "squadLabel",
     "squadRow", "state", "switchProject", "syncUrl", "ui", "when",

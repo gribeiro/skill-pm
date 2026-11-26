@@ -6,7 +6,7 @@
 // says how many sprints are hidden, and when nothing else is left to show
 // the board says so (#closed-empty) instead of showing five empty lanes.
 // Display only: the API still returns every sprint and task.
-import { $, ALL, SPRINT_PREFIX, state, ui } from "/core.js";
+import { $, ALL, SPRINT_PREFIX, feature, state, ui } from "/core.js";
 
 var KEY = "pm-local-board:show-closed";
 var memory = false; // used when localStorage throws
@@ -112,3 +112,5 @@ export function bindClosed() {
     if ((e.key === KEY || e.key === null) && load() !== state.showClosed) setShowClosed(load());
   });
 }
+
+feature({ name: "closed", order: 20, bind: bindClosed });

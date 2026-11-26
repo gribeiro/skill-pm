@@ -1,0 +1,71 @@
+/* Header */
+header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar { padding-block: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+h1 { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+.summary { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; }
+label.filter { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+label.filter select { text-transform: none; letter-spacing: 0; max-width: 46vw; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; }
+/* "Show closed" (closed.js): a checkbox after the Sprint picker; the whole
+   label is the 24 px target. Mid widths show just "closed" (see below). */
+label.closed-filter { min-height: 24px; gap: 4px; cursor: pointer; white-space: nowrap; }
+label.closed-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.closed-count { display: none; } /* "(7)": phones only, where the strip's note is folded */
+.closed-note { font-size: 12px; color: var(--muted); }
+.closed-note button.link { min-height: 24px; color: var(--accent); font-size: 12px; }
+.toggle .count { font-family: var(--font-mono); font-size: 11px; background: var(--you-soft); color: var(--you); border-radius: 10px; padding: 0 6px; }
+.toggle[aria-pressed="true"] { background: var(--you); border-color: var(--you); color: var(--card); }
+.toggle[aria-pressed="true"] .count { background: var(--card); }
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live[data-state="live"] .dot { background: var(--live); }
+.live[data-state="reconnecting"] { color: var(--warn); }
+.live[data-state="reconnecting"] .dot { background: var(--warn); animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: 1; } to { opacity: 0.3; } }
+.notice { display: flex; align-items: center; gap: 12px; padding-block: 8px; background: var(--error-soft); color: var(--error); font-size: 13px; }
+.notice #notice-text { flex: 1; overflow-wrap: anywhere; }
+button.link { background: none; border: 0; color: inherit; text-decoration: underline; padding: 2px 4px; }
+#notice-close { min-width: 24px; min-height: 24px; flex: none; }
+/* Skip link (keys.js): off screen until focused. */
+.skip-link { position: absolute; z-index: 30; left: 8px; top: 8px; padding: 8px 12px; background: var(--card); color: var(--accent); font-weight: 600; border: 2px solid var(--focus); border-radius: var(--radius); transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
+/* Theme switch (theme.js): System / Light / Dark at the header's right end,
+   three icon buttons (names in aria-label, a title tooltip) under a visually
+   hidden "Theme" label, so the header stays one row; on a phone it sits in
+   the Filters disclosure with its label and words. 24 px targets (44 px on
+   phones and touch screens: see "Target sizes" below). */
+.theme-switch { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.theme-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.theme-switch .theme-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.theme-text { display: none; }
+.theme-opts { display: inline-flex; }
+.theme-opts svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.theme-opts button { min-width: 24px; min-height: 24px; padding: 3px 5px; font-size: 12px; border-radius: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.theme-opts button + button { margin-left: -1px; }
+.theme-opts button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.theme-opts button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.theme-opts button[aria-pressed="true"] { position: relative; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.theme-opts button:focus-visible { position: relative; z-index: 1; }
+/* Mid widths: keep the header bar one row (1024 px with Project, Squad and
+   Sprint pickers). Tighter gaps; the live status and the Squad/Sprint
+   pickers keep their words for screen readers only (their options read
+   "All squads" / the sprint's name), and "Show closed" shows only "closed"
+   (plain case, so the checkbox reads as a control, not a picker's name).
+   Below about 1000 px it still wraps. */
+@media (min-width: 641px) and (max-width: 1279px) {
+  .bar { column-gap: 8px; }
+  #live-text, .filter-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .closed-show { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  /* Room for "closed": tighter gaps, and a long sprint name is cut short. */
+  .bar:has(> #closed-wrap:not([hidden])) { column-gap: 5px; }
+  .bar:has(> #closed-wrap:not([hidden])) #sprint { max-width: 160px; }
+  label.closed-filter { gap: 3px; text-transform: none; letter-spacing: 0; }
+}
+@media (max-width: 640px) {
+  header.top:not(.filters-open) .theme-switch { display: none; }
+  .filters-open .theme-switch { order: 10; flex: 1 1 100%; justify-content: space-between; gap: 12px; }
+  .theme-switch .theme-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  .theme-text { display: inline; }
+}
+

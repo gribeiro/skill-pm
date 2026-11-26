@@ -15,6 +15,7 @@ import tempfile
 import unittest
 
 from pmtool import server
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 PKG = os.path.dirname(STATIC)
@@ -22,8 +23,8 @@ NODE = shutil.which("node")
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 def task_kinds():
@@ -127,9 +128,11 @@ class TestWiring(unittest.TestCase):
 
     def test_sheet_and_runs_reuse_the_single_task_fetch(self):
         app = read("app.js")
-        for part in ("detailLimit: detailLimit", "applyDetail: applyDetail",
-                     "noteRuns(t, data.runs)"):
-            self.assertIn(part, app)
+        self.assertIn('taskFetched: chain("taskFetched")', app)
+        detail, runs = read("detail.js"), read("runs.js")
+        for part in ("detailLimit: detailLimit", "applyDetail: applyDetail"):
+            self.assertIn(part, detail[detail.index('feature({ name: "detail"'):])
+        self.assertIn("taskFetched: function (t, data) { noteRuns(t, data.runs); }", runs)
         self.assertIn("export function applyDetail(id, limit, data)", read("detail.js"))
         self.assertIn("export function noteRuns(t, runs)", read("runs.js"))
 

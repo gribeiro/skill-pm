@@ -12,7 +12,10 @@
 // Like keys.js's Move menu, the popup lives outside the board (polls
 // re-render the cards): after each render it follows the task's new card,
 // updates the checked value if the task changed, and closes if the card went.
-import { $, LANES, LANE_LABEL, OWNERS, PRIORITIES, boardEl, cssEscape, el, findTask } from "/core.js";
+import {
+  $, LANES, LANE_LABEL, OWNERS, PRIORITIES, boardEl, cssEscape, el, feature,
+  findTask
+} from "/core.js";
 import { openDetail } from "/detail.js";
 import { announce, typing } from "/keys.js";
 import { boardEdit, say } from "/undo.js";
@@ -298,3 +301,5 @@ export function bindQuick() {
   window.addEventListener("scroll", place, true);
   if (window.MutationObserver) new MutationObserver(afterRender).observe(boardEl, { childList: true });
 }
+
+feature({ name: "quick", order: 130, bind: bindQuick });

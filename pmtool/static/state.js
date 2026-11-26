@@ -48,6 +48,32 @@ export var state = {
 // taskFetched (poll.js's single-task refetches, see patchTasks).
 export var ui = {};
 
+// ------------------------------------------------------------ features
+
+// Each view module registers itself here instead of being wired by hand in
+// app.js (CONTRIBUTING.md): feature({ name, order, bind, ui, onEvents,
+// render, taskFetched }). app.js copies every `ui` object into `ui`, runs
+// onEvents / render / taskFetched as chains, then calls each bind(). All of
+// them go by `order` (ties by name); onEventsOrder, renderOrder and
+// taskFetchedOrder override it for one chain. The server's /modules.js imports
+// every module, so a new feature only adds its own file.
+var FEATURES = [];
+
+export function feature(spec) {
+  if (!spec || !spec.name || typeof spec.order !== "number") {
+    throw new Error("feature() needs a name and a numeric order");
+  }
+  FEATURES.push(spec);
+}
+
+export function features(key) {
+  var order = key ? key + "Order" : "order";
+  function rank(f) { return typeof f[order] === "number" ? f[order] : f.order; }
+  return FEATURES.filter(function (f) { return !key || f[key]; }).sort(function (a, b) {
+    return rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  });
+}
+
 export var $ = function (id) { return document.getElementById(id); };
 export var boardEl = $("board");
 

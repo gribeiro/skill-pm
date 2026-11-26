@@ -12,13 +12,14 @@ import tempfile
 import unittest
 
 from pmtool import server
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 class TestBoardEditSource(unittest.TestCase):
@@ -34,6 +35,8 @@ class TestBoardEditSource(unittest.TestCase):
 
 NODE = shutil.which("node")
 CORE_STUB = """
+export function feature() {}  // state.js's registry: not used here
+export var ui = {};
 export var LANE_LABEL = {backlog: "Backlog", in_progress: "In progress",
                          review: "Review", blocked: "Blocked", done: "Done"};
 export var ALL = "";

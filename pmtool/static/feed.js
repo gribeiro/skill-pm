@@ -3,7 +3,9 @@
 // too). The feed is a right rail at >= 1280 px and a drawer below that.
 // Its first 50 events come from one /api/events?limit=50 fetch per project;
 // after that it only takes what core.js's poll hands to onEvents().
-import { $, ALL, LANE_LABEL, ago, api, el, enc, findTask, state, when } from "/core.js";
+import {
+  $, ALL, LANE_LABEL, ago, api, el, enc, feature, findTask, state, ui, when
+} from "/core.js";
 import { duration } from "/runs.js";
 
 var LIMIT = 50;
@@ -360,3 +362,6 @@ export function bindFeed(open) {
     setOpen(false, true);
   });
 }
+
+feature({ name: "feed", order: 60, bind: function () { bindFeed(ui.openDetail); },
+          onEvents: onEvents, render: renderFeed });

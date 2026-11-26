@@ -5,7 +5,7 @@
 // tasks that need it (an open run, or any failed run) this module also reads
 // `runs` from /api/tasks/<project>/<slug>, cached until the counts change.
 // It imports only core.js; board.js and detail.js call the render helpers.
-import { ALL, SPRINT_PREFIX, api, el, enc, state, ui, when } from "/core.js";
+import { ALL, SPRINT_PREFIX, api, el, enc, feature, state, ui, when } from "/core.js";
 
 var STATS_MS = 30000;
 var KINDS = /^(run_start|run_finish|status|sprint_.*)$/;
@@ -301,3 +301,7 @@ export function bindRuns() {
     if (!document.hidden && state.ready && Date.now() - fetchedAt >= STATS_MS) loadRuns();
   });
 }
+
+// poll.js's single-task refetches carry the task's runs.
+feature({ name: "runs", order: 50, bind: bindRuns, onEvents: onEvents,
+          taskFetched: function (t, data) { noteRuns(t, data.runs); } });

@@ -122,7 +122,7 @@ import urllib.parse
 import webbrowser
 
 from pmtool import burnup, cli, db, prefs, runs, squads, stats
-from pmtool import gitlinks
+from pmtool import board_assets, gitlinks
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
@@ -598,11 +598,20 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     # ------------------------------------------------------------ static
 
     def _static(self, path):
+        if path == "/" + board_assets.GENERATED:
+            self._send(200, board_assets.modules_js().encode("utf-8"),
+                       "text/javascript; charset=utf-8")
+            return
         full = resolve_static("/" if _is_page_route(path) else path)
         if full is None:
             raise HTTPError(404, "not found: %s" % path)
-        with open(full, "rb") as f:
-            body = f.read()
+        if full == os.path.join(os.path.realpath(STATIC_DIR), "index.html"):
+            # The feature stylesheets, module preloads and shortcut entries
+            # are found in static/ (pmtool/board_assets.py).
+            body = board_assets.index_html().encode("utf-8")
+        else:
+            with open(full, "rb") as f:
+                body = f.read()
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript",
                                                   "application/json"):

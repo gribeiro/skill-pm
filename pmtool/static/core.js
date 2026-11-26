@@ -1,6 +1,6 @@
 // PM local board, core: a facade over the core modules, so the view modules
 // keep importing everything from "/core.js". Only re-exports live here.
-//   state.js  state, constants, DOM/format helpers, the `ui` hooks
+//   state.js  state, constants, DOM/format helpers, the `ui` hooks, feature()
 //   api.js    api() and the status UI (live dot, notice bar)
 //   route.js  routing between /, /squads and /squad/<name>
 //   poll.js   fetching tasks/sprints/projects, the events poll, visibility
@@ -8,8 +8,8 @@
 export {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, OWNERS, PRIORITIES, SPRINT_PREFIX,
   STATUS_LABEL, SUPERVISOR, ago, boardEl, byPriorityThenUpdated, cssEscape, el,
-  enc, findTask, hasSquads, isEscalation, needsProject, needsYou, sprintMatch,
-  squadLabel, squadRow, state, ui, when
+  enc, feature, features, findTask, hasSquads, isEscalation, needsProject,
+  needsYou, sprintMatch, squadLabel, squadRow, state, ui, when
 } from "/state.js";
 export { api, clearNotice, setLive, showNotice } from "/api.js";
 export { applyRoute, go, initRoute, parseRoute, routeUrl, syncUrl } from "/route.js";

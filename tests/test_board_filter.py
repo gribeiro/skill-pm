@@ -13,13 +13,14 @@ import unittest
 
 from pmtool import server
 from tests.test_server import ServerTestCase
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 class TestFilterMarkup(unittest.TestCase):
@@ -61,8 +62,11 @@ class TestFilterWiring(unittest.TestCase):
 
     def test_app_wires_filter_before_popstate(self):
         app = read("app.js")
-        self.assertIn("render(); renderFeed(); renderFilters();", app)
-        self.assertLess(app.index("bindFilter();"),
+        # ui.render() is board.js's render, then the feed's, then the filters'.
+        self.assertIn('render: chain("render")', app)
+        self.assertIn("render: renderFilters", read("filter.js"))
+        # Every bind() runs before the popstate listener.
+        self.assertLess(app.index('features("bind").forEach'),
                         app.index('window.addEventListener("popstate", applyRoute);'))
 
     def test_filter_module_uses_replace_state_only(self):
@@ -92,6 +96,7 @@ class TestFilterRoutes(ServerTestCase):
 
 NODE = shutil.which("node")
 STUB = """
+export function feature() {}  // state.js's registry: not used here
 export var PRIORITIES = ["P0", "P1", "P2"];
 export var OWNERS = ["pm", "worker", "you"];
 export var state = {};
