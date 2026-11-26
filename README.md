@@ -285,7 +285,7 @@ A squad owns a set of repo-relative path globs, its scope (`pm squad add NAME --
 - Tasks carry an optional squad (`pm task add --squad`, `pm task update --squad`, `pm squad assign`); a task in no squad is supervisor-level, shown as `(supervisor)` in the API and "No squad" on the board.
 - A squad has its own `max_workers` (default 3) and `worker_model` (default `opus`). `pm squad update` also sets `--goal`, `--status idle|running|stopped`, and the lead's session and pid (`--lead-session`, `--lead-pid`, `--clear-lead`).
 - `pm squad remove NAME` refuses while the squad has open tasks unless `--force`; its tasks (open and done) then become supervisor-level.
-- `pm status --squads` gives one line per squad, needs-you first, with its escalations (blocked tasks with owner `pm`).
+- `pm status --squads` gives one line per squad, needs-you first, with its escalations (blocked tasks with owner `pm`). It never writes, so a lead that died while marked `running` keeps `status: "running"` until `pm squad ps` marks it stopped; its row has `alive: false` and the text says `not running (was running; pm squad ps to update)`.
 
 ### Launching leads
 
@@ -317,7 +317,8 @@ The lead gets your environment with `PM_DB` (absolute) and `PM_HOME` (absolute, 
 `pm squad ps` shows each squad's status, pid (alive or dead), session, log and session totals over every `result` event in the session's log:
 
 - `turns` and `denials` (permission denials) summed; `denied` (the distinct denied commands or tools, first 10; `denied_distinct` counts them all); `cost_usd`; `segments` (result events); `runs` (launch plus resumes); and `last`, the final `result` (subtype, turns, cost, denials).
-- A `running` squad whose pid is gone becomes `stopped`.
+- `stop_reason` says why the last segment ended when it wasn't a normal success: `max_turns` (result subtype `error_max_turns` or terminal reason `max_turns`), `budget` (`error_max_budget_usd` / `budget_exhausted`), `interrupted` (`aborted_tools` / `aborted_streaming`, e.g. after `pm squad stop`) or `error`; null otherwise. The text adds `last segment: stopped at the turn cap (pass a higher --max-turns)`. These names come from Claude Code 2.1.332's result schema; no live run has hit a cap yet.
+- A `running` squad whose pid is gone becomes `stopped`. The `squad_exit` and `squad_stop` events carry the last `result` and the session totals (`turns`, `denials`, `cost_usd`, `segments`, `stop_reason`).
 
 A headless lead writes one `result` event per turn segment (each time a background worker wakes it up), and each resume appends more to the same log, so the last `result` alone undercounts. `num_turns` and `permission_denials` are per segment and `ps` sums them. `total_cost_usd` is already cumulative for the session, resumes included (checked in real logs: a resumed run's first `result` carries the previous run's total), so `cost_usd` is the last value.
 
@@ -325,7 +326,7 @@ A headless lead writes one `result` event per turn segment (each time a backgrou
 
 ### Needs resume and released
 
-- **`needs_resume`** (with `resume_reason` and `resume_cmd`; in `pm squad ps`, `pm status --squads` and `/api/squads`) is true when the lead isn't alive and the squad has ready tasks (in the active sprint, if any; not ones still waiting on integration) or `in_progress` tasks. The text adds `resume: pm squad resume NAME`, or `pm squad launch NAME` for a squad with no session yet.
+- **`needs_resume`** (with `resume_reason` and `resume_cmd`; in `pm squad ps`, `pm status --squads` and `/api/squads`) is true when the lead isn't alive and the squad has ready tasks (in the active sprint, if any; not ones still waiting on integration) or `in_progress` tasks. The text adds `resume: pm squad resume NAME`, or `pm squad launch NAME` for a squad with no session yet. When the lead's last segment hit a cap or failed (`stop_reason` `max_turns`, `budget` or `error`), `resume_reason` starts with it, e.g. "stopped at the turn cap (pass a higher --max-turns); 2 ready: web-nav, web-banner", so resume with a higher cap. Both commands give the same `needs_resume` for the same DB state. `/api/squads` reuses a lead's liveness check (a `ps` call) for 3 s per pid since the board polls it; the CLI always checks afresh.
 - **`released`** in `pm squad integrate` lists, per squad (`(supervisor)` for no squad), the tasks this integration made ready; the text says `released: web: web-greeting (resume: pm squad resume web)`, with the hint when that squad's lead isn't running.
 
 ### Integration branches
@@ -334,7 +335,7 @@ Each squad collects its workers' work on its own branch, `squad/<name>`; the sup
 
 - **`pm merge SLUG --into squad/NAME [--no-tests]`** merges the task's branch into `squad/NAME` instead of the base. The squad branch is created from the base on first use and checked out in its own worktree, `~/projects/.pm-worktrees/<project>/_squad-NAME`, so the main checkout stays on the base. Otherwise it is like `pm merge`: it refuses on a dirty integration worktree or a conflict, runs `test_cmd` there and rolls back on failure, marks the task done, and removes the worker branch and worktree. A squad branch is never pushed, even with `auto_push`.
 - **`pm squad integrate NAME [--no-tests] [--no-push]`** checks `squad/NAME` against the base (commits, files, conflicts). If there is nothing new or a conflict, nothing changes. Otherwise it merges into the base in the main checkout, as `pm merge` does: `test_cmd` runs once, after the merge, and a failure resets the base. It keeps `squad/NAME` so the squad can go on using it. The base is pushed only when `auto_push` is on.
-- On a conflict, merge the base into `squad/NAME` in the integration worktree, resolve it there, and run `pm squad integrate` again.
+- On a conflict, merge the base into `squad/NAME` in the integration worktree, resolve it there, and run `pm squad integrate` again. The refusal (exit 2) names the files and the worktree to run `git merge <base>` in, and re-creates that worktree if `pm gc --squads` removed it; the base, the squad branch, the DB and the event log are unchanged. A dirty main checkout or one not on the base is refused the same way.
 - A dependency merged into another squad's branch is met only after `pm squad integrate` (`waiting_on_integration` in `pm next --json` and `pm task show`).
 
 ### Review scope

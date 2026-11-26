@@ -222,6 +222,72 @@ def last_result(path):
     return _result_summary(found) if found is not None else None
 
 
+# Why a segment ended, from its ``result`` event. Claude Code 2.1.332's
+# result schema has subtypes success, error_during_execution,
+# error_max_turns, error_max_budget_usd and
+# error_max_structured_output_retries; its terminal_reason values include
+# completed, max_turns, budget_exhausted, aborted_tools and
+# aborted_streaming (read from the binary's schema, not seen in a live run).
+STOP_REASONS = ("max_turns", "budget", "interrupted", "error")
+STOP_TEXT = {
+    "max_turns": "stopped at the turn cap (pass a higher --max-turns)",
+    "budget": "stopped at the budget cap (pass a higher --budget)",
+    "interrupted": "interrupted (signal or pm squad stop)",
+    "error": "ended with an error (see pm squad logs)",
+}
+
+
+def stop_reason(summary):
+    """Why the segment ``summary`` (:func:`_result_summary`) ended, when
+    it was not a normal success: one of :data:`STOP_REASONS`, else None."""
+    if not summary:
+        return None
+    sub, why = summary.get("subtype"), summary.get("terminal_reason")
+    if sub == "error_max_turns" or why == "max_turns":
+        return "max_turns"
+    if sub == "error_max_budget_usd" or why == "budget_exhausted":
+        return "budget"
+    if sub == "success" and not summary.get("is_error"):
+        return None
+    if why in ("aborted_tools", "aborted_streaming"):
+        return "interrupted"
+    return "error"
+
+
+def lead_log(project, sq, st=None):
+    """Path of squad ``sq``'s current lead log (it may not exist), or None."""
+    st = read_state(project, sq["name"]) if st is None else st
+    log = st.get("log")
+    if not log and sq.get("lead_session"):
+        log = log_paths(project, sq["name"], sq["lead_session"])[0]
+    return log
+
+
+_STOP_CACHE = {}
+
+
+def last_stop_reason(project, sq):
+    """:func:`stop_reason` of the last ``result`` in squad ``sq``'s lead
+    log, or None. Cached per log path, size and mtime, since the board
+    asks on every poll."""
+    log = lead_log(project, sq)
+    if not log:
+        return None
+    try:
+        s = os.stat(log)
+    except OSError:
+        return None
+    key = (s.st_size, s.st_mtime_ns)
+    hit = _STOP_CACHE.get(log)
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    reason = stop_reason(last_result(log))
+    if len(_STOP_CACHE) > 256:
+        _STOP_CACHE.clear()
+    _STOP_CACHE[log] = (key, reason)
+    return reason
+
+
 def _all_lines(path):
     """Every line of a log, read incrementally (no tail limit)."""
     try:
@@ -282,11 +348,12 @@ def session_totals(path):
                 base = (base or 0) + prev
             prev = cost
     cost = prev if base is None else round(base + prev, 6)
+    last = _result_summary(last) if last is not None else None
     return {"turns": turns, "denials": denials,
             "denied": denied[:DENIED_CAP],
             "denied_distinct": len(denied),
             "cost_usd": cost, "segments": segments,
-            "last": _result_summary(last) if last is not None else None}
+            "last": last, "stop_reason": stop_reason(last)}
 
 
 def _snip(text, n=160):
@@ -399,13 +466,21 @@ def _require_squad(ctx, name):
     return sq
 
 
-def _mark_exited(ctx, sq, st, kind="squad_exit"):
-    """Set a squad whose lead is gone to stopped and log ``kind``."""
-    result = last_result(st["log"]) if st.get("log") else None
+EXIT_TOTALS = ("turns", "denials", "cost_usd", "segments", "stop_reason")
+
+
+def _mark_exited(ctx, sq, st, kind="squad_exit", totals=None):
+    """Set a squad whose lead is gone to stopped and log ``kind`` with the
+    last ``result`` segment and the session totals (as ``pm squad ps``)."""
+    log = lead_log(ctx.project, sq, st)
+    if totals is None:
+        totals = session_totals(log)
+    result = totals["last"]
     squads.update_squad(ctx.conn, ctx.project, sq["name"], status="stopped")
-    db.log_event(ctx.conn, ctx.project, kind, None,
-                 {"squad": sq["name"], "session": sq.get("lead_session"),
-                  "pid": sq.get("lead_pid"), "result": result})
+    data = {"squad": sq["name"], "session": sq.get("lead_session"),
+            "pid": sq.get("lead_pid"), "result": result}
+    data.update({k: totals[k] for k in EXIT_TOTALS})
+    db.log_event(ctx.conn, ctx.project, kind, None, data)
     return result
 
 
@@ -555,15 +630,13 @@ def cmd_resume(ctx, args):
 def _squad_row(ctx, sq):
     st = read_state(ctx.project, sq["name"])
     pid = sq.get("lead_pid")
-    alive = bool(pid) and lead_alive(pid)
-    log = st.get("log")
-    if not log and sq.get("lead_session"):
-        log = log_paths(ctx.project, sq["name"], sq["lead_session"])[0]
+    alive = squads.lead_running(sq)
+    log = lead_log(ctx.project, sq, st)
     totals = session_totals(log)
     status = sq["status"]
     exited = False
     if status == "running" and not alive:
-        _mark_exited(ctx, sq, dict(st, log=log))
+        _mark_exited(ctx, sq, dict(st, log=log), totals=totals)
         status, exited = "stopped", True
     runs = st.get("runs")
     row = {"name": sq["name"], "status": status, "pid": pid,
@@ -599,6 +672,8 @@ def fmt_row(r):
         line += "\n  last result: %s, %s turns, $%s, %d denials" % (
             res["subtype"], res["num_turns"], res["cost_usd"],
             res["permission_denials"])
+        if r.get("stop_reason"):
+            line += "\n  last segment: %s" % STOP_TEXT[r["stop_reason"]]
     if r["log"]:
         line += "\n  log: " + r["log"]
     if r.get("needs_resume"):
@@ -613,7 +688,8 @@ def cmd_ps(ctx, args):
     # needs_resume as in `pm status --squads` (active sprint, else all
     # tasks: what the lead's `pm next` sees), with the liveness just read.
     roll = {r["name"]: r for r in squads.rollup(
-        ctx.conn, ctx.project, alive={r["name"]: r["alive"] for r in rows})}
+        ctx.conn, ctx.project, alive={r["name"]: r["alive"] for r in rows},
+        stops={r["name"]: r["stop_reason"] for r in rows})}
     for r in rows:
         x = roll[r["name"]]
         r.update({k: x[k] for k in ("needs_resume", "resume_reason",
@@ -662,9 +738,7 @@ def cmd_stop(ctx, args):
 def cmd_logs(ctx, args):
     sq = _require_squad(ctx, args.name)
     st = read_state(ctx.project, sq["name"])
-    log = st.get("log")
-    if not log and sq.get("lead_session"):
-        log = log_paths(ctx.project, sq["name"], sq["lead_session"])[0]
+    log = lead_log(ctx.project, sq, st)
     if not log or not os.path.exists(log):
         raise cli.PMError("no log for squad %r (launch it first)"
                           % sq["name"])
