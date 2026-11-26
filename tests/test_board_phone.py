@@ -53,6 +53,11 @@ class TestPhoneWiring(unittest.TestCase):
         self.assertIn("window.matchMedia(PHONE_QUERY)", js)
         self.assertIn("@media %s" % PHONE_MEDIA, read("app.css"))
 
+    def test_needs_cap_lives_in_needs_js_only(self):
+        js = read("phone.js")
+        for gone in ("NEEDS_SHOWN", "needs-more", "needsMore", "needs-strip", "capped"):
+            self.assertNotIn(gone, js)
+
     def test_no_markup_strings(self):
         js = read("phone.js")
         for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
@@ -62,9 +67,10 @@ class TestPhoneWiring(unittest.TestCase):
 class TestPhoneCss(unittest.TestCase):
     # Selectors only the phone layout uses: none may apply outside the
     # phone media query, or the desktop page would change.
+    # (.needs-more is not here: needs.js caps the needs-you strip at every
+    # width now, test_board_needs.py.)
     PHONE_ONLY = (".lane-bar", ".lane-tab", ".filters-open", ".filters-toggle",
-                  ".filters-label", ".sprint-toggle", ".compact", ".capped",
-                  ".needs-more", "#activity-toggle {")
+                  ".filters-label", ".sprint-toggle", ".compact", "#activity-toggle {")
 
     def setUp(self):
         self.blocks = top_level_blocks(read("app.css"))
@@ -81,10 +87,17 @@ class TestPhoneCss(unittest.TestCase):
     def test_phone_block_has_the_layout(self):
         phone = "".join(b for p, b in self.blocks if p == "@media %s" % PHONE_MEDIA)
         for sel in (".lane-bar", ".lane-tab[aria-current=\"true\"]", ".sprint-strip.compact",
-                    ".needs-strip.capped .needs-list > li:nth-child(n+4)",
                     "header.top:not(.filters-open) label.filter", "scroll-snap-align: start"):
             with self.subTest(selector=sel):
                 self.assertIn(sel, phone)
+
+    def test_needs_strip_keeps_40px_button_and_no_own_cap(self):
+        # The cap moved to needs.js; the phone block only sizes it.
+        phone = "".join(b for p, b in self.blocks if p == "@media %s" % PHONE_MEDIA)
+        m = re.search(r"\.needs-more \{[^}]*min-height: (\d+)px", phone)
+        self.assertTrue(m)
+        self.assertGreaterEqual(int(m.group(1)), 40)
+        self.assertNotIn(".capped", read("app.css"))
 
     def test_lane_buttons_are_at_least_40px(self):
         phone = "".join(b for p, b in self.blocks if p == "@media %s" % PHONE_MEDIA)
