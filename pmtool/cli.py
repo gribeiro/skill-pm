@@ -1348,8 +1348,10 @@ def _merge_into_base(ctx, args, t):
     branch = t["branch"] or "pm/" + t["slug"]
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    from pmtool import merge_train
     r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
-                            message="Merge %s: %s" % (branch, t["title"]))
+                            message="Merge %s: %s" % (branch, t["title"]),
+                            test_in_checkout=merge_train.test_in_checkout(ctx))
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (base, short))
@@ -1526,7 +1528,7 @@ def subcommands(subparsers, name):
 
 def build_parser():
     import pmtool
-    parser = _Parser(prog="pm", description="Project manager task store.")
+    parser = _Parser(prog="pm", description="ServicePM project manager task store.")
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
                         version="pm %s" % pmtool.__version__)

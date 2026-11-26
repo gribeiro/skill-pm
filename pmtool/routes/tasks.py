@@ -2,7 +2,7 @@
 
 import urllib.parse
 
-from pmtool import cli, db, relations, runs
+from pmtool import cli, comments, db, relations, runs
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import int_param, require_task
 from pmtool.routes.squads import squad_tasks
@@ -16,7 +16,7 @@ TASK_EVENTS_MAX_LIMIT = 200
 
 @route("GET", "tasks", query="project=&status=&squad=", doc="""``squad``
        needs ``project``; a squad name, or ``(supervisor)`` for tasks in no
-       squad""")
+       squad; each task has ``comment_count``""")
 def list_tasks(req):
     conn, query = req.conn, req.query
     project = query.get("project") or None
@@ -25,7 +25,8 @@ def list_tasks(req):
     if project and db.get_project(conn, project) is None:
         raise HTTPError(404, "unknown project %r" % project)
     data = {"project": project, "status": status,
-            "tasks": db.list_tasks(conn, project, status)}
+            "tasks": comments.add_counts(
+                conn, db.list_tasks(conn, project, status))}
     if squad is not None:
         data.update(squad_tasks(conn, project, squad, data["tasks"]))
     return data
@@ -43,6 +44,7 @@ def get_task(req):
                 TASK_EVENTS_MAX_LIMIT)
     events = db.list_events(req.conn, project, task_id=t["id"],
                             limit=limit + 1)
+    comments.add_counts(req.conn, [t])
     return {"task": t, "events": events[:limit],
             "events_more": len(events) > limit,
             "runs": runs.list_runs(req.conn, project, t["slug"]),
