@@ -3,7 +3,9 @@
 // too). The feed is a right rail at >= 1280 px and a drawer below that.
 // Its first 50 events come from one /api/events?limit=50 fetch per project;
 // after that it only takes what core.js's poll hands to onEvents().
-import { $, ALL, LANE_LABEL, ago, api, el, enc, findTask, state, when } from "/core.js";
+import {
+  $, ALL, LANE_LABEL, ago, api, el, enc, eventKindSpec, feature, findTask, state, ui, when
+} from "/core.js";
 import { duration } from "/runs.js";
 
 var LIMIT = 50;
@@ -69,7 +71,9 @@ export function eventParts(ev, taskTitle) {
   var slug = ev && ev.task_id && ev.project && ev.task_id.indexOf(ev.project + "--") === 0
     ? ev.task_id.slice(ev.project.length + 2) : (ev && ev.task_id) || "";
   var T = { title: clip(taskTitle || d.title || slug || "a task", TITLE_MAX) };
-  var x, parts;
+  var x, parts, spec = eventKindSpec(kind);
+  // Kinds a feature registered from its own module (eventKind in state.js).
+  if (spec && spec.sentence) return spec.sentence(d, T, ev);
   switch (kind) {
     case "run_start":
       parts = ["Worker started run " + plain(d.run) + " on ", T];
@@ -369,3 +373,6 @@ export function bindFeed(open) {
     setOpen(false, true);
   });
 }
+
+feature({ name: "feed", order: 60, bind: function () { bindFeed(ui.openDetail); },
+          onEvents: onEvents, render: renderFeed });

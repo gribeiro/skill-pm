@@ -1,7 +1,7 @@
 // PM local board: fetching tasks, sprints and projects, and the events poll.
 
 import { api, setLive } from "/api.js";
-import { ALL, SUPERVISOR, enc, needsProject, squadRow, state, ui } from "/state.js";
+import { ALL, SUPERVISOR, enc, eventKindSpec, needsProject, squadRow, state, ui } from "/state.js";
 
 var POLL_MS = 2000;
 // A poll whose events all name one of at most PATCH_MAX tasks, with kinds
@@ -108,6 +108,12 @@ function targets(events, id) {
 // The tasks to refetch for `events` ([{id, project, slug}]), or null when
 // they need a full refetch. Only on the board view: /squads shows per-squad
 // counts that come with the full refetch.
+// TASK_KINDS, or a kind a feature registered with eventKind(k, { task: true }).
+function isTaskKind(kind) {
+  var spec = eventKindSpec(kind);
+  return TASK_KINDS.indexOf(kind) >= 0 || !!(spec && spec.task);
+}
+
 export function patchPlan(events) {
   if (state.view !== "board" || !events.length) return null;
   if (state.squad !== ALL && (state.squadsFor !== state.project || state.squadMissing ||
@@ -115,7 +121,7 @@ export function patchPlan(events) {
   var seen = {}, out = [];
   for (var i = 0; i < events.length; i++) {
     var e = events[i], pre = e.project + "--";
-    if (!e.task_id || !e.project || TASK_KINDS.indexOf(e.kind) < 0 ||
+    if (!e.task_id || !e.project || !isTaskKind(e.kind) ||
         e.task_id.indexOf(pre) !== 0 || e.task_id.length === pre.length) return null;
     // The task's last event says whether it is gone (no fetch, no 404).
     if (!seen[e.task_id]) out.push(seen[e.task_id] = { id: e.task_id, project: e.project,

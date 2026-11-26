@@ -101,12 +101,12 @@ class TestBurnupStatic(ServerTestCase):
         _, sprint = self.request("GET", "/sprint.js")
         self.assertIn(b'import { renderBurnup } from "/burnup.js";', sprint)
         self.assertIn(b"renderBurnup(sc.sprint, inSquad);", sprint)
-        _, app = self.request("GET", "/app.js")
-        self.assertIn(b"bindBurnup();", app)
-        self.assertIn(b"burnupEvents(events)", app)
+        # burnup.js wires itself: its fold toggle and each poll's events.
+        _, js = self.request("GET", "/burnup.js")
+        self.assertIn(b"bind: bindBurnup, onEvents: onEvents", js)
 
     def test_series_lines_use_contrast_checked_tokens(self):
-        _, css = self.request("GET", "/app.css")
+        css = self.board_css()
         for cls, token in ((b"scope", b"muted"), (b"started", b"focus"),
                            (b"completed", b"accent"), (b"ideal", b"border")):
             self.assertRegex(css, rb"\.burnup \.line\." + cls +

@@ -12,7 +12,7 @@
 // (needs.js caps the needs-you strip itself, at every width.)
 // It needs no hooks in other modules: like filter.js, it watches #board
 // with a MutationObserver. app.js calls bindPhone() once.
-import { $, ALL, LANES, SPRINT_PREFIX, boardEl, cssEscape, el, state } from "/core.js";
+import { $, ALL, LANES, SPRINT_PREFIX, boardEl, cssEscape, el, feature, state } from "/core.js";
 import { filters } from "/filter.js";
 
 export var PHONE_QUERY = "(max-width: 640px)";
@@ -300,3 +300,5 @@ export function bindPhone() {
   else if (mq.addListener) mq.addListener(sync);
   sync();
 }
+
+feature({ name: "phone", order: 90, bind: bindPhone });

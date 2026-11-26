@@ -14,13 +14,14 @@ from unittest import mock
 from pmtool import db, server
 from tests.test_cli import CLITestCase
 from tests.test_server import ServerTestCase
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 def labels_migration_index():

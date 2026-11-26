@@ -8,13 +8,14 @@ import re
 import unittest
 
 from pmtool import server
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 def rule(css, selector):

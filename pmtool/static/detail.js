@@ -1,7 +1,7 @@
 // PM local board: the task detail sheet (a modal <dialog>).
 import {
   $, LANES, LANE_LABEL, OWNERS, PRIORITIES, ago, api, boardEl, cssEscape, el,
-  enc, findTask, isEscalation, needsYou, showNotice, state, ui, when
+  enc, feature, findTask, isEscalation, needsYou, showNotice, state, ui, when
 } from "/core.js";
 import { ESCALATION_TITLE, needsReason, reasonKey } from "/needs.js";
 import { isAlert, sentence } from "/feed.js";
@@ -341,3 +341,9 @@ export function bindDetail() {
     if (e.key === "Escape" && dialog.open && !dialog.showModal) closeDetail();
   });
 }
+
+// Each poll's events reach the sheet after runs.js and the Activity feed.
+feature({ name: "detail", order: 40, bind: bindDetail, onEvents: onEvents, onEventsOrder: 65,
+          ui: { renderDetail: renderDetail, fetchDetail: fetchDetail, closeDetail: closeDetail,
+                // poll.js's single-task refetches: the open sheet's events.
+                detailLimit: detailLimit, applyDetail: applyDetail, openDetail: openDetail } });

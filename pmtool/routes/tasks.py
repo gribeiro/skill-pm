@@ -1,0 +1,167 @@
+"""Task routes: the board's task list, one task, edits and creation."""
+
+import urllib.parse
+
+from pmtool import cli, db, runs
+from pmtool.routes import HTTPError, route
+from pmtool.routes.core import int_param, require_task
+from pmtool.routes.squads import squad_tasks
+
+EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
+CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
+                 "sprint")
+TASK_EVENTS_LIMIT = 20
+TASK_EVENTS_MAX_LIMIT = 200
+
+
+@route("GET", "tasks", query="project=&status=&squad=", doc="""``squad``
+       needs ``project``; a squad name, or ``(supervisor)`` for tasks in no
+       squad""")
+def list_tasks(req):
+    conn, query = req.conn, req.query
+    project = query.get("project") or None
+    status = query.get("status") or None
+    squad = query.get("squad") or None
+    if project and db.get_project(conn, project) is None:
+        raise HTTPError(404, "unknown project %r" % project)
+    data = {"project": project, "status": status,
+            "tasks": db.list_tasks(conn, project, status)}
+    if squad is not None:
+        data.update(squad_tasks(conn, project, squad, data["tasks"]))
+    return data
+
+
+@route("GET", "tasks/<project>/<slug>", query="events=", doc="""task + its
+       newest ``events`` (default 20, max 200; larger is clamped),
+       ``events_more`` (true if older ones exist), ``runs``
+       (``runs.list_runs``, oldest first) and ``run_summary``
+       (``runs.summary``)""")
+def get_task(req):
+    project, slug = req.params["project"], req.params["slug"]
+    t = require_task(req.conn, project, slug)
+    limit = min(int_param(req.query, "events", TASK_EVENTS_LIMIT, 1),
+                TASK_EVENTS_MAX_LIMIT)
+    events = db.list_events(req.conn, project, task_id=t["id"],
+                            limit=limit + 1)
+    return {"task": t, "events": events[:limit],
+            "events_more": len(events) > limit,
+            "runs": runs.list_runs(req.conn, project, t["slug"]),
+            "run_summary": runs.summary(req.conn, project, t["slug"])}
+
+
+@route("POST", "tasks/<project>/<slug>", doc="""{status, priority, owner,
+       notes, sprint, labels}; ``sprint`` "" = no sprint, unknown/closed ->
+       400; ``labels`` a list of names (the whole new set; invalid -> 400)""")
+def edit_task(req):
+    project, slug, body = req.params["project"], req.params["slug"], req.body
+    unknown = sorted(set(body) - set(EDITABLE_FIELDS))
+    if unknown:
+        raise HTTPError(400, "field(s) not editable from the board: %s "
+                        "(allowed: %s)" % (", ".join(unknown),
+                                           ", ".join(EDITABLE_FIELDS)))
+    if not body:
+        raise HTTPError(400, "no fields to update (allowed: %s)"
+                        % ", ".join(EDITABLE_FIELDS))
+    for k, v in body.items():
+        if k == "labels":
+            if not isinstance(v, list) or not all(
+                    isinstance(x, str) for x in v):
+                raise HTTPError(400, "field 'labels' must be a list of "
+                                "strings")
+            try:
+                body[k] = db.clean_labels(v)
+            except ValueError as e:
+                raise HTTPError(400, str(e)) from None
+        elif not isinstance(v, str):
+            raise HTTPError(400, "field %r must be a string" % k)
+    conn = req.conn
+    before = require_task(conn, project, slug)
+    try:
+        after = db.update_task(conn, project, slug, **body)
+    except KeyError as e:
+        # The task exists (checked above), so this is a bad value such as
+        # an unknown sprint: the request is at fault.
+        raise HTTPError(400, cli._err_text(e)) from None
+    changed = {k: after[k] for k in body if before[k] != after[k]}
+    if changed:
+        # "fields" (new values) for older consumers; "changes" in the
+        # {field: {old, new}} shape of the CLI's update events.
+        db.log_event(conn, project, "board_edit", after["id"],
+                     {"source": "local-board", "fields": changed,
+                      "changes": {k: {"old": before[k], "new": after[k]}
+                                  for k in changed}})
+    return after
+
+
+@route("POST", "tasks", doc="""{project, title, slug?, detail?, priority?,
+       owner?, sprint?}: ``db.add_task`` as ``pm task add`` (slug from the
+       title if left out; sprint defaults to the active one, "" = none);
+       201 + the task. Bad values -> 400, a taken slug -> 409, both with
+       ``field``; unknown project -> 404""")
+def create_task(req):
+    """What ``pm task add`` does, from the board."""
+    task = _create(req)
+    return 201, task, {"Location": "/api/tasks/%s/%s" % (
+        urllib.parse.quote(task["project"], safe=""),
+        urllib.parse.quote(task["slug"], safe=""))}
+
+
+def _create(req):
+    body = req.body
+    unknown = sorted(set(body) - set(CREATE_FIELDS))
+    if unknown:
+        raise HTTPError(400, "unknown field(s): %s (allowed: %s)"
+                        % (", ".join(unknown), ", ".join(CREATE_FIELDS)))
+    for k, v in body.items():
+        if not isinstance(v, str):
+            raise HTTPError(400, "field %r must be a string" % k, field=k)
+    project = body.get("project", "").strip()
+    if not project:
+        raise HTTPError(400, "Project is required", field="project")
+    title = " ".join(body.get("title", "").split())
+    if not title:
+        raise HTTPError(400, "Title is required", field="title")
+    slug = body.get("slug", "").strip()
+    if not slug:
+        slug = db.slugify(title)
+        if not slug:
+            raise HTTPError(400, "Add a slug: the title has no letters "
+                            "or digits to make one from", field="slug")
+    elif db.slugify(slug) != slug:
+        raise HTTPError(400, "Slug must be lowercase letters, digits "
+                        "and single dashes, at most 48 characters "
+                        "(e.g. %r)" % (db.slugify(slug) or "fix-login"),
+                        field="slug")
+    for k, allowed in (("priority", db.PRIORITIES),
+                       ("owner", db.OWNERS)):
+        if k in body and body[k] not in allowed:
+            raise HTTPError(400, "%s must be one of %s"
+                            % (k.capitalize(), ", ".join(allowed)),
+                            field=k)
+    conn = req.conn
+    if db.get_project(conn, project) is None:
+        raise HTTPError(404, "unknown project %r" % project,
+                        field="project")
+    if db.get_task(conn, project, slug) is not None:
+        raise HTTPError(409, "A task with slug %r already exists in "
+                        "%s; pick another slug" % (slug, project),
+                        field="slug")
+    sprint = body.get("sprint")
+    if sprint is None:  # as `pm task add`: the active sprint
+        active = db.active_sprint(conn, project)
+        sprint = active["name"] if active else None
+    try:
+        db._check_task_sprint(conn, project, sprint)
+    except (KeyError, ValueError) as e:
+        raise HTTPError(400, cli._err_text(e), field="sprint") from None
+    try:
+        return db.add_task(conn, project, slug, title,
+                           detail=body.get("detail", "").strip(),
+                           priority=body.get("priority", "P1"),
+                           owner=body.get("owner", "pm"),
+                           sprint=sprint, source="local-board")
+    except ValueError as e:
+        # A race with another writer (the slug was just taken).
+        if "already exists" in str(e):
+            raise HTTPError(409, str(e), field="slug") from None
+        raise

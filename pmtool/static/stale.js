@@ -1,4 +1,4 @@
-// Spots a board server that runs older code than this page (it was started
+// PM local board: spots a board server that runs older code than this page (it was started
 // before a merge, so it serves new static files from disk but answers with
 // old Python). Self-contained on purpose: a classic script with its own
 // /api/info poll, a fetch wrapper and its own banner.

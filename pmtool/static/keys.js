@@ -13,7 +13,9 @@
 // re-anchors to the new Move button, and focus is put back by task id.
 // An accepted move is reported to ui.edited (undo.js: the toast and Undo).
 // filter.js owns `/` and Esc in the search box; this module handles neither.
-import { $, LANES, LANE_LABEL, boardEl, cssEscape, el, findTask, state, ui } from "/core.js";
+import {
+  $, LANES, LANE_LABEL, boardEl, cssEscape, el, feature, findTask, state, ui
+} from "/core.js";
 import { edit } from "/detail.js";
 
 var menu = $("move-menu"), live = $("announcer"), help = $("shortcuts");
@@ -354,3 +356,5 @@ export function bindKeys() {
   help.addEventListener("click", function (e) { if (e.target === help) help.close(); });
   help.addEventListener("close", onHelpClosed);
 }
+
+feature({ name: "keys", order: 80, bind: bindKeys });

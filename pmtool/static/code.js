@@ -6,7 +6,7 @@
 //     branch, ahead/behind the base, the diff stat, the commits, the merge
 //     commit and a git command to see the diff, with a Copy button.
 // Read-only. It imports only core.js; board.js and detail.js call in.
-import { ALL, ago, api, el, enc, state, ui, when } from "/core.js";
+import { ALL, ago, api, el, enc, feature, state, ui, when } from "/core.js";
 
 var REFRESH_MS = 30000;
 var chips = {};       // project -> {slug: {merged, into} | {commits, branch}}
@@ -232,3 +232,5 @@ export function bindCode() {
     if (sheet && state.openId === sheet.id) fetchSheet();
   }, REFRESH_MS / 2);
 }
+
+feature({ name: "code", order: 110, bind: bindCode });

@@ -5,36 +5,18 @@ import re
 import unittest
 
 from pmtool import server
+from tests import board_files
 from tests.test_server import ServerTestCase
 
-MODULES = ("app.js", "core.js",
-           "state.js",
-           "api.js",
-           "route.js",
-           "poll.js",
-           "board.js", "closed.js", "drag.js", "detail.js", "squads.js",
-           "needs.js",
-           "runs.js",
-           "sprint.js",
-           "feed.js",
-           "deps.js",
-           "filter.js",
-           "keys.js",
-           "phone.js",
-           "reconcile.js",
-           "cmdk.js",
-           "code.js",
-           "undo.js",
-           "quick.js",
-           "labels.js",
-           "burnup.js",
-           "create.js")
-# Classic scripts loaded with their own tag, outside the module graph.
-SCRIPTS = ("stale.js", "theme.js")
+# Worked out from static/ like the server does (tests/board_files.py).
+MODULES, SCRIPTS = board_files.MODULES, board_files.SCRIPTS
 MAX_LINES = 400
 # Imports and re-exports (core.js is a facade of `export { ... } from`).
 IMPORT_RE = re.compile(rb'^(?:import\b|export\s*\{)[^;]*?\bfrom\s+"([^"]+)";',
                        re.M | re.S)
+# Imports for their side effects only: app.js's `import "/modules.js";`.
+BARE_IMPORT_RE = re.compile(rb'^import\s+"([^"]+)";', re.M)
+GENERATED = "modules.js"
 
 
 class TestBoardModules(ServerTestCase):
@@ -67,20 +49,28 @@ class TestBoardModules(ServerTestCase):
         self.assertEqual(on_disk, sorted(MODULES + SCRIPTS))
         refs = re.findall(rb'(?:src|href)="([^"]+\.js)"', html)
         self.assertEqual(sorted(r.decode() for r in refs),
-                         sorted("/" + m for m in MODULES + SCRIPTS))
+                         sorted("/" + m for m in MODULES + SCRIPTS
+                                + (GENERATED,)))
 
     def test_imports_resolve_to_served_modules(self):
         seen = set()
-        for name in MODULES:
+        for name in MODULES + (GENERATED,):
             _, js = self.request("GET", "/" + name)
-            for target in IMPORT_RE.findall(js):
+            targets = IMPORT_RE.findall(js) + BARE_IMPORT_RE.findall(js)
+            if name == GENERATED:
+                # The server's /modules.js imports every module but app.js.
+                self.assertEqual(sorted(t.decode().lstrip("/")
+                                        for t in targets),
+                                 sorted(MODULES[1:]))
+            for target in targets:
                 with self.subTest(module=name, imports=target):
                     self.assertTrue(target.startswith(b"/"), target)
                     resp, _ = self.request("GET", target.decode())
                     self.assertEqual(resp.status, 200)
                     seen.add(target.decode().lstrip("/"))
-        # app.js imports every other module, and nothing imports app.js.
-        self.assertEqual(seen, set(MODULES[1:]))
+        # Every module is reached (app.js -> modules.js -> the rest), and
+        # nothing imports app.js.
+        self.assertEqual(seen, set(MODULES[1:]) | {GENERATED})
 
     def test_modules_stay_small(self):
         for name in MODULES + SCRIPTS:
@@ -89,6 +79,39 @@ class TestBoardModules(ServerTestCase):
                 lines = f.read().count("\n")
             with self.subTest(module=name, lines=lines):
                 self.assertLessEqual(lines, MAX_LINES)
+
+
+class TestFeatureRegistry(unittest.TestCase):
+    """Modules wire themselves with feature() (state.js); app.js runs the
+    hooks in `order`. The features that app.js used to wire by hand keep
+    their old relative order (new ones may slot in between)."""
+
+    def subsequence(self, names, expected):
+        got = [n for n in names if n in expected]
+        self.assertEqual(got, list(expected))
+
+    def test_bind_order(self):
+        self.subsequence(board_files.chain(), (
+            "board", "closed", "squads", "detail", "runs", "feed", "filter",
+            "keys", "phone", "cmdk", "code", "undo", "quick", "burnup",
+            "create"))
+
+    def test_hook_chains(self):
+        self.subsequence(board_files.chain("onEvents"),
+                         ("runs", "feed", "detail", "burnup"))
+        self.subsequence(board_files.chain("render"),
+                         ("board", "feed", "filter"))
+        self.assertIn("runs", board_files.chain("taskFetched"))
+
+    def test_app_js_wires_through_the_registry(self):
+        app = board_files.read("app.js")
+        self.assertIn('import "/modules.js";', app)
+        self.assertIn('features("bind").forEach', app)
+        for key in ("onEvents", "render", "taskFetched"):
+            self.assertIn('%s: chain("%s")' % (key, key), app)
+        # No feature module is imported by name (they register themselves).
+        self.assertEqual(re.findall(r'from "/([\w-]+)\.js"', app),
+                         ["core", "reconcile"])
 
 
 class TestNeedsYouStrip(ServerTestCase):
@@ -147,7 +170,7 @@ class TestNeedsYouStrip(ServerTestCase):
         _, detail = self.request("GET", "/detail.js")
         self.assertIn(b"ESCALATION_TITLE", detail)
         self.assertIn(b'"escalation"', detail)
-        _, css = self.request("GET", "/app.css")
+        css = self.board_css()
         self.assertIn(b'.needs-badge[data-reason="escalation"]', css)
 
 
@@ -169,10 +192,9 @@ class TestRunBadges(ServerTestCase):
     def test_hooks_are_wired(self):
         _, poll = self.request("GET", "/poll.js")
         self.assertIn(b"if (ui.onEvents) ui.onEvents(events);", poll)
-        _, app = self.request("GET", "/app.js")
         # runs.js and the Activity feed both get each poll's events.
-        self.assertIn(b"onEvents(events); feedEvents(events);", app)
-        self.assertIn(b"bindRuns();", app)
+        self.assertEqual(board_files.chain("onEvents")[:2], ["runs", "feed"])
+        self.assertIn("bind: bindRuns", board_files.features()["runs"][2])
         _, board = self.request("GET", "/board.js")
         for part in (b'from "/runs.js"', b"syncRuns();", b"runChips(t)",
                      b"runLabel(t)"):
@@ -234,8 +256,8 @@ class TestSprintStrip(ServerTestCase):
         self.assertNotIn(b"api(", js)
         self.assertNotIn(b"fetch(", js)
         self.assertIn(b"export function renderSprint(tasks, hide)", js)
-        _, app = self.request("GET", "/app.js")
-        self.assertIn(b"renderSprint: renderSprint", app)
+        self.assertIn("ui: { renderSprint: renderSprint }",
+                      board_files.features()["sprint"][2])
         _, board = self.request("GET", "/board.js")
         self.assertEqual(board.count(b"ui.renderSprint("), 1)
 
@@ -267,9 +289,7 @@ class TestSprintStrip(ServerTestCase):
                 self.assertIn(("t." + key).encode(), js)
 
     def test_css_block_follows_the_header_rules(self):
-        with open(os.path.join(server.STATIC_DIR, "app.css"),
-                  encoding="utf-8") as f:
-            css = f.read()
+        css = board_files.css()
         start = css.index("/* Sprint strip")
         self.assertLess(css.index("/* Header */"), start)
         self.assertLess(start, css.index("/* Board */"))
@@ -295,29 +315,38 @@ class TestActivityFeed(ServerTestCase):
                          r'"([a-z_]+)"\s*,', re.S)
         kinds = set()
         pkg = os.path.dirname(server.STATIC_DIR)
-        for f in os.listdir(pkg):
-            if f.endswith(".py"):
-                with open(os.path.join(pkg, f), encoding="utf-8") as fh:
-                    kinds.update(pat.findall(fh.read()))
+        for dirpath, dirnames, files in os.walk(pkg):  # routes/ too
+            dirnames[:] = [d for d in dirnames if d != "static"]
+            for f in files:
+                if f.endswith(".py"):
+                    with open(os.path.join(dirpath, f), encoding="utf-8") as fh:
+                        kinds.update(pat.findall(fh.read()))
         # Built from a variable: squad_runtime's "squad_" + kind, runs.py.
         kinds.update({"squad_launch", "squad_resume", "squad_exit",
                       "squad_stop", "run_start", "run_finish"})
         self.assertIn("board_edit", kinds)
         self.assertIn("push_failed", kinds)
         _, js = self.request("GET", "/feed.js")
+        # Or registered with a sentence from a feature's own module.
+        registered = set()
+        for name in MODULES:
+            registered.update(re.findall(
+                r'eventKind\("([a-z_]+)",[^;]*?\bsentence:',
+                re.sub(r"(?m)^\s*//.*$", "", board_files.read(name)), re.S))
         for kind in sorted(kinds):
             with self.subTest(kind=kind):
-                self.assertTrue(('case "%s":' % kind).encode() in js, kind)
+                self.assertTrue(('case "%s":' % kind).encode() in js
+                                or kind in registered, kind)
 
     def test_sheet_uses_the_feed_sentences(self):
         _, detail = self.request("GET", "/detail.js")
         self.assertIn(b'from "/feed.js"', detail)
         self.assertIn(b"sentence(", detail)
         self.assertNotIn(b"function describeEvent", detail)
-        _, app = self.request("GET", "/app.js")
-        for part in (b'from "/feed.js"', b"bindFeed(openDetail);",
-                     b"renderFeed();"):
-            self.assertIn(part, app)
+        feed = board_files.features()["feed"][2]
+        for part in ("bindFeed(ui.openDetail);", "render: renderFeed"):
+            self.assertIn(part, feed)
+        self.assertIn("openDetail: openDetail", board_files.features()["detail"][2])
 
     def test_panel_markup(self):
         _, html = self.request("GET", "/")
