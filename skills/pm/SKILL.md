@@ -103,7 +103,7 @@ Then read `pm status --json` and `pm log --json` (board edits are logged with so
 | `status` | Standup only (step 6). Start no work. |
 | `next` | Start the ready tasks and carry on. |
 | `review <task>` | Review that task's branch now (step 4). |
-| `merge <task>` | Merge it now with `pm merge` (for a task in `review` when `auto_merge` is off). |
+| `merge <task>` | Merge it now with `pm merge` (for a task in `review` when `auto_merge` is off). The user asking is what releases a task they hold: pass `--force` if it is owned by `you`. |
 | `drop <task>` | Ask once (it may discard unmerged work), then `pm task drop <slug> --yes` and delete its `pm/` branch and worktree. |
 | `stop` | Stop starting workers (see *Autonomy rules*). As supervisor, also `pm squad stop` each running lead. |
 | `squad-lead <name>[: goal]` | Run as that squad's lead (see *Squad-lead mode*). Started by `pm squad launch`; not for the user to type. |
@@ -122,7 +122,7 @@ Then read `pm status --json` and `pm log --json` (board edits are logged with so
    - Watch shared registries: lists every feature appends to (DB migrations, plugin or route lists, settings schemas) collide across parallel branches. Two tasks that each add a numbered migration must depend on each other; plain list appends are fine in parallel but expect a trivial conflict at merge. Prefer designs that avoid a migration (e.g. storing history as events) when they're just as good.
    - Mark real dependencies only. A dependency that exists just to order merges can be dropped if the tasks touch different files: put new code in new modules with a one-line registration, and resolve the small overlap at merge.
 4. Cut the work into sprints: the first sprint is the smallest increment that works end to end; 1-2 planned sprints after it hold the rest. Give each a one-line goal.
-5. Write the brief (`pm project set --goal ... --base ... --test-cmd ... --conventions ...`), add the sprints (`pm sprint add "Sprint 1" --goal ...`, then the planned ones), `pm sprint start` the first, and add the tasks with `pm task add ... --sprint NAME` so every task has a sprint.
+5. Write the brief (`pm project set --goal ... --base ... --test-cmd ... --conventions ...`), add the sprints (`pm sprint add "Sprint 1" --goal ...`, then the planned ones), `pm sprint start` the first, and add the tasks with `pm task add ... --sprint NAME` so every task has a sprint. Don't write the sprint (or any plan) into a task's `notes`: notes are for review outcomes, blockers and questions, and the board shows them on the card.
 6. Show the plan as a short list grouped by sprint: priority, title, dependencies, and the board link. Then start delegating; don't wait for a go-ahead.
 
 ## 3. Delegate
