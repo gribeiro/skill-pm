@@ -1,0 +1,149 @@
+/* Display options (display.js, display-ui.js, display-move.js). Everything
+   here keys off attributes display.js sets on #board only when an option is
+   not its default, so the default board is untouched:
+     data-hide / data-show  card fields (space-separated names)
+     data-density="compact", data-layout="list"
+     data-group             swimlane rows (data-empty-cols: lanes empty in every row)
+   Structural only: colours, radii and shadows are the existing tokens. */
+/* contrast: muted on card text: the slug line on a card */
+/* contrast: muted on bg text: swimlane counts and column heads */
+/* contrast: fg on bg text: swimlane names */
+/* contrast: accent on bg ui: the Display button when options are changed */
+
+/* ------------------------------------------------------------ the button and popover */
+.filter-row .display-btn { margin-left: auto; font-size: 12px; line-height: 1.3; padding: 3px 10px; min-height: 24px; border-radius: 12px; }
+.display-btn.is-set { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.display-btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.display-pop { width: 300px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; box-sizing: border-box; padding: 10px 12px 12px; gap: 10px; font-size: 13px; }
+.display-title { font-size: 13px; font-weight: 600; margin: 0; }
+.display-pop fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.display-pop legend { padding: 0; margin-bottom: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.display-seg { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.display-seg legend { flex: 0 0 100%; }
+.display-seg label, .display-check { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; cursor: pointer; }
+.display-pop input { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; }
+.display-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.display-row select { flex: 0 1 58%; min-width: 0; min-height: 28px; font: inherit; }
+.display-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.display-check:has(input:disabled) { opacity: 0.6; cursor: default; }
+.display-reset { align-self: flex-start; font-size: 13px; min-height: 24px; }
+@media (max-width: 640px) {
+  .display-pop { width: calc(100vw - 16px); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .filter-row .display-btn { min-height: 44px; padding-inline: 14px; }
+  .display-seg label, .display-check { min-height: 44px; }
+  .display-row select { min-height: 44px; font-size: 16px; }
+  .display-reset { min-height: 44px; }
+}
+
+/* ------------------------------------------------------------ card fields */
+#board[data-show~="slug"] .card::before { content: attr(data-slug); font-family: var(--font-mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+#board[data-hide~="priority"] .card .head > .pri,
+#board[data-hide~="owner"] .card .meta > :is(.proj + span, span:first-child:not(.proj)),
+#board[data-hide~="sprint"] .card .meta > .sprint-tag,
+#board[data-hide~="labels"] .card .meta > .labels,
+#board[data-hide~="runs"] .card .runs > .run-chip:not(.code),
+#board[data-hide~="runs"] .card .runs:not(:has(> .code)),
+#board[data-hide~="git"] .card .runs > .run-chip.code,
+#board[data-hide~="git"] .card .runs:not(:has(> :not(.code))),
+#board[data-hide~="runs"][data-hide~="git"] .card .runs,
+#board[data-hide~="waits"] .card .meta > .waits,
+#board[data-hide~="time"] .card .meta > [data-ts] { display: none; }
+
+/* ------------------------------------------------------------ density */
+#board[data-density="compact"] .lane { gap: 4px; }
+#board[data-density="compact"] .card { padding: 5px 8px; gap: 3px; }
+#board[data-density="compact"] .card h3 { font-size: 13px; }
+#board[data-density="compact"] .card p.note { display: none; }
+#board[data-density="compact"] .card .meta { font-size: 11px; gap: 2px 8px; }
+@media (pointer: fine) and (min-width: 641px) {
+  #board[data-density="compact"] .card .move { min-height: 24px; padding-block: 2px; }
+}
+
+/* ------------------------------------------------------------ swimlane rows */
+/* Every row is a grid with the same five columns, so the lanes line up under
+   one sticky line of column heads; #board scrolls both ways (the rows' own
+   lanes don't), with the row heads stuck to its left and top. */
+#board[data-group]:not([data-layout="list"]) {
+  --swim-cols-h: 36px;
+  --c-backlog: minmax(var(--lane-min), 1fr); --m-backlog: var(--lane-min);
+  --c-in_progress: minmax(var(--lane-min), 1fr); --m-in_progress: var(--lane-min);
+  --c-review: minmax(var(--lane-min), 1fr); --m-review: var(--lane-min);
+  --c-blocked: minmax(var(--lane-min), 1fr); --m-blocked: var(--lane-min);
+  --c-done: minmax(var(--lane-min), 1fr); --m-done: var(--lane-min);
+  display: block; overflow: auto; max-height: calc(100dvh - var(--top-h, 64px) - 24px);
+}
+@media (min-width: 641px) {
+  #board[data-empty-cols~="backlog"] { --c-backlog: 52px; --m-backlog: 52px; }
+  #board[data-empty-cols~="in_progress"] { --c-in_progress: 52px; --m-in_progress: 52px; }
+  #board[data-empty-cols~="review"] { --c-review: 52px; --m-review: 52px; }
+  #board[data-empty-cols~="blocked"] { --c-blocked: 52px; --m-blocked: 52px; }
+  #board[data-empty-cols~="done"] { --c-done: 52px; --m-done: 52px; }
+  #board[data-empty-cols~="backlog"] .swim-col.backlog b, #board[data-empty-cols~="in_progress"] .swim-col.in_progress b,
+  #board[data-empty-cols~="review"] .swim-col.review b, #board[data-empty-cols~="blocked"] .swim-col.blocked b,
+  #board[data-empty-cols~="done"] .swim-col.done b { display: none; }
+}
+#board[data-group]:not([data-layout="list"]) > :is(.swim-cols, .swimlane) {
+  display: grid; column-gap: 12px;
+  grid-template-columns: var(--c-backlog) var(--c-in_progress) var(--c-review) var(--c-blocked) var(--c-done);
+  min-width: calc(var(--m-backlog) + var(--m-in_progress) + var(--m-review) + var(--m-blocked) + var(--m-done) + 48px);
+}
+.swim-cols { position: sticky; top: 0; z-index: 3; height: var(--swim-cols-h); box-sizing: border-box; background: var(--bg); }
+.swim-col { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; padding: 0 14px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.swim-col b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swim-col span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.swimlane { margin-bottom: 12px; }
+.swim-head { grid-column: 1 / -1; justify-self: start; position: sticky; top: var(--swim-cols-h, 0px); left: 0; z-index: 2; margin: 0 0 6px; font-size: 13px; font-weight: 600; background: var(--bg); }
+.swim-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 8px 2px 6px; font: inherit; color: var(--fg); background: transparent; border-color: transparent; }
+.swim-toggle:hover { border-color: var(--border); }
+.swim-chev { width: 0; height: 0; border: 5px solid transparent; border-top-color: currentColor; border-bottom-width: 0; transition: transform var(--t); }
+.swim-toggle[aria-expanded="false"] .swim-chev { transform: rotate(-90deg); }
+.swim-count { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.swimlane > .lane { position: relative; max-width: none; min-width: 0; max-height: none; min-height: 48px; overflow: visible; padding-top: 10px; }
+.swimlane > .lane.is-empty { padding: 10px 4px; }
+.swimlane > .lane > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.swimlane > .lane.is-empty .lane-empty { display: none; }
+.swim-none { color: var(--muted); font-size: 13px; padding: 10px 4px; margin: 0; }
+#board[data-group] .card { scroll-margin-top: calc(var(--swim-cols-h, 0px) + 40px); }
+@media (max-width: 640px) {
+  /* One lane per screen, as the plain board: every column is the board's width. */
+  #board[data-group]:not([data-layout="list"]) {
+    --c-backlog: 100cqw; --c-in_progress: 100cqw; --c-review: 100cqw; --c-blocked: 100cqw; --c-done: 100cqw;
+    --m-backlog: 100cqw; --m-in_progress: 100cqw; --m-review: 100cqw; --m-blocked: 100cqw; --m-done: 100cqw;
+  }
+}
+
+/* ------------------------------------------------------------ list layout */
+/* The same cards as rows, the lanes as sections one under the other: drag,
+   Move, quick edits and the sheet work on them as on the board. */
+#board[data-layout="list"] { display: flex; flex-direction: column; gap: 14px; overflow: visible; padding-bottom: 0; scroll-snap-type: none; }
+#board[data-layout="list"] .lane { flex: none; align-self: stretch; max-width: none; min-width: 0; max-height: none; min-height: 0; overflow: visible; padding: 0 0 2px; gap: 0; background: transparent; scroll-snap-align: none; }
+#board[data-layout="list"] .lane.drop { background: var(--lane-drop); }
+#board[data-layout="list"] .lane > h2,
+#board[data-layout="list"] .lane.is-empty > h2 { position: sticky; top: var(--top-h, 64px); writing-mode: horizontal-tb; justify-content: flex-start; align-items: center; gap: 10px; margin: 0; padding: 8px 10px 6px; background: var(--bg); }
+#board[data-layout="list"] .lane-empty { display: none; }
+#board[data-layout="list"] .lane > h2 > b + span { margin-left: 0; } /* create.js's + stays at the end */
+#board[data-layout="list"] .card { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 10px; border-width: 0 1px 1px; border-radius: 0; box-shadow: none; }
+#board[data-layout="list"] .lane > h2 + .card { border-top-width: 1px; }
+#board[data-layout="list"] .card.you { border-left: 3px solid var(--you); }
+#board[data-layout="list"] .card::before { flex: 0 0 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#board[data-layout="list"] .card .head { flex: 1 1 16rem; min-width: 0; flex-wrap: nowrap; align-items: center; }
+#board[data-layout="list"] .card h3 { flex: 1 1 auto; min-width: 0; }
+#board[data-layout="list"] .card-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#board[data-layout="list"] .card p.note { display: none; }
+#board[data-layout="list"] .card .runs { flex: none; }
+#board[data-layout="list"] .card .meta { flex: 0 1 auto; margin-left: auto; justify-content: flex-end; }
+#board[data-layout="list"] .lane-more { margin-top: 6px; }
+/* Grouped list: each row's head, then its non-empty lanes. */
+#board[data-layout="list"] > .swim-cols { display: none; }
+#board[data-layout="list"] > .swimlane { display: flex; flex-direction: column; align-self: stretch; gap: 6px; margin: 0; }
+#board[data-layout="list"] .swim-head { position: sticky; top: var(--top-h, 64px); z-index: 2; margin: 0; }
+#board[data-layout="list"] .swimlane > .lane > h2 { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; padding: 4px 10px; font-size: 11px; background: transparent; }
+#board[data-layout="list"] .swimlane > .lane.is-empty { display: none; }
+#board[data-layout="list"] .swimlane > .lane { padding-top: 0; min-height: 0; }
+@media (max-width: 640px) {
+  /* The phone's lane bar jumps sideways between lanes: not in the list. */
+  header.top:has(~ main #board[data-layout="list"]) .lane-bar { display: none; }
+  #board[data-layout="list"] .card .meta { margin-left: 0; flex: 1 1 100%; justify-content: flex-start; }
+}
