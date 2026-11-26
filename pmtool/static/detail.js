@@ -6,22 +6,32 @@ import {
 import { needsReason, reasonKey } from "/needs.js";
 import { isAlert, sentence } from "/feed.js";
 import { isRunEvent, showRuns } from "/runs.js";
+import { renderDeps } from "/deps.js";
 
 var dialog = $("detail");
 var writeSeq = 0;
-var opener = null; // the strip row that opened the sheet, if any
+var opener = null;   // the strip/feed row that opened the sheet, if any
+var originId = null; // the task whose sheet was opened first (dependency links chain)
+var EVENTS_STEP = 20, EVENTS_MAX = 200; // the server's default and maximum
+var eventsLimit = EVENTS_STEP, eventsMore = false;
 
 function fillSelect(sel, values, labels) {
   if (sel.options.length) return;
   values.forEach(function (v) { sel.append(new Option(labels ? labels[v] : v, v)); });
 }
 
-export function openDetail(id, from) {
+// chained: opened from a dependency link in the sheet, so Esc/close still
+// returns focus to whatever opened the first sheet.
+export function openDetail(id, from, chained) {
   var t = findTask(id);
   if (!t) return;
-  opener = from || null;
+  if (!chained || !dialog.open) { opener = from || null; originId = id; }
   state.openId = id;
   state.detailEvents = [];
+  eventsLimit = EVENTS_STEP;
+  eventsMore = false;
+  $("detail-events-more").hidden = true;
+  $("detail-events-state").textContent = "";
   showRuns(null);
   $("detail-notes").value = t.notes || "";
   $("detail-notes").dataset.base = t.notes || "";
@@ -29,9 +39,14 @@ export function openDetail(id, from) {
   renderDetail();
   if (!dialog.open) {
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
+  } else if (chained) {
+    dialog.scrollTop = 0;
+    $("detail-title").focus(); // the clicked link is gone; land on the new title
   }
   fetchDetail();
 }
+
+function openChained(id) { openDetail(id, null, true); }
 
 export function closeDetail() {
   if (dialog.open) {
@@ -40,8 +55,9 @@ export function closeDetail() {
 }
 
 function onDialogClosed() {
-  var id = state.openId;
+  var id = originId || state.openId;
   state.openId = null;
+  originId = null;
   var from = opener;
   opener = null;
   if (id) {
@@ -59,15 +75,19 @@ export function fetchDetail() {
   var id = state.openId;
   var t = id && findTask(id);
   if (!t) return Promise.resolve();
-  return api("GET", "/api/tasks/" + enc(t.project) + "/" + enc(t.slug)).then(function (data) {
-    if (state.openId !== id) return;
+  var limit = eventsLimit;
+  var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit;
+  return api("GET", path).then(function (data) {
+    if (state.openId !== id || eventsLimit !== limit) return;
     // Runs get their own table, so their raw events are left out here.
     state.detailEvents = ((data && data.events) || []).filter(function (ev) { return !isRunEvent(ev); });
+    eventsMore = !!(data && data.events_more);
     showRuns((data && data.runs) || [], t);
     renderDetailEvents();
   }, function (err) {
     if (state.openId !== id) return;
     if (err.status === 404) { closeDetail(); return; }
+    $("detail-events-state").textContent = "";
     var list = $("detail-events");
     list.replaceChildren(el("li", "muted", "Couldn't load events: " + err.message));
   });
@@ -95,6 +115,7 @@ export function renderDetail() {
   statusSel.value = t.status;
   priSel.value = t.priority;
   ownerSel.value = t.owner;
+  var sprintShown = renderSprintSelect(t);
   var busy = !!state.pending[id];
   $("detail-notes-save").disabled = busy;
 
@@ -112,13 +133,12 @@ export function renderDetail() {
     notes.dataset.base = notes.value;
   }
 
-  var fields = [
-    ["Status", LANE_LABEL[t.status] || t.status],
-    ["Owner", t.owner],
-    ["Branch", t.branch || "—"],
-    ["Depends on", (t.depends_on || []).join(", ") || "—"]
-  ];
-  if ("sprint" in t) fields.push(["Sprint", t.sprint || "—"]);
+  renderDeps(t, openChained);
+
+  // Status, owner and (when its select shows) sprint are edited above.
+  var fields = [["Branch", t.branch || "—"]];
+  if ("sprint" in t && !sprintShown) fields.push(["Sprint", t.sprint || "—"]);
+  if (t.squad) fields.push(["Squad", t.squad]);
   fields.push(["Created", when(t.created)], ["Updated", when(t.updated)], ["ID", t.id]);
   var dl = $("detail-fields");
   dl.textContent = "";
@@ -127,9 +147,42 @@ export function renderDetail() {
   });
 }
 
+// The Sprint select: "No sprint" plus each open sprint of the project (the
+// server refuses closed ones). Hidden with no sprints loaded (e.g. "All
+// projects"); returns whether it is shown.
+function renderSprintSelect(t) {
+  var wrap = $("detail-sprint-wrap"), sel = $("detail-sprint");
+  var show = !!state.sprints.length && "sprint" in t;
+  wrap.hidden = !show;
+  if (!show) return false;
+  var opts = [["", "No sprint", false]];
+  state.sprints.forEach(function (s) {
+    if (s.status !== "closed") opts.push([s.name, s.name + (s.status === "active" ? " (active)" : ""), false]);
+    else if (s.name === t.sprint) opts.push([s.name, s.name + " (closed)", true]);
+  });
+  var sig = JSON.stringify(opts);
+  if (sel.dataset.sig !== sig) {
+    sel.textContent = "";
+    opts.forEach(function (o) {
+      var opt = new Option(o[1], o[0]);
+      opt.disabled = o[2];
+      sel.append(opt);
+    });
+    sel.dataset.sig = sig;
+  }
+  sel.value = t.sprint || "";
+  return true;
+}
+
 function renderDetailEvents() {
   var list = $("detail-events");
   list.textContent = "";
+  var more = $("detail-events-more");
+  var hadFocus = document.activeElement === more;
+  more.hidden = !eventsMore || eventsLimit >= EVENTS_MAX;
+  if (hadFocus && more.hidden) $("detail-title").focus(); // don't drop focus to <body>
+  $("detail-events-state").textContent = eventsMore && eventsLimit >= EVENTS_MAX
+    ? "Showing the newest " + EVENTS_MAX + " events" : "";
   if (!state.detailEvents.length) {
     list.append(el("li", "muted", "No events yet"));
     return;
@@ -204,7 +257,7 @@ export function edit(id, fields) {
 // ------------------------------------------------------------ wiring
 
 export function bindDetail() {
-  ["status", "priority", "owner"].forEach(function (field) {
+  ["status", "priority", "owner", "sprint"].forEach(function (field) {
     $("detail-" + field).addEventListener("change", function (e) {
       if (!state.openId) return;
       var f = {};
@@ -232,6 +285,14 @@ export function bindDetail() {
       }
     });
   });
+  $("detail-events-more").addEventListener("click", function () {
+    // Not disabled while loading: that would drop keyboard focus.
+    if (!state.openId || $("detail-events-state").textContent) return;
+    eventsLimit = Math.min(eventsLimit + EVENTS_STEP * 2, EVENTS_MAX);
+    $("detail-events-state").textContent = "loading…";
+    fetchDetail();
+  });
+  $("detail-title").tabIndex = -1;
   $("detail-close").addEventListener("click", closeDetail);
   dialog.addEventListener("close", onDialogClosed);
   dialog.addEventListener("click", function (e) {

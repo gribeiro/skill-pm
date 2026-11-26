@@ -303,8 +303,8 @@ class TestEdit(ServerTestCase):
                          "backlog")
 
     def test_post_squad_not_editable(self):
-        # The board POST only edits EDITABLE_FIELDS; squad (like sprint) is
-        # not one of them, even when the squad exists.
+        # The board POST only edits EDITABLE_FIELDS; squad is not one of
+        # them, even when the squad exists.
         from pmtool import squads
         conn = db.connect()
         squads.add_squad(conn, "alpha", "core")
@@ -335,6 +335,98 @@ class TestEdit(ServerTestCase):
         ok = {"notes": "y" * (server.MAX_BODY - 100)}
         self.assertEqual(self.post("/api/tasks/alpha/api", ok)["notes"],
                          ok["notes"])
+
+
+class TestTaskEvents(ServerTestCase):
+    """``GET /api/tasks/<p>/<s>?events=<n>``."""
+
+    def setUp(self):
+        super().setUp()
+        conn = db.connect()
+        for i in range(250):
+            db.log_event(conn, "alpha", "note", "alpha--api", {"i": i})
+        conn.close()
+        self.base = "/api/tasks/alpha/api"
+
+    def test_default_is_20_newest_first(self):
+        data = self.get(self.base)
+        self.assertEqual(len(data["events"]), server.TASK_EVENTS_LIMIT)
+        self.assertEqual(server.TASK_EVENTS_LIMIT, 20)
+        self.assertEqual(data["events"][0]["data"], {"i": 249})
+        self.assertTrue(data["events_more"])
+
+    def test_200_and_clamp(self):
+        data = self.get(self.base + "?events=200")
+        self.assertEqual(len(data["events"]), 200)
+        self.assertTrue(data["events_more"])
+        clamped = self.get(self.base + "?events=100000")
+        self.assertEqual([e["id"] for e in clamped["events"]],
+                         [e["id"] for e in data["events"]])
+
+    def test_more_false_when_all_returned(self):
+        data = self.get("/api/tasks/alpha/ui?events=5")
+        self.assertEqual([e["kind"] for e in data["events"]], ["task_add"])
+        self.assertFalse(data["events_more"])
+        data = self.get(self.base + "?events=1")
+        self.assertEqual(len(data["events"]), 1)
+        self.assertTrue(data["events_more"])
+
+    def test_bad_values(self):
+        for bad in ("x", "1.5", "0", "-3", "%20"):
+            msg = self.error("GET", self.base + "?events=" + bad, 400)
+            self.assertIn("events", msg)
+        # Blank means the default, like the other integer parameters.
+        self.assertEqual(len(self.get(self.base + "?events=")["events"]), 20)
+
+
+class TestEditSprint(ServerTestCase):
+    def setUp(self):
+        super().setUp()
+        conn = db.connect()
+        db.add_sprint(conn, "alpha", "s1")
+        db.add_sprint(conn, "alpha", "s2")
+        db.add_sprint(conn, "alpha", "old")
+        db.close_sprint(conn, "alpha", "old")
+        conn.close()
+        self.path = "/api/tasks/alpha/api"
+
+    def last_event(self):
+        conn = db.connect()
+        try:
+            return db.list_events(conn, "alpha", task_id="alpha--api",
+                                  limit=1)[0]
+        finally:
+            conn.close()
+
+    def test_set_and_clear(self):
+        self.assertIn("sprint", server.EDITABLE_FIELDS)
+        t = self.post(self.path, {"sprint": "s1"})
+        self.assertEqual(t["sprint"], "s1")
+        ev = self.last_event()
+        self.assertEqual((ev["kind"], ev["data"]), ("board_edit", {
+            "source": "local-board", "fields": {"sprint": "s1"}}))
+        t = self.post(self.path, {"sprint": "s2"})
+        self.assertEqual(self.get(self.path)["task"]["sprint"], "s2")
+        t = self.post(self.path, {"sprint": ""})
+        self.assertIsNone(t["sprint"])
+        self.assertIsNone(self.get(self.path)["task"]["sprint"])
+        ev = self.last_event()
+        self.assertEqual((ev["kind"], ev["data"]), ("board_edit", {
+            "source": "local-board", "fields": {"sprint": None}}))
+
+    def test_unknown_or_closed_sprint_is_400(self):
+        self.post(self.path, {"sprint": "s1"})
+        before = self.last_event()["id"]
+        msg = self.error("POST", self.path, 400, body={"sprint": "nope"})
+        self.assertIn("nope", msg)
+        msg = self.error("POST", self.path, 400, body={"sprint": "old"})
+        self.assertIn("closed", msg)
+        self.error("POST", self.path, 400, body={"sprint": None})
+        self.assertEqual(self.get(self.path)["task"]["sprint"], "s1")
+        self.assertEqual(self.last_event()["id"], before)
+        # The task itself missing is still a 404.
+        self.error("POST", "/api/tasks/alpha/nope", 404,
+                   body={"sprint": "s1"})
 
 
 class TestRouting(ServerTestCase):
