@@ -15,7 +15,7 @@ class SquadCLITest(CLITestCase):
     def pj(self, *argv):
         return self.j(*self.P, *argv)
 
-    def fail(self, *argv):
+    def pfail(self, *argv):
         return self.pm_fail(*self.P, *argv)
 
     def two_squads(self):
@@ -50,17 +50,17 @@ class SquadCLITest(CLITestCase):
 
     def test_add_errors(self):
         self.pm("squad", "add", "api")
-        self.fail("squad", "add", "api")
-        self.fail("squad", "add", "x", "--max-workers", "0")
-        self.fail("squad", "add", "!!!")
+        self.pfail("squad", "add", "api")
+        self.pfail("squad", "add", "x", "--max-workers", "0")
+        self.pfail("squad", "add", "!!!")
         out, _ = self.pm_fail("--json", *self.P, "squad", "add", "api")
         self.assertIn("error", out)
 
     def test_list_show_missing(self):
-        self.fail("squad", "list")
+        self.pfail("squad", "list")
         self.pm("squad", "add", "api")
         self.assertEqual(self.pj("squad", "list")["squads"][0]["name"], "api")
-        self.fail("squad", "show", "nope")
+        self.pfail("squad", "show", "nope")
 
     def test_update(self):
         self.two_squads()
@@ -75,20 +75,20 @@ class SquadCLITest(CLITestCase):
                          (None, None, []))
         self.assertIn("updated squad api",
                       self.pm("squad", "update", "api", "--status", "stopped"))
-        self.fail("squad", "update", "api")
-        self.fail("squad", "update", "api", "--status", "bogus")
-        self.fail("squad", "update", "nope", "--goal", "x")
+        self.pfail("squad", "update", "api")
+        self.pfail("squad", "update", "api", "--status", "bogus")
+        self.pfail("squad", "update", "nope", "--goal", "x")
 
     def test_remove(self):
         self.two_squads()
         self.pm("task", "add", "a", "A", "--squad", "api")
-        _, err = self.fail("squad", "remove", "api")
+        _, err = self.pfail("squad", "remove", "api")
         self.assertIn("open task", err)
         d = self.pj("squad", "remove", "api", "--force")
         self.assertEqual((d["removed"], d["unassigned"]), (True, ["a"]))
         self.assertIsNone(self.pj("task", "show", "a")["squad"])
         self.assertIn("removed squad ui", self.pm("squad", "remove", "ui"))
-        self.fail("squad", "remove", "ui")
+        self.pfail("squad", "remove", "ui")
 
     def test_assign(self):
         self.two_squads()
@@ -99,8 +99,8 @@ class SquadCLITest(CLITestCase):
         self.assertIn("a -> (supervisor)",
                       self.pm("squad", "assign", "a", "-"))
         self.assertIsNone(self.pj("task", "show", "a")["squad"])
-        self.fail("squad", "assign", "a", "nope")
-        self.fail("squad", "assign", "zz", "api")
+        self.pfail("squad", "assign", "a", "nope")
+        self.pfail("squad", "assign", "zz", "api")
 
     def test_which(self):
         self.two_squads()
@@ -113,7 +113,7 @@ class SquadCLITest(CLITestCase):
         self.assertIsNone(d["squad"])
         self.assertEqual(self.pm("squad", "which", "README.md").strip(),
                          "(supervisor)")
-        _, err = self.fail("squad", "which", "src/ui/a.js")
+        _, err = self.pfail("squad", "which", "src/ui/a.js")
         self.assertIn("dup", err)
         self.assertIn("ui", err)
 
@@ -132,12 +132,12 @@ class SquadCLITest(CLITestCase):
         self.assertEqual(d["squad"], "api")
         self.assertIn("squad: api", self.pm("task", "list"))
         self.assertIn("squad: api", self.pm("task", "show", "a"))
-        self.fail("task", "add", "b", "B", "--squad", "nope")
+        self.pfail("task", "add", "b", "B", "--squad", "nope")
         d = self.pj("task", "update", "a", "--squad", "ui")
         self.assertEqual(d["squad"], "ui")
         d = self.pj("task", "update", "a", "--squad", "-")
         self.assertIsNone(d["squad"])
-        self.fail("task", "update", "a", "--squad", "nope")
+        self.pfail("task", "update", "a", "--squad", "nope")
 
     def test_next_squad(self):
         self.two_squads()
@@ -155,7 +155,7 @@ class SquadCLITest(CLITestCase):
         self.assertEqual(self.pj("next", "--squad", "-")["squad"], "")
         self.assertIsNone(self.pj("next")["squad"])
         self.assertIn("[P1] a", self.pm("next", "--squad", "api"))
-        self.fail("next", "--squad", "nope")
+        self.pfail("next", "--squad", "nope")
 
     def test_status_squads(self):
         self.two_squads()
@@ -180,7 +180,7 @@ class SquadCLITest(CLITestCase):
         self.assertTrue(lines[1].strip().startswith("ui [idle]:"))
         self.assertIn("needs you 1 (b)", lines[1])
         self.assertIn("in progress: a", lines[3])
-        self.fail("status", "--squads", "--all")
+        self.pfail("status", "--squads", "--all")
         self.pm_fail("-p", "fresh", "status", "--squads")
         # Plain status is unchanged.
         self.assertIn("columns", self.pj("status"))

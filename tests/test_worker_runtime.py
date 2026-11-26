@@ -125,7 +125,7 @@ class WorkerCase(CLITestCase):
     def pm(self, *argv):
         return self.ok(*self.P, *argv)
 
-    def fail(self, *argv):
+    def pfail(self, *argv):
         return self.pm_fail(*self.P, *argv)
 
     def launch(self, *extra):
@@ -217,7 +217,7 @@ class WorkerLaunchTest(WorkerCase):
         self.assertIn("committed", logs["lines"])
         self.assertIn("fake runner started", self.pm("worker", "logs", "t1"))
         # Follow-up launch reuses the worktree once the run is finished.
-        self.fail("worker", "launch", "t1", "--brief", self.brief)
+        self.pfail("worker", "launch", "t1", "--brief", self.brief)
         self.pm("run", "finish", "t1", "--outcome", "failed")
         d2 = self.launch()
         self.assertEqual((d2["run"], d2["created_worktree"], d2["cwd"]),
@@ -268,7 +268,7 @@ class WorkerLaunchTest(WorkerCase):
         self.assertEqual((rec["action"], rec["applied"]), ("running", False))
         self.assertEqual(self.pj("task", "show", "t1")["status"],
                          "in_progress")
-        self.fail("worker", "launch", "t1", "--brief", self.brief, "--force")
+        self.pfail("worker", "launch", "t1", "--brief", self.brief, "--force")
         s = self.pj("worker", "stop", "t1")
         self.assertEqual((s["was_running"], s["signals"], s["stop_reason"]),
                          (True, ["SIGINT"], "stopped"))
@@ -365,38 +365,38 @@ class WorkerDryRunTest(WorkerCase):
         self.assertNotIn("bypassPermissions", " ".join(argv))
 
     def test_errors(self):
-        _, err = self.fail("worker", "launch", "t1", "--model", "opus",
+        _, err = self.pfail("worker", "launch", "t1", "--model", "opus",
                            "--brief", self.brief)
         self.assertIn("Agent tool", err)
-        _, err = self.fail("worker", "launch", "t1", "--model", "nope",
+        _, err = self.pfail("worker", "launch", "t1", "--model", "nope",
                            "--brief", self.brief)
         self.assertIn("no model", err)
         empty = os.path.join(self.tmp, "empty.txt")
         open(empty, "w").close()
-        _, err = self.fail("worker", "launch", "t1", "--model", "local",
+        _, err = self.pfail("worker", "launch", "t1", "--model", "local",
                            "--brief", empty)
         self.assertIn("brief is empty", err)
         self.pm("model", "add", "bare", "--provider", "command",
                 "--model-id", "x")
-        _, err = self.fail("worker", "launch", "t1", "--model", "bare",
+        _, err = self.pfail("worker", "launch", "t1", "--model", "bare",
                            "--brief", self.brief)
         self.assertIn("no command", err)
         self.pm("model", "add", "gone", "--provider", "command",
                 "--model-id", "x", "--option",
                 'command=["no-such-runner-xyz"]')
-        _, err = self.fail("worker", "launch", "t1", "--model", "gone",
+        _, err = self.pfail("worker", "launch", "t1", "--model", "gone",
                            "--brief", self.brief)
         self.assertIn("not found", err)
         self.pm("model", "add", "odd", "--provider", "command",
                 "--model-id", "x", "--runner", "aider")
-        _, err = self.fail("worker", "launch", "t1", "--model", "odd",
+        _, err = self.pfail("worker", "launch", "t1", "--model", "odd",
                            "--brief", self.brief)
         self.assertIn("pm worker knows", err)
         self.pm("model", "disable", "gone")
-        _, err = self.fail("worker", "launch", "t1", "--model", "gone",
+        _, err = self.pfail("worker", "launch", "t1", "--model", "gone",
                            "--brief", self.brief)
         self.assertIn("disabled", err)
-        _, err = self.fail("worker", "logs", "t1")
+        _, err = self.pfail("worker", "logs", "t1")
         self.assertIn("no pm worker", err)
         self.assertFalse(os.path.exists(self.wt()))
 

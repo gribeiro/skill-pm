@@ -1,0 +1,15 @@
+{
+  "manifest": 1,
+  "name": "hello",
+  "version": "1.0.0",
+  "description": "Example plugin: a command, an event hook, an API route and a board module.",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "provides": {
+    "commands": ["hello"],
+    "hooks": ["event:task_add"],
+    "routes": [{"method": "GET", "path": "greeted"}],
+    "static": ["hello.js"]
+  }
+}
