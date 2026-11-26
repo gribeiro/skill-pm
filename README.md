@@ -35,6 +35,9 @@ You intervene through the local board or the chat. Board edits go straight into 
 | `/pm merge <task>` | merge a task now (for `review` tasks when `auto_merge` is off) |
 | `/pm drop <task>` | delete a task and its branch (asks first) |
 | `/pm stop` | stop starting new workers |
+| `/pm squad-lead <name>: <goal>` | run as a squad's lead (started headless by `pm squad launch`, not typed by you) |
+
+**Squads.** A small goal runs as above, with one PM. A large goal that splits along component boundaries (own paths, a small interface between them) gets squads: `/pm` becomes the **supervisor**. It creates the squads with their scopes, seeds each one's tasks, launches a headless lead per squad (`pm squad launch`), watches them (`pm status --squads`, `pm squad ps`), answers their escalations, and merges each squad's branch into the base (`pm squad integrate`). Each lead runs the normal sprint loop on its own squad's tasks, merges its workers into `squad/<name>` (never the base, never pushed), and escalates cross-squad needs to the supervisor as supervisor-level tasks in the DB. A walkthrough is in `docs/squad-skill-dry-run.md`.
 
 ## The `pm` CLI
 
@@ -113,3 +116,7 @@ This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bi
 The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It lists tasks by column with sprint and project filters, and lets you change a task's status, priority, owner and notes; those edits are written to the DB directly, so there is nothing to sync. It only listens on loopback and has no authentication.
 
 **Squad boards.** For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you (blocked, in review or owned by you, as in `pm status --all`) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter. The JSON behind them is `GET /api/squads?project=`, `GET /api/squads/<project>/<name>` and `GET /api/tasks?project=&squad=` (`(supervisor)` for tasks in no squad).
+
+## Development
+
+`scripts/check.sh` compiles the package, runs the unit tests and a CLI smoke test. `scripts/board_shots.py --out DIR` screenshots the board with headless Chrome and writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels). It serves a throwaway DB seeded with demo data (`--tasks N`, default 40) or, with `--db PATH`, a temp copy of that DB, which it never opens or writes. `--path /squads` (repeatable) adds the same four shots of another page, prefixed with its name (`squads-desk-light.png`), and `--project NAME` picks the project. It needs Chrome (`$CHROME`, the standard macOS location, or `google-chrome`/`chromium` on `PATH`) and exits with code 2 without it. It uses only the standard library, cleans up Chrome, the server and its temp files even when interrupted, and is not part of `scripts/check.sh`.
