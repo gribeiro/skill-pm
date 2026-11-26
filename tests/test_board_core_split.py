@@ -13,7 +13,7 @@ CORE_EXPORTS = (
     "$", "ALL", "LANES", "LANE_LABEL", "NO_SPRINT", "OWNERS", "PRIORITIES",
     "SPRINT_PREFIX", "STATUS_LABEL", "SUPERVISOR", "ago", "api", "applyRoute",
     "bindVisibility", "boardEl", "byPriorityThenUpdated", "clearNotice",
-    "cssEscape", "el", "enc", "feature", "features", "findTask", "go", "hasSquads", "initRoute",
+    "cssEscape", "el", "enc", "eventKind", "eventKindSpec", "feature", "features", "findTask", "go", "hasSquads", "initRoute",
     "isEscalation", "needsProject", "needsYou", "parseRoute", "refresh", "routeUrl",
     "schedule", "setLive", "showNotice", "sprintMatch", "squadLabel",
     "squadRow", "state", "switchProject", "syncUrl", "ui", "when",

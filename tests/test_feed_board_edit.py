@@ -36,6 +36,7 @@ class TestBoardEditSource(unittest.TestCase):
 NODE = shutil.which("node")
 CORE_STUB = """
 export function feature() {}  // state.js's registry: not used here
+export function eventKindSpec() { return null; }
 export var ui = {};
 export var LANE_LABEL = {backlog: "Backlog", in_progress: "In progress",
                          review: "Review", blocked: "Blocked", done: "Done"};

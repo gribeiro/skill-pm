@@ -28,8 +28,14 @@ def read(name):
 
 
 def task_kinds():
+    """poll.js's TASK_KINDS plus every kind a module registers with
+    eventKind("kind", { task: true, ... }) (state.js)."""
     m = re.search(r"var TASK_KINDS = \[([^\]]*)\]", read("poll.js"))
-    return re.findall(r'"([a-z_]+)"', m.group(1))
+    kinds = re.findall(r'"([a-z_]+)"', m.group(1))
+    for name in board_files.MODULES:
+        code = re.sub(r"(?m)^\s*//.*$", "", read(name))  # not the examples in comments
+        kinds += re.findall(r'eventKind\("([a-z_]+)",\s*\{\s*task: true\b', code)
+    return kinds
 
 
 def logged_kinds():
@@ -38,7 +44,7 @@ def logged_kinds():
     consts = {"START": "run_start", "FINISH": "run_finish"}
     call = re.compile(r'(?:_log|log_event)\(\s*[\w.]+,\s*[\w."\[\]]+,\s*'
                       r'("([a-z_]+)"|START|FINISH|kind|"squad_" \+ kind)\s*,\s*([^,)]*)')
-    for path in glob.glob(os.path.join(PKG, "*.py")):
+    for path in glob.glob(os.path.join(PKG, "**", "*.py"), recursive=True):
         with open(path, encoding="utf-8") as f:
             src = f.read()
         for m in call.finditer(src):
@@ -143,6 +149,7 @@ export var state = {view: "board", squad: "", project: "demo", squadsFor: "demo"
 export var ui = {};
 export function enc(s) { return encodeURIComponent(s); }
 export function needsProject() { return false; }
+export function eventKindSpec() { return null; }
 export function squadRow(name) { return state.squadRows.filter(function (r) { return r.name === name; })[0] || null; }
 """
 

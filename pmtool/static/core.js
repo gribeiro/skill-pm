@@ -8,8 +8,9 @@
 export {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, OWNERS, PRIORITIES, SPRINT_PREFIX,
   STATUS_LABEL, SUPERVISOR, ago, boardEl, byPriorityThenUpdated, cssEscape, el,
-  enc, feature, features, findTask, hasSquads, isEscalation, needsProject,
-  needsYou, sprintMatch, squadLabel, squadRow, state, ui, when
+  enc, eventKind, eventKindSpec, feature, features, findTask, hasSquads,
+  isEscalation, needsProject, needsYou, sprintMatch, squadLabel, squadRow, state,
+  ui, when
 } from "/state.js";
 export { api, clearNotice, setLive, showNotice } from "/api.js";
 export { applyRoute, go, initRoute, parseRoute, routeUrl, syncUrl } from "/route.js";

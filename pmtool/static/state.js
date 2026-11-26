@@ -66,6 +66,23 @@ export function feature(spec) {
   FEATURES.push(spec);
 }
 
+// ------------------------------------------------------------ event kinds
+
+// A feature that logs event kinds of its own registers them here, from its
+// module, instead of adding to poll.js's TASK_KINDS or feed.js's switch:
+//   eventKind("widget_add", { task: true,
+//     sentence: function (d, T, ev) { return ["Added a widget to ", T]; } });
+// task: true means the event changes nothing but its task's row (poll.js
+// refetches just that task); sentence returns the Activity feed's parts as
+// feed.js's eventParts does (strings, and T for the task's title link).
+var EVENT_KINDS = {};
+
+export function eventKind(kind, spec) { EVENT_KINDS[kind] = spec || {}; }
+
+export function eventKindSpec(kind) {
+  return Object.prototype.hasOwnProperty.call(EVENT_KINDS, kind) ? EVENT_KINDS[kind] : null;
+}
+
 export function features(key) {
   var order = key ? key + "Order" : "order";
   function rank(f) { return typeof f[order] === "number" ? f[order] : f.order; }

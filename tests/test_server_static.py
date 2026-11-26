@@ -327,9 +327,16 @@ class TestActivityFeed(ServerTestCase):
         self.assertIn("board_edit", kinds)
         self.assertIn("push_failed", kinds)
         _, js = self.request("GET", "/feed.js")
+        # Or registered with a sentence from a feature's own module.
+        registered = set()
+        for name in MODULES:
+            registered.update(re.findall(
+                r'eventKind\("([a-z_]+)",[^;]*?\bsentence:',
+                re.sub(r"(?m)^\s*//.*$", "", board_files.read(name)), re.S))
         for kind in sorted(kinds):
             with self.subTest(kind=kind):
-                self.assertTrue(('case "%s":' % kind).encode() in js, kind)
+                self.assertTrue(('case "%s":' % kind).encode() in js
+                                or kind in registered, kind)
 
     def test_sheet_uses_the_feed_sentences(self):
         _, detail = self.request("GET", "/detail.js")

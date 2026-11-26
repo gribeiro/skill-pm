@@ -1,12 +1,10 @@
-"""The API route table (pmtool/routes/): discovery, dispatch of any method,
-the generated docstring table and README coverage."""
+"""The API route table (pmtool/routes/): discovery, dispatch of any method
+and the generated docstring table."""
 import os
 import re
 
 from pmtool import routes, server
 from tests.test_server import ServerTestCase
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class TestTable(ServerTestCase):
@@ -18,14 +16,14 @@ class TestTable(ServerTestCase):
         keys = [(r.method, r.segments) for r in routes.table()]
         self.assertEqual(len(keys), len(set(keys)))
 
-    def test_docstring_and_readme_list_every_route(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = f.read()
+    def test_docstring_lists_every_route(self):
+        # Generated from the registrations, so it can't miss one. (The
+        # README's table is prose for people and isn't forced to list every
+        # route: a required row there would be a shared list again.)
         for r in routes.table():
             with self.subTest(route=r):
                 self.assertRegex(server.__doc__, r"(?m)^    %s +/api/%s(?![\w/])"
                                  % (r.method, re.escape(r.path)))
-                self.assertIn("`%s /api/%s" % (r.method, r.path), readme)
 
     def test_a_new_route_module_needs_no_server_change(self):
         # What a feature's routes/<feature>.py does, minus the file.
