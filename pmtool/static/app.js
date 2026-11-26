@@ -1,7 +1,11 @@
 // PM local board: a kanban view over `pm serve`'s JSON API.
 // Vanilla JS, no dependencies, no build step. This bootstrap wires the
 // modules together and starts polling:
-//   core.js    state, api(), routing, fetching, polling, shared helpers
+//   core.js    a facade: the view modules import everything below from it
+//     state.js   state, constants, DOM/format helpers, the `ui` hooks
+//     api.js     api() and the status UI (live dot, notice bar)
+//     route.js   routing between /, /squads and /squad/<name>, routeUrl()
+//     poll.js    fetching tasks/sprints/projects, the events poll, visibility
 //   board.js   header pickers, lanes, cards, drag and drop
 //   detail.js  the task detail sheet and edit() (optimistic writes)
 //   squads.js  the /squads overview and the squad filter
@@ -12,7 +16,10 @@
 //   filter.js  search and quick filters (?q=&pri=&owner=), `/` to search
 //   keys.js    keyboard: Move menu, arrow keys, roving Tab stop, skip link, `?`
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
+//   deps.js    the detail sheet's Depends on / Blocks lists
 //   reconcile.js  keeping nodes across renders; the "ago" labels
+// Classic scripts, not modules: theme.js (the System/Light/Dark switch, run
+// in <head> before the first paint) and stale.js (the "server is older" banner).
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
   ui, $

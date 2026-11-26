@@ -121,8 +121,27 @@ class TestNeedsYouStrip(ServerTestCase):
                       re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
-        for part in (b'"done"', b'"blocked"', b'"review"', b'"you"'):
+        for part in (b'"done"', b'"blocked"', b'"review"', b'"you"',
+                     b"isEscalation(t)"):
             self.assertIn(part, body)
+        m = re.search(rb"export function isEscalation\(t\) \{(.*?)\n\}", js,
+                      re.S)
+        self.assertIsNotNone(m)
+        for part in (b'"blocked"', b'"pm"'):
+            self.assertIn(part, m.group(1))
+
+    def test_escalation_badge_on_cards_and_in_the_sheet(self):
+        _, js = self.request("GET", "/needs.js")
+        self.assertIn(b"export function escalationBadge(t)", js)
+        self.assertIn(b'"Escalation: waiting on the PM"', js)
+        self.assertIn(b'el("span", "escalation-badge", "Escalation")', js)
+        _, board = self.request("GET", "/board.js")
+        self.assertIn(b"escalationBadge(t)", board)
+        _, detail = self.request("GET", "/detail.js")
+        self.assertIn(b"ESCALATION_TITLE", detail)
+        self.assertIn(b'"escalation"', detail)
+        _, css = self.request("GET", "/app.css")
+        self.assertIn(b'.needs-badge[data-reason="escalation"]', css)
 
 
 class TestRunBadges(ServerTestCase):

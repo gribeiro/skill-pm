@@ -159,16 +159,18 @@ def cmd_integrate(ctx, args):
     push = None
     if proj.get("auto_push") and not args.no_push:
         push = cli._push_base(ctx, root, base, None, r)
+    before = _ready_slugs(ctx)
     db.log_event(ctx.conn, ctx.project, "squad_integrate", None, {
         "squad": sq["name"], "branch": sbranch, "base": base,
         "merge_sha": r["merge_sha"], "head_before": r["head_before"],
         "commits": rv["commits"], "files": len(rv["files"]),
         "tests": tests, "push": push, "warnings": r["warnings"]})
+    released, rlines = _released(ctx, before)
     data = {"project": ctx.project, "squad": sq["name"], "branch": sbranch,
             "base": base, "merge_sha": r["merge_sha"],
             "head_before": r["head_before"], "tests": tests,
             "review": review, "branch_kept": True,
-            "warnings": r["warnings"], "push": push}
+            "warnings": r["warnings"], "push": push, "released": released}
     if tests is None:
         ttext = "tests skipped" if args.no_tests else "no test_cmd"
     else:
@@ -178,8 +180,36 @@ def cmd_integrate(ctx, args):
                           len(rv["files"]), ttext, sbranch)]
     if push and push["pushed"]:
         lines.append("pushed %s to %s" % (base, push["remote"]))
+    lines += rlines
     lines += ["warning: " + w for w in r["warnings"]]
     return data, "\n".join(lines)
+
+
+def _ready_slugs(ctx):
+    return {t["slug"]: t.get("squad")
+            for t in db.ready_tasks(ctx.conn, ctx.project, sprint="*")}
+
+
+def _released(ctx, before):
+    """Tasks that became ready since ``before`` (:func:`_ready_slugs`), by
+    squad (:data:`squads.SUPERVISOR` for none or a removed squad), and a
+    text line per squad with a resume hint when its lead isn't running."""
+    records = {s["name"]: s for s in squads.list_squads(ctx.conn,
+                                                        ctx.project)}
+    released = {}
+    for slug, squad in _ready_slugs(ctx).items():
+        if slug not in before:
+            key = squad if squad in records else squads.SUPERVISOR
+            released.setdefault(key, []).append(slug)
+    lines = []
+    for name in sorted(released):
+        released[name].sort()
+        line = "released: %s: %s" % (name, ", ".join(released[name]))
+        sq = records.get(name)
+        if sq is not None and not squads.lead_running(sq):
+            line += " (resume: %s)" % squads.resume_cmd(sq)
+        lines.append(line)
+    return released, lines
 
 
 def register(ssub):

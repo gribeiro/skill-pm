@@ -77,10 +77,18 @@ export function when(iso) {
   return t ? new Date(t).toLocaleString() : (iso || "");
 }
 
+// db.needs_you: not done, and in review, owned by you, or blocked with an
+// owner other than pm (that one is an escalation, see isEscalation()).
 export function needsYou(t) {
-  // cli._needs_you: not done, and blocked, in review, or owned by you.
   if (t.status === "done") return false;
-  return t.status === "blocked" || t.status === "review" || t.owner === "you";
+  if (t.status === "review" || t.owner === "you") return true;
+  return t.status === "blocked" && !isEscalation(t);
+}
+
+// db.is_escalation: blocked with owner pm, so it waits on the PM (a squad
+// lead's supervisor), not on you.
+export function isEscalation(t) {
+  return t.status === "blocked" && t.owner === "pm";
 }
 
 export function sprintMatch(t) {

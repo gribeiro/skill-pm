@@ -6,8 +6,15 @@ import { ALL, enc, needsProject, state, ui } from "/state.js";
 
 // ------------------------------------------------------------ routing
 
+// location.pathname with leading slashes collapsed: a page opened at
+// //?project=x has the path "//", and history.replaceState() rejects a
+// "//..." URL (it reads as another host), so URLs are rebuilt from this.
+function pagePath() {
+  return window.location.pathname.replace(/^\/{2,}/, "/");
+}
+
 export function parseRoute() {
-  var path = window.location.pathname;
+  var path = pagePath();
   if (/^\/squads\/?$/.test(path)) return { view: "squads", squad: ALL };
   var m = /^\/squad\/([^\/]+)\/?$/.exec(path);
   if (m) {
@@ -18,9 +25,14 @@ export function parseRoute() {
   return { view: "board", squad: ALL };
 }
 
+// The URL of a view, as in-page navigation leaves it: board views carry the
+// active search/quick filters (filter.js registers ui.withFilters, so core
+// doesn't import filter.js); /squads never does, as its filter row is hidden.
 export function routeUrl(view, squad) {
   var path = view === "squads" ? "/squads" : squad !== ALL ? "/squad/" + enc(squad) : "/";
-  return path + (state.project ? "?project=" + enc(state.project) : "");
+  var search = state.project ? "?project=" + enc(state.project) : "";
+  if (view !== "squads" && ui.withFilters) search = ui.withFilters(search);
+  return path + search;
 }
 
 export function syncUrl() {

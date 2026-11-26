@@ -1,14 +1,14 @@
 // PM local board: the header pickers, the lanes, the cards and drag and drop.
 import {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, SPRINT_PREFIX, STATUS_LABEL, SUPERVISOR,
-  ago, boardEl, byPriorityThenUpdated, el, findTask, hasSquads,
+  ago, boardEl, byPriorityThenUpdated, el, findTask, hasSquads, isEscalation,
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
 import { taskMatches } from "/filter.js";
 import { moveButton } from "/keys.js";
-import { badge, needsReason, reasonKey, renderNeedsStrip } from "/needs.js";
+import { badge, escalationBadge, needsReason, reasonKey, renderNeedsStrip } from "/needs.js";
 import { notifyBoard, syncChildren } from "/reconcile.js";
 import { runChips, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
@@ -215,7 +215,7 @@ function cardNode(t, deps, cache) {
   var key = JSON.stringify([
     t.updated, t.title, t.priority, t.notes, t.owner, t.branch, t.slug, t.status,
     t.project, t.sprint, t.squad, !!state.pending[t.id], needsYou(t), needsReason(t),
-    reasonKey(t), runLabel(t), waits, state.project === ALL,
+    reasonKey(t), isEscalation(t), runLabel(t), waits, state.project === ALL,
     state.sprint === ALL && !!state.sprints.length, state.squad === ALL && hasSquads()
   ]);
   var c = cards[t.id];
@@ -279,7 +279,9 @@ function card(t, waits) {
   var head = el("div", "head");
   if (t.priority) head.append(el("span", "pri " + t.priority, t.priority));
   head.append(h3);
+  var esc = you ? null : escalationBadge(t);
   if (you) head.append(badge(t));
+  else if (esc) head.append(esc);
   c.append(head);
   if (t.notes) c.append(el("p", "note", t.notes));
   var runs = runChips(t);
@@ -306,7 +308,7 @@ function card(t, waits) {
   meta.append(moveButton(t));
   // Hidden, but still read as the title button's description.
   var desc = el("span", null, (t.priority ? t.priority + ", " : "") + (LANE_LABEL[t.status] || t.status) +
-                ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : "") + runLabel(t));
+                ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : esc ? ", " + esc.title.toLowerCase() : "") + runLabel(t));
   desc.id = "card-d" + n;
   desc.hidden = true;
   c.append(meta, desc);

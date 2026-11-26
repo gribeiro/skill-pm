@@ -1,9 +1,9 @@
 // PM local board: why a task needs you, the `pm status` ranking, and the
 // "Needs you" strip above the lanes. The predicate itself is needsYou() in
-// core.js (it mirrors cli._needs_you); this module only imports core.js.
-import { ALL, ago, cssEscape, el, needsYou, state, when } from "/core.js";
+// state.js (it mirrors db.needs_you); this module only imports core.js.
+import { ALL, ago, cssEscape, el, isEscalation, needsYou, state, when } from "/core.js";
 
-// cli._NEEDS_YOU_RANK: blocked first, then review, then the rest.
+// db.NEEDS_YOU_RANK: blocked first, then review, then the rest.
 var RANK = { blocked: 0, review: 1, in_progress: 2, backlog: 3 };
 
 // The reason shown on badges: "Blocked", "Review" or "Assigned to you".
@@ -34,6 +34,15 @@ export function byNeedsRank(a, b) {
 export function badge(t) {
   var b = el("span", "needs-badge", needsReason(t));
   b.dataset.reason = reasonKey(t);
+  return b;
+}
+
+// A blocked task with owner pm: not a needs-you badge, it waits on the PM.
+export var ESCALATION_TITLE = "Escalation: waiting on the PM";
+export function escalationBadge(t) {
+  if (!isEscalation(t)) return null;
+  var b = el("span", "escalation-badge", "Escalation");
+  b.title = ESCALATION_TITLE;
   return b;
 }
 

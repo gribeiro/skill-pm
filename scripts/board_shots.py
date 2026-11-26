@@ -413,7 +413,10 @@ def seed(conn, n_tasks=40, project=DEMO_PROJECT):
         status = db.STATUSES[i % len(db.STATUSES)]
         fields = {"status": status}
         if status == "blocked":
-            fields["notes"] = "Waiting on a decision from you."
+            owner = db.OWNERS[(i // 2) % len(db.OWNERS)]
+            fields["notes"] = ("Escalated: waiting on the PM."
+                               if owner == "pm"
+                               else "Waiting on a decision from you.")
         if status in ("in_progress", "review"):
             fields["branch"] = "pm/" + slug
         db.update_task(conn, project, slug, **fields)
