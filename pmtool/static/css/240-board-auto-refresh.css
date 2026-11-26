@@ -3,7 +3,7 @@
    lose something (a dialog, a menu, typed text). Bottom left, clear of the
    undo toast in the middle; above the lane bar on a phone. */
 /* contrast: fg on card text: the "new version" note */
-.refresh-ready { position: fixed; z-index: 22; left: 16px; bottom: 16px; max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 13px; }
+.refresh-ready { position: fixed; z-index: 22; left: 16px; bottom: 16px; max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: var(--text-sm); }
 .refresh-ready button { min-height: 28px; flex: none; }
 @media (max-width: 640px) {
   .refresh-ready { right: 16px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); justify-content: space-between; }

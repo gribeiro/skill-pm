@@ -1,29 +1,30 @@
 /* New task (create.js): the dialog, the Backlog lane's "+" and, on a phone,
    a "New task" button at the bottom right. */
-dialog#create { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); }
-dialog#create::backdrop { background: rgb(0 0 0 / 0.35); }
-.create .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.create .field > label { font-size: 12px; font-weight: 600; color: var(--muted); }
-.create input[type="text"] { font: inherit; font-size: 14px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; width: 100%; min-height: 32px; }
-.create input.mono { font-family: var(--font-mono); font-size: 13px; }
-.create input[type="text"]:hover, .create textarea:hover { border-color: var(--muted); }
+dialog#create { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-4); }
+dialog#create::backdrop { background: var(--backdrop); }
+.create .field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.create .field > label { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
+.create input[type="text"] { font: inherit; font-size: var(--text-md); color: var(--fg); background: var(--card); border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: var(--space-1-5) var(--space-2); width: 100%; min-height: 32px; }
+.create input.mono { font-family: var(--font-mono); font-size: var(--text-sm); }
+.create input[type="text"]:hover, .create textarea:hover { border-color: var(--border-hover); }
 .create textarea::placeholder { color: var(--muted); opacity: 1; }
 .create select { width: 100%; min-height: 32px; }
-.create [aria-invalid="true"] { border-color: var(--error); }
-.create code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.create [aria-invalid="true"] { border-color: var(--danger); }
+.create code { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .create .controls { align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.field-error { margin: 0; font-size: 12px; color: var(--error); overflow-wrap: anywhere; }
-.field-error::before { content: "! "; font-weight: 700; }
-.create-confirm { border: 1px solid var(--error); background: var(--error-soft); color: var(--error); border-radius: var(--radius); padding: 8px 10px; }
-.create-confirm p { font-size: 13px; font-weight: 600; }
-.create-confirm .row { margin-top: 6px; }
+.field-error { margin: 0; font-size: var(--text-xs); color: var(--danger); overflow-wrap: anywhere; }
+.field-error::before { content: "! "; font-weight: var(--weight-bold); }
+.create-confirm { border: var(--border-width) solid var(--danger); background: var(--danger-soft); color: var(--danger); border-radius: var(--radius); padding: var(--space-2) 10px; }
+.create-confirm p { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.create-confirm .row { margin-top: var(--space-1-5); }
 .create-actions { flex-wrap: wrap; margin-top: 0; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+/* The primary button: one per dialog or form, the accent fill. */
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: var(--weight-semibold); }
 button.primary:hover { border-color: var(--fg); }
 .create-actions button { min-height: 32px; }
 .lane h2:has(> .lane-add) { justify-content: flex-start; align-items: center; }
 .lane h2:has(> .lane-add) > b + span { margin-left: auto; }
-.lane-add { flex: none; min-width: 24px; min-height: 24px; padding: 0 6px; font-size: 16px; line-height: 1; font-weight: 600; color: var(--muted); background: transparent; letter-spacing: 0; writing-mode: horizontal-tb; margin-block: -4px; }
+.lane-add { flex: none; min-width: 24px; min-height: 24px; padding: 0 var(--space-1-5); font-size: var(--text-lg); line-height: 1; font-weight: var(--weight-semibold); color: var(--muted); background: transparent; letter-spacing: 0; writing-mode: horizontal-tb; margin-block: -4px; }
 .lane-add:hover { color: var(--fg); background: var(--card); }
 .lane.is-empty h2 > b + span { margin-left: 0; }
 .card.just-added { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
@@ -34,8 +35,8 @@ button.primary:hover { border-color: var(--fg); }
   .create-actions button { min-height: 44px; }
   .create-actions { justify-content: flex-start; }
   #create-hint { display: none; }
-  .new-task-fab { position: fixed; z-index: 4; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 16px; border-radius: 24px; font-size: 15px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
-  .new-task-fab span { font-size: 20px; line-height: 1; }
+  .new-task-fab { position: fixed; z-index: var(--z-fab); right: var(--space-4); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 48px; padding: 0 var(--space-4); border-radius: var(--radius-pill); font-size: 15px; font-weight: var(--weight-semibold); background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-3); }
+  .new-task-fab span { font-size: var(--text-2xl); line-height: 1; }
   main .wrap { padding-bottom: 88px; }
 }
 @media (pointer: coarse) {

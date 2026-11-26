@@ -6,8 +6,8 @@
 /* contrast: muted on card text: request meta, option descriptions */
 /* contrast: fg on lane text: the quoted request */
 /* contrast: accent on accent-fg text: the count on the phone's Ask the PM button */
-dialog#ask { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); }
-dialog#ask::backdrop { background: rgb(0 0 0 / 0.35); }
+dialog#ask { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-4); }
+dialog#ask::backdrop { background: var(--backdrop); }
 .ask-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ask-body p { margin: 0; }
 .ask .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -73,14 +73,14 @@ dialog#ask::backdrop { background: rgb(0 0 0 / 0.35); }
 /* Requests: header button and panel */
 .requests-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; flex: none; }
 .requests-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.requests-panel { position: absolute; z-index: 6; top: 100%; right: 16px; width: min(420px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow: auto; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--sheet-shadow); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.requests-panel { position: absolute; z-index: var(--z-drawer); top: 100%; right: var(--space-4); width: min(420px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow: auto; background: var(--card); color: var(--fg); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-3); padding: 10px; display: flex; flex-direction: column; gap: var(--space-2); }
 .requests-head { display: flex; align-items: center; gap: 8px; }
 .requests-head h2 { margin: 0; font-size: 15px; flex: 1; }
 .requests-head .primary { min-height: 32px; }
 .req-row { width: 100%; text-align: left; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px 8px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); min-height: 44px; font: inherit; }
 .req-row:hover { border-color: var(--border); }
 .req-row.needs { border-color: var(--you); }
-.req-state { justify-self: start; font-size: 12px; font-weight: 600; padding: 0 6px; border-radius: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.req-state { justify-self: start; font-size: var(--text-xs); font-weight: var(--weight-semibold); padding: 0 var(--space-1-5); border-radius: var(--radius-pill); color: var(--muted); overflow-wrap: anywhere; }
 .req-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .req-meta { font-size: 12px; color: var(--muted); }
 .requests-empty { color: var(--muted); padding: 6px 2px; }
@@ -94,7 +94,7 @@ dialog#ask::backdrop { background: rgb(0 0 0 / 0.35); }
   /* No room in the phone header: the Ask the PM button carries the count
      and the box lists the requests. */
   #requests-toggle, .requests-panel { display: none !important; }
-  .new-task-fab .count { font-family: var(--font-mono); font-size: 12px; background: var(--accent-fg); color: var(--accent); border-radius: 10px; padding: 0 6px; }
+  .new-task-fab .count { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--accent-fg); color: var(--accent); border-radius: var(--radius-pill); padding: 0 var(--space-1-5); }
   .ask textarea, .ask select, .ask-other { font-size: 16px; }
   .ask-actions button, .requests-head .primary { min-height: 44px; }
   .ask-opt { min-height: 44px; }
