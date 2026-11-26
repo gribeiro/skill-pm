@@ -273,7 +273,7 @@ function card(t, waits) {
   title.tabIndex = -1;
   title.dataset.id = t.id;
   title.setAttribute("aria-haspopup", "dialog");
-  title.setAttribute("aria-keyshortcuts", "Enter Shift+ArrowLeft Shift+ArrowRight");
+  title.setAttribute("aria-keyshortcuts", "Enter Shift+ArrowLeft Shift+ArrowRight S P A Shift+F10");
   title.setAttribute("aria-describedby", "card-d" + n);
   c.setAttribute("aria-labelledby", title.id);
   var h3 = el("h3", null);
