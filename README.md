@@ -290,7 +290,7 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 
 `?` opens the full list on the board.
 
-- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task).
+- **Anywhere:** `/` focuses search; `Esc` clears the search box or closes a dialog or menu; `?` shows the shortcuts; `C` opens the New task form (in it, `Ctrl+Enter` or `⌘+Enter` creates the task); `G` then `S` opens [Settings](#settings).
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes. Only one card's title and Move button are in the Tab order.
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
@@ -314,18 +314,28 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 
 `/api/info` reports a `build` fingerprint of the code the server started with (`/api/build` adds the code on disk and `stale`). `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and so do `pm merge` and `pm squad integrate` after a merge into the base (`board: {restarted, url, reason}` in their output; `--no-serve` skips it). The page then reloads itself once nothing would be lost (no dialog, menu or typed text, and you idle for a few seconds), keeping the URL, scroll, sprint and focused card; until then it shows "A new version of the board is ready" with a Reload button. "The board server is out of date" shows only when the server stays older than the files with nothing to restart it; then run `pm serve --ensure`.
 
+### Settings
+
+`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has four sections, each also at `/settings/<section>`:
+
+- **Project:** every `pm project set` field for the project picked in the header (goal, base branch, test command, conventions, merge without asking, push after each merge, pull requests, workers at once, worker model, and how many days done tasks stay before they are archived). Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions.
+- **Board:** the theme and "Show closed sprints" (the same choices as the header's, kept in this browser).
+- **Models:** the [model registry](#models-and-api-keys): each model's provider, model id, whether it is on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR") and the last Test result; add or edit one (provider picker, OpenAI / Ollama / LM Studio presets, Fetch models, an environment variable instead of a key), Test it, turn it on or off, remove it, or "Use for workers". The API key field is write-only: the key is sent once to `PUT /api/models/<name>/key`, the field is cleared, and only its last 4 characters are shown after that. The page says where it is stored (the macOS Keychain, or a private file next to the database).
+- **Server:** the address, database, build and process of the running `pm serve`, and where keys are stored.
+
 ### Squad pages
 
 For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you, its escalations (a count next to needs-you and a list that opens each task) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter.
 
 ### JSON API
 
-All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/squad/<name>` all serve the same page.
+All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>` and `/settings[/<section>]` all serve the same page.
 
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects |
 | `GET /api/projects/<name>` | one project |
+| `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
 | `GET /api/tasks?project=&status=&squad=` | tasks; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
 | `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
 | `GET /api/events?project=&since=&limit=` | events with id > `since` |
@@ -342,7 +352,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads` and `/sq
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones |
 | `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
-| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}` |
+| `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500) |
 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
@@ -484,9 +494,10 @@ All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed o
 
 ## Development
 
-- **`scripts/check.sh`** compiles the package, runs the unit tests and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose unittest output. Run it before committing.
+- **`scripts/check.sh`** compiles the package, runs the unit tests in parallel (with `scripts/run_tests.py`) and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose output; `CHECK_JOBS=N` sets the number of test processes and `CHECK_SERIAL=1` runs the tests in one process. Run it before committing.
+- **`scripts/run_tests.py [NAME ...] [--jobs N] [--serial] [-v] [--slowest N]`** runs the tests. With no NAME it runs every `tests/test_*.py` (new files are picked up automatically), in child processes, `--jobs` (default: the core count) at a time: one per test class, a big class split into chunks and quick classes grouped, slowest first (the times are remembered in the system temp directory). Each child gets its own `TMPDIR`, `PM_DB`, `PM_HOME` and working directory, even if the caller set none. Failures are printed in full with the test id, then the 10 slowest tests and a summary line with the number of tests run; it exits 1 on any failure or error. `--serial` runs everything in one process, like `python3 -m unittest discover -s tests`. A NAME runs just that module, class or test, e.g. `scripts/run_tests.py test_cli` or `scripts/run_tests.py test_cli.ProjectTest.test_set_show_list`.
 - **Changelog entries** go in `changes/<task-slug>.md` (one or more `- ` bullets), not in `CHANGELOG.md`, so parallel branches never conflict there. **`scripts/changelog.py check|preview|collect`** validates the fragments (a `scripts/check.sh` step), shows `[Unreleased]` with them, or moves them into `CHANGELOG.md` at release time. `CONTRIBUTING.md` lists where every other kind of addition goes.
-- **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `python3 -m unittest discover -s tests`. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
+- **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `scripts/run_tests.py` (parallel), `scripts/run_tests.py --serial` or `python3 -m unittest discover -s tests` (serial), or one module with `scripts/run_tests.py test_cli`. Tests must not depend on each other, on fixed ports (bind port 0), on shared temp paths or on the cwd, since they run side by side. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
 - **`scripts/contrast_check.py [--css PATH]`** reads the colour tokens in `pmtool/static/app.css` (and any `:root` block in `pmtool/static/css/*.css`) and checks the WCAG contrast of each foreground/background pair the board uses in both themes (4.5:1 for text, 3:1 for borders and focus rings); it exits 1 on a failure. `tests/test_contrast.py` runs it. Pairs come from its `PAIRS` list plus `/* contrast: fg on bg text|ui: note */` comments in the feature stylesheets.
 - **`scripts/board_shots.py --out DIR`** screenshots the board with headless Chrome. It is not part of `scripts/check.sh`.
   - It writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels).

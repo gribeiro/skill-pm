@@ -44,6 +44,7 @@ DEFAULT_BASE = {"anthropic": "https://api.anthropic.com/v1",
 ANTHROPIC_VERSION = "2023-06-01"
 TEST_TIMEOUT = 5.0
 MAX_RESPONSE = 1024 * 1024
+MAX_LISTED = 500
 _SECRET_OPTION = re.compile(r"key|token|secret|passw|auth|credential", re.I)
 
 
@@ -291,7 +292,8 @@ def test_model(conn, name, timeout=None):
       openai-compatible; ``x-api-key`` + ``anthropic-version`` for
       anthropic), ``timeout`` seconds, http/https only, redirects only to
       the same origin; ``model_listed`` = whether ``model_id`` is among the
-      returned ids. A local (loopback) server may need no key.
+      returned ids, ``model_ids`` = those ids (sorted, at most
+      ``MAX_LISTED``). A local (loopback) server may need no key.
     """
     if timeout is None:
         timeout = TEST_TIMEOUT
@@ -404,4 +406,8 @@ def _http_test(m, key, timeout, out):
     out["ok"] = True
     out["model_listed"] = m["model_id"] in ids
     out["models_seen"] = len(ids)
+    # The ids themselves (sorted, at most MAX_LISTED) for the board's
+    # "Fetch models" list; older clients ignore the key.
+    out["model_ids"] = sorted({i for i in ids if isinstance(i, str) and
+                               0 < len(i) <= 200})[:MAX_LISTED]
     return out
