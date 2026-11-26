@@ -203,7 +203,8 @@ class TestSquadPages(SquadServerTestCase):
         for needle in (b'id="squads-view"', b'id="squad"',
                        b'href="/squads"', b'id="squads-empty"'):
             self.assertIn(needle, html)
-        _, js = self.request("GET", "/app.js")
+        js = b"".join(self.request("GET", "/%s.js" % m)[1]
+                      for m in ("app", "core", "board", "squads"))
         for needle in (b"/api/squads", b"&squad=", b"pushState",
                        b"popstate"):
             self.assertIn(needle, js)
