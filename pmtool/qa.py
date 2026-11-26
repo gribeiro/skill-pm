@@ -1,0 +1,317 @@
+"""QA at sprint end: a per-project option and the QA task it generates.
+
+The option lives in project-scoped prefs (no migration; see
+``docs/storage.md``):
+
+``qa.enabled``  ``true``/``false``: create a QA task at each sprint close
+``qa.squad``    the QA squad's name (default ``qa``)
+
+The squad's scope is the squad's own ``scope`` field. Turning QA on
+(:func:`configure`, ``pm project set --qa``) creates the squad if it is
+missing, or adopts an existing squad of that name; turning it off keeps the
+squad and its history. Setting ``qa.enabled`` through ``PUT /api/prefs``
+works too: the squad is then created at the next sprint close.
+
+:func:`plan_after_close` (called by ``pm sprint close``) adds the task
+``qa-<sprint-slug>`` for the QA squad in the next planned sprint (creating
+one if there is none), with a generated brief. It is idempotent and skips a
+sprint that delivered nothing but QA tasks. Standard library only.
+"""
+
+import os
+import re
+import shlex
+
+from pmtool import db, prefs, squads
+
+DEFAULT_SQUAD = "qa"
+DEFAULT_SCOPE = ["tests/qa/**", "docs/qa/**", "scripts/qa/**"]
+DEFAULT_GOAL = ("QA at every sprint end: verify each delivered task's done "
+                "definition on the base branch, use the product as a user "
+                "would, re-run earlier QA scripts, file bugs as "
+                "supervisor-level tasks labelled qa + bug, and write a "
+                "report. Never edits product code.")
+CHECKLIST_PATH = "docs/qa/checklist.md"
+TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "templates", "qa_checklist.md")
+KEY_ENABLED = "qa.enabled"
+KEY_SQUAD = "qa.squad"
+LABEL = "qa"
+# Caps that keep a generated brief well under the 16 KiB body limit.
+_MAX_DONE_DEF = 600
+_MAX_BRIEF = 12000
+
+_SHA_IN_NOTES = re.compile(r"Merged into \S+ \(([0-9a-f]{7,40})\)")
+_DONE_DEF = re.compile(r"\b(done (?:when|definition)\b|done:)", re.I)
+
+
+def checklist_template():
+    """The built-in generic checklist (Markdown)."""
+    with open(TEMPLATE, encoding="utf-8") as f:
+        return f.read()
+
+
+def report_path(sprint_name):
+    """Repo-relative path of a sprint's QA report."""
+    return "docs/qa/%s.md" % db.slugify(sprint_name)
+
+
+def task_slug(sprint_name):
+    return "qa-" + db.slugify(sprint_name)
+
+
+# ---------------------------------------------------------------- setting
+
+def settings(conn, project):
+    """``{enabled, squad, scope, squad_exists}`` for ``project``. ``scope``
+    is the squad's scope, or the default one while the squad is missing."""
+    exists = db.get_project(conn, project) is not None
+    p = prefs.get_prefs(conn, project) if exists else {}
+    name = db.slugify(str(p.get(KEY_SQUAD) or "")) or DEFAULT_SQUAD
+    sq = squads.get_squad(conn, project, name) if exists else None
+    return {"enabled": p.get(KEY_ENABLED) is True,
+            "squad": name,
+            "scope": list(sq["scope"]) if sq else list(DEFAULT_SCOPE),
+            "squad_exists": sq is not None}
+
+
+def ensure_squad(conn, project, name, scope=None):
+    """The QA squad ``name``, created (default goal; ``scope`` or the
+    default scope) if missing; an existing one is adopted, and its scope
+    replaced only when ``scope`` is given. Returns ``(squad, created)``."""
+    sq = squads.get_squad(conn, project, name)
+    if sq is None:
+        sq = squads.add_squad(conn, project, name, goal=DEFAULT_GOAL,
+                              scope=list(scope or DEFAULT_SCOPE))
+        return sq, True
+    if scope is not None and list(sq["scope"]) != list(scope):
+        sq = squads.update_squad(conn, project, sq["name"], scope=list(scope))
+    return sq, False
+
+
+def configure(conn, project, enabled=None, squad=None, scope=None):
+    """Apply ``pm project set --qa/--no-qa --qa-squad --qa-scope``.
+
+    ``enabled`` None leaves the switch as it is. ``squad`` names the QA
+    squad (adopted if it exists, else created when QA is on). ``scope``
+    replaces the squad's globs; it needs QA on or the squad to exist.
+    Returns :func:`settings` plus ``created_squad`` (bool)."""
+    if scope is not None:
+        scope = squads._check_scope(list(scope))
+        if not scope:
+            raise ValueError("--qa-scope needs at least one glob")
+    if squad is not None:
+        squad = squads._clean_name(squad)
+    cur = settings(conn, project)
+    name = squad or cur["squad"]
+    on = cur["enabled"] if enabled is None else bool(enabled)
+    created = False
+    if on:
+        _, created = ensure_squad(conn, project, name, scope)
+    elif scope is not None:
+        if squads.get_squad(conn, project, name) is None:
+            raise ValueError("no squad %r to set the QA scope on; turn QA "
+                             "on with --qa" % name)
+        ensure_squad(conn, project, name, scope)
+    if squad is not None:
+        prefs.set_pref(conn, "project", KEY_SQUAD, name, project)
+    if enabled is not None:
+        prefs.set_pref(conn, "project", KEY_ENABLED, bool(enabled), project)
+    out = settings(conn, project)
+    out["created_squad"] = created
+    return out
+
+
+def is_qa_task(task, squad_name):
+    """True for a QA run task (in the QA squad, or labelled ``qa`` without
+    ``bug``); bug fixes QA filed are product work, not QA tasks."""
+    labels = task.get("labels") or []
+    if task.get("squad") and task["squad"] == squad_name:
+        return True
+    return LABEL in labels and "bug" not in labels
+
+
+# ---------------------------------------------------------------- brief
+
+def merge_sha(conn, project, task):
+    """The sha of the task's latest merge (``merge`` events, else its
+    notes' ``Merged into X (sha)``), or None."""
+    row = conn.execute(
+        "SELECT data FROM events WHERE project = ? AND task_id = ? AND"
+        " kind = 'merge' ORDER BY id DESC LIMIT 1",
+        (project, task["id"])).fetchone()
+    if row is not None:
+        sha = (db._event_data(row["data"]) or {}).get("merge_sha")
+        if sha:
+            return sha
+    m = _SHA_IN_NOTES.search(task.get("notes") or "")
+    return m.group(1) if m else None
+
+
+def done_definition(detail):
+    """The done definition in a task's detail: from "Done when" (or "Done
+    definition", "Done:") on, else the whole detail; shortened."""
+    text = " ".join((detail or "").split())
+    m = _DONE_DEF.search(text)
+    if m:
+        text = text[m.start():]
+    if len(text) > _MAX_DONE_DEF:
+        text = text[:_MAX_DONE_DEF - 3].rstrip() + "..."
+    return text or "(no done definition in the task's detail)"
+
+
+def build_brief(sprint, delivered, carried, squad_name, base):
+    """The QA task's detail. ``delivered``: dicts with ``slug``, ``title``,
+    ``done_definition``, ``merge_sha``; ``carried``: slugs."""
+    name = sprint["name"]
+    lines = [
+        "QA of %s%s." % (name, (": " + sprint["goal"])
+                                if sprint.get("goal") else ""),
+        "",
+        "First, on your own branch: if %s is missing, create it from the "
+        "output of `pm qa checklist` (the generic template; add this "
+        "project's own steps). Then run that checklist against %s for the "
+        "tasks below." % (CHECKLIST_PATH, base),
+        "",
+        "Delivered (%d):" % len(delivered),
+    ]
+    for d in delivered:
+        lines.append("- %s: %s (merged %s)" % (
+            d["slug"], d["title"], (d["merge_sha"] or "?")[:12]))
+        lines.append("  done definition: %s" % d["done_definition"])
+    lines += ["", "Carried over (not to test yet): %s"
+              % (", ".join(carried) or "none"), "",
+              "Bugs: one supervisor-level task each (no --squad), labels qa "
+              "+ bug, with steps to reproduce, expected, actual and a "
+              "screenshot or log path; P0 if it breaks a done definition.",
+              "Report: %s (pass/fail table, base sha tested, bugs filed). "
+              "Regression scripts for what you verified go in squad %s's "
+              "scope." % (report_path(name), squad_name),
+              "QA never edits product code, the real DB or a live server.",
+              "",
+              "Done when: every delivered task above has a pass/fail row in "
+              "%s, every failure has a qa + bug task, and the report is "
+              "committed on your branch." % report_path(name)]
+    text = "\n".join(lines)
+    if len(text) > _MAX_BRIEF:
+        text = text[:_MAX_BRIEF - 40].rstrip() + "\n... (brief shortened)"
+    return text
+
+
+# ---------------------------------------------------------------- close
+
+def _next_sprint_name(conn, project, closed_name):
+    """A free name for a new sprint after ``closed_name``: the trailing
+    number incremented ("Sprint 3" -> "Sprint 4"), else "<name> next"."""
+    taken = {db.slugify(s["name"]) for s in db.list_sprints(conn, project)}
+    m = re.match(r"^(.*?)(\d+)$", closed_name)
+    if m:
+        stem, n = m.group(1), int(m.group(2)) + 1
+        cands = ("%s%d" % (stem, n + i) for i in range(1000))
+    else:
+        cands = (closed_name + " next" + ("" if i == 0 else " %d" % (i + 1))
+                 for i in range(1000))
+    for c in cands:
+        if db.slugify(c) not in taken and len(c) <= 64:
+            return c
+    raise ValueError("no free sprint name after %r" % closed_name)
+
+
+def launch_cmd(sq, slug, sprint_name):
+    if sq.get("lead_session"):
+        msg = "Sprint %s closed: run %s" % (sprint_name, slug)
+        return "pm squad resume %s --message %s" % (sq["name"],
+                                                     shlex.quote(msg))
+    return "pm squad launch %s" % sq["name"]
+
+
+def plan_after_close(conn, project, sprint_name, base=None):
+    """The QA task for closed sprint ``sprint_name``, if QA is on.
+
+    Returns None when QA is off, else ``{task, squad, sprint, launch_cmd,
+    created, created_sprint, created_squad, delivered, reason}``: ``task``
+    is the QA task's slug (None when the sprint delivered nothing but QA
+    tasks: ``reason`` says so), ``sprint`` where it is, ``created`` False
+    when it already existed (closing again, or ``pm qa plan``)."""
+    cfg = settings(conn, project)
+    if not cfg["enabled"]:
+        return None
+    s = db.get_sprint(conn, project, sprint_name)
+    if s is None:
+        raise KeyError("no sprint %r in project %r" % (sprint_name, project))
+    if s["status"] != "closed":
+        raise ValueError("sprint %r is not closed" % s["name"])
+    sq, created_squad = ensure_squad(conn, project, cfg["squad"])
+    slug = task_slug(s["name"])
+    out = {"task": None, "squad": sq["name"], "sprint": None,
+           "launch_cmd": None, "created": False, "created_sprint": None,
+           "created_squad": created_squad, "delivered": [], "reason": None}
+    existing = db.get_task(conn, project, slug)
+    if existing is not None:
+        out.update(task=slug, sprint=existing["sprint"],
+                   squad=existing["squad"] or sq["name"],
+                   launch_cmd=launch_cmd(sq, slug, s["name"]),
+                   reason="QA task %s already exists" % slug)
+        return out
+    done = (s.get("retro") or {}).get("done") or []
+    delivered = []
+    for t_slug in done:
+        t = db.get_task(conn, project, t_slug)
+        if t is None or is_qa_task(t, sq["name"]):
+            continue
+        delivered.append({"slug": t["slug"], "title": t["title"],
+                          "done_definition": done_definition(t["detail"]),
+                          "merge_sha": merge_sha(conn, project, t)})
+    out["delivered"] = [d["slug"] for d in delivered]
+    if not delivered:
+        out["reason"] = ("sprint %s delivered nothing to test (QA tasks "
+                         "don't count): no QA task" % s["name"])
+        return out
+    nxt = db._next_planned(conn, project, s)
+    if nxt is None:
+        nxt = db.add_sprint(conn, project,
+                            _next_sprint_name(conn, project, s["name"]),
+                            goal="QA of %s, then the next increment"
+                            % s["name"])
+        out["created_sprint"] = nxt["name"]
+    base = base or (db.get_project(conn, project) or {}).get("base") \
+        or "the base branch"
+    detail = build_brief(s, delivered,
+                         (s.get("retro") or {}).get("carried") or [],
+                         sq["name"], base)
+    db.add_task(conn, project, slug, "QA of %s" % s["name"], detail=detail,
+                priority="P1", sprint=nxt["name"], squad=sq["name"],
+                labels=[LABEL])
+    out.update(task=slug, sprint=nxt["name"], created=True,
+               launch_cmd=launch_cmd(sq, slug, s["name"]))
+    return out
+
+
+def fmt_plan(q):
+    """Text lines for :func:`plan_after_close`'s result."""
+    if q is None:
+        return []
+    lines = []
+    if q["created_squad"]:
+        lines.append("qa: created squad %s" % q["squad"])
+    if q["task"] is None:
+        lines.append("qa: " + q["reason"])
+        return lines
+    if q["created_sprint"]:
+        lines.append("qa: no planned sprint after this one: added planned "
+                     "sprint %s" % q["created_sprint"])
+    if q["created"]:
+        lines.append("qa: added %s for squad %s in %s"
+                     % (q["task"], q["squad"], q["sprint"]))
+    else:
+        lines.append("qa: %s already exists (in %s)"
+                     % (q["task"], q["sprint"] or "no sprint"))
+    lines.append("qa: start it with: %s" % q["launch_cmd"])
+    return lines
+
+
+def fmt_settings(cfg):
+    if not cfg["enabled"]:
+        return "qa: off (squad %s%s)" % (
+            cfg["squad"], "" if cfg["squad_exists"] else ", not created")
+    return "qa: on (squad %s: %s)" % (cfg["squad"], ", ".join(cfg["scope"]))
