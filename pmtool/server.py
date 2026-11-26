@@ -12,6 +12,8 @@ API (all JSON; errors are ``{"error": "..."}``)::
     GET  /api/tasks?project=&status=
     GET  /api/tasks/<project>/<slug>          task + recent events
     GET  /api/events?project=&since=&limit=   events with id > since
+    GET  /api/sprints?project=                sprints ([] before the sprints
+                                              schema exists)
     POST /api/tasks/<project>/<slug>          {status, priority, owner, notes}
 
 Security, since any web page the user visits can talk to localhost:
@@ -277,6 +279,12 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 events = db.list_events(conn, parts[1], task_id=t["id"],
                                         limit=TASK_EVENTS_LIMIT)
                 return {"task": t, "events": events}
+            if parts[0] == "sprints":
+                project = query.get("project") or None
+                if project and db.get_project(conn, project) is None:
+                    raise HTTPError(404, "unknown project %r" % project)
+                return {"project": project,
+                        "sprints": _sprints(conn, project)}
             return _events(conn, query)
         finally:
             conn.close()
@@ -331,7 +339,7 @@ def _route_exists(parts):
         return False
     return ((parts[0] == "projects" and len(parts) in (1, 2))
             or (parts[0] == "tasks" and len(parts) in (1, 3))
-            or (parts[0] == "events" and len(parts) == 1))
+            or (parts[0] in ("events", "sprints") and len(parts) == 1))
 
 
 def _require_task(conn, project, slug):
@@ -341,6 +349,25 @@ def _require_task(conn, project, slug):
     if t is None:
         raise HTTPError(404, "no task %r in project %r" % (slug, project))
     return t
+
+
+def _sprints(conn, project):
+    """Sprints (all columns), ordered by position; [] if there's no table.
+
+    Read-only and schema-tolerant so the board works against databases
+    from before the sprints migration as well as after it.
+    """
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                    " AND name = 'sprints'").fetchone() is None:
+        return []
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(sprints)")}
+    sql, args = "SELECT * FROM sprints", []
+    if project and "project" in cols:
+        sql += " WHERE project = ?"
+        args.append(project)
+    order = [c for c in ("project", "position", "id") if c in cols]
+    sql += " ORDER BY " + ", ".join(order + ["rowid"])
+    return [dict(r) for r in conn.execute(sql, args).fetchall()]
 
 
 def _int_param(query, name, default, minimum=0):
