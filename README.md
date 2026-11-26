@@ -98,6 +98,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm project set` | create or update the project brief and settings |
 | `pm project show` | show the project brief |
 | `pm project list` | list all projects |
+| `pm project rename OLD NEW [--dry-run] [--force] [--db-only]` | change a project's id everywhere: tasks, events, folders, worktrees and how pm finds it in the repo (see [Renaming a project](#renaming-a-project)) |
 | `pm task add SLUG TITLE` | add a task |
 | `pm task list [--status S]` | list tasks |
 | `pm task show SLUG [--events N]` | a task and its recent events (default 20) |
@@ -115,6 +116,19 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 - `pm next` lists ready tasks: backlog, dependencies done, owner not `you`, in the active sprint (if any; `--sprint all` for every task), by priority. `--squad NAME` limits it to one squad, `-` to supervisor-level tasks. A dependency in another squad that was merged into `squad/<name>` only counts once `pm squad integrate <name>` has put it in the base; `--json` lists tasks held back this way under `waiting_on_integration` (also on `pm task show`).
 - `pm status` is headed by the sprint's name and goal (default: the active sprint). Its JSON has `needs_you` and `escalations` (see [Needs you and escalations](#needs-you-and-escalations)). `--all` gives one standup across every project in the DB; `--squads` gives one line per squad, needs-you first (see [Squads](#squads)).
 - Labels: `pm task add --label NAME` (repeatable, or `a,b`); `pm task update --labels a,b` replaces them (`""` clears), `--add-label NAME` and `--remove-label NAME` (repeatable) change one. `pm task list --label NAME` and `pm next --label NAME` keep tasks that have every label given. A label is trimmed and lowercased, 1–32 characters of a-z, 0-9, space, `-` and `_`, starting with a letter or digit; a task has at most 8, stored sorted. An invalid label exits 2. Every task in `--json` output has a `labels` list, and label changes are logged like other field changes. The PM labels follow-ups a worker found (`found-by-worker`, `bug`, `ux`).
+
+### Renaming a project
+
+`pm project rename OLD NEW` changes a project's id, which also prefixes every task id (`OLD--slug` becomes `NEW--slug`). Run it with `--dry-run` first: it prints the plan (rows per table, folders, worktrees, the git config change) and changes nothing. A real run:
+
+1. refuses if NEW exists or is not a valid name (lowercase letters, digits, `-`, `_`, `.`), if a target folder exists, or if the DB has a table the command doesn't know; and, unless `--force`, while the project has a running squad lead, a running `pm worker`, an open worker run, a request whose PM assistant is running, or a `pm merge` holding the merge lock;
+2. backs up the DB to `<db dir>/backups/pm-before-rename-OLD-to-NEW-<time>.db` and prints the path;
+3. renames every DB row in one transaction (projects, tasks and their ids, dependencies, sprints, squads, events, comments, views, favourites, inbox, prefs, requests; inside event data, task ids, `project` values and paths of moved folders; free text such as titles, notes and prompts is left alone), checked with SQLite's foreign-key and integrity checks before it commits;
+4. moves `squads/OLD`, `workers/OLD`, `requests/OLD` (under `PM_HOME`), `transcripts/OLD` and `merge-OLD.lock` (next to the DB), updating the paths inside their state files, and moves each git worktree under `~/projects/.pm-worktrees/OLD/` to `.pm-worktrees/NEW/` with `git worktree move`. Each step is written to a journal next to the backup; if one fails, the command exits 1 and prints what was done, what wasn't, and the commands that finish or undo it;
+5. sets `git config pm.project NEW` in the repo, so every `pm` command run inside it (or one of its worktrees) finds NEW instead of the folder name; renaming back to the folder's name removes the setting. You can set `pm.project` by hand too;
+6. logs a `project_rename` event. An open board on OLD switches to NEW by itself; `/api/tasks?project=OLD` is a 404 from then on.
+
+Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart squad leads and the PM session so they pick up NEW. `pm project rename NEW OLD` undoes it. `--db-only` renames the DB rows only (for trying it on a copy of a DB).
 
 ### Sprints
 
@@ -359,12 +373,12 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 
 | route | returns |
 |---|---|
-| `GET /api/projects` | all projects |
+| `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
 | `GET /api/projects/<name>` | one project |
 | `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
 | `GET /api/tasks?project=&status=&squad=` | tasks; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad |
 | `GET /api/tasks/<project>/<slug>?events=` | a task, its newest events (default 20, max 200), `events_more`, `runs` and `run_summary` |
-| `GET /api/events?project=&since=&limit=` | events with id > `since` |
+| `GET /api/events?project=&since=&limit=` | events with id > `since`; for a project that was renamed, `renamed_to` names its new name |
 | `GET /api/sprints?project=` | sprints: active, then planned by position, then closed (latest first); `retro` is an object |
 | `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
 | `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |

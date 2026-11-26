@@ -19,9 +19,13 @@ def info(req):
             "build": srv.build}
 
 
-@route("GET", "projects")
+@route("GET", "projects", doc="""{projects, renamed}: ``renamed`` maps an
+       old name that ``pm project rename`` moved away from to the project's
+       current name, so an open page can follow it""")
 def projects(req):
-    return {"projects": db.list_projects(req.conn)}
+    from pmtool import project_rename
+    return {"projects": db.list_projects(req.conn),
+            "renamed": project_rename.renamed_map(req.conn)}
 
 
 @route("GET", "projects/<name>")
@@ -54,8 +58,14 @@ def events(req):
     else:
         newer = db.list_events(conn, project, limit=limit + 1, since=since)
         events, more = newer[:limit], len(newer) > limit
-    return {"project": project, "since": since, "latest_id": latest_id,
-            "more": more, "events": events}
+    out = {"project": project, "since": since, "latest_id": latest_id,
+           "more": more, "events": events}
+    if project and not events and db.get_project(conn, project) is None:
+        from pmtool import project_rename
+        moved = project_rename.renamed_map(conn).get(project)
+        if moved:
+            out["renamed_to"] = moved  # pm project rename: follow it
+    return out
 
 
 @route("GET", "sprints", query="project=", doc="""sprints ([] before the

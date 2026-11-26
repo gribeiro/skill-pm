@@ -135,15 +135,39 @@ def clean_project_name(text):
     return out.strip(".") or None
 
 
+# Git config key naming a repo's project when it differs from the folder
+# name (``pm project rename`` sets it; ``git config pm.project NAME`` does
+# the same by hand). It lives in the repo's own config, which linked
+# worktrees share.
+PROJECT_CONFIG = "pm.project"
+
+
 def detect_project(path):
     """Project name for the git repo containing ``path``, or None.
 
-    Uses the main work tree's directory name, so linked worktrees (e.g. a
-    worker's ``.pm-worktrees/<repo>/<task>``) resolve to the same project.
+    The repo's ``pm.project`` git config value if set (see
+    :data:`PROJECT_CONFIG`), else the main work tree's directory name, so
+    linked worktrees (e.g. a worker's ``.pm-worktrees/<repo>/<task>``)
+    resolve to the same project either way.
     """
     root = gitops.repo_root(path)
     if root is None:
         return None
+    return configured_project(root) or folder_project(root)
+
+
+def configured_project(root):
+    """The repo's ``pm.project`` git config value (cleaned), or None."""
+    try:
+        value = gitops.run_git(root, "config", "--local", "--get",
+                               PROJECT_CONFIG, check=False)
+    except GitError:
+        return None
+    return clean_project_name(value) if value else None
+
+
+def folder_project(root):
+    """The project name the repo's folder gives (ignoring ``pm.project``)."""
     name = os.path.basename(root)
     try:
         common = gitops.run_git(root, "rev-parse", "--path-format=absolute",

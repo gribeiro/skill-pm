@@ -651,6 +651,14 @@ def list_projects(conn):
             conn.execute("SELECT * FROM projects ORDER BY name").fetchall()]
 
 
+def rename_project(conn, old, new, paths=()):
+    """Rename project ``old`` to ``new`` in every table, in one transaction
+    (task ids become ``<new>--<slug>``). The DB part of ``pm project
+    rename``; see :func:`pmtool.project_rename.rename_rows`."""
+    from pmtool import project_rename  # project_rename imports db
+    return project_rename.rename_rows(conn, old, new, paths)
+
+
 # ---------------------------------------------------------------- tasks
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
