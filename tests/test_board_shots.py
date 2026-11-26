@@ -55,6 +55,8 @@ class SeedTest(unittest.TestCase):
         n_runs = sum(len(runs.list_runs(conn, shots.DEMO_PROJECT, t["slug"]))
                      for t in tasks)
         self.assertGreater(n_runs, 0)
+        self.assertTrue(any(len(t["labels"]) > 3 for t in tasks))
+        self.assertTrue(any(not t["labels"] for t in tasks))
 
     def test_task_count_is_respected(self):
         for n in (1, 7, 60):

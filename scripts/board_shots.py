@@ -368,10 +368,17 @@ DEMO_TITLES = (
 )
 
 
+# Labels per task, cycled: none, one, a few, and more than a card shows.
+DEMO_LABELS = ([], ["bug"], ["found-by-worker", "ux"], [], ["docs"],
+               ["bug", "found-by-worker", "needs design", "perf", "ux"],
+               ["perf"], [])
+
+
 def seed(conn, n_tasks=40, project=DEMO_PROJECT):
     """Fill ``conn`` with a demo project: three sprints (closed, active,
     planned), two squads, ``n_tasks`` tasks across every status, priority and
-    owner, a few dependencies and a few runs. Returns the project name."""
+    owner, a few dependencies, labels and a few runs. Returns the project
+    name."""
     db.upsert_project(conn, project, goal="Demo data for board screenshots",
                       base="main", max_workers=3)
     sprints = ("Foundations", "Board polish", "Later")
@@ -403,7 +410,8 @@ def seed(conn, n_tasks=40, project=DEMO_PROJECT):
                     detail="Demo task %d." % (i + 1),
                     priority=db.PRIORITIES[i % len(db.PRIORITIES)],
                     owner=db.OWNERS[(i // 2) % len(db.OWNERS)],
-                    depends_on=deps, sprint=sprint, squad=squad)
+                    depends_on=deps, sprint=sprint, squad=squad,
+                    labels=DEMO_LABELS[i % len(DEMO_LABELS)])
         slugs.append(slug)
         if i < n_found:
             db.update_task(conn, project, slug, status="done")

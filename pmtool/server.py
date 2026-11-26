@@ -43,8 +43,10 @@ API (all JSON; errors are ``{"error": "..."}``)::
                                               runs older code: ``build`` is
                                               ``code_fingerprint()`` at start)
     POST /api/tasks/<project>/<slug>          {status, priority, owner, notes,
-                                              sprint}; ``sprint`` "" = no
-                                              sprint, unknown/closed -> 400
+                                              sprint, labels}; ``sprint`` "" =
+                                              no sprint, unknown/closed -> 400;
+                                              ``labels`` a list of names (the
+                                              whole new set; invalid -> 400)
 
 Security, since any web page the user visits can talk to localhost:
 
@@ -88,7 +90,7 @@ from pmtool import cli, db, runs, squads, stats
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
 MAX_BODY = 64 * 1024
-EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint")
+EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
 TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 EVENTS_DEFAULT_LIMIT = 100
@@ -399,7 +401,16 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             raise HTTPError(400, "no fields to update (allowed: %s)"
                             % ", ".join(EDITABLE_FIELDS))
         for k, v in body.items():
-            if not isinstance(v, str):
+            if k == "labels":
+                if not isinstance(v, list) or not all(
+                        isinstance(x, str) for x in v):
+                    raise HTTPError(400, "field 'labels' must be a list of "
+                                    "strings")
+                try:
+                    body[k] = db.clean_labels(v)
+                except ValueError as e:
+                    raise HTTPError(400, str(e)) from None
+            elif not isinstance(v, str):
                 raise HTTPError(400, "field %r must be a string" % k)
         conn = self.server.connect()
         try:

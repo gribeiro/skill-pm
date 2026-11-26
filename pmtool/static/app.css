@@ -516,3 +516,33 @@ button.feed-row:hover { background: var(--lane); border-color: var(--line); }
 .stale-banner { padding: 8px 16px; background: var(--error-soft); color: var(--error); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .stale-banner code { font-family: var(--font-mono); background: var(--card); color: var(--fg); padding: 1px 6px; border-radius: 4px; }
 .pm-stale .live { display: none; }
+
+/* Task labels (labels.js): chips in a card's meta row and the sheet's editor.
+   The tone comes from a hash of the name and only uses token pairs that
+   scripts/contrast_check.py checks; the name is always the text. The chip
+   row is positioned so its sr-only "Labels:" stays inside the lane (else it
+   widens the phone page from a lane scrolled off to the side). */
+.card .meta .labels { position: relative; display: inline-flex; flex-wrap: wrap; gap: 3px; min-width: 0; max-width: 100%; }
+.label-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; font-family: var(--font-body); font-size: 11px; font-weight: 600; line-height: 1.45; padding: 0 6px; border-radius: 10px; border: 1px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta span.label-chip { overflow-wrap: normal; }
+.label-chip[data-tone="0"] { color: var(--accent); background: var(--accent-soft); }
+.label-chip[data-tone="1"] { color: var(--you); background: var(--you-soft); }
+.label-chip[data-tone="2"] { color: var(--fg); background: var(--lane); }
+.label-chip[data-tone="3"] { color: var(--p1); background: var(--card); border-color: var(--border); }
+.meta .label-more { font-family: var(--font-body); font-size: 11px; font-weight: 600; color: var(--muted); padding: 0 2px; }
+.label-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.label-list .label-chip { display: inline-flex; font-size: 12px; padding: 0 0 0 8px; overflow: visible; }
+.label-list .label-chip.muted { padding: 0; }
+.label-remove { min-width: 24px; min-height: 24px; padding: 0 6px; margin: 0; border: 0; border-radius: 10px; background: transparent; color: inherit; font-size: 15px; line-height: 1; }
+.label-remove:hover { background: var(--card); }
+#detail-label-form { flex-wrap: wrap; margin-top: 8px; }
+#detail-label-new { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 8px; flex: 1 1 12rem; min-width: 0; max-width: 20rem; }
+#detail-label-new::placeholder { color: var(--muted); opacity: 1; }
+#detail-label-new:disabled { opacity: 0.6; }
+@media (max-width: 640px), (pointer: coarse) {
+  .label-remove { min-width: 44px; min-height: 44px; }
+  #detail-label-new { min-height: 40px; font-size: 16px; }
+}
+/* The Label select keeps its place in the filter row on a phone, before the
+   count and Clear (the header's pickers go last there). */
+@media (max-width: 640px) { .filters-open .filter-row label.filter { order: 0; } }

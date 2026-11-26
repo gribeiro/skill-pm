@@ -210,7 +210,7 @@ function defaultSprint() {
 
 // How many filters or non-default picks the Filters button stands for.
 export function activeFilterCount(f, squad, sprint, sprintDefault) {
-  var n = (f.q.trim() ? 1 : 0) + f.pri.length + f.owner.length;
+  var n = (f.q.trim() ? 1 : 0) + f.pri.length + f.owner.length + (f.label ? 1 : 0);
   if (squad !== ALL) n++;
   if (sprint !== sprintDefault) n++;
   return n;

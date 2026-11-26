@@ -1,12 +1,12 @@
 // PM local board: search and quick filters over the lanes and the needs-you
 // strip. The state lives in the URL query next to ?project= (?q=, ?pri=P0,P1,
-// ?owner=you), so a filtered view can be bookmarked and survives a reload and
-// back/forward. board.js applies taskMatches() where it computes the visible
+// ?owner=you, ?label=bug), so a filtered view can be bookmarked and survives
+// a reload and back/forward. board.js applies taskMatches() where it computes the visible
 // tasks; app.js calls renderFilters() after every render.
 import { $, OWNERS, PRIORITIES, needsYou, sprintMatch, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 
-export var FILTER_KEYS = ["q", "pri", "owner"];
+export var FILTER_KEYS = ["q", "pri", "owner", "label"];
 var GROUPS = { pri: PRIORITIES, owner: OWNERS };
 var DEBOUNCE_MS = 150;
 // "Showing X of Y" is shown at once but announced (keys.js's role="status"
@@ -15,7 +15,7 @@ var DEBOUNCE_MS = 150;
 var SAY_MS = 1000;
 var said = "", sayTimer = null;
 
-export var filters = { q: "", pri: [], owner: [] };
+export var filters = { q: "", pri: [], owner: [], label: "" };
 var needle = "";
 var timer = null;
 
@@ -28,11 +28,17 @@ function oneOf(raw, allowed) {
   return allowed.filter(function (v) { return seen[v]; });
 }
 
-// {q, pri, owner} from a location.search string.
+// A ?label= value as a label name (as labels.js/db.clean_label), "" if none.
+function labelName(raw) {
+  var s = String(raw || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  return /^[a-z0-9][a-z0-9 _-]*$/.test(s) && s.length <= 32 ? s : "";
+}
+
+// {q, pri, owner, label} from a location.search string.
 export function parseFilters(search) {
   var p = new URLSearchParams(search || "");
   return { q: p.get("q") || "", pri: oneOf(p.get("pri"), PRIORITIES),
-           owner: oneOf(p.get("owner"), OWNERS) };
+           owner: oneOf(p.get("owner"), OWNERS), label: labelName(p.get("label")) };
 }
 
 // `search` with its filter keys replaced by those of `f`. Other parameters
@@ -47,6 +53,7 @@ export function withFilters(search, f) {
   if (f.q.trim()) keep.push("q=" + encodeURIComponent(f.q));
   if (f.pri.length) keep.push("pri=" + f.pri.join(","));
   if (f.owner.length) keep.push("owner=" + f.owner.join(","));
+  if (f.label) keep.push("label=" + encodeURIComponent(f.label));
   return keep.length ? "?" + keep.join("&") : "";
 }
 
@@ -54,11 +61,12 @@ function setFilters(f) {
   filters.q = f.q;
   filters.pri = f.pri.slice();
   filters.owner = f.owner.slice();
+  filters.label = f.label || "";
   needle = f.q.trim().toLowerCase();
 }
 
 export function filtersActive() {
-  return !!(needle || filters.pri.length || filters.owner.length);
+  return !!(needle || filters.pri.length || filters.owner.length || filters.label);
 }
 
 // ------------------------------------------------------------ predicate
@@ -70,13 +78,14 @@ function has(v) { return v !== undefined && v !== null && String(v).toLowerCase(
 export function taskMatches(t) {
   if (filters.pri.length && filters.pri.indexOf(t.priority) < 0) return false;
   if (filters.owner.length && filters.owner.indexOf(t.owner) < 0) return false;
+  if (filters.label && (!Array.isArray(t.labels) || t.labels.indexOf(filters.label) < 0)) return false;
   if (!needle) return true;
   return has(t.title) || has(t.slug) || has(t.notes) || has(t.detail);
 }
 
 // ------------------------------------------------------------ controls
 
-var row = $("filter-row"), box = $("filter-q");
+var row = $("filter-row"), box = $("filter-q"), labelSel = $("filter-label");
 
 function boardView() { return state.view !== "squads"; }
 
@@ -85,7 +94,7 @@ function boardView() { return state.view !== "squads"; }
 export function cleanPath(path) { return String(path).replace(/^\/{2,}/, "/"); }
 
 function syncUrl() {
-  var search = withFilters(window.location.search, boardView() ? filters : { q: "", pri: [], owner: [] });
+  var search = withFilters(window.location.search, boardView() ? filters : { q: "", pri: [], owner: [], label: "" });
   var path = cleanPath(window.location.pathname);
   if (search !== window.location.search || path !== window.location.pathname) {
     try { history.replaceState(history.state, "", path + search); } catch (e) { /* ignore */ }
@@ -94,6 +103,7 @@ function syncUrl() {
 
 function syncControls() {
   if (box.value !== filters.q) box.value = filters.q;
+  renderLabelSelect();
   row.querySelectorAll(".chip").forEach(function (b) {
     var on = filters[b.dataset.group].indexOf(b.dataset.value) >= 0;
     b.setAttribute("aria-pressed", on ? "true" : "false");
@@ -102,7 +112,7 @@ function syncControls() {
 
 function apply() {
   if (timer) { clearTimeout(timer); timer = null; }
-  setFilters({ q: box.value, pri: filters.pri, owner: filters.owner });
+  setFilters({ q: box.value, pri: filters.pri, owner: filters.owner, label: filters.label });
   ui.render();
 }
 
@@ -111,6 +121,7 @@ export function renderFilters() {
   var noProjects = state.ready && !state.projects.length;
   row.hidden = !boardView() || noProjects;
   syncUrl();
+  renderLabelSelect();
   var active = filtersActive() && !row.hidden;
   var count = $("filter-count");
   $("filter-clear").hidden = !active;
@@ -123,6 +134,22 @@ export function renderFilters() {
   var shown = base.filter(taskMatches).length;
   var text = "Showing " + shown + " of " + base.length;
   if (count.textContent !== text) { count.textContent = text; sayLater(); }
+}
+
+// The Label select: "Any" plus every label on the loaded tasks, and the
+// chosen one even when no task has it (a bookmarked ?label=).
+function renderLabelSelect() {
+  var seen = {};
+  state.tasks.forEach(function (t) { (Array.isArray(t.labels) ? t.labels : []).forEach(function (n) { seen[n] = true; }); });
+  if (filters.label) seen[filters.label] = true;
+  var names = Object.keys(seen).sort(), sig = names.join("\n");
+  if (labelSel.dataset.sig !== sig) {
+    labelSel.dataset.sig = sig;
+    labelSel.replaceChildren(new Option("Any label", ""));
+    names.forEach(function (n) { labelSel.append(new Option(n, n)); });
+  }
+  if (labelSel.value !== filters.label) labelSel.value = filters.label;
+  $("filter-label-wrap").hidden = !names.length;
 }
 
 function sayLater() {
@@ -169,8 +196,12 @@ export function bindFilter() {
     syncControls();
     apply();
   });
+  labelSel.addEventListener("change", function () {
+    filters.label = labelSel.value;
+    apply();
+  });
   $("filter-clear").addEventListener("click", function () {
-    setFilters({ q: "", pri: [], owner: [] });
+    setFilters({ q: "", pri: [], owner: [], label: "" });
     syncControls();
     apply();
     box.focus();

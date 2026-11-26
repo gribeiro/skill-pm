@@ -19,6 +19,7 @@
 //   phone.js   the phone layout (<= 640 px): lane bar, Filters disclosure
 //   deps.js    the detail sheet's Depends on / Blocks lists
 //   reconcile.js  keeping nodes across renders; the "ago" labels
+//   labels.js  task labels: card chips, the sheet's label editor
 // Classic scripts, not modules: theme.js (the System/Light/Dark switch, run
 // in <head> before the first paint) and stale.js (the "server is older" banner).
 import {

@@ -176,6 +176,15 @@ def _check_deps_exist(ctx, deps):
                          % (ctx.project, ", ".join(missing)))
 
 
+def _label_args(values):
+    """Repeatable ``--label``-style values (each may be ``a,b``) as clean
+    label names; ValueError (exit 2) for an invalid one."""
+    out = []
+    for v in values or ():
+        out.extend(db.clean_label(p) for p in v.split(",") if p.strip())
+    return out
+
+
 def _split_deps(values):
     out = []
     for v in values or ():
@@ -211,6 +220,8 @@ def fmt_task(t, status=False, sprint=False):
         bits.append("sprint: " + t["sprint"])
     if t.get("squad"):
         bits.append("squad: " + t["squad"])
+    if t.get("labels"):
+        bits.append("labels: " + ",".join(t["labels"]))
     return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
                                   "; ".join(bits))
 
@@ -227,6 +238,8 @@ def fmt_task_full(t):
         lines.append("  depends on: %s" % ", ".join(t["depends_on"]))
     if t.get("squad"):
         lines.append("  squad: %s" % t["squad"])
+    if t.get("labels"):
+        lines.append("  labels: %s" % ", ".join(t["labels"]))
     if t.get("detail"):
         lines.append("  detail: %s" % t["detail"])
     if t.get("notes"):
@@ -333,17 +346,20 @@ def cmd_task_add(ctx, args):
     t = db.add_task(ctx.conn, ctx.project, args.slug, args.title,
                     detail=args.detail or "", priority=args.priority,
                     owner=args.owner, depends_on=deps, sprint=sprint,
-                    squad=_squad_opt(args.squad))
+                    squad=_squad_opt(args.squad),
+                    labels=_label_args(args.label))
     return t, "added " + fmt_task(t, sprint=True)
 
 
 def cmd_task_list(ctx, args):
     ctx.require_project()
-    tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status)
+    labels = _label_args(args.label)
+    tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status,
+                          labels=labels)
     text = "\n".join(fmt_task(t, status=True, sprint=True)
                      for t in tasks) or "no tasks"
     return {"project": ctx.project, "status": args.status,
-            "tasks": tasks}, text
+            "labels": labels, "tasks": tasks}, text
 
 
 def cmd_task_show(ctx, args):
@@ -416,6 +432,13 @@ def cmd_task_update(ctx, args):
         deps = _split_deps([args.deps])
         _check_deps_exist(ctx, deps)
         fields["depends_on"] = deps
+    if args.labels is not None or args.add_label or args.remove_label:
+        labels = (_label_args([args.labels]) if args.labels is not None
+                  else list(t["labels"]))
+        drop = set(_label_args(args.remove_label))
+        labels = [x for x in labels + _label_args(args.add_label)
+                  if x not in drop]
+        fields["labels"] = labels
     if not fields:
         raise ValueError("nothing to update; pass at least one field option")
     t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
@@ -453,9 +476,14 @@ def register_task(sub):
     a.add_argument("--squad", metavar="NAME", help="owning squad")
     a.add_argument("--sprint", metavar="NAME",
                    help='sprint (default: the active sprint; "" for none)')
+    a.add_argument("--label", action="append", default=[], metavar="NAME",
+                   help="label (repeatable, or a,b)")
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
+    l.add_argument("--label", action="append", default=[], metavar="NAME",
+                   help="only tasks with this label (repeatable: all of "
+                        "them)")
 
     s = add_command(tsub, "show", cmd_task_show, "show a task and its events")
     s.add_argument("slug")
@@ -492,6 +520,13 @@ def register_task(sub):
                    help="move to a squad; - for supervisor-level")
     u.add_argument("--sprint", metavar="NAME",
                    help='move to a sprint; "" unschedules')
+    u.add_argument("--labels", metavar="NAME,...",
+                   help='replace the labels; "" clears')
+    u.add_argument("--add-label", dest="add_label", action="append",
+                   default=[], metavar="NAME", help="add a label (repeatable)")
+    u.add_argument("--remove-label", dest="remove_label", action="append",
+                   default=[], metavar="NAME",
+                   help="remove a label (repeatable)")
 
     d = add_command(tsub, "drop", cmd_task_drop, "delete a task")
     d.add_argument("slug")
@@ -677,13 +712,16 @@ def cmd_next(ctx, args):
     squad = _squad_filter(ctx, args)
     name, sprint = _scope(ctx, args)
     sel = name if name is not None else "*"
-    tasks = db.ready_tasks(ctx.conn, ctx.project, sprint=sel, squad=squad)
+    labels = _label_args(getattr(args, "label", None))
+    tasks = db.ready_tasks(ctx.conn, ctx.project, sprint=sel, squad=squad,
+                           labels=labels)
     # Backlog tasks held back only because a dep is on another squad's
     # integration branch and not yet in the base.
     waiting = {}
     for t in db.list_tasks(ctx.conn, ctx.project, status="backlog"):
         if (name is None or t["sprint"] == name) and \
-                _in_squad_filter(t, squad) and t["owner"] != "you":
+                _in_squad_filter(t, squad) and t["owner"] != "you" and \
+                db.has_labels(t, labels):
             w = db.waiting_on_integration(ctx.conn, ctx.project, t)
             if w:
                 waiting[t["slug"]] = w
@@ -694,7 +732,7 @@ def cmd_next(ctx, args):
         text += "\nwaiting on integration: " + ", ".join(
             "%s (%s)" % (k, ", ".join(v)) for k, v in waiting.items())
     return {"project": ctx.project, "sprint": _sprint_brief(sprint),
-            "squad": squad, "tasks": tasks,
+            "squad": squad, "labels": labels, "tasks": tasks,
             "waiting_on_integration": waiting}, text
 
 
@@ -867,6 +905,9 @@ def register_views(sub):
     nx.add_argument("--sprint", metavar="NAME|all", help=sprint_help)
     nx.add_argument("--squad", metavar="NAME|-",
                     help="only this squad's tasks; - for supervisor-level")
+    nx.add_argument("--label", action="append", default=[], metavar="NAME",
+                    help="only tasks with this label (repeatable: all of "
+                         "them)")
     st = add_command(sub, "status", cmd_status, "standup summary by column")
     st.add_argument("--all", action="store_true",
                     help="one standup across every project in the DB")
