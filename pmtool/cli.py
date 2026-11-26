@@ -43,6 +43,7 @@ PLUGINS = [
     "pmtool.squad_cli",
     "pmtool.stats_cli",
     "pmtool.test_cli",
+    "pmtool.worker_cli",
 ]
 
 # Columns in standup order.
@@ -1161,11 +1162,21 @@ def cmd_recover(ctx, args):
             results.append({"slug": t["slug"], "branch": branch,
                             "action": "held", "applied": False})
             continue
+        from pmtool import worker_runtime
+        worker = worker_runtime.recover_info(ctx, t["slug"])
+        if worker and worker["alive"]:
+            # A `pm worker` process is still working on it: leave it be.
+            lines.append("running: %s (pm worker pid %s, run #%s)"
+                         % (t["slug"], worker["pid"], worker["run"]))
+            results.append({"slug": t["slug"], "branch": branch,
+                            "action": "running", "applied": False,
+                            "worker": worker})
+            continue
         exists = gitops.branch_exists(root, branch)
         ahead = gitops.branch_commits(root, base, branch) if exists else None
         worktree, dirty = _recover_worktree(root, branch)
         extra = {"worktree": worktree, "dirty": dirty[:RECOVER_DIRTY_CAP],
-                 "dirty_count": len(dirty)}
+                 "dirty_count": len(dirty), "worker": worker}
         dirty_txt = "%s: %d uncommitted file(s)" % (worktree, len(dirty))
         applied = False
         if ahead:
@@ -1201,6 +1212,9 @@ def cmd_recover(ctx, args):
                     done_txt += ", branch cleared"
             lines.append("reset: %s (%s: %s)%s"
                          % (t["slug"], branch, why, done_txt))
+        if worker:
+            lines[-1] += "; pm worker run #%s %s" % (
+                worker["run"], worker_runtime.exit_text(worker))
         results.append(dict({"slug": t["slug"], "branch": branch,
                              "branch_exists": exists, "ahead": ahead,
                              "action": action, "applied": applied}, **extra))
