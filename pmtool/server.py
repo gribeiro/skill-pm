@@ -78,14 +78,14 @@ API (all JSON; errors are ``{"error": "..."}``)::
     GET  /api/code/<project>                  per-task card chips: {slug:
                                               {merged, into} or {commits,
                                               branch}} (``gitlinks``)
-    *    /api/models[/<name>[/test|/key]]     the worker-model registry
-                                              (GET/POST/DELETE, PUT/DELETE
-                                              .../key); see ``model_api``
     GET  /api/code/<project>/<slug>           the task's branch, ahead/behind,
                                               commits, diff stat, merge and a
                                               diff command; read-only git,
                                               ``available``/``reason`` when
                                               the repo can't be found
+    *    /api/models[/<name>[/test|/key]]     the worker-model registry
+                                              (GET/POST/DELETE, PUT/DELETE
+                                              .../key); see ``model_api``
 
 Security, since any web page the user visits can talk to localhost:
 
