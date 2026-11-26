@@ -10,7 +10,8 @@ plus the doc versions from the tool's reply. Standard library only.
 Board model
 -----------
 ``tasks/<project>--<slug>``: project, title, detail, status, priority,
-depends_on (slugs), owner, branch, notes, sprint (name, "" if none), updated.
+depends_on (slugs), owner, branch, notes, sprint (name, "" if none), squad
+(name, "" if none), updated.
 ``sprints/<project>--<sprint-slug>``: project, name, goal, status, position,
 started, closed, updated.
 ``projects/<project>``: goal, base, test_cmd, conventions, prefers_pr,
@@ -27,7 +28,7 @@ from pmtool import cli, db
 BATCH_LIMIT = 50
 TASK_DOC_FIELDS = ("project", "title", "detail", "status", "priority",
                    "depends_on", "owner", "branch", "notes", "sprint",
-                   "updated")
+                   "squad", "updated")
 SPRINT_DOC_FIELDS = ("project", "name", "goal", "status", "position",
                      "started", "closed", "updated")
 PROJECT_DOC_FIELDS = ("goal", "base", "test_cmd", "conventions",
@@ -91,6 +92,7 @@ def task_doc(t):
         "branch": _s(t["branch"]),
         "notes": _s(t["notes"]),
         "sprint": _s(t.get("sprint")),
+        "squad": _s(t.get("squad")),
         "updated": t["updated"],
     }
 
@@ -369,6 +371,7 @@ def plan_import(conn, project, board):
 
     sprints = _plan_sprints(conn, project, _board_sprints(board), changes,
                             warnings)
+    squads = _db_squads(conn, project)
     mine = _project_task_docs(btasks, project)
     if (db.get_project(conn, project) is None and project not in bprojects
             and mine):
@@ -402,6 +405,11 @@ def plan_import(conn, project, board):
                                       current["sprint"], warnings)
             if new is not _SKIP and new != current["sprint"]:
                 diff["sprint"] = {"old": current["sprint"], "new": new}
+        if "squad" in data:
+            new = _board_squad_value(doc_id, data["squad"], squads,
+                                     current["squad"], warnings)
+            if new is not _SKIP and new != current["squad"]:
+                diff["squad"] = {"old": current["squad"], "new": new}
         if not diff:
             continue
         if bts is None:
@@ -451,6 +459,9 @@ def plan_import(conn, project, board):
         sp = _board_sprint_value(doc_id, data.get("sprint"), sprints, None,
                                  warnings, allow_closed=True)
         fields["sprint"] = None if sp is _SKIP else sp
+        sq = _board_squad_value(doc_id, data.get("squad"), squads, None,
+                                warnings)
+        fields["squad"] = None if sq is _SKIP else sq
         if bts is not None:
             fields["updated"] = fmt_ts(bts)
         changes.append({"doc_id": doc_id, "action": "create",
@@ -537,6 +548,32 @@ def _board_sprint_value(doc_id, value, sprints, current, warnings,
     if sprints[name] == "closed" and not allow_closed:
         warnings.append("%s: ignored closed sprint %r on the board"
                         % (doc_id, name))
+        return _SKIP
+    return name
+
+
+def _db_squads(conn, project):
+    """Names of the DB squads of ``project``."""
+    return {r["name"] for r in conn.execute(
+        "SELECT name FROM squads WHERE project = ?", (project,))}
+
+
+def _board_squad_value(doc_id, value, squads, current, warnings):
+    """A board task's squad as a DB value, or _SKIP if it can't be used."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        warnings.append("%s: ignored non-string squad %r on the board"
+                        % (doc_id, value))
+        return _SKIP
+    if not value.strip():
+        return None
+    name = db.slugify(value)
+    if name == current:
+        return name
+    if name not in squads:
+        warnings.append("%s: ignored unknown squad %r on the board"
+                        % (doc_id, value.strip()))
         return _SKIP
     return name
 
@@ -649,7 +686,7 @@ def apply_import(conn, project, changes):
             conn, project, sp)["status"] == "closed"
         db.add_task(conn, project, slug, f["title"], detail=f["detail"],
                     priority=f["priority"], owner=f["owner"],
-                    sprint=None if closed else sp)
+                    sprint=None if closed else sp, squad=f.get("squad"))
         if closed:  # A done task of a past sprint: keep it in that sprint.
             with conn:
                 conn.execute("UPDATE tasks SET sprint = ? WHERE id = ?",

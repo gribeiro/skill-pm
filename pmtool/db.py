@@ -19,7 +19,7 @@ PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
                   "auto_merge", "max_workers", "worker_model")
 BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
-               "notes", "depends_on", "sprint")
+               "notes", "depends_on", "sprint", "squad")
 SPRINT_STATUSES = ("planned", "active", "closed")
 # Sprint names that would clash with CLI selectors (``--sprint all``).
 RESERVED_SPRINT_NAMES = ("all", "*")
@@ -153,6 +153,30 @@ MIGRATIONS = [
     CREATE INDEX idx_sprints_project ON sprints(project, position);
     ALTER TABLE tasks ADD COLUMN sprint TEXT;
     """, _backfill_sprints),
+    # v4: squads. A project split into squads, each with its own lead PM
+    # agent and workers. scope is a JSON list of repo-relative path globs
+    # the squad owns. tasks.squad names the owning squad (NULL = supervisor-level).
+    # See pmtool/squads.py.
+    """
+    CREATE TABLE IF NOT EXISTS squads (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        scope TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'idle'
+            CHECK (status IN ('idle','running','stopped')),
+        lead_session TEXT,
+        lead_pid INTEGER,
+        max_workers INTEGER NOT NULL DEFAULT 3,
+        worker_model TEXT NOT NULL DEFAULT 'opus',
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        UNIQUE (project, name)
+    );
+    ALTER TABLE tasks ADD COLUMN squad TEXT;
+    CREATE INDEX IF NOT EXISTS idx_tasks_squad ON tasks(project, squad);
+    """,
 ]
 
 
@@ -271,6 +295,19 @@ def _norm_deps(slug, depends_on):
     return deps
 
 
+def _check_squad(conn, project, squad):
+    """Normalized squad name (None for unassigned) that exists in
+    ``project``, or ValueError. ``None`` and ``""`` mean unassigned."""
+    if squad is None or not str(squad).strip():
+        return None
+    name = slugify(squad)
+    if not name or conn.execute(
+            "SELECT 1 FROM squads WHERE project = ? AND name = ?",
+            (project, name)).fetchone() is None:
+        raise ValueError("unknown squad %r in project %r" % (squad, project))
+    return name
+
+
 def _set_deps(conn, project, slug, deps):
     tid = task_id(project, slug)
     conn.execute("DELETE FROM task_deps WHERE task_id = ?", (tid,))
@@ -358,7 +395,7 @@ def list_projects(conn):
 # ---------------------------------------------------------------- tasks
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
-             owner="pm", depends_on=(), sprint=None):
+             owner="pm", depends_on=(), sprint=None, squad=None):
     slug = _clean_slug(slug)
     _check_enum("priority", priority)
     _check_enum("owner", owner)
@@ -367,6 +404,7 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
     deps = _norm_deps(slug, depends_on)
     if get_project(conn, project) is None:
         raise ValueError("unknown project %r" % (project,))
+    squad = _check_squad(conn, project, squad)
     sprint = _check_task_sprint(conn, project, sprint)
     tid = task_id(project, slug)
     if conn.execute("SELECT 1 FROM tasks WHERE project = ? AND slug = ?",
@@ -378,10 +416,10 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
         try:
             conn.execute(
                 "INSERT INTO tasks (id, project, slug, title, detail, status,"
-                " priority, owner, sprint, created, updated)"
-                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?)",
+                " priority, owner, sprint, squad, created, updated)"
+                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?)",
                 (tid, project, slug, title, detail or "", priority, owner,
-                 sprint, ts, ts),
+                 sprint, squad, ts, ts),
             )
         except sqlite3.IntegrityError as e:
             raise ValueError("could not add task %r to project %r: %s"
@@ -389,7 +427,8 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
         _set_deps(conn, project, slug, deps)
         _log(conn, project, "task_add", tid,
              {"slug": slug, "title": title, "priority": priority,
-              "owner": owner, "depends_on": deps, "sprint": sprint})
+              "owner": owner, "depends_on": deps, "sprint": sprint,
+              "squad": squad})
     return get_task(conn, project, slug)
 
 
@@ -433,6 +472,8 @@ def update_task(conn, project, slug, **fields):
         raise KeyError("no task %r in project %r" % (slug, project))
     if "depends_on" in fields:
         fields["depends_on"] = _norm_deps(slug, fields["depends_on"])
+    if "squad" in fields:
+        fields["squad"] = _check_squad(conn, project, fields["squad"])
     if "sprint" in fields and fields["sprint"] != current["sprint"]:
         fields["sprint"] = _check_task_sprint(conn, project, fields["sprint"])
 
@@ -480,11 +521,13 @@ def delete_task(conn, project, slug):
               "status": current["status"]})
 
 
-def ready_tasks(conn, project, sprint=None):
+def ready_tasks(conn, project, sprint=None, squad=None):
     """Backlog tasks whose deps are done and that aren't owned by ``you``.
 
     ``sprint``: None scopes to the project's active sprint when there is
     one (else all tasks); ``"*"`` means all tasks; a name means that sprint.
+    ``squad``: None = any squad; a name = only that squad's tasks; "" = only
+    unassigned (supervisor-level) tasks. Both filters apply together.
     """
     sql = ("SELECT * FROM tasks t WHERE t.project = ? AND t.status = 'backlog'"
            " AND t.owner != 'you' AND NOT EXISTS ("
@@ -495,6 +538,11 @@ def ready_tasks(conn, project, sprint=None):
     if name is not None:
         sql += " AND t.sprint = ?"
         args.append(name)
+    if squad == "":
+        sql += " AND t.squad IS NULL"
+    elif squad is not None:
+        sql += " AND t.squad = ?"
+        args.append(slugify(squad))
     sql += " ORDER BY %s, t.created, t.rowid" % _PRIORITY_ORDER
     return [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
 

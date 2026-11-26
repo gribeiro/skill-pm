@@ -1,0 +1,297 @@
+"""Squads: a project split into teams, each with its own board, lead PM
+agent and workers, under a supervisor PM. Standard library only.
+
+A squad owns a set of repo-relative path globs (its ``scope``); tasks carry
+an optional ``squad`` (None = supervisor-level). Like :mod:`pmtool.db`,
+functions return plain dicts and every write logs an event and commits.
+"""
+
+import fnmatch
+import json
+
+from pmtool import db
+
+SQUAD_STATUSES = ("idle", "running", "stopped")
+SQUAD_FIELDS = ("goal", "scope", "status", "lead_session", "lead_pid",
+                "max_workers", "worker_model")
+SUPERVISOR = "(supervisor)"
+# Open-task statuses that need the user (as in ``pm status --all``).
+_NEEDS_YOU = ("blocked", "review")
+_GLOB_CHARS = "*?["
+
+
+# ---------------------------------------------------------------- helpers
+
+def _clean_name(name):
+    s = db.slugify(name) if name is not None else ""
+    if not s:
+        raise ValueError("invalid squad name %r" % (name,))
+    return s
+
+
+def _check_scope(scope):
+    if isinstance(scope, str) or not isinstance(scope, (list, tuple)):
+        raise ValueError("scope must be a list of path globs, got %r"
+                         % (scope,))
+    out = []
+    for g in scope:
+        if not isinstance(g, str) or not g.strip():
+            raise ValueError("scope entries must be non-empty strings, got %r"
+                             % (g,))
+        g = _norm_path(g)
+        if g and g not in out:
+            out.append(g)
+    return out
+
+
+def _check_status(status):
+    if status not in SQUAD_STATUSES:
+        raise ValueError("invalid squad status %r; expected one of: %s"
+                         % (status, ", ".join(SQUAD_STATUSES)))
+    return status
+
+
+def _check_pid(pid):
+    if pid is None:
+        return None
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
+        raise ValueError("lead_pid must be a positive integer or None, got %r"
+                         % (pid,))
+    return pid
+
+
+def _check_session(s):
+    if s is None or (isinstance(s, str) and not s.strip()):
+        return None
+    if not isinstance(s, str):
+        raise ValueError("lead_session must be a string or None, got %r"
+                         % (s,))
+    return s.strip()
+
+
+def _validate(fields):
+    if "goal" in fields:
+        fields["goal"] = fields["goal"] or ""
+    if "scope" in fields:
+        fields["scope"] = _check_scope(fields["scope"])
+    if "status" in fields:
+        _check_status(fields["status"])
+    if "lead_pid" in fields:
+        fields["lead_pid"] = _check_pid(fields["lead_pid"])
+    if "lead_session" in fields:
+        fields["lead_session"] = _check_session(fields["lead_session"])
+    if "max_workers" in fields:
+        fields["max_workers"] = db.check_max_workers(fields["max_workers"])
+    if "worker_model" in fields:
+        fields["worker_model"] = db.check_worker_model(fields["worker_model"])
+    return fields
+
+
+def _squad_dict(row):
+    if row is None:
+        return None
+    d = dict(row)
+    try:
+        d["scope"] = json.loads(d["scope"] or "[]")
+    except ValueError:
+        d["scope"] = []
+    return d
+
+
+def _norm_path(path):
+    p = str(path).strip().replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p.lstrip("/")
+
+
+def _require(conn, project, name):
+    sq = get_squad(conn, project, name)
+    if sq is None:
+        raise KeyError("no squad %r in project %r" % (name, project))
+    return sq
+
+
+# ---------------------------------------------------------------- CRUD
+
+def add_squad(conn, project, name, goal="", scope=(), max_workers=3,
+              worker_model="opus"):
+    name = _clean_name(name)
+    fields = _validate({"goal": goal, "scope": list(scope)
+                        if isinstance(scope, tuple) else scope,
+                        "max_workers": max_workers,
+                        "worker_model": worker_model})
+    if db.get_project(conn, project) is None:
+        raise ValueError("unknown project %r" % (project,))
+    if get_squad(conn, project, name) is not None:
+        raise ValueError("squad %r already exists in project %r"
+                         % (name, project))
+    ts = db.now()
+    with conn:
+        conn.execute(
+            "INSERT INTO squads (project, name, goal, scope, max_workers,"
+            " worker_model, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (project, name, fields["goal"], json.dumps(fields["scope"]),
+             fields["max_workers"], fields["worker_model"], ts, ts))
+        db._log(conn, project, "squad", None,
+                {"action": "create", "name": name, "fields": fields})
+    return get_squad(conn, project, name)
+
+
+def get_squad(conn, project, name):
+    s = db.slugify(name) if name is not None else ""
+    return _squad_dict(conn.execute(
+        "SELECT * FROM squads WHERE project = ? AND name = ?",
+        (project, s)).fetchone())
+
+
+def list_squads(conn, project):
+    return [_squad_dict(r) for r in conn.execute(
+        "SELECT * FROM squads WHERE project = ? ORDER BY name",
+        (project,)).fetchall()]
+
+
+def update_squad(conn, project, name, **fields):
+    unknown = set(fields) - set(SQUAD_FIELDS)
+    if unknown:
+        raise ValueError("unknown squad field(s): %s"
+                         % ", ".join(sorted(unknown)))
+    if isinstance(fields.get("scope"), tuple):
+        fields["scope"] = list(fields["scope"])
+    fields = _validate(fields)
+    current = _require(conn, project, name)
+    changes = {k: {"old": current[k], "new": v}
+               for k, v in fields.items() if current[k] != v}
+    if not changes:
+        return current
+    vals = [json.dumps(fields[k]) if k == "scope" else fields[k]
+            for k in changes]
+    with conn:
+        conn.execute(
+            "UPDATE squads SET %s WHERE id = ?"
+            % ", ".join(["updated = ?"] + ["%s = ?" % k for k in changes]),
+            [db.now()] + vals + [current["id"]])
+        db._log(conn, project, "squad", None,
+                {"action": "update", "name": current["name"],
+                 "changes": changes})
+    return get_squad(conn, project, current["name"])
+
+
+def remove_squad(conn, project, name, force=False):
+    """Delete a squad. Refuses while it has open (not done) tasks unless
+    ``force``. Its tasks (open and done) become supervisor-level.
+    Returns ``{"squad": ..., "unassigned": [slugs]}``."""
+    sq = _require(conn, project, name)
+    rows = conn.execute(
+        "SELECT slug, status FROM tasks WHERE project = ? AND squad = ?"
+        " ORDER BY slug", (project, sq["name"])).fetchall()
+    open_slugs = [r["slug"] for r in rows if r["status"] != "done"]
+    if open_slugs and not force:
+        raise ValueError("squad %r has %d open task(s): %s (pass force to "
+                         "unassign them)" % (sq["name"], len(open_slugs),
+                                             ", ".join(open_slugs)))
+    slugs = [r["slug"] for r in rows]
+    with conn:
+        conn.execute("UPDATE tasks SET squad = NULL, updated = ?"
+                     " WHERE project = ? AND squad = ?",
+                     (db.now(), project, sq["name"]))
+        for s in slugs:
+            db._log(conn, project, "update", db.task_id(project, s),
+                    {"changes": {"squad": {"old": sq["name"], "new": None}}})
+        conn.execute("DELETE FROM squads WHERE id = ?", (sq["id"],))
+        db._log(conn, project, "squad", None,
+                {"action": "remove", "name": sq["name"], "force": bool(force),
+                 "unassigned": slugs})
+    return {"squad": sq, "unassigned": slugs}
+
+
+def assign(conn, project, slug, squad):
+    """Put task ``slug`` in ``squad`` (None = supervisor-level)."""
+    t = db.get_task(conn, project, db.slugify(slug))
+    if t is None:
+        raise KeyError("no task %r in project %r" % (slug, project))
+    return db.update_task(conn, project, t["slug"], squad=squad)
+
+
+# ---------------------------------------------------------------- scope
+
+def _match_len(pattern, path):
+    """Length of ``pattern`` if it matches ``path``, else -1. A pattern
+    without glob characters also matches everything under it as a dir."""
+    pat = pattern.rstrip("/")
+    if fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(path, pat):
+        return len(pattern)
+    if not any(c in pattern for c in _GLOB_CHARS) and pat and \
+            path.startswith(pat + "/"):
+        return len(pattern)
+    return -1
+
+
+def squad_of_path(conn, project, path):
+    """Name of the squad whose scope owns ``path``, or None.
+
+    Glob match (fnmatch; ``*`` also crosses ``/``); the longest matching
+    pattern wins. Two squads tied on the longest match → ValueError.
+    """
+    p = _norm_path(path)
+    best = {}
+    for sq in list_squads(conn, project):
+        for g in sq["scope"]:
+            n = _match_len(g, p)
+            if n >= 0 and n > best.get(sq["name"], (-1, ""))[0]:
+                best[sq["name"]] = (n, g)
+    if not best:
+        return None
+    top = max(n for n, _ in best.values())
+    winners = sorted((name, g) for name, (n, g) in best.items() if n == top)
+    if len(winners) > 1:
+        raise ValueError("path %r is ambiguous: matched equally by %s"
+                         % (p, " and ".join("squad %r (%r)" % w
+                                            for w in winners)))
+    return winners[0][0]
+
+
+# ---------------------------------------------------------------- rollup
+
+def _row_for(name, goal, status, tasks, ready, squad=None):
+    counts = {s: 0 for s in db.STATUSES}
+    for t in tasks:
+        counts[t["status"]] += 1
+    needs = [t for t in tasks if t["status"] != "done"
+             and (t["status"] in _NEEDS_YOU or t["owner"] == "you")]
+    return {"name": name, "goal": goal, "status": status,
+            "supervisor": squad is None, "counts": counts,
+            "open_total": len(tasks) - counts["done"],
+            "needs_you": len(needs),
+            "needs_you_tasks": [t["slug"] for t in needs],
+            "ready": [t["slug"] for t in ready],
+            "in_progress": [t["slug"] for t in tasks
+                            if t["status"] == "in_progress"]}
+
+
+def rollup(conn, project, sprint=None):
+    """One row per squad (by name), then a ``(supervisor)`` row for tasks
+    with no squad (or a squad that no longer exists).
+
+    ``sprint`` is a ``db.ready_tasks`` selector: None = the active sprint
+    (all tasks if none), ``"*"`` = all tasks, a name = that sprint.
+    """
+    squads = list_squads(conn, project)
+    names = {s["name"] for s in squads}
+    scope = db.sprint_scope(conn, project, sprint)
+    tasks = [t for t in db.list_tasks(conn, project)
+             if scope is None or t.get("sprint") == scope]
+    ready = db.ready_tasks(conn, project, sprint=sprint)
+    out = []
+    for sq in squads:
+        out.append(_row_for(
+            sq["name"], sq["goal"], sq["status"],
+            [t for t in tasks if t.get("squad") == sq["name"]],
+            [t for t in ready if t.get("squad") == sq["name"]],
+            squad=sq["name"]))
+    proj = db.get_project(conn, project) or {}
+    out.append(_row_for(
+        SUPERVISOR, proj.get("goal") or "", None,
+        [t for t in tasks if t.get("squad") not in names],
+        [t for t in ready if t.get("squad") not in names]))
+    return out

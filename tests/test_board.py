@@ -12,7 +12,7 @@ def tdoc(project, slug, version=1, **data):
     d = {"project": project, "title": slug.upper(), "detail": "",
          "status": "backlog", "priority": "P1", "depends_on": [],
          "owner": "pm", "branch": "", "notes": "", "sprint": "",
-         "updated": OLD}
+         "squad": "", "updated": OLD}
     d.update(data)
     return {"id": "%s--%s" % (project, slug), "data": d, "version": version,
             "updatedAt": "x"}

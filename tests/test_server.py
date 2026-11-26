@@ -302,6 +302,18 @@ class TestEdit(ServerTestCase):
         self.assertEqual(self.get("/api/tasks/alpha/api")["task"]["status"],
                          "backlog")
 
+    def test_post_squad_not_editable(self):
+        # The board POST only edits EDITABLE_FIELDS; squad (like sprint) is
+        # not one of them, even when the squad exists.
+        from pmtool import squads
+        conn = db.connect()
+        squads.add_squad(conn, "alpha", "core")
+        conn.close()
+        msg = self.error("POST", "/api/tasks/alpha/api", 400,
+                         body={"squad": "core"})
+        self.assertIn("squad", msg)
+        self.assertIsNone(self.get("/api/tasks/alpha/api")["task"]["squad"])
+
     def test_post_requires_json_content_type(self):
         for ctype in (None, "text/plain", "application/x-www-form-urlencoded",
                       "multipart/form-data; boundary=x"):

@@ -48,7 +48,8 @@ class TestMigrationV3(unittest.TestCase):
             conn = db.connect(path)
             try:
                 self.assertEqual(
-                    conn.execute("PRAGMA user_version").fetchone()[0], 3)
+                    conn.execute("PRAGMA user_version").fetchone()[0],
+                    len(db.MIGRATIONS))
                 sprints = db.list_sprints(conn, "legacy")
                 self.assertEqual(
                     [(s["name"], s["goal"], s["status"], s["position"])
