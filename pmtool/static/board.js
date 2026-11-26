@@ -85,7 +85,7 @@ function renderNav() {
     st.textContent = status ? (STATUS_LABEL[status] || status) : "";
     st.dataset.status = status || "";
   }
-  var title = "PM Local Board";
+  var title = "ServicePM";
   if (state.view === "squads") title = "Squads · " + title;
   else if (inSquad) title = squadLabel(state.squad) + " · " + title;
   document.title = title;
