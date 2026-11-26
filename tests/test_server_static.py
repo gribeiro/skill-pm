@@ -10,7 +10,8 @@ from tests.test_server import ServerTestCase
 MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
            "needs.js",
            "runs.js",
-           "sprint.js")
+           "sprint.js",
+           "feed.js")
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js",)
 MAX_LINES = 400
@@ -131,7 +132,8 @@ class TestRunBadges(ServerTestCase):
         _, core = self.request("GET", "/core.js")
         self.assertIn(b"if (ui.onEvents) ui.onEvents(events);", core)
         _, app = self.request("GET", "/app.js")
-        self.assertIn(b"onEvents: onEvents", app)
+        # runs.js and the Activity feed both get each poll's events.
+        self.assertIn(b"onEvents(events); feedEvents(events);", app)
         self.assertIn(b"bindRuns();", app)
         _, board = self.request("GET", "/board.js")
         for part in (b'from "/runs.js"', b"syncRuns();", b"runChips(t)",
@@ -227,6 +229,66 @@ class TestSprintStrip(ServerTestCase):
         start = css.index("/* Sprint strip")
         self.assertLess(css.index("/* Header */"), start)
         self.assertLess(start, css.index("/* Board */"))
+
+
+class TestActivityFeed(ServerTestCase):
+    def test_feed_module_exports(self):
+        _, js = self.request("GET", "/feed.js")
+        for name in (b"describeEvent", b"eventParts", b"sentence", b"plain",
+                     b"isAlert", b"onEvents", b"renderFeed", b"bindFeed"):
+            with self.subTest(export=name):
+                self.assertIn(b"export function " + name + b"(", js)
+        # The first page is one fetch of the latest 50; then only the poll.
+        self.assertIn(b'"/api/events?limit=" + LIMIT', js)
+        self.assertIn(b"var LIMIT = 50;", js)
+        self.assertEqual(js.count(b'api("GET"'), 1)
+        self.assertIn(b'"local-board"', js)
+        self.assertIn(b'"Push failed"', js)
+
+    def test_every_logged_kind_has_a_sentence(self):
+        # Kinds the Python side logs with a literal name.
+        pat = re.compile(r'(?:log_event|_log)\(\s*[\w.]+,\s*[\w.]+,\s*'
+                         r'"([a-z_]+)"\s*,', re.S)
+        kinds = set()
+        pkg = os.path.dirname(server.STATIC_DIR)
+        for f in os.listdir(pkg):
+            if f.endswith(".py"):
+                with open(os.path.join(pkg, f), encoding="utf-8") as fh:
+                    kinds.update(pat.findall(fh.read()))
+        # Built from a variable: squad_runtime's "squad_" + kind, runs.py.
+        kinds.update({"squad_launch", "squad_resume", "squad_exit",
+                      "squad_stop", "run_start", "run_finish"})
+        self.assertIn("board_edit", kinds)
+        self.assertIn("push_failed", kinds)
+        _, js = self.request("GET", "/feed.js")
+        for kind in sorted(kinds):
+            with self.subTest(kind=kind):
+                self.assertTrue(('case "%s":' % kind).encode() in js, kind)
+
+    def test_sheet_uses_the_feed_sentences(self):
+        _, detail = self.request("GET", "/detail.js")
+        self.assertIn(b'from "/feed.js"', detail)
+        self.assertIn(b"sentence(", detail)
+        self.assertNotIn(b"function describeEvent", detail)
+        _, app = self.request("GET", "/app.js")
+        for part in (b'from "/feed.js"', b"bindFeed(openDetail);",
+                     b"renderFeed();"):
+            self.assertIn(part, app)
+
+    def test_panel_markup(self):
+        _, html = self.request("GET", "/")
+        m = re.search(rb'<button[^>]*\bid="activity-toggle"[^>]*>', html)
+        self.assertIsNotNone(m)
+        self.assertIn(b'aria-expanded="false"', m.group(0))
+        self.assertIn(b'aria-controls="activity"', m.group(0))
+        self.assertLess(html.index(b'id="needs"'),
+                        html.index(b'id="activity-toggle"'))
+        board = html.index(b'id="board"')
+        aside = html.index(b'<aside class="activity" id="activity"')
+        self.assertLess(board, aside)
+        self.assertLess(aside, html.index(b'id="squads-view"'))
+        self.assertIn(b'id="activity-list"', html)
+        self.assertIn(b'id="activity-close"', html)
 
 
 if __name__ == "__main__":

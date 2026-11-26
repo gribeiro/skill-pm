@@ -30,6 +30,7 @@ In progress; nothing here is promised for a particular release.
 - `pm merge` (with or without `--into`) refuses tasks the user is holding (owner `you`, `backlog`, `blocked`) or already done unless `--force`, and closes the task's open worker run as `ok` (`run_closed`).
 - Squad merge follow-ups: `pm review` of a squad task checks the merge, conflicts and tests against `squad/<name>` once that branch exists (`summary.target`; `--against BRANCH` to override); `pm gc` keeps the integration worktree of an existing squad; `pm squad integrate` runs `test_cmd` once (after the real merge, with rollback) instead of twice.
 - `pm recover` hardening: an unknown project gives an empty result (exit 0); a task with no commits but uncommitted work in its worktree is `needs_resume` (with `worktree` and `dirty`) and never reset; `needs_review` tasks report `dirty` too; `--apply` on a reset closes the open run as `abandoned`, sets owner `pm` and clears a missing branch.
+- Board Activity feed: the last 50 events of the selected project as sentences with task titles ("Merged *X* into main (fe0a4bb)", "You edited *X* on the board: priority → P0"), a right rail at ≥1280 px and a header drawer below that, updated by the existing events poll; rows open the task sheet, whose Recent events use the same sentences (`static/feed.js`).
 
 ### Removed
 
