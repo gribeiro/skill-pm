@@ -110,7 +110,7 @@ Then pull from the board, so you see what the user changed since last time.
 When a worker returns, pull from the board, then check its work yourself instead of trusting its summary:
 
 ```sh
-pm review <slug> --json          # commits, files, merge check, tests in a scratch worktree
+pm review <slug> --json          # commits, files, merge check, tests on the branch merged into base (--test-branch-only: branch alone)
 git diff <base>...pm/<slug>      # read the actual diff
 ```
 

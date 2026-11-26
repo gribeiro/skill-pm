@@ -26,6 +26,7 @@ __all__ = [
     "changed_files",
     "merge_check",
     "run_tests_in_worktree",
+    "run_tests_on_merge",
     "list_worktrees",
     "worktree_dirty",
     "remove_worktree",
@@ -314,6 +315,58 @@ def run_tests_in_worktree(repo, branch, cmd, timeout=900):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def run_tests_on_merge(repo, base, branch, cmd, timeout=900):
+    """Run shell ``cmd`` on the result of merging ``branch`` into ``base``.
+
+    Creates a temporary detached worktree at ``base``, merges ``branch``
+    there with ``--no-ff`` under a throwaway identity, and runs ``cmd``.
+    Returns ``{returncode, output, seconds, target}`` with ``target`` set to
+    ``"merge"``. If the merge fails (e.g. conflicts) it is aborted and the
+    branch alone is tested instead: ``target`` is ``"branch"`` and ``note``
+    says why. Same output/timeout/cleanup guarantees as
+    :func:`run_tests_in_worktree`; no ref, index or other checkout changes
+    (the merge commit is an unreferenced object in the detached worktree).
+    """
+    for ref in (base, branch):
+        if not _ref_exists(repo, ref):
+            raise GitError(["rev-parse", "--verify", ref], 128,
+                           "unknown revision: %s" % ref)
+    tmp = tempfile.mkdtemp(prefix="pm-test-")
+    wt = os.path.join(tmp, "wt")
+    start = time.monotonic()
+    try:
+        _git(repo, ["worktree", "add", "--detach", wt, base])
+        proc = _git(wt, ["-c", "user.name=pm", "-c", "user.email=pm@localhost",
+                         "-c", "commit.gpgsign=false",
+                         "merge", "--no-ff", "--no-edit", branch], check=False)
+        target, note = "merge", None
+        if proc.returncode != 0:
+            out = _git(wt, ["diff", "--name-only", "--diff-filter=U"],
+                       check=False).stdout
+            conflicts = sorted(l for l in out.splitlines() if l)
+            _git(wt, ["merge", "--abort"], check=False)
+            if conflicts:
+                note = ("merging %s into %s conflicts in: %s; tested the "
+                        "branch alone" % (branch, base, ", ".join(conflicts)))
+            else:
+                msg = (proc.stderr or proc.stdout).strip().splitlines()
+                note = ("merging %s into %s failed (%s); tested the branch "
+                        "alone" % (branch, base,
+                                   msg[-1] if msg else "exit %s"
+                                   % proc.returncode))
+            _git(wt, ["checkout", "-q", "--force", "--detach", branch])
+            _git(wt, ["clean", "-fdq"], check=False)
+            target = "branch"
+        res = _run_cmd(wt, cmd, timeout, start=start)
+        res["target"] = target
+        if note:
+            res["note"] = note
+        return res
+    finally:
+        _remove_worktree(repo, wt)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- worktrees
 
 def list_worktrees(repo):
@@ -420,8 +473,21 @@ def delete_branch(repo, branch):
     _git(repo, ["branch", "-d", branch])
 
 
-def review(repo, base, branch, test_cmd=None):
-    """Everything the PM needs to review ``branch`` against ``base``."""
+def review(repo, base, branch, test_cmd=None, test_target="merge"):
+    """Everything the PM needs to review ``branch`` against ``base``.
+
+    With ``test_cmd``, tests run on ``branch`` merged into ``base``
+    (:func:`run_tests_on_merge`, falling back to the branch alone on
+    conflicts); ``test_target="branch"`` tests the branch alone.
+    """
+    if test_target not in ("merge", "branch"):
+        raise ValueError("test_target must be 'merge' or 'branch'")
+    tests = None
+    if test_cmd and test_target == "merge":
+        tests = run_tests_on_merge(repo, base, branch, test_cmd)
+    elif test_cmd:
+        tests = run_tests_in_worktree(repo, branch, test_cmd)
+        tests["target"] = "branch"
     log_out = run_git(repo, "log", "--oneline", "%s..%s" % (base, branch))
     return {
         "branch": branch,
@@ -431,8 +497,7 @@ def review(repo, base, branch, test_cmd=None):
         "files": changed_files(repo, base, branch),
         "diff_stat": diff_stat(repo, base, branch),
         "merge": merge_check(repo, base, branch),
-        "tests": (run_tests_in_worktree(repo, branch, test_cmd)
-                  if test_cmd else None),
+        "tests": tests,
     }
 
 
