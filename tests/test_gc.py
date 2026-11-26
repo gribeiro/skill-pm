@@ -217,7 +217,7 @@ class GCTest(CLITestCase):
                                               self.root))
 
     def test_not_a_repo(self):
-        self.fail("-p", "demo", "gc")
+        self.pm_fail("-p", "demo", "gc")
 
 
 if __name__ == "__main__":
