@@ -10,7 +10,12 @@
 //                                     keywords?, hint?, when?(ctx), run(ctx)}
 //   board.shortcut(spec)              {key: "a".."z"/"0".."9", title, run(e)}
 //   board.detailSection(spec)         {title, render(box, task)} in the sheet
-//   board.cardChip(fn)                fn(task) -> null | text | {text, title}
+//   board.cardChip(fn)                fn(task) -> null | text | {text, title,
+//                                     className?, label?, row?}
+//   board.sprintStrip(fn)             fn(sprint, inSquad) after each render
+//                                     of the sprint strip (sprint.js)
+//   board.onRender(fn)                fn() after each board render
+//   board.refresh()                   re-apply the card chips now
 //   board.settingsSection(spec)       {title, build(box), render?(box)} in
 //                                     Settings > Plugins
 //   board.el, board.enc, board.state, board.findTask   core.js helpers
@@ -21,6 +26,7 @@
 // every REFRESH_MS while the tab shows, and when Settings > Plugins opens.
 import { $, api, boardEl, el, enc, feature, findTask, state } from "/core.js";
 import { registerCommand } from "/cmdk.js";
+import { placeChips } from "/plugins-chips.js";
 import { typing } from "/keys.js";
 
 var REFRESH_MS = 30000;
@@ -30,6 +36,7 @@ var regs = [];          // {plugin, kind, spec, off}
 var failures = {};      // name -> "what: message" (the banner)
 var listeners = [];
 var inflight = null, again = false, banner = null, keyList = null;
+var lastSprint = null;  // the arguments of the last sprint strip render
 
 // The last GET /api/plugins, for Settings > Plugins (plugins-settings.js).
 export var pluginList = { rows: [], safeMode: false, error: null, loadedAt: 0 };
@@ -101,6 +108,7 @@ function add(entry, kind, spec, ok, need) {
   if (kind === "chip") decorate();
   if (kind === "detail") syncSheet(true);
   if (kind === "settings") notify();
+  if (kind === "sprint" && lastSprint) runSprint(r, lastSprint);
   return r.off;
 }
 
@@ -121,6 +129,9 @@ function boardFor(entry) {
     },
     detailSection: function (s) { return add(entry, "detail", s, s && s.title && fn(s.render), "{title, render}"); },
     cardChip: function (f) { return add(entry, "chip", f, fn(f), "a function"); },
+    sprintStrip: function (f) { return add(entry, "sprint", f, fn(f), "a function"); },
+    onRender: function (f) { return add(entry, "render", f, fn(f), "a function"); },
+    refresh: function () { if (loaded[name] === entry) decorate(); },
     settingsSection: function (s) { return add(entry, "settings", s, s && s.title && fn(s.build), "{title, build}"); },
     el: el, enc: enc, state: state, findTask: findTask
   };
@@ -211,32 +222,22 @@ function onEvents(events) {
 }
 
 // Card chips, after every board render (and renders that skip ui.render).
+// A chip is {text, title?, className?, label?, row?} (plugins-chips.js).
 function decorate() {
   var chips = pluginRegs("chip").filter(function (r) { return !r.broken; });
   boardEl.querySelectorAll(".card").forEach(function (c) {
-    var t = findTask(c.dataset.id), box = c.querySelector(".plugin-chips"), items = [];
+    var t = findTask(c.dataset.id), items = [];
     if (t) chips.forEach(function (r) {
       var v;
       try { v = r.spec(t); } catch (e) { r.broken = true; reportPluginError(r.plugin, "card chip", e); return; }
       if (v === null || v === undefined || v === false || v === "") return;
       if (typeof v !== "object") v = { text: String(v) };
-      if (v.text) items.push([r.plugin, String(v.text), v.title ? String(v.title) : ""]);
+      if (v.text) {
+        items.push([r.plugin, String(v.text), v.title ? String(v.title) : "",
+                    v.className ? String(v.className) : "", v.label ? String(v.label) : "", !!v.row]);
+      }
     });
-    if (!items.length) { if (box) box.remove(); return; }
-    var sig = JSON.stringify(items), meta = c.querySelector(".meta");
-    if (box && box.dataset.sig === sig) return;
-    if (!box) {
-      if (!meta) return;
-      box = el("span", "plugin-chips");
-      meta.prepend(box);
-    }
-    box.dataset.sig = sig;
-    box.replaceChildren.apply(box, items.map(function (i) {
-      var s = el("span", "plugin-chip", i[1]);
-      s.dataset.plugin = i[0];
-      if (i[2]) s.title = i[2];
-      return s;
-    }));
+    placeChips(c, items);
   });
 }
 
@@ -269,6 +270,19 @@ function syncSheet(force) {
       r.box.hidden = false;
     }
   });
+}
+
+// The sprint strip (sprint.js calls ui.renderSprintPlugins after drawing it):
+// sprint is the strip's sprint row (null when it shows no single sprint),
+// inSquad whether the board is filtered to a squad. A hook registered later
+// gets the last call's arguments at once, so it doesn't wait for a render.
+function runSprint(r, args) {
+  guard(r.plugin, "sprint strip", function () { r.spec(args[0], args[1]); });
+}
+
+function renderSprintPlugins(sprint, inSquad) {
+  lastSprint = [sprint || null, !!inSquad];
+  pluginRegs("sprint").forEach(function (r) { runSprint(r, lastSprint); });
 }
 
 // Command-menu rows, rebuilt each time the menu lists them.
@@ -328,7 +342,12 @@ function bindPlugins() {
   loadPlugins();
 }
 
-function render() { decorate(); syncSheet(false); }
+function render() {
+  pluginRegs("render").forEach(function (r) { guard(r.plugin, "onRender", function () { r.spec(); }); });
+  decorate();
+  syncSheet(false);
+}
 
 feature({ name: "plugins", order: 900, bind: bindPlugins, onEvents: onEvents, render: render,
+          ui: { renderSprintPlugins: renderSprintPlugins },
           taskFetched: function (t) { if (t && t.id === state.openId) syncSheet(true); } });

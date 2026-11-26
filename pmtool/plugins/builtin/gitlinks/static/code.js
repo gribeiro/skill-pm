@@ -1,14 +1,20 @@
-// PM local board: a task's git branch, commits and merge (GET /api/code).
-//   - cards: a "3 commits" or "merged abc1234" chip from /api/code/<project>
-//     (one request per project; the server batches the git calls and caches
-//     them), refetched when a poll brings events and every 30 s;
-//   - the detail sheet's Code section from /api/code/<project>/<slug>: the
-//     branch, ahead/behind the base, the diff stat, the commits, the merge
-//     commit and a git command to see the diff, with a Copy button.
-// Read-only. It imports only core.js; board.js and detail.js call in.
-import { ALL, ago, api, el, enc, feature, state, ui, when } from "/core.js";
+// PM local board: a task's git branch, commits and merge, the board module
+// of the built-in plugin `gitlinks` (served as /x/gitlinks/code.js; data
+// from GET /api/x/gitlinks/...).
+//   - cards: a "3 commits" or "merged abc1234" chip from
+//     /api/x/gitlinks/<project> (one request per project; the server batches
+//     the git calls and caches them), refetched when a poll brings events and
+//     every 30 s; a board.cardChip() in the card's run row;
+//   - the detail sheet's Code section (a board.detailSection()) from
+//     /api/x/gitlinks/<project>/<slug>: the branch, ahead/behind the base,
+//     the diff stat, the commits, the merge commit and a git command to see
+//     the diff, with a Copy button.
+// Read-only. Unmounting (the plugin disabled or gone) drops the chips, the
+// section and the timer.
+import { ALL, ago, el, state, when } from "/core.js";
 
 var REFRESH_MS = 30000;
+var board = null;     // the plugin board API, while mounted
 var chips = {};       // project -> {slug: {merged, into} | {commits, branch}}
 var chipScope = null; // the scope chips were fetched for
 var chipEvents = null, chipAt = 0, inflight = null, again = false;
@@ -18,35 +24,36 @@ var sheet = null;     // {id, project, slug, sig, data, error} for the open shee
 
 function scopeKey() { return state.gen + "|" + state.project; }
 
-// Called from board render(): fetch when the scope moved or events arrived.
+// A board.onRender() hook: fetch when the scope moved or events arrived.
 export function syncCode() {
-  if (!state.projects.length) return;
+  if (!board || !state.projects.length) return;
   if (scopeKey() !== chipScope || state.latestId !== chipEvents ||
       Date.now() - chipAt >= REFRESH_MS) loadChips();
 }
 
 function loadChips() {
   if (inflight) { again = true; return; }
-  var sk = scopeKey(), seen = state.latestId;
+  if (!board) return;
+  var b = board, sk = scopeKey(), seen = state.latestId;
   var projects = state.project !== ALL ? [state.project]
     : state.projects.map(function (p) { return p.name; });
   chipEvents = seen;
   chipAt = Date.now();
   inflight = Promise.all(projects.map(function (p) {
-    return api("GET", "/api/code/" + enc(p)).then(function (d) {
+    return b.api("GET", b.enc(p)).then(function (d) {
       return [p, (d && d.tasks) || {}];
     }, function (err) {
       if (err.status === 404) return [p, {}];
       throw err;
     });
   })).then(function (res) {
-    if (sk !== scopeKey()) return;
+    if (board !== b || sk !== scopeKey()) return;
     var next = {};
     res.forEach(function (r) { next[r[0]] = r[1]; });
     var changed = JSON.stringify(next) !== JSON.stringify(chips) || chipScope !== sk;
     chips = next;
     chipScope = sk;
-    if (changed) ui.render();
+    if (changed) b.refresh();
   }).catch(function () { chipAt = 0; /* keep the old chips; retry next render */ })
     .then(function () {
       inflight = null;
@@ -60,27 +67,20 @@ function entry(t) {
   return (p && p[t.slug]) || null;
 }
 
-// Part of board.js's card key: the card is rebuilt only when this changes.
-export function codeKey(t) {
-  var e = entry(t);
-  return e ? (e.merged ? "m" + e.merged : "c" + e.commits) : "";
-}
-
 function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
 
-// The card's chip, or null.
+// The card's chip (a board.cardChip() value in the run row), or null.
 export function codeChip(t) {
   var e = entry(t);
   if (!e) return null;
-  var c;
   if (e.merged) {
-    c = el("span", "run-chip code merged", "merged " + e.merged);
-    c.title = "Merged into " + (e.into || "the base branch") + " (" + e.merged + ")";
-  } else {
-    c = el("span", "run-chip code", plural(e.commits, "commit"));
-    c.title = plural(e.commits, "commit") + " on " + e.branch + " not yet merged";
+    return { text: "merged " + e.merged, className: "run-chip code merged", row: true,
+             title: "Merged into " + (e.into || "the base branch") + " (" + e.merged + ")",
+             label: codeLabel(t) };
   }
-  return c;
+  return { text: plural(e.commits, "commit"), className: "run-chip code", row: true,
+           title: plural(e.commits, "commit") + " on " + e.branch + " not yet merged",
+           label: codeLabel(t) };
 }
 
 // The end of the card's description: ", 3 commits", ", merged abc1234" or "".
@@ -92,21 +92,33 @@ export function codeLabel(t) {
 
 // ------------------------------------------------------------ detail sheet
 
-// detail.js's renderDetail(): show `t`'s Code section, refetching when the
-// task or the events moved (the server answers from its cache otherwise).
-export function renderCode(t) {
+// The Code section's board.detailSection() render(box, t): show `t`'s Code
+// section in `box`, refetching when the task or the events moved (the
+// server answers from its cache otherwise). onEvents() covers new events
+// while the sheet stays open.
+export function renderCode(box, t) {
+  var code = el("div", "code-box");
+  code.id = "detail-code";
+  box.replaceChildren(code);
   if (!sheet || sheet.id !== t.id) {
     sheet = { id: t.id, project: t.project, slug: t.slug, sig: null, data: null, error: null };
-    draw();
   }
+  draw();
   var sig = t.updated + "|" + t.status + "|" + state.latestId;
   if (sheet.sig !== sig) { sheet.sig = sig; fetchSheet(); }
 }
 
+function onEvents(events) {
+  if (!sheet || state.openId !== sheet.id || !events.length) return;
+  var t = board && board.findTask(sheet.id);
+  var sig = t ? t.updated + "|" + t.status + "|" + state.latestId : null;
+  if (sig && sheet.sig !== sig) { sheet.sig = sig; fetchSheet(); }
+}
+
 function fetchSheet() {
-  var s = sheet;
-  if (!s) return;
-  api("GET", "/api/code/" + enc(s.project) + "/" + enc(s.slug)).then(function (d) {
+  var s = sheet, b = board;
+  if (!s || !b) return;
+  b.api("GET", b.enc(s.project) + "/" + b.enc(s.slug)).then(function (d) {
     if (sheet !== s) return;
     var changed = JSON.stringify(d) !== JSON.stringify(s.data) || s.error;
     s.data = d;
@@ -193,11 +205,9 @@ function copy(text, node) {
 
 function draw() {
   var box = document.getElementById("detail-code");
-  var wrap = document.getElementById("detail-code-wrap");
-  if (!box || !wrap) return;
+  if (!box) return;
   var refocus = document.activeElement && document.activeElement.id === "detail-code-copy";
   var d = sheet && sheet.data;
-  wrap.hidden = !sheet;
   var out = [];
   if (!d) {
     out.push(line("muted small", sheet && sheet.error ? "Couldn't load code: " + sheet.error : "Loading…"));
@@ -224,13 +234,33 @@ function draw() {
 // ------------------------------------------------------------ timer
 
 // Commits land without events: refetch the chips and the open sheet's
-// section every 30 s while the page is visible.
+// section every 30 s while the page is visible. Returns a function that
+// stops the timer.
 export function bindCode() {
-  setInterval(function () {
+  var timer = setInterval(function () {
     if (document.hidden || !state.ready) return;
     if (Date.now() - chipAt >= REFRESH_MS - 1000) loadChips();
     if (sheet && state.openId === sheet.id) fetchSheet();
   }, REFRESH_MS / 2);
+  return function () { clearInterval(timer); };
 }
 
-feature({ name: "code", order: 110, bind: bindCode });
+// The chips, the Code section, the render and events hooks and the timer.
+// Unmounting forgets the fetched data; the board drops the registrations.
+export function mount(b) {
+  board = b;
+  board.cardChip(codeChip);
+  board.onRender(syncCode);
+  board.onEvents(onEvents);
+  board.detailSection({ title: "Code", render: renderCode });
+  var stop = bindCode();
+  syncCode();
+  return function unmount() {
+    stop();
+    board = null;
+    chips = {};
+    chipScope = chipEvents = sheet = null;
+    chipAt = 0;
+    again = false;
+  };
+}

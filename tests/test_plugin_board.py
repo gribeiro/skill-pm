@@ -485,7 +485,8 @@ class TestBoardModules(BoardPluginTestCase):
         # and in the design doc.
         doc = read_doc("design.md")
         for hook in ("api", "onEvents", "command", "shortcut",
-                     "detailSection", "cardChip", "settingsSection"):
+                     "detailSection", "cardChip", "sprintStrip", "onRender",
+                     "refresh", "settingsSection"):
             with self.subTest(hook=hook):
                 self.assertRegex(js, r"//   board\.%s\b" % hook)
                 self.assertRegex(js, r"\n    %s: function" % hook)
