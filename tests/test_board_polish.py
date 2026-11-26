@@ -128,7 +128,8 @@ class TestBlockedLaneColour(unittest.TestCase):
         self.assertIn(".lane.blocked:not(.is-empty) h2 { color: var(--blocked); }", css)
         self.assertNotIn(".lane-tab.blocked .lane-tab-name {", css)
         self.assertIn(".lane-tab.blocked:not(.is-empty) .lane-tab-name { color: var(--blocked); }", css)
-        self.assertIn('lane " + key + (items.length ? "" : " is-empty")', read("board.js"))
+        # The lane nodes are kept across renders (board-incremental-refresh).
+        self.assertIn('L.lane.classList.toggle("is-empty", !items.length);', read("board.js"))
         self.assertIn('b.classList.toggle("is-empty", !n);', read("phone.js"))
 
 

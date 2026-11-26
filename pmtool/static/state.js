@@ -43,7 +43,8 @@ export var state = {
 
 // View hooks, filled in by app.js: render, renderProjectPicker,
 // renderSprintPicker, renderSquadPicker, renderDetail, fetchDetail, closeDetail,
-// onEvents (runs.js: each poll's new events).
+// onEvents (runs.js: each poll's new events), detailLimit, applyDetail and
+// taskFetched (poll.js's single-task refetches, see patchTasks).
 export var ui = {};
 
 export var $ = function (id) { return document.getElementById(id); };

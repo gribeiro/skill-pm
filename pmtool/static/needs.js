@@ -189,6 +189,7 @@ function row(t, open) {
   if (age) {
     var time = el("time", "needs-age", age);
     time.dateTime = t.updated;
+    time.dataset.ts = t.updated; // tickAgo() (reconcile.js)
     time.title = "Updated " + when(t.updated);
     meta.append(time);
   }
