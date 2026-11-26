@@ -407,3 +407,118 @@ class GCSquadWorktreeTest(SquadMergeTestCase):
         items = self.gc("--apply")
         self.assertEqual(items["_squad-api"]["action"], "removed")
         self.assertFalse(os.path.exists(self.integration_wt()))
+
+
+class GCSquadsFlagTest(SquadMergeTestCase):
+    """``pm gc --squads``: retire merged integration worktrees, keep squads."""
+
+    def gc(self, *extra):
+        d = self.j(*self.G, "gc", *extra)
+        return d, {os.path.basename(i["path"]): i for i in d["worktrees"]}
+
+    def integrated(self, slug="a"):
+        self.task(slug, ["src/api/%s.py" % slug])
+        self.ok(*self.G, "merge", slug, "--into", "squad/api")
+        self.ok(*self.G, "squad", "integrate", "api")
+        return self.integration_wt()
+
+    def test_retires_merged_worktree_and_keeps_squad(self):
+        iwt = self.integrated()
+        proj_dir = os.path.dirname(iwt)
+        d, items = self.gc("--squads")
+        self.assertTrue(items["_squad-api"]["retire"])
+        self.assertIsNone(items["_squad-api"]["reason"])
+        self.assertEqual(items["_squad-api"]["action"], "kept")
+        self.assertTrue(os.path.isdir(iwt))  # dry run
+        self.assertIn("removable", self.ok(*self.G, "gc", "--squads"))
+
+        d, items = self.gc("--apply", "--squads")
+        self.assertTrue(d["squads"])
+        self.assertEqual(items["_squad-api"]["action"], "removed")
+        self.assertEqual(items["_squad-api"]["squad"], "api")
+        self.assertFalse(os.path.exists(iwt))
+        # Nothing else lived under the project directory: it is removed.
+        self.assertTrue(d["removed_root"])
+        self.assertFalse(os.path.exists(proj_dir))
+        self.assertTrue(os.path.isdir(os.path.dirname(proj_dir)))
+        # Squad, its tasks and the squad branch all survive.
+        show = self.j(*self.G, "squad", "show", "api")
+        self.assertEqual([t["slug"] for t in show["tasks"]], ["a"])
+        self.assertIn("squad/api", self.branches())
+        ev = [e for e in self.j(*self.G, "log", "--limit", "50")["events"]
+              if e["kind"] == "gc"][0]
+        self.assertEqual(ev["data"]["removed"], [items["_squad-api"]["path"]])
+        self.assertTrue(ev["data"]["removed_root"])
+
+        # squad/api is now behind main (main has the integration merge);
+        # the next merge re-creates the worktree from the branch and merges.
+        self.assertGreater(int(git(self.repo, "rev-list", "--count",
+                                   "squad/api..main")), 0)
+        before = git(self.repo, "rev-parse", "squad/api")
+        self.task("b", ["src/api/b.py"])
+        d = self.j(*self.G, "merge", "b", "--into", "squad/api")
+        self.assertFalse(d["created_branch"])
+        self.assertTrue(d["created_worktree"])
+        self.assertTrue(os.path.isdir(iwt))
+        self.assertEqual(git(iwt, "rev-parse", "--abbrev-ref", "HEAD"),
+                         "squad/api")
+        self.assertEqual(git(self.repo, "rev-parse", "squad/api^1"), before)
+        self.assertTrue(os.path.exists(os.path.join(iwt, "src/api/b.py")))
+        self.assertTrue(os.path.exists(os.path.join(iwt, "src/api/a.py")))
+        # ...and integrating it again works.
+        self.ok(*self.G, "squad", "integrate", "api")
+        self.assertTrue(os.path.exists(os.path.join(self.repo,
+                                                    "src/api/b.py")))
+
+    def test_ahead_of_base_kept(self):
+        self.task("a", ["src/api/a.py"])
+        self.ok(*self.G, "merge", "a", "--into", "squad/api")
+        d, items = self.gc("--apply", "--squads")
+        it = items["_squad-api"]
+        self.assertEqual(it["action"], "kept")
+        self.assertFalse(it["retire"])
+        self.assertEqual(it["reason"], "ahead of main by 2")
+        self.assertFalse(d["removed_root"])
+        self.assertTrue(os.path.isdir(self.integration_wt()))
+        self.assertIn("kept: ahead of main by 2",
+                      self.ok(*self.G, "gc", "--squads"))
+
+    def test_dirty_kept(self):
+        iwt = self.integrated()
+        with open(os.path.join(iwt, "scratch.txt"), "w") as f:
+            f.write("wip\n")
+        _, items = self.gc("--apply", "--squads")
+        self.assertEqual(items["_squad-api"]["action"], "kept")
+        self.assertEqual(items["_squad-api"]["reason"], "dirty")
+        self.assertTrue(os.path.exists(os.path.join(iwt, "scratch.txt")))
+
+    def test_work_in_progress_kept(self):
+        iwt = self.integrated()
+        for status in ("in_progress", "review"):
+            self.ok(*self.G, "task", "add", "w-" + status, "W",
+                    "--squad", "api")
+            self.ok(*self.G, "task", "move", "w-" + status, status)
+            _, items = self.gc("--apply", "--squads")
+            self.assertEqual(items["_squad-api"]["action"], "kept")
+            self.assertEqual(items["_squad-api"]["reason"],
+                             "squad has work in progress")
+            self.assertTrue(os.path.isdir(iwt))
+            self.ok(*self.G, "task", "move", "w-" + status, "done")
+        # Another squad's work does not hold this one back.
+        self.ok(*self.G, "task", "add", "u", "U", "--squad", "ui")
+        self.ok(*self.G, "task", "move", "u", "in_progress")
+        _, items = self.gc("--apply", "--squads")
+        self.assertEqual(items["_squad-api"]["action"], "removed")
+
+    def test_without_flag_unchanged(self):
+        iwt = self.integrated()
+        d, items = self.gc("--apply")
+        self.assertFalse(d["squads"])
+        it = items["_squad-api"]
+        self.assertEqual((it["state"], it["action"], it["note"]),
+                         ("squad", "kept", "squad integration worktree"))
+        self.assertNotIn("retire", it)
+        self.assertNotIn("reason", it)
+        self.assertFalse(d["removed_root"])
+        self.assertTrue(os.path.isdir(iwt))
+        self.assertIn("--squads", self.ok(*self.G, "gc"))

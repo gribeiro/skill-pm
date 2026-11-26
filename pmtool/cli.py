@@ -373,6 +373,7 @@ def cmd_task_show(ctx, args):
 
 
 def _note(ctx, t, note):
+    """Log ``note`` as a ``note`` event (the task's notes are untouched)."""
     if note:
         db.log_event(ctx.conn, ctx.project, "note", t["id"],
                      {"text": note, "status": t["status"]})
@@ -385,9 +386,18 @@ def cmd_task_move(ctx, args):
         fields["owner"] = args.owner
     if args.branch is not None:
         fields["branch"] = args.branch
+    if args.note is not None:
+        fields["notes"] = args.note
+    elif args.append_note is not None:
+        fields["notes"] = _appended(t["notes"], args.append_note)
     t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
-    _note(ctx, t, args.note)
+    _note(ctx, t, args.note if args.note is not None else args.append_note)
     return t, "moved " + fmt_task(t, status=True)
+
+
+def _appended(notes, text):
+    """``text`` on a new line after ``notes`` (just ``text`` if empty)."""
+    return notes + "\n" + text if notes else text
 
 
 def cmd_task_update(ctx, args):
@@ -398,6 +408,8 @@ def cmd_task_update(ctx, args):
         v = getattr(args, k)
         if v is not None:
             fields[k] = v
+    if args.append_notes is not None:
+        fields["notes"] = _appended(t["notes"], args.append_notes)
     if args.squad is not None:
         fields["squad"] = _squad_opt(args.squad)
     if args.deps is not None:
@@ -453,7 +465,13 @@ def register_task(sub):
     m = add_command(tsub, "move", cmd_task_move, "change a task's status")
     m.add_argument("slug")
     m.add_argument("status", choices=db.STATUSES)
-    m.add_argument("--note", help="logged as a 'note' event on the task")
+    mn = m.add_mutually_exclusive_group()
+    mn.add_argument("--note", metavar="TEXT",
+                    help="set the task's notes to TEXT (also logged as a "
+                         "'note' event)")
+    mn.add_argument("--append-note", dest="append_note", metavar="TEXT",
+                    help="append TEXT to the notes on a new line (also "
+                         "logged as a 'note' event)")
     m.add_argument("--owner", choices=db.OWNERS)
     m.add_argument("--branch")
 
@@ -464,7 +482,10 @@ def register_task(sub):
     u.add_argument("--priority", choices=db.PRIORITIES)
     u.add_argument("--owner", choices=db.OWNERS)
     u.add_argument("--branch")
-    u.add_argument("--notes")
+    un = u.add_mutually_exclusive_group()
+    un.add_argument("--notes", help="replace the notes")
+    un.add_argument("--append-notes", dest="append_notes", metavar="TEXT",
+                    help="append TEXT to the notes on a new line")
     u.add_argument("--deps", metavar="SLUG,...",
                    help='replace dependencies; "" clears')
     u.add_argument("--squad", metavar="NAME|-",
@@ -541,9 +562,10 @@ def fmt_retro(r):
         lines.append("  %s: %s" % (label, ", ".join(r[k]) or "none"))
     if r["carried"]:
         lines.append("  carried to: %s" % (r["carried_to"] or "unscheduled"))
+    from pmtool.stats import fmt_duration   # stats imports db, not cli
     avg = r.get("cycle_time_avg_s")
     lines.append("  avg cycle time: %s" % (
-        "n/a" if avg is None else "%.1fh" % (avg / 3600.0)))
+        "n/a" if avg is None else fmt_duration(avg)))
     return "\n".join(lines)
 
 
@@ -901,7 +923,7 @@ def cmd_review(ctx, args):
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
     test_target = "branch" if args.test_branch_only else "merge"
     r = gitops.review(root, target, branch, test_cmd=test_cmd,
-                      test_target=test_target)
+                      test_target=test_target, upstream=base)
     r["target"] = target
     r["base"] = base
     summary = {
@@ -917,6 +939,10 @@ def cmd_review(ctx, args):
                              else None),
         "test_target": r["tests"]["target"] if r["tests"] else None,
     }
+    if target != base:
+        summary["base_commits"] = r["base_commits"]
+    if r["sync_merges"]:
+        summary["sync_merges"] = r["sync_merges"]
     if r["tests"] and r["tests"].get("note"):
         summary["test_note"] = r["tests"]["note"]
     scope = _scope_check(ctx, t, r["files"])
@@ -940,6 +966,14 @@ def cmd_review(ctx, args):
              % (branch, target, r["commits"], len(r["files"]),
                 "clean" if r["merge"]["clean"] else "CONFLICTS", tests)]
     lines += ["  " + l for l in r["log"]]
+    if r["sync_merges"]:
+        lines.append("  (plus %d merge(s) of %s into the branch, not counted)"
+                     % (r["sync_merges"], " or ".join(
+                         [target] + ([base] if base != target else []))))
+    if r["base_commits"]:
+        lines.append("note: the merge also brings %d %s commit(s) into %s"
+                     " (not the branch's own)"
+                     % (r["base_commits"], base, target))
     if r["diff_stat"]:
         lines.append(r["diff_stat"])
     if r["merge"]["conflicts"]:
@@ -1276,7 +1310,8 @@ def register_git(sub):
     r.add_argument("--against", metavar="BRANCH",
                    help="check the merge against BRANCH (default: the "
                         "task's squad/NAME branch if it exists, else the "
-                        "base)")
+                        "base); own commits are those in neither BRANCH "
+                        "nor the base")
     m = add_command(sub, "merge", cmd_merge,
                     "merge a reviewed task branch into the base")
     m.add_argument("slug")
