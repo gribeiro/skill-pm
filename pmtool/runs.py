@@ -4,7 +4,10 @@ Each time the PM starts a worker on a task it logs a ``run_start`` event
 with data ``{run, model, note}``; when the PM has reviewed what came back
 it logs a ``run_finish`` event with data ``{run, outcome, verdict,
 seconds}``. ``run`` numbers the starts of a task from 1. A task has at most
-one open run (a start with no finish). Standard library only.
+one open run (a start with no finish). A ``run_transcript`` event ``{run,
+transcript}`` or ``{run, archive}`` records where a run's agent transcript
+is, or its compacted copy (:mod:`pmtool.transcripts`); a ``transcript``
+in the ``run_start`` data counts too. Standard library only.
 """
 
 from datetime import datetime, timezone
@@ -13,6 +16,7 @@ from pmtool import db
 
 START = "run_start"
 FINISH = "run_finish"
+TRANSCRIPT = "run_transcript"
 OUTCOMES = ("ok", "failed", "abandoned")
 
 
@@ -41,7 +45,7 @@ def _task(conn, project, slug):
 def _run_events(conn, tid):
     """The task's run events, oldest first."""
     return [e for e in db.list_events(conn, task_id=tid, since=0, limit=None)
-            if e["kind"] in (START, FINISH)]
+            if e["kind"] in (START, FINISH, TRANSCRIPT)]
 
 
 def _pair(events):
@@ -53,7 +57,15 @@ def _pair(events):
                          "started": e["ts"], "finished": None,
                          "outcome": None, "seconds": None,
                          "model": d.get("model"), "note": d.get("note"),
-                         "verdict": None})
+                         "verdict": None,
+                         "transcript": d.get("transcript"), "archive": None})
+            continue
+        if e["kind"] == TRANSCRIPT:
+            match = [r for r in runs if r["run"] == d.get("run")]
+            if match:
+                for k in ("transcript", "archive"):
+                    if d.get(k):
+                        match[-1][k] = d[k]
             continue
         # A finish closes the open run with its number, else the latest
         # open one; a finish with no open run is ignored.
@@ -73,8 +85,9 @@ def _pair(events):
 
 def list_runs(conn, project, slug):
     """``[{run, started, finished, outcome, seconds, model, verdict,
-    note}]`` for the task, oldest first. ``finished``, ``outcome`` and
-    ``seconds`` are None while a run is open."""
+    note, transcript, archive}]`` for the task, oldest first.
+    ``finished``, ``outcome`` and ``seconds`` are None while a run is open;
+    ``transcript`` / ``archive`` are paths or None."""
     t = _task(conn, project, slug)
     return _pair(_run_events(conn, t["id"]))
 
@@ -124,8 +137,11 @@ def start_run(conn, project, slug, model=None, note=None, force=False):
     return dict(data, abandoned=abandoned)
 
 
-def finish_run(conn, project, slug, outcome, verdict=None):
-    """Log a ``run_finish`` for the open run; returns its data."""
+def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
+    """Log a ``run_finish`` for the open run; returns its data. With
+    ``archive`` (the default) a run with a transcript also gets a compacted
+    copy next to the DB (``transcripts.archive_run``); the result's
+    ``archive`` says what happened (None: no transcript)."""
     if outcome not in OUTCOMES:
         raise ValueError("invalid outcome %r; expected one of: %s"
                          % (outcome, ", ".join(OUTCOMES)))
@@ -134,4 +150,9 @@ def finish_run(conn, project, slug, outcome, verdict=None):
     if open_run is None:
         raise ValueError("task %r has no open run; start one with "
                          "`pm run start`" % t["slug"])
-    return _finish(conn, project, t, open_run, outcome, verdict)
+    data = _finish(conn, project, t, open_run, outcome, verdict)
+    if archive and open_run.get("transcript"):
+        from pmtool import transcripts
+        data = dict(data, archive=transcripts.archive_run(
+            conn, project, t, open_run))
+    return data

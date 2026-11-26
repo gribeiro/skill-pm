@@ -1,0 +1,7 @@
+{"type": "system", "subtype": "init", "session_id": "s2", "model": "claude-x", "permissionMode": "dontAsk", "cwd": "/work/repo"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Starting the squad."}]}, "parent_tool_use_id": null, "session_id": "s2"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t9", "name": "Agent", "input": {"description": "Worker for api", "prompt": "do it"}}]}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "sub-agent says hi"}]}, "parent_tool_use_id": "t9"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t9", "content": "worker done"}]}, "parent_tool_use_id": null}
+{"type": "system", "subtype": "task_notification", "status": "completed"}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 4, "total_cost_usd": 0.12, "result": "Squad finished its sprint.", "permission_denials": []}
