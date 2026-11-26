@@ -6,7 +6,7 @@ Registered through ``cli.PLUGINS``; the DB side lives in
 
 import os
 
-from pmtool import cli, db, squads
+from pmtool import cli, db, squad_runtime, squads
 
 
 def fmt_squad(sq):
@@ -213,3 +213,5 @@ def register(sub):
     w = cli.add_command(ssub, "which", cmd_squad_which,
                         "which squad owns a path")
     w.add_argument("path")
+
+    squad_runtime.register(ssub)
