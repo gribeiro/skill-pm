@@ -38,6 +38,7 @@ PLUGINS = [
     "pmtool.runs_cli",
     "pmtool.server",
     "pmtool.squad_cli",
+    "pmtool.squad_merge",
     "pmtool.stats_cli",
 ]
 
@@ -867,9 +868,14 @@ def cmd_review(ctx, args):
     }
     if r["tests"] and r["tests"].get("note"):
         summary["test_note"] = r["tests"]["note"]
+    scope = _scope_check(ctx, t, r["files"])
+    if scope is not None:
+        summary["squad"] = scope["squad"]
+        summary["out_of_scope"] = [x["path"] for x in scope["out_of_scope"]]
     event_id = db.log_event(ctx.conn, ctx.project, "review", t["id"], summary)
     data = {"project": ctx.project, "slug": t["slug"], "status": t["status"],
-            "summary": summary, "review": r, "event_id": event_id}
+            "summary": summary, "review": r, "scope": scope,
+            "event_id": event_id}
 
     if r["tests"] is None:
         tests = "tests skipped" if args.no_tests else "no test_cmd"
@@ -887,6 +893,13 @@ def cmd_review(ctx, args):
         lines.append(r["diff_stat"])
     if r["merge"]["conflicts"]:
         lines.append("conflicts: " + ", ".join(r["merge"]["conflicts"]))
+    if scope is not None and scope.get("note"):
+        lines.append("note: " + scope["note"])
+    if scope is not None and scope["out_of_scope"]:
+        lines.append("warning: %d file(s) outside squad %s's scope:"
+                     % (len(scope["out_of_scope"]), scope["squad"]))
+        lines += ["  %s (%s)" % (x["path"], x["owner"])
+                  for x in scope["out_of_scope"]]
     if r["tests"] is not None and r["tests"].get("note"):
         lines.append("note: " + r["tests"]["note"])
     if r["tests"] is not None and r["tests"]["returncode"] != 0:
@@ -894,6 +907,35 @@ def cmd_review(ctx, args):
         lines.append("test output (last %d lines):" % len(tail))
         lines += ["  " + l for l in tail]
     return data, "\n".join(lines)
+
+
+def _scope_check(ctx, t, files):
+    """Changed ``files`` outside the scope of task ``t``'s squad.
+
+    None when the task has no squad. Otherwise ``{squad, out_of_scope:
+    [{path, owner}], note?}``; ``owner`` is the owning squad, "no squad",
+    or "ambiguous: ..." when two squads tie on the path. If the squad no
+    longer exists, nothing is flagged and ``note`` says so.
+    """
+    name = t.get("squad")
+    if not name:
+        return None
+    from pmtool import squads
+    if squads.get_squad(ctx.conn, ctx.project, name) is None:
+        return {"squad": name, "out_of_scope": [],
+                "note": "squad %r no longer exists; scope not checked"
+                        % name}
+    out = []
+    for path in files:
+        try:
+            owner = squads.squad_of_path(ctx.conn, ctx.project, path)
+        except ValueError as e:
+            out.append({"path": path, "owner": "ambiguous: %s" % e})
+            continue
+        if owner != name:
+            out.append({"path": path,
+                        "owner": "squad %s" % owner if owner else "no squad"})
+    return {"squad": name, "out_of_scope": out}
 
 
 def cmd_recover(ctx, args):
@@ -935,6 +977,9 @@ def cmd_recover(ctx, args):
 
 def cmd_merge(ctx, args):
     t = _get_task(ctx, args.slug)
+    if getattr(args, "into", None):
+        from pmtool import squad_merge
+        return squad_merge.merge_into_squad(ctx, args, t)
     root = ctx.repo_root()
     base = _base_branch(ctx, root)
     branch = t["branch"] or "pm/" + t["slug"]
@@ -977,6 +1022,9 @@ def cmd_merge(ctx, args):
 def _push_base(ctx, root, base, t, r):
     """Push ``base`` after a merge (auto_push); appends to r["warnings"].
 
+    ``t`` is the merged task, or None for a merge with no task (e.g. a
+    squad integration branch); its id goes on the push events.
+
     Returns ``{pushed, remote, error}``. A rejected or failed push keeps
     the merge, logs ``push_failed`` and pauses auto-push (see
     ``db.push_paused``) until ``pm project set --auto-push``.
@@ -988,9 +1036,10 @@ def _push_base(ctx, root, base, t, r):
                "resume" % (paused["id"], base))
         r["warnings"].append(err)
         return {"pushed": False, "remote": None, "error": err}
+    task_id = t["id"] if t else None
     p = gitops.push_branch(root, base)
     if p["pushed"]:
-        db.log_event(ctx.conn, ctx.project, "push", t["id"], {
+        db.log_event(ctx.conn, ctx.project, "push", task_id, {
             "branch": base, "remote": p["remote"],
             "merge_sha": r["merge_sha"]})
         return {"pushed": True, "remote": p["remote"], "error": None}
@@ -1000,7 +1049,7 @@ def _push_base(ctx, root, base, t, r):
         return {"pushed": False, "remote": None, "error": err}
     err = "push of %s to %s failed: %s" % (base, p["remote"],
                                            p["output"] or "unknown error")
-    db.log_event(ctx.conn, ctx.project, "push_failed", t["id"], {
+    db.log_event(ctx.conn, ctx.project, "push_failed", task_id, {
         "branch": base, "remote": p["remote"], "merge_sha": r["merge_sha"],
         "error": p["output"]})
     r["warnings"].append(err + "; the merge stays, auto-push is paused "
@@ -1024,6 +1073,9 @@ def register_git(sub):
                    help="skip the project's test command after merging")
     m.add_argument("--no-push", action="store_true",
                    help="don't push the base this time (with auto_push on)")
+    m.add_argument("--into", metavar="squad/NAME",
+                   help="merge into a squad's integration branch (in its "
+                        "own worktree) instead of the base; never pushed")
     rc = add_command(sub, "recover", cmd_recover,
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",

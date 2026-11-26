@@ -1,0 +1,187 @@
+"""Squad integration branches: ``pm merge --into`` and ``pm integrate``.
+
+Each squad's lead PM merges its workers' branches into ``squad/<name>``,
+checked out in a dedicated integration worktree at
+``~/projects/.pm-worktrees/<project>/_squad-<name>`` (the main checkout
+stays on the base). The supervisor PM then reviews ``squad/<name>``
+against the base and merges it there with ``pm integrate NAME``.
+
+Registered through ``cli.PLUGINS``.
+"""
+
+import os
+
+from pmtool import cli, db, gitops, squads
+from pmtool.cli import PMError
+
+BRANCH_PREFIX = "squad/"
+
+
+def squad_branch(name):
+    return BRANCH_PREFIX + name
+
+
+def integration_path(project, name):
+    """Where squad ``name``'s integration worktree lives."""
+    from pmtool import gc  # gc imports cli; keep the import lazy
+    return os.path.join(gc.default_root(project), "_squad-" + name)
+
+
+def _require_squad(ctx, name):
+    sq = squads.get_squad(ctx.conn, ctx.project, name)
+    if sq is None:
+        raise PMError("no squad %r in project %r" % (name, ctx.project))
+    return sq
+
+
+def _tests_brief(tests):
+    return ({"returncode": tests["returncode"], "seconds": tests["seconds"]}
+            if tests else None)
+
+
+def _tail(output, n=30):
+    return "\n".join(output.splitlines()[-n:])
+
+
+# ---------------------------------------------------------------- merge --into
+
+def merge_into_squad(ctx, args, t):
+    """``pm merge SLUG --into squad/NAME`` (called from ``cli.cmd_merge``)."""
+    into = args.into.strip()
+    if not into.startswith(BRANCH_PREFIX) or len(into) == len(BRANCH_PREFIX):
+        raise PMError("--into must name a squad integration branch "
+                      "(squad/NAME), got %r" % into)
+    sq = _require_squad(ctx, into[len(BRANCH_PREFIX):])
+    target = squad_branch(sq["name"])
+    if t.get("squad") and t["squad"] != sq["name"]:
+        raise PMError("task %s belongs to squad %s, not %s"
+                      % (t["slug"], t["squad"], sq["name"]))
+    root = gitops.main_worktree(ctx.repo_root())
+    base = cli._base_branch(ctx, root)
+    if target == base:
+        raise PMError("--into %s is the base branch" % target)
+    branch = t["branch"] or "pm/" + t["slug"]
+    if not gitops.branch_exists(root, branch):
+        raise PMError("branch %r does not exist in %s" % (branch, root))
+    proj = db.get_project(ctx.conn, ctx.project) or {}
+    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+
+    wt = gitops.ensure_worktree(root, target,
+                                integration_path(ctx.project, sq["name"]),
+                                base)
+    r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
+                            into=target,
+                            message="Merge %s into %s: %s"
+                                    % (branch, target, t["title"]))
+    short = r["merge_sha"][:7]
+    db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
+                   notes="Merged into %s (%s)" % (target, short))
+    tests = _tests_brief(r["tests"])
+    db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
+        "branch": branch, "base": base, "into": target, "squad": sq["name"],
+        "integration_worktree": wt["path"], "merge_sha": r["merge_sha"],
+        "head_before": r["head_before"], "tests": tests,
+        "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
+        "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
+    data = {"project": ctx.project, "slug": t["slug"], "branch": branch,
+            "base": base, "into": target, "squad": sq["name"],
+            "integration_worktree": wt["path"],
+            "created_branch": wt["created_branch"],
+            "created_worktree": wt["created_worktree"],
+            "merge_sha": r["merge_sha"], "tests": tests,
+            "worktree_removed": r["worktree_removed"],
+            "branch_deleted": r["branch_deleted"],
+            "warnings": r["warnings"], "push": None}
+    if tests is None:
+        ttext = "tests skipped" if args.no_tests else "no test_cmd"
+    else:
+        ttext = "tests passed (%ss)" % tests["seconds"]
+    lines = []
+    if wt["created_branch"]:
+        lines.append("created %s from %s" % (target, base))
+    if wt["created_worktree"]:
+        lines.append("created integration worktree %s" % wt["path"])
+    lines.append("merged %s into %s (%s) in %s, %s; %s done"
+                 % (branch, target, short, wt["path"], ttext, t["slug"]))
+    if r["worktree_removed"]:
+        lines.append("removed worktree %s" % r["worktree"])
+    lines += ["warning: " + w for w in r["warnings"]]
+    return data, "\n".join(lines)
+
+
+# ---------------------------------------------------------------- integrate
+
+def cmd_integrate(ctx, args):
+    """``pm integrate SQUAD``: review squad/NAME, then merge it into base."""
+    ctx.require_project()
+    sq = _require_squad(ctx, args.squad)
+    sbranch = squad_branch(sq["name"])
+    root = gitops.main_worktree(ctx.repo_root())
+    base = cli._base_branch(ctx, root)
+    if not gitops.branch_exists(root, sbranch):
+        raise PMError("branch %r does not exist in %s (merge work into it "
+                      "with `pm merge SLUG --into %s`)"
+                      % (sbranch, root, sbranch))
+    if not gitops.branch_exists(root, base):
+        raise PMError("base branch %r does not exist in %s" % (base, root))
+    proj = db.get_project(ctx.conn, ctx.project) or {}
+    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+
+    rv = gitops.review(root, base, sbranch, test_cmd=test_cmd)
+    if rv["commits"] == 0:
+        raise PMError("%s has no commits that are not on %s; nothing to "
+                      "integrate" % (sbranch, base))
+    if not rv["merge"]["clean"]:
+        raise PMError("merging %s into %s would conflict in: %s; merge %s "
+                      "into %s in the integration worktree, resolve, and "
+                      "retry" % (sbranch, base,
+                                 ", ".join(rv["merge"]["conflicts"]),
+                                 base, sbranch))
+    if rv["tests"] is not None and rv["tests"]["returncode"] != 0:
+        raise PMError("tests failed on %s merged into %s (rc %s); not "
+                      "integrating. Test output tail:\n%s"
+                      % (sbranch, base, rv["tests"]["returncode"],
+                         _tail(rv["tests"]["output"])))
+
+    r = gitops.merge_branch(root, base, sbranch, test_cmd=test_cmd,
+                            keep_branch=True,
+                            message="Merge %s into %s" % (sbranch, base))
+    tests = _tests_brief(r["tests"])
+    review = {"commits": rv["commits"], "files": len(rv["files"]),
+              "log": rv["log"],
+              "tests": _tests_brief(rv["tests"])}
+    push = None
+    if proj.get("auto_push") and not args.no_push:
+        push = cli._push_base(ctx, root, base, None, r)
+    db.log_event(ctx.conn, ctx.project, "squad_integrate", None, {
+        "squad": sq["name"], "branch": sbranch, "base": base,
+        "merge_sha": r["merge_sha"], "head_before": r["head_before"],
+        "commits": rv["commits"], "files": len(rv["files"]),
+        "tests": tests, "push": push, "warnings": r["warnings"]})
+    data = {"project": ctx.project, "squad": sq["name"], "branch": sbranch,
+            "base": base, "merge_sha": r["merge_sha"],
+            "head_before": r["head_before"], "tests": tests,
+            "review": review, "branch_kept": True,
+            "warnings": r["warnings"], "push": push}
+    if tests is None:
+        ttext = "tests skipped" if args.no_tests else "no test_cmd"
+    else:
+        ttext = "tests passed (%ss)" % tests["seconds"]
+    lines = ["integrated %s into %s (%s): %d commit(s), %d file(s), %s; "
+             "%s kept" % (sbranch, base, r["merge_sha"][:7], rv["commits"],
+                          len(rv["files"]), ttext, sbranch)]
+    if push and push["pushed"]:
+        lines.append("pushed %s to %s" % (base, push["remote"]))
+    lines += ["warning: " + w for w in r["warnings"]]
+    return data, "\n".join(lines)
+
+
+def register(sub):
+    p = cli.add_command(sub, "integrate", cmd_integrate,
+                        "review a squad's integration branch and merge it "
+                        "into the base")
+    p.add_argument("squad", metavar="SQUAD")
+    p.add_argument("--no-tests", action="store_true",
+                   help="skip the project's test command")
+    p.add_argument("--no-push", action="store_true",
+                   help="don't push the base this time (with auto_push on)")
