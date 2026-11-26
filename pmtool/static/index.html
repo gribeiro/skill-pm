@@ -12,6 +12,7 @@
 <link rel="modulepreload" href="/runs.js">
 <link rel="modulepreload" href="/sprint.js">
 <link rel="modulepreload" href="/detail.js">
+<link rel="modulepreload" href="/deps.js">
 <link rel="modulepreload" href="/squads.js">
 <link rel="modulepreload" href="/board.js">
 <link rel="modulepreload" href="/feed.js">
@@ -125,6 +126,7 @@
       <label>Status <select id="detail-status"></select></label>
       <label>Priority <select id="detail-priority"></select></label>
       <label>Owner <select id="detail-owner"></select></label>
+      <label id="detail-sprint-wrap" hidden>Sprint <select id="detail-sprint"></select></label>
     </div>
     <p class="error" id="detail-error" role="alert" hidden></p>
     <section id="detail-detail-wrap">
@@ -139,6 +141,12 @@
         <span class="muted small" id="detail-notes-state"></span>
       </div>
     </section>
+    <section class="deps">
+      <h3 id="detail-deps-h">Depends on</h3>
+      <ul class="dep-list" id="detail-deps" aria-labelledby="detail-deps-h"></ul>
+      <h3 id="detail-blocks-h">Blocks</h3>
+      <ul class="dep-list" id="detail-blocks" aria-labelledby="detail-blocks-h"></ul>
+    </section>
     <section>
       <h3>Fields</h3>
       <dl class="fields" id="detail-fields"></dl>
@@ -150,6 +158,10 @@
     <section>
       <h3>Recent events</h3>
       <ol class="events" id="detail-events"></ol>
+      <div class="row">
+        <button type="button" id="detail-events-more" hidden>Show older</button>
+        <span class="muted small" id="detail-events-state" role="status"></span>
+      </div>
     </section>
   </div>
 </dialog>

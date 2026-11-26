@@ -261,7 +261,7 @@ dialog#detail[open] { animation: slide var(--t) ease-out; }
 .sheet-head h2 { font-size: 17px; margin: 0; flex: 1; overflow-wrap: anywhere; }
 button.icon { font-size: 20px; line-height: 1; padding: 2px 8px; }
 .sheet p { margin: 0; }
-.controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .controls select { width: 100%; }
 .sheet h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0 0 6px; }
@@ -278,6 +278,20 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
 .events .ev-text { overflow-wrap: anywhere; }
 .events time { color: var(--muted); font-family: var(--font-mono); text-align: right; }
 .events li[data-tone="alert"] { border-left: 3px solid var(--error); padding-left: 6px; color: var(--error); }
+.deps h3 + .dep-list + h3 { margin-top: 10px; }
+.dep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.dep-list li { display: flex; }
+.dep-link, .dep-missing { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 2px 8px; width: 100%; min-height: 32px; text-align: left; padding: 5px 8px; border-radius: var(--radius); }
+.dep-link { background: none; border: 1px solid var(--line); color: var(--fg); cursor: pointer; }
+.dep-link:hover { background: var(--accent-soft); }
+.dep-missing { color: var(--muted); }
+.dep-title { overflow-wrap: anywhere; }
+.dep-link .dep-slug { grid-column: 2; }
+.dep-slug { font-family: var(--font-mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.dep-status { flex: none; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.dep-status[data-status="done"] { color: var(--accent); border-color: currentColor; }
+.dep-status[data-status="in_progress"], .dep-status[data-status="review"] { color: var(--fg); border-color: currentColor; }
+.dep-status[data-status="blocked"] { color: var(--blocked); background: var(--error-soft); border-color: currentColor; }
 .runs-scroll { overflow-x: auto; }
 .runs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .runs-table th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 2px 6px 4px 0; white-space: nowrap; }
