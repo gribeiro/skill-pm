@@ -7,7 +7,8 @@ from pmtool import server
 from tests.test_server import ServerTestCase
 
 MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
-           "needs.js")
+           "needs.js",
+           "runs.js")
 MAX_LINES = 400
 IMPORT_RE = re.compile(rb'^import\b[^;]*?\bfrom\s+"([^"]+)";', re.M | re.S)
 
@@ -105,6 +106,46 @@ class TestNeedsYouStrip(ServerTestCase):
         body = m.group(1)
         for part in (b'"done"', b'"blocked"', b'"review"', b'"you"'):
             self.assertIn(part, body)
+
+
+class TestRunBadges(ServerTestCase):
+    def test_runs_module_exports(self):
+        _, js = self.request("GET", "/runs.js")
+        for name in (b"syncRuns", b"onEvents", b"runChips", b"runLabel",
+                     b"showRuns", b"isRunEvent", b"bindRuns"):
+            with self.subTest(export=name):
+                self.assertIn(b"export function " + name + b"(", js)
+        self.assertIn(b'"/api/stats?project="', js)
+        # Refetch on the event kinds that change runs, rework or scope.
+        for kind in (b"run_start", b"run_finish", b"status", b"sprint_"):
+            self.assertIn(kind, js)
+        for text in ('"running · run "'.encode("utf-8"),
+                     b'"last run failed"', b'"rework "'):
+            self.assertIn(text, js)
+
+    def test_hooks_are_wired(self):
+        _, core = self.request("GET", "/core.js")
+        self.assertIn(b"if (ui.onEvents) ui.onEvents(events);", core)
+        _, app = self.request("GET", "/app.js")
+        self.assertIn(b"onEvents: onEvents", app)
+        self.assertIn(b"bindRuns();", app)
+        _, board = self.request("GET", "/board.js")
+        for part in (b'from "/runs.js"', b"syncRuns();", b"runChips(t)",
+                     b"runLabel(t)"):
+            self.assertIn(part, board)
+        _, detail = self.request("GET", "/detail.js")
+        for part in (b'from "/runs.js"', b"showRuns(null);",
+                     b"!isRunEvent(ev)", b"data.runs"):
+            self.assertIn(part, detail)
+
+    def test_sheet_has_a_hidden_runs_section_before_events(self):
+        _, html = self.request("GET", "/")
+        m = re.search(rb'<section[^>]*\bid="detail-runs-wrap"[^>]*>', html)
+        self.assertIsNotNone(m)
+        self.assertIn(b" hidden", m.group(0))
+        self.assertIn(b'id="detail-runs"', html)
+        self.assertLess(html.index(b'id="detail-runs-wrap"'),
+                        html.index(b"Recent events"))
 
 
 if __name__ == "__main__":

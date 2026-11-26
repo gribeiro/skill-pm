@@ -109,6 +109,13 @@ main .wrap { padding-block: 16px 40px; }
 .pri.P0 { color: var(--p0); } .pri.P1 { color: var(--p1); } .pri.P2 { color: var(--p2); }
 .needs-badge { font-size: 11px; font-weight: 600; color: var(--you); background: var(--you-soft); padding: 1px 6px; border-radius: 4px; flex: none; margin: 0; align-self: flex-start; }
 .needs-badge[data-reason="blocked"] { color: var(--blocked); background: var(--error-soft); }
+/* Worker-run chips on cards (runs.js); the text carries the meaning */
+.card .runs { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.run-chip { display: inline-flex; align-items: center; line-height: 1.45; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; border: 1px solid transparent; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.run-chip.running { color: var(--accent); background: var(--accent-soft); border-color: currentColor; }
+.run-chip.running::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; flex: none; animation: pulse 1s ease-in-out infinite alternate; }
+.run-chip.failed { color: var(--error); background: var(--error-soft); border-color: currentColor; }
+.run-chip.rework { color: var(--p1); border-color: var(--line); font-weight: 500; }
 
 /* "Needs you" strip above the lanes, ranked like `pm status` */
 .needs-strip { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--you); border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; box-shadow: var(--shadow); }
@@ -204,11 +211,31 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: 1.4; }
 .events .kind { font-family: var(--font-mono); color: var(--accent); }
 .events time { color: var(--muted); font-family: var(--font-mono); text-align: right; }
 .events .data { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
+.runs-scroll { overflow-x: auto; }
+.runs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.runs-table th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 2px 6px 4px 0; white-space: nowrap; }
+.runs-table td { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.runs-table tr:last-child td { border-bottom: 0; }
+.runs-table td.num, .runs-table time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runs-table .verdict { overflow-wrap: anywhere; min-width: 12ch; }
+.runs-table .run-note { display: block; color: var(--muted); margin-top: 2px; }
+.outcome { font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 4px; white-space: nowrap; color: var(--muted); border: 1px solid var(--line); }
+.outcome[data-outcome="ok"] { color: var(--accent); }
+.outcome[data-outcome="running"] { color: var(--accent); background: var(--accent-soft); border-color: currentColor; }
+.outcome[data-outcome="failed"] { color: var(--error); background: var(--error-soft); border-color: currentColor; }
 
 @media (max-width: 640px) {
   .board { grid-template-columns: repeat(5, minmax(82vw, 1fr)); scroll-snap-type: x mandatory; }
   .lane { scroll-snap-align: start; }
   .controls { grid-template-columns: 1fr; }
+  /* Runs table: the verdict gets its own full-width line under each run */
+  .runs-table, .runs-table thead, .runs-table tbody { display: block; }
+  .runs-table tr { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content; column-gap: 8px; border-bottom: 1px solid var(--line); padding: 4px 0; }
+  .runs-table tbody tr:last-child { border-bottom: 0; }
+  .runs-table th, .runs-table td { border-bottom: 0; padding: 1px 0; }
+  .runs-table th:last-child { display: none; }
+  .runs-table td.verdict { grid-column: 1 / -1; }
+  .runs-table td.verdict:not(:empty)::before { content: "Verdict: "; color: var(--muted); }
   h1 { font-size: 18px; }
   .views a { padding: 4px 8px; }
 }

@@ -6,6 +6,7 @@
 //   detail.js  the task detail sheet and edit() (optimistic writes)
 //   squads.js  the /squads overview and the squad filter
 //   needs.js   needs-you reasons, the `pm status` ranking, the strip
+//   runs.js    worker runs: /api/stats polling, card chips, the Runs table
 import {
   applyRoute, bindVisibility, clearNotice, go, initRoute, schedule, setLive,
   state, ui, $
@@ -13,8 +14,10 @@ import {
 import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/board.js";
 import { bindDetail, closeDetail, fetchDetail, renderDetail } from "/detail.js";
 import { bindSquads, renderSquadPicker } from "/squads.js";
+import { bindRuns, onEvents } from "/runs.js";
 
 Object.assign(ui, {
+  onEvents: onEvents,
   render: render,
   renderProjectPicker: renderProjectPicker,
   renderSprintPicker: renderSprintPicker,
@@ -27,6 +30,7 @@ Object.assign(ui, {
 bindBoard();
 bindSquads();
 bindDetail();
+bindRuns();
 
 // In-page navigation for links marked data-route (plain links still work).
 document.addEventListener("click", function (e) {

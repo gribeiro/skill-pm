@@ -4,6 +4,7 @@ import {
   enc, findTask, needsYou, showNotice, state, ui, when
 } from "/core.js";
 import { needsReason, reasonKey } from "/needs.js";
+import { isRunEvent, showRuns } from "/runs.js";
 
 var dialog = $("detail");
 var writeSeq = 0;
@@ -20,6 +21,7 @@ export function openDetail(id, from) {
   opener = from || null;
   state.openId = id;
   state.detailEvents = [];
+  showRuns(null);
   $("detail-notes").value = t.notes || "";
   $("detail-notes").dataset.base = t.notes || "";
   $("detail-notes-state").textContent = "";
@@ -56,7 +58,9 @@ export function fetchDetail() {
   if (!t) return Promise.resolve();
   return api("GET", "/api/tasks/" + enc(t.project) + "/" + enc(t.slug)).then(function (data) {
     if (state.openId !== id) return;
-    state.detailEvents = (data && data.events) || [];
+    // Runs get their own table, so their raw events are left out here.
+    state.detailEvents = ((data && data.events) || []).filter(function (ev) { return !isRunEvent(ev); });
+    showRuns((data && data.runs) || [], t);
     renderDetailEvents();
   }, function (err) {
     if (state.openId !== id) return;
