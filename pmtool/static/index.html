@@ -20,6 +20,7 @@
 <link rel="modulepreload" href="/deps.js">
 <link rel="modulepreload" href="/squads.js">
 <link rel="modulepreload" href="/board.js">
+<link rel="modulepreload" href="/closed.js">
 <link rel="modulepreload" href="/drag.js">
 <link rel="modulepreload" href="/feed.js">
 <link rel="modulepreload" href="/filter.js">
@@ -46,6 +47,9 @@
     </label>
     <label class="filter" for="sprint" id="sprint-wrap" hidden><span class="filter-name">Sprint</span>
       <select id="sprint"></select>
+    </label>
+    <label class="filter closed-filter" for="closed-toggle" id="closed-wrap" hidden><span><span class="closed-show">Show </span>closed<span class="closed-count" id="closed-count"></span></span>
+      <input type="checkbox" id="closed-toggle" aria-describedby="closed-note-text">
     </label>
     <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">0</span></button>
     <button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity">Activity</button>
@@ -99,6 +103,7 @@
         <h2 id="sprint-name"></h2>
         <span class="sprint-status" id="sprint-status" hidden></span>
         <span class="sprint-dates" id="sprint-dates"></span>
+        <span class="closed-note" id="closed-note" hidden><span id="closed-note-text"></span> <button type="button" class="link" id="closed-note-show" aria-label="Show closed sprints">Show</button></span>
         <span class="sprint-count"><span id="sprint-done"></span> <span class="muted" id="sprint-scope"></span><span class="sr-only" id="sprint-live" aria-live="polite"></span></span>
       </div>
       <p class="sprint-goal" id="sprint-goal" hidden></p>
@@ -111,6 +116,11 @@
     </section>
     <section class="needs-strip" id="needs-strip" aria-labelledby="needs-strip-title" hidden></section>
     <div class="board-layout">
+    <div class="empty" id="closed-empty" hidden>
+      <h2 id="closed-empty-title">Every sprint is closed</h2>
+      <p id="closed-empty-text"></p>
+      <p><button type="button" id="closed-empty-show">Show closed sprints</button></p>
+    </div>
     <div class="board" id="board" role="group" aria-label="Task lanes"></div>
     <aside class="activity" id="activity" aria-labelledby="activity-title">
       <div class="activity-head">
