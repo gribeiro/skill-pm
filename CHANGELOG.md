@@ -1,0 +1,45 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+In progress; nothing here is promised for a particular release.
+
+- Autonomous `/pm` skill that drives work through the `pm` CLI.
+- `pm merge` to merge a reviewed task branch.
+- `pm board snapshot` for a one-shot board view.
+- `auto_merge` setting to merge reviewed branches without asking.
+- `pm gc` to clean up finished worktrees and branches.
+- `scripts/check.sh` to run the checks in one step.
+- `pm serve` to serve the board locally.
+
+## [0.2.0] - 2026-11-26
+
+### Added
+
+- SQLite task store (`pmtool.db`) for projects, tasks and their event log, with a unittest suite.
+- Git helper module (`pmtool.gitops`) wrapping the git commands the CLI needs, with tests.
+- The `pm` CLI (`pmtool.cli`, `bin/pm`, `python -m pmtool`) with global `-p/--project`, `--repo` and `--json` options and these commands:
+  - `pm project set | show | list` for the project brief.
+  - `pm task add | list | show | move | update | drop` to manage tasks.
+  - `pm next` to list ready tasks.
+  - `pm status` for a standup summary by column.
+  - `pm log` for recent events.
+  - `pm orient` for a repo snapshot plus per-project open-task counts.
+  - `pm review <slug>` to review a task's branch (`--no-tests` to skip the test run).
+  - `pm recover` to check `in_progress` tasks after an interruption (`--apply` to act on it).
+- `pm board export` (ArtifactData batch writes that make the board match the DB) and `pm board import` (reconcile board edits into the DB) for syncing with the web board.
+- `.gitignore` for Python caches, SQLite files, virtualenvs, test caches and macOS files.
+- `pm --version`.
+
+## [0.1.0] - 2026-11-25
+
+### Added
+
+- Initial `/pm` project-manager skill (`skills/pm/SKILL.md`).
+- PM Board artifact page (`board/pm-board.html`).
+- `install.sh` installer.
