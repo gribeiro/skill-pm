@@ -470,8 +470,9 @@ class TestRouting(ServerTestCase):
         self.error("POST", "/index.html", 404, body={"status": "done"})
 
     def test_405(self):
-        for path in ("/api/projects", "/api/projects/alpha",
-                     "/api/events"):
+        # (POST /api/projects/<name> exists: the Settings page's writes,
+        # tests/test_board_settings.py.)
+        for path in ("/api/projects", "/api/events"):
             self.error("POST", path, 405, body={"status": "done"})
         for method in ("PUT", "DELETE", "PATCH", "OPTIONS", "FROB"):
             resp, data = self.request(method, "/api/tasks/alpha/api")
