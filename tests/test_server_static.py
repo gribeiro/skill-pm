@@ -7,7 +7,12 @@ import unittest
 from pmtool import server
 from tests.test_server import ServerTestCase
 
-MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
+MODULES = ("app.js", "core.js",
+           "state.js",
+           "api.js",
+           "route.js",
+           "poll.js",
+           "board.js", "detail.js", "squads.js",
            "needs.js",
            "runs.js",
            "sprint.js",
@@ -19,7 +24,9 @@ MODULES = ("app.js", "core.js", "board.js", "detail.js", "squads.js",
 # Classic scripts loaded with their own tag, outside the module graph.
 SCRIPTS = ("stale.js",)
 MAX_LINES = 400
-IMPORT_RE = re.compile(rb'^import\b[^;]*?\bfrom\s+"([^"]+)";', re.M | re.S)
+# Imports and re-exports (core.js is a facade of `export { ... } from`).
+IMPORT_RE = re.compile(rb'^(?:import\b|export\s*\{)[^;]*?\bfrom\s+"([^"]+)";',
+                       re.M | re.S)
 
 
 class TestBoardModules(ServerTestCase):
@@ -108,7 +115,7 @@ class TestNeedsYouStrip(ServerTestCase):
         self.assertEqual(rank, cli._NEEDS_YOU_RANK)
 
     def test_needs_you_rule_matches_the_cli(self):
-        _, js = self.request("GET", "/core.js")
+        _, js = self.request("GET", "/state.js")
         m = re.search(rb"export function needsYou\(t\) \{(.*?)\n\}", js,
                       re.S)
         self.assertIsNotNone(m)
@@ -133,8 +140,8 @@ class TestRunBadges(ServerTestCase):
             self.assertIn(text, js)
 
     def test_hooks_are_wired(self):
-        _, core = self.request("GET", "/core.js")
-        self.assertIn(b"if (ui.onEvents) ui.onEvents(events);", core)
+        _, poll = self.request("GET", "/poll.js")
+        self.assertIn(b"if (ui.onEvents) ui.onEvents(events);", poll)
         _, app = self.request("GET", "/app.js")
         # runs.js and the Activity feed both get each poll's events.
         self.assertIn(b"onEvents(events); feedEvents(events);", app)
