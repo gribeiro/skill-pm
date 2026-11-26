@@ -305,7 +305,8 @@ class SingleSlugTest(TrainTestCase):
         self.assertEqual(set(d), {"project", "slug", "branch", "base",
                                   "merge_sha", "tests", "worktree_removed",
                                   "branch_deleted", "warnings", "push",
-                                  "run_closed"})
+                                  "run_closed", "board"})
+        self.assertIsNone(d["board"])  # no board server for a temp DB
         self.assertEqual(self.main(), d["merge_sha"])
         # The merge itself happened in the main checkout, as before.
         self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
