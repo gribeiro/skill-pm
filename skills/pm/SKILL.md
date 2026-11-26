@@ -78,7 +78,7 @@ pm recover --json
 - **Repo with no commits:** workers can't branch from it. Offer to make an initial commit.
 - **Base branch:** use the brief's `base`, else `git.base` from orient (often `main`, sometimes `master` or `develop`). Written `<base>` below. Never hard-code `main`.
 - **Uncommitted changes in the main checkout:** mention them. Never stash, reset or discard them.
-- **Recovery:** workers don't survive between sessions. In `pm recover --json`, a task with action `needs_review` has commits on its branch: review it (step 4). One with action `reset` has no work: run `pm recover --apply --json` to move those back to `backlog`. Then continue.
+- **Recovery:** workers don't survive between sessions. In `pm recover --json`, a task with action `needs_review` has commits on its branch: review it (step 4). One with action `reset` has no work: run `pm recover --apply --json` to move those back to `backlog`. One with action `needs_resume` has no commits but a dead worker left uncommitted work in its `worktree` (`dirty` lists the files; `--apply` leaves it alone): start a new worker in that worktree and tell it to read and checkpoint-commit the existing changes first. Then continue.
 
 Then read `pm status --json` and `pm log --json` (board edits are logged with source `local-board`), so you see what the user changed since last time.
 

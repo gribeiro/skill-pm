@@ -942,8 +942,47 @@ def _scope_check(ctx, t, files):
     return {"squad": name, "out_of_scope": out}
 
 
+RECOVER_DIRTY_CAP = 20
+
+
+def _recover_worktree(root, branch):
+    """``(path, dirty_paths)`` for the worktree that has ``branch`` checked
+    out; ``(None, [])`` when there is none or its directory is gone."""
+    path = gitops.worktree_for_branch(root, branch)
+    if not path or not os.path.isdir(path):
+        return None, []
+    try:
+        if not gitops.worktree_dirty(path):
+            return path, []
+        return path, gitops.worktree_changes(path)
+    except GitError:
+        return path, []
+
+
+def _recover_reset(ctx, t, branch, exists, why):
+    """Apply a ``reset``: close the open run as abandoned, move the task to
+    backlog with owner ``pm``, clear its branch if that branch is gone."""
+    from pmtool import runs
+    run_closed = None
+    if runs.summary(ctx.conn, ctx.project, t["slug"])["open"]:
+        run_closed = runs.finish_run(ctx.conn, ctx.project, t["slug"],
+                                     "abandoned", "closed by pm recover")["run"]
+    fields = {"status": "backlog", "owner": "pm"}
+    branch_cleared = bool(t["branch"]) and not exists
+    if branch_cleared:
+        fields["branch"] = None
+    moved = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
+    _note(ctx, moved, "recover: reset to backlog (%s %s)" % (branch, why))
+    return {"run_closed": run_closed, "owner": "pm",
+            "branch_cleared": branch_cleared}
+
+
 def cmd_recover(ctx, args):
-    ctx.require_project()
+    if db.get_project(ctx.conn, ctx.project) is None:
+        # First run in this repo: nothing can be in progress yet.
+        return ({"project": ctx.project, "base": None,
+                 "apply": bool(args.apply), "tasks": []},
+                "no in_progress tasks")
     tasks = db.list_tasks(ctx.conn, ctx.project, status="in_progress")
     root = ctx.repo_root() if tasks else None
     base = _base_branch(ctx, root) if tasks else None
@@ -952,25 +991,41 @@ def cmd_recover(ctx, args):
         branch = t["branch"] or "pm/" + t["slug"]
         exists = gitops.branch_exists(root, branch)
         ahead = gitops.branch_commits(root, base, branch) if exists else None
+        worktree, dirty = _recover_worktree(root, branch)
+        extra = {"worktree": worktree, "dirty": dirty[:RECOVER_DIRTY_CAP],
+                 "dirty_count": len(dirty)}
+        dirty_txt = "%s: %d uncommitted file(s)" % (worktree, len(dirty))
+        applied = False
         if ahead:
-            action, applied = "needs_review", False
-            lines.append("needs review: %s (%s, %d commit(s) ahead of %s)"
-                         % (t["slug"], branch, ahead, base))
+            action = "needs_review"
+            lines.append("needs review: %s (%s, %d commit(s) ahead of %s%s)"
+                         % (t["slug"], branch, ahead, base,
+                            "; " + dirty_txt if dirty else ""))
+        elif dirty:
+            # A dead worker left uncommitted work: never reset it.
+            action = "needs_resume"
+            lines.append("needs resume: %s (%s)" % (t["slug"], dirty_txt))
         else:
-            action, applied = "reset", False
+            action = "reset"
             why = "no commits ahead of %s" % base if exists else "no branch"
+            done = {"run_closed": None, "owner": t["owner"],
+                    "branch_cleared": False}
             if args.apply:
-                note = ("recover: reset to backlog (%s %s)" % (branch, why))
-                moved = db.update_task(ctx.conn, ctx.project, t["slug"],
-                                       status="backlog")
-                _note(ctx, moved, note)
+                done = _recover_reset(ctx, t, branch, exists, why)
                 applied = True
-            lines.append("reset: %s (%s: %s)%s" % (
-                t["slug"], branch, why,
-                " -> moved to backlog" if applied else ""))
-        results.append({"slug": t["slug"], "branch": branch,
-                        "branch_exists": exists, "ahead": ahead,
-                        "action": action, "applied": applied})
+            extra.update(done)
+            done_txt = ""
+            if applied:
+                done_txt = " -> moved to backlog, owner pm"
+                if done["run_closed"] is not None:
+                    done_txt += ", run #%d abandoned" % done["run_closed"]
+                if done["branch_cleared"]:
+                    done_txt += ", branch cleared"
+            lines.append("reset: %s (%s: %s)%s"
+                         % (t["slug"], branch, why, done_txt))
+        results.append(dict({"slug": t["slug"], "branch": branch,
+                             "branch_exists": exists, "ahead": ahead,
+                             "action": action, "applied": applied}, **extra))
     if not results:
         lines.append("no in_progress tasks")
     elif not args.apply and any(r["action"] == "reset" for r in results):
