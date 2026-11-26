@@ -45,6 +45,14 @@ class ServerTestCase(unittest.TestCase):
 
     # ------------------------------------------------------------ helpers
 
+    def board_css(self):
+        """Every stylesheet the page links (app.css, then static/css/ in
+        cascade order), as served, joined."""
+        import re
+        _, html = self.request("GET", "/")
+        hrefs = re.findall(rb'<link rel="stylesheet" href="([^"]+)">', html)
+        return b"".join(self.request("GET", h.decode())[1] for h in hrefs)
+
     def request(self, method, path, body=None, headers=None, host=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         self.addCleanup(conn.close)

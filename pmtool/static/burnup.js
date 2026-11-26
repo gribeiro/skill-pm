@@ -10,7 +10,7 @@
 // stays up while a refetch is in flight, so polls don't flicker.
 // The section folds to its one-line summary (remembered per browser).
 // sprint.js calls renderBurnup(); app.js passes each poll's events to onEvents().
-import { $, api, el, enc, state } from "/core.js";
+import { $, api, el, enc, feature, state } from "/core.js";
 import { duration } from "/runs.js";
 
 var SVG = "http://www.w3.org/2000/svg";
@@ -224,3 +224,6 @@ export function bindBurnup() {
     draw();
   });
 }
+
+// The burn-up graph: its fold toggle, and each poll's events after the above.
+feature({ name: "burnup", order: 140, bind: bindBurnup, onEvents: onEvents });

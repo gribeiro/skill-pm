@@ -23,15 +23,14 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(server.__file__)))
 
 # A pm board server from before builds existed: /api/info has no "build".
 OLD_SERVER = """
-from pmtool import server
-orig = server.BoardHandler._api_get
-def api_get(self, parts, query):
-    data = orig(self, parts, query)
-    if parts and parts[0] == "info":
-        data = dict(data)
-        del data["build"]
+from pmtool import routes, server
+info = routes.find("GET", "info")
+orig = info.handler
+def old_info(req):
+    data = dict(orig(req))
+    del data["build"]
     return data
-server.BoardHandler._api_get = api_get
+info.handler = old_info
 srv = server.BoardServer("127.0.0.1", %d)
 srv.quiet = True
 srv.serve_forever()

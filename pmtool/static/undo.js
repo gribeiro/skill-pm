@@ -13,7 +13,7 @@
 // The toast sits outside the board, so polls don't touch it; it hides after
 // TOAST_MS unless the pointer or focus is on it. Messages also go to the
 // announcer (keys.js), so the toast itself is not a live region.
-import { $, LANE_LABEL, boardEl, cssEscape, findTask, state, ui } from "/core.js";
+import { $, LANE_LABEL, boardEl, cssEscape, feature, findTask, state, ui } from "/core.js";
 import { edit } from "/detail.js";
 import { announce, typing } from "/keys.js";
 
@@ -167,3 +167,5 @@ export function bindUndo() {
     undo();
   });
 }
+
+feature({ name: "undo", order: 120, bind: bindUndo });

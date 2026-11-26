@@ -252,7 +252,7 @@ The details are under [Squads](#squads) below.
 
 ## The board
 
-The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It only listens on loopback and has no authentication.
+The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, API routes in `pmtool/routes/`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It only listens on loopback and has no authentication.
 
 ### What it shows
 
@@ -423,8 +423,9 @@ All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed o
 ## Development
 
 - **`scripts/check.sh`** compiles the package, runs the unit tests and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose unittest output. Run it before committing.
+- **Changelog entries** go in `changes/<task-slug>.md` (one or more `- ` bullets), not in `CHANGELOG.md`, so parallel branches never conflict there. **`scripts/changelog.py check|preview|collect`** validates the fragments (a `scripts/check.sh` step), shows `[Unreleased]` with them, or moves them into `CHANGELOG.md` at release time. `CONTRIBUTING.md` lists where every other kind of addition goes.
 - **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file. Run them alone with `python3 -m unittest discover -s tests`. `tests/test_readme.py` checks that this README names every `pm` subcommand, every script and every file in `docs/`, and that no table cell is longer than 300 characters.
-- **`scripts/contrast_check.py [--css PATH]`** reads the colour tokens in `pmtool/static/app.css` and checks the WCAG contrast of each foreground/background pair the board uses in both themes (4.5:1 for text, 3:1 for borders and focus rings); it exits 1 on a failure. `tests/test_contrast.py` runs it.
+- **`scripts/contrast_check.py [--css PATH]`** reads the colour tokens in `pmtool/static/app.css` (and any `:root` block in `pmtool/static/css/*.css`) and checks the WCAG contrast of each foreground/background pair the board uses in both themes (4.5:1 for text, 3:1 for borders and focus rings); it exits 1 on a failure. `tests/test_contrast.py` runs it. Pairs come from its `PAIRS` list plus `/* contrast: fg on bg text|ui: note */` comments in the feature stylesheets.
 - **`scripts/board_shots.py --out DIR`** screenshots the board with headless Chrome. It is not part of `scripts/check.sh`.
   - It writes `desk-light.png`, `desk-dark.png` (1440x900 CSS px at scale factor 1, so 1440x900 pixels) and `phone-light.png`, `phone-dark.png` (390x844 CSS px, mobile emulation at scale factor 2, so 780x1688 pixels).
   - It serves a throwaway DB seeded with demo data (`--tasks N`, default 40) or, with `--db PATH`, a temp copy of that DB, which it never opens or writes.

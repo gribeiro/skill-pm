@@ -12,14 +12,15 @@ import tempfile
 import unittest
 
 from pmtool import db, server
+from tests import board_files
 
 STATIC = server.STATIC_DIR
 NODE = shutil.which("node")
 
 
 def read(name):
-    with open(os.path.join(STATIC, name), encoding="utf-8") as f:
-        return f.read()
+    # index.html as served; "app.css" is every stylesheet (tests/board_files.py).
+    return board_files.served(name)
 
 
 class TestMarkup(unittest.TestCase):
@@ -84,8 +85,9 @@ class TestMarkup(unittest.TestCase):
 class TestWiring(unittest.TestCase):
     def test_app_binds_create(self):
         app = read("app.js")
-        self.assertIn('import { bindCreate } from "/create.js";', app)
-        self.assertIn("\nbindCreate();\n", app)
+        self.assertNotIn("create.js", app)
+        self.assertIn('\nfeature({ name: "create", order: 150, bind: bindCreate });\n',
+                      read("create.js"))
 
     def test_posts_to_the_api_and_uses_server_fields(self):
         js = read("create.js")

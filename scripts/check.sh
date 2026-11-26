@@ -36,6 +36,10 @@ step_compile() {
   python3 -m compileall -q pmtool
 }
 
+step_changelog() {
+  python3 scripts/changelog.py check
+}
+
 step_tests() {
   local args=()
   if [[ "${CHECK_VERBOSE:-0}" == "1" ]]; then args+=(-v); fi
@@ -60,5 +64,6 @@ PY
 }
 
 run_step compile step_compile
+run_step changelog step_changelog
 run_step tests step_tests
 run_step smoke step_smoke

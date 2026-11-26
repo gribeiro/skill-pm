@@ -61,8 +61,8 @@ class TestCmdkMarkup(unittest.TestCase):
     def test_module_is_preloaded_and_wired(self):
         self.assertIn('<link rel="modulepreload" href="/cmdk.js">', self.html)
         app = read("app.js")
-        self.assertIn('import { bindCmdk } from "/cmdk.js";', app)
-        self.assertIn("bindCmdk();", app)
+        self.assertNotIn("cmdk.js", app)
+        self.assertIn('feature({ name: "cmdk", order: 100, bind: bindCmdk });', read("cmdk.js"))
 
 
 class TestCmdkScript(unittest.TestCase):
@@ -110,6 +110,7 @@ globalThis.document = { querySelector() { return null; } };
 globalThis.navigator = { platform: "" };
 """
 STUB = """
+export function feature() {}  // state.js's registry: not used here
 export var LANES = [["backlog", "Backlog"], ["in_progress", "In progress"],
                     ["review", "Review"], ["blocked", "Blocked"], ["done", "Done"]];
 export var LANE_LABEL = {backlog: "Backlog", in_progress: "In progress", review: "Review",
