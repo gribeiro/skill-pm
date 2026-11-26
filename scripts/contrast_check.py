@@ -4,9 +4,10 @@
 Usage:
     scripts/contrast_check.py [--css PATH]
 
-Reads the light tokens (the first ``:root`` block) and the dark ones (the
-``:root`` block inside ``@media (prefers-color-scheme: dark)``), computes the
-WCAG 2.x contrast ratio of each foreground/background pair the page uses,
+Reads the tokens from the first ``:root`` block, where each colour token is
+either one hex value (both themes) or a ``light-dark(#light, #dark)`` pair
+(the only copy of the dark palette: ``data-theme`` on ``<html>`` and the OS
+only switch ``color-scheme``), computes the WCAG 2.x contrast ratio of each foreground/background pair the page uses,
 prints a table and exits 1 if any pair is under its threshold: 4.5:1 for
 text, 3:1 for non-text boundaries (card, input, chip and badge borders, focus
 rings). Standard library only; tests/test_contrast.py runs it.
@@ -64,25 +65,28 @@ PAIRS = [
 ]
 
 ROOT_RE = re.compile(r":root\s*\{([^}]*)\}")
-DARK_RE = re.compile(r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}")
-TOKEN_RE = re.compile(r"--([\w-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\b")
-
-
-def tokens(block):
-    return {k: v.lower() for k, v in TOKEN_RE.findall(block)}
+# A second, hand-kept dark palette (the old structure) would drift.
+DARK_RE = re.compile(r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\b[^{]*\{([^}]*)\}")
+HEX = r"#[0-9a-fA-F]{3,8}\b"
+TOKEN_RE = re.compile(r"--([\w-]+)\s*:\s*(?:(%s)|light-dark\(\s*(%s)\s*,\s*(%s)\s*\))\s*;"
+                      % (HEX, HEX, HEX))
 
 
 def themes(css):
-    """{"light": {...}, "dark": {...}}: dark inherits the light tokens it
-    doesn't override, as in the browser."""
+    """{"light": {...}, "dark": {...}} from the first :root block: a plain
+    hex token is the same in both, light-dark(a, b) gives a to light and b
+    to dark, as the browser resolves it."""
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    light = ROOT_RE.search(css)
-    dark = DARK_RE.search(css)
-    if not light or not dark:
-        raise ValueError("app.css: no light or dark :root block")
-    lt = tokens(light.group(1))
-    dk = dict(lt)
-    dk.update(tokens(dark.group(1)))
+    root = ROOT_RE.search(css)
+    if not root:
+        raise ValueError("app.css: no :root block")
+    if DARK_RE.search(css):
+        raise ValueError("app.css: dark tokens in a prefers-color-scheme block; "
+                         "give each token a light-dark() pair in :root instead")
+    lt, dk = {}, {}
+    for name, both, light, dark in TOKEN_RE.findall(root.group(1)):
+        lt[name] = (both or light).lower()
+        dk[name] = (both or dark).lower()
     return {"light": lt, "dark": dk}
 
 

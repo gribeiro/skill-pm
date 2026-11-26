@@ -489,7 +489,8 @@ class TestRouting(ServerTestCase):
         self.assertIn("javascript", resp.getheader("Content-Type"))
         # The board script is split into modules (tests/test_server_static.py).
         data = b"".join(self.request("GET", "/%s.js" % m)[1]
-                        for m in ("app", "core", "board", "detail", "squads"))
+                        for m in ("app", "core", "poll", "board", "detail",
+                                  "squads"))
         for api in (b"/api/projects", b"/api/tasks", b"/api/events?since=",
                     b"/api/sprints"):
             self.assertIn(api, data)
@@ -497,7 +498,10 @@ class TestRouting(ServerTestCase):
         resp, data = self.request("GET", "/app.css")
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.getheader("Content-Type").startswith("text/css"))
-        self.assertIn(b"prefers-color-scheme: dark", data)
+        # Dark values: light-dark() tokens, switched by color-scheme
+        # (the OS, or data-theme from theme.js; tests/test_board_theme.py).
+        self.assertIn(b"color-scheme: light dark;", data)
+        self.assertIn(b"light-dark(", data)
         self.assertIn(b"prefers-reduced-motion", data)
         resp, data = self.request("GET", "/favicon.svg")
         self.assertEqual(resp.status, 200)

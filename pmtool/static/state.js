@@ -1,0 +1,121 @@
+// PM local board: shared state, constants and DOM/format helpers.
+// Vanilla JS, no dependencies. Every DB value is rendered with textContent.
+// The view modules (board.js, detail.js, squads.js) register their render
+// functions in `ui` (app.js wires them), so the core modules import none of them.
+
+export var LANES = [["backlog", "Backlog"], ["in_progress", "In progress"],
+                    ["review", "Review"], ["blocked", "Blocked"], ["done", "Done"]];
+export var LANE_LABEL = {};
+LANES.forEach(function (l) { LANE_LABEL[l[0]] = l[1]; });
+export var PRIORITIES = ["P0", "P1", "P2"];
+export var OWNERS = ["pm", "worker", "you"];
+var PRI_ORDER = { P0: 0, P1: 1, P2: 2 };
+export var ALL = "", NO_SPRINT = "none", SPRINT_PREFIX = "s:";
+export var SUPERVISOR = "(supervisor)"; // the API's name for tasks in no squad
+export var STATUS_LABEL = { idle: "Idle", running: "Running", stopped: "Stopped" };
+
+export var state = {
+  ready: false,        // projects loaded and a baseline fetched
+  projects: [],
+  project: ALL,        // "" = all projects
+  tasks: [],
+  sprints: [],
+  sprint: ALL,         // "", "none" or "s:<name>"
+  sprintFor: null,     // project the sprint default was chosen for
+  needsOnly: false,
+  view: "board",       // "board" or "squads" (from the URL path)
+  squad: ALL,          // "" = all squads, a squad name, or SUPERVISOR
+  squadRows: [],       // /api/squads rows for the selected project
+  squadsFor: null,     // project squadRows were fetched for
+  squadMissing: null,  // error text when the URL names an unknown squad
+  urlProject: null,    // ?project= from the URL, honoured on first load
+  latestId: null,
+  gen: 0,              // bumps on project switch; stale fetches are dropped
+  pending: {},         // task id -> optimistic fields awaiting the server
+  pendingSeq: {},
+  errors: {},          // task id -> last write error
+  openId: null,
+  detailEvents: [],
+  dragging: null,
+  renderQueued: false,
+  quietPolls: 0
+};
+
+// View hooks, filled in by app.js: render, renderProjectPicker,
+// renderSprintPicker, renderSquadPicker, renderDetail, fetchDetail, closeDetail,
+// onEvents (runs.js: each poll's new events).
+export var ui = {};
+
+export var $ = function (id) { return document.getElementById(id); };
+export var boardEl = $("board");
+
+// ------------------------------------------------------------ helpers
+
+export function el(tag, cls, text) {
+  var n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+
+export function enc(s) { return encodeURIComponent(s); }
+
+export function ago(iso) {
+  var t = Date.parse(iso);
+  if (!t) return "";
+  var m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return m + "m ago";
+  var h = Math.round(m / 60);
+  if (h < 48) return h + "h ago";
+  return Math.round(h / 24) + "d ago";
+}
+
+export function when(iso) {
+  var t = Date.parse(iso);
+  return t ? new Date(t).toLocaleString() : (iso || "");
+}
+
+export function needsYou(t) {
+  // cli._needs_you: not done, and blocked, in review, or owned by you.
+  if (t.status === "done") return false;
+  return t.status === "blocked" || t.status === "review" || t.owner === "you";
+}
+
+export function sprintMatch(t) {
+  if (state.sprint === ALL || !state.sprints.length) return true;
+  if (state.sprint === NO_SPRINT) return !t.sprint;
+  return t.sprint === state.sprint.slice(SPRINT_PREFIX.length);
+}
+
+export function findTask(id) {
+  for (var i = 0; i < state.tasks.length; i++) {
+    if (state.tasks[i].id === id) return state.tasks[i];
+  }
+  return null;
+}
+
+export function byPriorityThenUpdated(a, b) {
+  var pa = PRI_ORDER[a.priority], pb = PRI_ORDER[b.priority];
+  pa = pa === undefined ? 9 : pa;
+  pb = pb === undefined ? 9 : pb;
+  if (pa !== pb) return pa - pb;
+  return String(b.updated || "").localeCompare(String(a.updated || ""));
+}
+
+export function squadLabel(name) { return name === SUPERVISOR ? "No squad" : name; }
+
+export function hasSquads() {
+  return state.squadRows.some(function (r) { return !r.supervisor; });
+}
+
+export function squadRow(name) {
+  return state.squadRows.filter(function (r) { return r.name === name; })[0] || null;
+}
+
+// A project must be picked on /squads and /squad/<name>.
+export function needsProject() { return state.view === "squads" || state.squad !== ALL; }
+
+export function cssEscape(s) {
+  return window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, "\\$&");
+}
