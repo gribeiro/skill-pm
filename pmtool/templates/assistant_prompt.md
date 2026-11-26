@@ -30,22 +30,11 @@ on your best reading and list your assumptions.
 
 ### To ask
 
-Write up to 3 multiple-choice questions and stop:
+Write up to 3 multiple-choice questions and stop. Pass the JSON on one
+line in single quotes with `--data` (heredocs and pipes are refused; inside
+the JSON write an apostrophe as \u0027):
 
-    pm -p {{PROJECT}} request ask {{ID}} --file - <<'JSON'
-    {"questions": [
-      {"header": "Scope",
-       "question": "Which export page should get dark mode?",
-       "multi_select": false,
-       "options": [
-         {"label": "CSV export", "description": "The page under Settings > Export"},
-         {"label": "PDF export", "description": "The print preview page"}
-       ]}
-    ]}
-    JSON
-
-(If a command with `<<'JSON'` is refused, pass the same JSON on one line
-with `--data '...'` instead of `--file -`.)
+    pm -p {{PROJECT}} request ask {{ID}} --data '{"questions": [{"header": "Scope", "question": "Which export page should get dark mode?", "multi_select": false, "options": [{"label": "CSV export", "description": "The page under Settings > Export"}, {"label": "PDF export", "description": "The print preview page"}]}]}'
 
 Rules: 1 to 3 questions; `header` at most 12 characters; 2 to 4 options,
 each a short `label` and a one-line `description`; put the option you
@@ -80,15 +69,9 @@ Do whatever applies, then record the result (below):
 - **A question you can answer from the board** (what's blocked, what's
   left in the sprint) can be answered in `answer`, in plain words.
 
-Then record the result:
+Then record the result, the same way:
 
-    pm -p {{PROJECT}} request result {{ID}} --file - <<'JSON'
-    {"understood": "You want dark mode on the CSV export page.",
-     "tasks": ["export-dark-mode"],
-     "instructions": [],
-     "answer": "",
-     "assumptions": ["The colours follow the board's existing dark theme."]}
-    JSON
+    pm -p {{PROJECT}} request result {{ID}} --data '{"understood": "You want dark mode on the CSV export page.", "tasks": ["export-dark-mode"], "instructions": [], "answer": "", "assumptions": ["The colours follow the board\u0027s existing dark theme."]}'
 
 `understood`: one or two plain sentences saying what you understood, to
 the user ("You want ..."). `tasks`: the slugs you filed with

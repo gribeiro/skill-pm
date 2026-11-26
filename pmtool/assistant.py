@@ -566,8 +566,8 @@ def reconcile(conn, project, rid, hint=None, db_path=None):
 def nudge_message(project, rid):
     return ("You ended without recording anything, so the user saw "
             "nothing. Record your outcome now: `pm -p %s request result %d "
-            "--file -` with the JSON from your instructions (or `pm -p %s "
-            "request ask %d --file -` if you must ask). Plain text is never "
+            "--data '{...}'` with the JSON from your instructions (or `pm -p "
+            "%s request ask %d --data '{...}'` if you must ask). Plain text is never "
             "shown to the user." % (project, rid, project, rid))
 
 

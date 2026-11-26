@@ -484,7 +484,8 @@ class TestBoard(unittest.TestCase):
         p = assistant.render_prompt("demo", 7)
         for text in ("pm -p demo request show 7 --json", "pm -p demo status --json",
                      "pm -p demo task list --json", "--label from-user",
-                     "request ask 7 --file -", "request result 7 --file -",
+                     "request ask 7 --data '{", "request result 7 --data '{",
+                     "heredocs and pipes are refused",
                      "at most 12 characters", "recommend FIRST",
                      "Don't add an \"Other\" option", "2 rounds",
                      "start workers", "Done when"):
