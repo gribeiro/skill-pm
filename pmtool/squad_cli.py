@@ -48,6 +48,8 @@ def fmt_rollup_row(r):
                                            ", ".join(r["escalation_tasks"]))
     if r["in_progress"]:
         line += "; in progress: " + ", ".join(r["in_progress"])
+    if r.get("needs_resume"):
+        line += "; resume: " + r["resume_cmd"]
     return line
 
 
