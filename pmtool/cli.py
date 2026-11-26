@@ -34,6 +34,7 @@ from pmtool.gitops import GitError
 
 # Modules (dotted names) exposing ``register(subparsers)``; each adds commands.
 PLUGINS = [
+    "pmtool.board",
 ]
 
 # Columns in standup order.
