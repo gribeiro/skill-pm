@@ -127,7 +127,9 @@ class TestReadEndpoints(ServerTestCase):
         data = self.get("/api/tasks?project=alpha")
         self.assertEqual([t["slug"] for t in data["tasks"]], ["api", "ui"])
         conn = db.connect()
-        self.assertEqual(data["tasks"], db.list_tasks(conn, "alpha"))
+        # Plus each task's comment_count (task comments).
+        self.assertEqual([dict(t, comment_count=0) for t in
+                          db.list_tasks(conn, "alpha")], data["tasks"])
         db.update_task(conn, "alpha", "api", status="in_progress")
         conn.close()
         data = self.get("/api/tasks?project=alpha&status=in_progress")
