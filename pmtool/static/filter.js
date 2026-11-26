@@ -66,7 +66,20 @@ function setFilters(f) {
 }
 
 export function filtersActive() {
-  return !!(needle || filters.pri.length || filters.owner.length || filters.label);
+  return !!(needle || filters.pri.length || filters.owner.length || filters.label) ||
+    extra.some(function (x) { return x.active(); });
+}
+
+// Filters other features add (views.js: a view's status and "running"):
+// {matches(t), active(), clear()}; Clear filters clears them too.
+var extra = [];
+export function addTaskFilter(spec) { extra.push(spec); }
+
+// Set every filter at once (views.js applying a view): no debounce, no render.
+export function setFilterState(f) {
+  if (timer) { clearTimeout(timer); timer = null; }
+  setFilters({ q: f.q || "", pri: f.pri || [], owner: f.owner || [], label: labelName(f.label) });
+  syncControls();
 }
 
 // ------------------------------------------------------------ predicate
@@ -76,6 +89,7 @@ function has(v) { return v !== undefined && v !== null && String(v).toLowerCase(
 // Groups are AND; values inside a group are OR. Text matches title, slug,
 // notes or detail, case-insensitive.
 export function taskMatches(t) {
+  for (var i = 0; i < extra.length; i++) if (!extra[i].matches(t)) return false;
   if (filters.pri.length && filters.pri.indexOf(t.priority) < 0) return false;
   if (filters.owner.length && filters.owner.indexOf(t.owner) < 0) return false;
   if (filters.label && (!Array.isArray(t.labels) || t.labels.indexOf(filters.label) < 0)) return false;
@@ -202,6 +216,7 @@ export function bindFilter() {
   });
   $("filter-clear").addEventListener("click", function () {
     setFilters({ q: "", pri: [], owner: [], label: "" });
+    extra.forEach(function (x) { x.clear(); });
     syncControls();
     apply();
     box.focus();
