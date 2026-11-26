@@ -7,6 +7,7 @@
 //     route.js   routing between /, /squads and /squad/<name>, routeUrl()
 //     poll.js    fetching tasks/sprints/projects, the events poll, visibility
 //   board.js   header pickers, lanes, cards
+//   closed.js  hiding closed sprints: the "Show closed" checkbox, its notes
 //   drag.js    drag and drop: the cards' grips, the lanes as drop targets
 //   detail.js  the task detail sheet and edit() (optimistic writes)
 //   squads.js  the /squads overview and the squad filter
@@ -26,6 +27,7 @@ import {
   ui, $
 } from "/core.js";
 import { bindBoard, render, renderProjectPicker, renderSprintPicker } from "/board.js";
+import { bindClosed } from "/closed.js";
 import {
   applyDetail, bindDetail, closeDetail, detailLimit, fetchDetail, onEvents as detailEvents,
   openDetail, renderDetail
@@ -57,6 +59,7 @@ Object.assign(ui, {
 });
 
 bindBoard();
+bindClosed();
 bindSquads();
 bindDetail();
 bindRuns();
