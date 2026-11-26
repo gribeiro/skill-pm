@@ -327,11 +327,12 @@ class TestActivityFeed(ServerTestCase):
         self.assertIn("board_edit", kinds)
         self.assertIn("push_failed", kinds)
         _, js = self.request("GET", "/feed.js")
-        # Or registered with a sentence from a feature's own module.
+        # Or registered with a sentence from a feature's own module, or
+        # declared quiet there (no feed row: feed-quiet.js).
         registered = set()
         for name in MODULES:
             registered.update(re.findall(
-                r'eventKind\("([a-z_]+)",[^;]*?\bsentence:',
+                r'eventKind\("([a-z_]+)",[^;]*?\b(?:sentence:|quiet: true\b)',
                 re.sub(r"(?m)^\s*//.*$", "", board_files.read(name)), re.S))
         for kind in sorted(kinds):
             with self.subTest(kind=kind):
