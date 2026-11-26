@@ -1,0 +1,19 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Virtual environments
+.venv/
+venv/
+
+# Test caches
+.pytest_cache/
+
+# macOS
+.DS_Store
