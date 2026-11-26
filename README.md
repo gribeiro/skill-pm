@@ -1,6 +1,6 @@
-# claude-pm
+# ServicePM
 
-An autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and Claude plans the goal into tasks, runs worker agents on them in their own git worktrees, reviews and merges their branches, and keeps going until the goal is done.
+ServicePM (`pm`) is an autonomous project-manager skill for Claude Code. Run `/pm <goal>` in any git repo and Claude plans the goal into tasks, runs worker agents on them in their own git worktrees, reviews and merges their branches, and keeps going until the goal is done.
 
 It has three parts that share one SQLite database:
 
