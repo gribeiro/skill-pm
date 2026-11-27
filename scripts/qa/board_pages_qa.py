@@ -309,6 +309,8 @@ class Harness:
         from pmtool import server
         srv = server.BoardServer("127.0.0.1", 0, db_path=self.db_file)
         srv.quiet = True
+        # Chrome drops connections when it navigates: don't print those.
+        srv.handle_error = lambda request, client_address: None
         srv.repo_hint = str(self.repo)
         self.stack.callback(boot.reset)
         self.mounted = boot.mount_server(srv)
@@ -657,7 +659,7 @@ export function mount(board) {
     title: "QA probe",
     render: function (box, task) {
       box.textContent = "";
-      box.appendChild(board.el("p", {className: "qa-probe-detail"}, "Probe sees " + task.slug));
+      box.appendChild(board.el("p", "qa-probe-detail", "Probe sees " + task.slug));
     }
   });
   board.cardChip(function (task) {
@@ -666,7 +668,7 @@ export function mount(board) {
   board.settingsSection({
     title: "QA probe settings",
     build: function (box) {
-      box.appendChild(board.el("p", {className: "qa-probe-settings"}, "Probe settings section"));
+      box.appendChild(board.el("p", "qa-probe-settings", "Probe settings section"));
     }
   });
 }
@@ -752,18 +754,25 @@ def seed(conn, tmp, repo):
     add = lambda slug, title, **kw: db.add_task(  # noqa: E731
         conn, PROJECT, slug, title, sprint=kw.pop("sprint", SPRINT), **kw)
 
-    # Comments: three authors, status changes and a review verdict.
+    # Comments: three authors, status changes and a review verdict. Times
+    # are stored to the second: a pause between steps keeps them ordered.
+    tick = lambda: time.sleep(1.05)  # noqa: E731
     add("qa-comments", "Comment thread on the detail sheet", owner="worker",
         priority="P1", labels=["ux"])
     db.update_task(conn, PROJECT, "qa-comments", status="in_progress")
+    tick()
     comments.add_comment(conn, PROJECT, "qa-comments",
                          "Please keep the thread in time order.", author="you")
+    tick()
     runs.start_run(conn, PROJECT, "qa-comments", model="opus")
     runs.finish_run(conn, PROJECT, "qa-comments", "ok",
                     verdict="Looks good: tests pass, thread renders.")
+    tick()
     comments.add_comment(conn, PROJECT, "qa-comments",
                          "Worker: done with the first pass.", author="worker")
+    tick()
     db.update_task(conn, PROJECT, "qa-comments", status="review")
+    tick()
     comments.add_comment(conn, PROJECT, "qa-comments",
                          "PM: reviewing now; see qa-git-branch.", author="pm")
 
@@ -1030,6 +1039,8 @@ class CopyServer:
                 self.proc.wait(5)
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(self.proc.pid, signal.SIGKILL)
+        if self.proc and self.proc.stderr:
+            self.proc.stderr.close()
         self.proc = None
 
     def touch_static(self, n):

@@ -88,7 +88,10 @@ class Base(unittest.TestCase):
         H.close_dialogs()
 
     def assertNoErrors(self):
-        errs = [e for e in H.errors() if "favicon" not in e[1]]
+        # The sheet asks /api/transcript for every task and gets a 404 when
+        # it has no runs (by design; filed to triage as console noise).
+        errs = [e for e in H.errors() if "favicon" not in e[1]
+                and not ("404" in e[1] and "/api/transcript/" in e[1])]
         self.assertEqual(errs, [], "page errors")
 
     def assertLayoutOk(self, width):
@@ -115,6 +118,12 @@ class TestBoardSettings(Base):
         self.assertIn("develop", ev[0]["data"])
         H.shot("settings-saved-1440-light")
         self.assertNoErrors()
+        # Back to main: gitlinks compares branches with the base.
+        set_value("#set-base", "main")
+        H.key("Enter")
+        H.wait("(() => { const r = document.getElementById('set-base')"
+               ".closest('.settings-field'); return r.querySelector('.settings-state')"
+               ".textContent === 'Saved'; })()", what="Saved main")
 
     def test_invalid_value_shows_inline_error(self):
         before = q("SELECT max_workers FROM projects WHERE name = ?",
@@ -204,7 +213,9 @@ class TestBoardModelForm(Base):
         status, body = H.api("GET", "/api/models")
         self.assertEqual(status, 200)
         self.assertNotIn(secret, json.dumps(body))
-        self.assertNotIn(secret, open(H.db_file, "rb").read().decode("latin-1"))
+        for f in (H.db_file, pathlib.Path(str(H.db_file) + "-wal")):
+            if f.exists():
+                self.assertNotIn(secret.encode(), f.read_bytes(), f)
         H.shot("models-added-1440-light")
         self.assertNoErrors()
 
@@ -403,15 +414,24 @@ class TestAgentTranscripts(Base):
                " && document.querySelectorAll('#transcript .tx-row').length > 0", what="viewer")
 
     def test_live_tail_grows_and_masks(self):
+        # Enough lines that the viewer scrolls.
+        qa.grow_transcript(H.facts["tx"]["live"], n=40, start=500)
         self.open_live()
         n0 = H.js("document.querySelectorAll('#transcript .tx-row').length")
         self.assertIn("Live", H.text("#transcript .tx-state"))
         qa.grow_transcript(H.facts["tx"]["live"], n=2, start=200)
         wait_text("#transcript .tx-list", "Live line 201", timeout=15)
         self.assertGreater(H.js("document.querySelectorAll('#transcript .tx-row').length"), n0)
-        # Scrolled up: no auto-scroll, a Jump to latest button instead.
-        H.js("document.querySelector('#transcript .tx-scroll').scrollTop = 0;"
-             "document.querySelector('#transcript .tx-scroll').dispatchEvent(new Event('scroll'))")
+        # Following the end; scrolled up: no auto-scroll, a Jump to latest
+        # button instead.
+        self.assertTrue(H.js("(() => { const s = document.querySelector('#transcript .tx-scroll');"
+                             " return s.scrollHeight > s.clientHeight + 50 &&"
+                             " s.scrollHeight - s.scrollTop - s.clientHeight < 48; })()"),
+                        "viewer does not follow the end")
+        x, y = H.center("#transcript .tx-scroll")
+        for _ in range(6):
+            H.cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y,
+                       deltaX=0, deltaY=-800)
         time.sleep(0.5)
         qa.grow_transcript(H.facts["tx"]["live"], n=1, start=300)
         H.wait("!document.querySelector('#transcript .tx-jump').hidden", timeout=15,
@@ -446,12 +466,14 @@ class TestAgentTranscripts(Base):
 
     def test_path_safety(self):
         readme = (qa.ROOT / "README.md").read_text()[:60]
-        hosts = open("/etc/hosts").read()
+        with open("/etc/hosts") as f:
+            hosts = [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]
         for slug in ("qa-transcript-outside", "qa-transcript-symlink", "qa-transcript-etc"):
             status, d = H.api("GET", "/api/transcript/%s/%s" % (qa.PROJECT, slug))
             blob = json.dumps(d)
             self.assertNotIn(readme[:40], blob, slug)
-            self.assertNotIn("localhost", blob if "localhost" not in hosts else blob.replace("localhost", ""), slug)
+            for ln in hosts[:3]:
+                self.assertNotIn(json.dumps(ln)[1:-1], blob, slug)
             if status == 200:
                 self.assertFalse(d.get("items"), slug)
         for path in ("/api/transcript/%s/..%%2f..%%2fetc%%2fpasswd" % qa.PROJECT,
@@ -492,18 +514,26 @@ class TestTaskTemplates(Base):
         names = H.js("[...document.getElementById('create-template').options].map(o => o.value)")
         for n in ("bug", "feature", "board-feature", "spike", "follow-up"):
             self.assertIn(n, names)
-        self.choose("bug")
+        self.choose("spike")
         H.wait("document.getElementById('create-detail').value.includes('[[')", what="skeleton")
-        self.assertIn("Done when", H.js("document.getElementById('create-detail').value"))
-        self.assertTrue(H.js("document.activeElement.id === 'create-detail'"))
+        self.assertIn("## Done when", H.js("document.getElementById('create-detail').value"))
+        self.assertEqual(H.js("document.getElementById('create-priority').value"), "P2")
+        # The first [[blank]] is selected, so typing replaces it.
+        self.assertTrue(H.js("(() => { const t = document.getElementById('create-detail');"
+                             " return document.activeElement === t && t.value.slice("
+                             "t.selectionStart, t.selectionEnd).startsWith('[['); })()"))
+        H.type("Can the board show attachments?")
+        self.assertIn("help", H.attr("#create-template", "aria-describedby"))
+        self.assertIn("Spike:", H.text("#create-template-help"))
         H.shot("templates-create-1440-light")
-        set_value("#create-title", "Checkbox lost on reload")
+        set_value("#create-title", "Attachments storage")
         H.click("#create-save")
         H.wait("!document.getElementById('create').open", what="created")
-        rows = q("SELECT title, labels, detail FROM tasks WHERE title LIKE '%Checkbox lost on reload'")
+        rows = q("SELECT title, labels, detail, priority FROM tasks WHERE title LIKE '%Attachments storage'")
         self.assertTrue(rows)
-        self.assertNotEqual(rows[0]["title"], "Checkbox lost on reload", "no title prefix")
-        self.assertIn("bug", rows[0]["labels"])
+        self.assertEqual(rows[0]["title"], "Spike: Attachments storage")
+        self.assertIn("spike", rows[0]["labels"])
+        self.assertIn("Can the board show attachments?", rows[0]["detail"])
         self.assertNoErrors()
 
     def test_existing_detail_asks_first(self):
@@ -568,7 +598,7 @@ class TestTaskAutoArchive(Base):
                what="hidden again")
 
     def test_search_include_archived_and_direct_link(self):
-        H.focus("#search")
+        H.focus("#filter-q")
         H.type("Old done task")
         H.wait("!!document.getElementById('archive-search-wrap') &&"
                " !document.getElementById('archive-search-wrap').hidden", what="include archived")
@@ -578,12 +608,21 @@ class TestTaskAutoArchive(Base):
                what="found by search")
         H.js("document.getElementById('archive-search').checked &&"
              " document.getElementById('archive-search').click()")
-        H.focus("#search")
-        H.js("(() => { const s = document.getElementById('search'); s.value = '';"
+        H.js("(() => { const s = document.getElementById('filter-q'); s.value = '';"
              " s.dispatchEvent(new Event('input', {bubbles: true})); })()")
-        H.goto("/task/%s/qa-archived-old" % qa.PROJECT, "1440", "light")
-        H.wait("document.getElementById('detail').open", what="direct link")
-        H.wait("!!document.getElementById('detail-archived')", what="archived badge")
+        # The board has no task URLs: links to a task go through the command
+        # menu and the sheet's links, which still find archived tasks.
+        H.goto("/", "1440", "light")
+        H.key("k", "ctrl")
+        H.wait("document.getElementById('cmdk').open", what="command menu")
+        H.type("Old done task")
+        H.wait("[...document.querySelectorAll('#cmdk .cmdk-item')].some(o =>"
+               " o.innerText.includes('Old done task'))", what="archived task listed")
+        H.key("Enter")
+        H.wait("document.getElementById('detail').open", what="detail of archived task")
+        H.wait("!!document.getElementById('detail-archived') &&"
+               " !document.getElementById('detail-archived').hidden", what="archived badge")
+        H.shot("archive-detail-1440-light")
 
 
 # ---------------------------------------------------------------- auto-refresh
@@ -742,6 +781,93 @@ class TestPageMatrix(unittest.TestCase):
 
     def test_squad_web(self):
         self.run_page("squad-web")
+
+
+# ---------------------------------------------------------------- states
+
+class TestFeatureStates(Base):
+    """The sheets, viewers, popovers and forms the sprint added, opened at
+    390 (taps) and 1024 px in dark: no layout breakage, no page errors."""
+
+    def check(self, name):
+        probs = qa.layout_problems(H.layout(), H.width)
+        H.shot("state-%s-%s-%s" % (name, H.width, H.theme))
+        self.assertEqual(probs, [], name)
+
+    def each_view(self, fn):
+        for width in ("390", "1024"):
+            with self.subTest(width=width):
+                H.close_dialogs()
+                H.goto("/", width, "dark")
+                fn(width)
+                H.close_dialogs()
+
+    def test_detail_sheet_thread_and_code(self):
+        def run(width):
+            H.open_task("qa-comments")
+            H.wait("document.querySelectorAll('#detail-thread .th-comment').length >= 3",
+                   what="thread")
+            H.js("document.getElementById('detail-thread').scrollIntoView()")
+            self.check("detail-thread")
+            H.close_dialogs()
+            H.open_task("qa-git-branch")
+            H.wait("!!document.querySelector('#detail-code .code-commits')", what="code")
+            H.js("document.getElementById('detail-code').scrollIntoView()")
+            self.check("detail-code")
+        self.each_view(run)
+
+    def test_transcript_viewer(self):
+        def run(width):
+            sel = H.card_sel("qa-transcript-live") + " .tx-chip"
+            H.show_card("qa-transcript-live")
+            H.wait("!!document.querySelector(%s)" % json.dumps(sel), what="chip")
+            H.click(sel)
+            H.wait("document.getElementById('transcript').open &&"
+                   " document.querySelectorAll('#transcript .tx-row').length > 0", what="viewer")
+            self.check("transcript")
+        self.each_view(run)
+
+    def test_sprint_update_popover(self):
+        def run(width):
+            if not H.visible("#sprint-update-open"):
+                H.click("#sprint-strip .sprint-head, #sprint-strip button[aria-expanded]")
+            H.click("#sprint-update-open")
+            H.wait("!document.getElementById('su-pop').hidden", what="popover")
+            self.check("sprint-update")
+        self.each_view(run)
+
+    def test_triage_accept_form(self):
+        def run(width):
+            H.goto("/triage", width, "dark")
+            H.wait("!!document.querySelector('.triage-pick')", what="rows")
+            H.click(".triage-pick")
+            H.click('#triage-pane [data-action="accept"]')
+            H.wait("!!document.querySelector('form.triage-form')", what="accept form")
+            self.check("triage-accept")
+            H.key("Escape")
+        self.each_view(run)
+
+    def test_model_form(self):
+        def run(width):
+            H.goto("/settings/models", width, "dark")
+            H.wait("!!document.getElementById('model-add')", what="Add")
+            H.click("#model-add")
+            H.wait("!document.querySelector('.model-form').hidden", what="form")
+            self.check("model-form")
+            H.key("Escape")
+        self.each_view(run)
+
+    def test_create_with_template(self):
+        def run(width):
+            H.js("document.querySelector('.lane-add').click()")
+            H.wait("document.getElementById('create').open &&"
+                   " document.getElementById('create-template').options.length > 1", what="create")
+            H.js("(() => { const s = document.getElementById('create-template'); s.value = 'bug';"
+                 " s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+            time.sleep(0.3)
+            self.check("create-template")
+            H.js("document.getElementById('create-detail').value = ''")
+        self.each_view(run)
 
 
 # ---------------------------------------------------------------- a11y
