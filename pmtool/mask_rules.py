@@ -9,13 +9,16 @@ QA's Sprint 11 attack on the masking:
 * :func:`extra`: rules that need context: an AWS secret access key (40
   base64 characters named ``aws_secret_access_key`` or next to an AWS key
   id), the password of a URL (``scheme://user:password@host``: only the
-  password), a URL query value named like a secret (``?token=...``), a
-  ``password=``/``secret:``/``"token": "..."`` assignment whose value looks
-  random (:func:`random_value`), and two private-key body lines alone
+  password, which may hold an unencoded ``/`` or ``@``), a URL query value
+  named like a secret (``?token=...``), a ``password=``/``secret:``/
+  ``"token": "..."`` assignment (also ``--password v``, ``:=``, ``=>``,
+  ``<password>v</password>``, ``key="..." value="v"``) whose value is a
+  secret (:func:`assigned_secret`), and two private-key body lines alone
   (``sed -n 4,5p key.pem``).
 * :func:`normalised`: the text as the rules see it a second time, with
-  invisible format characters (zero-width spaces, soft hyphens, bidi
-  marks, BOM) removed, compatibility forms folded (NFKC: full-width
+  invisible characters (:func:`invisible`: format characters, Unicode's
+  default-ignorable code points, combining marks on a key character)
+  removed, compatibility forms folded (NFKC: full-width
   letters), ``\\uXXXX`` escapes and ``%XX`` escapes of key characters
   decoded and backslash-newline line continuations joined; a span found
   there maps back to the original text, which is what gets masked.

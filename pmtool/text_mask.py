@@ -33,8 +33,10 @@ provider keys, AWS secret keys, URL passwords and ``?token=`` values,
 ``password=``-style assignments whose value looks random, two lone
 private-key lines; also seen through invisible characters and escapes).
 Not the transcripts' generic ``KEY=VALUE``/JSON/YAML rules: a task that
-documents ``PM_DB=/tmp/x`` or ``CHECK_JOBS=4`` keeps it. Git SHAs, UUIDs
-and file hashes are never matched.
+documents ``PM_DB=/tmp/x`` or ``CHECK_JOBS=4`` keeps it. Git SHAs, UUIDs,
+dates and file hashes are not matched on their own, nor after a name
+that describes a secret (``secret_id: <uuid>``); only after a name that
+holds one (``token: <40 hex>``).
 
 Identifiers (slugs, labels, names, branches, globs, model fields) are
 not masked but refused (:func:`check_identifier`); every DB column is

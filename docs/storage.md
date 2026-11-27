@@ -47,7 +47,11 @@ after all, it appends v8; it never edits v7.
   - **identifier**: slugs, labels, branch names (`tasks.branch`,
     `projects.base`), sprint, squad, view, model and project names, squad
     scope globs, view definitions, model ids, base URLs, key variables,
-    runners and options, pref keys. A secret in one is **refused** for
+    runners and options, pref keys, session ids (`squads.lead_session`,
+    `requests.session_id`: `text_mask.check_session_id` also refuses
+    anything not shaped like an id). A project name is checked when it is
+    created and when `pm project rename` gives it. A secret in one is
+    **refused** for
     every writer (`text_mask.check_identifier`, a `ValueError`: "this
     slug looks like it contains a secret (AWS key id), so it was not
     saved: choose one without it"; the message never shows the value; a
@@ -62,23 +66,43 @@ after all, it appends v8; it never edits v7.
 - Both maskers share the rules in `pmtool/mask_rules.py`: prefixed
   provider keys (Anthropic `sk-ant-`, OpenAI `sk-`/`sk-proj-`, GitHub
   `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`, GitLab `glpat-`,
-  Stripe `sk_live_`/`rk_live_`/`sk_test_`, Slack `xox?-`/`xapp-`/webhook
+  `gldt-`, `glrt-`, `glptt-` and the other `gl*-` tokens, Stripe
+  `sk_live_`/`rk_live_`/`sk_test_` and `whsec_` webhook secrets, Slack `xox?-`/`xapp-`/webhook
   URLs, Google `AIza`/`ya29.`, npm `npm_`, PyPI `pypi-AgE`, SendGrid
   `SG.`, Twilio `SK`+32 hex, DigitalOcean `dop_v1_`, Hugging Face `hf_`,
   AWS key ids), AWS secret access keys (40 base64 characters named
   `aws_secret_access_key` or within 300 characters of a key id), the
   password of a URL (`postgres://app:[masked]@db/app`: only the
-  password), `?token=`-style query values, `password=`/`secret:`/
-  `"token": "..."` assignments whose value looks random (12+ characters
-  of three character classes, or letters with digits; not a path, a
-  word, a dotted or `UPPER_CASE` name, `$VAR`, `<placeholder>` or an
-  example word such as `changeme`), and two private-key body lines alone.
+  password, up to the first `@` followed by a host, so an unencoded `/`
+  or `@` in it is masked too), `?token=`-style query values,
+  `password=`/`secret:`/`"token": "..."` assignments whose value looks
+  random, in the forms `--password=v`, `--password v`, `name := v`,
+  `'name' => 'v'`, `` name=`v` ``, aligned (`name:` and up to 32
+  spaces), `<password>v</password>` and `<add key="DbPassword"
+  value="v"/>`, with names holding `password`, `passwd`, `pwd`,
+  `passphrase`, `pass` as a word of its own (`DB_PASS`, not `bypass`),
+  `secret`, `token`, `credential`, or `api`/`access`/`private`/`secret`/
+  `signing`/`encryption`/`master`/`client`/`app`/`license`/`deploy` +
+  `key`. Random-looking: 12+ characters of three character classes, or
+  letters with digits; not a path, a word, a dotted or `UPPER_CASE` name,
+  `$VAR`, `<placeholder>`, an example word such as `changeme`, an ISO
+  date or time, or a hex string under 16 (an abbreviated SHA). A hex
+  string or UUID is masked only when the name ends with the secret word
+  (`token: <sha>`, `api_key: <uuid>`), not when words after it say the
+  name is about the secret (`secret_id`, `token_expires_at`,
+  `token-refresh`, `password_hash`: `mask_rules.META_WORDS`); because
+  agent text can't be recovered, that ambiguity is resolved towards
+  keeping. Two private-key body lines alone are masked too.
   Each is checked against `tests/fixtures/task_text_sample.json` (real
   task text: nothing in it changes) and negative cases in
   `tests/test_mask_gaps.py`.
-- Before matching, a second look normalises the text: invisible format
-  characters (zero-width spaces and joiners, soft hyphens, bidi marks,
-  BOM) are removed, compatibility forms folded (NFKC: full-width
+- Before matching, a second look normalises the text: invisible
+  characters are removed: every format character (zero-width spaces and
+  joiners, soft hyphens, bidi marks, BOM) and every Unicode
+  Default_Ignorable_Code_Point (combining grapheme joiner, variation
+  selectors, Hangul fillers, Mongolian selectors, tags...), and combining
+  marks that sit on a key character (`a` + U+0301; a decomposed accent
+  in ordinary text is kept); compatibility forms folded (NFKC: full-width
   letters), `\uXXXX` and `%XX` escapes of key characters decoded and
   backslash-newline continuations joined; what it finds is masked in the
   original text (the whole span, invisible characters included). Plain
@@ -91,8 +115,13 @@ after all, it appends v8; it never edits v7.
   fields, two writes or two commits, spelled with look-alike letters
   (a Cyrillic `А` in `AKIA`), cut into pieces shorter than a rule needs,
   or in a format with no fixed prefix and no telling name (a bare random
-  password); a lowercased AWS key id in free text (only identifiers
-  catch it); file names in a branch's diff; other files in the repo. `pm doctor secrets` finds what got in
+  password); a key split by a visible blank (a space, NBSP, U+3000, the
+  Braille blank: it reads as two words); a YAML value on the line after
+  its name, `mysql -pVALUE`, generic names such as `auth=`, `pin=` or a
+  cookie name; a hex or UUID secret under a name that describes it
+  (Vault's AppRole `secret_id: <uuid>` is kept, as `secret_id` usually
+  names an id); a URL password with no scheme (`app:pw@host`); a
+  lowercased AWS key id in free text (only identifiers catch it); file names in a branch's diff; other files in the repo. `pm doctor secrets` finds what got in
   before (it scans text and identifier columns; `--fix` masks text and
   leaves identifiers, which it tells you to rename).
 - Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ` (`db.now()`).
