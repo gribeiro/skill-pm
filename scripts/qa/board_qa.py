@@ -296,6 +296,40 @@ def seed(conn):
     return {"project": PROJECT, "other": OTHER_PROJECT}
 
 
+EXTRA_SPRINTS = (["Sprint %d" % n for n in range(5, 31)] +
+                 ["Payments hardening", "Payments v2", "Holiday freeze",
+                  "Mobile launch", "Search revamp", "Q1 cleanup"])
+
+
+def seed_s10(conn):
+    """``seed`` plus what Sprint 10's checks need: 32 more (planned)
+    sprints, 36 in all, for the Sprint comboboxes; merges in three sprints
+    and none, a QA bug, so the Inbox has every section and roll-ups."""
+    from pmtool import comments, db
+    facts = seed(conn)
+    for n in EXTRA_SPRINTS:
+        db.add_sprint(conn, PROJECT, n, goal="%s goal" % n)
+    merged = ["s1-product-catalog", "s1-product-images", "s2-cart-api",
+              "s2-cart-page", "s2-login", "checkout-address-form", "csv-export"]
+    for i, slug in enumerate(merged):
+        db.log_event(conn, PROJECT, "merge", db.get_task(conn, PROJECT, slug)["id"],
+                     {"branch": "pm/" + slug, "base": "main",
+                      "merge_sha": "%012x" % (0xabc000 + i),
+                      "tests": {"returncode": 0}, "warnings": ["w"] if i == 3 else []})
+    db.add_task(conn, PROJECT, "qa-bug-cart-total", "Cart total ignores the coupon",
+                priority="P1", owner="pm", sprint="Sprint 3", labels=["qa", "bug"])
+    db.add_task(conn, PROJECT, "no-sprint-merged", "Merged with no sprint",
+                priority="P2", owner="worker")
+    db.update_task(conn, PROJECT, "no-sprint-merged", status="done")
+    db.log_event(conn, PROJECT, "merge", db.get_task(conn, PROJECT, "no-sprint-merged")["id"],
+                 {"branch": "pm/no-sprint-merged", "base": "main", "merge_sha": "fff000111222",
+                  "tests": {"returncode": 0}})
+    comments.add_comment(conn, PROJECT, "refund-flow", "Refunds need a reason code.",
+                         author="worker")
+    facts["sprints"] = list(EXTRA_SPRINTS)
+    return facts
+
+
 # ---------------------------------------------------------------- page JS
 
 # Installed in every document: small helpers the checks call.
@@ -783,7 +817,7 @@ class Board:
             raise QAError("nothing visible to hover: %s" % sel)
         self.mouse(r["x"], r["y"], kind="move")
 
-    def drag(self, src, to, steps=8, end="drop", touch=False):
+    def drag(self, src, to, steps=8, end="drop", before_end=None):
         """A real HTML5 drag, as a user makes it: press the mouse on
         ``src`` (a selector, or an (x, y) point), move in ``steps`` steps
         to ``to`` (a point, or a list of points visited in turn) with the
@@ -795,7 +829,8 @@ class Board:
         as Input.dragIntercepted instead of an OS drag loop (which headless
         has none of), and the rest of the gesture is replayed with
         Input.dispatchDragEvent (dragEnter/dragOver/drop or dragCancel)
-        carrying that data. Returns what happened: {"started": bool,
+        carrying that data. ``before_end()`` runs while the card is held
+        over the last point. Returns what happened: {"started": bool,
         "data": the intercepted drag data}."""
         if isinstance(src, str):
             self.into_view(src)
@@ -854,7 +889,16 @@ class Board:
                     cdp.call("Input.dispatchDragEvent", type="dragOver",
                              x=px, y=py, data=data)
             if data is not None:
-                time.sleep(0.05)
+                # Hold still over the target a moment, as a hand does: the
+                # page handles dragover per frame, so the last one it saw
+                # may be from a step before.
+                for _ in range(3):
+                    time.sleep(0.06)
+                    cdp.call("Input.dispatchDragEvent", type="dragOver", x=px, y=py,
+                             data=data)
+                time.sleep(0.1)
+                if before_end:  # e.g. a screenshot of the insertion line
+                    before_end()
                 if end == "drop":
                     cdp.call("Input.dispatchDragEvent", type="drop", x=px, y=py,
                              data=data)
