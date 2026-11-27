@@ -47,3 +47,27 @@
 .sprint-stats h3 { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: none; letter-spacing: 0; color: var(--fg); margin: 0; }
 .sprint-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .sprint-stat-list b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Burn-up (the burnup plugin's burnup.css has the graph itself, including
+   the started and completed line colours a test pins): here only the
+   strip's overrides. Its title is the disclosure button in sentence case,
+   the graph spans the strip's width (no 760 px cap) and grows a little
+   taller on wide screens so its slope stays readable. */
+/* contrast: muted on card text: the burn-up summary, axis labels and legend */
+/* contrast: fg on lane text: the burn-up toggle on its hover fill */
+.sprint-strip .burnup { gap: var(--space-2); }
+.sprint-strip .burnup-head { align-items: center; gap: var(--space-0) var(--space-3); }
+.sprint-strip .burnup-head h3 { font-size: var(--text-xs); text-transform: none; letter-spacing: 0; }
+.sprint-strip .burnup-toggle { margin-left: calc(-1 * var(--space-1)); padding: 0 var(--space-1-5) 0 var(--space-1); color: var(--fg); }
+.sprint-strip .burnup-toggle:hover { background: var(--surface-hover); }
+.sprint-strip .burnup-toggle svg { color: var(--muted); }
+.sprint-strip .burnup-body { max-width: none; }
+.sprint-strip .burnup-figure { column-gap: var(--space-2); row-gap: var(--space-1); }
+.sprint-strip .burnup-legend { gap: var(--space-1) var(--space-4); }
+.sprint-strip .burnup-legend li { gap: var(--space-1-5); }
+@media (min-width: 1280px) {
+  .sprint-strip .burnup-figure { grid-template-rows: 120px auto; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .sprint-strip .burnup-toggle { min-height: 44px; }
+}
