@@ -261,7 +261,14 @@ function openMenu(kind, button) {
   place();
   var list = items(), on = list.filter(function (b) { return b.getAttribute("aria-checked") === "true"; })[0];
   var first = on || list[0] || menu.querySelector("input");
-  if (first) first.focus({ preventScroll: true });
+  if (first) focusItem(first);
+}
+
+// Focus without scrolling the page, but scroll the menu (it scrolls on
+// its own past 420 px: a long Sprint… menu) to show the item.
+function focusItem(b) {
+  b.focus({ preventScroll: true });
+  if (b.scrollIntoView) b.scrollIntoView({ block: "nearest" });
 }
 
 function closeMenu(refocus) {
@@ -287,7 +294,7 @@ function refill() {
   place();
   if (was !== undefined) {
     var b = items().filter(function (x) { return x.dataset.value === was; })[0];
-    if (b) b.focus({ preventScroll: true });
+    if (b) focusItem(b);
   }
 }
 
