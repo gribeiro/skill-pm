@@ -867,9 +867,17 @@ def cmd_next(ctx, args):
     if waiting:
         text += "\nwaiting on integration: " + ", ".join(
             "%s (%s)" % (k, ", ".join(v)) for k, v in waiting.items())
+    # Parents whose sub-tasks are all done: close them, don't start them.
+    to_close = relations.ready_to_close([
+        t for t in db.list_tasks(ctx.conn, ctx.project)
+        if (name is None or t["sprint"] == name)
+        and _in_squad_filter(t, squad) and db.has_labels(t, labels)])
+    if to_close:
+        text += "\nready to close (all sub-tasks done): " + ", ".join(to_close)
     return {"project": ctx.project, "sprint": _sprint_brief(sprint),
             "squad": squad, "labels": labels, "tasks": tasks,
-            "waiting_on_integration": waiting}, text
+            "waiting_on_integration": waiting,
+            "ready_to_close": to_close}, text
 
 
 def _status_data(ctx, args=None):
@@ -937,7 +945,8 @@ def _status_all_data(ctx, archived=False):
         projects.append({
             "name": name, "counts": counts, "open_total": open_total,
             "needs_you": len(mine), "archived": n_arch,
-            "ready": [t["slug"] for t in db.ready_tasks(conn, name)]})
+            "ready": [t["slug"] for t in db.ready_tasks(conn, name)],
+            "ready_to_close": relations.ready_to_close(tasks)})
     projects.sort(key=lambda p: (-p["needs_you"],
                                  -p["counts"]["in_progress"], p["name"]))
     needs_you.sort(key=_needs_rank)
@@ -979,8 +988,11 @@ def _cmd_status_all(ctx, args):
         lines.append("Escalations (waiting on the PM): " + ", ".join(
             "%s/%s" % (t["project"], t["slug"]) for t in data["escalations"]))
     for p in data["projects"]:
-        lines.append("%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
-                                           len(p["ready"])))
+        line = "%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
+                                     len(p["ready"]))
+        if p["ready_to_close"]:
+            line += "; ready to close: " + ", ".join(p["ready_to_close"])
+        lines.append(line)
     if data["quiet"]:
         lines.append("Quiet: " + ", ".join(data["quiet"]))
     if data.get("archived") and not getattr(args, "archived", False):
@@ -1484,7 +1496,7 @@ def _merge_into_base(ctx, args, t):
               "seconds": r["tests"]["seconds"]} if r["tests"] else None)
     db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
         "branch": branch, "base": base, "merge_sha": r["merge_sha"],
-        "head_before": r["head_before"], "tests": tests,
+        "head_before": r["head_before"], "tests": tests, "repo": root,
         "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
         "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
     push = None

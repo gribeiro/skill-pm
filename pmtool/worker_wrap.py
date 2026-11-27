@@ -13,6 +13,17 @@ ended, error}``. ``pm worker launch`` starts it in a new session, so
 only notes the signals it gets and keeps waiting, so the exit file is
 written unless it is SIGKILLed. Exits with the runner's return code.
 Standard library only; it must not import pmtool (cwd is a worktree).
+
+If the wrapper itself dies without finishing (SIGKILL, a crash), the
+runner would carry on orphaned while its run is reported lost. So the
+wrapper first forks a watchdog in a process group of its own, joined to it
+by a pipe: when the pipe closes before the wrapper wrote "done" on it, the
+watchdog sends SIGTERM to the wrapper's process group (the runner and
+whatever it started there), then SIGKILL after :data:`GRACE` seconds.
+What remains possible: killing the watchdog and the wrapper together with
+SIGKILL (by pid, not by group) still leaves the runner running, and a
+child that moved itself to a new process group or session escapes the
+group signal (``pm worker launch`` starts its own workers that way).
 """
 
 import json
@@ -21,6 +32,8 @@ import signal
 import subprocess
 import sys
 import time
+
+GRACE = 10.0  # seconds between the watchdog's SIGTERM and SIGKILL
 
 
 def _now():
@@ -32,6 +45,61 @@ def _write(path, data):
     with open(tmp, "w") as f:
         json.dump(data, f, sort_keys=True)
     os.replace(tmp, path)
+
+
+def _watchdog(rfd, pgid):
+    """Child side of :func:`_start_watchdog`: never returns."""
+    try:
+        os.setpgid(0, 0)  # out of the group it will signal
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        # Hold nothing open the runner's readers wait on (the transcript).
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        os.closerange(3, rfd)
+        os.closerange(rfd + 1, 65536)
+        data = b""
+        while True:
+            try:
+                chunk = os.read(rfd, 16)
+            except InterruptedError:
+                continue
+            if not chunk:
+                break
+            data += chunk
+        if data != b"done":
+            os.killpg(pgid, signal.SIGTERM)
+            deadline = time.monotonic() + GRACE
+            while time.monotonic() < deadline:
+                time.sleep(0.1)
+                os.killpg(pgid, 0)  # ProcessLookupError once all are gone
+            os.killpg(pgid, signal.SIGKILL)
+    except (OSError, ValueError):
+        pass
+    os._exit(0)
+
+
+def _start_watchdog():
+    """Fork the watchdog; the pipe's write end (write ``done`` to it, then
+    exit, when the runner has ended), or None when it can't be started.
+
+    Only a wrapper that leads its own process group (``pm worker launch``,
+    the request assistant and squad leads start it in a new session) gets
+    one: signalling the group of whoever ran it in the foreground would
+    hit that caller too."""
+    if not hasattr(os, "fork") or os.getpgid(0) != os.getpid():
+        return None
+    try:
+        rfd, wfd = os.pipe()
+        pid = os.fork()
+    except OSError:
+        return None
+    if pid == 0:
+        os.close(wfd)
+        _watchdog(rfd, os.getppid())
+    os.close(rfd)
+    return wfd
 
 
 def main(argv):
@@ -56,6 +124,7 @@ def main(argv):
                    error="can't open stdin file: %s" % e.strerror)
         _write(exit_file, out)
         return 126
+    watch = _start_watchdog()
     try:
         with stdin:
             proc = subprocess.Popen(cmd, stdin=stdin,
@@ -64,6 +133,7 @@ def main(argv):
         out.update(returncode=127, ended=_now(),
                    error="can't start %s: %s" % (cmd[0], e.strerror))
         _write(exit_file, out)
+        _done(watch)
         return 127
     while True:
         try:
@@ -79,7 +149,18 @@ def main(argv):
             out["signal"] = str(-rc)
     out["ended"] = _now()
     _write(exit_file, out)
+    _done(watch)
     return rc if rc >= 0 else 128 - rc
+
+
+def _done(watch):
+    """Tell the watchdog the runner ended normally."""
+    if watch is not None:
+        try:
+            os.write(watch, b"done")
+            os.close(watch)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":
