@@ -3,6 +3,10 @@
 filed bugs run as plain tests, so their failures show why (or, once a bug
 is fixed, that they pass).
 
+Since mask-gaps-s12 (a699f72) fixed all 7 bugs, QA of Sprint 13 removed
+every expectedFailure from the module: a strict run is now the same as a
+plain run (kept so older reports' commands still work).
+
     python3 scripts/qa/s12_security_strict.py OUTFILE [-k PATTERN]
 """
 
