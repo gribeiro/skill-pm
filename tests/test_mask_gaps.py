@@ -181,6 +181,8 @@ class NotOverMasked(unittest.TestCase):
         # base64 that is not two lone key lines
         "\n".join(("%064x" % (i * 7919)) for i in range(1, 3)),
         "\n".join(rand("b76/%d" % i, 76, B64) for i in range(2)),
+        # MIME base64 (76 per line) is not a key body (64 or 70)
+        "\n".join(rand("mime/%d" % i, 76, B64) for i in range(6)),
         "-----BEGIN CERTIFICATE-----\n" + "\n".join(pem_body("cert", 2)) +
         "\n-----END CERTIFICATE-----",
         "fixture: " + rand("fix", 64, B64),

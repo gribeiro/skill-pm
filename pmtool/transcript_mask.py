@@ -80,12 +80,12 @@ TOKEN_KINDS = (
 _TOKENS = re.compile("|".join(p for _, p in TOKEN_KINDS), re.S)
 
 # Key material with no BEGIN line in the same text (``tail -5 key.pem``):
-# three or more runs of nothing but base64, 40-100 characters each and
+# three or more runs of nothing but base64, 40-70 characters each and
 # two of them 60+ long (PEM, OpenSSH and PGP bodies are 64-70 per line),
 # one per line or joined by spaces, with upper and lower case, digits and
 # ``+`` or ``/`` (see :func:`key_block`); or base64-only lines that end
 # with an END line.
-_B64_WORD = r"[A-Za-z0-9+/]{40,100}={0,2}"
+_B64_WORD = r"[A-Za-z0-9+/]{40,70}={0,2}"
 _B64_TAIL = r"[ \t]*[A-Za-z0-9+/]{1,100}={0,2}[ \t]*"
 KEY_BLOCK = re.compile(
     r"(?m)(?<!\S)(?:" + _B64_WORD + r"\s+){2,}"
