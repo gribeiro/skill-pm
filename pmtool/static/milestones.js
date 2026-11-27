@@ -38,11 +38,20 @@ export function load() {
   }).catch(function () { /* keep what we had; the next event retries */ });
 }
 
-// A write's response (one milestone with its progress) in place of its row.
+// The server's list order (pmtool/milestones.py list_milestones): open
+// ones first, then by position, then id.
+export function listOrder(a, b) {
+  return ((a.status === "closed") - (b.status === "closed")) || ((a.position || 0) - (b.position || 0)) || (a.id - b.id);
+}
+
+// A write's response (one milestone with its progress) in place of its row,
+// and in its place in the list at once: a close or reopen moves it between
+// the open and closed ones without waiting for the next load.
 export function store(m) {
   if (!m || m.project !== state.project) return;
   var at = rows.findIndex(function (r) { return r.id === m.id; });
   if (at >= 0) rows[at] = m; else rows.push(m);
+  rows.sort(listOrder);
   changed();
 }
 

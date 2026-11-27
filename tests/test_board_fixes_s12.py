@@ -623,3 +623,48 @@ class TestTriageBadgeInChrome(unittest.TestCase):
                 self.assertGreaterEqual(r["count"]["t"], 0)
                 self.assertLessEqual(r["count"]["r"], r["link"]["r"] + 0.5)
                 self.assertFalse(r["overflow"])
+
+
+# ---------------- Settings > Milestones: close and reopen move the row once
+
+def prepare_three(conn):
+    from pmtool import milestones as ms
+    for n in ("Launch", "Beta", "GA"):
+        ms.add_milestone(conn, "demo", n, writer="user")
+
+
+ORDER_LOG = """(() => { window.__msLog = []; const list = document.querySelector('.ms-list');
+  const snap = () => window.__msLog.push([...list.querySelectorAll('.ms-row')].map(li =>
+    li.querySelector('.ms-row-name').textContent + (li.querySelector('[data-action="reopen"]') ? ' (closed)' : '')).join(', '));
+  new MutationObserver(snap).observe(list, {childList: true, subtree: true}); snap(); return 1; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestReopenedMilestoneInChrome(unittest.TestCase):
+    """Close then Reopen a milestone: the row moves to its place (among the
+    closed, then back among the open ones) at once, never shown open at
+    the closed rows' place, and focus stays on it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=5, prepare=prepare_three)
+
+    def test_close_and_reopen(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/settings/milestones?project=demo")
+        b.wait("document.querySelectorAll('.ms-list .ms-row').length === 3")
+        b.js(ORDER_LOG)
+        b.js("document.querySelectorAll('.ms-list .ms-row')[1].querySelector('[data-action=\"close\"]').focus(), 1")
+        b.key("Enter")
+        b.wait("window.__msLog.at(-1) === 'Launch, GA, Beta (closed)'")
+        b.js("window.__msLog = [], 1")
+        self.assertEqual(b.js("document.activeElement.dataset.action"), "reopen")
+        b.key("Enter")
+        b.wait("window.__msLog.at(-1) === 'Launch, Beta, GA'")
+        b.js("window.dispatchEvent(new Event('focus')), 1")
+        time.sleep(2.5)  # the reload after the event
+        log = b.js("window.__msLog")
+        self.assertEqual([s for s in log if "Beta (closed)" not in s and s != "Launch, Beta, GA"], [], log)
+        self.assertEqual(b.js("""(() => { const a = document.activeElement, li = a.closest('.ms-row');
+          return [li && li.querySelector('.ms-row-name').textContent, a.dataset.action]; })()"""), ["Beta", "close"])
