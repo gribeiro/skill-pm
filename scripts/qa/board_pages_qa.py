@@ -234,6 +234,7 @@ class Harness:
         self.width = None
         self.theme = None
         self.mobile = False
+        self.notes = []
 
     # -------------------------------------------------- setup / teardown
 
@@ -314,6 +315,10 @@ class Harness:
         self.cdp = Session(ws)
         for d in ("Page", "Runtime", "Log", "DOM", "Accessibility"):
             self.cdp.call(d + ".enable")
+        # Headless Chrome can mark the page hidden after a key press (seen
+        # after Escape), which pauses the board's polling: keep it focused
+        # and visible, as a real foreground tab is.
+        self.cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
         self.cdp.call("Page.navigate", url=self.base + "/?project=" + PROJECT)
         self.wait_rendered()
         self.js("localStorage.setItem(%s, %s); localStorage.removeItem('pm-theme')"
@@ -342,7 +347,20 @@ class Harness:
         raise QAError("timed out waiting for %s" % (what or expr))
 
     def wait_rendered(self, timeout=20.0):
-        bs.wait_rendered(self.cdp, timeout=timeout)
+        """board_shots' wait (the DOM stops changing); a page that is loaded
+        and drawn but keeps ticking (a live clock) is accepted after the
+        timeout, with a note in ``self.notes``."""
+        try:
+            bs.wait_rendered(self.cdp, timeout=timeout)
+        except bs.ShotError:
+            state = self.js("({url: location.href, ready: document.readyState,"
+                            " dialogs: [...document.querySelectorAll('dialog[open]')]"
+                            ".map(d => d.id), size: document.body ? "
+                            "document.body.innerHTML.length : 0})")
+            if state and state["ready"] == "complete" and state["size"]:
+                self.notes.append(("never settled", state))
+                return
+            raise QAError("page did not render: %r" % (state,))
 
     def view(self, width="1440", theme="light"):
         for name, w, h, scale, mobile in WIDTHS:
@@ -520,6 +538,10 @@ class Harness:
                 return
             self.key("Escape")
             time.sleep(0.2)
+        left = self.js("[...document.querySelectorAll('dialog[open]')].map(d => "
+                       "{ d.close(); return d.id; })")
+        if left:
+            self.notes.append(("Escape left dialogs open", left))
 
     def ax_nodes(self):
         return self.cdp.call("Accessibility.getFullAXTree").get("nodes", [])
