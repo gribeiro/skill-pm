@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from unittest import mock
 
 from pmtool import gitops, merge_train
 from tests.test_cli import CLITestCase, commit, git, init_repo
@@ -142,20 +143,31 @@ class SameTargetTest(LockedMergeTestCase):
             % os.getpid()), err)
         self.assertIn("pm: error: gave up after 0.6s waiting for the merge "
                       "into main", err)
-        release = threading.Event()
+        # The holder lets go once the merge has said it is waiting, not
+        # after a fixed delay: on a loaded machine the merge can take
+        # longer than any delay to reach the lock, then finds it free and
+        # never waits (flaky-merge-lock-wait).
+        waiting = threading.Event()
+        say = merge_train._say
+
+        def say_and_signal(text):
+            say(text)
+            waiting.set()
 
         def holder():
             with self.hold("main"):
                 ready.set()
-                release.wait(10)
+                waiting.wait(30)
         ready = threading.Event()
         th = threading.Thread(target=holder)
         th.start()
         ready.wait(10)
-        threading.Timer(0.5, release.set).start()
         # `--wait SLUG`: a bare --wait before the slug still works.
-        rc, d, err = self.merge("--wait", "a")
+        with mock.patch.object(merge_train, "_say", say_and_signal):
+            rc, d, err = self.merge("--wait", "a")
+        waiting.set()
         th.join(10)
+        self.assertFalse(th.is_alive())
         self.assertEqual(rc, 0, err)
         self.assertEqual(d["slug"], "a")
         self.assertIn("waiting for the merge into main", err)
