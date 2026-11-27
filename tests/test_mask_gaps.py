@@ -63,6 +63,9 @@ def provider_keys():
         "Stripe restricted key": "rk" + "_live_" + rand("rk", 24),
         "Stripe test key": "sk" + "_test_" + rand("sktest", 24),
         "GitLab token": "gl" + "pat-" + rand("glpat", 20),
+        "GitLab deploy token": "gl" + "dt-" + rand("gldt", 20),
+        "GitLab runner token": "gl" + "rt-" + rand("glrt", 20),
+        "Stripe webhook secret": "wh" + "sec_" + rand("whsec", 32),
         "GitHub OAuth": "gh" + "o_" + rand("gho", 36),
         "GitHub server": "gh" + "s_" + rand("ghs", 36),
         "Slack app token": "xa" + "pp-1-" + rand("xapp", 30, UPPER + "-"),
@@ -161,6 +164,8 @@ class NotOverMasked(unittest.TestCase):
         "keys look like sk-ant-api03-… or sk-ant-api03-... (see docs)",
         "the Stripe key starts with sk" + "_live_ and is 32+ characters",
         "hf_hub_download, npm_config_cache, SK_FLAGS, glpat- prefix",
+        "webhook secrets start with whsec_; gldt-, glrt- and glptt- tokens",
+        "glrt-runner-for-the-docs-site and whsec_rotation_policy_doc",
         # URLs with no password, or a placeholder one
         "ssh://git@github.com/acme/app.git and https://user@host/path",
         "postgres://user:password@localhost/db",

@@ -33,7 +33,13 @@ import unicodedata
 
 TOKEN_KINDS = (
     ("Stripe key", r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}"),
-    ("GitLab token", r"\bglpat-[A-Za-z0-9_\-]{20,}"),
+    ("Stripe webhook secret", r"\bwhsec_[A-Za-z0-9]{24,}"),
+    # personal, deploy, runner, pipeline trigger, feed, incoming mail,
+    # agent, OAuth app, SCIM, CI job and feature flag tokens; an upper-case
+    # letter or digit in the first 20 (a lower-case slug such as
+    # glrt-runner-for-the-docs is a name, not a token)
+    ("GitLab token", r"\bgl(?:pat|dt|rt|ptt|ft|imt|agent|oas|soat|cbt|ffct)"
+                     r"-(?=[a-z_\-]{0,19}[A-Z0-9])[A-Za-z0-9_\-]{20,}"),
     ("Slack token", r"\bxapp-\d-[A-Za-z0-9\-]{20,}"
                     r"|https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/"
                     r"B[A-Z0-9]{6,}/[A-Za-z0-9]{20,}"),
