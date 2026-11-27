@@ -901,15 +901,20 @@ class InboxImportantOnly(S10Case, ServerMixin):
         self.assertEqual(d["unread"], sum(1 for i in d["items"]
                                           if i["unread"]))
         self.assertEqual(d["unread"], 8)  # 3 + 2 + 3: a roll-up is one
+        # The badge counts only what waits on you (PM decision on
+        # qa-bug-inbox-badge-counts-waiting-only, comment #24), not unread.
+        self.assertEqual((d["waiting"], d["needs_you"]), (3, 3))
         # The CLI shows the same (both call inbox_feed.inbox).
         cli = self.j("inbox")
+        self.assertEqual((cli["waiting"], cli["unread"]), (3, 8))
         self.assertEqual([[i["key"] for i in s["items"]]
                           for s in cli["sections"]],
                          [[i["key"] for i in s["items"]]
                           for s in d["sections"]])
         self.assertEqual(cli["summary"], d["summary"])
         text = self.pm("inbox", "--tasks")
-        for needle in ("Waiting on you (3):", "Failures and QA bugs (2):",
+        for needle in ("3 waiting on you, 8 unread",
+                       "Waiting on you (3):", "Failures and QA bugs (2):",
                        "Results (3):", "Sprint 1: 2 tasks merged",
                        "      m1 Task m1", "other updates:"):
             self.assertIn(needle, text)
@@ -931,6 +936,9 @@ class InboxImportantOnly(S10Case, ServerMixin):
         after = self.inbox()
         self.assertEqual(after["unread"], before["unread"])
         self.assertEqual(after["new"], before["new"])
+        # Badge = what waits on you (PM decision, comment #24): reading
+        # everything else and new comments leave it at the 3 Waiting items.
+        self.assertEqual((before["waiting"], after["waiting"]), (3, 3))
         self.assertEqual(after["summary"]["total"],
                          before["summary"]["total"] + 3)
         self.assertEqual(sorted(after["summary"]["counts"]),
@@ -953,6 +961,11 @@ class InboxImportantOnly(S10Case, ServerMixin):
         self.assertTrue(items[key]["unread"])
         self.assertEqual(items[key]["count"], 3)
         self.assertEqual(items[key]["new_count"], 1)
+        # An unread roll-up never shows on the badge (PM decision on
+        # qa-bug-inbox-badge-counts-waiting-only): nothing waits on you.
+        d = self.inbox()
+        self.assertEqual((d["waiting"], d["needs_you"]), (0, 0))
+        self.assertGreater(d["unread"], 0)
         self.assertEqual([m["task"] for m in items[key]["members"]
                           if m["unread"]], ["m5"])
         self.assertEqual(self.inbox("&unread=1")["items"][0]["section"],
@@ -992,6 +1005,9 @@ class InboxImportantOnly(S10Case, ServerMixin):
         d = self.inbox()
         self.assertEqual([s["id"] for s in d["sections"]], ["results"])
         self.assertIn("Nothing is waiting on you.", self.pm("inbox"))
+        # Zero is the badge's normal state (PM decision, comment #24),
+        # even with an unread roll-up.
+        self.assertEqual((d["waiting"], d["unread"]), (0, 1))
 
     def test_errors(self):
         self.merged("m1", "Sprint 1")
@@ -1038,6 +1054,14 @@ class InboxImportantOnly(S10Case, ServerMixin):
         self.assertEqual(d["waiting"], len(waiting["items"]))
         self.assertEqual(d["waiting"], 3)
         self.assertEqual(d["unread"], 8)  # unread stays a separate count
+        # Reading a Waiting item does not lower the badge (it needs an
+        # action, not a read); taking it off you does (qa-s11-cli).
+        self.pm("inbox", "read", "task:r1")
+        d = self.inbox()
+        self.assertEqual((d["waiting"], d["unread"]), (3, 7))
+        self.pm("task", "move", "r1", "done")
+        self.assertEqual(self.inbox()["waiting"], 2)
+        self.assertEqual(self.j("inbox")["waiting"], 2)
 
 
 # ============================================================= feed-noise-2
