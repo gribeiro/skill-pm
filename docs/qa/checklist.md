@@ -81,16 +81,25 @@ free port.
       and dark themes (the script shoots 390 and 1440; for 1024, drive its
       CDP client from a wrapper under `scripts/qa/`). Look at every shot; click through what the sprint
       changed (create, drag, filters, detail sheet, keyboard shortcuts).
+- [ ] **Drag and drop:** drive it for real with `Input.setInterceptDrags`
+      + `Input.dispatchDragEvent` (`Board.drag` in `scripts/qa/board_qa.py`:
+      press and move the mouse on the card's grip, Chrome starts the HTML5
+      drag and hands it back as `Input.dragIntercepted`, the rest of the
+      gesture is replayed with Chrome's own drag data), never with scripted
+      `DragEvent`s. Check every move in the DOM, in the temp DB and after a
+      reload. Touch drag can't be driven headless (it becomes a scroll).
 - [ ] **CLI:** run the commands the sprint touched against a temp
       `PM_DB`, with `--json` and without, including the error paths (exit
       code 2 and `{"error": ...}`).
 - [ ] **Accessibility:** keyboard only (Tab order, Escape, the shortcut
       keys), the accessibility tree (names and roles over CDP), and
       contrast (`scripts/contrast_check.py`) in both themes.
-- [ ] **Regression:** run every earlier sprint's QA scripts under
-      `tests/qa/` from the repo root:
-      `python3 -m unittest discover -s tests/qa -t .` (see
-      `tests/qa/README.md`; not part of `scripts/check.sh`). Since Sprint 9:
+- [ ] **Regression:** run every `tests/qa` module **in full on the current
+      main** (each module on its own, one at a time), not only the tests
+      tied to bugs: `python3 -m unittest discover -s tests/qa -t . -p
+      MODULE.py` from the repo root (see `tests/qa/README.md`; not part of
+      the default `scripts/check.sh`, `CHECK_QA=1` adds them). Since
+      Sprint 9:
       - `tests/qa/test_cli_sprint9.py`: CLI and API of every Sprint 9
         backend task (temp `PM_DB`, `PM_HOME`, `HOME`, own `pm serve`);
       - `tests/qa/test_board_core.py`: board core surfaces in headless
@@ -100,6 +109,15 @@ free port.
         Squads pages, transcripts, git links, accessibility (harness
         `scripts/qa/board_pages_qa.py`; screenshots:
         `python3 scripts/qa/board_pages_qa.py --out DIR`);
+      - since Sprint 10, `tests/qa/test_cli_sprint10.py` (CLI and API of
+        the Sprint 10 backend tasks, the serial test plan, dropped
+        connections), `tests/qa/test_board_s10.py` (real drag and drop,
+        Sprint combobox, Inbox, scroll to the bottom, header icons;
+        screenshots `python3 scripts/qa/s10_core_shots.py DIR`) and
+        `tests/qa/test_board_pages_s10.py` (Settings > Board, QA switch,
+        prefs in two browser profiles, plain-log transcripts, idle
+        auto-refresh); probes `scripts/qa/s10_probe_drag.py`,
+        `s10_probe_misc.py`, `s10_refresh_debug.py`;
       - helpers: `scripts/qa/s9_sprint_tasks.py "Sprint N"` (delivered
         tasks of a sprint, one per line, so no task is missed),
         `scripts/qa/s9_cli_defs.py SLUG...` (done definitions),

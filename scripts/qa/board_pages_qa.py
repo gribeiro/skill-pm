@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""QA harness for Sprint 9: board pages, plugins UI and accessibility.
+"""QA harness for Sprints 9 and 10: board pages, plugins UI, accessibility;
+Sprint 10 adds Settings > Board / the QA switch, board prefs shared by two
+browsers (:class:`Browser`, a second Chrome profile), localStorage spying,
+and plain-text / mixed worker logs (:func:`seed_s10`).
 
 Usage:
     python3 scripts/qa/board_pages_qa.py --out DIR [--only NAME ...]
@@ -83,6 +86,8 @@ class Session(bs.CDP):
         super().__init__(ws)
         self.errors = []
         self.dialogs = []
+        self.requests = []   # (method, url), once Network.enable was called
+        self.responses = []  # (status, url)
 
     def call(self, method, **params):
         self.next_id += 1
@@ -121,6 +126,12 @@ class Session(bs.CDP):
             args = " ".join(str(a.get("value", a.get("description", "")))
                             for a in p.get("args", []))
             self.errors.append(("console", args[:300]))
+        elif m == "Network.requestWillBeSent":
+            r = p.get("request", {})
+            self.requests.append((r.get("method"), r.get("url", "")))
+        elif m == "Network.responseReceived":
+            r = p.get("response", {})
+            self.responses.append((r.get("status"), r.get("url", "")))
         elif m == "Log.entryAdded":
             e = p.get("entry", {})
             if e.get("level") == "error":
@@ -242,7 +253,8 @@ class Harness:
     """Temp env + seeded DB + BoardServer (plugins mounted) + headless
     Chrome. Use as a context manager."""
 
-    def __init__(self, out=None, chrome=None, log=None):
+    def __init__(self, out=None, chrome=None, log=None, extra_seed=None):
+        self.extra_seed = extra_seed  # fn(conn, tmp, repo) -> dict of facts
         self.chrome_bin = chrome or bs.find_chrome()
         self.out = pathlib.Path(out) if out else None
         self.log = log or (lambda *a: None)
@@ -303,6 +315,8 @@ class Harness:
         conn = db.connect(self.db_file)
         try:
             self.facts = seed(conn, self.tmp, self.repo)
+            if self.extra_seed:
+                self.facts.update(self.extra_seed(conn, self.tmp, self.repo))
         finally:
             conn.close()
 
@@ -323,8 +337,21 @@ class Harness:
         self.stack.callback(srv.shutdown)
         self.base = srv.url.rstrip("/")
 
-        profile = self.tmp / "chrome-profile"
-        profile.mkdir()
+        # Sprint 10 (board-prefs-server, d02899f): the last project is the
+        # pref "board.last-project" in the DB, no longer a localStorage key.
+        self.api("PUT", "/api/prefs", {"scope": "global",
+                                       "key": bs.LAST_PROJECT,
+                                       "value": PROJECT})
+        self._open_chrome(self.tmp / "chrome-profile")
+        self.cdp.call("Page.navigate", url=self.base + "/?project=" + PROJECT)
+        self.wait_rendered()
+        self.js("localStorage.removeItem('pm-theme')")
+
+    def _open_chrome(self, profile):
+        """A headless Chrome with its own ``--user-data-dir`` and a CDP
+        session on its page."""
+        profile = pathlib.Path(profile)
+        profile.mkdir(parents=True)
         chrome = bs.Chrome(self.chrome_bin, profile)
         self.stack.callback(chrome.close)
         chrome.wait_port()
@@ -337,10 +364,6 @@ class Harness:
         # after Escape), which pauses the board's polling: keep it focused
         # and visible, as a real foreground tab is.
         self.cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
-        self.cdp.call("Page.navigate", url=self.base + "/?project=" + PROJECT)
-        self.wait_rendered()
-        self.js("localStorage.setItem(%s, %s); localStorage.removeItem('pm-theme')"
-                % (json.dumps(bs.STORE_KEY), json.dumps(PROJECT)))
 
     def conn(self):
         from pmtool import db
@@ -393,10 +416,10 @@ class Harness:
             {"name": "prefers-color-scheme", "value": theme}])
         self.width, self.theme, self.mobile = str(width), theme, mobile
 
-    def goto(self, path, width=None, theme=None):
+    def goto(self, path, width=None, theme=None, project=PROJECT):
         if width or theme:
             self.view(width or self.width or "1440", theme or self.theme or "light")
-        url = bs.page_url(self.base, path, PROJECT)
+        url = bs.page_url(self.base, path, project)
         self.cdp.call("Page.navigate", url=url)
         self.wait_rendered()
         time.sleep(0.2)
@@ -1110,6 +1133,12 @@ def probe_auto_refresh(h):
             facts["reload_button"] = None
         facts["reloaded_while_busy"] = h.js("window.__qaMarker !== 2")
         facts["shot_button"] = str(h.shot("auto-refresh-reload-button"))
+        # Sprint 10: can the pointer reach the button with the sheet open?
+        facts["button_hit"] = h.js("""(() => {
+          const b = document.querySelector('.refresh-ready button');
+          if (!b) return null; const r = b.getBoundingClientRect();
+          return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; })()""")
+        facts["sheet_open_at_click"] = h.js("document.getElementById('detail').open")
         if facts["reload_button"]:
             h.click(".refresh-ready button")
             try:
@@ -1139,6 +1168,232 @@ def run_plugin_command(h):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+# ---------------------------------------------------------------- Sprint 10
+
+# Projects for the Settings QA switch: "demo" is switched from the board,
+# CLI_TWIN with `pm project set --qa` (the same calls, compared), and ADOPT
+# already has a squad named "qa" with its own scope and goal.
+CLI_TWIN = "cli-twin"
+ADOPT = "adopt"
+ADOPT_CLI = "adopt-cli"
+DEFAULT_QA_SCOPE = ["tests/qa/**", "docs/qa/**", "scripts/qa/**"]  # pmtool/qa.py
+ADOPT_SCOPE = ["custom/qa/**"]
+ADOPT_GOAL = "Our own QA squad, made before QA was switched on."
+S10_PAGES = (("settings-board", "/settings/board"),)
+
+# Plain-text and mixed worker logs (pm worker launch with the codex and
+# command runners writes transcript.log, plus exit.json next to it).
+ESC = "\x1b"
+PLAIN_LINES = [
+    ESC + "[1;32mcodex" + ESC + "[0m v0.9 starting in /tmp/demo",
+    "Reading AGENTS.md and the task brief.",
+    "",
+    "$ python3 -m unittest discover -s tests",
+    "......",
+    "Ran 6 tests in 0.31s",
+    ESC + "[32mOK" + ESC + "[0m",
+    "",
+    "Using key %s for the API." % SECRETS["openai"],
+    "Progress: 10%\rProgress: 55%\rProgress: 100%",
+]
+MIXED_HEAD = ["Runner banner: pm worker wrap v1 (plain text before the JSON)",
+              ESC + "[33mwarning:" + ESC + "[0m PATH has no node; continuing"]
+
+
+def iso_now(delta=0):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + delta))
+
+
+def write_lines(path, lines, mode="w"):
+    with open(path, mode, encoding="utf-8") as f:
+        for ln in lines:
+            f.write((json.dumps(ln) if isinstance(ln, dict) else ln) + "\n")
+
+
+def grow_plain(path, n=3, start=200):
+    write_lines(path, ["plain line %d written while the viewer is open" % (start + i)
+                       for i in range(n)], mode="a")
+
+
+def grow_mixed(path, start=300):
+    write_lines(path, ["plain line %d between JSON lines" % start,
+                       tx_line("text", text="JSON line %d after the plain one."
+                               % (start + 1))], mode="a")
+
+
+def seed_s10(conn, tmp, repo):
+    """The Sprint 10 fixtures: QA-switch projects and plain/mixed logs."""
+    from pmtool import db, runs, squads
+    f = {"tx10": {}}
+    db.upsert_project(conn, CLI_TWIN, goal="CLI twin of demo for the QA switch")
+    for name in (ADOPT, ADOPT_CLI):
+        db.upsert_project(conn, name, goal="Has its own qa squad already")
+        squads.add_squad(conn, name, "qa", goal=ADOPT_GOAL, scope=list(ADOPT_SCOPE))
+    txdir = pathlib.Path(tmp) / "tx10"
+    add = lambda slug, title, **kw: db.add_task(  # noqa: E731
+        conn, PROJECT, slug, title, sprint=SPRINT, owner="worker", **kw)
+
+    # A finished codex-style run: plain transcript.log and its exit record.
+    d = txdir / "plain-done"
+    d.mkdir(parents=True)
+    log = d / "transcript.log"
+    write_lines(log, PLAIN_LINES)
+    add("qa-tx-plain", "Codex run with a plain-text log")
+    db.update_task(conn, PROJECT, "qa-tx-plain", status="review")
+    runs.start_run(conn, PROJECT, "qa-tx-plain", model="codex",
+                   extra={"transcript": str(log), "format": "text"})
+    old = time.time() - 120
+    os.utime(str(log), (old, old))
+    (d / "exit.json").write_text(json.dumps({
+        "returncode": 1, "signal": None, "signals_received": [],
+        "ended": iso_now(-110), "error": None}))
+    runs.finish_run(conn, PROJECT, "qa-tx-plain", "failed")
+    f["tx10"]["plain"] = str(log)
+
+    # A running command-runner log that grows while the viewer is open.
+    d = txdir / "plain-live"
+    d.mkdir()
+    log = d / "transcript.log"
+    write_lines(log, PLAIN_LINES[:7])
+    add("qa-tx-plain-live", "Command runner writing a plain log now",
+        priority="P0")
+    db.update_task(conn, PROJECT, "qa-tx-plain-live", status="in_progress")
+    runs.start_run(conn, PROJECT, "qa-tx-plain-live", model="command",
+                   extra={"transcript": str(log), "format": "text"})
+    f["tx10"]["plain_live"] = str(log)
+
+    # A mixed log: a plain banner, stream-json, more plain lines.
+    d = txdir / "mixed"
+    d.mkdir()
+    log = d / "transcript.log"
+    write_lines(log, MIXED_HEAD + LIVE_LINES[:4] + ["plain stderr: retrying fetch (1/3)"]
+                + LIVE_LINES[4:7])
+    add("qa-tx-mixed", "Worker log with plain lines among the JSON")
+    db.update_task(conn, PROJECT, "qa-tx-mixed", status="in_progress")
+    runs.start_run(conn, PROJECT, "qa-tx-mixed", model="opus",
+                   extra={"transcript": str(log)})
+    f["tx10"]["mixed"] = str(log)
+
+    # A task with no runs at all (the 404 re-test) is any plain task.
+    add("qa-no-runs", "A task that never ran")
+    conn.commit()
+    return f
+
+
+class Browser(Harness):
+    """A second, separate headless Chrome (its own ``--user-data-dir``)
+    against the same server and temp DB as ``parent``."""
+
+    def __init__(self, parent, name):
+        super().__init__(out=parent.out, chrome=parent.chrome_bin)
+        self.parent, self.name = parent, name
+
+    def _start(self):
+        p = self.parent
+        self.tmp, self.home, self.db_file = p.tmp, p.home, p.db_file
+        self.srv, self.base, self.facts = p.srv, p.base, p.facts
+        self._open_chrome(self.tmp / ("chrome-profile-%s-%d" % (self.name, time.time() * 1000)))
+
+
+# Records every localStorage call with the file that made it (the first
+# http(s) frame of the stack), before any page script runs.
+STORAGE_SPY = r"""(() => {
+  const log = window.__qaStorage = [];
+  const P = Storage.prototype;
+  ['getItem', 'setItem', 'removeItem', 'clear', 'key'].forEach(op => {
+    const orig = P[op];
+    P[op] = function (...a) {
+      try {
+        if (this === window.localStorage) {
+          const st = (new Error().stack || '').split('\n').slice(2);
+          const fr = st.find(l => /https?:\/\//.test(l)) || '';
+          const m = fr.match(/(https?:\/\/[^)\s]+?):\d+:\d+/);
+          log.push({op: op, key: a.length ? String(a[0]) : null,
+                    file: m ? new URL(m[1]).pathname : '(inline) ' + fr.trim().slice(0, 80)});
+        }
+      } catch (e) { /* never break the page */ }
+      return orig.apply(this, a);
+    };
+  });
+})();"""
+
+
+def storage_spy(h):
+    """Install STORAGE_SPY for every page this browser loads; returns its id."""
+    return h.cdp.call("Page.addScriptToEvaluateOnNewDocument",
+                      source=STORAGE_SPY)["identifier"]
+
+
+def storage_report(h):
+    """{keys: localStorage keys now, calls: [{op,key,file}] since load}."""
+    return h.js("({keys: Object.keys(localStorage).sort(), "
+                "calls: window.__qaStorage || []})")
+
+
+def prefs_now(h, project=None):
+    q = "/api/prefs" + ("?project=" + project if project else "")
+    status, body = h.api("GET", q)
+    return body if status == 200 else {}
+
+
+def project_show(h, project):
+    """``pm -p PROJECT --json project show`` against the temp DB."""
+    return run_pm(h, project, "project", "show")
+
+
+def run_pm(h, project, *args):
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS")}
+    env.update({"PM_DB": str(h.db_file), "PM_HOME": str(h.home),
+                "PM_SECRETS": "file"})
+    proc = subprocess.run([sys.executable, str(ROOT / "bin" / "pm"), "-p",
+                           project, "--json"] + list(args), cwd=str(h.tmp),
+                          env=env, capture_output=True, text=True,
+                          timeout=60, stdin=subprocess.DEVNULL)
+    if proc.returncode != 0:
+        raise QAError("pm %s: rc %d %s" % (" ".join(args), proc.returncode,
+                                           proc.stderr[-400:]))
+    return json.loads(proc.stdout)
+
+
+def squad_row(h, project, name="qa"):
+    conn = h.conn()
+    try:
+        r = conn.execute("SELECT * FROM squads WHERE project = ? AND name = ?",
+                         (project, name)).fetchone()
+        return dict(r) if r else None
+    finally:
+        conn.close()
+
+
+def open_transcript(h, slug):
+    """Open a card's transcript viewer with its Transcript button."""
+    sel = h.card_sel(slug) + " .tx-chip"
+    h.show_card(slug)
+    h.wait("!!document.querySelector(%s)" % json.dumps(sel), what="tx chip " + slug)
+    if h.visible(sel):
+        h.click(sel)
+    else:
+        h.js("document.querySelector(%s).click()" % json.dumps(sel))
+    h.wait("document.getElementById('transcript').open && "
+           "document.querySelectorAll('#transcript .tx-row').length > 0",
+           what="viewer " + slug)
+    time.sleep(0.5)
+
+
+TX_ROWS_JS = r"""[...document.querySelectorAll('#transcript .tx-row')].map(li => ({
+  tag: (li.querySelector('.tx-tag') || {}).textContent || '',
+  text: li.innerText}))"""
+
+
+def tx_rows(h):
+    return h.js(TX_ROWS_JS)
+
+
+def probe_s10_matrix(h, shoot=True):
+    return probe_matrix(h, pages=S10_PAGES, shoot=shoot)
+
+
 # ---------------------------------------------------------------- main
 
 def main(argv=None):
@@ -1152,10 +1407,10 @@ def main(argv=None):
         print(bs.chrome_missing_message(), file=sys.stderr)
         return 2
     results = {}
-    with Harness(out=out, log=print) as h:
+    with Harness(out=out, log=print, extra_seed=seed_s10) as h:
         results["mounted"] = h.mounted
         if not args.no_matrix:
-            rows = probe_matrix(h)
+            rows = probe_matrix(h, pages=PAGES + S10_PAGES)
             for r in rows:
                 r["problems"] = layout_problems(r["layout"], r["width"])
                 print("%-10s %-5s %-5s %s %s" % (

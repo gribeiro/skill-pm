@@ -79,6 +79,47 @@ class QAError(Exception):
     pass
 
 
+class EventCDP(bs.CDP):
+    """board_shots' CDP client, keeping the events it reads past (the base
+    class drops them), so a test can wait for e.g. Input.dragIntercepted."""
+
+    def __init__(self, ws):
+        super().__init__(ws)
+        self.events = []
+
+    def call(self, method, **params):
+        self.next_id += 1
+        mid = self.next_id
+        self.ws.send_text(json.dumps({"id": mid, "method": method,
+                                      "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv_text())
+            if msg.get("id") != mid:
+                if "method" in msg:
+                    self.events.append(msg)
+                    del self.events[:-300]
+                continue
+            if "error" in msg:
+                raise bs.ShotError("%s: %s" % (method, msg["error"]))
+            return msg.get("result", {})
+
+    def take(self, name):
+        """Remove and return the oldest event called ``name``, or None."""
+        for i, m in enumerate(self.events):
+            if m.get("method") == name:
+                return self.events.pop(i).get("params", {})
+        return None
+
+    def wait_event(self, name, timeout=3.0):
+        end = time.monotonic() + timeout
+        while True:
+            got = self.take(name)
+            if got is not None or time.monotonic() > end:
+                return got
+            self.call("Runtime.evaluate", expression="1")  # pumps the socket
+            time.sleep(0.03)
+
+
 # ---------------------------------------------------------------- seed data
 
 class Clock:
@@ -253,6 +294,40 @@ def seed(conn):
     finally:
         db.now = real_now
     return {"project": PROJECT, "other": OTHER_PROJECT}
+
+
+EXTRA_SPRINTS = (["Sprint %d" % n for n in range(5, 31)] +
+                 ["Payments hardening", "Payments v2", "Holiday freeze",
+                  "Mobile launch", "Search revamp", "Q1 cleanup"])
+
+
+def seed_s10(conn):
+    """``seed`` plus what Sprint 10's checks need: 32 more (planned)
+    sprints, 36 in all, for the Sprint comboboxes; merges in three sprints
+    and none, a QA bug, so the Inbox has every section and roll-ups."""
+    from pmtool import comments, db
+    facts = seed(conn)
+    for n in EXTRA_SPRINTS:
+        db.add_sprint(conn, PROJECT, n, goal="%s goal" % n)
+    merged = ["s1-product-catalog", "s1-product-images", "s2-cart-api",
+              "s2-cart-page", "s2-login", "checkout-address-form", "csv-export"]
+    for i, slug in enumerate(merged):
+        db.log_event(conn, PROJECT, "merge", db.get_task(conn, PROJECT, slug)["id"],
+                     {"branch": "pm/" + slug, "base": "main",
+                      "merge_sha": "%012x" % (0xabc000 + i),
+                      "tests": {"returncode": 0}, "warnings": ["w"] if i == 3 else []})
+    db.add_task(conn, PROJECT, "qa-bug-cart-total", "Cart total ignores the coupon",
+                priority="P1", owner="pm", sprint="Sprint 3", labels=["qa", "bug"])
+    db.add_task(conn, PROJECT, "no-sprint-merged", "Merged with no sprint",
+                priority="P2", owner="worker")
+    db.update_task(conn, PROJECT, "no-sprint-merged", status="done")
+    db.log_event(conn, PROJECT, "merge", db.get_task(conn, PROJECT, "no-sprint-merged")["id"],
+                 {"branch": "pm/no-sprint-merged", "base": "main", "merge_sha": "fff000111222",
+                  "tests": {"returncode": 0}})
+    comments.add_comment(conn, PROJECT, "refund-flow", "Refunds need a reason code.",
+                         author="worker")
+    facts["sprints"] = list(EXTRA_SPRINTS)
+    return facts
 
 
 # ---------------------------------------------------------------- page JS
@@ -550,7 +625,7 @@ class Board:
         chrome.wait_port()
         ws = bs.WebSocket(chrome.page_ws_url())
         st.callback(ws.close)
-        self.cdp = bs.CDP(ws)
+        self.cdp = EventCDP(ws)
         self.cdp.call("Page.enable")
         self.cdp.call("Runtime.enable")
         self.cdp.call("Page.addScriptToEvaluateOnNewDocument", source=PAGE_JS)
@@ -742,6 +817,135 @@ class Board:
             raise QAError("nothing visible to hover: %s" % sel)
         self.mouse(r["x"], r["y"], kind="move")
 
+    def drag(self, src, to, steps=8, end="drop", before_end=None):
+        """A real HTML5 drag, as a user makes it: press the mouse on
+        ``src`` (a selector, or an (x, y) point), move in ``steps`` steps
+        to ``to`` (a point, or a list of points visited in turn) with the
+        button held, then ``end``: "drop" releases over the last point,
+        "escape" presses Escape and cancels, "none" leaves it.
+
+        Chrome starts the drag itself (dragstart in the page, its own drag
+        data); with Input.setInterceptDrags the drag is handed back to us
+        as Input.dragIntercepted instead of an OS drag loop (which headless
+        has none of), and the rest of the gesture is replayed with
+        Input.dispatchDragEvent (dragEnter/dragOver/drop or dragCancel)
+        carrying that data. ``before_end()`` runs while the card is held
+        over the last point. Returns what happened: {"started": bool,
+        "data": the intercepted drag data}."""
+        if isinstance(src, str):
+            self.into_view(src)
+            # the grip only fades in under the pointer: hover its card first
+            card = self.js("(function(){var n=document.querySelector(%s);var c=n&&n.closest('.card');"
+                           "if(!c)return null;var r=c.getBoundingClientRect();"
+                           "return [r.left+r.width/2,r.top+r.height/2]})()" % json.dumps(src))
+            if card:
+                self.mouse(card[0], card[1], kind="move")
+                time.sleep(0.25)
+            # (its box: the grip fades in with a transition, so __qa.shown
+            # may still see opacity 0; the pointer hits it either way)
+            r = self.js("(function(){var n=document.querySelector(%s);if(!n)return null;"
+                        "var r=n.getBoundingClientRect();if(r.width<1||r.height<1)return null;"
+                        "return {x:r.left+r.width/2,y:r.top+r.height/2}})()" % json.dumps(src))
+            if not r:
+                raise QAError("nothing visible to drag: %s" % src)
+            sx, sy = r["x"], r["y"]
+        else:
+            sx, sy = src
+        if callable(to):  # worked out once the source is in view
+            to = to()
+        path = [to] if isinstance(to[0], (int, float)) else list(to)
+        cdp = self.cdp
+        cdp.take("Input.dragIntercepted")
+        cdp.call("Input.setInterceptDrags", enabled=True)
+        try:
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=sx, y=sy)
+            cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=sx, y=sy,
+                     button="left", buttons=1, clickCount=1)
+            data = None
+            px, py = sx, sy
+            # a few px first: the drag threshold, then on to the target
+            for i, (tx, ty) in enumerate(path):
+                for k in range(1, steps + 1):
+                    x = px + (tx - px) * k / steps
+                    y = py + (ty - py) * k / steps
+                    if data is None:
+                        cdp.call("Input.dispatchMouseEvent", type="mouseMoved",
+                                 x=x, y=y, button="left", buttons=1)
+                        got = cdp.wait_event("Input.dragIntercepted", 0.05)
+                        if got is not None:
+                            data = got["data"]
+                            cdp.call("Input.dispatchDragEvent", type="dragEnter",
+                                     x=x, y=y, data=data)
+                    else:
+                        cdp.call("Input.dispatchDragEvent", type="dragOver",
+                                 x=x, y=y, data=data)
+                    time.sleep(0.02)
+                px, py = tx, ty
+            if data is None:
+                data = (cdp.wait_event("Input.dragIntercepted", 1.0) or {}).get("data")
+                if data is not None:
+                    cdp.call("Input.dispatchDragEvent", type="dragEnter",
+                             x=px, y=py, data=data)
+                    cdp.call("Input.dispatchDragEvent", type="dragOver",
+                             x=px, y=py, data=data)
+            if data is not None:
+                # Hold still over the target a moment, as a hand does: the
+                # page handles dragover per frame, so the last one it saw
+                # may be from a step before.
+                for _ in range(3):
+                    time.sleep(0.06)
+                    cdp.call("Input.dispatchDragEvent", type="dragOver", x=px, y=py,
+                             data=data)
+                time.sleep(0.1)
+                if before_end:  # e.g. a screenshot of the insertion line
+                    before_end()
+                if end == "drop":
+                    cdp.call("Input.dispatchDragEvent", type="drop", x=px, y=py,
+                             data=data)
+                elif end == "escape":
+                    self.key("Escape")
+                    cdp.call("Input.dispatchDragEvent", type="dragCancel",
+                             x=px, y=py, data=data)
+            cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=px,
+                     y=py, button="left", buttons=0, clickCount=1)
+        finally:
+            cdp.call("Input.setInterceptDrags", enabled=False)
+        time.sleep(0.15)
+        return {"started": data is not None, "data": data}
+
+    def handle_sel(self, slug, project=PROJECT):
+        return self.card_sel(slug, project, part=".drag-handle")
+
+    def lane_ids(self, status):
+        """Task slugs of the cards in lane ``status``, top to bottom."""
+        return self.js("Array.from(document.querySelectorAll('#board .lane[data-status=\"%s\"] .card'))"
+                       ".map(c=>c.dataset.id.split('--').slice(1).join('--'))" % status)
+
+    def card_point(self, slug, where="top"):
+        """A point over a card: a few px inside its top or bottom edge."""
+        r = self.js("(function(){var c=document.querySelector('.card[data-id=\"%s\"]');"
+                    "if(!c)return null;var r=c.getBoundingClientRect();"
+                    "return {x:r.left+r.width/2,top:r.top,bottom:r.bottom}})()" % self.tid(slug))
+        if not r:
+            raise QAError("no card for %s" % slug)
+        return (r["x"], r["top"] + 6 if where == "top" else r["bottom"] - 6)
+
+    def set_order(self, order):
+        """Display options > Order by (as the popover's select does)."""
+        self.js("document.activeElement && document.activeElement.blur(); true")
+        self.key("V", "shift")
+        self.wait("!document.getElementById('display-pop').hidden")
+        self.js("var s=document.getElementById('display-order');s.value=%s;"
+                "s.dispatchEvent(new Event('change',{bubbles:true}));true" % json.dumps(order))
+        self.key("Escape")
+        self.settle(0.3)
+
+    def db_order(self, status, sprint="Sprint 3"):
+        """Slugs of a status, by tasks.rank (the manual order)."""
+        return [r["slug"] for r in self.sql(
+            "SELECT slug FROM tasks WHERE project=? AND status=? AND sprint IS ? "
+            "ORDER BY rank, created", (PROJECT, status, sprint))]
+
     # ---- board helpers
 
     @staticmethod
@@ -856,7 +1060,10 @@ class Board:
         cl = self.js("__qa.clipped('header.top')") if header else []
         if cl:
             out.append("clipped text in header: " + "; ".join(cl[:3]))
-        errs = self.js("window.__qaErrors || []")
+        # (Chrome's benign "ResizeObserver loop completed with undelivered
+        # notifications" is not a script error: triage #37)
+        errs = [e for e in self.js("window.__qaErrors || []")
+                if not e.startswith("ResizeObserver loop")]
         if errs:
             out.append("page errors: " + "; ".join(errs[:3]))
         bad = self.js("__qa.contrast(%s)" % json.dumps(contrast_root))
