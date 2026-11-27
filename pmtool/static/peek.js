@@ -15,6 +15,15 @@
 //     run and comment arrive (ANNOUNCE_MS at most); arrows and polls don't
 //     repeat it;
 //   - it isn't offered on touch or coarse pointers, nor at phone widths;
+//   - pinned (pinPeek(), from peek-pin.js: I on a card, or the card menu's
+//     "Peek"), it stays without a held key: the arrows move it and each new
+//     card is said again (PIN_SAY_MS after the arrows stop); Esc, I again,
+//     a click or focus leaving the cards closes it; holding Space works as
+//     usual over it. While pinned it is a manual popover, which stale.js
+//     counts as "the user is reading": the auto-reload waits (its Reload
+//     note shows instead);
+//   - a running run's elapsed time is a [data-since] label, moved by
+//     runs.js's tickRuns() like the cards' chips;
 //   - one node, reused: a poll redraws it only when what it shows changed
 //     (peekSig), and re-places it beside the card's new node;
 //   - the task payload has everything but the latest run and the last
@@ -31,26 +40,29 @@ import { peekModel, peekSig, peekSummary } from "/peek-content.js";
 import { buildPeek } from "/peek-view.js";
 import { runKey } from "/runs.js";
 
-export var HOLD_MS = 200, HOVER_MS = 300, FETCH_MS = 150, ANNOUNCE_MS = 600;
+export var HOLD_MS = 200, HOVER_MS = 300, FETCH_MS = 150, ANNOUNCE_MS = 600, PIN_SAY_MS = 400;
 var GAP = 8, PAD = 8, CACHE_MAX = 100;
 var CAN = "(hover: hover) and (pointer: fine)", PHONE = "(max-width: 640px)";
 var ARROWS = { ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
 var strip = $("needs-strip");
 var pop = null;      // the popover node, made on first use
 var shown = null;    // {id, src: "card"|"row", sig} while it shows
-var held = null;     // the Space press: {id, src, kind: "focus"|"hover", btn, timer, moved, dead}
+var held = null;     // the Space press: {id, src, kind: "focus"|"hover", btn, timer, fired, moved, dead}
+var pinned = false;  // shown without a held key (pinPeek)
 var hover = { id: null, src: null, at: 0 };
 var cache = {};      // "project/slug" -> {sig, data: {runs, comments} | {error}}
 var inflight = null; // {key, sig, ctrl}
-var fetchTimer = null, sayTimer = null, said = true, frame = 0;
+var fetchTimer = null, sayTimer = null, said = true, sayAt = 0, tail = "", frame = 0;
 
 export function peekOn() {
   return !!window.matchMedia && window.matchMedia(CAN).matches && !window.matchMedia(PHONE).matches;
 }
 
 export function peekShown() { return shown ? shown.id : null; }
+export function peekPinned() { return pinned && !!shown; }
 
-function srcOf(n) {
+// "card" for a board card's title, "row" for a needs-you row, else null.
+export function srcOf(n) {
   if (!n || !n.classList) return null;
   if (n.classList.contains("card-title") && boardEl.contains(n)) return "card";
   if (n.classList.contains("needs-row") && strip && strip.contains(n)) return "row";
@@ -121,7 +133,7 @@ function load() {
       if (Object.keys(cache).length >= CACHE_MAX) cache = {};
       cache[key] = { sig: sig, data: data };
       draw();
-      if (!said) say();
+      if (!said && Date.now() >= sayAt) say();
     });
 }
 
@@ -138,7 +150,7 @@ function node() {
 }
 
 function modelOf(t) {
-  return peekModel(t, { tasks: state.tasks, statusLabel: LANE_LABEL, extra: extraOf(t), now: Date.now() });
+  return peekModel(t, { tasks: state.tasks, statusLabel: LANE_LABEL, extra: extraOf(t), now: Date.now(), pinned: pinned });
 }
 
 function draw() {
@@ -194,31 +206,70 @@ function say() {
   var t = shown && findTask(shown.id);
   if (said || !t) return;
   said = true;
-  announce(peekSummary(modelOf(t)));
+  announce(peekSummary(modelOf(t)) + tail);
+  tail = "";
+}
+
+function saySoon(ms) {
+  said = false;
+  clearTimeout(sayTimer);
+  sayAt = Date.now() + ms;
+  sayTimer = setTimeout(say, ms);
+}
+
+// The top layer while pinned: a manual popover (see the top of the file).
+function setPinned(on) {
+  pinned = on;
+  if (!pop) return;
+  if (on && pop.showPopover && !pop.hasAttribute("popover")) {
+    pop.setAttribute("popover", "manual");
+    try { pop.showPopover(); } catch (e) { /* not supported: stays a plain fixed box */ }
+  } else if (!on && pop.hasAttribute("popover")) {
+    try { pop.hidePopover(); } catch (e) { /* already hidden */ }
+    pop.removeAttribute("popover");
+  }
 }
 
 function show(id, src) {
   var t = findTask(id);
   if (!t) return;
-  var first = !shown;
-  if (!shown || shown.id !== id || shown.src !== src) shown = { id: id, src: src, sig: shown ? shown.sig : null };
+  var first = !shown, moved = !!shown && (shown.id !== id || shown.src !== src);
+  if (first || moved) shown = { id: id, src: src, sig: shown ? shown.sig : null };
   node().hidden = false;
   draw();
   if (!shown) return;
   if (!fresh(t)) scheduleFetch(); else stopFetch();
-  if (first) {
-    said = false;
-    clearTimeout(sayTimer);
-    sayTimer = setTimeout(say, fresh(t) ? 0 : ANNOUNCE_MS);
-  }
+  if (first) saySoon(fresh(t) ? 0 : ANNOUNCE_MS);
+  else if (moved && pinned) saySoon(fresh(t) ? PIN_SAY_MS : Math.max(PIN_SAY_MS, ANNOUNCE_MS));
 }
 
 export function closePeek() { kill(); }
+
+// Pin the peek on task `id` (src "card" or "row"); false when it can't show.
+export function pinPeek(id, src) {
+  if (!peekOn() || !findTask(id) || !visible(anchorOf(id, src))) return false;
+  var was = !!shown;
+  pinned = true;
+  show(id, src);
+  if (!shown) { pinned = false; return false; }
+  setPinned(true);
+  if (!was) tail = " Pinned: the arrow keys move it, I or Escape closes it.";
+  return true;
+}
+
+// Close a pinned peek (`say`: tell screen readers it closed).
+export function unpinPeek(say) {
+  var was = peekPinned();
+  kill();
+  if (was && say) announce("Peek closed");
+}
 
 function close() {
   stopFetch();
   clearTimeout(sayTimer);
   said = true;
+  tail = "";
+  setPinned(false);
   if (!shown) return;
   shown = null;
   pop.hidden = true;
@@ -246,7 +297,7 @@ function onSpaceDown(e) {
   if (!findTask(id)) return;
   e.preventDefault(); // no button activation, no page scroll: keyup decides
   held = { id: id, src: src, kind: kind, btn: kind === "focus" ? a : null, moved: false, dead: false };
-  held.timer = setTimeout(function () { if (held && !held.dead) show(held.id, held.src); }, HOLD_MS);
+  held.timer = setTimeout(function () { if (held && !held.dead) { held.fired = true; show(held.id, held.src); } }, HOLD_MS);
 }
 
 function onKeyDown(e) {
@@ -256,7 +307,7 @@ function onKeyDown(e) {
   if (k === "Escape") {
     e.preventDefault();
     e.stopImmediatePropagation(); // Esc closes the peek only, not the selection too
-    kill();
+    unpinPeek(true);
   } else if (k === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     var id = shown && shown.id, hov = held && held.kind === "hover";
     kill();
@@ -281,7 +332,7 @@ function onKeyUp(e) {
   held = null;
   clearTimeout(h.timer);
   if (h.dead) return;
-  if (shown || h.moved) { close(); return; }
+  if (h.fired || h.moved) { if (!pinned) close(); return; } // a pinned peek stays
   // A tap: what Space did before.
   if (h.kind === "focus") {
     var b = h.btn && h.btn.isConnected ? h.btn : buttonOf(h.id, h.src);
@@ -334,7 +385,10 @@ export function bindPeek() {
     n.addEventListener("pointerleave", onLeave);
   });
   document.addEventListener("pointerdown", function () { if (shown || held) kill(); }, true);
-  window.addEventListener("blur", function () { kill(); held = null; });
+  window.addEventListener("blur", function () { // a pinned peek stays; a held press is over
+    if (held) { clearTimeout(held.timer); held = null; }
+    if (!pinned) close();
+  });
   document.addEventListener("visibilitychange", function () { if (document.hidden) { kill(); held = null; } });
   window.addEventListener("scroll", placeSoon, true); // lanes scroll on their own
   window.addEventListener("resize", function () { if (!peekOn()) kill(); else placeSoon(); });

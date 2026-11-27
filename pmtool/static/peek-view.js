@@ -65,7 +65,12 @@ export function buildPeek(m, t) {
     st.dataset.tone = r.open ? "accent" : r.failed ? "danger" : "neutral";
     if (r.open) st.dataset.live = "";
     run.append("Run " + r.run + " ", st);
-    [r.model, r.elapsed].forEach(function (x) { if (x) run.append(" · " + x); });
+    if (r.model) run.append(" · " + r.model);
+    if (r.elapsed && r.open && r.started) { // runs.js's tickRuns() moves it
+      var t0 = el("span", null, r.elapsed);
+      t0.dataset.since = r.started;
+      run.append(" · ", t0);
+    } else if (r.elapsed) run.append(" · " + r.elapsed);
     if (r.verdict) run.append(" · verdict " + r.verdict);
     row(dl, "Latest run", run);
   } else if (m.loading) row(dl, "Latest run", el("span", "peek-muted", "Loading…"));
@@ -78,6 +83,7 @@ export function buildPeek(m, t) {
 
   var hint = el("div", "peek-hint");
   hint.append(el("kbd", null, "Enter"), " to open");
+  if (m.pinned) hint.append(" · ", el("kbd", null, "I"), " or ", el("kbd", null, "Esc"), " to close");
   out.push(hint);
   return out;
 }
