@@ -2,7 +2,11 @@
 changes/board-leftovers-4.md. Static checks always run; the Chrome checks
 need PM_BROWSER_TESTS=1 (and Chrome)."""
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 import unittest
 
@@ -117,6 +121,78 @@ class TestPluginTestsStartWithoutAKernel(unittest.TestCase):
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_plugin_builtin.TestCliCost)
         result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
         self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+
+# ---------------------------------------------------------------- the feed
+
+def run_feed(events):
+    """[[id, inFeed, sentence], ...] for `events`, from the real feed.js,
+    feed-rows.js and requests.js in node (as tests/test_feed_noise.py)."""
+    from tests.test_feed_noise import rewrite
+    tmp = tempfile.mkdtemp()
+    try:
+        files = {
+            "state.mjs": read("state.js"),
+            "core.mjs": 'export * from "./state.mjs";\n'
+                        "export function api() { return new Promise(function () {}); }\n"
+                        "export function showNotice() {}\n",
+            "keys.mjs": "export function announce() {}\n",
+            "cmdk.mjs": "export function registerCommand() {}\n",
+            "header-icons.mjs": "export function headerIcon() { return null; }\n",
+            "runs.mjs": "export function duration(s) { return s + 's'; }\n",
+            "feed-quiet.mjs": rewrite(read("feed-quiet.js")),
+            "feed-rows.mjs": rewrite(read("feed-rows.js")),
+            "requests.mjs": rewrite(read("requests.js")),
+            "feed.mjs": rewrite(read("feed.js")),
+            "run.mjs": "globalThis.document = { getElementById() { return null; } };\n"
+                       'await import("./feed-quiet.mjs"); await import("./feed-rows.mjs");\n'
+                       'await import("./requests.mjs");\n'
+                       'const feed = await import("./feed.mjs");\n'
+                       "const evs = JSON.parse(process.argv[2]);\n"
+                       "console.log(JSON.stringify(evs.map(e => [e.id, feed.inFeed(e), feed.describeEvent(e, e.title)])));\n",
+        }
+        for name, text in files.items():
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        res = subprocess.run([NODE, os.path.join(tmp, "run.mjs"), json.dumps(events)],
+                             capture_output=True, text=True, timeout=30, cwd=tmp)
+        if res.returncode:
+            raise AssertionError(res.stderr)
+        return json.loads(res.stdout)
+    finally:
+        shutil.rmtree(tmp, True)
+
+
+NODE = shutil.which("node")
+
+
+def ev(i, kind, data=None, slug=None):
+    return {"id": i, "ts": "2026-11-26T22:13:%02dZ" % (i % 60), "project": "demo", "kind": kind,
+            "task_id": "demo--" + slug if slug else None, "data": data or {}}
+
+
+def shown(events):
+    return [r[0] for r in run_feed(events) if r[1]]
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TestFeedTwins(unittest.TestCase):
+    """One Activity feed row per thing that happened: a bookkeeping twin of
+    the row next to it gets none (feed-rows.js)."""
+
+    def test_a_triage_accept_is_one_row(self):
+        from pmtool import db, triage
+        conn = db.connect(":memory:")
+        self.addCleanup(conn.close)
+        db.upsert_project(conn, "demo")
+        it = triage.add_item(conn, "demo", "Found a bug", "Detail.", source="worker")
+        triage.accept(conn, "demo", it["id"])
+        events = [e for e in db.list_events(conn, "demo", limit=10) if e["kind"] in ("task_add", "triage_accept")]
+        self.assertEqual(sorted(e["kind"] for e in events), ["task_add", "triage_accept"])
+        add = [e for e in events if e["kind"] == "task_add"][0]
+        self.assertEqual(add["data"]["via"], "triage_accept")
+        self.assertEqual(shown([ev(1, "task_add", add["data"], "found-a-bug"),
+                                ev(2, "task_add", {"priority": "P1", "owner": "pm"}, "other")]), [2])
 
 
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];

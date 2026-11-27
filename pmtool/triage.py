@@ -295,7 +295,8 @@ def accept(conn, project, item_id, slug=None, title=None, detail=None,
     db._check_task_sprint(conn, project, sprint)  # fail before adding
     t = db.add_task(conn, project, slug, title, detail=detail,
                     priority=priority, sprint=sprint or None, labels=labels,
-                    source="local-board" if by == "you" else None)
+                    source="local-board" if by == "you" else None,
+                    via="triage_accept")
     if parent:
         t = relations.set_parent(conn, project, t["slug"], parent)
     note = "From triage #%d" % item["id"]

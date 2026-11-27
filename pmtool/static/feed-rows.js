@@ -17,7 +17,11 @@
 //     squad_launch / squad_resume / squad_exit / squad_stop;
 //   - project: a settings save that changed nothing;
 //   - update / status: a board edit's own write (via: "board_edit"), told
-//     by the board_edit row logged with it (like the Inbox's _board_caused).
+//     by the board_edit row logged with it (like the Inbox's _board_caused);
+//   - task_add: a task a triage accept made (via: "triage_accept"), told by
+//     its triage_accept row.
+// What always shows: a merged task, a status change, a comment, a failed
+// run, a sprint close; bookkeeping twins of those don't.
 import { eventKind, feature } from "/core.js";
 
 function slugOf(ev) {
@@ -84,5 +88,6 @@ eventKind("project", { feed: projectFeedRow });
 export function notBoardEditTwin(d) { return d.via !== "board_edit"; }
 eventKind("update", { feed: notBoardEditTwin });
 eventKind("status", { feed: notBoardEditTwin });
+eventKind("task_add", { feed: function (d) { return d.via !== "triage_accept"; } });
 
 feature({ name: "feed-rows", order: 410 });
