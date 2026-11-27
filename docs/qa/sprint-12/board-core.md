@@ -56,16 +56,31 @@ token-aware helpers), each module on its own (`scripts/qa/run_modules.py`):
 | `test_board_scroll_bottom.py` | **5 tests, OK** | 33 s |
 
 No traceback, BrokenPipe or ConnectionReset in any of the four logs. No
-test-side change was needed: nothing in them broke on Sprint 12's
-intended changes (Chrome sized before every picker click, the Project
-picker read through the hidden select, the header checks at 1024 px and
-up), so none of the four files is modified.
+test-side failure from Sprint 12's intended changes, so none of the four
+files is modified (no marker to remove, nothing to comment).
 
 ## The new module
 
 `tests/qa/test_board_s12.py`, on `2f4b40a`:
 
-FINAL_RESULT
+| Run | Result | Time |
+|---|---|---|
+| final (committed tests) | **32 tests, OK, 2 expected failures** (the two P2 bugs below); no traceback in the log | 1788 s |
+| `pm test` (`scripts/check.sh`: compile, changelog, logo, 1953 tests, smoke) | **PASS** (1 flaky: `test_mask_gaps.Performance.test_large_single_tokens` (`url-safe`, task text), a wall-clock ratio, passed on retry; the same test is triage #53 from qa-s12-cli) | 144 s |
+
+(`run_modules.py`'s summary line says "failures=2" for this run: its
+regex also matches inside "expected failures=2"; the unittest result is
+`OK (expected failures=2)`.)
+
+One earlier full run (same tests but the stricter view-save check) lost
+Chrome halfway through `Insights` (BrokenPipe on the DevTools socket in
+10 tests, from the "All projects" step on). The machine was heavily
+loaded then (the run took twice as long, 3556 s, while the other QA
+workers ran their suites; qa-s12-cli's load test runs a busy loop per
+CPU). The `Insights` and `WritesWithToken` classes alone then passed (90
+s), and so did the full run above. A closed DevTools socket means the
+browser itself went away (a crashed page keeps the socket), so it is
+counted as load, not as a board bug; worth watching in the next pass.
 
 `test_board_s12.py` skips cleanly without Chrome (module-level `SkipTest`)
 and uses temp DBs only.
@@ -311,3 +326,6 @@ No triage item was filed.
   qa-s12-board-pages; masking and token attacks to qa-s12-security.
 - Reduced motion is always on in the harness; the peek's motion with
   animations was not looked at.
+- Related, already in triage (#52, qa-s12-cli): Insights and `pm stats`
+  leave every duplicate out, while the strip and the burn-up count a
+  reopened one. Not filed again.
