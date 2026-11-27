@@ -330,6 +330,74 @@ def seed_s10(conn):
     return facts
 
 
+# Sprint 11 (board-closed-leftovers, the tight header): long names.
+LONG_PROJECT = "customer-self-service-portal-and-billing-migration"
+LONG_SPRINT = "Sprint 12: payments hardening and the new onboarding flow"
+LONG_CLOSED_SPRINT = "Sprint 11: the long closed sprint with a very long name"
+LONG_SQUAD = "storefront-and-checkout-experience"
+
+
+def seed_s11(conn):
+    """``seed`` plus long names for Sprint 11's header checks: a project
+    with a long name (its own closed, active and planned sprints with long
+    names and a long squad), and in ``shop`` a planned sprint and a squad
+    with long names."""
+    from pmtool import db, squads
+    facts = seed(conn)
+    db.add_sprint(conn, PROJECT, LONG_SPRINT, goal="Long sprint name")
+    squads.add_squad(conn, PROJECT, LONG_SQUAD, goal="Long squad name",
+                     scope=["storefront/"])
+    db.add_task(conn, PROJECT, "long-sprint-task", "A task in the long sprint",
+                priority="P2", owner="pm", sprint=LONG_SPRINT, squad=LONG_SQUAD,
+                labels=["ux"])
+    db.upsert_project(conn, LONG_PROJECT, goal="A project with a long name",
+                      base="main")
+    for n in (LONG_CLOSED_SPRINT, LONG_SPRINT):
+        db.add_sprint(conn, LONG_PROJECT, n, goal=n)
+    squads.add_squad(conn, LONG_PROJECT, LONG_SQUAD, goal="Long squad")
+    db.start_sprint(conn, LONG_PROJECT, LONG_CLOSED_SPRINT)
+    db.add_task(conn, LONG_PROJECT, "closed-long-task", "Done in the closed long sprint",
+                sprint=LONG_CLOSED_SPRINT, squad=LONG_SQUAD, priority="P1")
+    db.update_task(conn, LONG_PROJECT, "closed-long-task", status="done")
+    db.close_sprint(conn, LONG_PROJECT, LONG_CLOSED_SPRINT)
+    db.start_sprint(conn, LONG_PROJECT, LONG_SPRINT)
+    for i in range(3):
+        db.add_task(conn, LONG_PROJECT, "long-task-%d" % i, "Long project task %d" % i,
+                    sprint=LONG_SPRINT, squad=LONG_SQUAD, priority="P%d" % i)
+    facts.update(long_project=LONG_PROJECT, long_sprint=LONG_SPRINT,
+                 long_closed=LONG_CLOSED_SPRINT, long_squad=LONG_SQUAD)
+    return facts
+
+
+def add_counts(conn, waiting=0, triage=0, requests=0, project=PROJECT,
+               sprint="Sprint 3"):
+    """Grow the header's counts (Sprint 11, the touch header with two- and
+    three-digit counts): ``waiting`` tasks in review owned by you (Needs
+    you and the Inbox's Waiting on you), ``triage`` new triage items and
+    ``requests`` open requests. Returns the slugs of the tasks added."""
+    from pmtool import db, requests_store, triage as tri
+    have = conn.execute("SELECT COUNT(*) FROM tasks WHERE project=? AND slug LIKE 'qa-wait-%'",
+                        (project,)).fetchone()[0]
+    slugs = []
+    for i in range(have, have + waiting):
+        slug = "qa-wait-%03d" % i
+        db.add_task(conn, project, slug, "Review waiting %d" % i, priority="P2",
+                    owner="you", sprint=sprint)
+        db.update_task(conn, project, slug, status="in_progress")
+        db.update_task(conn, project, slug, status="review")
+        slugs.append(slug)
+    for i in range(triage):
+        tri.add_item(conn, project, "Finding %d" % i, "Seen while testing %d" % i,
+                     source="worker")
+    for i in range(requests):
+        # a failed assistant run: the Requests button counts it (phase
+        # "failed"); no assistant is started
+        r = requests_store.add_request(conn, project, "Please look at thing %d" % i)
+        requests_store.add_message(conn, project, r["id"], json.dumps(
+            {"kind": "failed", "error": "QA: no assistant here"}), "assistant")
+    return slugs
+
+
 # ---------------------------------------------------------------- page JS
 
 # Installed in every document: small helpers the checks call.
@@ -729,6 +797,11 @@ class Board:
     # ---- input
 
     def key(self, key, *mods, repeat=False):
+        self.key_down(key, *mods, repeat=repeat)
+        self.key_up(key, *mods)
+        time.sleep(0.05)
+
+    def _key_event(self, key, mods):
         m = 0
         for x in mods:
             m |= MODS[x]
@@ -750,6 +823,12 @@ class Board:
             raise QAError("unknown key %r" % key)
         if m & (MODS["ctrl"] | MODS["meta"] | MODS["alt"]):
             text = None
+        return key, code, vk, text, m
+
+    def key_down(self, key, *mods, repeat=False):
+        """Press ``key`` without letting go (Sprint 11: holding Space for
+        the card peek); ``key_up`` releases it."""
+        key, code, vk, text, m = self._key_event(key, mods)
         down = {"type": "keyDown" if text else "rawKeyDown", "key": key,
                 "code": code, "windowsVirtualKeyCode": vk,
                 "nativeVirtualKeyCode": vk, "modifiers": m,
@@ -758,10 +837,26 @@ class Board:
             down["text"] = text
             down["unmodifiedText"] = text.lower()
         self.cdp.call("Input.dispatchKeyEvent", **down)
+
+    def key_up(self, key, *mods):
+        key, code, vk, text, m = self._key_event(key, mods)
         self.cdp.call("Input.dispatchKeyEvent", type="keyUp", key=key,
                       code=code, windowsVirtualKeyCode=vk,
                       nativeVirtualKeyCode=vk, modifiers=m)
-        time.sleep(0.05)
+
+    def hold(self, key, seconds, during=None):
+        """Hold ``key`` for ``seconds`` (sending a key repeat every 0.1 s
+        as a keyboard does), call ``during()`` while it is down, release.
+        Returns what ``during`` returned."""
+        self.key_down(key)
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            time.sleep(0.1)
+            self.key_down(key, repeat=True)
+        got = during() if during else None
+        self.key_up(key)
+        time.sleep(0.1)
+        return got
 
     def keys(self, *seq):
         for k in seq:
