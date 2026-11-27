@@ -6,7 +6,7 @@
 // move with Alt+Left/Right (or Up/Down) and by dragging. Stored per project
 // in the database (GET/POST /api/favourites/<project>), so the board
 // fetches the list once and on favourite events, not per card.
-import { $, ALL, LANE_LABEL, api, boardEl, el, enc, feature, findTask, showNotice, state } from "/core.js";
+import { $, ALL, LANE_LABEL, api, boardEl, el, enc, errorText, feature, findTask, showNotice, state } from "/core.js";
 import { openDetail } from "/detail.js";
 import { announce, typing } from "/keys.js";
 import { cardAction } from "/quick.js";
@@ -55,7 +55,7 @@ export function toggleFavourite(kind, ref, name) {
   req.then(function (res) { took(p, res); }, function (err) {
     favs = was;
     sync();
-    showNotice("Couldn't change the favourites: " + err.message);
+    showNotice(errorText("Couldn't change the favourites: ", err));
   });
   announce((on ? "Added " : "Removed ") + name + (on ? " to favourites" : " from favourites"));
 }
@@ -74,7 +74,7 @@ function reorder(order) {
   api("PUT", "/api/favourites/" + enc(p) + "/order", { items: favs.map(function (f) {
     return { kind: f.kind, ref: f.ref };
   }) }).then(function (res) { took(p, res); }, function (err) {
-    showNotice("Couldn't reorder the favourites: " + err.message);
+    showNotice(errorText("Couldn't reorder the favourites: ", err));
     load();
   });
 }

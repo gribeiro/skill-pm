@@ -14,7 +14,7 @@
 // (stored as typed; secret-warning.js warns under a box). A poll rebuilds a
 // row only when its data changed and never touches an open editor, so
 // typed text and focus survive.
-import { api, el, enc, feature, state } from "/core.js";
+import { api, el, enc, errorText, feature, state } from "/core.js";
 import { announce } from "/keys.js";
 import { settingsProject, settingsSection } from "/settings.js";
 import { bar, load, milestones, onMilestones, progressText, store, storeAll, targetWords } from "/milestones.js";
@@ -273,7 +273,7 @@ function closeIt(id, force) {
     if (b) b.focus();
   }, function (err) {
     if (err.status === 409 && !force) { askClose(id, err.message); return; }
-    announce("Not closed: " + err.message);
+    announce(errorText("Not closed: ", err));
   });
 }
 
@@ -321,7 +321,7 @@ function move(id, step) {
                    it.view.querySelector('[data-action="' + (step < 0 ? "down" : "up") + '"]'));
     if (b) b.focus({ preventScroll: false });
     announce("Moved milestone " + m.name + " to place " + (pos + 1) + " of " + now.length);
-  }, function (err) { announce("Not moved: " + err.message); });
+  }, function (err) { announce(errorText("Not moved: ", err)); });
 }
 
 function reopen(id) {
@@ -332,7 +332,7 @@ function reopen(id) {
     announce("Reopened milestone " + m.name);
     var b = it.view.querySelector('[data-action="close"]');
     if (b) b.focus();
-  }, function (err) { announce("Not reopened: " + err.message); });
+  }, function (err) { announce(errorText("Not reopened: ", err)); });
 }
 
 // ------------------------------------------------------------ the section

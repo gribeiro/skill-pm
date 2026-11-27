@@ -167,7 +167,8 @@ function save(value, reset, p) {
     saving--;
     if (failSaid) return;
     failSaid = true;
-    showNotice("Couldn't save the display options (" + err.message + "). They stay as you set them in this browser.");
+    showNotice((err.network ? err.message : "Couldn't save the display options (" + err.message + ").") +
+               " They stay as you set them in this browser.");
   });
 }
 

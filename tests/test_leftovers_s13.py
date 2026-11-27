@@ -1,14 +1,20 @@
 """Sprint 13 leftovers (leftovers-s13): small fixes, one test class each."""
 
 import json
+import os
+import re
+import subprocess
 import time
 import unittest
 
 from pmtool import db, inbox_feed
+from tests import board_files
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_board_leftovers_4 import NODE, Browser, ev, run_feed
 from tests.test_qa import P, QATestCase
 from tests.test_request_assistant import CLICase
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class QADeliveredUsesDuplicateRule(QATestCase):
@@ -131,3 +137,104 @@ class TestComboboxClickAfterEscapeInChrome(unittest.TestCase):
                 self.assertEqual((st[1], st[2]), (0, st[3]))
                 b.key("Escape")
                 b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'false'")
+
+
+# "<text>" + err.message (or + (e && e.message)), and err.message + "<text>":
+# a caller wording an API error by hand, which says "Couldn't X: Couldn't
+# reach the board server. ..." when no answer came.
+PREFIXED = re.compile(r'''["'”]\s*\+\s*\(*\s*(?:[A-Za-z_$][\w$]*\s*&&\s*)?'''
+                      r'''[A-Za-z_$][\w$]*\.message\b''')
+SUFFIXED = re.compile(r'''\b(?:err|e|x|error|ex)\.message\s*\+\s*["']''')
+GUARD = re.compile(r"\b(\w+)\.network \? ")
+# Not API errors: a plugin's own exception (plugins.js reportPluginError).
+NOT_API = {("plugins.js", 'failures[name] = what + ": " + ((e && e.message) || String(e));')}
+
+
+class NetworkErrorsSayOneSentence(unittest.TestCase):
+    """An error marked err.network (api.js) reads as its own sentence alone:
+    every caller words API errors with errorText()."""
+
+    def test_no_caller_prefixes_an_error_by_hand(self):
+        root = os.path.join(ROOT, "pmtool", "static")
+        found = []
+        for dirpath, _, names in os.walk(root):
+            for n in sorted(names):
+                if not n.endswith(".js"):
+                    continue
+                with open(os.path.join(dirpath, n), encoding="utf-8") as f:
+                    lines = f.read().split("\n")
+                for i, line in enumerate(lines):
+                    if not (PREFIXED.search(line) or SUFFIXED.search(line)):
+                        continue
+                    # errorText()'s rule written out, in a module a Node test
+                    # loads with stubs that don't have it (feed.js, route.js,
+                    # prefs.js, display.js, settings-board.js).
+                    if GUARD.search(line) or GUARD.search(lines[i - 1] if i else ""):
+                        continue
+                    if (n, line.strip()) not in NOT_API:
+                        found.append("%s:%d: %s" % (n, i + 1, line.strip()))
+        self.assertEqual(found, [], "word these with errorText() from /core.js")
+
+    def test_callers_use_it(self):
+        src = board_files.served("api.js")
+        self.assertIn("export function errorText(prefix, err, suffix)", src)
+        self.assertIn("errorText", board_files.served("core.js"))
+        for name, call in (("detail.js", 'errorText("Couldn\'t update " + what'),
+                           ("create.js", 'errorText("Couldn\'t create the task: ", err)'),
+                           ("views-menu.js", 'errorText("Couldn\'t update the view: ", x)')):
+            self.assertIn(call, board_files.served(name))
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_wording(self):
+        src = board_files.served("api.js")
+        fn = src[src.index("export function errorText"):]
+        fn = fn[:fn.index("\n}\n") + 3].replace("export ", "")
+        js = fn + """
+var net = new Error("Couldn't reach the board server."); net.network = true;
+var http = new Error("no task 'x'"); http.status = 404;
+console.log(JSON.stringify([errorText("Couldn't update x: ", net), errorText("Not saved: ", http),
+  errorText("Couldn't save (", http, ")."), errorText("Couldn't save (", net, ").")]));
+"""
+        out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [
+            "Couldn't reach the board server.", "Not saved: no task 'x'",
+            "Couldn't save (no task 'x').", "Couldn't reach the board server."])
+
+    def test_bulk_bar_says_it_once(self):
+        src = board_files.served("bulk-write.js")
+        self.assertIn("if (err.network) network = err.message;", src)
+        self.assertIn("if (r.network && !r.ok.length && !r.refused.length) { say(r.network); return r; }", src)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestNetworkErrorInChrome(unittest.TestCase):
+    """With the server unreachable (fetch rejects), a task edit and a bulk
+    move say the network sentence alone, with no "Couldn't update ..: "."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def test_edit_and_bulk_move(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("document.querySelectorAll('.card').length > 2")
+        b.js("window.__fetch = window.fetch; window.fetch = function () {"
+             " return Promise.reject(new TypeError('Failed to fetch')); }; 1")
+        b.js("import('/detail.js').then(function (m) { var t = document.querySelector('.card');"
+             " return m.edit(t.dataset.id, {priority: 'P0'}); }), 1")
+        b.wait("/reach the board server/.test(document.getElementById('notice').textContent)")
+        notice = b.js("document.getElementById('notice-text').textContent").strip()
+        self.assertTrue(notice.startswith("Couldn't reach the board server. Your change wasn't saved"), notice)
+        self.assertNotIn("Couldn't update", notice)
+        b.js("import('/bulk-write.js').then(function (m) {"
+             " var ids = [...document.querySelectorAll('.card')].slice(0, 2).map(function (c) { return c.dataset.id; });"
+             " return m.batchEdit(ids, {priority: 'P2'}, {confirmed: true}); }), 1")
+        b.wait("/reach the board server/.test(document.getElementById('announcer').textContent)")
+        said = b.js("document.getElementById('announcer').textContent")
+        self.assertTrue(said.startswith("Couldn't reach the board server. Your change wasn't saved"), said)
+        self.assertNotIn("refused", said)
+        self.assertNotIn("Couldn't change", said)
+        b.shot("network-error-1440")
+        b.js("window.fetch = window.__fetch; 1")

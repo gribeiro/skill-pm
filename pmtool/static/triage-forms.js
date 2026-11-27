@@ -10,7 +10,7 @@
 // Esc or Cancel closes a form and puts focus back on its button. While a
 // form is open the pane isn't rebuilt by polls (formOpen()), so typed text
 // survives. POST /api/triage/<project>/<id>/<action>; the board acts as you.
-import { $, PRIORITIES, api, el, enc, feature, state, ui } from "/core.js";
+import { $, PRIORITIES, api, el, enc, errorText, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { sprintLabel } from "/sprint-label.js";
 import { closePicker, openPicker, pickerOpen } from "/relation-picker.js";
@@ -56,7 +56,7 @@ function post(it, action, body, form) {
       form.querySelectorAll("[aria-invalid]").forEach(function (n) { n.removeAttribute("aria-invalid"); });
       var bad = err.field && form.querySelector('[name="' + err.field + '"]');
       if (bad) { bad.setAttribute("aria-invalid", "true"); bad.focus(); }
-    } else announce("Couldn’t update “" + it.title + "”: " + err.message);
+    } else announce(errorText("Couldn’t update “" + it.title + "”: ", err));
     throw err;
   });
 }

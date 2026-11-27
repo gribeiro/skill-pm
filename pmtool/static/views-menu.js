@@ -10,7 +10,7 @@
 //     view", "Update view".
 // The popup lives outside the board, so polls don't touch it; while it
 // shows the list it follows changes from elsewhere and keeps focus.
-import { $, el, feature, state } from "/core.js";
+import { $, el, errorText, feature, state } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce, typing } from "/keys.js";
 import {
@@ -171,7 +171,7 @@ function manageRow(v, i, n) {
     no.dataset.key = "n:" + v.id;
     yes.addEventListener("click", function () {
       deleteView(v.id).then(function () { confirming = null; fillManage(true); focusFirst(); announce("Deleted view " + v.name); },
-                            function (x) { announce("Couldn't delete the view: " + x.message); });
+                            function (x) { announce(errorText("Couldn't delete the view: ", x)); });
     });
     no.addEventListener("click", function () { confirming = null; fillManage(true); focusKey("d:" + v.id); });
     li.append(el("span", "views-label", "Delete “" + v.name + "”?"), no, yes);
@@ -223,7 +223,7 @@ function move(v, delta, keyPrefix) {
   var k = keyPrefix + v.id, n = pop.querySelector('[data-key="' + k + '"]');
   focusKey(n && !n.disabled ? k : "r:" + v.id);
   p.then(function (ok) { if (ok) announce("Moved " + v.name + (delta < 0 ? " up" : " down")); },
-         function (x) { announce("Couldn't move the view: " + x.message); });
+         function (x) { announce(errorText("Couldn't move the view: ", x)); });
 }
 
 function focusKey(k) {
@@ -344,7 +344,7 @@ registerCommand(function () {
 
 function doUpdate() {
   updateCurrent().then(function (v) { announce("Updated view " + v.name); },
-                       function (x) { announce("Couldn't update the view: " + x.message); });
+                       function (x) { announce(errorText("Couldn't update the view: ", x)); });
 }
 
 function onKey(e) {
