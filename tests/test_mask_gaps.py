@@ -315,8 +315,24 @@ def _assign_cases():
         "tok" + "en: " + sha[:12], "sec" + "retName: web-tls-cert-2026",
         PW + " => see the vault", "Reset the " + PW + " flow.",
     ]
-    return [(t, v if v in t else (sha if sha in t else uuid))
-            for t in masked] + [(t, None) for t in kept]
+    # qa-bug-escaped-json-password-kept: JSON inside a JSON string (a log
+    # line, AWS SecretString), one and two levels of escaping
+    esc = [
+        '{\\"' + PW + '\\":\\"' + v + '\\"}',
+        '{\\"db_' + PW + '\\": \\"' + v + '\\"}',
+        '{\\\\\\"' + PW + '\\\\\\":\\\\\\"' + v + '\\\\\\"}',
+        '"SecretString": "{\\"username\\":\\"app\\",\\"' + PW + '\\":\\"' +
+        v + '\\"}"',
+        "'{\\'" + PW + "\\': \\'" + v + "\\'}'",
+    ]
+    masked += esc
+    kept += [
+        '{\\"' + PW + '\\":\\"\\"}', '{\\"' + PW + '\\": \\"${DB_PASS}\\"}',
+        '"msg": "{\\"tok' + 'en_expires_at\\":\\"2026-11-27T10:37:22Z\\"}"',
+    ]
+    pairs = [(t, v if v in t else (sha if sha in t else uuid))
+             for t in masked] + [(t, None) for t in kept]
+    return pairs
 
 
 class AssignmentTable(unittest.TestCase):

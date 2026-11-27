@@ -6,3 +6,7 @@
 - URL passwords are masked when they hold an unencoded `#`, `?`, `[` or
   `]`, when the user name is empty (`redis://:password@host`) or an e-mail
   address, and when the host is an IPv6 address (`@[2001:db8::10]:5432`).
+- Password assignments inside escaped JSON (a JSON string inside JSON or a
+  log line: `{\"password\":\"...\"}`, AWS `SecretString`, two levels of
+  escaping) are masked, and a quoted value is read to its closing quote,
+  escapes honoured.

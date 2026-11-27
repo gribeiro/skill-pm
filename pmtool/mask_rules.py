@@ -158,7 +158,21 @@ _SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
 _NAME = (r"(?=[A-Za-z0-9_.\-]{0,110}?(?:pass|pwd|secret|token|key|"
          r"credential))" + _WORDS_BEFORE + _SECRET_WORD +
          r"(?P<after>" + _WORDS_AFTER + r")")
-_VALUE = r"(?P<v>[^\s\"'`,;&|<>(){}\[\]]{1,256})"
+_VALUE_CHARS = r"[^\s\"'`,;&|<>(){}\[\]]"
+_VALUE = r"(?P<v>" + _VALUE_CHARS + r"{1,256})"
+# A quote around a name: also escaped, as JSON inside a JSON string shows
+# it (\"password\": in a log line, AWS SecretString, kubectl's
+# last-applied-configuration), up to three levels (\\\").
+_NAME_QUOTE = r"(?:\\{0,7}[\"'`])?"
+# The opening quote of a value (escaped as above). Where the value ends
+# is found by :func:`_closing`, honouring escapes.
+_OPEN = r"(?P<open>(?P<bs>\\{0,7})(?P<q>[\"'`]))"
+# A value after a separator: quoted (``open``; its end found in code) or
+# not (``v``, which may be empty after a quote: the value is then read to
+# its closing quote, or not at all).
+_ANY_VALUE = _OPEN + r"?(?P<v>" + _VALUE_CHARS + r"{0,256})"
+_FLAG_VALUE = r"(?:" + _OPEN + r"|(?!-))(?P<v>" + _VALUE_CHARS + r"{0,256})"
+QUOTED_MAX = 256    # characters of a quoted value looked at
 URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
                        r"(?:" + _SECRET_ALTS + r"|key|auth|sig|"
                        r"signature)" + _WORDS_AFTER +
@@ -167,11 +181,11 @@ URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
 # (aligned with up to 32 spaces), --name=value; starts only where a name
 # can start (or at the dashes of a flag).
 ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
-                    r"[\"'`]?[ \t]{0,32}(?::=|=>|[:=])[ \t]{0,32}[\"'`]?" +
-                    _VALUE)
+                    _NAME_QUOTE + r"[ \t]{0,32}(?::=|=>|[:=])[ \t]{0,32}" +
+                    _ANY_VALUE)
 # --name value (a command-line flag and its value)
 FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--" + _NAME +
-                  r"[ \t]{1,4}[\"']?(?!-)" + _VALUE)
+                  r"[ \t]{1,4}" + _FLAG_VALUE)
 # <password>value</password> (Maven settings.xml and other XML)
 XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
                       r"[ \t]{0,8}</(?P=tag)[ \t]{0,4}>")
@@ -259,9 +273,70 @@ def _key_pair(t, m):
     return True
 
 
+def _closing(t, i, q, n):
+    """Where the value opened by quote ``q`` (after ``n`` backslashes, an
+    escaped quote) at ``i`` ends: the start of its closing quote (with
+    its backslashes), or -1 when it is not closed on this line within
+    :data:`QUOTED_MAX` characters. Escapes are honoured: inside ``"..."``
+    a quote after an odd number of backslashes is part of the value; one
+    level of escaping more (``\\"...\\"``) doubles that (``\\\\\\"`` is
+    a quote inside, ``\\"`` the end)."""
+    end = min(len(t), i + QUOTED_MAX + n + len(q))
+    nl = t.find("\n", i, end)
+    if nl != -1:
+        end = nl
+    period = 2 * (n + 1)
+    j = i
+    while True:
+        k = t.find(q, j, end)
+        if k == -1:
+            return -1
+        r = 0
+        while r < 16 and k - r - 1 >= i and t[k - r - 1] == "\\":
+            r += 1
+        if r >= n and (r - n) % period == 0:
+            return k - n
+        j = k + 1
+
+
+# A quoted value holding blanks is a password only when none of its words
+# is a plain word (``"Q7x9 k2Lm..."``, not ``"see the vault"``).
+_PLAIN_WORD = re.compile(r"[A-Za-z]+[.,:;!?]?")
+
+
+def _quoted_ok(v):
+    if not any(c.isspace() for c in v):
+        return True
+    words = v.split()
+    return (0 < len(words) <= 4 and
+            not any(_PLAIN_WORD.fullmatch(w) for w in words))
+
+
+def value_span(t, m):
+    """The span of the value of an assignment match ``m`` (groups ``v``
+    and, when the value is quoted, ``open``/``bs``/``q``): a quoted value
+    runs to its closing quote (:func:`_closing`); one that isn't closed is
+    read as an unquoted one. None: no value."""
+    gd = m.groupdict()
+    if gd.get("q"):
+        i = m.end("open")
+        k = _closing(t, i, gd["q"], len(gd.get("bs") or ""))
+        if k == i:
+            return None               # "" (empty)
+        if k > i:
+            return (i, k) if _quoted_ok(t[i:k]) else None
+    s, e = m.span("v")
+    return (s, e) if e > s else None
+
+
 def _assigned(rxs, t):
-    return [m.span("v") + ("password",) for rx in rxs for m in rx.finditer(t)
-            if assigned_secret(m.group("after"), m.group("v"))]
+    out = []
+    for rx in rxs:
+        for m in rx.finditer(t):
+            span = value_span(t, m)
+            if span and assigned_secret(m.group("after"), t[span[0]:span[1]]):
+                out.append(span + ("password",))
+    return out
 
 
 def extra(t):
