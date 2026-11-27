@@ -501,6 +501,30 @@ class TestBurnupCountsAReopenedDuplicate(unittest.TestCase):
         self.assertEqual(burnup.burnup(conn, "demo")["totals"]["scope"], 3)
 
 
+class TestInboxQABugIsALeaf(unittest.TestCase):
+    """A parent labelled qa + bug that groups QA bugs is not "QA bug
+    filed" in the Inbox; its sub-tasks (the bugs) are."""
+
+    def test_parent_is_not_a_bug(self):
+        from pmtool import db, inbox_feed, relations
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"PM_DB": os.path.join(tmp, "pm.db")}):
+            conn = db.connect(os.path.join(tmp, "pm.db"))
+            self.addCleanup(conn.close)
+            db.upsert_project(conn, "demo", base="main")
+            db.add_task(conn, "demo", "qa-fixes", "Fix the QA bugs", labels=["qa", "bug"])
+            db.add_task(conn, "demo", "logo", "Logo overlaps", labels=["qa", "bug"])
+            db.add_task(conn, "demo", "menu", "Menu cut off", labels=["qa", "bug"])
+            relations.set_parent(conn, "demo", "logo", "qa-fixes")
+            relations.set_parent(conn, "demo", "menu", "qa-fixes")
+            items = {i["key"]: i for i in inbox_feed.build(conn, "demo")[0]}
+        self.assertNotIn("task:qa-fixes", items)
+        self.assertEqual(items["task:logo"]["title"], "QA bug filed: Logo overlaps")
+        self.assertEqual(items["task:menu"]["kind"], "qa_bug")
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;

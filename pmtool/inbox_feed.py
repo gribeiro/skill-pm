@@ -12,7 +12,8 @@ Events become items, grouped:
   merged, QA report ready (a QA task merged), ready for your review, sent to
   you (owner became ``you``), blocked, run failed / abandoned, sent back
   after review, a new comment by the PM or a worker, QA bug filed (a task
-  labelled ``qa`` + ``bug``), a plugin refused a merge or run;
+  labelled ``qa`` + ``bug`` with no sub-tasks: a parent grouping bugs is
+  not one), a plugin refused a merge or run;
 * per request to the PM (``request:<id>``): the assistant asked you, failed,
   finished; the PM filed tasks, replied or closed it;
 * ``push``: a push failed and auto-push is paused;
@@ -334,7 +335,8 @@ def classify(ev, task, ctx):
                                     else "Comment from a worker"), False, ""
         if k == "task_add":
             labels = d.get("labels") or []
-            if "qa" in labels and "bug" in labels:
+            # A parent that groups QA bugs is not itself a bug: only leaves.
+            if "qa" in labels and "bug" in labels and not task.get("children"):
                 return key, "qa_bug", "QA bug filed", False, ""
             return None
         if k == "plugin_veto":

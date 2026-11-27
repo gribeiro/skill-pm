@@ -14,3 +14,4 @@
 - `pm sprint add` says "added Sprint 9 (planned)", not "added sprint Sprint 9 (planned)" (a name without the word still reads "added sprint S2").
 - Board chips: a long project, sprint or squad tag now ends with an ellipsis instead of being cut mid-letter: the shared tag rule (`static/css/002-chips.css`) is an inline block, as the label chip already was.
 - Burn-up: a duplicate that was reopened (no longer done) is in scope again, as the sprint strip already counted it; only duplicates that are done stay out (`pmtool/burnup.py`).
+- Inbox: a parent task labelled qa + bug that groups QA bugs no longer shows as "QA bug filed"; only tasks without sub-tasks do.
