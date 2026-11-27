@@ -9,17 +9,17 @@
 // the row's spacer, where the row shows them. The elements keep their ids,
 // listeners and state, and `order` still places them.
 // Below 768 px (LINKS_QUERY) the page links fold into the disclosure too
-// (Inbox, Triage, Settings, the command button, Insights on a phone), and
-// the open band shows them first, before the pickers. While it is open they
-// are moved to just after the Filters button as well, the pickers after
-// them; closed (or wider), each goes back to its own place in the row,
-// where a comment marks it.
+// (Inbox, Triage, Settings, the command button, Insights and plugin pages'
+// rows on a phone), and the open band shows them first, before the
+// pickers. While it is open they are moved to just after the Filters
+// button as well, the pickers after them; closed (or wider), each goes
+// back to its own place in the row, where a comment marks it.
 import { $, feature } from "/core.js";
 import { FOLD_QUERY } from "/phone.js";
 
 var IDS = ["project", "squad-wrap", "sprint-wrap", "closed-wrap"];
 export var LINKS_QUERY = "(max-width: 767px)";
-var LINKS = "#inbox-open, .triage-open, .settings-open, .cmdk-open, #insights-open";
+var LINKS = "#inbox-open, .triage-open, .settings-open, .cmdk-open, #insights-open, .plugin-nav-row";
 var marks = [];   // [link, the comment at its place in the row]
 
 function labels() {

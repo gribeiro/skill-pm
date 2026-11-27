@@ -210,5 +210,134 @@ class TestPickerScrollsInChrome(unittest.TestCase):
                 b.js("import('/bulk-edit.js').then(m => m.clearSelection && m.clearSelection()), 1")
 
 
+
+# ------------- a plugin's header link: never in a phone's row (Filters row)
+
+from tests.test_board_leftovers_4 import BIG_COUNTS  # noqa: E402
+from tests.test_board_leftovers_6 import REFIT, TestHelloPageInChrome  # noqa: E402
+
+# Header items past the screen's right edge, the page's width against the
+# screen's, and whether a plugin link shows in the row.
+PAST = r"""(() => { const vw = Math.min(visualViewport.width, document.documentElement.clientWidth);
+  const past = [...document.querySelectorAll('header.top .bar > *, header.top .bar > * > *')]
+    .filter(n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.right > vw + 0.5 && !n.closest('[hidden]'); })
+    .map(n => (n.id || n.className) + ' ' + Math.round(n.getBoundingClientRect().right));
+  const a = document.querySelector('header.top a.plugin-nav');
+  return {past: past, wide: document.documentElement.scrollWidth > vw + 1, link: !!(a && a.offsetParent)}; })()"""
+
+
+def prepare_solo(conn):
+    """A project with no Triage items (no Triage icon in the row, so Needs
+    you keeps its word) and a task in review: QA's case."""
+    from pmtool import db
+    db.upsert_project(conn, "solo")
+    db.add_sprint(conn, "solo", "One")
+    db.start_sprint(conn, "solo", "One")
+    db.add_task(conn, "solo", "t1", "A task", sprint="One")
+    db.update_task(conn, "solo", "t1", status="review")
+
+
+class TestPluginLinkPhoneStatic(unittest.TestCase):
+    def test_wiring(self):
+        pp = read("plugin-pages.js")
+        self.assertIn("if (window.matchMedia && window.matchMedia(PHONE_QUERY).matches) return;", pp)
+        self.assertIn('var row = el("a", "plugin-nav-row");', pp)
+        self.assertIn("scrollWidth > screenWidth()", pp)
+        self.assertNotIn("scrollWidth > window.innerWidth", pp)
+        css = read("css/640-plugin-nav-phone.css")
+        self.assertIn("header.top .views a.plugin-nav { display: none; }", css)
+        self.assertIn(".plugin-nav-row", read("filters-order.js"))
+        self.assertIn("/css/640-plugin-nav-phone.css", board_files.board_assets.stylesheets())
+        # Below 390 px Needs you is its icon and count (the row overflowed
+        # 320-389 px without any plugin link).
+        narrow = read("css/641-phone-header-narrow.css")
+        self.assertIn("@media (max-width: 389px)", narrow)
+        self.assertIn("header.top .bar #needs { font-size: 0;", narrow)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestPluginLinkPhoneInChrome(unittest.TestCase):
+    """At 390 px, in a project without Triage items, the Hello link and the
+    Needs you word together made the row 415 px wide (the phone's browser
+    grows innerWidth with the row, so fit() saw no overflow). On a phone
+    the link is never in the row now; it is a row of the Filters panel."""
+
+    @classmethod
+    def setUpClass(cls):
+        TestHelloPageInChrome.setUpClass.__func__(cls)
+        from pmtool import db
+        conn = db.connect(cls.b.db_path)
+        try:
+            prepare_solo(conn)
+        finally:
+            conn.close()
+
+    def load(self, w, path, project, touch, mobile=False, scheme="light"):
+        b = self.b
+        b.size(w, 844, touch=touch)
+        if mobile:  # a phone's browser: the layout viewport can grow with the page
+            b.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=844, deviceScaleFactor=3, mobile=True)
+        b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+        b.open(path + ("&" if "?" in path else "?") + "project=" + project)
+        b.wait("!!document.querySelector('header.top a.plugin-nav')", 10)
+        time.sleep(0.6)  # Needs you and the counts arrive
+
+    def test_never_in_a_phones_row(self):
+        b = self.b
+        bad = {}
+        for project in ("solo", "demo"):
+            for touch, mobile in ((False, False), (True, False), (True, True)):
+                for w in (320, 360, 390, 414, 480, 560, 600, 640):
+                    for path in ("/", "/hello", "/squads"):
+                        self.load(w, path, project, touch, mobile)
+                        got = [b.js(PAST)]
+                        if project == "demo":  # the widest counts too
+                            b.js(BIG_COUNTS)
+                            b.js(REFIT)
+                            got.append(b.js(PAST))
+                        for g in got:
+                            if g["past"] or g["wide"] or g["link"]:
+                                bad[(project, touch, mobile, w, path)] = g
+                        if (project, w, path, mobile) == ("solo", 390, "/", True):
+                            b.shot("phone-header-solo-390")
+        b.size(1440, 900)
+        self.assertEqual(bad, {})
+
+    def test_a_row_of_the_filters_panel(self):
+        b = self.b
+        for scheme in ("light", "dark"):
+            self.load(390, "/", "solo", True, True, scheme)
+            row = "document.querySelector('header.top .plugin-nav-row')"
+            self.assertFalse(b.js("!!%s.offsetParent" % row))
+            b.js("document.getElementById('filters-toggle').click(), 1")
+            b.wait("!!%s.offsetParent" % row)
+            time.sleep(0.3)
+            got = b.js("(() => { const r = %s, s = document.getElementById('settings-open'), i = document.getElementById('insights-open');"
+                       " const b = r.getBoundingClientRect();"
+                       " return {text: r.textContent, h: b.height, w: Math.round(b.width), bar: Math.round(r.parentNode.getBoundingClientRect().width),"
+                       " afterInsights: !!(i.compareDocumentPosition(r) & 4), beforeSettings: !!(r.compareDocumentPosition(s) & 4),"
+                       " wide: document.documentElement.scrollWidth > innerWidth}; })()" % row)
+            self.assertEqual(got["text"], "Hello")
+            self.assertGreaterEqual(got["h"], 44)
+            self.assertTrue(got["afterInsights"] and got["beforeSettings"], got)
+            self.assertFalse(got["wide"])
+            b.shot("phone-filters-hello-row-390-" + scheme)
+            b.click(*b.center("header.top .plugin-nav-row"))
+            b.wait("location.pathname === '/hello'")
+            b.wait("!!document.querySelector('.plugin-page[data-plugin=\"hello\"]:not([hidden])')", 10)
+            self.assertFalse(b.js(PAST)["link"])
+            if b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')") != "true":
+                b.js("document.getElementById('filters-toggle').click(), 1")
+                time.sleep(0.3)
+            self.assertEqual(b.js("%s.getAttribute('aria-current')" % row), "page")
+            b.js("document.getElementById('filters-toggle').click(), 1")
+        # Wider, the row is never shown.
+        self.load(700, "/", "solo", True)
+        b.js("document.getElementById('filters-toggle').click(), 1")
+        time.sleep(0.3)
+        self.assertFalse(b.js("!!document.querySelector('header.top .plugin-nav-row').offsetParent"))
+        b.size(1440, 900)
+
+
 if __name__ == "__main__":
     unittest.main()
