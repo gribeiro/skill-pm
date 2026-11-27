@@ -288,3 +288,73 @@ class CommentAddWithAuthorFirst(QATestCase):
         self.ok(*P, "task", "add", "leak", "Leak")
         c = self.pm_j("comment", "add", "leak", "--author", "worker", "Found it")
         self.assertEqual((c["author"], c["body"]), ("worker", "Found it"))
+
+
+BULK_MENU = r"""(() => { const m = document.getElementById('bulk-menu');
+  return {hidden: m.hidden, top: [...m.children].map(n => n.getAttribute('role') === 'group'
+            ? ['group', n.getAttribute('aria-label'), n.querySelector('.bulk-group-head').textContent,
+               n.querySelector('.bulk-group-head').getAttribute('aria-hidden'),
+               [...n.querySelectorAll('[role^=menuitem]')].map(b => b.textContent.replace('✓', ''))]
+            : [n.getAttribute('role') || n.className, n.textContent.replace('✓', '')]),
+          items: [...m.querySelectorAll('[role^=menuitem]')].length,
+          headsAreItems: [...m.querySelectorAll('.bulk-group-head')].some(h => h.closest('[role^=menuitem]'))}; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestBulkSprintMenuGroupsInChrome(unittest.TestCase):
+    """The bulk bar's Sprint… menu groups by milestone like the Sprint
+    pickers; headings aren't menu items; flat with no milestones."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_fixes_s12 import prepare_milestones
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare_milestones)
+
+    def open_menu(self):
+        b = self.b
+        b.js("import('/bulk-edit.js').then(m => m.selectLane([...document.querySelectorAll('.lane')].find(l => l.querySelector('.card')))), 1")
+        b.wait("!!document.querySelector('.bulk-bar:not([hidden])')")
+        b.js("[...document.querySelectorAll('.bulk-bar button')].find(x => x.textContent === 'Sprint…').click(), 1")
+        b.wait("!document.getElementById('bulk-menu').hidden")
+        return b.js(BULK_MENU)
+
+    def test_grouped(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("document.getElementById('sprint').options.length > 2")
+        time.sleep(0.5)  # milestones load
+        m = self.open_menu()
+        time.sleep(0.3)  # the menu fades in
+        b.shot("bulk-sprint-menu-1440")
+        self.assertEqual(m["top"][0][0], "move-head")
+        self.assertEqual(m["top"][1], ["menuitemradio", "No sprint"])
+        groups = [g[1:4] for g in m["top"][2:]]
+        self.assertEqual(groups, [["Milestone Pages beta", "Pages beta", "true"],
+                                  ["Milestone Q1 platform", "Q1 platform", "true"],
+                                  ["No milestone", "No milestone", "true"]])
+        self.assertEqual(m["top"][2][4], ["Board polish (active)"])
+        self.assertEqual(m["top"][3][4], ["Later"])
+        self.assertIn("Loose", m["top"][4][4])
+        self.assertFalse(m["headsAreItems"])
+        # The arrows move over items only: from No sprint, down is Board polish.
+        b.js("document.querySelector('#bulk-menu [role^=menuitem]').focus(), 1")
+        b.cdp.call("Input.dispatchKeyEvent", type="keyDown", key="ArrowDown", code="ArrowDown",
+                   windowsVirtualKeyCode=40)
+        b.cdp.call("Input.dispatchKeyEvent", type="keyUp", key="ArrowDown", code="ArrowDown",
+                   windowsVirtualKeyCode=40)
+        self.assertEqual(b.js("document.activeElement.textContent.replace('✓', '')"), "Board polish (active)")
+        b.key("Escape")
+
+    def test_flat_without_milestones(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("document.getElementById('sprint').options.length > 2")
+        time.sleep(0.5)
+        b.js("import('/sprint-picker.js').then(m => m.sprintMilestone(null)), 1")
+        m = self.open_menu()
+        kinds = [t[0] for t in m["top"]]
+        self.assertNotIn("group", kinds)
+        self.assertEqual(kinds[1:], ["menuitemradio"] * (len(kinds) - 1))
+        b.key("Escape")
