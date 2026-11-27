@@ -273,9 +273,13 @@ def fill_first_blank(body, text):
 
 
 def from_template(tpl, detail):
-    """Whether ``detail`` was written from ``tpl``'s skeleton (it still has
-    one of its headings or a blank), so it is used as it is."""
+    """Whether ``detail`` is used as it is: it was written from ``tpl``'s
+    skeleton (it still has one of its headings or a blank), or it is a
+    whole brief of its own (it has a done definition with content)."""
     if blanks(detail):
+        return True
+    found, content = done_section(detail)
+    if found and content.strip(" \t\n-*.:"):
         return True
     mine = {_norm(h) for h in tpl["headings"]}
     return any(_norm(h) in mine for h in headings(detail))
@@ -289,9 +293,10 @@ def apply(tpl, title, detail="", priority=None, owner=None, labels=()):
     * title: the template's ``title_prefix`` goes first, unless the title
       already starts with it;
     * detail: empty -> the skeleton; text that was written from the
-      skeleton (it has one of its headings or a blank) -> as it is; other
-      text -> put in the skeleton's first blank section, the rest of the
-      skeleton kept for the PM or the worker to fill in;
+      skeleton (it has one of its headings or a blank) or that has its own
+      done definition -> as it is; other text -> put in the skeleton's
+      first blank section, the rest of the skeleton kept for the PM or the
+      worker to fill in;
     * priority, owner: the given value, else the template's, else P1 / pm;
     * labels: the template's plus the given ones.
     """
@@ -313,11 +318,16 @@ def apply(tpl, title, detail="", priority=None, owner=None, labels=()):
 
 # ---------------------------------------------------------------- lint
 
-def lint(detail):
+def lint(detail, parent_detail=None):
     """What keeps ``detail`` from being a usable brief, as sentences
-    (empty: none)."""
+    (empty: none). A sub-task with no done definition of its own uses its
+    parent's (``parent_detail``) when that has one."""
     problems = []
     found, content = done_section(detail)
+    if not found and parent_detail:
+        p_found, p_content = done_section(parent_detail)
+        if p_found and p_content.strip(" \t\n-*.:"):
+            found, content = True, p_content
     if not found:
         problems.append('no done definition: add a "Done when" section '
                         "with a check someone can run or see")

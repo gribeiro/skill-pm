@@ -1,5 +1,5 @@
 """Sprint burn-up series from the event log (``pm stats --burnup``,
-``GET /api/burnup``).
+``GET /api/x/burnup`` from the built-in ``burnup`` plugin).
 
 Read-only, no schema of its own: the series is replayed from the
 ``task_add``, ``update``, ``status`` and ``task_delete`` events that

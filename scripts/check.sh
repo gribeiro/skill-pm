@@ -2,6 +2,7 @@
 # Repo self-check: compile, unit tests, CLI smoke test.
 # Usage: scripts/check.sh   (CHECK_VERBOSE=1 for verbose test output,
 #   CHECK_JOBS=N for N test processes, CHECK_SERIAL=1 for one process,
+#   CHECK_QA=1 to also run the QA squad's slow tests/qa suites,
 #   CHECK_RETRY=N to rerun a failed test class on its own up to N times,
 #   default 1, 0 for none: one that then passes is reported as FLAKY)
 set -euo pipefail
@@ -53,6 +54,7 @@ step_tests() {
   local args=()
   if [[ "${CHECK_VERBOSE:-0}" == "1" ]]; then args+=(-v); fi
   if [[ "${CHECK_SERIAL:-0}" == "1" ]]; then args+=(--serial); fi
+  if [[ "${CHECK_QA:-0}" == "1" ]]; then args+=(--qa); fi
   if [[ -n "${CHECK_JOBS:-}" ]]; then args+=(--jobs "$CHECK_JOBS"); fi
   args+=(--retry-failed "${CHECK_RETRY:-1}")
   python3 scripts/run_tests.py ${args[@]+"${args[@]}"}

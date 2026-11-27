@@ -15,7 +15,9 @@ Events become items, grouped:
   labelled ``qa`` + ``bug`` with no sub-tasks: a parent grouping bugs is
   not one), a plugin refused a merge or run;
 * per request to the PM (``request:<id>``): the assistant asked you, failed,
-  finished; the PM filed tasks, replied or closed it;
+  finished; the PM filed tasks, replied or closed it. Outside "Waiting on
+  you" its summary also says whether the PM has picked it up
+  (:func:`_request_heard`);
 * ``push``: a push failed and auto-push is paused;
 * ``squad:<name>``: a squad lead stopped at a cap, with an error, or
   early (exit status 0 with tasks still in progress) and needs a resume
@@ -42,7 +44,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from pmtool import db, inbox as store, qa, requests_store
+from pmtool import db, inbox as store, qa, request_waiting, requests_store
 from pmtool.storage import require_project
 
 WINDOW_DAYS = 30
@@ -834,6 +836,7 @@ def _build(conn, project, days=WINDOW_DAYS, now=None):
     taken |= {i["key"] for i in problems}
     results = _results(conn, project, f, saved, last_id, now, requests,
                        taken)
+    _request_heard(conn, project, results, now)
     items = []
     for part in (waiting, problems, results):
         items += sorted(part, key=lambda i: (i["time"], i["event_id"]),
@@ -846,6 +849,42 @@ def _build(conn, project, days=WINDOW_DAYS, now=None):
                if f["tasks"][tid]["slug"] not in shown]
     return {"items": items, "state": st,
             "summary": summary_line(f["other"] + routine, resolved)}
+
+
+HEARD_WAITING = "The PM hasn't picked this up yet"
+HEARD_REPLIED = "The PM replied"
+
+
+def _request_heard(conn, project, items, now):
+    """Add to each request item's summary whether the PM has picked it up
+    (``pm_heard``: ``waiting`` / ``replied``), and how long it has waited
+    when the PM has been at work since (its own runs, merges, reviews)."""
+    mine = [i for i in items if i["key"].startswith("request:")]
+    if not mine:
+        return
+    waiting = request_waiting.waiting_ids(conn, project)
+    replied = {r[0] for r in conn.execute(
+        "SELECT DISTINCT m.request_id FROM request_messages m JOIN requests"
+        " r ON r.id = m.request_id WHERE r.project = ? AND m.author = 'pm'",
+        (project,))}
+    for i in mine:
+        try:
+            rid = int(i["key"].split(":", 1)[1])
+        except ValueError:
+            continue
+        if rid in waiting:
+            note, i["pm_heard"] = HEARD_WAITING, "waiting"
+            mins = request_waiting.minutes_since(waiting[rid], now)
+            if mins >= request_waiting.STALE_MINUTES and \
+                    request_waiting.pm_active_since(conn, project,
+                                                    waiting[rid]):
+                note += (": waiting %d min while the PM worked on other "
+                         "things" % mins)
+        elif rid in replied:
+            note, i["pm_heard"] = HEARD_REPLIED, "replied"
+        else:
+            continue
+        i["summary"] = "%s. %s" % (i["summary"], note)
 
 
 def build(conn, project, days=WINDOW_DAYS, now=None):
