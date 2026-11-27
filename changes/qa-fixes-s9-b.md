@@ -13,3 +13,8 @@
 - The detail sheet no longer asks for a transcript for a task without runs
   (it got a 404, which Chrome logged as a console error each time); it asks
   once the Runs table shows (`static/transcript-board.js`).
+- One Activity row per board quick edit: the edit's `update`/`status`
+  event and its `board_edit` now share an `edit` id
+  (`db.update_task(log_extra=)`), and the feed shows only the "You edited
+  ... on the board" row (`static/feed-rows.js`), as the Inbox already did.
+  `pm log` and the task sheet still list both events.

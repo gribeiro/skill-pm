@@ -1,5 +1,6 @@
 """Task routes: the board's task list, one task, edits and creation."""
 
+import secrets
 import urllib.parse
 
 from pmtool import archive, cli, comments, db, relations, runs
@@ -101,21 +102,25 @@ def check_edit(body):
 def apply_edit(conn, project, slug, body, extra=None):
     """Write a checked edit and log its ``board_edit`` event in the same
     transaction (``extra`` joins the event's data, e.g. a batch id);
-    returns the task."""
+    returns the task. The edit's ``update``/``status`` event and its
+    ``board_edit`` share an ``edit`` id, so the Activity feed shows one
+    row per edit (``pm log`` keeps both)."""
     require_task(conn, project, slug)
+    edit = secrets.token_hex(6)
 
     def board_edit(conn, tid, changes):
         # "fields" (new values) for older consumers; "changes" in the
         # {field: {old, new}} shape of the CLI's update events.
         data = {"source": "local-board",
                 "fields": {k: c["new"] for k, c in changes.items()},
-                "changes": changes}
+                "changes": changes, "edit": edit}
         data.update(extra or {})
         db._log(conn, project, "board_edit", tid, data)
 
     try:
         after = db.update_task(conn, project, slug,
-                               on_change=board_edit, **body)
+                               on_change=board_edit,
+                               log_extra={"edit": edit}, **body)
     except KeyError as e:
         # The task exists (checked above), so this is a bad value such as
         # an unknown sprint: the request is at fault.

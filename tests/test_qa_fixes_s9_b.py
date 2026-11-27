@@ -186,6 +186,49 @@ class TestDroppedConnections(ServerTestCase):
         self.assertNotIn("Traceback", err)
 
 
+class TestBoardEditOneRow(ServerTestCase):
+    """activity-shows-two-rows-for-every-board-quick-ed: the edit's own
+    update/status event and its board_edit share an ``edit`` id; the feed
+    shows the board_edit row only, ``pm log`` keeps both."""
+
+    def events(self):
+        return self.get("/api/events?project=alpha&limit=10")["events"]
+
+    def test_update_and_board_edit_share_an_id(self):
+        self.post("/api/tasks/alpha/ui", {"priority": "P0"})
+        ev = self.events()
+        upd = [e for e in ev if e["kind"] == "update"]
+        be = [e for e in ev if e["kind"] == "board_edit"]
+        self.assertEqual((len(upd), len(be)), (1, 1))
+        self.assertTrue(upd[0]["data"]["edit"])
+        self.assertEqual(upd[0]["data"]["edit"], be[0]["data"]["edit"])
+        self.assertEqual(upd[0]["data"]["changes"],
+                         {"priority": {"old": "P1", "new": "P0"}})
+
+    def test_status_edit_too_and_each_edit_its_own_id(self):
+        self.post("/api/tasks/alpha/ui", {"status": "in_progress"})
+        self.post("/api/tasks/alpha/ui", {"status": "review"})
+        ev = self.events()
+        st = [e["data"]["edit"] for e in ev if e["kind"] == "status"]
+        be = [e["data"]["edit"] for e in ev if e["kind"] == "board_edit"]
+        self.assertEqual(len(st), 2)
+        self.assertEqual(st, be)
+        self.assertNotEqual(st[0], st[1])
+
+    def test_cli_update_has_no_edit_id(self):
+        rc, _, err = self.pm("-p", "alpha", "task", "update", "ui",
+                             "--priority", "P2")
+        self.assertEqual(rc, 0, err)
+        upd = [e for e in self.events() if e["kind"] == "update"]
+        self.assertNotIn("edit", upd[0]["data"])
+
+    def test_feed_rule(self):
+        from tests import board_files
+        js = board_files.read("feed-rows.js")
+        self.assertIn('eventKind("update", { feed: notBoardEditTwin })', js)
+        self.assertIn('eventKind("status", { feed: notBoardEditTwin })', js)
+
+
 BROWSER = os.environ.get("PM_BROWSER_TESTS") == "1"
 FETCH_LOG = ("(() => { window.__log = []; var f = window.fetch;"
              " window.fetch = function (u, o) { return f(u, o).then(function (r)"
@@ -250,6 +293,36 @@ class TestSheetTranscriptInChrome(unittest.TestCase):
         self.b.wait("!document.getElementById('detail-transcript-wrap')"
                     ".hidden")
         self.b.key("Escape")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestBoardEditFeedInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_3 import Browser
+        cls.b = Browser(cls)
+        cls.b.size(1440, 900)
+
+    def test_one_row_per_quick_edit(self):
+        b = self.b
+        b.open("/?project=demo")
+        b.wait("document.querySelectorAll('#activity-list li').length > 1")
+        slug, title = b.js("import('/core.js').then(c => { var t = c.state"
+                           ".tasks.filter(t => t.status !== 'done' &&"
+                           " t.priority !== 'P0')[0]; return [t.slug,"
+                           " t.title]; })")
+        b.js("import('/core.js').then(c => c.api('POST', '/api/tasks/demo/"
+             "%s', {priority: 'P0'}))" % slug)
+        b.wait("[...document.querySelectorAll('#activity-list li')].some("
+               "li => li.textContent.indexOf('You edited') >= 0 &&"
+               " li.textContent.indexOf(%r) >= 0)" % title, timeout=10)
+        time.sleep(0.5)
+        rows = b.js("[...document.querySelectorAll('#activity-list li')]"
+                    ".map(li => li.textContent).filter(t => t.indexOf(%r)"
+                    " >= 0 && t.indexOf('P0') >= 0)" % title)
+        b.shot("feed-one-row")
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("You edited", rows[0])
 
 
 if __name__ == "__main__":

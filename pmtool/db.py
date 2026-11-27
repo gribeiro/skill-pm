@@ -814,11 +814,14 @@ def list_tasks(conn, project=None, status=None, labels=None):
     return out
 
 
-def update_task(conn, project, slug, on_change=None, **fields):
+def update_task(conn, project, slug, on_change=None, log_extra=None,
+                **fields):
     """Change a task's fields and log its status/update event.
     ``on_change(conn, task_id, changes)``: called inside the same
     transaction when something changed (``changes``: ``{field: {old,
-    new}}``), e.g. to log a second event that must commit with the edit."""
+    new}}``), e.g. to log a second event that must commit with the edit.
+    ``log_extra``: keys added to the status/update event's data (e.g. the
+    id a board edit shares with its ``board_edit`` event)."""
     unknown = set(fields) - set(TASK_FIELDS)
     if unknown:
         raise ValueError("unknown task field(s): %s"
@@ -871,9 +874,12 @@ def update_task(conn, project, slug, on_change=None, **fields):
             others = {k: v for k, v in changes.items() if k != "status"}
             if others:
                 data["changes"] = others
+            data.update(log_extra or {})
             _log(conn, project, "status", tid, data)
         else:
-            _log(conn, project, "update", tid, {"changes": changes})
+            data = {"changes": changes}
+            data.update(log_extra or {})
+            _log(conn, project, "update", tid, data)
         if on_change is not None:
             on_change(conn, tid, changes)
     return get_task(conn, project, slug)
