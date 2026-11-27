@@ -71,7 +71,7 @@ pmtool/plugins/api.py             PluginAPI, HookContext, Request objects
 pmtool/plugins/hooks.py           event observer + flush, before hooks (7.2)
 pmtool/plugins/builtin/<name>/    plugins shipped with pm (hooks-bridge, ...)
 pmtool/plugin_cli.py              `pm plugin ...`
-examples/plugins/freeze/          the minimal plugin of section 11 (not written)
+examples/plugins/freeze/          the minimal plugin of section 11
 examples/plugins/hello/           the example of docs/plugins/authoring.md
 tests/test_plugin_*.py            kernel, manifest, CLI, hooks, server tests
 ```
@@ -484,8 +484,8 @@ connections are bound to their thread). Command hooks (subprocesses, from
 the bridge) are killed with their process group like `gitops._kill_group`.
 
 `PM_NO_PLUGINS=1` skips discovery entirely. `pm plugin ...` commands never
-import plugin code (except `pm plugin check` and `doctor`, which do so on
-purpose and report), so the user can always list, disable and remove.
+import plugin code (except `pm plugin doctor`, which does so on purpose
+and reports), so the user can always list, disable and remove.
 
 ## 7. Extension points
 
@@ -741,8 +741,8 @@ enabled plugin is imported then. Exact board API is the board task's job.
 
 CSS rules: selectors must be scoped under `.plugin-<name>` or
 `[data-plugin="<name>"]` and should use the design squad's CSS custom
-properties rather than literal colours; `pm plugin check` warns about
-unscoped selectors. Plugin CSS is loaded after `app.css`.
+properties rather than literal colours. (A `pm plugin check` that warns
+about unscoped selectors was planned; it is not written, see section 8.) Plugin CSS is loaded after `app.css`.
 
 ### 7.4a Board: as implemented
 
@@ -1106,9 +1106,11 @@ functions of `docs/storage.md`. Importing other `pmtool` internals works
 ## 11. A minimal complete plugin: `freeze`
 
 Blocks merges in a project while it is frozen. Exercises a command, a
-vetoing hook, an event hook and project-scoped settings. It would live in
-`examples/plugins/freeze/` and install with
-`pm plugin add examples/plugins/freeze --enable`.
+vetoing hook, an event hook and project-scoped settings. It ships in
+`examples/plugins/freeze/` (the two files below, verbatim) and installs
+with `pm plugin add examples/plugins/freeze --enable`. For a walk-through
+of a plugin with a route and a board module as well, see
+`examples/plugins/hello/` and [`authoring.md`](authoring.md).
 
 `examples/plugins/freeze/pm-plugin.json`:
 
@@ -1187,16 +1189,19 @@ Session:
 
 ```
 $ pm freeze on --reason "release candidate"
-claude-pm is frozen: release candidate
+servicepm is frozen: release candidate
 $ pm merge fix-login
-pm: error: merge refused by plugin freeze: claude-pm is frozen (release candidate); run `pm freeze off` to thaw
+pm: error: merge refused by plugin freeze: servicepm is frozen (release candidate); run `pm freeze off` to thaw
 $ pm freeze off
-claude-pm is not frozen
+servicepm is not frozen
 ```
 
 Tests (`tests/test_plugin_example_freeze.py`) set `PM_DB` and `PM_HOME` to
-temp paths, `pm plugin add` the example with the TTY check bypassed by a
-test-only kernel flag, and drive `cli.main` as the existing CLI tests do.
+temp paths, `pm plugin add` the example with the terminal check skipped by
+`PM_PLUGIN_TRUST=1` (honoured only when `PM_DB` is not the real database;
+`pmtool/plugin_trust.py`, section 5), and run this session with the
+worktree's `bin/pm` in a temp git repository, checking the merge event
+hook's line in the plugins log.
 
 ## 12. Claude-Code-style `hooks.json` bridge
 

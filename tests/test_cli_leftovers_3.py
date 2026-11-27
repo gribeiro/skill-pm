@@ -121,7 +121,7 @@ class SprintStripDuplicatesTest(unittest.TestCase):
 
 
 class EnsureRepoTest(EnsureTestCase):
-    """The detached server gets the CLI's --repo, so /api/code finds a
+    """The detached server gets the CLI's --repo, so /api/x/gitlinks finds a
     project whose repository isn't the cwd."""
 
     def code(self, url, project):
