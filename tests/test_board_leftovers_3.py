@@ -421,6 +421,8 @@ class TestBoardChecksInChrome(unittest.TestCase):
         b.key("Escape")
         b.wait("!document.getElementById('detail').open")
         # And the card menu lists it.
+        b.open("/?project=demo")
+        b.wait("!!document.querySelector('#board .card[data-id=\"%s\"] .card-title')" % child)
         b.js("document.querySelector('#board .card[data-id=\"%s\"] .card-title').focus()" % child)
         b.cdp.call("Input.dispatchKeyEvent", type="keyDown", key="F10", code="F10", windowsVirtualKeyCode=121,
                    modifiers=8)
