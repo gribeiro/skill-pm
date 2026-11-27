@@ -151,7 +151,7 @@ SLUGS = {}
 
 def prepare(conn):
     """Extra demo data the checks below need, on top of board_shots.seed()."""
-    from pmtool import comments, db, relations
+    from pmtool import comments, db, relations, triage
     tasks = db.list_tasks(conn, "demo")
     SLUGS.update({t["slug"][:3]: t["slug"] for t in tasks})
     comments.add_comment(conn, "demo", SLUGS["t05"], "First thought.")
@@ -159,6 +159,8 @@ def prepare(conn):
     comments.add_comment(conn, "demo", SLUGS["t06"], "Only one here.")
     comments.add_comment(conn, "demo", SLUGS["t08"], "A comment on task eight.")
     relations.set_parent(conn, "demo", SLUGS["t09"], SLUGS["t10"])
+    # t01 is done, in the closed (hidden) sprint "Foundations".
+    triage.add_item(conn, "demo", "Found in old work", "Detail.", source="worker", from_task=SLUGS["t01"])
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
@@ -331,6 +333,25 @@ class TestBoardChecksInChrome(unittest.TestCase):
         label = b.js("[...document.querySelectorAll('[role=menuitem]')].filter(x => x.dataset.act === 'parent')[0]"
                      ".textContent")
         self.assertIn("Open parent: ", label)
+        b.key("Escape")
+
+    def test_triage_reaches_a_task_in_a_hidden_closed_sprint(self):
+        b = self.b
+        b.js("localStorage.removeItem('pm-local-board:show-closed')")
+        b.open("/triage?project=demo")
+        b.wait("!!document.querySelector('#triage-pane .triage-task')")
+        title = b.js("import('/core.js').then(c => c.state.tasks.filter(t => t.slug === %r)[0].title)" % SLUGS["t01"])
+        b.js("document.querySelector('#triage-pane .triage-task').click()")
+        b.wait("document.getElementById('detail').open")
+        self.assertEqual(b.js("document.getElementById('detail-title').textContent"), title)
+        b.key("Escape")
+        b.wait("!document.getElementById('detail').open")
+        # The duplicate picker finds it too.
+        b.js("document.querySelector('#triage-pane [data-action=duplicate]').click()")
+        b.wait("!!document.getElementById('rel-picker-q')")
+        b.js("(q => { q.value = %r; q.dispatchEvent(new Event('input')); })(document.getElementById('rel-picker-q'))"
+             % SLUGS["t01"])
+        b.wait("document.getElementById('rel-picker-list').textContent.indexOf(%r) >= 0" % title)
         b.key("Escape")
 
 
