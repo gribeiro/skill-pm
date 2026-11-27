@@ -38,7 +38,7 @@ library only.
 import os
 import re
 
-from pmtool import db, paths
+from pmtool import db, paths, text_mask
 
 BUILTIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "templates", "tasks")
@@ -113,9 +113,13 @@ def parse(text, name, origin="user", path=None):
              "empty")
     if not done_section(body)[0]:
         fail("the body needs a done definition: a '## Done when' section")
+    # Template files are written outside pm (an agent can write one in the
+    # repo): masked when read, like git data (pmtool/secret_columns.py).
+    mask = text_mask.mask_text
+    body = mask(body)
     return {"name": name, "origin": origin, "path": path,
-            "description": fields["description"],
-            "title_prefix": fields.get("title_prefix", ""),
+            "description": mask(fields["description"]),
+            "title_prefix": mask(fields.get("title_prefix", "")),
             "priority": fields.get("priority") or None,
             "owner": fields.get("owner") or None,
             "labels": labels, "body": body + "\n",

@@ -32,6 +32,63 @@ after all, it appends v8; it never edits v7.
   the board), and `db._log` masks every event's data. A new writing
   function in these modules needs an entry in `text_mask.WRITERS` saying
   how it masks (`tests/test_text_mask.py` checks).
+- Every column of every table is classified in `pmtool/secret_columns.py`
+  (`tests/test_secret_columns.py` fails for a column that isn't, so a
+  migration that adds one must say how it is covered):
+  - **text**: masked when written, as above; event data and pref values
+    are masked whoever writes them (settings are never secrets). JSON is
+    masked value by value, dict keys included.
+  - **identifier**: slugs, labels, branch names (`tasks.branch`,
+    `projects.base`), sprint, squad, view, model and project names, squad
+    scope globs, view definitions, model ids, base URLs, key variables,
+    runners and options, pref keys. A secret in one is **refused** for
+    every writer (`text_mask.check_identifier`, a `ValueError`: "this
+    slug looks like it contains a secret (AWS key id), so it was not
+    saved: choose one without it"; the message never shows the value; a
+    400 on the board). Identifiers also catch a lowercased AWS key id.
+    Changing an identifier silently would break what refers to it.
+  - **opaque**: ids, enums, timestamps, numbers, flags, `models.key_hint`.
+  - **external** (`secret_columns.EXTERNAL`): commit subjects read from
+    git (the git links' Code section, `pm review`'s commit list) and the
+    branch names `pm orient` lists are masked when read: git history can't be rewritten; so are task
+    template files (description, title prefix, body), which an agent can
+    write in the repo.
+- Both maskers share the rules in `pmtool/mask_rules.py`: prefixed
+  provider keys (Anthropic `sk-ant-`, OpenAI `sk-`/`sk-proj-`, GitHub
+  `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`, GitLab `glpat-`,
+  Stripe `sk_live_`/`rk_live_`/`sk_test_`, Slack `xox?-`/`xapp-`/webhook
+  URLs, Google `AIza`/`ya29.`, npm `npm_`, PyPI `pypi-AgE`, SendGrid
+  `SG.`, Twilio `SK`+32 hex, DigitalOcean `dop_v1_`, Hugging Face `hf_`,
+  AWS key ids), AWS secret access keys (40 base64 characters named
+  `aws_secret_access_key` or within 300 characters of a key id), the
+  password of a URL (`postgres://app:[masked]@db/app`: only the
+  password), `?token=`-style query values, `password=`/`secret:`/
+  `"token": "..."` assignments whose value looks random (12+ characters
+  of three character classes, or letters with digits; not a path, a
+  word, a dotted or `UPPER_CASE` name, `$VAR`, `<placeholder>` or an
+  example word such as `changeme`), and two private-key body lines alone.
+  Each is checked against `tests/fixtures/task_text_sample.json` (real
+  task text: nothing in it changes) and negative cases in
+  `tests/test_mask_gaps.py`.
+- Before matching, a second look normalises the text: invisible format
+  characters (zero-width spaces and joiners, soft hyphens, bidi marks,
+  BOM) are removed, compatibility forms folded (NFKC: full-width
+  letters), `\uXXXX` and `%XX` escapes of key characters decoded and
+  backslash-newline continuations joined; what it finds is masked in the
+  original text (the whole span, invisible characters included). Plain
+  ASCII text with no escapes skips it. Both maskers stay linear (a
+  300 KB single token is a test).
+- **What masking can't catch.** Masking is a safety net against
+  accidents (an agent pasting what it read), not a barrier against an
+  agent hiding a secret on purpose. Out of reach: a key encoded (base64,
+  hex, HTML entities such as `&#45;`, ROT13, reversed), split across two
+  fields, two writes or two commits, spelled with look-alike letters
+  (a Cyrillic `А` in `AKIA`), cut into pieces shorter than a rule needs,
+  or in a format with no fixed prefix and no telling name (a bare random
+  password); a lowercased AWS key id in free text (only identifiers
+  catch it); file names in a branch's diff; other files in the repo. `pm doctor secrets` finds what got in
+  before (it scans text and identifier columns; `--fix` masks text and
+  leaves identifiers, which it tells you to rename).
 - Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ` (`db.now()`).
 - `pm task drop` (`db.delete_task`) removes the task's comments, task
   favourites and inbox rows; its `task_delete` event counts them

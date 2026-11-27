@@ -32,7 +32,7 @@ def _clean_name(name):
     s = db.slugify(name) if name is not None else ""
     if not s:
         raise ValueError("invalid squad name %r" % (name,))
-    return s
+    return text_mask.check_identifier("squad name", s)
 
 
 def _check_scope(scope):
@@ -44,7 +44,7 @@ def _check_scope(scope):
         if not isinstance(g, str) or not g.strip():
             raise ValueError("scope entries must be non-empty strings, got %r"
                              % (g,))
-        g = _norm_path(g)
+        g = text_mask.check_identifier("squad scope", _norm_path(g))
         if g and g not in out:
             out.append(g)
     return out
