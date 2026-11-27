@@ -439,6 +439,102 @@ MIGRATIONS = [
         REFERENCES milestones(id) ON DELETE SET NULL;
     CREATE INDEX idx_sprints_milestone ON sprints(milestone_id);
     """,
+    # v12: the knowledge base (pmtool/kb.py, docs/kb/design.md). Additive
+    # only, and IF NOT EXISTS so a half-applied copy can't fail it. One
+    # entry per recurring problem or wiki page; its attempts and outcomes
+    # are append-only (kb.py has no function that updates them; a
+    # corrected outcome is a new row whose ``corrects`` names the old one);
+    # kb_history records every change to an entry with before/after.
+    # Provenance columns (writer, author, host, task, run, model,
+    # commit_sha) are filled by pm from the environment and arguments.
+    """
+    CREATE TABLE IF NOT EXISTS kb_entries (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        slug TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'problem'
+            CHECK (kind IN ('problem','page')),
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '[]',
+        removed TEXT,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        UNIQUE (project, slug)
+    );
+    CREATE INDEX IF NOT EXISTS idx_kb_entries_project
+        ON kb_entries(project, removed, updated);
+    CREATE TABLE IF NOT EXISTS kb_attempts (
+        id INTEGER PRIMARY KEY,
+        entry_id INTEGER NOT NULL REFERENCES kb_entries(id)
+            ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        change TEXT NOT NULL,
+        rationale TEXT NOT NULL DEFAULT '',
+        predicted TEXT NOT NULL DEFAULT '',
+        files TEXT NOT NULL DEFAULT '[]',
+        writer TEXT NOT NULL CHECK (writer IN ('user','agent')),
+        author TEXT NOT NULL,
+        host TEXT NOT NULL,
+        task TEXT,
+        run INTEGER,
+        model TEXT,
+        commit_sha TEXT,
+        created TEXT NOT NULL,
+        UNIQUE (entry_id, seq)
+    );
+    CREATE TABLE IF NOT EXISTS kb_outcomes (
+        id INTEGER PRIMARY KEY,
+        attempt_id INTEGER NOT NULL REFERENCES kb_attempts(id)
+            ON DELETE CASCADE,
+        status TEXT NOT NULL
+            CHECK (status IN ('worked','failed','mixed','unknown')),
+        observed TEXT NOT NULL DEFAULT '',
+        corrects INTEGER REFERENCES kb_outcomes(id) ON DELETE CASCADE,
+        writer TEXT NOT NULL CHECK (writer IN ('user','agent')),
+        author TEXT NOT NULL,
+        host TEXT NOT NULL,
+        task TEXT,
+        run INTEGER,
+        model TEXT,
+        commit_sha TEXT,
+        created TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_outcomes_first
+        ON kb_outcomes(attempt_id) WHERE corrects IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_outcomes_corrects
+        ON kb_outcomes(corrects) WHERE corrects IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_kb_outcomes_attempt
+        ON kb_outcomes(attempt_id, id);
+    CREATE TABLE IF NOT EXISTS kb_links (
+        entry_id INTEGER NOT NULL REFERENCES kb_entries(id)
+            ON DELETE CASCADE,
+        task TEXT NOT NULL,
+        created TEXT NOT NULL,
+        PRIMARY KEY (entry_id, task)
+    );
+    CREATE INDEX IF NOT EXISTS idx_kb_links_task ON kb_links(task);
+    CREATE TABLE IF NOT EXISTS kb_history (
+        id INTEGER PRIMARY KEY,
+        entry_id INTEGER NOT NULL REFERENCES kb_entries(id)
+            ON DELETE CASCADE,
+        action TEXT NOT NULL CHECK (action IN
+            ('add','edit','remove','restore','link','unlink')),
+        before TEXT NOT NULL DEFAULT '{}',
+        after TEXT NOT NULL DEFAULT '{}',
+        writer TEXT NOT NULL CHECK (writer IN ('user','agent')),
+        author TEXT NOT NULL,
+        host TEXT NOT NULL,
+        task TEXT,
+        run INTEGER,
+        model TEXT,
+        commit_sha TEXT,
+        created TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_kb_history_entry
+        ON kb_history(entry_id, id);
+    """,
 ]
 
 
