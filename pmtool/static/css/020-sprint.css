@@ -4,7 +4,7 @@
    name is the panel's title; the status is a status badge (soft fill, no
    outline); the stats and the retro are sub-sections under a --line rule
    with sentence-case labels, not another uppercase heading. The burn-up
-   (160-burnup.css) is the last sub-section and spans the strip's width. */
+   (the burnup plugin's burnup.css) is the last sub-section and spans the strip's width. */
 .sprint-strip { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .sprint-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
 .sprint-head h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); margin: 0; overflow-wrap: anywhere; }
