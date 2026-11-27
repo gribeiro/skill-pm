@@ -53,6 +53,7 @@ import shutil
 import sys
 
 from pmtool import cli, db, gitops, model_registry, paths, runs, secrets_store
+from pmtool import transcript_mask
 from pmtool import squad_runtime as sr
 
 KINDS = ("agent", "claude", "codex", "command")
@@ -618,7 +619,11 @@ def cmd_logs(ctx, args):
     lines = raw
     if not args.raw and st.get("format") == "stream-json":
         lines = sr.summarize(raw) or raw
-    lines = _redact(ctx.conn, st.get("model"), lines[-args.lines:])
+    # Masked as one text before the last N are taken (a key block may
+    # cross that cut, or the start of the tail read).
+    lines = transcript_mask.mask_lines(
+        _redact(ctx.conn, st.get("model"), lines),
+        transcript_mask.model_keys(ctx.conn))[-args.lines:]
     return ({"slug": slug, "run": st.get("run"), "transcript": log,
              "raw": bool(args.raw), "lines": lines},
             "\n".join(lines) or "(transcript is empty)")

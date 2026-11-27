@@ -61,6 +61,7 @@ import uuid
 
 from pmtool import db, gitlinks, prefs, requests_store as rs
 from pmtool import squad_runtime as sr
+from pmtool import transcript_mask
 from pmtool import worker_runtime as wr
 
 DEFAULT_MAX_TURNS = 40
@@ -406,9 +407,14 @@ def _size(path):
 
 
 def _fail(conn, project, rid, reason, text="", detail=""):
+    # Quoted from the run's log and stderr: masked before they are cut (the
+    # detail is a log's tail, which may start inside a key block).
+    keys = transcript_mask.model_keys(conn)
+    text = transcript_mask.mask(text or "", keys)
+    detail = transcript_mask.mask(detail or "", keys, inside=None)
     _say(conn, project, rid, "assistant",
-         {"kind": "failed", "reason": reason, "text": (text or "")[:TEXT_KEEP],
-          "detail": (detail or "")[-TEXT_KEEP:]})
+         {"kind": "failed", "reason": reason, "text": text[:TEXT_KEEP],
+          "detail": detail[-TEXT_KEEP:]})
     rs.update_request(conn, project, rid, status="new", pid=None)
 
 
