@@ -10,7 +10,7 @@ import fnmatch
 import json
 import time
 
-from pmtool import db
+from pmtool import db, relations
 
 SQUAD_STATUSES = ("idle", "running", "stopped")
 SQUAD_FIELDS = ("goal", "scope", "status", "lead_session", "lead_pid",
@@ -278,6 +278,7 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
             "escalations": len(escalations),
             "escalation_tasks": [t["slug"] for t in escalations],
             "ready": [t["slug"] for t in ready],
+            "ready_to_close": relations.ready_to_close(tasks),
             "in_progress": [t["slug"] for t in tasks
                             if t["status"] == "in_progress"]}
 

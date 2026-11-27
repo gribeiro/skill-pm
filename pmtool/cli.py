@@ -920,7 +920,8 @@ def _status_all_data(ctx):
         projects.append({
             "name": name, "counts": counts, "open_total": open_total,
             "needs_you": len(mine),
-            "ready": [t["slug"] for t in db.ready_tasks(conn, name)]})
+            "ready": [t["slug"] for t in db.ready_tasks(conn, name)],
+            "ready_to_close": relations.ready_to_close(tasks)})
     projects.sort(key=lambda p: (-p["needs_you"],
                                  -p["counts"]["in_progress"], p["name"]))
     needs_you.sort(key=_needs_rank)
@@ -959,8 +960,11 @@ def _cmd_status_all(ctx, args):
         lines.append("Escalations (waiting on the PM): " + ", ".join(
             "%s/%s" % (t["project"], t["slug"]) for t in data["escalations"]))
     for p in data["projects"]:
-        lines.append("%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
-                                           len(p["ready"])))
+        line = "%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
+                                     len(p["ready"]))
+        if p["ready_to_close"]:
+            line += "; ready to close: " + ", ".join(p["ready_to_close"])
+        lines.append(line)
     if data["quiet"]:
         lines.append("Quiet: " + ", ".join(data["quiet"]))
     return data, "\n".join(lines)
