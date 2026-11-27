@@ -32,8 +32,8 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
 ## Install
 
 ```sh
-git clone https://github.com/gribeiro/claude-pm.git
-cd claude-pm
+git clone https://github.com/gribeiro/service-pm.git
+cd service-pm
 ./install.sh
 ```
 
