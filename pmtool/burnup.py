@@ -257,9 +257,12 @@ def burnup(conn, project, sprint=None, now=None):
         end = int(now if now is not None else
                   datetime.now(timezone.utc).timestamp())
     end = max(end, start)
-    # Tasks done as duplicates (pmtool.relations) were never in scope.
+    # Tasks done as duplicates (pmtool.relations) were never in scope; one
+    # reopened (not done, still a duplicate_of) counts again, as in the
+    # sprint strip (static/sprint.js).
     tasks = db.list_tasks(conn, project)
-    dups = {t["id"] for t in tasks if t.get("duplicate_of")}
+    dups = {t["id"] for t in tasks
+            if t.get("duplicate_of") and t["status"] == "done"}
     events = [e for e in events if e["task_id"] not in dups]
     points, step = series(name, start, end, events,
                           [t for t in tasks if t["id"] not in dups], skip,

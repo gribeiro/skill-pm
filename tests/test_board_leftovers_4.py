@@ -480,6 +480,27 @@ class TestTagsEllipsizeInChrome(unittest.TestCase):
                 self.assertTrue(clipped)
 
 
+class TestBurnupCountsAReopenedDuplicate(unittest.TestCase):
+    """A task marked a duplicate (done) is out of the burn-up's scope, as it
+    is out of the sprint strip's; reopened, both count it again
+    (static/sprint.js leaves out only duplicates that are done)."""
+
+    def test_reopened(self):
+        from pmtool import burnup, db, relations
+        conn = db.connect(":memory:")
+        self.addCleanup(conn.close)
+        db.upsert_project(conn, "demo")
+        db.add_sprint(conn, "demo", "Sprint 1")
+        for slug in ("orig", "copy", "other"):
+            db.add_task(conn, "demo", slug, slug.title(), sprint="Sprint 1")
+        db.start_sprint(conn, "demo", "Sprint 1")
+        relations.relate(conn, "demo", "copy", "duplicate", "orig", force=True)
+        self.assertEqual(burnup.burnup(conn, "demo")["totals"]["scope"], 2)
+        db.update_task(conn, "demo", "copy", status="backlog")  # reopened, still a duplicate_of
+        self.assertEqual(db.get_task(conn, "demo", "copy")["duplicate_of"], "orig")
+        self.assertEqual(burnup.burnup(conn, "demo")["totals"]["scope"], 3)
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;

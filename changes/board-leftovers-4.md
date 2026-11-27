@@ -13,3 +13,4 @@
 - Phone: the bulk confirm row puts its question on its own line and Cancel, then the primary Move, together at the right of the next one (`static/css/493-phone-bulk-confirm.css`).
 - `pm sprint add` says "added Sprint 9 (planned)", not "added sprint Sprint 9 (planned)" (a name without the word still reads "added sprint S2").
 - Board chips: a long project, sprint or squad tag now ends with an ellipsis instead of being cut mid-letter: the shared tag rule (`static/css/002-chips.css`) is an inline block, as the label chip already was.
+- Burn-up: a duplicate that was reopened (no longer done) is in scope again, as the sprint strip already counted it; only duplicates that are done stay out (`pmtool/burnup.py`).
