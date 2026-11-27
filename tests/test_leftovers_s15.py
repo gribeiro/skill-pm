@@ -410,5 +410,129 @@ class TestHandlerErrorsMasked(_tc.CLITestCase):
         self.assertIn("no task 'fix-login-2fa'", err)
 
 
+# ------------------------------------------------------------ deleting a sprint: views and snoozes
+
+class TestSprintDeleteViewsAndSnoozes(_tc.CLITestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.make_repo("demo")
+        self.P = ("-p", "demo", "--repo", self.repo)
+        self.ok(*self.P, "task", "add", "a", "A")
+        self.ok(*self.P, "sprint", "add", "Next")
+        self.ok(*self.P, "sprint", "add", "After")
+
+    def conn(self):
+        from pmtool import db
+        c = db.connect()
+        self.addCleanup(c.close)
+        return c
+
+    def snoozed(self, title):
+        item = self.j(*self.P, "triage", "add", title, "--detail", "Seen in CI")
+        iid = item.get("id") or item["item"]["id"]
+        self.ok(*self.P, "triage", "snooze", str(iid), "--until", "next-sprint")
+        return iid
+
+    def item(self, iid):
+        from pmtool import triage
+        return triage.get_item(self.conn(), "demo", iid)
+
+    def test_views_reported_snoozes_moved(self):
+        self.ok(*self.P, "view", "add", "Next up", "--definition", json.dumps({"sprint": "Next"}))
+        self.ok(*self.P, "view", "add", "All", "--definition", json.dumps({"sprint": ""}))
+        iid = self.snoozed("Flaky test")
+        self.assertEqual(self.item(iid)["snoozed_until"], "sprint:Next")
+        out = self.j(*self.P, "sprint", "delete", "Next")
+        self.assertEqual([v["name"] for v in out["views"]], ["Next up"])
+        self.assertEqual(out["snoozes"], {"moved": [iid], "until": "After", "woke": []})
+        it = self.item(iid)
+        self.assertEqual((it["status"], it["snoozed_until"]), ("snoozed", "sprint:After"))
+        # The view is left as it was.
+        from pmtool import views
+        self.assertEqual(views.find_view(self.conn(), "demo", "Next up")["definition"], {"sprint": "Next"})
+        from pmtool import db
+        ev = [e for e in db.list_events(self.conn(), "demo", limit=20) if e["kind"] == "triage_snooze"][0]
+        self.assertEqual((ev["data"]["until"], ev["data"]["moved_from"]), ("sprint:After", "Next"))
+
+    def test_text_output(self):
+        self.ok(*self.P, "view", "add", "Next up", "--definition", json.dumps({"sprint": "Next"}))
+        iid = self.snoozed("Flaky test")
+        text = self.ok(*self.P, "sprint", "delete", "Next")
+        self.assertIn("saved view 'Next up' still picks it (left as it is; the board shows the sprint as deleted)", text)
+        self.assertIn("triage #%d snoozed until it starts: now until After starts" % iid, text)
+
+    def test_woken_when_no_planned_sprint_is_left(self):
+        self.ok(*self.P, "sprint", "delete", "After")
+        iid = self.snoozed("Flaky test")
+        out = self.j(*self.P, "sprint", "delete", "Next")
+        self.assertEqual(out["snoozes"], {"moved": [], "until": None, "woke": [iid]})
+        it = self.item(iid)
+        self.assertEqual((it["status"], it["stored_status"], it["snoozed_until"]), ("new", "new", None))
+        text_ev = [e for e in __import__("pmtool.db", fromlist=["db"]).list_events(self.conn(), "demo", limit=20)
+                   if e["kind"] == "triage_reopen"][0]
+        self.assertEqual(text_ev["data"]["moved_from"], "Next")
+
+    def test_other_snoozes_untouched(self):
+        iid = self.snoozed("Flaky test")
+        self.ok(*self.P, "sprint", "delete", "After")
+        self.assertEqual(self.item(iid)["snoozed_until"], "sprint:Next")
+
+
+class TestSprintGoneBoardSource(unittest.TestCase):
+    def test_wiring(self):
+        self.assertIn("ui.keepMissingSprint(gone)", read("board.js"))
+        self.assertIn("ui.missingSprint()", read("sprint.js"))
+        self.assertIn('" (deleted)"', read("board.js"))
+        self.assertIn("deletedText(label, r || {})", read("sprint-delete.js"))
+
+
+def prepare_gone(conn):
+    from pmtool import db, triage, views
+    demo_extras(conn)
+    db.add_sprint(conn, "demo", "Spare")
+    db.add_sprint(conn, "demo", "Later still")
+    views.add_view(conn, "demo", "Spare view", {"sprint": "Spare"})
+    item = triage.add_item(conn, "demo", "Flaky test", "Seen in CI")
+    with conn:  # "the next sprint" when Spare was the first planned one
+        triage._set(conn, item["id"], status="snoozed", snoozed_until="sprint:Spare")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSprintGoneInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=20, prepare=prepare_gone)
+
+    def test_delete_then_apply_the_view(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.js("(() => { const s = document.getElementById('sprint'); s.value = 's:Spare';"
+             " s.dispatchEvent(new Event('change')); return 1; })()")
+        b.wait("!document.getElementById('sprint-delete').hidden")
+        b.js("document.querySelector('#sprint-delete [data-act=ask]').click(), 1")
+        b.wait("!!document.querySelector('#sprint-delete [data-act=yes]')")
+        b.js("document.querySelector('#sprint-delete [data-act=yes]').click(), 1")
+        said = b.wait("(t => t.includes('Deleted') && t)(document.getElementById('announcer').textContent)")
+        self.assertIn("Saved view “Spare view” still picks it.", said)
+        self.assertIn("1 triage item snoozed until it started now waits for Later.", said)
+        b.wait("![...document.getElementById('sprint').options].map(o => o.value).includes('s:Spare')")
+        # The view: the picker and the strip say the sprint was deleted.
+        b.js("document.activeElement.blur(), 1")  # focus went to the Sprint picker
+        b.key("v")
+        b.wait("!document.getElementById('views-pop').hidden")
+        b.js("[...document.querySelectorAll('.views-item')].find(n => n.textContent.includes('Spare view')).click(), 1")
+        b.wait("document.getElementById('sprint').value === 's:Spare'")
+        self.assertEqual(b.js("document.getElementById('sprint').selectedOptions[0].textContent"), "Spare (deleted)")
+        self.assertEqual(b.js("document.getElementById('sprint-name').textContent"), "Spare")
+        self.assertEqual(b.js("document.getElementById('sprint-status').textContent"), "deleted")
+        self.assertEqual(b.js("document.querySelectorAll('#board .card').length"), 0)
+        self.assertFalse(b.js("document.querySelector('.views-mod') && !document.querySelector('.views-mod').hidden"))
+        b.shot("s15-view-deleted-sprint")
+        # Another sprint ends it; a stale link to a missing sprint still falls back.
+        b.open("/?project=demo&d=sp:Nowhere")
+        self.assertNotEqual(b.js("document.getElementById('sprint').value"), "s:Nowhere")
+
+
 if __name__ == "__main__":
     unittest.main()
