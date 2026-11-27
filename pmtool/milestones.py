@@ -16,7 +16,7 @@ tasks moved on at its close, so each task counts once, where it is now.
 
 Every write is one transaction with one event (``milestone_add``,
 ``milestone_update``, ``milestone_close``, ``milestone_reopen``,
-``milestone_remove``, ``sprint_milestone``), whose data names the
+``milestone_remove``, ``milestone_move``, ``sprint_milestone``), whose data names the
 milestone (and sprint) by name. Functions take the connection first and
 raise ValueError (bad value) or KeyError (unknown name). Names and goals are
 masked for agents (:mod:`pmtool.text_mask`, ``writer=``). Standard library
@@ -368,6 +368,61 @@ def remove_milestone(conn, project, name):
                 {"milestone": m["name"], "sprints": names})
     m["sprints"] = names
     return m
+
+
+def move_milestone(conn, project, name, before=None, after=None, top=False,
+                   bottom=False):
+    """Move milestone ``name`` just before or just after milestone
+    ``before``/``after`` (names), or to the top or the bottom: exactly one
+    of the four. Lists show open milestones first, each group by position,
+    so moving one next to a milestone of the other status changes only
+    its place among its own group. The project's positions are rewritten
+    1..n in the new order. Returns the milestone plus ``moved`` (False when
+    it was already there: nothing is written). One ``milestone_move``
+    event ``{milestone, before|after: name, or top|bottom: true,
+    position}``."""
+    m = require(conn, project, name)
+    picks = [k for k, v in (("before", before), ("after", after),
+                            ("top", top), ("bottom", bottom))
+             if v not in (None, False, "")]
+    if len(picks) != 1:
+        raise ValueError("say where to move it: exactly one of before, "
+                         "after, top or bottom")
+    rows = conn.execute("SELECT id, name FROM milestones WHERE project = ?"
+                        " ORDER BY position, id", (project,)).fetchall()
+    order = [r["id"] for r in rows if r["id"] != m["id"]]
+    data = {"milestone": m["name"]}
+    if top:
+        order.insert(0, m["id"])
+        data["top"] = True
+    elif bottom:
+        order.append(m["id"])
+        data["bottom"] = True
+    else:
+        other = require(conn, project, before if before else after)
+        if other["id"] == m["id"]:
+            raise ValueError("can't move milestone %r next to itself"
+                             % m["name"])
+        at = order.index(other["id"]) + (0 if before else 1)
+        order.insert(at, m["id"])
+        data["before" if before else "after"] = other["name"]
+    old = [r["id"] for r in rows]
+    out = dict(m)
+    out["moved"] = order != old
+    if not out["moved"]:
+        return out
+    ts = db.now()
+    with conn:
+        for i, mid in enumerate(order, 1):
+            conn.execute("UPDATE milestones SET position = ? WHERE id = ?",
+                         (i, mid))
+        conn.execute("UPDATE milestones SET updated = ? WHERE id = ?",
+                     (ts, m["id"]))
+        data["position"] = order.index(m["id"]) + 1
+        db._log(conn, project, "milestone_move", None, data)
+    out = get_by_id(conn, project, m["id"])
+    out["moved"] = True
+    return out
 
 
 def set_sprint_milestone(conn, project, sprint, milestone):

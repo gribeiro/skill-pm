@@ -99,6 +99,7 @@ WRITERS = {
     "pmtool.milestones.close_milestone": "no free text",
     "pmtool.milestones.reopen_milestone": "no free text",
     "pmtool.milestones.remove_milestone": "no free text",
+    "pmtool.milestones.move_milestone": "no free text (positions)",
     "pmtool.milestones.set_sprint_milestone": "no free text",
     # Identifiers: a secret is refused (check_identifier), for every
     # writer; see pmtool/secret_columns.py for every column.

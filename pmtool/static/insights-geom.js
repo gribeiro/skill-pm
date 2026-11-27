@@ -20,7 +20,8 @@ export function dur(seconds) {
 }
 
 // Coarse duration for axis ticks and sentences: "41m", "2h 5m" (no seconds
-// past a minute).
+// past a minute), and from 48 hours on days: "9d", "2d 12h" (no minutes),
+// not "216h".
 export function durShort(seconds) {
   if (seconds === null || seconds === undefined) return "–";
   var s = Math.round(seconds);
@@ -29,6 +30,7 @@ export function durShort(seconds) {
   if (m < 60) return m + "m";
   var h = Math.floor(m / 60);
   m %= 60;
+  if (h >= 48) return h % 24 ? Math.floor(h / 24) + "d " + (h % 24) + "h" : h / 24 + "d";
   return m ? h + "h " + m + "m" : h + "h";
 }
 

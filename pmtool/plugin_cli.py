@@ -666,6 +666,24 @@ def cmd_doctor(ctx, args):
         if name in wanted and p.manifest is not None:
             for msg in keys_mod.clashes(p.manifest, p.root, reserved):
                 problem(p, "key_clash", msg)
+    # Board pages that are the board's own, or another plugin's
+    # (pmtool/plugins/pages.py).
+    from pmtool.plugins import pages as pages_mod
+    builtin_pages, page_owner = pages_mod.builtin_paths(), {}
+    for name in list(k.order or sorted(k.plugins)):
+        p = k.plugins.get(name)
+        if name not in wanted or p is None or p.manifest is None:
+            continue
+        for msg in pages_mod.clashes(p.manifest, builtin_pages):
+            problem(p, "page_clash", msg)
+        for pg in pages_mod.declared(p.manifest):
+            if pg in builtin_pages:
+                continue
+            if pg in page_owner:
+                problem(p, "page_clash", "page %s is also plugin %s's; %s "
+                        "keeps it" % (pg, page_owner[pg], page_owner[pg]))
+            else:
+                page_owner[pg] = name
     conflicts = _conflicts(k, wanted, builtins)
     for c in conflicts:
         problems.append({"plugin": c["plugins"][-1], "origin": None,
