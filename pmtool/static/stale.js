@@ -11,6 +11,11 @@
 //   updated" is announced. Until it is safe, a small note "A new version of
 //   the board is ready" with a Reload button shows; the page reloads once
 //   it becomes safe.
+// * Typed text: only what the user typed (trusted input events) and differs
+//   from what the field held before, never what scripts set (a combobox
+//   label, the search from the URL, a restored draft). It stops counting
+//   when emptied or on "pm-draft-saved" from the field or its form. Not
+//   drafts: comboboxes and data-draft="none" fields.
 // * /api/build says `stale` (the files on disk moved on and nothing
 //   restarted the server), or an API route the page asked for answers 404
 //   "not found: /api/..." -> after a grace period (a merge restarts the
@@ -37,7 +42,7 @@
   var timer = null, dueAt = 0, failures = 0, checking = false;
   var safeTimer = null, reloading = false;
   var lastInput = 0, pointerDown = false, dragging = false;
-  var baseline = new Map(); // field -> value it had when the page loaded
+  var edited = new Map(); // field the user typed in -> its text before that
 
   // ---------------------------------------------------------- storage
 
@@ -128,19 +133,14 @@
     for (var i = 0; i < menus.length; i++) if (shown(menus[i])) return true;
     if (document.querySelector('[aria-haspopup]:not([aria-haspopup="dialog"])[aria-expanded="true"],' +
                                ' #filters-toggle[aria-expanded="true"]')) return true;
-    try { if (document.querySelector(":popover-open")) return true; } catch (e) { /* old browser */ }
+    try { if (document.querySelector(":popover-open")) return true; } catch (e) { /* old */ }
     return false;
   }
 
   function formFocused() {
     var a = document.activeElement;
-    if (!a || a === document.body || !a.matches) return false;
-    if (a.isContentEditable || a.matches("textarea, select")) return true;
-    return a.tagName === "INPUT" && TEXT_TYPES.test(a.type);
-  }
-
-  function fields() {
-    return document.querySelectorAll("input, textarea, [contenteditable]");
+    return !!(a && a !== document.body && a.matches && (a.isContentEditable || a.matches("textarea, select") ||
+              (a.tagName === "INPUT" && TEXT_TYPES.test(a.type))));
   }
 
   function valueOf(f) {
@@ -149,24 +149,33 @@
     return f.value;
   }
 
-  // Text in a field that wasn't there when the page loaded (a search kept
-  // in the URL doesn't count; clearing a field makes it safe again).
-  function typed() {
-    var list = fields();
-    for (var i = 0; i < list.length; i++) {
-      var f = list[i], v = valueOf(f);
-      if (!v || f.closest("dialog:not([open])") || !shown(f)) continue;
-      if (v !== (baseline.get(f) || "")) return true;
-    }
-    return false;
+  // A field whose typed text is a draft (see the top of the file).
+  function draftField(f) {
+    return !!(f && f.matches && (f.isContentEditable || f.matches("textarea, input")) &&
+              valueOf(f) !== null && !f.closest('[role="combobox"], [data-draft="none"]'));
   }
 
-  function snapshot() {
-    var list = fields();
-    for (var i = 0; i < list.length; i++) {
-      var v = valueOf(list[i]);
-      if (v) baseline.set(list[i], v);
-    }
+  function edit(e) {
+    var f = e.target;
+    if (!e.isTrusted || edited.has(f) || !draftField(f)) return;
+    edited.set(f, e.type === "beforeinput" ? valueOf(f) || "" : ""); // no beforeinput: ""
+  }
+
+  // The fields holding text the user typed and hasn't saved, now shown.
+  function typedFields() {
+    var out = [];
+    edited.forEach(function (was, f) {
+      if (!f.isConnected) { edited.delete(f); return; }
+      var v = valueOf(f);
+      if (!v || v === was || f.closest("dialog:not([open])") || !shown(f)) return;
+      out.push(f);
+    });
+    return out;
+  }
+
+  function typed() { return typedFields().length > 0; }
+  function saved(e) {
+    edited.forEach(function (was, f) { if (e.target === f || e.target.contains(f)) edited.delete(f); });
   }
 
   // ---------------------------------------------------------- reload
@@ -186,9 +195,7 @@
     var b = document.getElementById("board");
     if (b) s.scroll["#board"] = [b.scrollLeft, b.scrollTop];
     var lanes = document.querySelectorAll(".lane[data-status]");
-    for (var i = 0; i < lanes.length; i++) {
-      s.scroll["lane:" + lanes[i].dataset.status] = [lanes[i].scrollLeft, lanes[i].scrollTop];
-    }
+    for (var i = 0; i < lanes.length; i++) s.scroll["lane:" + lanes[i].dataset.status] = [lanes[i].scrollLeft, lanes[i].scrollTop];
     var sprint = document.getElementById("sprint");
     if (sprint && !document.getElementById("sprint-wrap").hidden) s.sprint = sprint.value;
     s.toggles = {};
@@ -226,12 +233,9 @@
     var waited = 0;
     (function wait() {
       var live = document.getElementById("live");
-      if (!(live && live.dataset.state === "live") && waited < 10000) {
-        waited += 100;
-        setTimeout(wait, 100);
-        return;
-      }
-      apply(s);
+      if ((live && live.dataset.state === "live") || waited >= 10000) return apply(s);
+      waited += 100;
+      setTimeout(wait, 100);
     })();
   }
 
@@ -270,8 +274,7 @@
   function say(msg) {
     var n = document.getElementById("announcer");
     if (!n) return;
-    n.textContent = "";
-    setTimeout(function () { n.textContent = msg; }, 60);
+    n.textContent = ""; setTimeout(function () { n.textContent = msg; }, 60);
   }
 
   // ---------------------------------------------------------- notes
@@ -284,12 +287,10 @@
     var text = document.createElement("span");
     text.textContent = "A new version of the board is ready.";
     var btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "primary";
+    btn.type = "button"; btn.className = "primary";
     btn.textContent = "Reload";
     btn.addEventListener("click", reload);
-    note.appendChild(text);
-    note.appendChild(btn);
+    note.append(text, btn);
     document.body.appendChild(note);
   }
 
@@ -300,8 +301,7 @@
     banner.setAttribute("role", "alert");
     var code = document.createElement("code");
     code.textContent = "pm serve --ensure";
-    banner.appendChild(document.createTextNode("The board server is out of date; run "));
-    banner.appendChild(code);
+    banner.append(document.createTextNode("The board server is out of date; run "), code);
     var top = document.querySelector("header.top");
     if (top) top.insertAdjacentElement("afterend", banner);
     else document.body.insertBefore(banner, document.body.firstChild);
@@ -310,16 +310,14 @@
 
   function hideBanner() {
     if (!banner) return;
-    banner.remove();
-    banner = null;
+    banner.remove(); banner = null;
     document.documentElement.classList.remove("pm-stale");
   }
 
   // ---------------------------------------------------------- wiring
 
   function isRouteMissing(url) {
-    // Only 404s for a route this server doesn't know ("not found: /api/..."),
-    // not for a task or project that's gone.
+    // Only 404s for a route this server doesn't know, not for a task that's gone.
     return url.origin === window.location.origin &&
       url.pathname.indexOf("/api/") === 0 && url.pathname !== "/api/info" &&
       url.pathname !== "/api/build";
@@ -342,21 +340,17 @@
     return p;
   };
 
-  function active() { lastInput = Date.now(); }
+  function active(e) { lastInput = Date.now(); if (e && e.type === "input") edit(e); }
   ["keydown", "input", "wheel", "pointermove", "touchstart", "scroll"].forEach(function (k) {
     window.addEventListener(k, active, { capture: true, passive: true });
   });
   window.addEventListener("pointerdown", function () { active(); pointerDown = true; }, true);
-  ["pointerup", "pointercancel"].forEach(function (k) {
-    window.addEventListener(k, function () { pointerDown = false; }, true);
-  });
+  ["pointerup", "pointercancel"].forEach(function (k) { window.addEventListener(k, function () { pointerDown = false; }, true); });
   window.addEventListener("dragstart", function () { dragging = true; }, true);
-  ["dragend", "drop"].forEach(function (k) {
-    window.addEventListener(k, function () { dragging = false; }, true);
-  });
+  ["dragend", "drop"].forEach(function (k) { window.addEventListener(k, function () { dragging = false; }, true); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
-  // Deferred modules have run (and filled the search from the URL) by now.
-  document.addEventListener("DOMContentLoaded", snapshot);
+  window.addEventListener("beforeinput", edit, true);
+  document.addEventListener("pm-draft-saved", saved);
   window.pmBoardRefresh = { safeReason: safeReason, check: check };
 
   restore();
