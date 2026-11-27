@@ -91,12 +91,18 @@ class TestPhoneOnlyShownLaneSetsHeight(unittest.TestCase):
         self.assertIn("@media (max-width: 640px) {", css)
         rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css.split("@media (max-width: 640px) {", 1)[1])
         lanes = [r for r in rules if "> .swimlane" not in r[0]]
+        cells = [r for r in rules if "> .swimlane" in r[0]]
         self.assertEqual(len(lanes), 1)
+        self.assertEqual(len(cells), 1)
         for s in PHONE_LANES:
             self.assertIn('#board:not([data-layout="list"])[data-phone-lane="%s"] > .lane:not(.%s)' % (s, s),
                           lanes[0][0])
+            self.assertIn('#board:not([data-layout="list"])[data-phone-lane="%s"] > .swimlane > .lane:not(.%s)'
+                          % (s, s), cells[0][0])
         self.assertIn("contain: size", lanes[0][1])
         self.assertIn("align-self: stretch", lanes[0][1])
+        self.assertIn("contain: size", cells[0][1])
+        self.assertIn("overflow: clip", cells[0][1])
 
 
 if os.environ.get("PM_BROWSER_TESTS") == "1":
@@ -189,6 +195,23 @@ if os.environ.get("PM_BROWSER_TESTS") == "1":
             m = cdp.evaluate(PHONE_MEASURE)
             self.assertEqual((m["cur"], m["status"]), ("review", "review"), m)
             self.assertLessEqual(m["boardH"] - m["laneH"], 12, m)
+
+        def test_swimlane_rows_take_the_shown_cells_height(self):
+            for theme in ("light", "dark"):
+                for project, status in ((_qa.FEW, "done"), (_qa.FEW, "backlog"), (_qa.LONG, "review")):
+                    with self.subTest(theme=theme, project=project, lane=status):
+                        _phone(project, theme, {"group": "priority"})
+                        m = _pick(status)
+                        self.assertTrue(m["rows"], m)
+                        for r in m["rows"]:
+                            self.assertEqual(r["status"], status, r)
+                            self.assertLessEqual(r["maxOther"], r["h"] + 1, r)
+                            if not r["cards"]:
+                                self.assertLess(r["h"], 60, "a tall empty cell: %s" % r)
+            # The FEW seed has a row with no Done card but a Backlog one:
+            # the case that showed a tall empty box.
+            _phone(_qa.FEW, display={"group": "priority"})
+            self.assertTrue(any(not r["cards"] for r in _pick("done")["rows"]))
 
         def test_list_layout_is_unchanged(self):
             # Stacked lanes, each as tall as its cards: none contained.
