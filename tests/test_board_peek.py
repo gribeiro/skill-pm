@@ -36,6 +36,9 @@ class TestWiring(unittest.TestCase):
         self.assertNotIn("import ", content)
         self.assertTrue(content.startswith("// PM local board:"))
         self.assertTrue(self.js.startswith("// PM local board:"))
+        # The DOM for a model lives in peek-view.js.
+        self.assertIn("export function buildPeek(m, t)", board_files.read("peek-view.js"))
+        self.assertIn('import { buildPeek } from "/peek-view.js";', self.js)
 
     def test_space_hold_and_tap(self):
         js = self.js
