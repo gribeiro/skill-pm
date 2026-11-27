@@ -60,6 +60,7 @@ with a reminder; then it fails and its last text is shown. Standard
 library only.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -205,6 +206,25 @@ def write_state(project, rid, data):
     with open(path + ".tmp", "w") as f:
         json.dump(data, f, indent=2, sort_keys=True)
     os.replace(path + ".tmp", path)
+
+
+@contextlib.contextmanager
+def _state_lock(project, rid):
+    """An ``flock`` on the request's state file, for a check-then-act on it
+    that another process (the board server, a ``pm request`` command) may
+    run at the same time. Nothing where ``fcntl`` is missing."""
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - not on macOS or Linux
+        yield
+        return
+    os.makedirs(_dir(project), exist_ok=True)
+    with open(os.path.join(_dir(project), "%d.lock" % rid), "a") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 def _last_run(st):
@@ -401,6 +421,7 @@ def record_questions(conn, project, rid, data):
     return {"message": m["id"], "round": n + 1}
 
 
+@db.atomic  # task_slugs is read, extended and written back
 def record_result(conn, project, rid, data):
     req = rs.get_request(conn, project, rid)
     res = clean_result(conn, project, req, data)
@@ -635,56 +656,66 @@ def total_cost(st):
 
 
 def reconcile(conn, project, rid, hint=None, db_path=None):
-    """Notice that the request's run ended and record how. Idempotent."""
-    with _LOCK:
-        req = rs.get_request(conn, project, rid)
-        st = read_state(project, rid)
-        run = _last_run(st)
-        if not run or run.get("done"):
-            return
-        if _running(run):
-            return
-        ex = _exit_info(run)
-        code = ex.get("returncode")
-        summary, _ = _segment(run)
-        run.update(done=True, ended=ex.get("ended") or db.now(), exit=code,
-                   signal=ex.get("signal"), stop=sr.stop_reason(summary))
-        cost, _ = total_cost(st)
-        write_state(project, rid, st)
-        msgs = [m for m in _messages(conn, project, rid)
-                if m["id"] > run.get("mark", 0)]
-        outcome = [m for m in msgs if m["kind"] in OUTCOMES]
-        if cost is not None:
-            rs.update_request(conn, project, rid, cost_usd=cost)
-        if outcome:
-            rs.update_request(conn, project, rid, pid=None)
-            return
-        stop = run["stop"]
-        if stop == "max_turns":
-            reason = "turns"
-        elif stop == "budget":
-            reason = "budget"
-        elif summary is None:
-            reason = "crash" if code not in (None, 0) or ex.get("signal") \
-                or _err_tail(run["err"]).strip() else "lost"
-        elif stop is not None:
-            reason = "crash"
-        else:
-            reason = "malformed"
-        text = _last_text(run["log"], run.get("offset"))
-        if reason == "malformed" and run.get("kind") != "nudge":
-            _resume(conn, project, rid, "nudge", nudge_message(project, rid),
-                    hint, db_path)
-            return
-        lines = [exit_line(ex)]
-        if reason == "turns":
-            lines.append("turn cap: %d turns" % run.get("max_turns", 0))
-        elif reason == "budget":
-            lines.append("budget cap: $%s" % run.get("budget_usd"))
-        tail = _err_tail(run["err"]).strip("\n")
-        if tail:
-            lines.append(tail)
-        _fail(conn, project, rid, reason, text, "\n".join(lines))
+    """Notice that the request's run ended and record how. Idempotent,
+    also across processes: the run is settled under the state file's lock,
+    so when the board and a ``pm request`` command notice the same end,
+    one records it and the other finds it settled by another process."""
+    rs.get_request(conn, project, rid)  # KeyError for an unknown request
+    run = _last_run(read_state(project, rid))
+    if not run or run.get("done") or _running(run):
+        return  # the common case, without taking the lock
+    with _LOCK, _state_lock(project, rid):
+        _reconcile(conn, project, rid, hint, db_path)
+
+
+def _reconcile(conn, project, rid, hint, db_path):
+    st = read_state(project, rid)  # again, under the lock
+    run = _last_run(st)
+    if not run or run.get("done"):
+        return  # settled by another process
+    if _running(run):
+        return
+    ex = _exit_info(run)
+    code = ex.get("returncode")
+    summary, _ = _segment(run)
+    run.update(done=True, ended=ex.get("ended") or db.now(), exit=code,
+               signal=ex.get("signal"), stop=sr.stop_reason(summary))
+    cost, _ = total_cost(st)
+    write_state(project, rid, st)
+    msgs = [m for m in _messages(conn, project, rid)
+            if m["id"] > run.get("mark", 0)]
+    outcome = [m for m in msgs if m["kind"] in OUTCOMES]
+    if cost is not None:
+        rs.update_request(conn, project, rid, cost_usd=cost)
+    if outcome:
+        rs.update_request(conn, project, rid, pid=None)
+        return
+    stop = run["stop"]
+    if stop == "max_turns":
+        reason = "turns"
+    elif stop == "budget":
+        reason = "budget"
+    elif summary is None:
+        reason = "crash" if code not in (None, 0) or ex.get("signal") \
+            or _err_tail(run["err"]).strip() else "lost"
+    elif stop is not None:
+        reason = "crash"
+    else:
+        reason = "malformed"
+    text = _last_text(run["log"], run.get("offset"))
+    if reason == "malformed" and run.get("kind") != "nudge":
+        _resume(conn, project, rid, "nudge", nudge_message(project, rid),
+                hint, db_path)
+        return
+    lines = [exit_line(ex)]
+    if reason == "turns":
+        lines.append("turn cap: %d turns" % run.get("max_turns", 0))
+    elif reason == "budget":
+        lines.append("budget cap: $%s" % run.get("budget_usd"))
+    tail = _err_tail(run["err"]).strip("\n")
+    if tail:
+        lines.append(tail)
+    _fail(conn, project, rid, reason, text, "\n".join(lines))
 
 
 def nudge_message(project, rid):

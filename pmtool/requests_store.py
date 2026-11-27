@@ -123,6 +123,7 @@ def list_requests(conn, project, status=None):
     return [_dict(r) for r in rows]
 
 
+@db.atomic  # changes read and written under one lock
 def update_request(conn, project, request_id, writer=None, via=None,
                    extra=None, **fields):
     """Set any of ``FIELDS`` (status, reply, task_slugs, session_id, pid,

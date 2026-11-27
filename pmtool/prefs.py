@@ -125,6 +125,7 @@ def get_pref(conn, key, project=None, default=None):
     return get_prefs(conn, project).get(key, default)
 
 
+@db.atomic  # the unchanged check and the write: one event per change
 def set_pref(conn, scope, key, value, project=None):
     """Store ``value`` (JSON-serialisable, at most 16 KiB) for ``key`` at
     ``scope``; ``None`` deletes it (see :func:`unset_pref`). Returns the
