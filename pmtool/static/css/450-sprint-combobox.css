@@ -66,7 +66,7 @@ label.filter .combo { max-width: 46vw; }
   display: flex; align-items: center; gap: var(--space-2); min-height: 32px;
   padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--fg); cursor: pointer;
 }
-.combo-opt[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--focus); }
+.combo-opt[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset var(--bar-current-w) 0 0 var(--focus); }
 .combo-opt[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .combo-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .combo-opt.is-current .combo-label { font-weight: var(--weight-semibold); }

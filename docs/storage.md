@@ -180,6 +180,7 @@ after all, it appends v8; it never edits v7.
 | sub-tasks and links (v8) | `tasks.parent`, `task_relations` | `pmtool/relations.py` (`set_parent`, `relate`, `unrelate`; `db.delete_task` makes sub-tasks top level) |
 | triage queue (v9) | `triage` | `pmtool/triage.py` (`add_item`, `list_items`, `accept`, `decline`, `duplicate`, `snooze`, `reopen`; `db.delete_task` clears items' links to the task, counted as `triage_items`) |
 | manual order (v10) | `tasks.rank` | `pmtool/ranking.py` (`move`, `move_before`, `move_after`, `move_to_top`, `move_to_bottom`; a REAL per project, midpoint inserts, a rebalance when a gap gets too small; `db.add_task` puts a new task at the bottom of its priority group) |
+| knowledge base (v12) | `kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history` | `pmtool/kb.py` (see below; design in `docs/kb/design.md`) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -329,6 +330,29 @@ one milestone; sprint rows carry it as `milestone_id`.
 - `set_sprint_milestone(conn, project, sprint, milestone)` (`None`: no milestone; a closed milestone takes no new sprint)
 - Reads: `get_milestone(conn, project, name)` (then case-insensitive), `get_by_id`, `list_milestones(conn, project, status=None)` (open first, by position), `milestone_of(conn, project, sprint)`, `progress(conn, project, name=None)` (each milestone plus `sprints`, `sprint_counts`, `tasks` `{done, total, duplicates}` counted as `pm stats` does, `ratio`, `days_left`, `overdue`), `progress_of_sprint`.
 - Events: `milestone_add`, `milestone_update`, `milestone_close`, `milestone_reopen`, `milestone_remove`, `milestone_move` (`{milestone, before|after|top|bottom, position}`), `sprint_milestone` (data names milestones and sprints by name).
+
+### `kb_*`: `pmtool/kb.py` (v12)
+
+`kb_entries` (`project` FK cascades; `slug` unique per project, the task
+slug rules; `kind` `problem`/`page`; `title`, `summary`, `body`, `tags` a
+JSON list; `removed` a timestamp or NULL), `kb_attempts` (`entry_id`,
+`seq` 1..n per entry, `change`, `rationale`, `predicted`, `files` a JSON
+list), `kb_outcomes` (`attempt_id`, `status`
+`worked`/`failed`/`mixed`/`unknown`, `observed`, `corrects`: the outcome
+it corrects; a partial unique index allows one uncorrected outcome per
+attempt), `kb_links` (`entry_id`, `task` slug), `kb_history` (`entry_id`,
+`action` add/edit/remove/restore/link/unlink, `before`, `after` JSON).
+Attempts, outcomes and history rows carry provenance: `writer`, `author`,
+`host`, `task`, `run`, `model`, `commit_sha`, `created`. Attempts and
+outcomes are append-only: no function updates them.
+
+- `add_entry(conn, project, slug, title, kind="problem", summary="", body="", tags=(), tasks=(), writer=None, prov=None)`, `edit_entry(conn, project, slug, title=None, summary=None, body=None, kind=None, add_tags=(), remove_tags=(), writer=None, prov=None)` (adds `changed`)
+- `add_attempt(conn, project, slug, change, rationale="", predicted="", files=(), outcome=None, observed="", writer=None, prov=None)`, `record_outcome(conn, project, slug, attempt, status, observed="", correct=False, writer=None, prov=None)` (once; `correct` adds a correction)
+- `link_task`, `unlink_task(conn, project, slug, task, writer=None, prov=None)`
+- The user only (`kb.NotYours`, a ValueError, for an agent): `remove_entry`, `restore_entry`, `purge_entry` (a removed entry, for good)
+- `provenance(conn, project, writer=None, author=None, task=None, run=None, model=None, commit=None)` builds `prov` from the arguments and the worker variables, validated; `enabled(conn, project)` / `off_reason(...)`: the built-in plugin `kb` is on for the project
+- Reads: `get_entry(conn, project, slug, with_history=False)`, `list_entries(conn, project, kind=None, tag=None, task=None, removed=False)`, `search(conn, project, query, kind=None, limit=20)`, `history`, `entry_markdown(entry, history=False)`, `export_markdown(conn, project, slugs=None, history=False)`
+- Events: `kb_add`, `kb_edit`, `kb_attempt`, `kb_outcome`, `kb_link`, `kb_unlink`, `kb_remove`, `kb_restore`, `kb_purge` (no task id; data has `entry`, `author`, `writer`)
 
 ## Not here
 

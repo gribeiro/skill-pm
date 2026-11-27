@@ -1,0 +1,12 @@
+/* Simple view and the popovers of the controls it hides (leftovers-s15;
+   css/660-simple-view.css hides everything in header.top but the rows).
+   The Requests panel (requests.js) is a child of header.top, so it was
+   hidden too and the command menu's "Show requests to the PM" opened
+   nothing: while open it shows, under the header's right end as always.
+   Display and Views are on <body> and anchor to the visible Simple view
+   button (simple-view.js's anchorFor()). Structural only. */
+:root[data-simple] header.top > #requests-panel:not([hidden]) { display: flex !important; }
+@media (max-width: 640px) {
+  /* The phone has no Requests panel (css/200-ask.css): the Ask box lists them. */
+  :root[data-simple] header.top > #requests-panel:not([hidden]) { display: none !important; }
+}

@@ -29,7 +29,7 @@ dialog#cmdk { width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 32
 .cmdk-tag { flex: none; font-size: var(--text-2xs); color: var(--muted); }
 /* The active row: the menu rows' tint plus the 3 px edge bar, so it shows
    without colour too. */
-.cmdk-item[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--focus); }
+.cmdk-item[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset var(--bar-current-w) 0 0 var(--focus); }
 .cmdk-item[aria-selected="true"] .cmdk-hint, .cmdk-item[aria-selected="true"] .cmdk-tag { color: var(--fg); }
 .cmdk-empty { margin: 0; padding: var(--space-4); color: var(--muted); }
 .cmdk-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0; padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--line); background: var(--surface-hover); font-size: var(--text-xs); color: var(--muted); }

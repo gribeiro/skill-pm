@@ -75,11 +75,11 @@ main .wrap { padding-block: var(--space-4) var(--space-10); }
 .lane .card:has(.move[aria-expanded="true"]) { border-color: var(--accent); box-shadow: var(--shadow-2); }
 .lane .card.you:has(.move[aria-expanded="true"]) { border-left-color: var(--you); }
 /* Just added (create.js, for 2 s): the accent ring, fading out. */
-.lane .card.just-added { border-color: var(--accent); box-shadow: 0 0 0 3px var(--selection), var(--shadow-2); }
+.lane .card.just-added { border-color: var(--accent); box-shadow: var(--ring-added), var(--shadow-2); }
 @media (prefers-reduced-motion: no-preference) {
   .lane .card.just-added { animation: card-added 2s var(--ease-out) both; }
 }
-@keyframes card-added { from { box-shadow: 0 0 0 6px var(--selection), var(--shadow-2); } 70% { box-shadow: 0 0 0 3px var(--selection), var(--shadow-2); } }
+@keyframes card-added { from { box-shadow: var(--ring-added-from), var(--shadow-2); } 70% { box-shadow: var(--ring-added), var(--shadow-2); } }
 
 /* (1) Head: priority, title, status badges. */
 .card .head { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; }

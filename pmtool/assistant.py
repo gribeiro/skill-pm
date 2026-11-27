@@ -167,12 +167,35 @@ def build_argv(prompt, sid, cfg, name, resume=False):
     return argv
 
 
-def render_prompt(project, rid, retry=False):
+def render_prompt(project, rid, retry=False, conn=None):
+    """The assistant's prompt for request ``rid``. With ``conn``, the
+    knowledge base's brief for the request's text goes between
+    ``{{KB_START}}`` and ``{{KB_END}}`` (after the placeholders are
+    filled, so an entry's text is never substituted); without one, or
+    when the knowledge base is off or empty, that part is left out."""
     with open(PROMPT_FILE, encoding="utf-8") as f:
         text = f.read()
-    return (text.replace("{{PROJECT}}", project).replace("{{ID}}", str(rid))
+    text = (text.replace("{{PROJECT}}", project).replace("{{ID}}", str(rid))
             .replace("{{MAX_ROUNDS}}", str(MAX_ROUNDS))
             .replace("{{RETRY_NOTE}}", RETRY_NOTE if retry else ""))
+    knowledge = ""
+    if conn is not None:
+        from pmtool import kb_brief
+        try:
+            body = (rs.get_request(conn, project, rid) or {}).get("body")
+        except (KeyError, ValueError):
+            body = ""
+        knowledge = kb_brief.for_prompt(
+            conn, project, "assistant",
+            ctx=kb_brief.context(text=body or ""))
+    start, end = text.find("{{KB_START}}"), text.find("{{KB_END}}")
+    if start >= 0 and end > start:
+        part = text[start + len("{{KB_START}}"):end]
+        head, _, tail = part.partition("{{KNOWLEDGE}}")
+        text = text[:start] + (head + knowledge.rstrip("\n") + tail
+                               if knowledge else "") + \
+            text[end + len("{{KB_END}}"):]
+    return text
 
 
 def env_for(db_path):
@@ -502,7 +525,8 @@ def start(conn, project, rid, hint=None, db_path=None, retry=False):
     with _LOCK:
         sid = str(uuid.uuid4())
         _spawn(conn, project, rid, "retry" if retry else "start",
-               render_prompt(project, rid, retry), sid, False, hint, db_path)
+               render_prompt(project, rid, retry, conn=conn), sid, False,
+               hint, db_path)
 
 
 def _resume(conn, project, rid, kind, message, hint, db_path):
@@ -1000,7 +1024,8 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
     if phase in ("done", "sent", "closed") and (goal or plan) and \
             req["status"] != "declined":
         nxt = request_goal.next_text(goal, plan,
-                                     undo_m["data"] if undo_m else None)
+                                     undo_m["data"] if undo_m else None,
+                                     request_goal.undone_after_plan(msgs))
     n_tasks = sum(1 for t in tasks if t["exists"])
     waiting = None
     if phase not in ("running", "waiting") and \

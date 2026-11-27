@@ -96,6 +96,10 @@ function scope() {
     return { title: s.name, status: s.status, dates: dates, goal: s.goal || "",
              stats: "Sprint stats", sprint: s };
   }
+  if (ui.missingSprint && ui.missingSprint()) { // a saved view picks a deleted sprint (sprint-gone.js)
+    return { title: ui.missingSprint(), status: "deleted", dates: "this saved view picks a sprint that was deleted",
+             goal: "", stats: false };
+  }
   if (state.sprint === NO_SPRINT && state.sprints.length) {
     return { title: "No sprint", dates: "tasks outside every sprint", goal: "", stats: false };
   }
