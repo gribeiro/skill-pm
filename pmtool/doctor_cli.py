@@ -23,7 +23,8 @@ a lowercased AWS key id). JSON columns are scanned value by value.
 ``<db>.secrets-backup-<UTC time>`` next to it, then replaces each secret
 in a text column with ``[masked]`` (an identifier is not changed: other
 rows refer to it; the report says to rename it) and logs a ``secrets_masked`` event per project
-``{rows, kinds}``. The backup still holds the secrets: delete it once
+``{rows, kinds}``, then rewrites the DB (``VACUUM``) and empties the WAL
+so no old copy stays in free pages. The backup still holds the secrets: delete it once
 you have checked the result. Exit code 1 when secrets were found and not
 fixed. Standard library only.
 """
@@ -191,6 +192,16 @@ def fix(conn, findings, keys=()):
     return changed
 
 
+def scrub(conn):
+    """Leave no copy of a masked value in the DB files: rewrite the DB
+    (free pages kept the old rows) and empty the WAL."""
+    try:
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except Exception:  # noqa: BLE001 - another connection holds it open
+        pass
+
+
 def _fmt(f):
     where = "%s #%s" % (f["table"], f["row"])
     if f["project"]:
@@ -226,6 +237,7 @@ def cmd_secrets(ctx, args):
         out["backup"] = backup(conn, "%s.secrets-backup-%s"
                                % (db.db_path(), stamp))
         out["fixed"] = fix(conn, found, keys)
+        scrub(conn)
         lines.append("masked %d; backup (it still holds the secrets: "
                      "delete it once you have checked): %s"
                      % (out["fixed"], out["backup"]))

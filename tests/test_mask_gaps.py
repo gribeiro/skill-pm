@@ -475,9 +475,19 @@ class Doctor(CLITestCase):
         conn.execute("INSERT INTO sprints (project, name, status, position,"
                      " created, updated) VALUES ('demo', ?, 'planned', 1,"
                      " 'x', 'x')", ("Sprint " + ghp,))
+        ghp2 = "gh" + "p_" + rand("docpref", 36)
         conn.execute("INSERT INTO prefs (scope, project, key, value, "
                      "updated) VALUES ('project', 'demo', 'board.note', ?,"
-                     " 'x')", (json.dumps("note " + ghp),))
+                     " 'x')", (json.dumps("note " + ghp2),))
+        from pmtool import comments
+        body = pem_body("docpem", 26)
+        pem = "\n".join(["-----BEGIN RSA " + "PRIVATE KEY-----"] + body +
+                         ["-----END RSA " + "PRIVATE KEY-----"])
+        comments.add_comment(conn, "demo", "t", "pasted " + pem,
+                             writer=text_mask.USER)
+        ant = "sk-" + "ant-api03-" + rand("docant", 80)
+        conn.execute("UPDATE tasks SET detail = ? WHERE slug = 't'",
+                     ("old text " + ant,))
         conn.commit()
         conn.close()
         rc, out, err = self.run_pm("doctor", "secrets")
@@ -489,11 +499,20 @@ class Doctor(CLITestCase):
         self.assertIn("prefs #1 (demo) value: GitHub token", out)
         rc, out, err = self.run_pm("--json", "doctor", "secrets", "--fix")
         doc = json.loads(out)
-        self.assertEqual((rc, doc["fixed"], doc["identifiers"]), (1, 1, 2))
+        self.assertEqual((rc, doc["fixed"], doc["identifiers"]), (1, 3, 2))
         conn = db.connect()
         self.addCleanup(conn.close)
         self.assertEqual(prefs.get_pref(conn, "board.note", "demo"),
                          "note [masked]")
+        # no old copy in free pages or the WAL
+        raw = b""
+        for suffix in ("", "-wal"):
+            if os.path.exists(self.dbfile + suffix):
+                with open(self.dbfile + suffix, "rb") as f:
+                    raw += f.read()
+        self.assertNotIn(ghp2.encode(), raw)
+        self.assertNotIn(ant[20:60].encode(), raw)
+        self.assertFalse([x for x in body if x[8:28].encode() in raw])
 
     def test_every_covered_column_is_scanned(self):
         from pmtool import secret_columns as sc
