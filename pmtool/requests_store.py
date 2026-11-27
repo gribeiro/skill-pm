@@ -58,11 +58,10 @@ def _clean(fields):
                 raise ValueError("at most %d task_slugs" % MAX_TASK_SLUGS)
             out[k] = slugs
         elif k == "session_id":
-            if v is not None and (not isinstance(v, str) or not v.strip()
-                                  or len(v) > 200):
+            if v is not None and (not isinstance(v, str) or not v.strip()):
                 raise ValueError("session_id must be a short string or "
                                  "None")
-            out[k] = v.strip() if v else None
+            out[k] = text_mask.check_session_id("session_id", v)
         elif k == "pid":
             if v is not None and (isinstance(v, bool)
                                   or not isinstance(v, int) or v < 1):

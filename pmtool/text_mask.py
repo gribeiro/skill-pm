@@ -264,6 +264,24 @@ def check_identifier(what, value):
     return value
 
 
+_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}")
+
+
+def check_session_id(what, value):
+    """``value`` (stripped; None when empty) if it is shaped like a session
+    id (a Claude session UUID, or any short id of letters, digits, ``-``,
+    ``_`` and ``.``) and holds no secret, else ValueError
+    (:class:`SecretLike` for a secret). It is used in file names (squad
+    logs), so nothing else fits. The message never shows the value."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str) or \
+            not _SESSION_ID.fullmatch(value.strip()):
+        raise ValueError("%s must be a session id: letters, digits, '-', "
+                         "'_' and '.', at most 128 characters" % what)
+    return check_identifier(what, value.strip())
+
+
 def _all_strings(value):
     if isinstance(value, str):
         yield value

@@ -492,6 +492,24 @@ class Identifiers(CLITestCase):
         conn.close()
         self.assertEqual(names, ["demo"])
 
+    def test_session_ids(self):
+        # qa-bug-squad-lead-session-unchecked: a session id is an
+        # identifier with a shape; a key (or anything else) is refused.
+        key = "sk-" + "ant-api03-" + rand("lead", 80)
+        self.ok(*self.P, "squad", "add", "s", "--scope", "web/**")
+        self.refused(key, "squad", "update", "s", "--lead-session", key)
+        for bad in ("../../etc/x", "a b", "x" * 129, "id\u034f" + key):
+            rc, out, err = self.run_pm(*self.P, "squad", "update", "s",
+                                       "--lead-session", bad)
+            self.assertNotEqual(rc, 0, bad)
+            self.assertIn("must be a session id", err + out)
+            self.assertNotIn(bad, err)
+        for ok in ("s1", "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"):
+            self.ok(*self.P, "squad", "update", "s", "--lead-session", ok)
+        with self.assertRaises(text_mask.SecretLike):
+            text_mask.check_session_id("session_id", key)
+        self.assertIsNone(text_mask.check_session_id("session_id", " "))
+
     def test_storage_functions(self):
         conn = db.connect()
         self.addCleanup(conn.close)
