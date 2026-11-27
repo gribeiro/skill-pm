@@ -74,6 +74,13 @@ class TestTabletHeaderStatic(unittest.TestCase):
         # From 641 px the search row is not in the disclosure: it is not counted.
         self.assertIn('var f = phone() ? filters : { q: "", pri: [], owner: [], label: "" };', js)
 
+    def test_insights_link_shows_where_the_pickers_fold(self):
+        css = re.sub(r"/\*.*?\*/", "", read("css/540-insights.css"), flags=re.S)
+        self.assertIn("@media (min-width: 1024px) and (max-width: 1599px),\n"
+                      "       (pointer: coarse) and (min-width: 1024px) and (max-width: 1699px),\n"
+                      "       (pointer: coarse) and (min-width: 768px) and (max-width: 799px) {\n"
+                      '  header.top #nav-insights:not([aria-current="page"]) { display: none; }', css)
+
     def test_direction_states_the_rule(self):
         doc = (ROOT / "docs" / "design" / "direction.md").read_text(encoding="utf-8")
         self.assertIn("From 641 to 1023 px", doc)
@@ -210,6 +217,28 @@ class TestTabletHeaderInChrome(unittest.TestCase):
                 with self.subTest(touch=touch, width=w):
                     self.load(w, "/", touch, "dark")
                     self.assertEqual(self.b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
+
+    def test_where_the_insights_link_shows(self):
+        # A third view where the row keeps 16 px to spare with the widest
+        # counts (css/540-insights.css): with the pickers folded (641-1023
+        # px; touch screens not 768-799) and from 1600 px (touch: 1700).
+        b = self.b
+        shown = "!!document.getElementById('nav-insights').offsetParent"
+        for touch, w, shows in ((False, 641, True), (False, 767, True), (False, 768, True), (False, 1023, True),
+                                (False, 1024, False), (False, 1440, False), (False, 1599, False), (False, 1600, True),
+                                (True, 641, True), (True, 767, True), (True, 768, False), (True, 799, False),
+                                (True, 800, True), (True, 1023, True), (True, 1024, False), (True, 1600, False),
+                                (True, 1700, True)):
+            with self.subTest(touch=touch, width=w):
+                self.load(w, "/", touch)
+                self.assertEqual(b.js(shown), shows)
+                if shows:
+                    self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
+        # On /insights itself it shows at every width from 641 px.
+        for touch in (False, True):
+            with self.subTest(touch=touch, page="/insights"):
+                self.load(1280, "/insights", touch)
+                self.assertTrue(b.js(shown))
 
 
 if __name__ == "__main__":

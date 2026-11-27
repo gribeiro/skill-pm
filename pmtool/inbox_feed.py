@@ -61,6 +61,8 @@ _SAFE_KEY = re.compile(r"^[^\s\x00-\x1f\x7f]{1,80}$")
 LANE = {"backlog": "backlog", "in_progress": "in progress",
         "review": "review", "blocked": "blocked", "done": "done"}
 LONG = re.compile(r"^(notes|detail|goal|conventions|text|verdict)$")
+# A sprint name that already says "sprint" (feed.js changeList()'s test).
+SPRINT_NAME = re.compile(r"^sprint\b", re.I | re.A)
 
 
 # ---------------------------------------------------------------- wording
@@ -132,6 +134,13 @@ def change_list(changes):
         elif k == "status":
             out.append("status %s → %s" % (_lane(v.get("old")), _lane(v["new"]))
                        if pair else "status → " + _lane(v))
+        elif k == "sprint" and pair and SPRINT_NAME.match(
+                str(v.get("old") or v.get("new") or "")):
+            # feed.js: "Sprint 3 → Sprint 4", not "sprint Sprint 3 →
+            # Sprint 4" (names that say "sprint" already; sprint-label.js).
+            out.append("%s → %s" % (
+                plain(v["old"]) if v.get("old") else "no sprint",
+                plain(v["new"]) if v.get("new") else "no sprint"))
         else:
             out.append("%s %s → %s" % (k, plain(v.get("old")), plain(v["new"]))
                        if pair else "%s → %s" % (k, plain(v)))

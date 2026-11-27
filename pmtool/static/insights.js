@@ -83,7 +83,8 @@ function build() {
   phoneLink.append(chartIcon(), el("span", null, "Insights"));
   var gear = $("settings-open"), bar = document.querySelector("header.top .bar");
   if (gear) gear.before(phoneLink); else if (bar) bar.append(phoneLink);
-  // The header has room for the link only on wide screens (540-insights.css);
+  // The header has room for the link only where the pickers are folded and
+  // on wide screens (540-insights.css);
   // the sprint strip's stats always lead here too.
   factsLink = el("a", "ins-facts-link", "Compare sprints in Insights");
   factsLink.href = "/insights";

@@ -7,11 +7,15 @@
    p0/p1/p2 = priorities, focus = in progress, you = review, blocked =
    blocked, border = neutral counts and waiting) and, past the first series,
    a pattern on top, so no series is told apart by colour alone.
-   The Insights link joins the header's views (Board, Squads): 65 px. The
-   header is full below 1600 px (1700 on touch screens) with the counts
-   showing, so there the link shows only on /insights itself (where the
-   board's pickers are hidden); G then N, the command menu and the sprint
-   strip's "Compare sprints in Insights" lead here at every width. */
+   The Insights link joins the header's views (Board, Squads): 65 px. It
+   shows where the row keeps 16 px or more to spare with the widest counts
+   (measured, qa-fixes-s11-a): from 641 to 1023 px, where the pickers are
+   folded into Filters (touch screens: not 768-799 px, where the 44 px
+   page buttons come back into the row and leave 15 px), and from 1600 px
+   (1700 on touch screens). From 1024 px the pickers are back in the row
+   and it is full, so there the link shows only on /insights itself (where
+   the board's pickers are hidden); G then N, the command menu and the
+   sprint strip's "Compare sprints in Insights" lead here at every width. */
 /* contrast: muted on card text: findings, notes, axis labels, table headers */
 /* contrast: fg on card text: values, KPI numbers, table cells */
 /* contrast: muted on bg text: the page's scope line and notes */
@@ -38,7 +42,9 @@ html.view-insights #squad-wrap,
 html.view-insights #closed-wrap,
 html.view-insights .new-task-fab { display: none !important; }
 
-@media (max-width: 1599px), (pointer: coarse) and (max-width: 1699px) {
+@media (min-width: 1024px) and (max-width: 1599px),
+       (pointer: coarse) and (min-width: 1024px) and (max-width: 1699px),
+       (pointer: coarse) and (min-width: 768px) and (max-width: 799px) {
   header.top #nav-insights:not([aria-current="page"]) { display: none; }
 }
 .ins-facts-link { align-self: center; font-size: var(--text-xs); color: var(--accent); min-height: 24px; display: inline-flex; align-items: center; }
