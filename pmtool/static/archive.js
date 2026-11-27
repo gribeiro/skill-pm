@@ -19,7 +19,7 @@
 //   - the detail sheet shows an "Archived" badge.
 // Counts elsewhere (sprint strip, squads, stats, burn-up) count history and
 // include archived tasks.
-import { $, ALL, SPRINT_PREFIX, el, feature, sprintMatch, state, ui } from "/core.js";
+import { $, ALL, SPRINT_PREFIX, el, feature, inClosedSprint, sprintMatch, state, ui } from "/core.js";
 import { expandDone } from "/board.js";
 import { setShowClosed } from "/closed.js";
 import { filters, taskMatches } from "/filter.js";
@@ -67,7 +67,7 @@ export function archiveCounts() {
   });
   if (state.sprint === ALL && !state.showClosed) {
     state.tasks.forEach(function (t) {
-      if (t.status === "done" && t.sprint && closedSprint(t.sprint) && taskMatches(t)) out.closed++;
+      if (t.status === "done" && inClosedSprint(t) && taskMatches(t)) out.closed++;
     });
   }
   return out;

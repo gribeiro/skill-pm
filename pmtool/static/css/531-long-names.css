@@ -1,0 +1,10 @@
+/* Long project, squad and sprint names (board-closed-leftovers). On a
+   phone the Filters disclosure gives each picker a row (090-phone.css,
+   select max-width 70%), but a flex item's automatic minimum is its
+   content, so a native select as wide as its longest option (a long
+   project name) pushed its row past 390 px. Let them shrink; the select
+   clips its text and the open list shows the names in full. */
+@media (max-width: 640px) {
+  .filters-open .bar > label.filter,
+  .filters-open label.filter select { min-width: 0; }
+}

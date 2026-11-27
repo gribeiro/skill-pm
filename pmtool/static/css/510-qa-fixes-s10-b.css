@@ -1,0 +1,24 @@
+/* Phones: only the lane in view sets the board's height (qa-fixes-s10-b).
+   The five lanes sit side by side in the board's horizontal scroller, so
+   the board was as tall as the tallest lane and the page scrolled into an
+   empty band under a shorter lane's last card; in swimlane rows an empty
+   cell stretched to the row's tallest (hidden) cell. phone.js names the
+   lane in view in #board[data-phone-lane]; the others get size
+   containment (their content no longer sizes them) and stretch to the
+   height the shown lane sets, so a swipe still shows their top. */
+@media (max-width: 640px) {
+  #board:not([data-layout="list"])[data-phone-lane="backlog"] > .lane:not(.backlog),
+  #board:not([data-layout="list"])[data-phone-lane="in_progress"] > .lane:not(.in_progress),
+  #board:not([data-layout="list"])[data-phone-lane="review"] > .lane:not(.review),
+  #board:not([data-layout="list"])[data-phone-lane="blocked"] > .lane:not(.blocked),
+  #board:not([data-layout="list"])[data-phone-lane="done"] > .lane:not(.done) {
+    contain: size; align-self: stretch;
+  }
+  #board:not([data-layout="list"])[data-phone-lane="backlog"] > .swimlane > .lane:not(.backlog),
+  #board:not([data-layout="list"])[data-phone-lane="in_progress"] > .swimlane > .lane:not(.in_progress),
+  #board:not([data-layout="list"])[data-phone-lane="review"] > .swimlane > .lane:not(.review),
+  #board:not([data-layout="list"])[data-phone-lane="blocked"] > .swimlane > .lane:not(.blocked),
+  #board:not([data-layout="list"])[data-phone-lane="done"] > .swimlane > .lane:not(.done) {
+    contain: size; overflow: clip;
+  }
+}

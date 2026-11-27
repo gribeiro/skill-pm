@@ -98,6 +98,9 @@ function mark(status) {
     if (k === status) tabs[k].setAttribute("aria-current", "true");
     else tabs[k].removeAttribute("aria-current");
   });
+  // The lane in view sets the board's height; the others, beside the
+  // window, take its height (css/510-qa-fixes-s10-b.css).
+  if (status && boardEl.dataset.phoneLane !== status) boardEl.dataset.phoneLane = status;
 }
 
 function scrollToLane(status, smooth) {
@@ -191,7 +194,10 @@ function afterBoard() {
   var on = phone() && !boardEl.hidden && state.view === "board" && laneEls().length > 0;
   laneBar.hidden = !on;
   renderFiltersButton();
-  if (!on) return;
+  if (!on) {
+    if (boardEl.hasAttribute("data-phone-lane")) boardEl.removeAttribute("data-phone-lane");
+    return;
+  }
   var counts = laneCounts();
   renderLaneBar(counts);
   if (initialDue()) {
@@ -223,7 +229,10 @@ export function activeFilterCount(f, squad, sprint, sprintDefault) {
 
 function renderFiltersButton() {
   filtersBtn.hidden = !phone();
-  var n = phone() ? activeFilterCount(filters, state.squad,
+  // Only the board's: other pages (/squads, /inbox, ...) hide the pickers
+  // and the filter row. "Show closed" is a display choice, not a filter: the
+  // Done lane's note says what it hides (board-closed-leftovers).
+  var n = phone() && state.view === "board" ? activeFilterCount(filters, state.squad,
     state.sprints.length ? state.sprint : ALL, state.sprints.length ? defaultSprint() : ALL) : 0;
   filtersCount.hidden = !n;
   filtersCount.textContent = n ? String(n) : "";

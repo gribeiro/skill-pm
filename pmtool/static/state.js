@@ -20,6 +20,7 @@ export var state = {
   project: ALL,        // "" = all projects
   tasks: [],
   sprints: [],
+  allSprints: [],      // under All projects: every project's sprints (poll.js)
   sprint: ALL,         // "", "none" or "s:<name>"
   sprintFor: null,     // project the sprint default was chosen for
   showClosed: false,   // list closed sprints and their tasks (closed.js)
@@ -162,19 +163,31 @@ export function isEscalation(t) {
   return t.status === "blocked" && t.owner === "pm";
 }
 
-// The selected sprint's tasks. Under "All sprints", tasks of a closed sprint
-// only while "Show closed" is on (closed.js); the picker doesn't offer a
-// closed sprint while it is off.
+// The selected sprint's tasks. Under "All sprints" (and under All
+// projects, which has no Sprint picker), tasks of a closed sprint only while
+// "Show closed" is on (closed.js); the picker doesn't offer a closed sprint
+// while it is off, except the one already picked.
 export function sprintMatch(t) {
-  if (!state.sprints.length) return true;
-  if (state.sprint === ALL) return state.showClosed || !t.sprint || !sprintClosed(t.sprint);
+  if (!state.sprints.length || state.sprint === ALL) return state.showClosed || !inClosedSprint(t);
   if (state.sprint === NO_SPRINT) return !t.sprint;
   return t.sprint === state.sprint.slice(SPRINT_PREFIX.length);
 }
 
-function sprintClosed(name) {
-  for (var i = 0; i < state.sprints.length; i++) {
-    if (state.sprints[i].name === name) return state.sprints[i].status === "closed";
+// The sprints in view: the project's, or under All projects (which has no
+// project's sprints) every project's, each with its `project`.
+function sprintsInView() { return state.sprints.length ? state.sprints : state.allSprints; }
+
+export function closedSprints() {
+  return sprintsInView().filter(function (s) { return s.status === "closed"; });
+}
+
+// Whether `t` is in a closed sprint (of its own project).
+export function inClosedSprint(t) {
+  if (!t.sprint) return false;
+  var own = state.sprints.length > 0, list = sprintsInView();
+  for (var i = 0; i < list.length; i++) {
+    var s = list[i];
+    if (s.name === t.sprint && (own || s.project === t.project)) return s.status === "closed";
   }
   return false;
 }

@@ -1,0 +1,53 @@
+/* The card peek (peek.js): a compact read-only popover beside the focused
+   card, while Space is held. A menu's box (003-overlays.css: --card, a
+   --border-hover outline, --radius, elevation 3), fixed and placed by the
+   script; it takes no pointer events and never focus. The chips are the
+   shared family (002-chips.css: .badge[data-tone], .pri, .label-chip);
+   only layout is set here. */
+/* contrast: fg on card text: the peek's title, detail and rows */
+/* contrast: muted on card text: the peek's slug, row labels, hint and "Loading…" */
+/* contrast: muted on card ui: the peek's outline (--border-hover) */
+/* contrast: fg on lane text: the peek's sprint chip */
+.peek {
+  position: fixed; z-index: var(--z-menu); top: 0; left: 0; box-sizing: border-box;
+  width: min(22rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100dvh - 2 * var(--space-2));
+  display: flex; flex-direction: column; gap: var(--space-2); overflow: hidden;
+  padding: var(--space-3); color: var(--fg); background: var(--card);
+  border: var(--border-width) solid var(--border-hover); border-radius: var(--radius);
+  box-shadow: var(--shadow-3); font-size: var(--text-sm); line-height: var(--leading);
+  pointer-events: none; overflow-wrap: anywhere;
+}
+.peek[hidden] { display: none; }
+.peek > * { flex: none; min-width: 0; margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .peek:not([hidden]) { animation: peek-in var(--dur-fast) var(--ease-out); }
+}
+@keyframes peek-in { from { opacity: 0; } }
+
+.peek-head { display: flex; align-items: flex-start; gap: var(--space-2); }
+.peek-head .pri { flex: none; margin-top: var(--space-0); }
+.peek-title { font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: var(--leading-tight); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.peek-slug { margin-top: calc(-1 * var(--space-1)); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); }
+
+.peek-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--muted); }
+.peek-facts .owner-you { color: var(--you); font-weight: var(--weight-semibold); }
+.peek-facts .labels { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.peek .sprint-tag { font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 16px; padding: var(--border-width) var(--space-1-5); color: var(--fg); background: var(--lane); border: 0; border-radius: var(--radius-pill); }
+
+/* The detail is the part that gives way when the room is short. */
+.peek > .peek-detail { flex: 0 1 auto; min-height: 0; overflow: hidden; white-space: pre-wrap; font-size: var(--text-xs); padding-top: var(--space-2); border-top: var(--border-width) solid var(--line); }
+.peek-notes { font-size: var(--text-xs); padding-left: var(--space-2); border-left: 2px solid var(--line); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-line; }
+
+.peek-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); font-size: var(--text-xs); }
+.peek-rows dt { font-weight: var(--weight-semibold); color: var(--muted); }
+.peek-rows dd { margin: 0; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.peek-deps { display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.peek-dep { font-family: var(--font-mono); }
+.peek-dep .badge, .peek-run .badge { font-family: var(--font-body); }
+.peek-progress { display: inline-flex; align-items: center; gap: var(--space-2); font-variant-numeric: tabular-nums; }
+.peek-bar { display: inline-block; width: 64px; height: 4px; border-radius: var(--radius-pill); background: var(--line); overflow: hidden; }
+.peek-bar > span { display: block; height: 100%; background: var(--accent); }
+.peek-muted { color: var(--muted); }
+
+.peek-hint { font-size: var(--text-xs); color: var(--muted); padding-top: var(--space-2); border-top: var(--border-width) solid var(--line); }
+.peek-hint kbd { margin-inline-end: var(--space-1); }
