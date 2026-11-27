@@ -360,6 +360,18 @@ header item must fit 1024 px on `/` with the needs, inbox and triage
 counts showing; measure, do not guess. Inbox, Triage and Requests have the
 same tray-like icons today; worth separating in markup one day.
 
+On touch screens wider than a phone (`(pointer: coarse) and (min-width:
+641px)`) every header control is 44 px and the command button shows, so
+the header gives way one width step earlier than with a mouse: from 1280
+to 1439 px the Project label, "Show " and the live and Inbox words go
+(the theme switch stays), and below 1280 px, on top of the mouse
+mid-width rules, the gaps go to 6 px, the Project and Squad pickers cap at
+8rem and Sprint at 120 px, and Needs you is `--icon-person` plus its count
+(words sized to 0, as on the crowded phone row). The views and Triage get
+44 px targets (the views group is 48 px tall, like the theme switch). One
+row at 1024 and 1280 px with three-digit counts and Triage's new count;
+shots in `shots/touch/`.
+
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
 the live dot; page links live in the Filters disclosure, except Triage
 while it has new items (its signal). Then the row is "crowded": Triage and
