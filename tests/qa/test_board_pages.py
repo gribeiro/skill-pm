@@ -165,6 +165,7 @@ class TestBoardSettings(Base):
     def test_board_section_has_density(self):
         H.goto("/settings/board", "1440", "light")
         H.wait("!!document.getElementById('set-show-closed')", what="board section")
+        H.shot("settings-board-1440-light")
         self.assertTrue(H.js("(() => { const s = document.querySelector("
                              "'[data-section=board], #settings-board') || document.body;"
                              " return /density|compact|comfortable/i.test(s.innerText); })()"))
@@ -443,6 +444,8 @@ class TestAgentTranscripts(Base):
         H.js("document.querySelectorAll('#transcript .tx-row button[aria-expanded=false]')"
              ".forEach(b => b.click())")
         time.sleep(0.4)
+        self.assertGreater(H.js("document.querySelectorAll('#transcript .tx-toggle"
+                                "[aria-expanded=true]').length"), 0, "no tool row expanded")
         page = H.js("document.getElementById('transcript').innerText")
         for name, secret in qa.SECRETS.items():
             core = secret.split()[-1].split("=")[-1]
