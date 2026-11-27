@@ -205,7 +205,7 @@ export function phrase(changes, who, laneLabel, back) {
   if ("owner" in changes) out.push("assigned " + who + b + to(changes.owner, changes.owner, "owners"));
   if ("sprint" in changes) {
     var sp = changes.sprint;
-    out.push(sp === null ? "moved " + who + b + " to their sprints" : sp ? "moved " + who + b + " to sprint " + sp : "took " + who + " out of their sprint");
+    out.push(sp === null ? "moved " + who + b + " to their sprints" : sp ? "moved " + who + b + " to " + (/^sprint\b/i.test(sp) ? sp : "sprint " + sp) : "took " + who + " out of their sprint");
   }
   (changes.labels_add || []).forEach(function (n) { out.push("added label " + n + " to " + who); });
   (changes.labels_remove || []).forEach(function (n) { out.push("removed label " + n + " from " + who); });

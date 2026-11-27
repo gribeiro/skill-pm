@@ -88,7 +88,7 @@ class TestBoardEditSentence(unittest.TestCase):
 
     def test_old_and_new_values(self):
         self.assertEqual(self.out["changes"], "You edited X on the board: "
-                         "priority P1 → P0, sprint Sprint 6 → none")
+                         "priority P1 → P0, Sprint 6 → no sprint")  # not "sprint Sprint 6"
 
     def test_status_lane_and_long_field(self):
         self.assertEqual(self.out["status"], "You edited X on the board: "

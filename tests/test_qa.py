@@ -177,7 +177,7 @@ class CloseTest(QATestCase):
         self.sprint_with_work()
         q = self.pm_j("sprint", "close")["qa"]
         self.assertEqual(q["launch_cmd"],
-                         "pm squad resume qa --message 'Sprint Sprint 1 "
+                         "pm squad resume qa --message 'Sprint 1 "
                          "closed: run qa-sprint-1'")
 
     def test_idempotent(self):
