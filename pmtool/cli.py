@@ -689,7 +689,9 @@ def cmd_sprint_add(ctx, args):
     if db.get_project(ctx.conn, ctx.project) is None:
         db.upsert_project(ctx.conn, ctx.project)
     s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "")
-    return s, "added sprint " + _fmt_sprint_head(s)
+    # "added Sprint 9", not "added sprint Sprint 9"; "added sprint S2".
+    from pmtool.sprint_label import sprint_label
+    return s, "added " + _fmt_sprint_head(s, sprint_label(s["name"], lower=True))
 
 
 def cmd_sprint_list(ctx, args):
@@ -1083,8 +1085,8 @@ def _fmt_requests_waiting(w):
                                         for r in w["requests"]))
 
 
-def _fmt_sprint_head(s):
-    line = "%s (%s)" % (s["name"], s["status"])
+def _fmt_sprint_head(s, name=None):
+    line = "%s (%s)" % (name or s["name"], s["status"])
     if s.get("goal"):
         line += ": " + s["goal"]
     return line

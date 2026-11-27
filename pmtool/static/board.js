@@ -365,13 +365,15 @@ export function bindBoard() {
     render();
     refresh().catch(function (err) { showNotice("Couldn't load tasks: " + err.message); });
   });
+  // Every feature's render hook, not only the board's (bulk-edit.js keys
+  // its selection to the sprint it last rendered).
   sprintSel.addEventListener("change", function () {
     state.sprint = sprintSel.value;
-    render();
+    ui.render();
   });
   $("needs").addEventListener("click", function () {
     state.needsOnly = !state.needsOnly;
-    render();
+    ui.render();
   });
 }
 
