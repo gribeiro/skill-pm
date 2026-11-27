@@ -26,7 +26,6 @@
 .su-empty { color: var(--muted); }
 .su-post { color: var(--accent); text-decoration: underline; white-space: nowrap; }
 .su-mini { display: none; }
-.sprint-strip.compact .su-mini:not([hidden]) { display: inline-flex; flex: none; }
 
 /* ------------------------------------------------------------ the popover */
 .su-pop { width: 420px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; box-sizing: border-box; padding: 10px 12px 12px; gap: 10px; font-size: 13px; }
@@ -54,6 +53,7 @@
 
 @media (max-width: 640px) {
   .su-pop { width: calc(100vw - 16px); }
+  .sprint-strip.compact .su-mini:not([hidden]) { display: inline-flex; flex: none; }
   .su-count { display: none; }
 }
 @media (pointer: coarse), (max-width: 640px) {
