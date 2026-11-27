@@ -142,7 +142,7 @@ class TestWiring(unittest.TestCase):
         self.assertIn("<dt>Hold <kbd>Space</kbd></dt><dd>Peek at the task, as on a card</dd>", html)
         self.assertIn("<dt><kbd>I</kbd></dt><dd>Pin the peek, without holding a key:", html)
         self.assertIn("<dt><kbd>I</kbd></dt><dd>Pin the peek, as on a card</dd>", html)
-        with open(os.path.join(os.path.dirname(__file__), "..", "README.md"), encoding="utf-8") as f:
+        with open(os.path.join(os.path.dirname(__file__), "..", "README_AGENTS.md"), encoding="utf-8") as f:
             readme = f.read()
         self.assertIn("- **Peek** (the idea of Linear's): hold `Space`", readme)
         self.assertIn("press `I` to pin it", readme)
