@@ -103,10 +103,10 @@ run's output.
 
 | Module | Result | Time |
 |---|---|---|
-| `test_board_core.py` | CORE_RESULT | CORE_TIME |
-| `test_board_s10.py` | S10_RESULT | S10_TIME |
-| `test_board_s11.py` (new) | S11_RESULT | S11_TIME |
-| `pm test` (`scripts/check.sh`) | CHECK_RESULT | |
+| `test_board_core.py` | **29 tests, OK** | 158 s |
+| `test_board_s10.py` | **37 tests, OK** (no expected failures left) | 274 s |
+| `test_board_s11.py` (new) | **27 tests, OK, 2 expected failures** (the two P2 bugs below) | 502 s |
+| `pm test` (`scripts/check.sh`: compile, changelog, logo, tests, smoke) | **PASS** | 115 s |
 
 `test_board_s11.py` skips cleanly without Chrome (module-level
 `SkipTest`) and uses temp DBs only.
