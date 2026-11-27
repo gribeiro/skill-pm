@@ -86,7 +86,8 @@ WRITERS = {
     "pmtool.triage.reopen": "no free text",
     "pmtool.triage.forget": "no free text",
     "pmtool.requests_store.add_request": "body (writer)",
-    "pmtool.requests_store.update_request": "reply (writer)",
+    "pmtool.requests_store.update_request": "reply (writer); extra event "
+                                            "data (always, by db._log)",
     "pmtool.requests_store.add_message": "body (writer; JSON bodies by "
                                          "value)",
     "pmtool.requests_store.delete_request": "no free text",

@@ -1,0 +1,271 @@
+"""Goal requests ("planner mode" of Ask the PM): a bigger goal typed in the
+board's request box becomes a goal handed to the PM, who plans it as a
+sprint with tasks.
+
+No migration: everything lives in the rows requests already have.
+
+* The assistant records the goal in its result (``pm request result``),
+  next to ``understood`` and ``assumptions``: ``goal: {title, outcome,
+  outline: [...], constraints: [...]}``, checked by :func:`clean_goal`. A
+  goal result files no tasks (one with both is refused). The request's
+  status becomes ``new`` (open for the PM, like an instruction) and its
+  ``request_update`` event carries ``goal`` (the title), so the Activity
+  feed and the Inbox word it as a hand-over.
+* The PM plans it: ``pm request close N --status planned --sprint NAME
+  [--task SLUG ...]`` (:func:`record_plan`). It writes a PM message ``{kind:
+  "plan", sprint, tasks, new_sprint}`` (logged with ``via: "close"``, so it
+  stops the request waiting and is not a reply) and adds the tasks to the
+  request's ``task_slugs``; the close event carries ``sprint`` and
+  ``tasks``. Without ``--task``, the tasks are the sprint's tasks filed
+  since the request was made.
+* Undo before the plan withdraws the goal (:func:`withdraw`); after it,
+  Undo drops the plan's tasks still untouched in Backlog (the sprint
+  stays; the request waits on the PM again).
+
+:func:`goals_to_plan` lists the goal requests the PM still has to plan,
+acknowledged or not (``goals_to_plan`` in ``pm status --json``). Standard
+library only.
+"""
+
+import json
+
+from pmtool import db, requests_store as rs
+
+TITLE_MAX, OUTCOME_MAX, ITEM_MAX = 120, 1000, 300
+OUTLINE_MOST, CONSTRAINTS_MOST = 15, 10
+REASON = "goal to plan as a sprint"
+WITHDRAWN = "the user withdrew the goal"
+NEXT = ("The PM plans it on its next check: a new sprint with its tasks, "
+        "queued after the active sprint unless you said it's urgent. It "
+        "replies here, and the sprint and its tasks show here once they're "
+        "filed.")
+NEXT_PLANNED = ("Its tasks start when the PM starts %s; open the sprint to "
+                "follow them.")
+
+
+def _line(field, v, n, required=False):
+    if v is None:
+        v = ""
+    if not isinstance(v, str):
+        raise ValueError("%s must be a string" % field)
+    v = " ".join(v.split())
+    if required and not v:
+        raise ValueError("%s is missing or empty" % field)
+    if len(v) > n:
+        raise ValueError("%s is longer than %d characters" % (field, n))
+    return v
+
+
+def _lines(field, v, most):
+    if v is None:
+        return []
+    if isinstance(v, str):
+        v = [v]
+    if not isinstance(v, list):
+        raise ValueError("%s must be a list of strings" % field)
+    out = [x for x in (_line(field, s, ITEM_MAX) for s in v) if x]
+    if len(out) > most:
+        raise ValueError("%s: at most %d" % (field, most))
+    return out
+
+
+def clean_goal(v):
+    """The result's ``goal``, checked: ``{title, outcome, outline,
+    constraints}``, or None when there is none (missing, null or ``{}``).
+    The title is required; the outline may be empty. Its text is masked
+    with the rest of the result message (``requests_store.add_message``
+    masks a JSON body value by value)."""
+    if v is None or v == {} or v == "":
+        return None
+    if not isinstance(v, dict):
+        raise ValueError("goal must be an object {title, outcome, outline, "
+                         "constraints}")
+    unknown = set(v) - {"title", "outcome", "outline", "constraints"}
+    if unknown:
+        raise ValueError("goal: unknown field(s) %s (use title, outcome, "
+                         "outline, constraints)" % ", ".join(sorted(unknown)))
+    return {"title": _line("goal title", v.get("title"), TITLE_MAX, True),
+            "outcome": _line("goal outcome", v.get("outcome"), OUTCOME_MAX),
+            "outline": _lines("goal outline", v.get("outline"),
+                              OUTLINE_MOST),
+            "constraints": _lines("goal constraints", v.get("constraints"),
+                                  CONSTRAINTS_MOST)}
+
+
+def check_result(out, goal):
+    """Fold a cleaned ``goal`` into the cleaned result ``out`` (in place):
+    a goal goes with no tasks; ``understood`` may be left out then."""
+    if goal is None:
+        return out
+    if out["tasks"]:
+        raise ValueError("a goal result files no tasks: the PM plans the "
+                         "goal into a sprint and files its tasks. Record "
+                         "either tasks (ordinary work) or a goal, not both")
+    out["goal"] = goal
+    if not out["understood"]:
+        out["understood"] = "You want: %s." % goal["title"].rstrip(".")
+    return out
+
+
+# ---------------------------------------------------------------- the plan
+
+def latest(msgs, kind):
+    for m in reversed(msgs):
+        if m.get("kind") == kind:
+            return m
+    return None
+
+
+def plan_of(msgs):
+    """The PM's latest plan message's data, or None."""
+    m = latest(msgs, "plan")
+    return m["data"] if m else None
+
+
+def _sprint(conn, project, name):
+    """The open sprint ``name`` (through the identifier check), or
+    ValueError/KeyError saying what to do."""
+    name = db._clean_sprint_name(name)
+    s = db.get_sprint(conn, project, name)
+    if s is None:
+        raise KeyError("no sprint %r in project %r: add it first with pm "
+                       "sprint add %r --goal ..." % (name, project, name))
+    if s["status"] == "closed":
+        raise ValueError("sprint %r is closed: plan the goal into an open "
+                         "sprint" % s["name"])
+    return s
+
+
+def default_tasks(conn, project, req, sprint):
+    """The sprint's tasks filed since request ``req`` was made (by event
+    order), in the order they were filed."""
+    from pmtool import assistant
+    tasks = [t for t in db.list_tasks(conn, project) if t["sprint"] == sprint]
+    tasks = [t for t in tasks if assistant.filed_after(conn, project, t, req)]
+    return [t["slug"] for t in sorted(tasks, key=lambda t: t["created"])]
+
+
+def record_plan(conn, project, rid, sprint, slugs=()):
+    """Tie request ``rid`` to the sprint the PM planned it into: ``{sprint,
+    tasks, new_sprint}``, written as a PM plan message. ``slugs``: the
+    tasks (default :func:`default_tasks`); each must be in that sprint."""
+    req = rs.get_request(conn, project, rid)
+    s = _sprint(conn, project, sprint)
+    slugs = list(slugs) or default_tasks(conn, project, req, s["name"])
+    for slug in slugs:
+        t = db.get_task(conn, project, slug)
+        if t is None:
+            raise KeyError("no task %r in project %r" % (slug, project))
+        if t["sprint"] != s["name"]:
+            raise ValueError("task %r is in %s, not %s: file the goal's "
+                             "tasks with --sprint %r" % (
+                                 slug, t["sprint"] or "no sprint", s["name"],
+                                 s["name"]))
+    new = conn.execute(
+        "SELECT (SELECT MIN(id) FROM events WHERE project = ? AND kind ="
+        " 'sprint_add' AND json_extract(data, '$.sprint') = ?) > (SELECT"
+        " MIN(id) FROM events WHERE project = ? AND kind = 'request_add'"
+        " AND json_extract(data, '$.request') = ?)",
+        (project, s["name"], project, req["id"])).fetchone()[0]
+    data = {"kind": "plan", "sprint": s["name"], "tasks": slugs,
+            "new_sprint": bool(new), "status": s["status"]}
+    rs.add_message(conn, project, req["id"], json.dumps(data), author="pm",
+                   via="close")
+    return data
+
+
+def plan_view(plan, tasks, conn, project):
+    """The view's ``plan``: ``{sprint, sprint_status, new_sprint,
+    task_slugs, tasks}`` (``tasks``: the view's task rows of the plan's
+    slugs; ``sprint_status``: None when the sprint is gone)."""
+    if plan is None:
+        return None
+    s = db.get_sprint(conn, project, plan.get("sprint") or "")
+    by = {t["slug"]: t for t in tasks}
+    slugs = list(plan.get("tasks") or [])
+    return {"sprint": plan.get("sprint"),
+            "sprint_status": s["status"] if s else None,
+            "new_sprint": bool(plan.get("new_sprint")),
+            "task_slugs": slugs,
+            "tasks": [by.get(x, {"slug": x, "exists": False}) for x in slugs]}
+
+
+def undone_after_plan(msgs):
+    """Whether the user's Undo came after the PM's plan."""
+    p, u = latest(msgs, "plan"), latest(msgs, "undo")
+    return bool(p and u and u["id"] > p["id"])
+
+
+def label(phase, req, goal, plan, msgs):
+    """The board's label for a goal request, or None (the usual one)."""
+    from pmtool.sprint_label import sprint_label
+    u = latest(msgs, "undo")
+    if u and u["data"].get("withdrawn"):
+        return "Withdrawn"
+    if req["status"] == "declined":
+        return "Declined" if phase == "closed" else "Withdrawn"
+    if plan:
+        if undone_after_plan(msgs) and req["status"] != "planned":
+            return "You undid the plan"
+        return "Planned as %s" % sprint_label(plan["sprint"], lower=True)
+    if phase in ("done", "sent", "closed") and goal:
+        return "Handed to the PM to plan"
+    return None
+
+
+def next_text(goal, plan):
+    from pmtool.sprint_label import sprint_label
+    if plan:
+        return NEXT_PLANNED % sprint_label(plan["sprint"], lower=True)
+    return NEXT if goal else None
+
+
+# ---------------------------------------------------------------- undo
+
+def can_withdraw(req, goal, plan, msgs):
+    u = latest(msgs, "undo")
+    return bool(goal and not plan and req["status"] not in
+                ("declined", "planned", "working")
+                and not (u and u["data"].get("withdrawn")))
+
+
+def withdraw(conn, project, req, goal, msgs, say):
+    """Undo of a goal the PM hasn't planned: the user takes it back. With
+    no word from the PM yet it is simply withdrawn (``declined``, no longer
+    waiting); once the PM has replied it stays open, so the PM hears of it
+    (``waiting_reason``: the user withdrew the goal)."""
+    out = {"removed": [], "kept": [], "withdrawn": goal["title"]}
+    say(conn, project, req["id"], "you", dict({"kind": "undo"}, **out))
+    if not any(m["author"] == "pm" for m in msgs):
+        rs.update_request(conn, project, req["id"], status="declined")
+    return out
+
+
+# ---------------------------------------------------------------- status
+
+def goals_to_plan(conn, project, views):
+    """``[{id, title, outcome, outline, constraints, acknowledged, since,
+    body}]``: goal requests with no plan yet that are not declined,
+    acknowledged or not (from ``views``: :func:`pmtool.assistant.view`
+    results of the open requests)."""
+    out = []
+    for v in views:
+        g, req = v.get("goal"), v["request"]
+        if not g or v.get("plan") or v["phase"] == "closed" or \
+                req["status"] in ("declined", "working") or \
+                (v.get("undo") or {}).get("withdrawn"):
+            continue
+        out.append(dict(g, id=req["id"],
+                        acknowledged=v["pm_waiting"] is None,
+                        since=req["updated"], body=req["body"][:200]))
+    return out
+
+
+def fmt_goals(goals):
+    """``pm status``'s line for :func:`goals_to_plan`."""
+    return ("Goals to plan as a sprint: %s (pm request show N; plan each "
+            "with pm sprint add and pm request close N --status planned "
+            "--sprint NAME)" % "; ".join(
+                "#%d %s%s" % (g["id"], g["title"],
+                              " (acknowledged)" if g["acknowledged"] else "")
+                for g in goals))
