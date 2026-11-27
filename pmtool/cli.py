@@ -70,6 +70,31 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message):
         raise _UsageError(message, self.format_usage().strip())
 
+    def parse_known_args(self, args=None, namespace=None):
+        # Before Python 3.12, argparse fills an optional positional
+        # (nargs="?" or "*") with nothing when an option comes between it
+        # and the positional before it, so `pm comment add SLUG --author
+        # worker TEXT` left TEXT "unrecognized" (bpo-15112). Give such
+        # leftovers to the positionals still at their default, in order;
+        # newer Pythons leave none over, so this does nothing there.
+        ns, extras = super().parse_known_args(args, namespace)
+        for action in self._get_positional_actions():
+            if not extras or action.nargs not in ("?", "*"):
+                continue
+            if getattr(ns, action.dest, None) != action.default:
+                continue
+            take = 0
+            while take < len(extras) and (extras[take] == "-" or
+                                          not extras[take].startswith("-")):
+                take += 1
+                if action.nargs == "?":
+                    break
+            if take:
+                vals = extras[:take]
+                setattr(ns, action.dest, self._get_values(action, vals))
+                extras = extras[take:]
+        return ns, extras
+
 
 # ---------------------------------------------------------------- context
 

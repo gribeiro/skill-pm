@@ -238,3 +238,53 @@ class TestNetworkErrorInChrome(unittest.TestCase):
         self.assertNotIn("Couldn't change", said)
         b.shot("network-error-1440")
         b.js("window.fetch = window.__fetch; 1")
+
+
+class Python39(unittest.TestCase):
+    """pm runs on Python 3.9 (macOS's /usr/bin/python3, which
+    tests/test_install.py runs the installed pm with)."""
+
+    def test_pmtool_parses_as_python_3_9(self):
+        import ast
+        bad = []
+        for top in ("pmtool", "bin", "scripts"):
+            for dirpath, _, names in os.walk(os.path.join(ROOT, top)):
+                for n in sorted(names):
+                    path = os.path.join(dirpath, n)
+                    if not (n.endswith(".py") or (top == "bin" and n == "pm")):
+                        continue
+                    with open(path, encoding="utf-8") as f:
+                        src = f.read()
+                    try:
+                        ast.parse(src, path, feature_version=(3, 9))
+                    except SyntaxError as e:
+                        bad.append("%s:%s: %s" % (os.path.relpath(path, ROOT), e.lineno, e.msg))
+        self.assertEqual(bad, [])
+
+    def test_optional_positional_after_an_option(self):
+        # Before 3.12 argparse left TEXT "unrecognized" here (bpo-15112);
+        # cli._Parser gives it to the optional positional.
+        from pmtool import cli
+        p = cli._Parser(prog="x")
+        p.add_argument("slug")
+        p.add_argument("text", nargs="?")
+        p.add_argument("--author")
+        a = p.parse_args(["leak", "--author", "worker", "the text"])
+        self.assertEqual((a.slug, a.author, a.text), ("leak", "worker", "the text"))
+        a = p.parse_args(["leak", "--author", "worker", "-"])
+        self.assertEqual(a.text, "-")
+        a = p.parse_args(["leak", "--author", "worker"])
+        self.assertIsNone(a.text)
+        with self.assertRaises(cli._UsageError):
+            p.parse_args(["leak", "one", "--author", "worker", "two"])
+        q = cli._Parser(prog="y")
+        q.add_argument("ids", nargs="*", type=int)
+        q.add_argument("--n")
+        self.assertEqual(q.parse_args(["--n", "1", "2", "3"]).ids, [2, 3])
+
+
+class CommentAddWithAuthorFirst(QATestCase):
+    def test_text_after_the_author(self):
+        self.ok(*P, "task", "add", "leak", "Leak")
+        c = self.pm_j("comment", "add", "leak", "--author", "worker", "Found it")
+        self.assertEqual((c["author"], c["body"]), ("worker", "Found it"))
