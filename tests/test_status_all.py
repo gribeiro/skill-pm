@@ -122,7 +122,7 @@ class StatusAllTest(CLITestCase):
                                         "in_progress": 0, "backlog": 0,
                                         "done": 0},
                              "needs_you": [], "escalations": [],
-                             "projects": [], "quiet": []})
+                             "projects": [], "quiet": [], "archived": 0})
         self.assertIn("no projects", self.ok("status", "--all"))
 
     def test_non_repo_cwd_without_project(self):

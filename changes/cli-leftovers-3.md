@@ -1,2 +1,3 @@
 - `pm next` no longer offers a parent task whose sub-tasks are all done; it lists it as ready to close instead.
 - `pm status --all` and `pm status --squads` list parent tasks that are ready to close (all sub-tasks done), as plain `pm status` does.
+- `pm status --all` leaves archived done tasks out of its counts, as plain `pm status` does, and says how many it left out; `--all --archived` counts them.

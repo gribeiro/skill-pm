@@ -1,7 +1,9 @@
 """Small CLI fixes from Sprint 9 triage (cli-leftovers-3)."""
 import unittest
 
+from pmtool import db
 from tests.test_cli import CLITestCase
+from tests.test_task_auto_archive import backdate, days_ago
 
 P = ("-p", "demo")
 
@@ -42,6 +44,30 @@ class ParentReadyToCloseTest(CLITestCase):
         # Still closable by hand, and then nothing is left to close.
         self.ok(*P, "task", "move", "feat", "done")
         self.assertEqual(self.j(*P, "next")["ready_to_close"], [])
+
+
+class StatusAllArchivedTest(CLITestCase):
+    def test_all_leaves_archived_out_like_plain_status(self):
+        self.ok(*P, "task", "add", "old", "Old")
+        self.ok(*P, "task", "add", "new", "New")
+        self.ok(*P, "task", "add", "open", "Open")
+        self.ok(*P, "task", "move", "old", "done")
+        self.ok(*P, "task", "move", "new", "done")
+        conn = db.connect(self.dbfile)
+        backdate(conn, "demo", "old", days_ago(30))
+        conn.close()
+        plain = self.j(*P, "status")
+        d = self.j("status", "--all")
+        demo = [p for p in d["projects"] if p["name"] == "demo"][0]
+        self.assertEqual(demo["counts"]["done"], plain["counts"]["done"])
+        self.assertEqual(demo["counts"]["done"], 1)
+        self.assertEqual((demo["archived"], d["archived"]), (1, 1))
+        self.assertEqual(d["totals"]["done"], 1)
+        self.assertIn("Archived: 1 done task left out (pm status --all "
+                      "--archived counts them)", self.ok("status", "--all"))
+        d = self.j("status", "--all", "--archived")
+        self.assertEqual(d["totals"]["done"], 2)
+        self.assertNotIn("Archived:", self.ok("status", "--all", "--archived"))
 
 
 if __name__ == "__main__":
