@@ -1,0 +1,51 @@
+/* theme
+   id: harbor
+   name: Harbor
+   author: ServicePM
+   licence: ServicePM (original)
+   description: Slate neutrals, a deep teal accent, serif headings and
+     rounder corners. The sample theme of the theme mechanism.
+*/
+:root[data-theme-name="harbor"] {
+  /* Neutrals: page < lane < card, a cool slate. */
+  --bg: light-dark(#f1f4f7, #10161e);
+  --lane: light-dark(#e5eaf0, #161d27);
+  --lane-drop: light-dark(#d2e4e8, #1c3237);
+  --card: light-dark(#ffffff, #1e2631);
+  --fg: light-dark(#16202b, #e3e8ef);
+  --muted: light-dark(#536072, #9aa6b6);
+  --line: light-dark(#d4dae2, #2d3744);
+  --border: light-dark(#75839a, #6b798d);
+  /* Accent: deep teal. */
+  --accent: light-dark(#0d6670, #5cc4cb);
+  --accent-fg: light-dark(#ffffff, #07262a);
+  --accent-soft: light-dark(#d6ebed, #1a3439);
+  --focus: light-dark(#1f64c8, #8db2ff);
+  /* Status and priority. */
+  --p0: light-dark(#b0283b, #f3838f);
+  --p1: light-dark(#875808, #e2b45e);
+  --p2: light-dark(#536072, #9aa6b6);
+  --blocked: light-dark(#b0283b, #f3838f);
+  --you: light-dark(#7a3cab, #c5a6f3);
+  --you-soft: light-dark(#ece4f8, #312a46);
+  --error: light-dark(#b0283b, #f3838f);
+  --error-soft: light-dark(#fbe5e8, #3d2329);
+  --live: light-dark(#1b6e47, #6dd099);
+  --warn: light-dark(#875808, #e2b45e);
+  --progress-soft: light-dark(#e0e8fb, #1c2a45);
+  --amber-soft: light-dark(#f5ead5, #392f1c);
+
+  /* Type and shape: serif headings, rounder corners. */
+  --font-heading: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Elevation, tinted with the slate. */
+  --shadow-1: 0 1px 2px light-dark(rgb(22 32 43 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(22 32 43 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(22 32 43 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(22 32 43 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(22 32 43 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(22 32 43 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(22 32 43 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(22 32 43 / 0.18), rgb(0 0 0 / 0.5));
+}
