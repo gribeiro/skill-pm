@@ -173,5 +173,129 @@ class TestPeekZeroSeconds(unittest.TestCase):
         self.assertEqual(out, ["", "", "45s"])
 
 
+# ------------------------------------------------ 2. plugins: reserved keys
+
+from tests.test_plugin_cli import PluginCLITestCase  # noqa: E402
+from tests.test_plugin_support import make_plugin  # noqa: E402
+
+
+class TestReservedKeys(unittest.TestCase):
+    """The board's own keys, derived from static/shortcuts/*.html."""
+
+    def test_derived_from_the_shortcuts_dialog(self):
+        from pmtool.plugins import keys
+        r = keys.reserved_keys()
+        plain = {x["key"]: x["where"] for x in r["keys"]}
+        self.assertEqual(plain["i"], ["On a card", "Needs you list"])  # pin the peek
+        for k in "12345gcfstux":
+            self.assertIn(k, plain)
+        for k in "zbyw":  # Ctrl/Cmd+Z and +B are not plain keys; Y, W are free
+            self.assertNotIn(k, plain)
+        self.assertEqual([x["key"] for x in r["go_keys"]], ["i", "n", "s", "t"])
+
+    def test_a_new_shortcut_file_counts(self):
+        import tempfile as tf
+        from pmtool.plugins import keys
+        d = tf.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "shortcuts"))
+        with open(os.path.join(d, "shortcuts", "900-x.html"), "w") as f:
+            f.write('<!-- section order="10" title="Anywhere" -->\n'
+                    "<dt><kbd>Q</kbd></dt><dd>Quit</dd>\n"
+                    "<dt><kbd>Shift</kbd> + <kbd>W</kbd></dt><dd>Not plain</dd>\n"
+                    "<dt><kbd>G</kbd> then <kbd>Q</kbd></dt><dd>Go to Q</dd>\n")
+        r = keys.reserved_keys(d)
+        self.assertEqual(r, {"keys": [{"key": "g", "where": ["Anywhere"]}, {"key": "q", "where": ["Anywhere"]}],
+                             "go_keys": [{"key": "q", "what": "Go to Q"}]})
+
+    def test_manifest_validates_keys(self):
+        from pmtool.plugins import manifest
+        errors, warnings = [], []
+        manifest._check_provides({"keys": ["y", "g y", "Y", "ctrl+k", "y"]}, "/nowhere", errors, warnings)
+        self.assertEqual(len([e for e in errors if "is not a lower-case letter" in e]), 2, errors)
+        self.assertIn("provides.keys has duplicates", errors)
+
+    def test_api_and_board_wiring(self):
+        js = read("plugins.js")
+        self.assertIn("if (data && data.reserved_keys) reserved = data.reserved_keys;", js)
+        self.assertIn("reservedKeys: function ()", js)
+        self.assertIn("goKey: function (s)", js)
+        hello = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                  "examples", "plugins", "hello", "static", "hello.js")).read()
+        self.assertIn('board.shortcut({ key: "y"', hello)
+        self.assertIn('board.goKey({ key: "y"', hello)
+
+
+class TestDoctorReportsKeyClash(PluginCLITestCase):
+    def test_declared_and_found_keys(self):
+        make_plugin(self.user, "peeky", None,
+                    provides={"static": ["p.js"], "keys": ["y", "g n"]},
+                    files={"static/p.js": 'export function mount(board) {\n'
+                                          '  board.shortcut({ key: "i", title: "Mine", run: function () {} });\n}\n'})
+        self.pmj("enable", "peeky")
+        data = self.pmj("doctor", rc=1)
+        clash = [p["message"] for p in data["problems"] if p["kind"] == "key_clash"]
+        self.assertEqual(len(clash), 2, data["problems"])
+        self.assertIn("G then N is the board's (Open Insights", clash[0])
+        self.assertIn("key I is the board's (On a card, Needs you list)", clash[1])
+        rc, out, _ = self.pm("doctor")
+        self.assertIn("problem: peeky (user): key_clash: key I is the board's", out)
+
+    def test_the_example_has_no_clash(self):
+        src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "examples", "plugins", "hello")
+        from pmtool.plugins import keys, manifest
+        m = manifest.load(src)
+        self.assertEqual(keys.plugin_keys(m, src), {"y", "g y"})
+        self.assertEqual(keys.clashes(m, src), [])
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestHelloKeysInChrome(unittest.TestCase):
+    """The example plugin's Y and G then Y on a real board."""
+
+    @classmethod
+    def setUpClass(cls):
+        from unittest import mock
+        from pmtool.plugins import kernel as kernel_mod
+        home = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, home, True)
+        env = {k: v for k, v in os.environ.items() if k != "PM_NO_PLUGINS"}
+        env["PM_HOME"] = home
+        patch = mock.patch.dict(os.environ, env, clear=True)
+        patch.start()
+        cls.addClassCleanup(patch.stop)
+        kernel_mod.reset()
+        cls.addClassCleanup(kernel_mod.reset)
+        root = os.path.join(home, "plugins", "hello")
+        shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                     "examples", "plugins", "hello"), root,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+        def prepare(conn):
+            from pmtool.plugins import manifest as manifest_mod, state as state_mod
+            # The server's plugin kernel reads the enable records from PM_DB.
+            os.environ["PM_DB"] = conn.execute("PRAGMA database_list").fetchone()[2]
+            state_mod.enable(conn, manifest_mod.load(root, "user"))
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare)
+
+    def test_keys(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("!!document.getElementById('plugin-keys') && !document.getElementById('plugin-keys').hidden", 10)
+        self.assertIn("Say hello (plugin hello)", b.js("document.getElementById('plugin-keys').textContent"))
+        b.js("window.alert = function (m) { window.__said = (window.__said || 0) + 1; }")
+        b.js("document.activeElement && document.activeElement.blur()")
+        b.key("y")
+        b.wait("window.__said === 1")
+        b.key("g")
+        self.assertIn("Y Hello", b.js("document.querySelector('.go-hint').textContent"))
+        b.key("y")
+        b.wait("window.__said === 2")
+        reserved = b.js("fetch('/api/plugins').then(r => r.json()).then(d => d.reserved_keys.keys.map(k => k.key).join(''))")
+        self.assertIn("i", reserved)
+
+
 if __name__ == "__main__":
     unittest.main()
