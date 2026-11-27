@@ -189,7 +189,9 @@ class BoardAndSkill(unittest.TestCase):
         self.assertIn('replied: "The PM replied"', view)
         self.assertIn("heardText(v)", view)          # the Ask box status
         self.assertIn("heardText(r)", view)          # Your requests
-        self.assertIn("heardText(r)", board_files.read("requests.js"))
+        req = board_files.read("requests.js")
+        self.assertIn("heardText(r)", req)
+        self.assertIn("The PM hasn't picked this up yet", req)
 
     def test_skill_reads_requests_waiting(self):
         with open(os.path.join(ROOT, "skills", "pm", "SKILL.md")) as f:

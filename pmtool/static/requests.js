@@ -12,12 +12,16 @@ import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
 import { headerIcon } from "/header-icons.js";
 import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
-import { heardText } from "/ask-view.js";
 
 var RUNNING_MS = 2500;
 var btn, count, panel, list, rows = [], phases = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
 
 function key(r) { return r.project + "/" + r.id; }
+
+// Whether the PM has picked the request up (pm_heard; the same words as
+// ask-view.js's HEARD).
+var HEARD = { waiting: "The PM hasn't picked this up yet", replied: "The PM replied" };
+function heardText(r) { return HEARD[r.pm_heard] || ""; }
 
 function build() {
   btn = el("button", "toggle requests-toggle");
