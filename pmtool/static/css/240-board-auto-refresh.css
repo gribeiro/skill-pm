@@ -2,16 +2,19 @@
    shown when the server restarted with new code but reloading now would
    lose something (a dialog, a menu, typed text). Bottom left, clear of the
    undo toast in the middle; above the lane bar on a phone. */
+/* Styled as the toast (direction.md: card, --border-hover, --shadow-3), one
+   layer above it. */
 /* contrast: fg on card text: the "new version" note */
-.refresh-ready { position: fixed; z-index: 22; left: 16px; bottom: 16px; max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 13px; }
+/* contrast: muted on bg ui: the note's outline (--border-hover) on the page */
+.refresh-ready { position: fixed; z-index: calc(var(--z-toast) + 1); left: var(--space-4); bottom: var(--space-4); max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); background: var(--card); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: var(--text-sm); }
 .refresh-ready button { min-height: 28px; flex: none; }
 @media (max-width: 640px) {
-  .refresh-ready { right: 16px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); justify-content: space-between; }
+  .refresh-ready { right: var(--space-4); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); justify-content: space-between; }
 }
 @media (max-width: 640px), (pointer: coarse) {
   .refresh-ready button { min-height: 44px; min-width: 64px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .refresh-ready { animation: refresh-ready-in var(--t) ease-out; }
+  .refresh-ready { animation: refresh-ready-in var(--dur-base) var(--ease-out); }
 }
-@keyframes refresh-ready-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes refresh-ready-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

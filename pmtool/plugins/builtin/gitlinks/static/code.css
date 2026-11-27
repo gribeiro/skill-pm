@@ -1,17 +1,21 @@
 /* code.js: the cards' git chip and the detail sheet's Code section */
-.run-chip.code { color: var(--muted); border-color: var(--border); font-weight: 500; }
-.run-chip.code.merged { color: var(--accent); border-color: currentColor; }
-.code-box { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+/* The git chip: a neutral status chip in mono (commits, merged sha); merged
+   takes the done colour. */
+/* contrast: muted on lane text: the git chip */
+/* contrast: accent on accent-soft text: the merged git chip */
+.run-chip.code { font-family: var(--font-mono); font-weight: var(--weight-medium); color: var(--muted); background: var(--lane); }
+.run-chip.code.merged { color: var(--accent); background: var(--accent-soft); }
+.code-box { display: flex; flex-direction: column; gap: var(--space-1-5); font-size: var(--text-sm); }
 .code-line { overflow-wrap: anywhere; }
-.code-box code { font-family: var(--font-mono); font-size: 12px; }
-.code-branch { background: var(--lane); padding: 0 5px; border-radius: 4px; }
+.code-box code { font-family: var(--font-mono); font-size: var(--text-xs); }
+.code-branch { background: var(--lane); padding: 0 var(--space-1); border-radius: var(--radius-sm); }
 .code-sha { color: var(--accent); }
-.code-commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.code-commits li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 2px 8px; align-items: baseline; }
+.code-commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-xs); }
+.code-commits li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: var(--space-0) var(--space-2); align-items: baseline; }
 .code-subject { overflow-wrap: anywhere; }
 .code-commits time { color: var(--muted); font-family: var(--font-mono); white-space: nowrap; }
-.code-cmd { display: flex; align-items: flex-start; gap: 8px; }
-.code-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: var(--lane); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; user-select: all; }
+.code-cmd { display: flex; align-items: flex-start; gap: var(--space-2); }
+.code-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: var(--lane); border: var(--border-width) solid var(--line); border-radius: var(--radius); padding: var(--space-1) var(--space-2); user-select: all; }
 .code-cmd button { flex: none; min-height: 24px; }
 @media (max-width: 640px), (pointer: coarse) {
   .code-cmd button { min-height: 44px; min-width: 44px; }

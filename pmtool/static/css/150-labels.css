@@ -3,26 +3,31 @@
    scripts/contrast_check.py checks; the name is always the text. The chip
    row is positioned so its sr-only "Labels:" stays inside the lane (else it
    widens the phone page from a lane scrolled off to the side). */
-.card .meta .labels { position: relative; display: inline-flex; flex-wrap: wrap; gap: 3px; min-width: 0; max-width: 100%; }
-.label-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; font-family: var(--font-body); font-size: 11px; font-weight: 600; line-height: 1.45; padding: 0 6px; border-radius: 10px; border: 1px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Tag chips (002-chips.css): pills, no outline, except tone 3, whose fill
+   is the card itself and so gets a faint amber edge (decorative: the name
+   is the text, and the tone is only a hash of it). */
+.card .meta .labels { position: relative; display: inline-flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.label-chip { display: inline-flex; align-items: center; gap: var(--space-0); max-width: 100%; min-width: 0; font-family: var(--font-body); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 16px; padding: 0 var(--space-1-5); border-radius: var(--radius-pill); border: var(--border-width) solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta span.label-chip { overflow-wrap: normal; }
 .label-chip[data-tone="0"] { color: var(--accent); background: var(--accent-soft); }
 .label-chip[data-tone="1"] { color: var(--you); background: var(--you-soft); }
 .label-chip[data-tone="2"] { color: var(--fg); background: var(--lane); }
-.label-chip[data-tone="3"] { color: var(--p1); background: var(--card); border-color: var(--border); }
-.meta .label-more { font-family: var(--font-body); font-size: 11px; font-weight: 600; color: var(--muted); padding: 0 2px; }
-.label-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.label-list .label-chip { display: inline-flex; font-size: 12px; padding: 0 0 0 8px; overflow: visible; }
+.label-chip[data-tone="3"] { color: var(--p1); background: var(--card); border-color: color-mix(in srgb, var(--p1) 45%, transparent); }
+/* "+2": the labels a card has no room for, as a neutral count. */
+/* contrast: muted on lane text: the "+N" label count */
+.meta .label-more { display: inline-flex; align-items: center; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 16px; color: var(--muted); background: var(--lane); border-radius: var(--radius-pill); padding: var(--border-width) var(--space-1-5); }
+.label-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.label-list .label-chip { display: inline-flex; font-size: var(--text-xs); line-height: var(--leading); padding: 0 0 0 var(--space-2); overflow: visible; }
 .label-list .label-chip.muted { padding: 0; }
-.label-remove { min-width: 24px; min-height: 24px; padding: 0 6px; margin: 0; border: 0; border-radius: 10px; background: transparent; color: inherit; font-size: 15px; line-height: 1; }
+.label-remove { min-width: 24px; min-height: 24px; padding: 0 var(--space-1-5); margin: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: inherit; font-size: var(--text-lg); line-height: 1; }
 .label-remove:hover { background: var(--card); }
-#detail-label-form { flex-wrap: wrap; margin-top: 8px; }
-#detail-label-new { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 8px; flex: 1 1 12rem; min-width: 0; max-width: 20rem; }
+#detail-label-form { flex-wrap: wrap; margin-top: var(--space-2); }
+#detail-label-new { font: inherit; font-size: var(--text-sm); color: var(--fg); background: var(--card); border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: 5px var(--space-2); flex: 1 1 12rem; min-width: 0; max-width: 20rem; }
 #detail-label-new::placeholder { color: var(--muted); opacity: 1; }
 #detail-label-new:disabled { opacity: 0.6; }
 @media (max-width: 640px), (pointer: coarse) {
   .label-remove { min-width: 44px; min-height: 44px; }
-  #detail-label-new { min-height: 40px; font-size: 16px; }
+  #detail-label-new { min-height: 40px; font-size: var(--text-lg); }
 }
 /* The Label select keeps its place in the filter row on a phone, before the
    count and Clear (the header's pickers go last there). */
