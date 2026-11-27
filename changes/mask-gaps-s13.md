@@ -23,3 +23,11 @@
 - Identifiers (slugs, labels, project names on `pm project rename`, squad
   lead session ids...) holding an AWS key id joined to other characters
   (`team_akia...`, `xakia...`, `akia...2`) are refused, in either case.
+- More password forms are masked: a subscript (`os.environ["DB_PASSWORD"]
+  = "..."`, `$config['password'] = '...'`), a call's arguments
+  (`define('DB_PASSWORD', '...')`, `setdefault("API_KEY", "...")`) and a
+  blank before a quoted value (`#define API_KEY "..."`, `ENV PASSWORD
+  "..."`, SQL `WITH PASSWORD '...'`). Fewer ordinary values are masked by
+  mistake: an invisible character inside a date or a dotted name no
+  longer makes it look random, and code or a path after an `api-key` name
+  is kept.

@@ -386,6 +386,27 @@ def _assign_cases():
         "login deploy " + PW + " changeme", "Login with your " + PW + " here",
         PW + "\t" + PW.upper() + "\ttoken", "tok" + "ens\t4096",
         PW + "Value: changeme", "sec" + "retName: web-tls-cert-2026")]
+    # forms tests/test_mask_grammar.py found that QA hadn't: a subscript,
+    # a call's arguments, a blank before a quoted value
+    for tmpl in ('os.environ["DB_' + PW.upper() + '"] = "%s"',
+                 "$config['" + PW + "'] = '%s';", "[" + PW + "]=%s",
+                 "define('DB_" + PW.upper() + "', '%s');",
+                 'os.environ.setdefault("API_KEY", "%s")',
+                 '#define API_KEY "%s"', "ENV DB_" + PW.upper() + ' "%s"',
+                 "ALTER USER app WITH " + PW.upper() + " '%s';",
+                 PW + ' "%s"'):
+        pairs.append((tmpl % v, v))
+    # and over-masks it found: an invisible character inside a value that
+    # is not a secret; code or a path after an api-key name
+    pairs += [(t, None) for t in (
+        PW + ": 2026-​11-27T10:37:22Z", "sec" + "ret_key = settings."
+        "SEC͏RET_KEY", "tok" + "en_sha: 3f2a9\x7fc1e7b4d",
+        "by​pass=" + v, "by\x07pass: " + v,
+        "API-KEY: 2026-11-27T10:37:22Z", "API-KEY = sec" + "rets.token_hex(16)",
+        "API-KEY: projects/123/sec" + "rets/db/versions/latest",
+        "the " + PW + " is " + v[:4], "tok" + "en, then sec" + "ret",
+        PW + " `" + v + "`", "sec" + 'ret "sauce recipe"',
+        PW + ", 2fa-codes and keys")]
     return pairs
 
 
@@ -534,7 +555,13 @@ class Performance(unittest.TestCase):
                          ("xml", lambda n: "<password>" * (n // 10)),
                          ("zero-width", lambda n: "a\u200b" * (n // 2)),
                          ("marks", lambda n: "a\u034f\u0301" * (n // 3)),
-                         ("escapes", lambda n: "%41" * (n // 3))):
+                         ("escapes", lambda n: "%41" * (n // 3)),
+                         # the closing-quote reader, the blank before a
+                         # quote, the second look on ASCII controls
+                         ("esc-json", lambda n: '{\\"password\\":\\"' *
+                          (n // 16)),
+                         ("blank-quote", lambda n: 'password "' * (n // 10)),
+                         ("control", lambda n: "a\x7f" * (n // 2))):
             small, big = mk(75_000), mk(300_000)
             for mname, mask in MASKERS:
                 with self.subTest(input=name, masker=mname):

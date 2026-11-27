@@ -84,6 +84,16 @@ def placeholder(value):
 
 
 _PATH_SEG = re.compile(r"[a-z0-9_.\-~]*")
+
+
+def is_path(v):
+    """Does ``v`` look like a file path (``/run/x``, ``./x``, ``~/x``,
+    ``C:\\x``, ``a/b/c`` in lower case)?"""
+    if not v or v[0] in "/.~" or v[1:3] == ":\\":
+        return True
+    return "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/"))
+
+
 # Code and config names, not values: settings.SECRET_KEY, GH_TOKEN_2,
 # my-api-token.
 _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"
@@ -100,9 +110,7 @@ def random_value(v):
     upper, digit, other) or letters with digits."""
     if len(v) < 12 or placeholder(v) or "://" in v:
         return False
-    if v[0] in "/.~" or (v[1:3] == ":\\"):
-        return False
-    if "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/")):
+    if is_path(v):
         return False
     if _ISO_TIME.fullmatch(v) or (len(v) < 16 and _HEX.fullmatch(v)):
         return False        # a date or time; an abbreviated git SHA
@@ -188,12 +196,19 @@ URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
                        r"(?:" + _SECRET_ALTS + r"|key|auth|sig|"
                        r"signature)" + _WORDS_AFTER +
                        r"=([^&\s#\"'<>]{8,512})")
+# A quoted value just ahead (with a prefix): a comma or a blank separates
+# a name from it only then (define('NAME', 'v'), #define NAME "v",
+# WITH PASSWORD 'v'), not from an unquoted word.
+_QUOTED_AHEAD = (r"(?=(?:\([ \t]{0,4})?(?:[rbuf]{1,2}|\$|@)?\\{0,7}"
+                 r"[\"'])")
 # name=value, name: value, name := value, 'name' => 'value', name=`value`
-# (aligned with up to 32 spaces), --name=value; starts only where a name
-# can start (or at the dashes of a flag).
+# (aligned with up to 32 spaces), --name=value, a subscript
+# (os.environ["NAME"] = v, [NAME]=v), a quoted value after a comma or a
+# blank; starts only where a name can start (or at the dashes of a flag).
 ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
-                    _NAME_QUOTE + r"[ \t]{0,32}(?::=|=>|[:=])[ \t]{0,32}" +
-                    _ANY_VALUE)
+                    _NAME_QUOTE + r"\]?(?:[ \t]{0,32}(?::=|=>|[:=])"
+                    r"[ \t]{0,32}|[ \t]{0,4},[ \t]{0,4}" + _QUOTED_AHEAD +
+                    r"|[ \t]{1,4}" + _QUOTED_AHEAD + r")" + _ANY_VALUE)
 # --name value, -name value (a command-line flag and its value: keytool
 # -storepass v)
 FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--?" + _NAME +
@@ -239,6 +254,11 @@ _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 _ISO_TIME = re.compile(r"\d{4}-?\d{2}-?\d{2}(?:[T_ ]\d{2}(?::?\d{2}){0,2}"
                        r"(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?",
                        re.I)
+
+
+def is_time(v):
+    """Is ``v`` an ISO 8601 date or time (``2026-11-27T10:37:22Z``)?"""
+    return _ISO_TIME.fullmatch(v) is not None
 
 
 # The words of ``after``: split at _ . - and camelCase (``ExpiresAt``).
@@ -359,9 +379,16 @@ def _assigned(rxs, t):
     out = []
     for rx in rxs:
         for m in rx.finditer(t):
+            s = m.start()
+            if s and invisible(t[s - 1], t[s - 2:s - 1]):
+                continue    # inside a word (by​pass): the second
+                #             look reads it whole
             span = value_span(t, m)
-            if span and assigned_secret(m.groupdict().get("after") or "",
-                                        t[span[0]:span[1]]):
+            # judged as it reads: an invisible character inside a date or
+            # a dotted name doesn't make it random
+            if span and assigned_secret(
+                    m.groupdict().get("after") or "",
+                    normalised_text(t[span[0]:span[1]])):
                 out.append(span + ("password",))
     return out
 
@@ -386,7 +413,8 @@ def extra(t):
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
-    rxs = ((ASSIGN,) if "=" in t or ":" in t else ()) + \
+    rxs = ((ASSIGN,) if "=" in t or ":" in t or '"' in t or "'" in t
+           else ()) + \
         ((FLAG,) if "-" in t else ()) + \
         ((XML_ELEM, XML_ATTR) if "<" in t else ()) + \
         ((KV_TAB,) if "\t" in t else ()) + \

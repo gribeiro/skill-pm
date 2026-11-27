@@ -145,8 +145,21 @@ _TOKEN_RES = [(k, re.compile(p, re.S)) for k, p in tm.TOKEN_KINDS]
 
 
 def _credential(v):
-    return (len(v) >= 16 and _DIGIT.search(v) is not None
-            and _ALPHA.search(v) is not None and not tm._safe(v))
+    """Does ``v`` (a header's or ``Bearer``'s value, read as the second
+    look reads it) look like a credential: 16+ characters with letters
+    and digits, not a placeholder or a date?"""
+    w = mask_rules.normalised_text(v).strip("`")
+    return (len(w) >= 16 and _DIGIT.search(w) is not None
+            and _ALPHA.search(w) is not None and not tm._safe(w)
+            and not mask_rules.is_time(w))
+
+
+def _header_credential(v):
+    """A header's value is a credential (:func:`_credential`) unless it
+    is code or a path (``api_key = secrets.token_hex(16)``,
+    ``API-KEY: projects/1/secrets/db/versions/latest``)."""
+    w = mask_rules.normalised_text(v).strip("`")
+    return _credential(v) and "(" not in w and not mask_rules.is_path(w)
 
 
 def findings(text, keys=()):
@@ -165,7 +178,8 @@ def _findings(text, keys):
     out += [m.span() + ("private key",) for m in tm.KEY_BLOCK.finditer(text)
             if tm.key_block(m)]
     out += [m.span(1) + ("authorization header",)
-            for m in _HEADER.finditer(text) if _credential(m.group(1))]
+            for m in _HEADER.finditer(text)
+            if _header_credential(m.group(1))]
     out += [m.span(1) + ("bearer token",) for m in _BEARER.finditer(text)
             if _credential(m.group(1))]
     out += mask_rules.extra(text)
