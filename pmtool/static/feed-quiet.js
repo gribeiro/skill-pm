@@ -7,7 +7,7 @@
 // board: requests.js and ask.js refresh the Requests panel from onEvents,
 // and tasks a request files arrive as their own task_add events.
 import { eventKind, feature } from "/core.js";
-import { quietKinds } from "/state.js";
+import { quietKinds, quietSkip } from "/state.js";
 
 // One literal call per kind: the tests read them (a new kind must still
 // get a sentence or be declared here).
@@ -30,4 +30,4 @@ eventKind("request_update", { board: false });
 eventKind("request_message", { board: false });
 eventKind("request_delete", { board: false });
 
-feature({ name: "feed-quiet", order: 280, ui: { quietKinds: quietKinds } });
+feature({ name: "feed-quiet", order: 280, ui: { quietKinds: quietKinds, quietSkip: quietSkip } });

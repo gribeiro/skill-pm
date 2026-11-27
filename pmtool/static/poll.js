@@ -2,7 +2,7 @@
 
 import { api, setLive } from "/api.js";
 import {
-  ALL, SUPERVISOR, enc, eventKindSpec, needsProject, offBoard, quietSkip, squadRow, state, ui
+  ALL, SUPERVISOR, enc, eventKindSpec, needsProject, offBoard, squadRow, state, ui
 } from "/state.js";
 
 var POLL_MS = 2000;
@@ -168,7 +168,7 @@ function patchTasks(plan) {
   return Promise.all(plan.map(function (x) {
     if (x.gone) return { x: x, data: null };
     var path = "/api/tasks/" + enc(x.project) + "/" + enc(x.slug) +
-               (x.id === open && limit ? "?events=" + limit + quietSkip() : "");
+               (x.id === open && limit ? "?events=" + limit + (ui.quietSkip ? ui.quietSkip() : "") : "");
     return api("GET", path).then(function (data) { return { x: x, data: data }; }, function (err) {
       if (err.status === 404 && /^no task /.test(err.message)) return { x: x, data: null };
       throw err;

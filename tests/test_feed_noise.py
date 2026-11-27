@@ -48,8 +48,8 @@ class TestTaskEventsSkip(ServerTestCase):
         self.assertFalse(some["events_more"])
 
     def test_the_sheet_and_the_poll_ask_for_it(self):
-        self.assertIn('"?events=" + limit + quietSkip()', board_files.read("detail.js"))
-        self.assertIn('"?events=" + limit + quietSkip()', board_files.read("poll.js"))
+        self.assertIn('"?events=" + limit + (ui.quietSkip ? ui.quietSkip() : "")', board_files.read("detail.js"))
+        self.assertIn('"?events=" + limit + (ui.quietSkip ? ui.quietSkip() : "")', board_files.read("poll.js"))
         self.assertIn("if (seen[ev.id] || !inFeed(ev)) return false;", board_files.read("feed.js"))
         js = board_files.read("feed-rows.js")
         self.assertTrue(js.startswith("// PM local board:"))

@@ -99,7 +99,8 @@ export function quietKinds() {
   return Object.keys(EVENT_KINDS).filter(function (k) { return EVENT_KINDS[k].quiet; }).sort();
 }
 
-// The task route's "&skip=<quiet kinds>" (the sheet lists no quiet events).
+// The task route's "&skip=<quiet kinds>" (the sheet lists no quiet events;
+// detail.js and poll.js call it as ui.quietSkip, from feed-quiet.js).
 export function quietSkip() {
   var q = quietKinds();
   return q.length ? "&skip=" + encodeURIComponent(q.join(",")) : "";
