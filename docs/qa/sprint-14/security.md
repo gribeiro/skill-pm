@@ -134,5 +134,5 @@ masked.
 test_security_s12.py test_security_s11.py` on this branch (product code =
 main 8606b5e): test_security_s13.py 404 ran, 0 failures (the 7 Sprint 13
 bugs' own cases stay fixed); test_security_s12.py 313 ran, 1 failure (the
-over-mask above); test_security_s11.py: S11_RESULT. `pm test` on the
-branch: PASS.
+over-mask above); test_security_s11.py 150 ran, 0 failures. `pm test` on the branch:
+PASS (compile, changelog, logo, tests, smoke).
