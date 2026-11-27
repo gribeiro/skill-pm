@@ -1,0 +1,15 @@
+/* Board fixes from QA's pass over Sprint 12 (board-fixes-s12). */
+
+/* The search row's Label select is as wide as its longest label (up to 32
+   characters): capped so the row keeps its layout (direction.md: one line
+   from 840 px, 900 px on touch screens; two deliberate lines below). A
+   longer name ends in an ellipsis; the select's title (filter.js) and its
+   list show the whole name. The cap leaves room at the narrowest one-line
+   width (search box at 24vw, the widest owner chips, Display). */
+@media (min-width: 641px) {
+  header.top .filter-row label.filter { min-width: 0; }
+  header.top .filter-row #filter-label { max-width: 8.5rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (min-width: 1024px) {
+  header.top .filter-row #filter-label { max-width: 13rem; }
+}

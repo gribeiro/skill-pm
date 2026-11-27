@@ -164,6 +164,9 @@ function renderLabelSelect() {
     names.forEach(function (n) { labelSel.append(new Option(n, n)); });
   }
   if (labelSel.value !== filters.label) labelSel.value = filters.label;
+  // The whole name, when the select is too narrow for it (610-board-fixes-s12.css).
+  var picked = labelSel.selectedOptions && labelSel.selectedOptions[0];
+  labelSel.title = picked ? picked.textContent : "";
   $("filter-label-wrap").hidden = !names.length;
 }
 

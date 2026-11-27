@@ -514,3 +514,71 @@ class TestInsightsSingular(unittest.TestCase):
         src = read("insights-view.js")
         # (CHART_MIN, a constant above one, is the exception.)
         self.assertEqual(re.findall(r'(?<!CHART_MIN )\+ " (?:QA bugs|duplicates|finished runs|runs|stops|tasks)\b', src), [])
+
+
+# ------------------------ the search row holds with a 32-character label
+
+LONG_LABEL = "needs-design-review-from-team-xx"  # 32, the longest a label may be
+ROW_ITEMS = """(() => [...document.querySelectorAll('#filter-row > *')]
+  .filter(n => n.offsetParent && n.getBoundingClientRect().width > 1)
+  .map(n => { const r = n.getBoundingClientRect(); return {id: n.id || n.className.split(' ')[0], top: r.top, right: r.right}; }))()"""
+
+
+def prepare_long_label(conn):
+    slug = conn.execute("SELECT slug FROM tasks WHERE project = 'demo' ORDER BY id LIMIT 1").fetchone()[0]
+    conn.execute("UPDATE tasks SET labels = ? WHERE project = 'demo' AND slug = ?", (json.dumps([LONG_LABEL, "ui"]), slug))
+    conn.commit()
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSearchRowLongLabelInChrome(unittest.TestCase):
+    """With the longest label, the search row is one line from 840 px (900
+    on touch) and two deliberate lines from 641 px, as with short labels:
+    the Label select is capped and ends in an ellipsis, its title the whole
+    name."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare_long_label)
+
+    def lines(self):
+        out = []
+        for k in sorted(self.b.js(ROW_ITEMS), key=lambda k: k["top"]):
+            for line in out:
+                if abs(line[0]["top"] - k["top"]) < 12:
+                    line.append(k)
+                    break
+            else:
+                out.append([k])
+        return [[k["id"] for k in line] for line in out], [k for line in out for k in line]
+
+    def test_sweep(self):
+        b = self.b
+        bad = {}
+        for touch, one_from in ((False, 840), (True, 900)):
+            for w in (641, 700, 768, 820, 839, 840, 860, 899, 900, 904, 944, 960, 1016, 1023, 1024, 1280, 1440):
+                b.size(w, 900, touch=touch)
+                b.open("/?project=demo")
+                b.wait("!document.getElementById('filter-label-wrap').hidden")
+                lines, items = self.lines()
+                want = 1 if w >= one_from else 2
+                if len(lines) != want or any(k["right"] > w + 1 for k in items) or \
+                        b.js("document.documentElement.scrollWidth > innerWidth"):
+                    bad[(w, touch)] = lines
+                if w == 904 and not touch:
+                    b.shot("search-row-long-label-904")
+        self.assertEqual(bad, {})
+
+    def test_picked_label_shows_whole_name_on_hover(self):
+        b = self.b
+        b.size(904, 900)
+        b.open("/?project=demo&label=" + LONG_LABEL)
+        b.wait("document.getElementById('filter-label').value === %s" % json.dumps(LONG_LABEL))
+        sel = b.js("""(() => { const s = document.getElementById('filter-label');
+          return {title: s.title, cut: s.scrollWidth > s.clientWidth || s.getBoundingClientRect().width <= 136.5,
+                  ellipsis: getComputedStyle(s).textOverflow}; })()""")
+        self.assertEqual(sel, {"title": LONG_LABEL, "cut": True, "ellipsis": "ellipsis"})
+        # Any label again: the title follows.
+        b.js("(() => { const s = document.getElementById('filter-label'); s.value = '';"
+             " s.dispatchEvent(new Event('change', {bubbles: true})); return 1; })()")
+        b.wait("document.getElementById('filter-label').title === 'Any label'")
