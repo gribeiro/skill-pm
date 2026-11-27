@@ -12,7 +12,9 @@ board on 8765 are never opened, and no model is ever called. The whole
 module skips when Chrome is not installed.
 
 Tests marked ``@unittest.expectedFailure`` are bugs filed by this QA task;
-each names its bug slug. One test per delivered task's main path, plus an
+each names its bug slug. Once a bug is fixed on main the marker is removed
+and a comment names the bug and the fix commit (all six board-core bugs
+were fixed in 76df6bc, qa-fixes-s9-a). One test per delivered task's main path, plus an
 edge case; the layout sweep (every surface x width x theme) is
 ``board_qa.py sweep`` and its results are in docs/qa/sprint-9/board-core.md.
 """
@@ -301,7 +303,7 @@ class BoardCore(BoardCase):
         self.assertNoOverflow("phone board with the burn-up")
         self.no_page_errors()
 
-    @unittest.expectedFailure  # qa-bug-burnup-strip-count-mismatch
+    # qa-bug-burnup-strip-count-mismatch, fixed in 76df6bc
     def test_burnup_counts_match_sprint_strip(self):
         b = self.fresh()
         b.wait("!document.getElementById('burnup').hidden")
@@ -396,7 +398,7 @@ class BoardCore(BoardCase):
             b.click("#create-discard")
         self.no_page_errors()
 
-    @unittest.expectedFailure  # qa-bug-ask-result-sprint-sprint
+    # qa-bug-ask-result-sprint-sprint, fixed in 76df6bc
     def test_ask_result_says_sprint_once(self):
         b = self.fresh()
         self.blur()
@@ -447,7 +449,7 @@ class BoardCore(BoardCase):
         self.assertLessEqual(over, 0)
         self.no_page_errors()
 
-    @unittest.expectedFailure  # qa-bug-label-chip-no-ellipsis
+    # qa-bug-label-chip-no-ellipsis, fixed in 76df6bc
     def test_long_label_chip_shows_ellipsis(self):
         b = self.fresh()
         r = b.js("(function(){var n=Array.from(document.querySelectorAll('.card .label-chip'))"
@@ -688,13 +690,17 @@ class BoardCore(BoardCase):
         st = b.js("fetch(%s).then(r=>r.status+' '+r.headers.get('content-type'))" % json.dumps(icon))
         self.assertTrue(st.startswith("200 image/svg"), st)
 
-    @unittest.expectedFailure  # qa-bug-logo-hidden-on-phone
     def test_logo_on_phone(self):
+        # qa-bug-logo-hidden-on-phone, fixed in 76df6bc. PM decision: the
+        # phone header row has no room for the mark (direction.md); it heads
+        # the open Filters disclosure instead, as a 44 px row linking home.
         b = self.fresh(width=390)
-        self.assertTrue(self.painted("header.top h1 svg"), "no logo in the phone header")
         b.click("#filters-toggle")
         b.settle(0.3)
-        self.assertTrue(self.painted("header.top h1 svg"), "no logo in the phone Filters either")
+        self.assertTrue(self.painted("header.top h1 svg"), "no logo in the phone Filters disclosure")
+        self.assertIn("ServicePM", b.text("header.top h1"))
+        h = b.js("document.querySelector('header.top h1 a').getBoundingClientRect().height")
+        self.assertGreaterEqual(h, 43.5, "phone logo row under 44 px")
 
     # ------------------------------------------------ design-header, touch
 
@@ -728,7 +734,7 @@ class BoardCore(BoardCase):
             ".map(n=>n.id||n.className||n.closest('h1')&&'h1 logo link'||n.tagName)"
             % ("true" if exclude_logo else "false"))
 
-    @unittest.expectedFailure  # qa-bug-touch-logo-link-24px
+    # qa-bug-touch-logo-link-24px, fixed in 76df6bc
     def test_touch_header_logo_link_44px(self):
         b = self.fresh(width=1024, touch=True)
         self.assertEqual(self.small_header_targets(), [], "touch targets under 44 px")
@@ -749,7 +755,7 @@ class BoardCore(BoardCase):
                      ".map(n=>n.className)")
         self.assertEqual(small, [])
 
-    @unittest.expectedFailure  # qa-bug-phone-move-button-40px
+    # qa-bug-phone-move-button-40px, fixed in 76df6bc
     def test_cards_phone_targets_44px(self):
         b = self.fresh(width=390)
         small = b.js("Array.from(document.querySelectorAll('.card button.move'))"
