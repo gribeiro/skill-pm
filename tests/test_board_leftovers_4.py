@@ -96,6 +96,29 @@ class TestAskTabInChrome(unittest.TestCase):
         b.key("Escape")
 
 
+class TestPluginTestsStartWithoutAKernel(unittest.TestCase):
+    """test_plugin_builtin.TestCliCost failed when it ran in the same
+    process after a test that started a board server (test_board_settings):
+    the server's plugin kernel stayed, so boot.wanted() was True.
+    PluginTestCase now starts from no kernel."""
+
+    def test_after_a_leftover_kernel(self):
+        import io
+        from unittest import mock
+        from pmtool.plugins import kernel
+        from tests import test_plugin_builtin
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        with mock.patch.dict("os.environ", {"PM_HOME": tmp, "PM_DB": tmp + "/pm.db"}):
+            kernel.current("server")
+        self.addCleanup(kernel.reset)
+        self.assertIsNotNone(kernel.peek())
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_plugin_builtin.TestCliCost)
+        result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
