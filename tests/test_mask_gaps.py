@@ -119,6 +119,15 @@ class Formats(unittest.TestCase):
         url = "DATABASE_URL=postgres://qa_admin:%s@db.example.com:5432/app"
         self.check(url % pw, pw, url % "[masked]")
         self.assertEqual(text_mask.kinds(url % pw), ["URL password"])
+        # an unencoded '/' or '@' in the password (as pasted): all of it
+        for p in (pw[:10] + "/" + pw[10:], pw[:10] + "@" + pw[10:],
+                  pw[:6] + "/" + pw[6:12] + "@" + pw[12:]):
+            with self.subTest(p=p):
+                self.check(url % p, pw[10:], url % "[masked]")
+                self.check(url % p, pw[:6], url % "[masked]")
+        self.check("mongodb+srv://app:%s@cluster.example.net:27017/db"
+                   % (pw[:10] + "@" + pw[10:]), pw[10:],
+                   "mongodb+srv://app:[masked]@cluster.example.net:27017/db")
 
     def test_url_query_token(self):
         tok = rand("query", 32)
@@ -171,6 +180,10 @@ class NotOverMasked(unittest.TestCase):
         "postgres://user:password@localhost/db",
         "postgres://app:${DB_PASS}@db:5432/app and mysql://root:<pw>@h/x",
         "https://example.com/docs?page=2&sort=desc#tokens",
+        # a port then a path with an '@' (not user:password@host)
+        "http://localhost:8080/@alice and https://mastodon.social/@bob",
+        "https://docs.example.com:443/people/@carol/posts and "
+        "https://a:b@host/path/@dave",
         "GET /api/items?token=<token>&key=abc",
         # assignments whose value is not random
         "password=<yours>; password=$DB_PASSWORD; password: changeme",

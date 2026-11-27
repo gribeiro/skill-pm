@@ -116,9 +116,16 @@ AWS_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 _AWS_NEAR = re.compile(r"(?<![A-Za-z0-9/+=])" + _B64_40)
 AWS_WINDOW = 300
 
+# The password runs to the first '@' that is followed by a host (and a
+# port) and then the end of the authority: a pasted password may hold an
+# unencoded '/' or '@' (postgres://app:ab/cd@db/x, mongodb://app:ab@cd@h).
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,15}://"
                       r"[^\s:/?#@\[\]\"'<>]{1,256}:"
-                      r"([^\s/?#@\[\]\"'<>]{1,256})@")
+                      r"([^\s?#\[\]\"'<>]{1,256}?)"
+                      r"@(?=[A-Za-z0-9.\-]{1,253}+(?::[0-9]{1,5}+)?"
+                      r"(?![A-Za-z0-9.\-:@]))")
+# http://localhost:8080/@user is a port and a path, not a password.
+_PORT_PATH = re.compile(r"[0-9]{1,5}/")
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
 # ``dbPassword``), but not a longer word that contains one
@@ -183,7 +190,8 @@ def extra(t):
                     out.append(n.span() + ("AWS secret key",))
     if "://" in t:
         out += [m.span(1) + ("URL password",) for m in URL_CRED.finditer(t)
-                if not placeholder(m.group(1))]
+                if not placeholder(m.group(1)) and
+                not _PORT_PATH.match(m.group(1))]
     if "=" in t:
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
