@@ -12,6 +12,7 @@ import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
 import { headerIcon } from "/header-icons.js";
 import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
+import { heardText } from "/ask-view.js";
 
 var RUNNING_MS = 2500;
 var btn, count, panel, list, rows = [], phases = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
@@ -156,7 +157,8 @@ function paintList() {
     b.dataset.key = key(r);
     b.dataset.tone = r.phase;
     var meta = "#" + r.id + (state.project === ALL ? " · " + r.project : "") + " · " + ago(r.created) +
-               (r.cost_usd ? " · $" + Number(r.cost_usd).toFixed(2) : "");
+               (r.cost_usd ? " · $" + Number(r.cost_usd).toFixed(2) : "") +
+               (heardText(r) ? " · " + heardText(r) : "");
     b.append(el("span", "req-state", r.label), el("span", "req-body", r.body), el("span", "req-meta", meta));
     if (attention(r)) b.classList.add("needs");
     b.addEventListener("click", function () {
