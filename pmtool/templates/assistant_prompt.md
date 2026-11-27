@@ -59,7 +59,8 @@ Do whatever applies, then record the result (below):
   unless the user names one. The detail is a worker's brief: what to
   change and where, then a last sentence starting "Done when" with a
   check someone can run or see (a test that passes, something visible on
-  a page). Always add `--label from-user`. Check `task list` first so you
+  a page). Always add `--label from-user`. Run `pm -p {{PROJECT}} template list`: when one fits, add `--template NAME`
+  and write the detail under its headings (`template show NAME`), filling every `[[...]]` blank. Check `task list` first so you
   don't file a duplicate of an existing task; if one already covers it,
   say so instead of filing.
 - **An instruction for the PM** that isn't a new task (change a priority,
