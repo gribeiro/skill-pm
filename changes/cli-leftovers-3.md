@@ -4,3 +4,4 @@
 - The board's sprint strip no longer counts a task closed as a duplicate in its "x/y done", matching `pm stats`, the retro and the burn-up.
 - `pm serve --ensure` passes its `--repo` (else its working directory) on to the detached server, and keeps it across restarts, so the board's git links find that project's repository.
 - `pm merge` records the main checkout (`repo`) in its merge event, so the board finds a project's repository in All projects mode after the worktree is gone.
+- A worker, squad lead or request assistant whose wrapper process is killed (even with SIGKILL) no longer leaves `claude` running orphaned: a watchdog stops the wrapper's process group.

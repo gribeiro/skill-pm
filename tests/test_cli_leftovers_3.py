@@ -2,11 +2,14 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
-from pmtool import db, gitlinks, server
+from pmtool import db, gitlinks, server, worker_runtime
 from tests import board_files
 from tests.test_cli import commit, git
 from tests.test_serve_ensure import EnsureTestCase, free_port
@@ -186,6 +189,104 @@ class MergeRecordsRepoTest(CLITestCase):
         conn, repos = self.merge_repos()
         self.assertEqual(repos, [self.repo] * 3)
         self.assertEqual(gitlinks.repo_for(conn, "proj", None), self.repo)
+
+
+# The runner: records its pid, starts a grandchild in the same group, then
+# sleeps (both die on SIGTERM).
+RUNNER = """
+import os, subprocess, sys, time
+kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+with open(sys.argv[1] + ".tmp", "w") as f:
+    f.write("%d %d" % (os.getpid(), kid.pid))
+os.replace(sys.argv[1] + ".tmp", sys.argv[1])
+time.sleep(float(sys.argv[2]))
+"""
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                         capture_output=True, text=True).stdout
+    return bool(out.strip()) and not out.strip().startswith("Z")
+
+
+@unittest.skipUnless(hasattr(os, "fork"), "needs fork")
+class WrapperDeathTest(unittest.TestCase):
+    """worker_wrap's watchdog stops the runner when the wrapper is killed."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.pids = []
+        self.addCleanup(self._kill_all)
+
+    def _kill_all(self):
+        for pid in self.pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+    def start(self, seconds, new_session=True):
+        script = os.path.join(self.tmp, "runner.py")
+        with open(script, "w") as f:
+            f.write(RUNNER)
+        pids = os.path.join(self.tmp, "pids")
+        self.exit_file = os.path.join(self.tmp, "exit.json")
+        wrap = subprocess.Popen(
+            [sys.executable, "-I", worker_runtime.WRAP, self.exit_file, "-",
+             "--", sys.executable, script, pids, str(seconds)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=new_session)
+        self.addCleanup(wrap.wait)
+        self.pids.append(wrap.pid)
+        deadline = time.monotonic() + 20
+        while not os.path.exists(pids):
+            self.assertLess(time.monotonic(), deadline, "runner never started")
+            time.sleep(0.05)
+        with open(pids) as f:
+            runner, kid = map(int, f.read().split())
+        self.pids += [runner, kid]
+        return wrap, runner, kid
+
+    def wait_gone(self, *pids, timeout=8.0):
+        deadline = time.monotonic() + timeout
+        while any(alive(p) for p in pids):
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.1)
+        return True
+
+    def test_sigkilled_wrapper_takes_the_runner_with_it(self):
+        wrap, runner, kid = self.start(60)
+        os.kill(wrap.pid, signal.SIGKILL)
+        wrap.wait()
+        self.assertTrue(self.wait_gone(runner, kid),
+                        "runner or its child still running after the "
+                        "wrapper was SIGKILLed")
+        self.assertFalse(os.path.exists(self.exit_file))
+
+    def test_normal_end_leaves_nothing_signalled(self):
+        wrap, runner, kid = self.start(0.5)
+        self.assertEqual(wrap.wait(timeout=20), 0)
+        # The runner's own leftover child is not the watchdog's business
+        # when the wrapper ended normally (as before).
+        time.sleep(0.5)
+        self.assertTrue(alive(kid))
+        with open(self.exit_file) as f:
+            self.assertEqual(json.load(f)["returncode"], 0)
+
+    def test_no_watchdog_outside_its_own_process_group(self):
+        # Run in the foreground (the caller's group): killing it must not
+        # signal that group, so the runner is left alone, as before.
+        wrap, runner, kid = self.start(60, new_session=False)
+        os.kill(wrap.pid, signal.SIGKILL)
+        wrap.wait()
+        time.sleep(1.0)
+        self.assertTrue(alive(runner))
 
 
 if __name__ == "__main__":
