@@ -8,7 +8,7 @@
 // and is its accessible name. Series differ by pattern and label, not by
 // colour alone.
 import { el } from "/core.js";
-import { CHART_MIN, bands, dur, durShort, pct, spreadForm, spreadText, ticks, yScale } from "/insights-geom.js";
+import { CHART_MIN, bands, cycleTop, dur, durShort, pct, spreadForm, spreadText, ticks, yScale } from "/insights-geom.js";
 
 var NS = "http://www.w3.org/2000/svg";
 var H = 168, LEFT = 44, BOTTOM = 34, TOP = 14;
@@ -213,19 +213,31 @@ function frame(w, sprints, top, kind, note) {
 
 export function cycleFigure(sprints) {
   return function (w) {
-    var top = Math.max.apply(null, sprints.map(function (s) { return s.cycle.max || 0; }).concat([60]));
-    var f = frame(w, sprints, top, "time", function (s) { return "n=" + s.cycle.n; });
+    var f = frame(w, sprints, cycleTop(sprints.map(function (s) { return s.cycle; })), "time",
+                  function (s) { return "n=" + s.cycle.n; });
+    // Above the axis (a task far slower than the rest): an arrow with its time.
+    var over = function (g, cx, v) {
+      g.append(svg("path", { class: "over", d: "M" + cx + " 2l5 8h-10z" }));
+      g.append(svg("text", { class: "over-val", x: cx + 7, y: 10 }, durShort(v)));
+    };
+    var y = function (v) { return f.y(Math.min(v, f.top)); };
     sprints.forEach(function (s, i) {
       var c = s.cycle, form = spreadForm(c), g = mark(svg("g"), s.name + ": " + spreadText(c));
       var cx = f.b.mid(i), half = Math.min(14, f.b.band / 2);
       if (form === "box") {
-        g.append(svg("path", { class: "whisker", d: "M" + cx + " " + f.y(c.min) + "V" + f.y(c.q1) + "M" + cx + " " + f.y(c.q3) + "V" + f.y(c.max) +
-                                                    "M" + (cx - half / 2) + " " + f.y(c.min) + "h" + half + "M" + (cx - half / 2) + " " + f.y(c.max) + "h" + half }));
-        g.append(svg("rect", { class: "box", x: cx - half, y: f.y(c.q3), width: 2 * half, height: Math.max(1, f.y(c.q1) - f.y(c.q3)) }));
-        g.append(svg("path", { class: "median", d: "M" + (cx - half) + " " + f.y(c.median) + "h" + 2 * half }));
+        var capped = c.max > f.top;
+        g.append(svg("path", { class: "whisker", d: "M" + cx + " " + y(c.min) + "V" + y(c.q1) + "M" + cx + " " + y(c.q3) + "V" + y(c.max) +
+                                                    "M" + (cx - half / 2) + " " + y(c.min) + "h" + half +
+                                                    (capped ? "" : "M" + (cx - half / 2) + " " + y(c.max) + "h" + half) }));
+        g.append(svg("rect", { class: "box", x: cx - half, y: y(c.q3), width: 2 * half, height: Math.max(1, y(c.q1) - y(c.q3)) }));
+        g.append(svg("path", { class: "median", d: "M" + (cx - half) + " " + y(c.median) + "h" + 2 * half }));
+        if (capped) over(g, cx, c.max);
       } else if (form === "dots") {
         var vals = c.n === 1 ? [c.median] : c.n === 2 ? [c.min, c.max] : [c.min, c.median, c.max];
-        vals.forEach(function (v) { g.append(svg("circle", { class: "dot", cx: cx, cy: f.y(v), r: 4 })); });
+        vals.forEach(function (v) {
+          if (v > f.top) over(g, cx, v);
+          else g.append(svg("circle", { class: "dot", cx: cx, cy: f.y(v), r: 4 }));
+        });
       } else {
         g.append(svg("text", { class: "none", x: cx, y: H - 6, "text-anchor": "middle" }, "–"));
       }

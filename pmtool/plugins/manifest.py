@@ -38,7 +38,11 @@ FIELDS = ("manifest", "name", "version", "description", "pm", "api",
           "entry", "requires", "replaces", "default_enabled", "provides",
           "settings")
 PROVIDES = ("commands", "hooks", "routes", "static", "css",
-            "model_runners", "test_runners")
+            "model_runners", "test_runners", "keys")
+# provides.keys: the board keys a plugin's modules use, "y" or "g y" (G
+# then Y), checked against the board's own by pm plugin doctor
+# (pmtool/plugins/keys.py).
+BOARD_KEY_RE = re.compile(r"^(g )?[a-z0-9]$")
 # provides keys that are registered from Python (so need an entry).
 PYTHON_PROVIDES = ("commands", "hooks", "routes", "model_runners",
                    "test_runners")
@@ -347,6 +351,13 @@ def _check_provides(prov, root, errors, warnings):
                               % (key, it))
         if len(set(map(repr, items))) != len(items):
             errors.append("provides.%s has duplicates" % key)
+    keys = _check_list(prov, "keys", errors)
+    for k in keys:
+        if not isinstance(k, str) or not BOARD_KEY_RE.match(k):
+            errors.append("provides.keys: %r is not a lower-case letter or "
+                          "digit, or \"g \" and one" % (k,))
+    if len(set(map(repr, keys))) != len(keys):
+        errors.append("provides.keys has duplicates")
 
 
 def normalize_route(path):

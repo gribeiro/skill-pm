@@ -6,7 +6,8 @@ The thin route module ``pmtool/routes/plugins.py`` calls into this one:
 * ``GET /api/plugins``: every plugin the board server knows (name,
   version, origin, enabled, status, error, can it be toggled here) and,
   for mounted ones, the URLs of their board modules and stylesheets
-  (:func:`payload`);
+  (:func:`payload`), plus the board's own keys (``reserved_keys``,
+  :mod:`pmtool.plugins.keys`);
 * ``PUT /api/plugins/<name>`` ``{"enabled": bool}``: the Settings page's
   toggle (:func:`set_enabled`), loopback clients only. It enables only
   plugins that are already installed and trusted the way ``pm plugin
@@ -117,9 +118,10 @@ def _is_enabled(p, st):
 def payload():
     """``GET /api/plugins``."""
     k = server_kernel(force=True)
-    if k is None:
+    if k is None:  # safe mode: no plugin runs, nothing to reserve keys for
         from pmtool.plugins import boot
         return {"plugins": [], "safe_mode": boot.disabled()}
+    from pmtool.plugins import keys
     fresh, st = _fresh(k)
     rows = []
     for name, p in sorted(fresh.plugins.items()):
@@ -137,7 +139,8 @@ def payload():
             row["modules"] = [r.url for r in k.registrations("static", name)]
             row["css"] = [r.url for r in k.registrations("css", name)]
         rows.append(row)
-    return {"plugins": rows, "safe_mode": False}
+    return {"plugins": rows, "safe_mode": False,
+            "reserved_keys": keys.reserved_keys()}
 
 
 # ---------------------------------------------------------------- toggling
