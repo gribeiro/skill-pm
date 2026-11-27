@@ -146,6 +146,8 @@ class BoardPluginTestCase(PluginTestCase):
         conn.putrequest(method, path, skip_host=True,
                         skip_accept_encoding=True)
         hdrs = {"Host": self.host}
+        if method != "GET":
+            hdrs["X-PM-Token"] = self.srv.write_token
         hdrs.update(headers or {})
         if body is not None and not isinstance(body, bytes):
             body = json.dumps(body).encode()

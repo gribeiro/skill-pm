@@ -368,7 +368,8 @@ class TrustedSettingTest(BoardTrustAssertions, TrustTestCase):
                                               timeout=10)
             self.addCleanup(conn.close)
             data = json.dumps(body).encode() if body is not None else None
-            h = {"Host": "127.0.0.1:%d" % srv.port}
+            h = {"Host": "127.0.0.1:%d" % srv.port,
+                 "X-PM-Token": srv.write_token}
             if data is not None:
                 h["Content-Type"] = "application/json"
             h.update(headers or {})

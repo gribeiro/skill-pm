@@ -19,6 +19,12 @@ Security, since any web page the user visits can talk to localhost:
 * POST and PUT need ``Content-Type: application/json`` (not sendable cross-origin
   without a CORS preflight, which this server never approves) and, when an
   ``Origin`` header is present, it must be this server's own origin;
+* every write (any method but GET under ``/api/``) needs the page token in
+  ``X-PM-Token``: random per server process, only ever in the served
+  ``index.html`` (``<meta name="pm-write-token">``), never logged or stored.
+  It keeps agents and scripts on the same machine from writing through the
+  API by accident (their text would be stored as the user's, unmasked); it
+  does not stop one that reads the page to get it (see README, Security);
 * request bodies are capped at 64 KiB; no CORS headers are ever sent.
 
 ``pm serve --ensure`` starts a detached server (or reuses a running one)
@@ -41,6 +47,7 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -59,6 +66,15 @@ from pmtool.routes.tasks import (CREATE_FIELDS, EDITABLE_FIELDS,  # noqa: F401
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(PKG_DIR, "static")
 MAX_BODY = 64 * 1024
+# The header a board write carries the page token in, the <meta> the page
+# gets it from, and the header a refusal for a missing/wrong token carries
+# (api.js then refetches the token and retries once).
+TOKEN_HEADER = "X-PM-Token"
+TOKEN_META = "pm-write-token"
+TOKEN_REFUSED_HEADER = "X-PM-Token-Refused"
+TOKEN_REFUSED = ("this write needs the board page's token; use the board, "
+                 "or the pm CLI (agents: write to the task store only "
+                 "through pm, never through the board's HTTP API)")
 
 # Names accepted for --host, mapped to the address actually bound.
 LOOPBACK_HOSTS = {"127.0.0.1": "127.0.0.1", "localhost": "127.0.0.1",
@@ -152,6 +168,9 @@ class BoardServer(http.server.ThreadingHTTPServer):
         self.allowed_hosts = {"%s:%d" % (n, self.port) for n in names}
         self.allowed_origins = {"http://" + h for h in self.allowed_hosts}
         self.url = "http://%s:%d/" % (_url_host(addr), self.port)
+        # The page token board writes must carry (TOKEN_HEADER): new for
+        # each server process, handed out only inside index.html.
+        self.write_token = secrets.token_urlsafe(32)
 
     def connect(self):
         return db.connect(self.db_path)
@@ -309,6 +328,7 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         try:
             if method != "GET":
                 self._check_origin()
+                self._check_token()
             if r.guard:
                 r.guard(req)
             if r.body:
@@ -330,6 +350,17 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             raise HTTPError(403, "cross-origin request refused (Origin %r)"
                             % origin)
+
+    def _check_token(self):
+        """Every write carries the page token (TOKEN_HEADER). The refusal
+        never echoes what was sent."""
+        sent = self.headers.get(TOKEN_HEADER) or ""
+        if not secrets.compare_digest(sent.encode("utf-8", "replace"),
+                                      self.server.write_token.encode()):
+            self.close_connection = True
+            raise HTTPError(403, TOKEN_REFUSED,
+                            {TOKEN_REFUSED_HEADER: "missing" if not sent
+                             else "wrong"})
 
     def _read_json(self):
         ctype = (self.headers.get("Content-Type") or "").split(";")[0]
@@ -376,7 +407,9 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         if full == os.path.join(os.path.realpath(STATIC_DIR), "index.html"):
             # The feature stylesheets, module preloads and shortcut entries
             # are found in static/ (pmtool/board_assets.py).
-            body = board_assets.index_html().encode("utf-8")
+            body = board_assets.with_write_token(
+                board_assets.index_html(), TOKEN_META,
+                self.server.write_token).encode("utf-8")
         else:
             with open(full, "rb") as f:
                 body = f.read()

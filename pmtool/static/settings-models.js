@@ -175,9 +175,10 @@ function modelRow(m, worker) {
   li.append(acts);
   if (u.confirm) {
     var c = el("div", "model-confirm");
-    c.append(el("p", null, "Remove " + m.name + "? Its saved key is deleted too."),
-             button("Remove", "yes:" + m.name, function () { remove(m); }, "danger"),
-             button("Keep", "no:" + m.name, function () { setRow(m.name, { confirm: false }); }));
+    // Keep, then the confirming Remove last, like every other confirm.
+    c.append(el("p", null, "Remove " + m.name + "?" + (m.has_key ? " Its saved key is deleted too." : "")),
+             button("Keep", "no:" + m.name, function () { setRow(m.name, { confirm: false }); }),
+             button("Remove", "yes:" + m.name, function () { remove(m); }, "danger"));
     li.append(c);
   }
   if (u.busy) li.append(el("p", "muted small", "Working…"));

@@ -34,6 +34,7 @@ Arguments: `$ARGUMENTS`
   - anything that would discard work that isn't merged: deleting an unmerged branch or worktree, force operations, any reset beyond the rollback `pm merge` does on its own;
   - a merge conflict that isn't trivial;
   - a goal so ambiguous that any plan would be a guess.
+- **Write to the task store only through `pm`; never call the board's HTTP API** (curl or a script against `pm serve`), and tell every worker the same. Board writes are the user's: they are stored as typed, while `pm` masks secrets in agent text. The API refuses writes without the page token; fetching the page to get one is circumventing that control.
 - **Never stash, reset or discard the user's uncommitted changes.** If the main checkout is dirty, `pm merge` refuses; tell the user and leave the task in `review`.
 - **Squad leads ask nobody.** In squad-lead mode there is no user to answer: every "ask first" above becomes an escalation to the supervisor (see *Squad-lead mode*), and you keep working on what isn't blocked.
 
@@ -174,6 +175,7 @@ The user can also add tasks on the board (`task_add` events with source `local-b
   - if the repo's `CONTRIBUTING.md` has an "Adding a feature without touching shared files" section (claude-pm's does), point the brief at it: "Follow CONTRIBUTING.md, *Adding a feature without touching shared files*: put your code, styles, routes, shortcuts and changelog entry in new files as it says, and don't edit the shared lists it names." Paste its short checklist into the brief, and pick distinct `order` numbers for parallel UI workers;
   - setup: "First create your own worktree and work only in it: `git -C <repo root> worktree add ~/projects/.pm-worktrees/<project>/<slug> -b pm/<slug> <base>`, then work in that directory. Don't touch the main checkout." For a follow-up on an existing branch: reuse its worktree if it still exists, else `git -C <repo root> worktree add ~/projects/.pm-worktrees/<project>/<slug> pm/<slug>`;
   - "Commit all your work on `pm/<slug>` with clear messages, each ending with these lines: <the commit attribution lines your own instructions currently require, copied exactly>. Before finishing, run `pm test <your worktree>` (it runs the project's test command in that directory). Don't push, open PRs, merge, touch `<base>`, or remove your worktree. Stay inside this task's scope. If you find other problems, list them; don't fix them." When the worker can run `pm`, add: "File each problem you find outside this task's scope to triage instead of fixing it: `pm triage add \"<title>\" --detail \"<what is wrong, how to see it>\" --from <slug> --source worker`, and list them in your report.";
+  - "Write to the task store only through `pm`; never call the board's HTTP API.";
   - "If you hit something the PM should know before you finish (a blocker, a surprise in the code, a decision you had to make), say it on the task: `pm comment add <slug> --author worker \"...\"`.";
   - "Finish with: branch name, files changed, test output (pass/fail counts), and anything you left undone or are unsure about."
 

@@ -361,7 +361,8 @@ class ServerTest(WiringTestCase):
         conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
         self.addCleanup(conn.close)
         data = json.dumps(body).encode() if body is not None else None
-        headers = {"Host": "127.0.0.1:%d" % srv.port}
+        headers = {"Host": "127.0.0.1:%d" % srv.port,
+                   "X-PM-Token": srv.write_token}
         if data is not None:
             headers["Content-Type"] = "application/json"
         conn.request(method, path, body=data, headers=headers)
