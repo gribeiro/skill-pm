@@ -12,3 +12,7 @@
   configuration; it fails on any `database is locked`, a missing or doubled
   event, or a p95 write latency over 500 ms, and shows that it does fail
   with the busy timeout at 0.
+- Connection settings made explicit (`docs/storage.md`, "Connection
+  settings"): the busy timeout is `db.BUSY_TIMEOUT_S` (10 s), `synchronous`
+  is `NORMAL` under WAL, and the board server runs a bounded `PRAGMA
+  optimize` on a request's connection once an hour.

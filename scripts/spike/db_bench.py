@@ -15,8 +15,9 @@ works on a database path you give it and refuses the real store
     db_bench.py claim --racers N --rounds R --pattern current|guarded
                                          N processes claim the same task
 
-Variants (applied to pmtool.db.connect in every process): current (as
-shipped: WAL, timeout 10 s, deferred implicit BEGIN, synchronous FULL),
+Variants (applied to pmtool.db.connect in every process): shipped (the
+checkout's own db.connect, unchanged), current (as shipped when the spike
+ran: WAL, timeout 10 s, deferred implicit BEGIN, synchronous FULL),
 delete (rollback journal instead of WAL), normal (+ synchronous=NORMAL),
 immediate (+ BEGIN IMMEDIATE), t1 / t0 (current with a 1 s / 0 s busy
 timeout, to see how much waiting there is at all).
@@ -55,6 +56,7 @@ def guard(path):
 # ------------------------------------------------------------ variants
 
 VARIANTS = {
+    "shipped": None,  # pmtool.db.connect as it is in this checkout
     "current": dict(journal="wal", timeout=10, sync=None, immediate=False),
     "delete": dict(journal="delete", timeout=10, sync=None, immediate=False),
     "normal": dict(journal="wal", timeout=10, sync="NORMAL", immediate=False),
@@ -68,6 +70,8 @@ VARIANTS = {
 def apply_variant(name, trace=None):
     from pmtool import db
     v = VARIANTS[name]
+    if v is None:
+        return db
 
     def connect(path=None):
         p = pathlib.Path(path).expanduser() if path is not None \

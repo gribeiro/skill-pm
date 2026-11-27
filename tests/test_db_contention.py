@@ -18,8 +18,10 @@ timeout at 0 the same run must report locked writes."""
 
 import os
 import tempfile
+import time
 import unittest
 
+from pmtool import db
 from tests import db_procs
 
 WRITERS = 12
@@ -51,6 +53,75 @@ class Contention(unittest.TestCase):
         # A write that failed left nothing behind: no wrong event counts.
         self.assertFalse(any("wrong event count" in p
                              for p in r["problems"]), r)
+
+
+class ConnectionSettings(unittest.TestCase):
+    """What ``db.connect`` sets (docs/storage.md, "Connection settings")."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "pm.db")
+        self.conn = db.connect(self.path)
+        self.addCleanup(self.conn.close)
+
+    def pragma(self, name, conn=None):
+        return (conn or self.conn).execute("PRAGMA %s" % name).fetchone()[0]
+
+    def test_pragmas(self):
+        self.assertEqual(self.pragma("journal_mode"), "wal")
+        self.assertEqual(self.pragma("synchronous"), 1)  # NORMAL
+        self.assertEqual(self.pragma("foreign_keys"), 1)
+        self.assertEqual(self.pragma("busy_timeout"),
+                         int(db.BUSY_TIMEOUT_S * 1000))
+        self.assertEqual(db.BUSY_TIMEOUT_S, 10)
+        self.assertIsInstance(self.conn, db.Connection)
+
+    def test_optimize_analyzes_and_restores_the_timeout(self):
+        db.upsert_project(self.conn, "p", goal="g")
+        for i in range(20):
+            db.add_task(self.conn, "p", "t%d" % i, "T")
+        db.list_tasks(self.conn, "p")
+        self.assertTrue(db.optimize(self.conn))
+        names = {r[0] for r in self.conn.execute(
+            "SELECT name FROM sqlite_master")}
+        self.assertIn("sqlite_stat1", names)
+        self.assertEqual(self.pragma("busy_timeout"), 10000)
+
+    def test_optimize_never_waits_long_for_the_lock(self):
+        other = db.connect(self.path)
+        self.addCleanup(other.close)
+        db.upsert_project(self.conn, "p", goal="g")
+        db.list_tasks(self.conn, "p")
+        other.execute("BEGIN IMMEDIATE")
+        self.addCleanup(other.rollback)
+        t = time.monotonic()
+        db.optimize(self.conn)  # ran (nothing to do) or gave up: no raise
+        self.assertLess(time.monotonic() - t, 5.0)
+        self.assertEqual(self.pragma("busy_timeout"), 10000)
+
+    def test_optimize_every(self):
+        saved = dict(db._optimized)
+        self.addCleanup(db._optimized.update, saved)
+        db._optimized["at"] = None
+        # The first ask only starts the clock; a short-lived server never
+        # runs it.
+        self.assertFalse(db.optimize(self.conn, every=3600))
+        self.assertFalse(db.optimize(self.conn, every=3600))
+        db._optimized["at"] -= 3601
+        self.assertTrue(db.optimize(self.conn, every=3600))
+        self.assertFalse(db.optimize(self.conn, every=3600))
+
+    def test_optimize_skips_an_open_transaction(self):
+        with db.write_tx(self.conn):
+            self.assertFalse(db.optimize(self.conn))
+
+    def test_no_wal_keeps_synchronous_full(self):
+        # A database that can't be WAL (here: in memory) keeps FULL.
+        conn = db.connect(":memory:")
+        self.addCleanup(conn.close)
+        self.assertNotEqual(self.pragma("journal_mode", conn), "wal")
+        self.assertEqual(self.pragma("synchronous", conn), 2)  # FULL
 
 
 if __name__ == "__main__":

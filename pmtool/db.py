@@ -12,6 +12,8 @@ import os
 import pathlib
 import re
 import sqlite3
+import threading
+import time
 from datetime import datetime, timezone
 
 from pmtool import text_mask
@@ -671,15 +673,68 @@ def atomic(fn):
     return wrapper
 
 
+# Connection settings; docs/storage.md, "Connection settings", says why.
+BUSY_TIMEOUT_S = 10.0      # how long a writer waits for the write lock
+OPTIMIZE_EVERY_S = 3600.0  # the board server's PRAGMA optimize: hourly
+OPTIMIZE_BUSY_MS = 100     # optimize gives up rather than wait longer
+OPTIMIZE_ANALYSIS_LIMIT = 400  # rows ANALYZE samples per index
+
+
 def connect(path=None):
+    """Open the store (default :func:`db_path`) and migrate it. WAL
+    journal, ``synchronous = NORMAL`` (under WAL only), foreign keys on,
+    a busy timeout of :data:`BUSY_TIMEOUT_S`; a :class:`Connection`."""
     p = pathlib.Path(path).expanduser() if path is not None else db_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(p), timeout=10, factory=Connection)
+    conn = sqlite3.connect(str(p), timeout=BUSY_TIMEOUT_S,
+                           factory=Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
+    mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+    if str(mode).lower() == "wal":
+        # Safe with WAL: a power cut can lose the last commits, never
+        # corrupt the file. Without WAL it keeps the default (FULL).
+        conn.execute("PRAGMA synchronous = NORMAL")
     migrate(conn)
     return conn
+
+
+_optimized = {"at": None}
+_optimize_lock = threading.Lock()
+
+
+def optimize(conn, every=None):
+    """``PRAGMA optimize`` on ``conn`` before it is closed: SQLite runs
+    ANALYZE (sampling :data:`OPTIMIZE_ANALYSIS_LIMIT` rows) only on tables
+    whose statistics are missing or stale, usually nothing. ``every``:
+    seconds; run it only once that long has passed since this process
+    first asked (or last ran it), so a short-lived process never does.
+    Never raises and never waits more than :data:`OPTIMIZE_BUSY_MS` for
+    the lock. Returns whether it ran."""
+    if conn.in_transaction:
+        return False
+    if every is not None:
+        with _optimize_lock:
+            now_s = time.monotonic()
+            last = _optimized["at"]
+            if last is None or now_s - last < every:
+                if last is None:
+                    _optimized["at"] = now_s
+                return False
+            _optimized["at"] = now_s
+    try:
+        busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        conn.execute("PRAGMA busy_timeout = %d" % OPTIMIZE_BUSY_MS)
+        try:
+            conn.execute("PRAGMA analysis_limit = %d"
+                         % OPTIMIZE_ANALYSIS_LIMIT)
+            # 0x10002: also tables this connection didn't use (3.46+).
+            conn.execute("PRAGMA optimize = 0x10002").fetchall()
+        finally:
+            conn.execute("PRAGMA busy_timeout = %d" % busy)
+    except sqlite3.Error:
+        return False
+    return True
 
 
 def migrate(conn):

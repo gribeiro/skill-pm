@@ -246,8 +246,34 @@ Read-then-write paths and what was done about each (the audit of task `db-atomic
 | `pm squad launch` / `resume`, `pm worker launch` | Left: they check, then spawn a process, then write; a write lock can't be held across a spawn. Two launches of the same squad or task at once can start two processes (the second `start_run` is refused, so a worker gets no second run). Only the PM launches; making this atomic needs a "starting" claim written before the spawn. |
 | `pm merge`, the merge train, squad merges | Safe: every merge holds the `flock` merge lock on its target ref (`merge_train.merge_lock`), and the train re-checks each branch in git under it; marking a merged task `done` twice logs nothing the second time. |
 | `squads.add_squad`, `db.add_task`, `kb` entries | Safe: a duplicate name or slug fails on the table's unique key (`IntegrityError` or the explicit check, both a `ValueError` or `sqlite3.Error`, nothing written). |
-| `kb.add_attempt` numbering | Safe: the number is computed inside the one `INSERT ... SELECT COALESCE(MAX(seq), 0) + 1`; a single statement holds the write lock from its read to its write. |
+| `kb.add_attempt` numbering | Safe: the number is computed inside the one `INSERT ... SELECT COALESCE(MAX(seq), 0) + 1`; a single statement holds the write lock from its read to its write, and `UNIQUE (entry_id, seq)` backs it up. |
 | `squads.update_squad`, `comments`, `views`, `inbox`, `milestones`, `sprint_updates` | Left: last write wins on the fields given, which is what an edit means; nothing there is a claim. |
+
+## Connection settings
+
+`db.connect` sets these on every connection (`tests/test_db_contention.py`
+reads them back):
+
+| Setting | Value | Why |
+|---|---|---|
+| `journal_mode` | `WAL` | Readers (the board's poll) never block the writer and the writer never blocks them; the spike measured 2.4 to 3.6 times the throughput of the rollback journal. It is stored in the file. |
+| busy timeout | `db.BUSY_TIMEOUT_S` = 10 s | How long a write waits for the write lock before `database is locked`. Writers collide constantly (the spike counted 8k to 34k collisions in 8 s with the timeout at 0) and 10 s absorbs all of them; 1 s already let some through with 24 writers. |
+| `synchronous` | `NORMAL`, only when the journal is WAL | With WAL, NORMAL can lose the last commits on a power cut but can't corrupt the file, and it skips an fsync per commit. Without WAL (an in-memory database, a file system that refuses WAL) it stays at the default, FULL, where NORMAL would not be safe. |
+| `foreign_keys` | `ON` | The schema's `REFERENCES ... ON DELETE CASCADE` only work with it. |
+| isolation | Python's default (a deferred `BEGIN` before the first write) | Not changed globally: `db.write_tx` takes the lock early where a write depends on a read (previous section). |
+| `PRAGMA optimize` | `db.optimize(conn)`: `analysis_limit = 400`, `optimize = 0x10002`, busy timeout 100 ms | Keeps the query planner's statistics fresh: it runs `ANALYZE` (sampling 400 rows per index, a few ms) only on tables whose statistics are missing or stale, usually nothing. The board server runs it on a request's connection as it closes, once an hour of the server's life (`db.OPTIMIZE_EVERY_S`; the first hour is skipped, so short-lived test servers never do). It never raises, never waits more than 100 ms for the lock, and is skipped inside a transaction. `pm` commands don't run it: each is short and many run at once. |
+
+Measured with `scripts/spike/db_bench.py contend --writers 12 --seconds 8`
+(a polling board server alongside), 3 runs each, interleaved, on a machine
+at load average 40 to 46 on 10 cores: before (main: synchronous FULL, no
+`write_tx`) 518 / 458 / 276 writes/s, p95 97 / 135 / 211 ms; the new
+`write_tx` code with the old pragmas (`--variant current`) 418 / 448 /
+419 writes/s, p95 137 / 121 / 149 ms; everything as shipped now
+(`--variant shipped`) 523 / 400 / 296 writes/s, p95 126 / 150 / 204 ms.
+No busy errors in any run. As in the spike, the differences are inside the
+machine's noise: neither `synchronous = NORMAL` nor `BEGIN IMMEDIATE` in
+`update_task` shows a separable effect here. NORMAL is kept for the fewer
+fsyncs, which matter more on slower disks than this one.
 
 ## Tables and modules
 
