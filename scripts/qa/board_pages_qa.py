@@ -2,10 +2,15 @@
 """QA harness for Sprints 9 and 10: board pages, plugins UI, accessibility;
 Sprint 10 adds Settings > Board / the QA switch, board prefs shared by two
 browsers (:class:`Browser`, a second Chrome profile), localStorage spying,
-and plain-text / mixed worker logs (:func:`seed_s10`).
+and plain-text / mixed worker logs (:func:`seed_s10`). Sprint 11 adds
+:func:`seed_s11` (QA bugs and their parents, a milestone, a merge in the
+closed sprint), ``Harness(fake_assistant=True)`` (the request assistant is
+tests/fake_assistant.py; otherwise a missing binary, never the real
+claude), ``Harness.view_size`` (any width, mouse or touch) and
+:func:`button_rows` (the order of every Settings button row).
 
 Usage:
-    python3 scripts/qa/board_pages_qa.py --out DIR [--only NAME ...]
+    python3 scripts/qa/board_pages_qa.py --out DIR [--no-matrix] [--s11]
 
 It seeds a throwaway PM_DB (and PM_HOME, secrets file, git repo, plugin
 dir, transcript files, all in one temp dir) with realistic data, serves it
@@ -253,8 +258,12 @@ class Harness:
     """Temp env + seeded DB + BoardServer (plugins mounted) + headless
     Chrome. Use as a context manager."""
 
-    def __init__(self, out=None, chrome=None, log=None, extra_seed=None):
+    def __init__(self, out=None, chrome=None, log=None, extra_seed=None,
+                 fake_assistant=False):
         self.extra_seed = extra_seed  # fn(conn, tmp, repo) -> dict of facts
+        # Sprint 11: the request assistant is tests/fake_assistant.py (as
+        # board_qa.py's), or a missing binary: never the real claude.
+        self.fake_assistant = fake_assistant
         self.chrome_bin = chrome or bs.find_chrome()
         self.out = pathlib.Path(out) if out else None
         self.log = log or (lambda *a: None)
@@ -291,6 +300,15 @@ class Harness:
         self.db_file = self.home / "pm.db"
         env = {"PM_DB": str(self.db_file), "PM_HOME": str(self.home),
                "PM_SECRETS": "file"}
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        if self.fake_assistant:
+            fake = bindir / "claude"
+            shutil.copyfile(str(ROOT / "tests" / "fake_assistant.py"), str(fake))
+            fake.chmod(0o755)
+            env["PM_CLAUDE_BIN"] = str(fake)
+        else:
+            env["PM_CLAUDE_BIN"] = str(bindir / "no-such-claude")
         saved = {k: os.environ.get(k) for k in
                  list(env) + ["PM_NO_PLUGINS", "PM_TRANSCRIPT_ROOTS"]}
 
@@ -415,6 +433,20 @@ class Harness:
         self.cdp.call("Emulation.setEmulatedMedia", features=[
             {"name": "prefers-color-scheme", "value": theme}])
         self.width, self.theme, self.mobile = str(width), theme, mobile
+
+    def view_size(self, width, height=900, theme="light", touch=False):
+        """Sprint 11: any window size (1280, 1366, 1600...), with a mouse or
+        an emulated touch screen (``pointer: coarse``, not a phone).
+        ``self.width`` is set to the number so ``goto`` keeps it only if
+        called with ``width=None``; use ``goto(path)`` after this."""
+        self.cdp.call("Emulation.setDeviceMetricsOverride", width=int(width),
+                      height=int(height), deviceScaleFactor=1, mobile=False)
+        self.cdp.call("Emulation.setTouchEmulationEnabled", enabled=bool(touch),
+                      maxTouchPoints=5 if touch else 1)
+        self.cdp.call("Emulation.setEmulatedMedia", features=[
+            {"name": "prefers-color-scheme", "value": theme}])
+        self.width, self.theme, self.mobile = None, theme, False
+        self.touch = bool(touch)
 
     def goto(self, path, width=None, theme=None, project=PROJECT):
         if width or theme:
@@ -1394,12 +1426,83 @@ def probe_s10_matrix(h, shoot=True):
     return probe_matrix(h, pages=S10_PAGES, shoot=shoot)
 
 
+# ---------------------------------------------------------------- Sprint 11
+
+S11_PAGES = (("inbox", "/inbox"), ("settings-milestones", "/settings/milestones"),
+             ("settings-server", "/settings/server"))
+MILESTONE = "Pages beta"
+
+
+def seed_s11(conn, tmp, repo):
+    """Sprint 10's fixtures plus the Sprint 11 pages ones: QA bugs (a leaf,
+    a parent grouping one, a parent whose sub-task is done), a merge in the
+    closed sprint (its roll-up carries the sprint_close sentence), a
+    milestone on the active sprint (Settings > Milestones' Close asks
+    first), and a task for the sheet's event list."""
+    from pmtool import db, milestones, relations
+    f = seed_s10(conn, tmp, repo)
+    add = lambda slug, title, **kw: db.add_task(  # noqa: E731
+        conn, PROJECT, slug, title, **kw)
+    add("qa-fixes-batch", "Fix the QA bugs of the batch", labels=["qa", "bug"],
+        sprint=SPRINT)
+    add("qa-bug-logo", "Logo overlaps the menu", labels=["qa", "bug"], sprint=SPRINT)
+    relations.set_parent(conn, PROJECT, "qa-bug-logo", "qa-fixes-batch")
+    add("qa-fixes-old", "Fix the old QA bugs", labels=["qa", "bug"], sprint=SPRINT)
+    add("qa-bug-old-done", "Old bug, fixed", labels=["qa", "bug"], sprint=SPRINT)
+    relations.set_parent(conn, PROJECT, "qa-bug-old-done", "qa-fixes-old")
+    db.update_task(conn, PROJECT, "qa-bug-old-done", status="done")
+    add("qa-bug-alone", "Sheet title clipped at 390", labels=["qa", "bug"],
+        sprint=SPRINT)
+    add("qa-found-merged", "A task merged in the closed sprint", sprint="Foundations")
+    t = db.get_task(conn, PROJECT, "qa-found-merged")
+    db.log_event(conn, PROJECT, "merge", t["id"], {
+        "branch": "pm/qa-found-merged", "base": "main", "merge_sha": "a1b2c3d4e5f6",
+        "tests": {"returncode": 0}})
+    milestones.add_milestone(conn, PROJECT, MILESTONE, goal="The pages ship")
+    milestones.set_sprint_milestone(conn, PROJECT, SPRINT, MILESTONE)
+    conn.commit()
+    f["s11"] = {"leaf_bugs": ["Logo overlaps the menu", "Sheet title clipped at 390",
+                              "Old bug, fixed"],
+                "parents": ["Fix the QA bugs of the batch", "Fix the old QA bugs"]}
+    return f
+
+
+# Every Settings button row: the primary (or the confirming danger button
+# of a confirm row) must be the last button of its row, left to right.
+BUTTON_ROWS_JS = r"""(() => {
+  const shown = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && !el.closest('[hidden]'); };
+  const out = [];
+  const rows = new Set();
+  document.querySelectorAll('#settings-view button.primary, #settings-view .model-confirm button.danger,'
+                            + ' #settings-view .ms-confirm button.danger').forEach(b => {
+    if (shown(b)) rows.add(b.closest('.model-confirm, .ms-confirm') || b.parentElement); });
+  rows.forEach(row => {
+    const btns = [...row.querySelectorAll(':scope > button, :scope > .ms-actions > button')].filter(shown);
+    const vis = btns.slice().sort((a, b) => { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      return Math.abs(ra.top - rb.top) > 4 ? ra.top - rb.top : ra.left - rb.left; });
+    out.push({row: (row.className || row.tagName).toString(),
+              dom: btns.map(b => b.textContent.trim()),
+              visual: vis.map(b => b.textContent.trim()),
+              confirm: vis.filter(b => b.matches('.primary, .model-confirm .danger, .ms-confirm .danger'))
+                          .map(b => b.textContent.trim())});
+  });
+  return out;
+})()"""
+
+
+def button_rows(h):
+    return h.js(BUTTON_ROWS_JS)
+
+
 # ---------------------------------------------------------------- main
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-matrix", action="store_true")
+    ap.add_argument("--s11", action="store_true",
+                    help="Sprint 11: seed_s11 and the Inbox, Milestones and Server pages too")
     args = ap.parse_args(argv)
     out = pathlib.Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
@@ -1407,10 +1510,10 @@ def main(argv=None):
         print(bs.chrome_missing_message(), file=sys.stderr)
         return 2
     results = {}
-    with Harness(out=out, log=print, extra_seed=seed_s10) as h:
+    with Harness(out=out, log=print, extra_seed=seed_s11 if args.s11 else seed_s10) as h:
         results["mounted"] = h.mounted
         if not args.no_matrix:
-            rows = probe_matrix(h, pages=PAGES + S10_PAGES)
+            rows = probe_matrix(h, pages=PAGES + S10_PAGES + (S11_PAGES if args.s11 else ()))
             for r in rows:
                 r["problems"] = layout_problems(r["layout"], r["width"])
                 print("%-10s %-5s %-5s %s %s" % (

@@ -917,6 +917,23 @@ class TestAccessibility(Base):
     def tab_check(self, path, width="1440"):
         H.goto(path, width, "light")
         seq = qa.tab_walk(H, 25)
+        # Sprint 11 QA (qa-s11-board-pages): board-closed-leftovers took the
+        # Sprint picker and Show closed off /squads, so its walk now has
+        # fewer than 25 stops and runs past the last control. There focus
+        # leaves the page for the browser's own UI (<body> in headless
+        # Chrome) and the next Tab comes back to the first stop: that is
+        # the wrap (as test_board_pages_s10's walk allows), not focus lost.
+        if seq and seq[-1]["desc"] == "body":
+            H.key("Tab")
+            seq.append(H.focused())
+        for i, f in enumerate(seq):
+            if f["desc"] == "body" and 0 < i < len(seq) - 1:
+                back = seq[i + 1]
+                self.assertNotEqual(back["desc"], "body", "Tab does not come back to the page")
+                self.assertIn(back["desc"], [s["desc"] for s in seq[:3]] + ["a#skip-board.skip-link"],
+                              "after the wrap: %s" % back)
+                seq = seq[:i]
+                break
         lost = [i for i, f in enumerate(seq) if f["desc"] == "body"]
         self.assertEqual(lost, [], "focus fell to <body> at Tab %s" % lost)
         unnamed = [f["desc"] for f in seq if not f.get("name")]
