@@ -339,5 +339,66 @@ class TestPluginLinkPhoneInChrome(unittest.TestCase):
         b.size(1440, 900)
 
 
+# ---------------- group names: from the text, not the CSS-uppercased heading
+
+class TestGroupNameStatic(unittest.TestCase):
+    def test_aria_label_always(self):
+        js = read("combobox.js")
+        self.assertIn('holder.setAttribute("aria-label", r.groupLabel || g);', js)
+        self.assertNotIn('holder.setAttribute("aria-labelledby"', js)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestGroupNamesInChrome(unittest.TestCase):
+    """The "No milestone" group (and the Active/Planned/Closed groups of a
+    project without milestones) was named by its heading, which CSS
+    upper-cases: Chrome's name was "NO MILESTONE"."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare_fleet)
+
+    def names(self):
+        b = self.b
+        b.click(*b.center("#sprint-combo"))
+        b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'true'")
+        time.sleep(0.2)
+        nodes = b.cdp.call("Accessibility.getFullAXTree")["nodes"]
+        b.key("Escape")
+        role = lambda n: (n.get("role") or {}).get("value")
+        parent = {n["nodeId"]: n.get("parentId") for n in nodes}
+        box = [n["nodeId"] for n in nodes if role(n) == "listbox"
+               and (n.get("name") or {}).get("value") == "Sprint"]
+
+        def inside(i):
+            while i is not None:
+                if i in box:
+                    return True
+                i = parent.get(i)
+            return False
+        return [(n.get("name") or {}).get("value") for n in nodes
+                if role(n) == "group" and not n.get("ignored") and inside(n["nodeId"])]
+
+    def test_names(self):
+        from pmtool import db, milestones as ms
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("document.getElementById('sprint').options.length > 30")
+        time.sleep(0.5)
+        got = self.names()
+        self.assertEqual(got, ["Milestone Stage %d" % i for i in range(1, 7)] + ["No milestone"])
+        conn = db.connect(b.db_path)
+        try:
+            for i in range(6):
+                ms.remove_milestone(conn, "demo", "Stage %d" % (i + 1))
+        finally:
+            conn.close()
+        b.open("/?project=demo")
+        b.wait("document.getElementById('sprint').options.length > 30")
+        time.sleep(0.5)
+        self.assertEqual(self.names(), ["Active", "Planned"])
+
+
 if __name__ == "__main__":
     unittest.main()

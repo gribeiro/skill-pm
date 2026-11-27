@@ -135,7 +135,7 @@ export function combobox(anchor, o) {
             (dirty && !res.matches ? "|none" : "") + "|" + o.value();
     if (s !== sig) {
       sig = s;
-      var top = pop.scrollTop, cur = o.value(), group = null, holder = list, gi = 0;
+      var top = pop.scrollTop, cur = o.value(), group = null, holder = list;
       list.textContent = "";
       rows.forEach(function (r, i) {
         var g = r.pinned ? null : (r.group || null);
@@ -145,11 +145,10 @@ export function combobox(anchor, o) {
           if (g) {
             holder = el("div", "combo-group");
             holder.setAttribute("role", "group");
+            // Named from the text, not the heading (CSS upper-cases it).
+            holder.setAttribute("aria-label", r.groupLabel || g);
             var h = el("div", "menu-head combo-head", g);
-            h.id = o.id + "-g" + (gi++);
             h.setAttribute("aria-hidden", "true");
-            if (r.groupLabel && r.groupLabel !== g) holder.setAttribute("aria-label", r.groupLabel);
-            else holder.setAttribute("aria-labelledby", h.id);
             holder.append(h);
             list.append(holder);
           }
