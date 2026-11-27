@@ -55,9 +55,18 @@ dirty or not on ``<base>``, or when a named task is held (owner ``you``,
 ``backlog``/``blocked``) or done, unless ``--force``. The main checkout is
 only ever fast-forwarded at the very end, after checking again that it is
 clean, on ``<base>`` and that ``<base>`` has not moved; any error leaves it
-as it was and removes the temporary worktree and branch. Every ``pm
-merge`` (single, batch, prepare) holds a per-project lock file next to the
-DB (:func:`merge_lock`) and fails fast when another one holds it.
+as it was and removes the temporary worktree and branch.
+
+Locks: every merge holds a lock file next to the DB per ref it writes
+(:func:`merge_lock`, ``merge-<project>-<ref>.lock``): the branch it merges
+into (the base, or ``squad/NAME`` for ``--into``) and each task branch it
+merges (a merge deletes it). ``pm squad integrate NAME`` holds the base's
+and ``squad/NAME``'s. ``--prepare`` writes only task branches, so it holds
+only their locks: it must exclude a merge (or another prepare) of the same
+task, not merges of other tasks into the base (a base that moves meanwhile
+only means the branch was tested against a slightly older base). So merges
+into different branches run at the same time; a second one into the same
+branch fails at once, or waits with ``--wait [SECONDS]``.
 
 Exit codes: 0 when at least one task merged (or, for ``--prepare``, at
 least one task is clean); 1 when nothing merged (or nothing is clean);
@@ -90,45 +99,230 @@ PRIORITY_RANK = {"P0": 0, "P1": 1, "P2": 2}
 
 # ---------------------------------------------------------------- lock
 
-def lock_path(project):
-    """The lock file for ``project``'s merges, next to the DB."""
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", project) or "_"
-    return os.path.join(os.path.dirname(os.path.abspath(str(db.db_path()))),
-                        "merge-%s.lock" % safe)
+LOCK_POLL_S = 0.25
+LOCK_SAY_EVERY_S = 30.0
+DEFAULT_WAIT_S = 600.0
 
 
-@contextlib.contextmanager
-def merge_lock(project):
-    """Hold the project's merge lock; PMError at once if someone else has
-    it. The lock is an ``flock`` on :func:`lock_path`, released when the
-    process exits, so a crashed merge never leaves it stuck."""
-    path = lock_path(project)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    f = open(path, "a+", encoding="utf-8")
+def _safe_project(project):
+    return re.sub(r"[^A-Za-z0-9._-]", "_", project) or "_"
+
+
+def _enc_target(ref):
+    """``ref`` as a file-name part with no ``-`` in it: every byte outside
+    ``[A-Za-z0-9._]`` becomes ``%XX`` (``squad/qa`` -> ``squad%2Fqa``), so
+    the part after a lock file's last ``-`` is always the ref."""
+    return "".join(c if re.match(r"[A-Za-z0-9._]", c) else
+                   "".join("%%%02X" % b for b in c.encode("utf-8"))
+                   for c in ref) or "%00"
+
+
+def _lock_dir():
+    return os.path.dirname(os.path.abspath(str(db.db_path())))
+
+
+def lock_path(project, target=None):
+    """The lock file for merges of ``project`` into (or out of) the ref
+    ``target``, next to the DB: ``merge-<project>-<target>.lock``. Without
+    ``target``, the old per-project file ``merge-<project>.lock`` (no
+    longer taken; :func:`lock_files` still finds it)."""
+    name = "merge-%s" % _safe_project(project)
+    if target is not None:
+        name += "-" + _enc_target(target)
+    return os.path.join(_lock_dir(), name + ".lock")
+
+
+def lock_files(project, folder=None, others=()):
+    """The existing lock files of ``project`` in ``folder`` (default: the
+    DB's folder): the old per-project one and one per target ref. A name
+    in ``others`` (other projects) whose old per-project file looks like
+    one of ours (``merge-a-b.lock`` for project ``a-b``, not ``a``'s lock
+    on ``b``) is left out."""
+    folder = folder or _lock_dir()
+    safe = _safe_project(project)
+    theirs = {_safe_project(o) for o in others} - {safe}
     try:
-        if fcntl is not None:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        if not (n.startswith("merge-") and n.endswith(".lock")):
+            continue
+        stem = n[len("merge-"):-len(".lock")]
+        if stem in theirs:
+            continue
+        if stem == safe or stem.rpartition("-")[0] == safe:
+            out.append(os.path.join(folder, n))
+    return out
+
+
+def renamed_lock_path(path, old, new):
+    """Where lock file ``path`` of project ``old`` goes for project
+    ``new`` (same folder, same target part)."""
+    folder, n = os.path.split(path)
+    stem = n[len("merge-"):-len(".lock")]
+    rest = stem[len(_safe_project(old)):]
+    return os.path.join(folder, "merge-%s%s.lock" % (_safe_project(new),
+                                                     rest))
+
+
+def lock_held(path):
+    """Whether some process holds the ``flock`` on ``path``."""
+    if fcntl is None or not os.path.exists(path):
+        return False
+    try:
+        with open(path, "a+") as f:
             try:
                 fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
-                f.seek(0)
-                holder = f.read().strip() or "unknown holder"
+                return True
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        return False
+    return False
+
+
+def parse_wait(value):
+    """``--wait`` as seconds: None (not given) -> 0, fail fast; ``""``
+    (given alone) -> :data:`DEFAULT_WAIT_S`; else a number >= 0. Returns
+    ``(seconds, leftover)``: a value that is not a number is a positional
+    argparse put after a bare ``--wait`` (``pm merge --wait SLUG``), handed
+    back as ``leftover`` with the default wait."""
+    if value is None:
+        return 0.0, None
+    if value == "":
+        return DEFAULT_WAIT_S, None
+    try:
+        secs = float(value)
+    except ValueError:
+        return DEFAULT_WAIT_S, value
+    if secs < 0 or secs != secs:
+        raise ValueError("--wait must be a number of seconds, at least 0")
+    return secs, None
+
+
+def add_wait_arg(p):
+    """``--wait [SECONDS]`` on a merging command's parser."""
+    p.add_argument("--wait", nargs="?", const="", default=None,
+                   metavar="SECONDS",
+                   help="if another merge into the same branch is running, "
+                        "wait for it (up to SECONDS, default %d) instead of "
+                        "failing at once" % DEFAULT_WAIT_S)
+
+
+def _holder(f):
+    try:
+        f.seek(0)
+        return f.read().strip() or "unknown holder"
+    except OSError:
+        return "unknown holder"
+
+
+def _say(text):
+    import sys
+    print("pm: " + text, file=sys.stderr, flush=True)
+
+
+def _same_file(f, path):
+    try:
+        a, b = os.fstat(f.fileno()), os.stat(path)
+    except OSError:
+        return False
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
+def _acquire(project, ref, path, drop, deadline, wait, say):
+    """Open and ``flock`` ``path``; the open file. PMError when it is held
+    and ``deadline`` passes (at once without a wait)."""
+    import time
+    started, said = time.monotonic(), None
+    while True:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        f = open(path, "a+", encoding="utf-8")
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            holder = _holder(f)
+            f.close()
+            now = time.monotonic()
+            if now >= deadline:
+                if wait:
+                    raise PMError(
+                        "gave up after %gs waiting for the merge into %s of "
+                        "project %s to finish (%s; lock file %s)"
+                        % (wait, ref, project, holder, path))
                 raise PMError(
-                    "another `pm merge` is running for project %s (%s); "
-                    "wait for it to finish, then retry (lock file %s)"
-                    % (project, holder, path))
-            f.seek(0)
-            f.truncate()
-            f.write("pid %d since %s\n" % (os.getpid(), db.now()))
-            f.flush()
-        yield path
-    finally:
+                    "another `pm merge` into %s is running for project %s "
+                    "(%s); pass --wait to wait for it (lock file %s)"
+                    % (ref, project, holder, path))
+            if said is None or now - said >= LOCK_SAY_EVERY_S:
+                said = now
+                say("waiting for the merge into %s to finish (%s; waited "
+                    "%ds of %gs)" % (ref, holder, int(now - started), wait))
+            time.sleep(min(LOCK_POLL_S, max(0.0, deadline - now)))
+            continue
+        if drop and not _same_file(f, path):
+            # The holder removed the file as we got it: take the new one.
+            f.close()
+            continue
+        return f
+
+
+def _what():
+    import sys
+    argv = [a for a in sys.argv[1:]]
+    text = " ".join(["pm"] + argv) if argv else "pm"
+    return text[:200]
+
+
+@contextlib.contextmanager
+def merge_lock(project, targets, wait=0, branches=(), say=None):
+    """Hold the merge locks of ``project`` for every ref in ``targets``
+    (branches merged into: the base, ``squad/NAME``) and ``branches`` (task
+    branches merged or prepared; their lock files are removed afterwards).
+
+    Each is an ``flock`` on :func:`lock_path`, released when the process
+    exits, so a crashed merge never leaves one stuck. They are taken in
+    one fixed order (by file name) so two commands needing overlapping
+    sets never deadlock. When one is held: PMError at once (``wait`` 0),
+    or wait up to ``wait`` seconds, saying who holds it and since when
+    (``say``, default stderr) every :data:`LOCK_SAY_EVERY_S` seconds."""
+    import time
+    say = say or _say
+    want = {}
+    for ref in targets:
+        want[lock_path(project, ref)] = (ref, False)
+    for ref in branches:
+        path = lock_path(project, ref)
+        if path not in want:
+            want[path] = (ref, True)
+    held = []
+    deadline = time.monotonic() + (wait or 0)
+    try:
         if fcntl is not None:
-            try:
+            for path in sorted(want):
+                ref, drop = want[path]
+                f = _acquire(project, ref, path, drop, deadline, wait, say)
+                held.append((path, f, drop))
                 f.seek(0)
                 f.truncate()
+                f.write("pid %d since %s: %s\n" % (os.getpid(), db.now(),
+                                                     _what()))
+                f.flush()
+        yield [p for p, _, _ in held] or sorted(want)
+    finally:
+        for path, f, drop in reversed(held):
+            try:
+                if drop:
+                    if _same_file(f, path):
+                        os.unlink(path)
+                else:
+                    f.seek(0)
+                    f.truncate()
             except OSError:
                 pass
-        f.close()
+            f.close()
 
 
 # ---------------------------------------------------------------- prefs
@@ -506,10 +700,15 @@ def cmd_merge_many(ctx, args):
                       "--ready")
     root = gitops.main_worktree(ctx.repo_root())
     base = cli._base_branch(ctx, root)
-    with merge_lock(ctx.project):
-        tasks = _candidates(ctx, args, root, base)
-        if args.prepare:
+    wait = getattr(args, "wait_s", 0)
+    # Candidates are read before locking, so that every lock is taken in
+    # one go in the fixed order; the train re-checks each branch.
+    tasks = _candidates(ctx, args, root, base)
+    branches = [_branch(t) for t in tasks]
+    if args.prepare:
+        with merge_lock(ctx.project, (), wait=wait, branches=branches):
             return _prepare(ctx, args, root, base, tasks)
+    with merge_lock(ctx.project, [base], wait=wait, branches=branches):
         data, text = _batch(ctx, args, root, base, tasks)
     if not data["merged"]:
         return data, text
