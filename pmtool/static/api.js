@@ -10,7 +10,7 @@ import { $ } from "/state.js";
 // its token and retries once, so nothing the user typed is lost and every
 // tab recovers on its own.
 var TOKEN_META = 'meta[name="pm-write-token"]';
-var token = readToken(document);
+var token = typeof document !== "undefined" ? readToken(document) : "";
 var refreshing = null;
 
 function readToken(doc) {
