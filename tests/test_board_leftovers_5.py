@@ -682,5 +682,31 @@ class TestRailAtFirstPaintInChrome(unittest.TestCase):
         b.wait("document.getElementById('board').children.length > 0", 10)
 
 
+# ------------------------------- tablet header 4: Chrome's default window
+
+class TestChromeHasAnExplicitWindow(unittest.TestCase):
+    """Headless Chrome's own default (~756 px) is inside the 641-1023 px
+    fold; scripts/board_shots.py's Chrome now starts at 1280 x 800, so a
+    check that never sizes the page sees the header pickers."""
+
+    def test_flag(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                "scripts", "board_shots.py"), encoding="utf-8").read()
+        self.assertIn('"--window-size=1280,800"', src)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestChromeDefaultWindowInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def test_unsized_page_is_wide(self):
+        b = self.b  # no b.size(): what a check that forgot it gets
+        b.open("/?project=demo")
+        self.assertEqual(b.js("innerWidth"), 1280)
+        self.assertTrue(b.js("!!document.getElementById('project-combo').offsetParent"))
+
+
 if __name__ == "__main__":
     unittest.main()
