@@ -68,6 +68,19 @@
 @media (min-width: 641px) and (max-width: 1023px) {
   header.top .filter-row .simple-toggle { display: none; }
 }
+/* A full search row (filters on: the count and Clear show): the button is
+   its icon, square; "Simple view" stays its name (sized to 0, not removed). */
+@media (min-width: 1024px) {
+  header.top .filter-row:has(> #filter-clear:not([hidden])) .simple-toggle { font-size: 0; gap: 0; padding: 0; min-width: var(--control-h); }
+}
+@media (min-width: 1024px) and (pointer: coarse) {
+  header.top .filter-row:has(> #filter-clear:not([hidden])) .simple-toggle { min-width: 44px; }
+}
+/* Touch, 1024-1279 px: the 44 px chips leave no room for its square, so a
+   long picked label is capped a little earlier (its title has it whole). */
+@media (min-width: 1024px) and (max-width: 1279px) and (pointer: coarse) {
+  header.top .filter-row:has(> #filter-clear:not([hidden])) #filter-label { max-width: 10rem; }
+}
 @media (max-width: 640px) {
   header.top .filter-row .simple-toggle { order: -1; flex: 1 1 100%; justify-content: flex-start; margin: 0 calc(-1 * var(--space-2)) var(--space-1); min-height: 44px; padding-inline: var(--space-2); font-size: var(--text-md); }
   :root[data-simple] header.top .filter-row .simple-toggle { margin-left: calc(-1 * var(--space-2)); }

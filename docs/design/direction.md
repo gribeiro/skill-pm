@@ -457,7 +457,9 @@ button, "Simple view" (`aria-pressed`, key M), is at the end of the search
 row from 1024 px and on a phone (in the Filters disclosure, as a row like
 Display); from 641 to 1023 px the search row is left as it is and the
 header's twin stands in: in the open Filters band while off, in the row
-while on. While on, the twin is in the header row at every width below
+while on. With filters on (the count and Clear show) the search row's
+button is its icon, square, and on touch screens from 1024 to 1279 px the
+Label select is capped at 10rem for it. While on, the twin is in the header row at every width below
 1024 px, and from 1024 px on a page without the search row, so it is always
 in sight. Off, the header row and the search row are exactly as above.
 
