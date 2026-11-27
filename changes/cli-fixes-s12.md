@@ -11,3 +11,8 @@
   not a reply, so the Inbox item no longer ends "The PM replied", `pm_heard`
   is null and `pm_replies` leaves it out (the thread still has it, kind
   `close`).
+- README: Settings > Milestones says Move up / Move down reorder them, and
+  the JSON API table lists every registered route (it lacked the milestone
+  move, `GET /api/build`, `GET`/`PUT /api/plugins`, the task rank route and
+  the plugin mount `/api/x/<plugin>/...`); `tests/test_readme_api.py` checks
+  the table against `routes.table()` and the built-in plugins' manifests.
