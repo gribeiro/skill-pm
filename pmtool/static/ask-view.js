@@ -232,6 +232,7 @@ export function undoText(u) {
   if (u.withdrawn) bits.push("You withdrew the goal “" + u.withdrawn + "”.");
   if (u.removed.length) bits.push("Removed " + u.removed.map(function (t) { return "“" + t.title + "”"; }).join(", ") + ".");
   u.kept.forEach(function (t) { bits.push("Couldn't undo “" + t.title + "”: " + t.why + "."); });
+  if (u.sprint_deleted) bits.push("Deleted the empty sprint “" + u.sprint_deleted + "” made for the plan.");
   return bits.join(" ");
 }
 

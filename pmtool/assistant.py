@@ -27,7 +27,9 @@ assistant  failed     ``{reason, text, detail}`` (written by this module)
 you        answers    ``{round, answers: [{header, question, selected,
                       other}]}``
 you        undo       ``{removed, kept}`` (``withdrawn``: the goal's
-                      title, when Undo took back a goal not planned yet)
+                      title, when Undo took back a goal not planned yet;
+                      ``sprint_deleted``: the empty sprint made for the
+                      plan, deleted by the Undo)
 pm         plan       ``{sprint, tasks, new_sprint, status}``: ``pm
                       request close --sprint`` tied the request to the
                       sprint its goal was planned into
@@ -821,19 +823,24 @@ def undo(conn, project, rid):
                 removed.append({"slug": slug, "title": t["title"]})
         if not removed and not kept:
             raise ValueError("there are no filed tasks to undo")
-        _say(conn, project, rid, "you",
-             {"kind": "undo", "removed": removed, "kept": kept})
+        out = {"removed": removed, "kept": kept}
+        if plan and not kept:
+            gone = request_goal.drop_empty_sprint(conn, project, rid, plan)
+            if gone:
+                out["sprint_deleted"] = gone
+        _say(conn, project, rid, "you", dict({"kind": "undo"}, **out))
         res = _latest(_messages(conn, project, rid), "result")
         more = res and (res["data"]["instructions"] or res["data"]["answer"])
         fields = {"task_slugs": [k["slug"] for k in kept]}
         if plan and not kept:
             # The PM planned a goal and the user took every task back: it
-            # waits on the PM again (the sprint it made is left to it).
+            # waits on the PM again (the sprint made for it, now empty, is
+            # deleted: sprint_deleted).
             fields["status"] = "new"
         elif not kept and not more and req["status"] == "planned":
             fields["status"] = "declined"
         rs.update_request(conn, project, rid, **fields)
-        return {"removed": removed, "kept": kept}
+        return out
 
 
 # ---------------------------------------------------------------- views

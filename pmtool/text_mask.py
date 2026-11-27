@@ -95,6 +95,8 @@ WRITERS = {
     "pmtool.requests_store.delete_request": "no free text",
     "pmtool.runs.start_run": "note (always: agents only)",
     "pmtool.runs.finish_run": "verdict (always: agents only)",
+    "pmtool.sprint_delete.delete_sprint": "no free text (the event repeats "
+                                          "the goal as stored, masked)",
     "pmtool.squads.add_squad": "goal (writer)",
     "pmtool.squads.update_squad": "goal (writer)",
     "pmtool.squads.remove_squad": "no free text",

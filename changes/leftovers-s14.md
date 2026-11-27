@@ -4,3 +4,12 @@
   secret (`--password`, `--api-token=`) and random-looking values are shown as
   `[masked]`; flag names, words and slugs stay (`pmtool/usage_mask.py`).
   Other `pm: error:` messages go through the masker too.
+- `pm sprint delete NAME [--force]` and `DELETE /api/sprints/<project>/<sprint>`
+  delete a planned sprint with no tasks and no updates; a sprint a goal
+  request was planned into needs `--force` (`force=1`; the API says 409) and
+  the plan then shows it as deleted. The sprint strip offers "Delete sprint"
+  for the selected empty planned sprint, asking inline first
+  (`pmtool/sprint_delete.py`, `static/sprint-delete.js`).
+- Undo of a planned goal request that leaves the sprint made for it empty
+  deletes that sprint and says so: "Deleted the empty sprint “NAME” made for
+  the plan." (`sprint_deleted` in the undo).

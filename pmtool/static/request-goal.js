@@ -94,7 +94,7 @@ export function goalSections(v, project, taskItem, onOpen) {
     var line = el("p", "goal-plan-line");
     var n = p.tasks.filter(function (t) { return t.exists; }).length;
     line.append(document.createTextNode((p.new_sprint ? "A new sprint" : "An existing sprint") + ", " +
-                (p.sprint_status || "removed") + ", with " + n + " task" + (n === 1 ? "" : "s") + ". "));
+                (p.sprint_status || "deleted") + ", with " + n + " task" + (n === 1 ? "" : "s") + ". "));
     if (p.sprint_status) line.append(sprintButton(project, p.sprint));
     ps.append(line);
     if (p.tasks.length) {
@@ -118,7 +118,7 @@ export function planLine(r, before) {
     return d;
   }
   var titles = p.tasks.filter(function (t) { return t.exists; }).map(function (t) { return t.title; });
-  d.append(el("span", "goal-row-text", sprintLabel(p.sprint) + ": " +
+  d.append(el("span", "goal-row-text", sprintLabel(p.sprint) + (p.sprint_status ? "" : " (deleted)") + ": " +
     (titles.length ? titles.length + " task" + (titles.length === 1 ? "" : "s") + ": " + titles.join(", ") : "no tasks")));
   if (p.sprint_status) d.append(sprintButton(r.project, p.sprint, before));
   return d;

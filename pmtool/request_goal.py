@@ -19,8 +19,10 @@ No migration: everything lives in the rows requests already have.
   ``tasks``. Without ``--task``, the tasks are the sprint's tasks filed
   since the request was made.
 * Undo before the plan withdraws the goal (:func:`withdraw`); after it,
-  Undo drops the plan's tasks still untouched in Backlog (the sprint
-  stays; the request waits on the PM again).
+  Undo drops the plan's tasks still untouched in Backlog and the request
+  waits on the PM again. When that leaves the sprint made for the plan
+  (``new_sprint``) empty and still planned, it is deleted too
+  (:func:`drop_empty_sprint`; the undo says ``sprint_deleted``).
 
 :func:`goals_to_plan` lists the goal requests the PM still has to plan,
 acknowledged or not (``goals_to_plan`` in ``pm status --json``). Standard
@@ -41,6 +43,8 @@ NEXT = ("The PM plans it on its next check: a new sprint with its tasks, "
         "filed.")
 WITHDRAWN_NEXT = ("You withdrew it; the PM sees that on its next check and "
                   "plans nothing for it.")
+UNDONE_DELETED = ("You undid the plan, and %s, made for it and left "
+                  "empty, was deleted. The request waits on the PM again.")
 NEXT_PLANNED = ("Its tasks start when the PM starts %s; open the sprint to "
                 "follow them.")
 
@@ -219,6 +223,8 @@ def next_text(goal, plan, undo=None):
     from pmtool.sprint_label import sprint_label
     if (undo or {}).get("withdrawn"):
         return WITHDRAWN_NEXT
+    if plan and (undo or {}).get("sprint_deleted") == plan.get("sprint"):
+        return UNDONE_DELETED % sprint_label(plan["sprint"], lower=True)
     if plan:
         return NEXT_PLANNED % sprint_label(plan["sprint"], lower=True)
     return NEXT if goal else None
@@ -243,6 +249,21 @@ def withdraw(conn, project, req, goal, msgs, say):
     if not any(m["author"] == "pm" for m in msgs):
         rs.update_request(conn, project, req["id"], status="declined")
     return out
+
+
+def drop_empty_sprint(conn, project, rid, plan):
+    """After Undo took back every task of request ``rid``'s ``plan``:
+    delete the plan's sprint when it was made for this request
+    (``new_sprint``) and is now empty and still planned, and no other
+    request's plan names it. Its name, or None when it stays."""
+    from pmtool import sprint_delete
+    if not plan.get("new_sprint") or not plan.get("sprint"):
+        return None
+    try:
+        return sprint_delete.delete_sprint(conn, project, plan["sprint"],
+                                           plans_ok=(rid,))["sprint"]
+    except (KeyError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------- status
