@@ -1,13 +1,22 @@
 /* The Inbox (inbox.js, inbox-view.js): the header button and the /inbox
    page. Structural rules on the board's tokens only, so a restyle of
-   app.css applies here too. */
+   app.css applies here too.
+   The header button is quiet like Requests (010-header.css). Each section
+   is one panel (docs/design/direction.md section 4) with rows divided by
+   --line rules rather than a box per row; an unread row has the accent dot
+   and a semibold title, the selected row a 3 px --accent inset bar. The
+   Snooze menu is a role="menu" popup and takes 003-overlays.css's look. */
 /* contrast: muted on bg text: the page's count line, empty text */
 /* contrast: muted on card text: a row's sentence and time */
 /* contrast: fg on card text: a row's title */
+/* contrast: fg on lane text: a row on its hover fill */
+/* contrast: muted on lane text: a row's sentence on its hover fill */
 /* contrast: accent on card text: the New mark */
 /* contrast: you on you-soft text: the count on the Inbox button */
-/* contrast: accent on accent-soft text: the project chip */
+/* contrast: accent on accent-soft text: the project chip, the Inbox button on /inbox */
 /* contrast: accent on card ui: the selected row's edge, the unread dot */
+/* contrast: accent on bg text: Show snoozed */
+/* contrast: fg on bg text: the Inbox button */
 
 /* While /inbox shows, the board's own parts are hidden whatever their
    modules set; the header keeps the project picker and the views. */
@@ -20,52 +29,63 @@ html.view-inbox #squad-wrap,
 html.view-inbox #closed-wrap,
 html.view-inbox .new-task-fab { display: none !important; }
 
-/* Header button: like Requests (icon, label, count). */
+/* Header button: quiet, like Requests (icon, label, count). */
+header.top .bar .inbox-open { background: transparent; border-color: transparent; color: var(--fg); }
+header.top .bar .inbox-open:hover { background: var(--lane); border-color: transparent; }
 .inbox-open svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; flex: none; }
-.inbox-open[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); }
+.inbox-open[aria-current="page"], header.top .bar .inbox-open[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
 /* The page */
-.inbox-view { padding-block: 16px 48px; max-width: 860px; }
-.inbox-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.inbox-view { padding-block: var(--space-6) var(--space-12); max-width: 860px; }
+.inbox-head { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2); }
 .inbox-titles { flex: 1 1 auto; min-width: 0; }
-.inbox-head h2 { margin: 0; font-size: 20px; width: fit-content; }
+.inbox-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; }
 .inbox-head h2:focus { outline: none; }
-.inbox-head h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.inbox-sub { margin: 2px 0 0; }
+.inbox-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.inbox-sub { margin: var(--space-1) 0 0; }
 .inbox-all { min-height: 32px; }
-.inbox-sec { margin-top: 16px; }
-.inbox-sec h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
-.inbox-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.inbox-item { position: relative; display: flex; align-items: stretch; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
-.inbox-item.is-selected { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-.inbox-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: 10px; text-align: left; background: none; border: 0; border-radius: var(--radius); padding: 8px 10px; min-height: 44px; color: var(--fg); }
-.inbox-row:hover { background: var(--lane); }
-.inbox-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; border: 1.5px solid transparent; }
+.inbox-sec { margin-top: var(--space-5); }
+.inbox-sec h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); }
+.inbox-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.inbox-list:has(> li) { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+.inbox-item { position: relative; display: flex; align-items: stretch; min-width: 0; background: transparent; }
+.inbox-item + .inbox-item { border-top: var(--border-width) solid var(--line); }
+.inbox-item:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
+.inbox-item:last-child { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
+.inbox-item:hover { background: var(--surface-hover); }
+.inbox-item.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
+.inbox-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-3); text-align: left; background: none; border: 0; border-radius: inherit; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); min-height: 44px; color: var(--fg); font-size: var(--text-md); }
+.inbox-row:hover { background: none; }
+/* Inset: the row's own ring stays inside the panel's corners. */
+.inbox-row:focus-visible { outline-offset: -2px; }
+.inbox-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; border: 1.5px solid transparent; }
 .inbox-item[data-unread="true"] .inbox-dot { background: var(--accent); }
-.inbox-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.inbox-title { overflow-wrap: anywhere; }
-.inbox-item[data-unread="true"] .inbox-title { font-weight: 700; }
-.inbox-summary { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.inbox-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.inbox-meta .proj { font-family: var(--font-mono); font-size: 11px; color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
-.inbox-new { font-weight: 700; color: var(--accent); }
-.inbox-acts { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 0; }
-.inbox-act { min-height: 32px; font-size: 12px; }
+.inbox-text { display: flex; flex-direction: column; gap: var(--space-0); min-width: 0; }
+.inbox-title { overflow-wrap: anywhere; line-height: var(--leading-tight); }
+.inbox-item[data-unread="true"] .inbox-title { font-weight: var(--weight-semibold); }
+.inbox-summary { font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+.inbox-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0) var(--space-3); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.inbox-new { font-weight: var(--weight-semibold); color: var(--accent); }
+.inbox-acts { flex: none; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; }
+.inbox-act { min-height: 28px; font-size: var(--text-xs); transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
 /* The actions show on the selected row, on hover and on focus; always on touch. */
 .inbox-item:not(.is-selected):not(:hover):not(:focus-within) .inbox-act { opacity: 0; }
-.inbox-menu { position: absolute; z-index: 4; right: 8px; top: calc(100% - 4px); display: flex; flex-direction: column; min-width: 200px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--sheet-shadow); }
-.inbox-menu button { text-align: left; border: 0; background: none; min-height: 32px; }
-.inbox-menu button:hover, .inbox-menu button:focus-visible { background: var(--lane); }
-.inbox-empty { margin: 24px 0; max-width: 56ch; }
-.inbox-snoozed-toggle { margin-top: 16px; min-height: 32px; color: var(--accent); font-size: 13px; }
-.inbox-snoozed { margin-top: 6px; }
-.inbox-snoozed .inbox-item { border-style: dashed; }
+/* The Snooze menu: placement only (the look is 003-overlays.css). */
+.inbox-menu { position: absolute; z-index: var(--z-menu); right: var(--space-2); top: calc(100% - 4px); display: flex; flex-direction: column; min-width: 200px; }
+/* Empty (and the load error): the empty-state body, centred in the column. */
+.inbox-empty { margin: var(--space-10) auto; padding: 0 var(--space-4); max-width: 560px; text-align: center; text-wrap: pretty; }
+.inbox-snoozed-toggle { margin-top: var(--space-4); min-height: 32px; color: var(--accent); font-size: var(--text-sm); }
+.inbox-snoozed { margin-top: var(--space-1-5); }
+.inbox-snoozed:has(> li) { background: transparent; border-style: dashed; box-shadow: none; }
 
 /* Below 1280 px the header is crowded: the button is its icon and count
    (its accessible name stays "Inbox, N unread"), as for Requests. */
 @media (max-width: 1279px) {
   .inbox-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   #inbox-open { min-width: 32px; justify-content: center; }
+}
+@media (min-width: 641px) {
+  header.top .bar .inbox-open { padding: 0 var(--space-1-5); }
 }
 @media (max-width: 640px) {
   html.view-inbox .lane-bar { display: none !important; }
@@ -74,13 +94,14 @@ html.view-inbox .new-task-fab { display: none !important; }
      to Settings, and stays in the row on /inbox itself. */
   header.top:not(.filters-open) #inbox-open:not([aria-current="page"]) { display: none; }
   #inbox-open { min-width: 40px; min-height: 40px; }
-  .filters-open #inbox-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: 14px; }
+  .filters-open #inbox-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: var(--text-md); }
   .filters-open .inbox-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
-  .inbox-view { padding-top: 10px; }
+  .inbox-view { padding-top: var(--space-3); }
   .inbox-item { flex-direction: column; }
-  .inbox-acts { padding: 0 10px 8px 28px; }
+  .inbox-row { padding-inline: var(--space-3); }
+  .inbox-acts { padding: 0 var(--space-3) var(--space-2) 32px; }
   .inbox-act, .inbox-all, .inbox-menu button, .inbox-snoozed-toggle { min-height: 44px; }
-  .inbox-menu { left: 8px; right: 8px; }
+  .inbox-menu { left: var(--space-2); right: var(--space-2); }
 }
 @media (pointer: coarse) {
   #inbox-open { min-width: 44px; min-height: 44px; }

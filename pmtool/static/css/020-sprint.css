@@ -1,16 +1,27 @@
-/* Sprint strip (sprint.js): name, dates, goal, progress bar, stats, retro */
-.sprint-strip { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: var(--space-2); }
-.sprint-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) 10px; }
-.sprint-head h2 { font-size: var(--text-lg); margin: 0; overflow-wrap: anywhere; }
-.sprint-status { font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); border: var(--border-width) solid var(--border); border-radius: var(--radius-pill); padding: 0 var(--space-2); }
-.sprint-status[data-status="active"] { color: var(--accent); border-color: currentColor; }
+/* Sprint strip (sprint.js): name, dates, goal, progress bar, stats, retro.
+   A panel (docs/design/direction.md section 4, Panels): --card, 1 px
+   --line, --radius-lg, --shadow-1, --space-3 by --space-4 inset. The sprint
+   name is the panel's title; the status is a status badge (soft fill, no
+   outline); the stats and the retro are sub-sections under a --line rule
+   with sentence-case labels, not another uppercase heading. The burn-up
+   (160-burnup.css) is the last sub-section and spans the strip's width. */
+.sprint-strip { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.sprint-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
+.sprint-head h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); margin: 0; overflow-wrap: anywhere; }
+/* contrast: muted on lane text: a planned or closed sprint's status badge */
+/* contrast: accent on accent-soft text: the active sprint's status badge */
+.sprint-status { align-self: center; display: inline-flex; align-items: center; padding: 1px var(--space-1-5); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 16px; text-transform: capitalize; letter-spacing: 0; color: var(--muted); background: var(--lane); border: 0; border-radius: var(--radius-sm); flex: none; }
+.sprint-status[data-status="active"] { color: var(--accent); background: var(--accent-soft); }
 .sprint-dates { font-size: var(--text-xs); color: var(--muted); }
-.sprint-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.sprint-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #sprint-done { font-weight: var(--weight-semibold); }
 .sprint-count .muted { font-family: var(--font-body); font-size: var(--text-xs); }
 .sprint-goal { margin: 0; font-size: var(--text-sm); color: var(--muted); max-width: 80ch; overflow-wrap: anywhere; }
 .sprint-goal b { color: var(--fg); font-weight: var(--weight-semibold); }
-.sprint-bar { display: flex; height: 10px; border-radius: var(--radius-pill); background: var(--status-backlog); overflow: hidden; }
+
+/* The bar: one track, segments in the status colours, a 2 px card-coloured
+   gap between them. */
+.sprint-bar { display: flex; height: 8px; margin-top: var(--space-1); border-radius: var(--radius-pill); background: var(--status-backlog); overflow: hidden; }
 .sprint-bar .seg { height: 100%; min-width: 3px; }
 .sprint-bar .seg + .seg { border-left: 2px solid var(--card); }
 /* contrast: focus on card ui: --status-progress, sprint bar segment and key */
@@ -21,15 +32,42 @@
 .seg.review, .key.review .swatch { background: var(--status-review); }
 .seg.in_progress, .key.in_progress .swatch { background: var(--status-progress); }
 .seg.blocked, .key.blocked .swatch { background: repeating-linear-gradient(135deg, var(--status-blocked) 0 3px, var(--card) 3px 5px); }
-.key.backlog .swatch { background: var(--status-backlog); }
-.sprint-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-0) 14px; font-size: var(--text-xs); color: var(--muted); }
-.sprint-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.key.backlog .swatch { background: var(--status-backlog); box-shadow: inset 0 0 0 var(--border-width) var(--border); }
+/* contrast: muted on card text: the legend, stat labels and their notes */
+.sprint-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
+.sprint-legend li { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .sprint-legend b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
-.sprint-legend .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
-.sprint-facts { display: flex; flex-wrap: wrap; gap: var(--space-1-5) 28px; }
+.sprint-legend .swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+
+/* Stats and retro: one row under a rule, each a sentence-case label and
+   its numbers. */
+.sprint-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); margin-top: var(--space-1); }
 .sprint-facts:not(:has(> :not([hidden]))) { display: none; }
-.sprint-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) 10px; border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); flex: 1 1 auto; }
-.sprint-stats h3 { font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); margin: 0; }
-.sprint-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-0) 14px; font-size: var(--text-xs); color: var(--muted); }
+.sprint-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); flex: 0 1 auto; min-width: 0; }
+.sprint-stats h3 { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: none; letter-spacing: 0; color: var(--fg); margin: 0; }
+.sprint-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .sprint-stat-list b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
+/* Burn-up (the burnup plugin's burnup.css has the graph itself, including
+   the started and completed line colours a test pins): here only the
+   strip's overrides. Its title is the disclosure button in sentence case,
+   the graph spans the strip's width (no 760 px cap) and grows a little
+   taller on wide screens so its slope stays readable. */
+/* contrast: muted on card text: the burn-up summary, axis labels and legend */
+/* contrast: fg on lane text: the burn-up toggle on its hover fill */
+.sprint-strip .burnup { gap: var(--space-2); }
+.sprint-strip .burnup-head { align-items: center; gap: var(--space-0) var(--space-3); }
+.sprint-strip .burnup-head h3 { font-size: var(--text-xs); text-transform: none; letter-spacing: 0; }
+.sprint-strip .burnup-toggle { margin-left: calc(-1 * var(--space-1)); padding: 0 var(--space-1-5) 0 var(--space-1); color: var(--fg); }
+.sprint-strip .burnup-toggle:hover { background: var(--surface-hover); }
+.sprint-strip .burnup-toggle svg { color: var(--muted); }
+.sprint-strip .burnup-body { max-width: none; }
+.sprint-strip .burnup-figure { column-gap: var(--space-2); row-gap: var(--space-1); }
+.sprint-strip .burnup-legend { gap: var(--space-1) var(--space-4); }
+.sprint-strip .burnup-legend li { gap: var(--space-1-5); }
+@media (min-width: 1280px) {
+  .sprint-strip .burnup-figure { grid-template-rows: 120px auto; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .sprint-strip .burnup-toggle { min-height: 44px; }
+}
