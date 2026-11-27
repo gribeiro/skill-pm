@@ -19,6 +19,7 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
   - **Milestones:** goals that span several sprints, with progress and a target date.
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
+  - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras; press it again to get the full board back.
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
