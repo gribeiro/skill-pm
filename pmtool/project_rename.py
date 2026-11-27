@@ -68,6 +68,7 @@ TABLES = {
     "tasks": {"id": TASK, "project": PROJECT, "parent": TASK},
     "task_deps": {"task_id": TASK, "dep_id": TASK},
     "task_relations": {"task_id": TASK, "other_id": TASK},
+    "triage": {"project": PROJECT, "from_task": TASK, "task_id": TASK},
     "events": {"project": PROJECT, "task_id": TASK, "data": DATA},
     "sprints": {"project": PROJECT},
     "squads": {"project": PROJECT},

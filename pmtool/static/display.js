@@ -11,6 +11,7 @@
 //     DOM is then exactly what board.js renders on its own;
 //   - board.js gets #board's children from boardLayout() and a lane's sort
 //     from laneOrder(): with no grouping, its five lanes in today's order.
+//   - holdDisplay() (views.js): a view's options, shown but not saved;
 // display-ui.js has the popover, the commands and the keys; display-move.js
 // drags across rows and the arrow keys in rows and in the list.
 //
@@ -96,6 +97,7 @@ var seq = 0;              // bumps on every local change: a slower fetch is drop
 var loadedFor = null;     // project whose prefs were asked for
 var saving = 0, saveTimer = null, saveFor = null, failSaid = false;
 var listeners = [];
+var held = false;         // holdDisplay(): shown, not saved
 
 export function getDisplay() { return JSON.parse(JSON.stringify(cur)); }
 
@@ -114,19 +116,26 @@ export function changeDisplay(part) {
 // to the global options if there are any (the PUT's answer says).
 export function resetDisplay() {
   commit(normalize(null), false);
-  save(null, true);
+  if (!held) save(null, true);
 }
 
 export function onDisplayChange(fn) { listeners.push(fn); }
+
+// Show a view's options; until releaseDisplay() (or a project switch),
+// changes aren't saved and storedDisplay() stays the user's own options.
+export function holdDisplay(obj) { flush(); held = true; swap(normalize(obj)); }
+export function releaseDisplay() { if (held) { var mine = storedDisplay(); held = false; swap(mine); } }
+export function storedDisplay() { return normalize(held ? cached(state.project) : cur); }
+function swap(next) { if (!sameDisplay(next, cur)) commit(next, false); }
 
 function commit(next, persist) {
   cur = next;
   seq++;
   applyRoot();
-  cache(state.project, cur);
+  if (!held) cache(state.project, cur);
   listeners.forEach(function (fn) { fn(cur); });
   if (ui.render) ui.render();
-  if (persist) schedule();
+  if (persist && !held) schedule();
 }
 
 // ------------------------------------------------------------ the prefs API
@@ -170,7 +179,7 @@ function save(value, reset, p) {
 function adopt(p, v) {
   var next = normalize(v);
   cache(p, next);
-  if (sameDisplay(next, cur)) return;
+  if (held || sameDisplay(next, cur)) return;
   cur = next;
   applyRoot();
   listeners.forEach(function (fn) { fn(cur); });
@@ -191,9 +200,10 @@ function follow() {
   if (!state.projects.length && !state.ready) return;
   if (loadedFor === state.project) return;
   flush();
+  if (loadedFor !== null) held = false; // a view belongs to its project
   loadedFor = state.project;
   var c = cached(state.project);
-  if (c && !sameDisplay(c, cur)) {
+  if (c && !held && !sameDisplay(c, cur)) {
     cur = normalize(c);
     applyRoot();
     listeners.forEach(function (fn) { fn(cur); });

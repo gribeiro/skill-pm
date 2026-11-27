@@ -43,6 +43,7 @@ after all, it appends v8; it never edits v7.
 | worker-model registry | `models` | `pmtool/models.py` |
 | Ask the PM | `requests`, `request_messages` | `pmtool/requests_store.py` |
 | sub-tasks and links (v8) | `tasks.parent`, `task_relations` | `pmtool/relations.py` (`set_parent`, `relate`, `unrelate`; `db.delete_task` makes sub-tasks top level) |
+| triage queue (v9) | `triage` | `pmtool/triage.py` (`add_item`, `list_items`, `accept`, `decline`, `duplicate`, `snooze`, `reopen`; `db.delete_task` clears items' links to the task, counted as `triage_items`) |
 
 ### `comments`: `pmtool/comments.py`
 
@@ -71,8 +72,12 @@ empty), `author` (`you`/`pm`/`worker`), `created`.
 `views`: `id`, `project`, `name` (unique per project), `definition` (JSON
 object), `position`, `created`, `updated`. A definition's keys are
 `VIEW_KEYS`: `q`, `pri`, `owner`, `status` (lists of those values), `labels`,
-`sprint`, `squad`, `sort`, `group` and `needs_you`; `clean_definition()`
-validates them. To add a key, extend `VIEW_KEYS` and `clean_definition`.
+`sprint`, `squad`, `sort`, `group`, `needs_you`, and for the board's saved
+views `display` (the display options object, `static/display.js` shape v1),
+`show_closed` and `running` (bools); `clean_definition()` validates them. To
+add a key, extend `VIEW_KEYS` and `clean_definition`. The built-in views'
+names (`BUILTIN_NAMES`: All tasks, Needs me, Running now, Recently done)
+can't be taken by a saved view.
 
 `favourites`: `project`, `kind` (`task`/`view`), `ref` (task slug or view
 id as text), `position`, `created`; the hidden `task_id` / `view_id`
@@ -81,6 +86,8 @@ columns are foreign keys, so favourites go with their task or view.
 - `add_view(conn, project, name, definition, position=None)`, `update_view(conn, project, view_id, name=None, definition=None, position=None)`, `delete_view`
 - `get_view(conn, project, view_id)`, `find_view(conn, project, name)`, `list_views(conn, project)`
 - `add_favourite(conn, project, kind, ref, position=None)` (again: moves it), `remove_favourite`, `is_favourite`, `list_favourites(conn, project)`
+- `reorder_views(conn, project, ids)`, `reorder_favourites(conn, project, [(kind, ref)])`: positions 1..n in that order
+- HTTP (`pmtool/routes/views.py`): `GET|POST /api/views/<project>`, `PUT|DELETE /api/views/<project>/<id>`, `PUT /api/views/<project>/order`; `GET|POST /api/favourites/<project>`, `DELETE /api/favourites/<project>/<kind>/<ref>`, `PUT /api/favourites/<project>/order`. CLI: `pm view list|show|add|delete`.
 - Events: `view_add`, `view_update`, `view_delete`, `favourite_add`, `favourite_move`, `favourite_remove`.
 
 ### `inbox_state` and `inbox_seen`: `pmtool/inbox.py`
@@ -99,6 +106,7 @@ linked to anything.
 - `mark_read(conn, project, key, read=True)`, `snooze(conn, project, key, until)` (`None` un-snoozes), `clear_item`
 - `get_item(conn, project, key)`, `inbox_state(conn, project)` -> `{project, last_seen, last_event_id, items: {key: {...}}}`
 - `set_last_seen(conn, project, event_id=None)` (default: the newest event)
+- The items are computed by `pmtool/inbox_feed.py` (`build`, `inbox`; `set_read` moves `read_at` on when a read item got a newer event; `snooze(..., until_change=True)` stores `9999-12-31T23:59:59Z`, and any newer event of the item's task brings it back). Keys in use: `task:<slug>`, `request:<id>`, `push`, `squad:<name>`, `event:<id>`.
 - Events: `inbox_read`, `inbox_unread`, `inbox_snooze`, `inbox_clear`, `inbox_seen`. These are logged too, so ignore `inbox_*` kinds when counting what's new.
 
 ### `prefs`: `pmtool/prefs.py`

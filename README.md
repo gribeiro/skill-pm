@@ -159,6 +159,26 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 | `pm qa report SPRINT` | the path of the sprint's report, `docs/qa/<sprint-slug>.md`, if it exists |
 | `pm qa plan [SPRINT]` | add the QA task for a closed sprint (default: the last closed), as `pm sprint close` does; idempotent |
 
+### Triage
+
+Problems a worker (or the PM, or QA) finds outside its task's scope go to a triage queue instead of straight into the backlog (`pmtool/triage.py`, table `triage`). The PM triages when idle or at sprint planning, and you can triage on the board's [Triage page](#triage-page).
+
+| command | does |
+|---|---|
+| `pm triage add TITLE --detail D [--from SLUG] [--label L ...] [--priority P] [--source worker\|pm\|qa]` | file a finding (`--from`: the task it was found during; `--priority`: a suggestion; source `pm` by default) |
+| `pm triage list [--status S]` | the queue (default: `new`, oldest first; `snoozed`, `accepted`, `declined`, `duplicate` or `all`), plus `counts` |
+| `pm triage show ID` | one item |
+| `pm triage accept ID [--slug S] [--title T] [--priority P] [--sprint NAME] [--label L ...] [--parent SLUG]` | make a backlog task from it |
+| `pm triage decline ID --reason R` | decline it (a reason is required) |
+| `pm triage duplicate ID SLUG` | mark it a duplicate of a task |
+| `pm triage snooze ID --until TIME` | hide it until a time, or until the next sprint starts |
+| `pm triage reopen ID` | put a declined, duplicate or snoozed item back to `new` |
+
+- Accepting makes the task with the item's title and detail, priority the suggested one (else `P2`), no sprint unless `--sprint` (the PM plans it), the item's labels plus `triaged` (and any `--label`), owner `pm`, and the note "From triage #N (found during SLUG)"; the item keeps the task as `task`. `--parent` makes it a sub-task.
+- Marking a duplicate adds the item's detail to the task as a comment while the task is open, so nothing is lost.
+- `--until` takes a UTC time (`2026-12-01T09:00:00Z`), a date (`2026-12-01`: 09:00 local), `tomorrow` (09:00 local), a duration (`90m`, `4h`, `2d`, `1w`) or `next-sprint` (until the first planned sprint starts). A snoozed item whose time has come reads as `new` again; nothing runs in the background.
+- An accepted item can't be reopened while its task exists. Dropping a task clears the items' links to it. Every item in `--json` output has `id`, `title`, `detail`, `source` (`worker`, `pm`, `you`, `qa`, `assistant`), `from_task`, `labels`, `suggested_priority`, `status`, `task`, `reason`, `snoozed_until`, `created` and `updated`. `pm status --json` has `triage: {new: N}`, and `pm status` says "Triage: N new" when there are any.
+
 ### Runs and stats
 
 | command | does |
@@ -251,6 +271,27 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 
+### Inbox
+
+| command | does |
+|---|---|
+| `pm inbox [--unread] [--snoozed] [--limit N]` | what happened that matters to you, newest first, as the board's Inbox: "Needs you" then "Updates", each item with its key; listing marks nothing read |
+| `pm inbox read KEY\|--all [--unread]` | mark an item (or every item that isn't snoozed) read, or unread |
+| `pm inbox seen` | record that you looked (items after it are marked New on the board); nothing becomes read |
+| `pm inbox snooze KEY --until TIME\|--until-change\|--clear` | hide an item until a UTC time (or `1h`, `30m`, `2d`), until its task gets a new event, or show it again |
+
+- Items are computed from the event log of the last 30 days (`pmtool/inbox_feed.py`, the same function as `GET /api/inbox`), one per task (`task:<slug>`), per request (`request:<id>`), `push`, `squad:<name>` or event (`event:<id>`): merged, QA report ready, ready for your review, sent to you, blocked, run failed, sent back after review, a comment from the PM or a worker, QA bug filed, a plugin refused a merge or run, the assistant asked you / failed / finished, the PM filed tasks / replied / closed a request, push failed, a squad lead needs a resume, sprint closed (with its retro numbers) or started, project renamed. What you did on the board (events with source `local-board`), your own comments and requests are not items. An item is unread until you read it, and again when a newer event joins it; read and snooze state is stored in the database (`inbox_state`), so every browser and the CLI agree.
+### Saved views
+
+| command | does |
+|---|---|
+| `pm view list` | the project's saved views in the board's order, each with its filters (`*`: a favourite) |
+| `pm view show NAME` | one saved view (by name or `#id`) and its definition |
+| `pm view add NAME --definition JSON` | save a view from a script, e.g. `'{"owner": ["you"], "pri": ["P0"]}'` (keys: `views.VIEW_KEYS` in `pmtool/views.py`) |
+| `pm view delete NAME` | delete a saved view (and its favourite) |
+
+- Views are saved on the board (see [What it shows](#what-it-shows)) and stored in the `views` table; the built-in views (All tasks, Needs me, Running now, Recently done) are part of the board, not stored, and their names can't be used.
+
 ### Requests (Ask the PM)
 
 | command | does |
@@ -264,7 +305,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 | `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions |
 
 - The assistant (`pmtool/assistant.py`, prompt in `pmtool/templates/assistant_prompt.md`) is a headless `claude -p` session started like a squad lead (detached, stream-json log, pid, `--resume`), with Bash limited to `pm *` plus Read, Glob and Grep, the project's repository as its working directory when the board knows it, and the same `PM_DB`. It reads the request and the board, then asks the user multiple-choice questions (at most 2 rounds) or files backlog tasks labelled `from-user` and/or records an instruction for the PM. Its JSON is validated (`pm request ask`/`result` print what's wrong, so it can fix it); a run that ends without writing anything is reminded once, then marked failed.
-- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory).
+- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory); each run's `claude` runs under `pmtool/worker_wrap.py`, which writes its exit status, signal and end time to `<id>-<session>-<n>.exit.json` there, so a failure's details always start with the exit status (`exit status 3`, `killed by signal SIGTERM`), then the last stderr lines, even when a different server process notices the end.
 - Status: `working` while the assistant has it (running, or waiting on your answer), `new` when it's for the PM (an instruction, a failed assistant run, or `--no-assistant`), `planned` when tasks were filed, `answered`, `declined` (also after Undo removed everything).
 
 ### Models and API keys
@@ -340,7 +381,9 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 - **The detail sheet** (click a card): fields, notes, "Depends on" and "Blocks" (each a button that opens that task), a Sprint select, a Runs table (#, model, started, duration, outcome, verdict and note), a Transcript section (the latest run's last 3 items, "Open full view" and a button per earlier run), and the **Activity** thread: the task's events as sentences (status changes, edits, runs, merges) and its comments, oldest first, with "Show older events" at the top. A review verdict shows as the PM's entry. Comments carry a You, PM or Worker badge and are plain text (line breaks kept; web links and task slugs become links). The box under the thread posts yours (`Ctrl+Enter`, `⌘+Enter` on a Mac) and keeps what you type as a draft per task for the browser session; your own comments have Edit and Delete (it asks inline). A new comment from the PM or a worker is announced while the sheet is open, and cards with comments show a small count.
 - **Transcripts:** a card whose run has a transcript gets a Transcript button next to its run chips (or press `T` on the card, or "View transcript" in the command menu). The viewer is a full-height panel: the task, run, model, "Live · 12m" or "Finished", and counts; agent text as prose, tool calls as one-line rows (`Bash · scripts/check.sh`) that expand to their input and output, errors labelled. While the run is open it follows the file as it grows (every 2 s, slower when idle) and stays at the end unless you scroll up ("Jump to latest"). Search, Tools only, Errors only, Copy per item; `J`/`K` or arrows move between items, `Enter` expands, `Esc` closes. Only the last 200 matching items are in the page at once ("Show earlier"). A done task shows its saved copy, or says the file is gone.
 - **The Activity feed:** the last 50 events of the selected project as sentences with task titles ("Merged *X* into main (fe0a4bb)", "You edited *X* on the board: priority → P0"). It is a right rail at 1280 px and wider, and a header drawer below that; rows open the task's sheet.
+- **The Inbox** (`/inbox`; the Inbox button in the header with its unread count, also in the tab title as "(3) ServicePM"; `G` then `I`; "Go to Inbox" in the command menu; in the Filters disclosure on a phone): what happened since you last looked, newest first, in "Needs you" and "Updates". Each row is one task (or request, failed push, sprint close...) with an unread dot, its newest event as the Activity feed says it, and Mark read / Snooze. `Enter` opens the task's sheet (or the request) and marks it read; opening the Inbox marks nothing read. Snooze hides an item for 1 hour, until tomorrow morning or until it changes; it comes back at that time or when its task gets a new event ("Show snoozed" lists them). The needs-you strip still shows what is urgent now; the Inbox is the history. See [`pm inbox`](#inbox).
 - **Search and quick filters:** a search box (title, slug, notes, detail) and P0/P1/P2 and pm/worker/you chips narrow the lanes and the needs-you strip and compose with the other filters. The view shows "Showing X of Y" with a Clear button, and the filters live in the URL (`?q=&pri=P0,P1&owner=you`) so a filtered view survives a reload and back/forward.
+- **Saved views and favourites** (the idea of Linear's custom views): the Views menu at the start of the filter row (`V`) names the current view and switches between the built-in views (All tasks; Needs me: needs-you tasks only; Running now: in progress with an open run; Recently done: done, newest update first) and your saved ones. "Save current view…" saves the search and chips, the Label select, the display options, the sprint pick, "Show closed" and the needs-you toggle under a name (in the database, so every browser and `pm view` see it). When what is on screen differs from the view, the button says "modified" and offers "Update view" (saved views) and "Save as new"; picking the view again goes back to it. "Manage views" renames, reorders (`Alt+↑`/`↓`) and deletes saved views (it asks inline). The command menu has "View: <name>" for each view and "Save current view". The URL names the view (`?view=<name>`) and, once changed, carries the rest too (the filter params plus `d=` for display, sprint and toggles), so it can be bookmarked; a view's display options are shown without replacing your stored ones (`board.display`) unless you save. A star on the detail sheet, in the card menu (`F` on a focused card) and next to each saved view in the menu pins it to the **Favourites** row under the filter row: starred tasks with their status (a click opens the sheet) and starred views (a click applies them); `Alt+←`/`→` or dragging reorders them, and the row is hidden while empty.
 - **Git links:** cards show "3 commits" while a task's branch has work not on the base, and "merged abc1234" once it's merged (from the `merge` event or the "Merged into main (abc1234)" note). The detail sheet's Code section shows the branch, how far it is ahead of and behind the base, the diff stat, the commits, the merge commit and a `git diff` command with a Copy button. The board finds the repository from the directory `pm serve` runs in (or `pm --repo PATH serve`), else from paths in the project's events; when it can't, the section says so in one line. Git is only read, with a 5 s timeout, and results are cached until the next event (at most 10 s).
 - **Sub-tasks and links:** a parent card shows "3 of 5 done" with a small bar, a sub-task card "Part of <parent>" (click opens the parent), a duplicate "Duplicate of <task>". Under "Depends on" and "Blocks", the detail sheet lists the Parent, Sub-tasks (with "Add existing task" and "New sub-task", which opens the New task form for a child), Duplicate of / Duplicates ("Mark as duplicate" moves the task to Done; when its branch has unmerged commits or a run is unfinished it asks first, with "Mark anyway") and Related, each entry with Remove. Adding opens a task picker: type part of a title or slug, `↑`/`↓` and `Enter` pick, `Esc` closes it.
 - **Labels:** cards show up to 3 label chips in the meta row, then "+N". The detail sheet's Labels section adds a label (with suggestions from the board's other labels) and removes one with its × button. A Label select next to the filters (shown once any task has a label) keeps tasks with that label, as `?label=NAME` in the URL. A chip's colour comes from its name and is only decoration: the name is the text.
@@ -365,9 +408,13 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 - **Move menu** (each card's Move button): `Enter`, `Space` or `↓` opens it; `↑`/`↓`, `Home`/`End` (or a lane's first letter) choose a lane; `Enter` or `Space` moves the card; `Esc` closes it. A status message confirms each move or its rollback.
 - **Needs you list:** a single Tab stop; `↑`/`↓` and `Home`/`End` move between rows, `Enter` or `Space` opens the task, and `Esc` from the sheet returns to the row.
 - **Command menu:** `Ctrl+K` or `Cmd+K` (anywhere, even in a text box), or the header's Command menu button (shown at 1280 px and wider and on touch screens; in the Filters disclosure on a phone), opens one search box over the board's tasks (slug, title) and commands: move the selected task (the card, needs-you row or open sheet that had focus) to a lane, set its priority or owner, switch sprint or project, go to Board or Squads, show or hide Activity, change the theme, show the shortcuts. `↑`/`↓` choose a row, `Enter` runs it, `Esc` closes and returns focus. Recently used rows come first (kept in `localStorage`). Edits go through the same writes as the sheet. Code adds commands with `registerCommand()` in `static/cmdk.js`.
+- **Inbox:** `G` then `I` opens it; there `J`/`K` or `↓`/`↑` move between items, `Enter` opens one and marks it read, `E` marks read or unread, `Shift+E` marks all read and `H` snoozes (1 hour, tomorrow morning, until it changes).
 - **Transcript:** `T` on a card opens its transcript; in the viewer `J`/`K` or `↓`/`↑` move between items, `Home`/`End` go to the first or last, `Enter` expands a tool call, `/` searches and `Esc` closes.
 - **Quick edits** (the focused card, or the card under the mouse): `S` changes the status, `P` the priority and `A` the owner, each in a small list where `1`–`5` (or `↑`/`↓` and `Enter`) picks a value. `Shift+F10`, the `Menu` key or a right-click on a card opens a card menu: Open, Change status, Change priority, Change owner and Copy slug. A right-click on selected text or a long-press on a touch screen keeps the browser's own menu; on touch, the same edits are in the detail sheet and the Move menu.
+- **Triage page** (`/triage`; `G` then `T` anywhere opens it): `J`/`K` (or `↓`/`↑` in the list) move between items, `1` accept, `2` decline, `3` duplicate, `H` snooze, `Enter` confirms a form and `Esc` closes it.
 - **Undo:** after a move or edit made on the board (drag, Move menu, `Shift+←`/`→`, quick edits), a message at the bottom says what changed, with an Undo button; `Ctrl+Z` (`⌘Z` on a Mac) undoes the last one, but not while you're typing in a field or a dialog is open. Undo writes the previous value back the same way. If the task changed again since (a worker, the PM or another tab), it says so and leaves the task alone.
+
+- **Views and favourites:** `V` opens the Views menu (`↑`/`↓` move between views, `Enter` applies one, `Esc` closes); `F` on a focused card stars or unstars it; in the Favourites row, `←`/`→` move between items and `Alt+←`/`Alt+→` move the focused one.
 
 A "Skip to In progress" link comes first in the Tab order.
 
@@ -394,13 +441,17 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 - **Models:** the [model registry](#models-and-api-keys): each model's provider, model id, whether it is on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR") and the last Test result; add or edit one (provider picker, OpenAI / Ollama / LM Studio presets, Fetch models, an environment variable instead of a key), Test it, turn it on or off, remove it, or "Use for workers". The API key field is write-only: the key is sent once to `PUT /api/models/<name>/key`, the field is cleared, and only its last 4 characters are shown after that. The page says where it is stored (the macOS Keychain, or a private file next to the database).
 - **Server:** the address, database, build and process of the running `pm serve`, and where keys are stored.
 
+### Triage page
+
+`/triage` (the tray button in the header, with the count of new items; "Go to Triage" in the command menu; or `G` then `T`) lists the new triage items oldest first, each with who reported it, its suggested priority, its age and the task it was found during (click it to open that task). The pane next to the list shows the selected item: its detail, labels and status, and Accept, Decline, Duplicate and Snooze. Accept opens a small form prefilled from the item (title, priority, sprint: none by default, labels, parent, slug, detail; `Enter` creates the task), Decline asks for the reason, Duplicate opens the task picker, and Snooze offers 1 hour, tomorrow 9:00, the next sprint's start (when there is a planned sprint) or a date. Filter buttons show the Snoozed, Accepted, Declined and Duplicates history, where an item can be reopened (or woken). Keys on the page: `J`/`K` move, `1` accept, `2` decline, `3` duplicate, `H` snooze, `Esc` closes a form. With "All projects" picked it lists every project's items. Decisions made here are recorded as yours.
+
 ### Squad pages
 
 For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you, its escalations (a count next to needs-you and a list that opens each task) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter.
 
 ### JSON API
 
-All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>` and `/settings[/<section>]` all serve the same page.
+All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]` and `/triage` all serve the same page.
 
 | route | returns |
 |---|---|
@@ -424,10 +475,20 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/comments/<project>/<slug>` | `{body}`: comment as `you` (the board can't pick another author); 201 and the comment. Empty or over 16 KiB: 400 |
 | `PUT /api/comments/<project>/<slug>/<id>` / `DELETE ...` | edit (`{body}`) / delete one of your own comments; the PM's or a worker's: 403 |
 | `GET /api/comments/<project>?author=&since=` | every comment of the project (`since`: an event id), with `latest_event_id` |
+| `GET /api/views/<project>` / `POST ...` | the project's saved views (`{project, views, builtin}`) / save one: `{name, definition, position?}`, 201 and the view; a taken or built-in name: 400 with `field` |
+| `PUT /api/views/<project>/<id>` / `DELETE ...` / `PUT /api/views/<project>/order` | change a view's `name`, `definition` or `position` / delete it / `{ids}`: reorder |
+| `GET /api/favourites/<project>` / `POST ...` | the project's favourites by position (tasks with `title` and `status`, views with `name`) / star `{kind: task\|view, ref, position?}` (201) |
+| `DELETE /api/favourites/<project>/<kind>/<ref>` / `PUT /api/favourites/<project>/order` | un-star / `{items: [{kind, ref}]}`: reorder; each returns `{project, favourites}` |
 | `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
+| `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `items` (each with `key`, `kind`, `task`, `title`, `summary`, `importance`, `unread`, `snoozed_until`...), `unread`, `needs_you`, `last_seen`, `more`; `/inbox` serves the page |
+| `POST /api/inbox/read` / `.../snooze` / `.../seen` | `{project, key \| all: true, read?}` mark read or unread / `{project, key, until \| until_change: true}` snooze (`until: null` un-snoozes) / `{project}` record "seen"; an unknown key: 404 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?, parent?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
 | `POST /api/relations/<project>/<slug>/parent` | `{parent}`: make the task a sub-task (`""` = top level); a bad parent: 400 with `field` |
 | `POST /api/relations/<project>/<slug>`, `DELETE /api/relations/<project>/<slug>/<other>?kind=` | add `{kind: duplicate\|related, other, force?}` (a duplicate with unmerged commits or an unfinished run: 409 with `blockers` unless `force`) / remove the links (none: 404) |
+| `GET /api/triage/<project>?status=` | the project's triage items (`status`: `new` by default, or `snoozed`, `accepted`, `declined`, `duplicate`, `all`): `{project, status, items, counts, next_sprint}` |
+| `GET /api/triage/<project>/<id>`, `POST /api/triage/<project>` | one item / file one as `you` (`{title, detail, from?, labels?, priority?}`, 201) |
+| `POST /api/triage/<project>/<id>/accept` | `{title?, detail?, slug?, priority?, sprint?, labels?, parent?}`: make a backlog task from it; `{item, task}`. Bad values: 400 with `field` |
+| `POST /api/triage/<project>/<id>/decline` / `.../duplicate` / `.../snooze` / `.../reopen` | `{reason}` / `{task}` (`{item, task, comment}`) / `{until}` / `{}`; decided as `you` |
 | `GET /api/requests?project=` | the project's requests (newest 50): `{project, requests: [{id, body, status, phase, label, cost_usd, tasks, understood, instructions, failure, ...}], settings}` |
 | `POST /api/requests` | `{project, body, assistant?}`: file a request and start the PM assistant; 201 and its view |
 | `GET /api/requests/<project>/<id>` | one request's view: `phase` (`running`, `waiting`, `done`, `failed`, `sent`, `closed`), `label`, `activity`, `questions`, `result`, `tasks`, `failure`, `next`, `cost_usd`, `turns` |

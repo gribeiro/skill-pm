@@ -1,5 +1,7 @@
-// PM local board: routing between /, /squads, /squad/<name> and
-// /settings[/<section>] (settings.js; state.section is the section).
+// PM local board: routing between /, /squads, /squad/<name>,
+// /settings[/<section>] (settings.js; state.section is the section),
+// /triage (triage.js) and the pages features add with pageRoute() (e.g.
+// /inbox, inbox.js).
 
 import { showNotice } from "/api.js";
 import { refresh, switchProject } from "/poll.js";
@@ -14,9 +16,18 @@ function pagePath() {
   return window.location.pathname.replace(/^\/{2,}/, "/");
 }
 
+// A feature's own page: pageRoute("inbox", "/inbox") makes that path the
+// view "inbox" (state.view). Called at module load, before initRoute(). The
+// server serves index.html there because it finds the same call in the
+// module (board_assets.page_routes()).
+var PAGES = {};
+export function pageRoute(view, path) { PAGES[view] = path; }
+
 export function parseRoute() {
   var path = pagePath();
+  for (var v in PAGES) if (path.replace(/\/$/, "") === PAGES[v]) return { view: v, squad: ALL };
   if (/^\/squads\/?$/.test(path)) return { view: "squads", squad: ALL };
+  if (/^\/triage\/?$/.test(path)) return { view: "triage", squad: ALL };
   var s = /^\/settings(?:\/([a-z]+))?\/?$/.exec(path);
   if (s) return { view: "settings", squad: ALL, section: s[1] || "" };
   var m = /^\/squad\/([^\/]+)\/?$/.exec(path);
@@ -32,7 +43,7 @@ export function parseRoute() {
 // active search/quick filters (filter.js registers ui.withFilters, so core
 // doesn't import filter.js); /squads never does, as its filter row is hidden.
 export function routeUrl(view, squad) {
-  var path = view === "squads" ? "/squads" : view === "settings" ? "/settings" + (state.section ? "/" + state.section : "")
+  var path = PAGES[view] ? PAGES[view] : view === "squads" ? "/squads" : view === "triage" ? "/triage" : view === "settings" ? "/settings" + (state.section ? "/" + state.section : "")
            : squad !== ALL ? "/squad/" + enc(squad) : "/";
   var search = state.project ? "?project=" + enc(state.project) : "";
   if (view === "board" && ui.withFilters) search = ui.withFilters(search);

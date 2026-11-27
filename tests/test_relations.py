@@ -64,7 +64,7 @@ class TestMigrationV8(unittest.TestCase):
             conn = db.connect(path)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
-                                 .fetchone()[0], 8)
+                                 .fetchone()[0], len(db.MIGRATIONS))
                 after = [dict(r) for r in conn.execute(
                     "SELECT * FROM tasks ORDER BY id")]
                 self.assertEqual([dict(r, parent=None) for r in before],
@@ -83,7 +83,7 @@ class TestMigrationV8(unittest.TestCase):
                 conn.close()
             conn = db.connect(path)  # second connect: no-op
             try:
-                self.assertEqual(db.migrate(conn), 8)
+                self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))
                 self.assertEqual(db.get_task(conn, "legacy", "t2")["parent"],
                                  "t3")
                 self.assertEqual(len(db.list_tasks(conn, "legacy")), 129)
