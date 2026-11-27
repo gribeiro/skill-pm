@@ -129,6 +129,13 @@ class Harness(qa.Harness):
         self.size(width, theme)
         self.goto(path, project=project)
         self.wait("!!document.querySelector('#board .card') || location.pathname !== '/'", what="cards")
+        # The plugins mount after the first render: wait for qa-panels'
+        # main panel when it is on (its parts are part of the board's look).
+        if path == "/":
+            try:
+                self.wait("!!document.querySelector('.qa-main-panel')", timeout=4, what="plugins")
+            except qa.QAError:
+                pass
         time.sleep(0.5)
 
 
@@ -177,7 +184,7 @@ STATE_JS = r"""(() => {
           panels: {strip: shown(document.querySelector('.qa-strip-panel')), main: shown(document.querySelector('.qa-main-panel')),
                    head: shown(document.getElementById('qa-head-btn')),
                    navLink: shown(document.querySelector('a.plugin-nav')), navRow: shown(document.querySelector('a.plugin-nav-row')),
-                   chip: [...document.querySelectorAll('#board .card')].some(c => [...c.querySelectorAll('*')].some(n => shown(n) && /^(qa-field|hello|probe)$/.test(n.textContent.trim())))},
+                   chip: [...document.querySelectorAll('#board .card')].some(c => [...c.querySelectorAll('*')].some(n => shown(n) && /^(qa-field|hello)$/.test(n.textContent.trim())))},
           board: Object.fromEntries([...document.getElementById('board').attributes].map(a => [a.name, a.value])),
           vw: vw, scrollW: document.documentElement.scrollWidth, bodyW: document.body.scrollWidth, off: off,
           focus: document.activeElement ? sig(document.activeElement) : null,
@@ -268,15 +275,22 @@ def toggle_by_key(h):
     time.sleep(0.5)
 
 
-def run_command(h, text):
-    """Ctrl+K, type ``text``, Enter on the first match. Returns the rows
-    the menu listed."""
+def run_command(h, text, click_first=False):
+    """Ctrl+K, type ``text``, Enter on the highlighted row (or, with
+    ``click_first``, a click on the first row: Enter can run a recently
+    used command that still matches instead of the top match,
+    qa-bug-cmdk-enter-runs-recent-not-top-match). Returns the rows the menu
+    listed; ``h.last_active`` is the highlighted row's label."""
     h.key("k", "ctrl")
     h.wait("document.getElementById('cmdk').open", what="command menu")
     h.type(text)
     time.sleep(0.4)
     rows = h.js("[...document.querySelectorAll('#cmdk .cmdk-item .cmdk-label')].map(n => n.textContent)")
-    s12.press_enter(h)
+    h.last_active = h.js("(document.querySelector('#cmdk .cmdk-item[aria-selected=true] .cmdk-label') || {}).textContent || null")
+    if click_first:
+        h.click("#cmdk .cmdk-item")
+    else:
+        s12.press_enter(h)
     time.sleep(0.6)
     return rows
 

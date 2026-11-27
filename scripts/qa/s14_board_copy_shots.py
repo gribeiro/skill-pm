@@ -24,7 +24,7 @@ KEEP = (
     "s14-simple-hello-1440-light",
     # bugs
     "s14-bug-requests-command-simple-1440-light", "s14-bug-display-popover-simple-1440-light",
-    "s14-bug-owner-stripe-simple-1440-light",
+    "s14-bug-owner-stripe-simple-1440-light", "s14-bug-cmdk-highlight-1440-light",
     # request-planner-mode
     "s14-planner-requests-1440-light", "s14-planner-requests-1024-dark", "s14-planner-ask-list-390-light",
     "s14-planner-ask-box-1440-light", "s14-planner-inbox-1440-light",

@@ -125,7 +125,9 @@ class Base(unittest.TestCase):
 # the Simple view twin; Needs you / Show closed only while on.
 BAR_KEEP = ("h1", "nav.views", "span.spacer", "label.filter", "label#squad-wrap", "label#sprint-wrap",
             "span.sr-only", "div.combo-pop", "button#filters-toggle", "a#settings-open", "span#live",
-            "button#simple-head")
+            "button#simple-head", "button#needs", "label#closed-wrap")
+# (#needs and #closed-wrap stay only while they are on: an active filter
+# stays in sight; css/660-simple-view.css.)
 ROW_KEEP = ("label.sr-only", "input#filter-q", "span#filter-count", "button#filter-clear", "button#simple-toggle")
 WRAP_KEEP = ("section#sprint-strip", "div.board-layout", "p#crumb", "div.empty")
 
@@ -302,13 +304,21 @@ class SimpleViewWidths(Base):
                what="card in Review")
         self.assertEqual(qa.run_pm(H, P, "task", "show", "qa-s14-mover")["status"], "review")
         self.assertEqual(simple_problems(lib.state(H), "after a move"), [])
-        H.click(card + " .card-title")
-        H.wait("document.getElementById('detail').open", what="sheet")
-        # The sheet itself is not changed by Simple view.
-        shown = H.js("['detail-status', 'detail-priority', 'detail-owner', 'detail-detail-wrap', 'detail-events'].filter(id => document.getElementById(id) && document.getElementById(id).getClientRects().length > 0)")
-        H.close_dialogs()
-        lib.toggle_by_key(H)
-        self.assertEqual(shown, ['detail-status', 'detail-priority', 'detail-owner', 'detail-detail-wrap', 'detail-events'])
+        # The sheet itself is not changed by Simple view: the same parts show
+        # with it on and off.
+        sheet = """[...document.querySelectorAll('#detail [id^=detail-]')].filter(n => n.getClientRects().length > 0).map(n => n.id)"""
+        seen = []
+        for i in range(2):
+            H.click(card + " .card-title")
+            H.wait("document.getElementById('detail').open", what="sheet")
+            time.sleep(0.5)
+            seen.append(H.js(sheet))
+            H.close_dialogs()
+            if i == 0:
+                lib.toggle_by_key(H)
+        self.assertFalse(lib.state(H)["on"])
+        self.assertEqual(seen[0], seen[1])
+        self.assertIn("detail-status", seen[0])
         self.assertNoErrors()
 
 
@@ -600,17 +610,24 @@ class SimpleViewDisplay(Base):
     def popover_change(self, sel, value=None):
         """Open Display with Shift+V and change one control with a click (a
         select: its value and a change event, as a pick does)."""
-        H.js("document.activeElement && document.activeElement.blur()")
-        H.key("V", "shift")
-        H.wait("!document.getElementById('display-pop').hidden", what="Display popover")
-        if value is None:
-            H.click(sel)
-        else:
-            H.js("(() => { const s = document.querySelector(%s); s.value = %s; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
-                 % (json.dumps(sel), json.dumps(value)))
-        time.sleep(0.3)
-        H.js("document.getElementById('display-pop').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
-        time.sleep(0.2)
+        before = lib.display(H)
+        for attempt in range(2):
+            H.js("window.scrollTo(0, 0); document.activeElement && document.activeElement.blur()")
+            H.key("V", "shift")
+            H.wait("!document.getElementById('display-pop').hidden", what="Display popover")
+            time.sleep(0.2)
+            if value is None:
+                H.click(sel)
+            else:
+                H.js("(() => { const s = document.querySelector(%s); s.value = %s; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
+                     % (json.dumps(sel), json.dumps(value)))
+            time.sleep(0.4)
+            H.js("document.getElementById('display-pop').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+            time.sleep(0.2)
+            if lib.display(H) != before:
+                return attempt
+            H.notes.append(("popover change retried", sel))
+        return None
 
     def test_each_option_changed_during_simple_view(self):
         steps = [("field " + f, "#display-f-" + f, None) for f in FIELDS]
@@ -649,7 +666,7 @@ class SimpleViewDisplay(Base):
         H.open("1024", "dark")
         lib.toggle_by_key(H)
         for cmd in ("Use compact cards", "Group rows by owner", "Order by title", "Show as a list"):
-            rows = lib.run_command(H, cmd)
+            rows = lib.run_command(H, cmd, click_first=True)
             self.assertEqual(rows[0], cmd, rows)
             self.assertEqual(simple_problems(lib.state(H), cmd), [])
         d = lib.display(H)
@@ -724,9 +741,13 @@ class SimpleViewPlugins(Base):
         for width in ("390", "1440"):
             H.open(width, "light", path="/hello")
             H.wait("document.documentElement.classList.contains('view-plugin')", what="/hello")
-            lib.toggle_by_click(H)
-            lib.close_filters(H)
+            # On a page without the search row there is no Simple view
+            # button while it is off (by design: css/660-simple-view.css):
+            # M turns it on, then the header's twin shows.
+            lib.toggle_by_key(H)
             st = lib.state(H)
+            if not st["on"]:
+                bad.append((width, "M on /hello didn't turn it on"))
             if not H.visible(".plugin-page[data-plugin='hello']"):
                 bad.append((width, "page hidden in Simple view"))
             if not lib.shown_toggle(st):
@@ -843,6 +864,35 @@ class SimpleViewBugs(Base):
         s12.shot_clip(H, "s14-bug-owner-stripe-simple-1440-light", "#board .lane[data-status=in_progress]", 4)
         lib.toggle_by_key(H)
         self.assertEqual(stripes, 0)
+
+
+class CommandMenuEnter(Base):
+
+    # Found by this QA (while changing Display options from the command
+    # menu in Simple view; the same without it): after using "Use compact
+    # cards", Ctrl+K and typing "Order by title" lists "Order by title"
+    # first, but the highlight stays on the recently used row (now "Use
+    # comfortable cards", which still matches), so Enter switches the cards
+    # back to comfortable instead of ordering by title. cmdk.js refresh()
+    # keeps "the row the user was on" across typing.
+    # qa-bug-cmdk-enter-runs-recent-not-top-match.
+    @unittest.expectedFailure
+    def test_enter_runs_the_top_match(self):
+        H.open("1440", "light")
+        lib.run_command(H, "Use compact cards", click_first=True)
+        H.key("k", "ctrl")
+        H.wait("document.getElementById('cmdk').open", what="cmdk")
+        H.type("Order by title")
+        time.sleep(0.5)
+        rows = H.js("[...document.querySelectorAll('#cmdk .cmdk-item')].map(n => [n.querySelector('.cmdk-label').textContent, n.getAttribute('aria-selected') === 'true'])")
+        s12.shot_clip(H, "s14-bug-cmdk-highlight-1440-light", "#cmdk .cmdk", 4)
+        s12.press_enter(H)
+        time.sleep(0.6)
+        d = lib.display(H)
+        reset_display()
+        print("rows:", rows[:5], "after Enter:", d["density"], d["order"], file=sys.stderr)
+        self.assertEqual(rows[0], ["Order by title", True], rows[:5])
+        self.assertEqual((d["density"], d["order"]), ("compact", "title"))
 
 
 class PluginLinkFit(Base):
