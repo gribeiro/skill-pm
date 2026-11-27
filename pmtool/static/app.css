@@ -126,6 +126,15 @@
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --t: var(--dur-fast);
+
+  /* -- Icons for CSS-only compaction: masks painted in currentColor
+        (`background: currentColor; mask: var(--icon-x) center / 16px
+        no-repeat`), for a control whose words give way to an icon at a
+        width where its markup has none. 16 px, 1.6 stroke, like the inline
+        SVG icons. Files under css/icons/ (the page's CSP allows only
+        'self', so no data: URIs); absolute URLs, so they resolve the same
+        from any stylesheet. -------------------------------------------- */
+  --icon-person: url("/css/icons/person.svg");
 }
 /* Contrast: the base pairs are in scripts/contrast_check.py (app.css holds
    none); pairs for the semantic roles sit by the rules that use them, named
