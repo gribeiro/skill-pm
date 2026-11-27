@@ -127,7 +127,7 @@ function showCompose(error) {
   var hint = el("span", "muted small ask-hint");
   hint.append(el("kbd", null, /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl"), " + ", el("kbd", null, "Enter"), " to send");
   var row = el("div", "row ask-actions");
-  row.append(send, myself, hint);
+  row.append(hint, myself, send); // primary last (docs/design/direction.md)
   form.append(row);
   form.addEventListener("submit", function (e) { e.preventDefault(); sendRequest(); });
   var recent = recentList(ui.requestRows ? ui.requestRows() : [], function (r) { showRequest(r.project, r.id); });
@@ -263,9 +263,10 @@ function button(text, id, cls, fn) {
 
 function actions(v) {
   var row = el("div", "row ask-actions ask-foot");
-  if (v.phase === "failed" || v.can_retry) row.append(button("Retry", "ask-retry", "primary", retry));
+  var retrying = v.phase === "failed" || v.can_retry;
   if (v.can_undo) row.append(button("Undo", "ask-undo", null, undo));
-  row.append(button("Ask something else", "ask-again", v.phase === "done" ? "primary" : null, function () { showCompose(); }));
+  row.append(button("Ask something else", "ask-again", v.phase === "done" && !retrying ? "primary" : null, function () { showCompose(); }));
+  if (retrying) row.append(button("Retry", "ask-retry", "primary", retry)); // primary last
   return row;
 }
 

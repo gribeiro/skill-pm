@@ -32,7 +32,7 @@ html.view-inbox .new-task-fab { display: none !important; }
 /* Header button: quiet, like Requests (icon, label, count). */
 header.top .bar .inbox-open { background: transparent; border-color: transparent; color: var(--fg); }
 header.top .bar .inbox-open:hover { background: var(--lane); border-color: transparent; }
-.inbox-open svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; flex: none; }
+.inbox-open svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .inbox-open[aria-current="page"], header.top .bar .inbox-open[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
 /* The page */

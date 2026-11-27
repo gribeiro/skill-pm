@@ -41,7 +41,7 @@ html.view-triage .new-task-fab { display: none !important; }
 /* Header link: icon and count (the name is in aria-label); quiet. */
 .triage-open { flex: none; justify-content: center; min-width: 32px; min-height: 24px; padding: var(--space-1) var(--space-1-5); color: var(--fg); background: transparent; border: var(--border-width) solid transparent; border-radius: var(--radius); text-decoration: none; font-size: var(--text-sm); }
 .triage-open:hover { background: var(--lane); border-color: transparent; }
-.triage-open svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; flex: none; }
+.triage-open svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .triage-open[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .triage-open-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 

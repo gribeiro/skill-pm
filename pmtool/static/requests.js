@@ -10,6 +10,7 @@
 import { $, ALL, ago, api, el, enc, eventKind, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
+import { headerIcon } from "/header-icons.js";
 
 var RUNNING_MS = 2500;
 var btn, count, panel, list, rows = [], phases = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
@@ -23,11 +24,8 @@ function build() {
   btn.setAttribute("aria-expanded", "false");
   btn.setAttribute("aria-controls", "requests-panel");
   btn.hidden = true;
-  var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
-  [["width", "16"], ["height", "16"], ["viewBox", "0 0 16 16"], ["aria-hidden", "true"], ["focusable", "false"]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
-  path.setAttribute("d", "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z");
-  svg.append(path);
-  btn.append(svg);
+  btn.title = "Requests to the PM";
+  btn.append(headerIcon("requests"));
   btn.append(el("span", "requests-label", "Requests"));
   count = el("span", "count");
   count.hidden = true;
