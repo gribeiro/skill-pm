@@ -31,7 +31,7 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import db, gitops, relations, triage
+from pmtool import archive, db, gitops, relations, triage
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -298,6 +298,10 @@ def fmt_project(p):
               "worker_model"):
         if p.get(k):
             lines.append("  %s: %s" % (k, p[k]))
+    if p.get("archive_after_days") is not None:
+        n = p["archive_after_days"]
+        lines.append("  archive done tasks after: %s" % (
+            "%d day%s" % (n, "" if n == 1 else "s") if n else "never"))
     for k in db.BOOL_PROJECT_FIELDS:
         lines.append("  %s: %s" % (k, "yes" if p.get(k) else "no"))
     if p.get("qa") is not None:
@@ -374,6 +378,11 @@ def register_project(sub):
                    metavar="N", help="workers to run at once (default 6)")
     s.add_argument("--worker-model", dest="worker_model", metavar="NAME",
                    help="model for worker agents (default opus)")
+    s.add_argument("--archive-after", dest="archive_after_days", type=int,
+                   metavar="DAYS",
+                   help="hide done tasks this many days after they were "
+                        "done from pm status, pm task list and the board "
+                        "(default 14; 0 = never); nothing is deleted")
     s.add_argument("--qa", dest="qa", action=argparse.BooleanOptionalAction,
                    default=None,
                    help="QA at sprint end: `pm sprint close` adds a QA task "
@@ -418,10 +427,16 @@ def cmd_task_list(ctx, args):
     labels = _label_args(args.label)
     tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status,
                           labels=labels)
+    mode = args.archived_mode or "0"
+    tasks, n_arch = archive.select(ctx.conn, tasks, mode)
     text = "\n".join(fmt_task(t, status=True, sprint=True)
                      for t in tasks) or "no tasks"
+    if mode == "0" and n_arch:
+        text += "\n(%d archived done task%s left out; --archived lists "\
+            "them, --all lists everything)" % (n_arch, "" if n_arch == 1
+                                                else "s")
     return {"project": ctx.project, "status": args.status,
-            "labels": labels, "tasks": tasks}, text
+            "labels": labels, "archived": n_arch, "tasks": tasks}, text
 
 
 def cmd_task_show(ctx, args):
@@ -437,7 +452,15 @@ def cmd_task_show(ctx, args):
     out["run_summary"] = run_summary
     waiting = db.waiting_on_integration(ctx.conn, ctx.project, t)
     out["waiting_on_integration"] = waiting
+    arch = archive.describe(
+        t, db.get_project(ctx.conn, ctx.project),
+        db.status_history(ctx.conn, task_ids=[t["id"]]).get(t["id"], []))
+    out.update(arch)
     text = fmt_task_full(t)
+    if arch["archived"]:
+        text += ("\n  archived: done %s, over %d days ago (hidden from pm "
+                 "status and the board's Done lane; nothing is deleted)"
+                 % (arch["done_at"], arch["archive_after_days"]))
     if waiting:
         text += "\n  waiting on integration: " + ", ".join(waiting)
     if run_list:
@@ -548,6 +571,12 @@ def register_task(sub):
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
+    la = l.add_mutually_exclusive_group()
+    la.add_argument("--archived", dest="archived_mode", action="store_const",
+                    const="only", help="only archived tasks (done more than "
+                    "the project's archive period ago)")
+    la.add_argument("--all", dest="archived_mode", action="store_const",
+                    const="1", help="every task, archived ones too")
     l.add_argument("--label", action="append", default=[], metavar="NAME",
                    help="only tasks with this label (repeatable: all of "
                         "them)")
@@ -819,6 +848,8 @@ def _status_data(ctx, args=None):
     tasks = db.list_tasks(ctx.conn, ctx.project) if exists else []
     if name is not None:
         tasks = [t for t in tasks if t["sprint"] == name]
+    tasks, n_arch = archive.select(
+        ctx.conn, tasks, "1" if getattr(args, "archived", False) else "0")
     columns = {s: [t for t in tasks if t["status"] == s] for s in STATUS_ORDER}
     counts = {s: len(columns[s]) for s in STATUS_ORDER}
     ready = ([t["slug"] for t in db.ready_tasks(
@@ -834,6 +865,7 @@ def _status_data(ctx, args=None):
                                   key=_needs_rank),
             "ready_to_close": relations.ready_to_close(tasks),
             "triage": {"new": triage.new_count(ctx.conn, ctx.project)},
+            "archived": n_arch,
             "sprint": _sprint_brief(sprint),
             "active_sprint": _sprint_brief(active)}
 
@@ -947,6 +979,10 @@ def cmd_status(ctx, args):
             if s == "blocked" and t.get("notes"):
                 line += "  -- " + t["notes"].splitlines()[0][:100]
             lines.append(line)
+    if data["archived"] and not getattr(args, "archived", False):
+        n = data["archived"]
+        lines.append("Archived: %d done task%s left out (pm status "
+                     "--archived shows them)" % (n, "" if n == 1 else "s"))
     if data["ready"]:
         lines.append("Ready: " + ", ".join(data["ready"]))
     if data["ready_to_close"]:
@@ -996,6 +1032,9 @@ def register_views(sub):
     st.add_argument("--all", action="store_true",
                     help="one standup across every project in the DB")
     st.add_argument("--sprint", metavar="NAME|all", help=sprint_help)
+    st.add_argument("--archived", action="store_true",
+                    help="include archived tasks (done longer ago than the "
+                         "project's archive period) in the Done column")
     st.add_argument("--squads", action="store_true",
                     help="one line per squad, needs-you first")
     lg = add_command(sub, "log", cmd_log, "recent events")

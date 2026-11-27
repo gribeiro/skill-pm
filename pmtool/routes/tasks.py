@@ -2,7 +2,7 @@
 
 import urllib.parse
 
-from pmtool import cli, comments, db, relations, runs
+from pmtool import archive, cli, comments, db, relations, runs
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import int_param, require_task
 from pmtool.routes.squads import squad_tasks
@@ -14,21 +14,30 @@ TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
 
-@route("GET", "tasks", query="project=&status=&squad=", doc="""``squad``
-       needs ``project``; a squad name, or ``(supervisor)`` for tasks in no
-       squad; each task has ``comment_count``""")
+@route("GET", "tasks", query="project=&status=&squad=&archived=",
+       doc="""``squad`` needs ``project``; a squad name, or
+       ``(supervisor)`` for tasks in no squad; ``archived`` 0 (default:
+       archived tasks left out), 1 (included) or ``only``; each task has
+       ``comment_count`` and ``archived`` (``pmtool.archive``), and
+       ``archived_count`` is the number of archived tasks in scope""")
 def list_tasks(req):
     conn, query = req.conn, req.query
     project = query.get("project") or None
     status = query.get("status") or None
     squad = query.get("squad") or None
+    mode = query.get("archived") or "0"
+    if mode not in archive.MODES:
+        raise HTTPError(400, "archived must be one of %s"
+                        % ", ".join(archive.MODES))
     if project and db.get_project(conn, project) is None:
         raise HTTPError(404, "unknown project %r" % project)
     data = {"project": project, "status": status,
-            "tasks": comments.add_counts(
-                conn, db.list_tasks(conn, project, status))}
+            "tasks": db.list_tasks(conn, project, status)}
     if squad is not None:
         data.update(squad_tasks(conn, project, squad, data["tasks"]))
+    data["tasks"], data["archived_count"] = archive.select(
+        conn, data["tasks"], mode)
+    comments.add_counts(conn, data["tasks"])
     return data
 
 
@@ -45,6 +54,7 @@ def get_task(req):
     events = db.list_events(req.conn, project, task_id=t["id"],
                             limit=limit + 1)
     comments.add_counts(req.conn, [t])
+    archive.mark(req.conn, [t])
     return {"task": t, "events": events[:limit],
             "events_more": len(events) > limit,
             "runs": runs.list_runs(req.conn, project, t["slug"]),
@@ -92,6 +102,7 @@ def edit_task(req):
                      {"source": "local-board", "fields": changed,
                       "changes": {k: {"old": before[k], "new": after[k]}
                                   for k in changed}})
+    archive.mark(conn, [after])
     return after
 
 
