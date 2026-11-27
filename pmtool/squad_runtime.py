@@ -72,15 +72,16 @@ TAIL_BYTES = 2 * 1024 * 1024
 DENIED_CAP = 10         # distinct denied commands listed by `pm squad ps`
 DENIED_SNIP = 100       # characters of a denied Bash command kept
 
-# Variables a Claude Code session sets for its own process tree (identity,
-# messaging, IDE bridge, child-session plumbing). A lead started from inside
-# a Claude session must not inherit them. Auth and configuration (API keys,
-# CLAUDE_CONFIG_DIR, model/provider settings, proxies) are kept.
+# Variables a Claude Code or Antigravity session sets for its own process
+# tree (identity, messaging, IDE bridge, local RPC tokens, child-session
+# plumbing). A lead or worker started from inside an agent session must not
+# inherit them. Auth and configuration (API keys, CLAUDE_CONFIG_DIR,
+# model/provider settings, proxies) are kept.
 ENV_DROP = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT",
             "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT")
 ENV_DROP_PREFIXES = ("CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_",
-                     "CLAUDE_CODE_BRIDGE_")
+                     "CLAUDE_CODE_BRIDGE_", "ANTIGRAVITY_")
 
 LEAD_TOOLS = ("Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent",
               "Skill", "ListAgents", "SendMessage", "TaskStop")

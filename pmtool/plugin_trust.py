@@ -6,7 +6,8 @@ what code runs. :func:`trust_problem` is the one check, used by ``pm
 plugin add|enable`` (``plugin_cli.trust_check``) and the hooks-bridge's
 ``pm hooks add``. It returns why not, or None:
 
-1. ``CLAUDECODE`` is set: a Claude Code session is running this.
+1. ``CLAUDECODE`` or ``ANTIGRAVITY_AGENT`` is set: a Claude Code or
+   Antigravity session is running this.
 2. ``PM_AGENT`` (:data:`AGENT_ENV`) is set: pm started this process tree
    for an agent (``squad_runtime.lead_env`` sets it for squad leads,
    ``pm worker`` runs and the request assistant, and their children
@@ -42,6 +43,7 @@ except ImportError:  # not POSIX
     pwd = None
 
 AGENT_ENV = "PM_AGENT"
+HOST_AGENT_ENVS = ("CLAUDECODE", "ANTIGRAVITY_AGENT")
 TRUST_ENV = "PM_PLUGIN_TRUST"
 
 
@@ -107,8 +109,9 @@ def terminals():
 def trust_problem():
     """None when the user is running this at a terminal (or a test with a
     temp database set ``PM_PLUGIN_TRUST=1``), else why not."""
-    if os.environ.get("CLAUDECODE"):
-        return "CLAUDECODE is set, so an agent is running this"
+    for name in HOST_AGENT_ENVS:
+        if os.environ.get(name):
+            return "%s is set, so an agent is running this" % name
     if os.environ.get(AGENT_ENV):
         return ("%s is set, so an agent pm started (a squad lead, worker "
                 "run or the request assistant) is running this" % AGENT_ENV)
