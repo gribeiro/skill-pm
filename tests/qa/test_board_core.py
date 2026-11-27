@@ -87,7 +87,13 @@ class BoardCase(unittest.TestCase):
                               % json.dumps(sel)))
 
     def no_page_errors(self):
-        self.assertEqual(self.b.js("window.__qaErrors || []"), [])
+        # "ResizeObserver loop completed with undelivered notifications" is
+        # Chrome's benign notice (a resize callback changed layout; the
+        # rest is delivered next frame): not a script error. Seen once in
+        # Sprint 10 in test_saved_views.
+        errs = [e for e in self.b.js("window.__qaErrors || []")
+                if not e.startswith("ResizeObserver loop")]
+        self.assertEqual(errs, [])
 
     def assertNoOverflow(self, what=""):
         o = self.b.js("__qa.overflow()")
@@ -123,7 +129,9 @@ class BoardCore(BoardCase):
         self.assertIn("s:Sprint 1", opts)
         # the Done lane gets the 7 tasks of the two closed sprints back
         self.assertEqual(self.lane_count("done"), done_before + 7)
-        self.assertEqual(b.js("localStorage.getItem('pm-local-board:show-closed')"), "1")
+        # Sprint 10 (board-prefs-server): the choice is a server-side pref
+        # (prefs table, board.show-closed), no longer localStorage.
+        self.assertEqual(self.show_closed_pref(), "true")
         self.assertTrue(b.visible("#closed-note") is False)
         b.reload()
         b.wait("document.querySelector('.card')")
@@ -136,8 +144,19 @@ class BoardCore(BoardCase):
         b.click("#closed-toggle")
         b.settle(0.4)
         self.assertEqual(b.js("document.getElementById('sprint').value"), "s:Sprint 3")
-        self.assertIsNone(b.js("localStorage.getItem('pm-local-board:show-closed')"))
+        self.assertIn(self.show_closed_pref(want=(None, "false")), (None, "false"))
         self.no_page_errors()
+
+    def show_closed_pref(self, want=("true",), timeout=6):
+        """board.show-closed in the prefs table (None when unset), waiting
+        up to ``timeout`` for the debounced PUT to bring one of ``want``."""
+        deadline = time.time() + timeout
+        while True:
+            rows = self.b.sql("SELECT value FROM prefs WHERE key='board.show-closed'")
+            val = rows[0]["value"] if rows else None
+            if val in want or time.time() > deadline:
+                return val
+            time.sleep(0.2)
 
     # ------------------------------------------------ board-command-menu
 
@@ -551,14 +570,24 @@ class BoardCore(BoardCase):
     def test_inbox(self):
         b = self.fresh("/inbox")
         b.wait("document.querySelector('.inbox-row')")
+        # Sprint 10 (inbox-important-only): the line reads "N waiting on
+        # you · M unread"; what waits on you can't be marked read, and the
+        # header badge and tab title count what waits on you (see
+        # tests/qa/test_board_s10.py for the badge against the done
+        # definition).
         sub = b.js("document.querySelector('.inbox-sub').textContent")
-        m = re.match(r"(\d+) unread", sub)
+        m = re.search(r"(\d+) unread", sub)
         self.assertTrue(m, sub)
         n = int(m.group(1))
-        self.assertIn("(%d)" % n, b.js("document.title"))
-        self.assertIn(str(n), b.text("#inbox-open"))
-        b.click(".inbox-item .inbox-act")
-        b.wait("document.querySelector('.inbox-sub').textContent.indexOf('%d unread') === 0" % (n - 1))
+        w = re.match(r"(\d+) waiting on you", sub)
+        if w:
+            self.assertIn("(%s)" % w.group(1), b.js("document.title"))
+            self.assertIn(w.group(1), b.text("#inbox-open"))
+        # (the row's actions show on hover)
+        b.hover(".inbox-sec:not([data-section=waiting]) .inbox-item .inbox-row")
+        b.settle(0.3)
+        b.click(".inbox-sec:not([data-section=waiting]) .inbox-item .inbox-act")
+        b.wait("(document.querySelector('.inbox-sub').textContent.match(/(\\d+) unread/)||[0,0])[1] == %d" % (n - 1))
         self.assertEqual(len(b.sql("SELECT * FROM inbox_state WHERE read_at IS NOT NULL")), 1)
         # H snoozes (keyboard)
         b.js("document.querySelector('.inbox-row').focus();true")
@@ -571,8 +600,10 @@ class BoardCore(BoardCase):
         self.assertTrue(b.sql("SELECT * FROM inbox_state WHERE snoozed_until IS NOT NULL"))
         # Edge: mark all read empties the count and the title
         b.click(".inbox-all")
-        b.wait("document.querySelector('.inbox-sub').textContent === 'All read'")
-        self.assertNotRegex(b.js("document.title"), r"^\(\d+\)")
+        b.wait("!/unread/.test(document.querySelector('.inbox-sub').textContent)")
+        if not w:
+            self.assertEqual(b.text(".inbox-sub"), "All read")
+            self.assertNotRegex(b.js("document.title"), r"^\(\d+\)")
         self.no_page_errors()
 
     # ------------------------------------------------ board-bulk-edit
@@ -694,13 +725,38 @@ class BoardCore(BoardCase):
         # qa-bug-logo-hidden-on-phone, fixed in 76df6bc. PM decision: the
         # phone header row has no room for the mark (direction.md); it heads
         # the open Filters disclosure instead, as a 44 px row linking home.
-        b = self.fresh(width=390)
-        b.click("#filters-toggle")
-        b.settle(0.3)
-        self.assertTrue(self.painted("header.top h1 svg"), "no logo in the phone Filters disclosure")
-        self.assertIn("ServicePM", b.text("header.top h1"))
-        h = b.js("document.querySelector('header.top h1 a').getBoundingClientRect().height")
-        self.assertGreaterEqual(h, 43.5, "phone logo row under 44 px")
+        # Sprint 10 QA: checks exactly that decision, in both themes: the
+        # closed phone row has no mark; the open disclosure shows the mark
+        # and the name, and they are its first row (above every control the
+        # disclosure brings).
+        rows_js = ("Array.from(document.querySelectorAll('header.top .bar > *'))"
+                   ".filter(n=>__qa.shown(n) && n.getBoundingClientRect().width>2)"
+                   ".map(n=>({tag:n.tagName, id:n.id, top:Math.round(n.getBoundingClientRect().top),"
+                   " bottom:Math.round(n.getBoundingClientRect().bottom)}))")
+        for th in ("light", "dark"):
+            with self.subTest(theme=th):
+                b = self.fresh(width=390, theme=th)
+                self.assertFalse(self.painted("header.top h1 svg"),
+                                 "the closed phone row should stay without the mark")
+                closed = {(n["tag"], n["id"]) for n in b.js(rows_js)}
+                b.click("#filters-toggle")
+                b.settle(0.3)
+                self.assertEqual(b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')"), "true")
+                self.assertTrue(self.painted("header.top h1 svg"), "no mark in the phone Filters disclosure")
+                self.assertTrue(self.painted("header.top h1 .brand-name"), "no name in the phone Filters disclosure")
+                self.assertEqual(b.text("header.top h1 .brand-name"), "ServicePM")
+                brought = [n for n in b.js(rows_js) if (n["tag"], n["id"]) not in closed]
+                h1 = [n for n in brought if n["tag"] == "H1"]
+                self.assertTrue(h1, "the mark row should come with the disclosure: %r" % brought)
+                others = [n for n in brought if n["tag"] != "H1"]
+                self.assertTrue(others)
+                self.assertLessEqual(h1[0]["bottom"], min(n["top"] for n in others) + 1,
+                                     "mark and name are not the disclosure's first row: %r" % brought)
+                h = b.js("document.querySelector('header.top h1 a').getBoundingClientRect().height")
+                self.assertGreaterEqual(h, 43.5, "phone logo row under 44 px")
+                fill = b.js("getComputedStyle(document.querySelector('header.top h1 svg rect')).fill")
+                self.assertNotEqual(fill, b.js("getComputedStyle(document.body).backgroundColor"))
+                b.shot("logo-phone-filters-390-%s" % th)
 
     # ------------------------------------------------ design-header, touch
 
