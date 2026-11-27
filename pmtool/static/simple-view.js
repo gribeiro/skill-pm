@@ -132,4 +132,5 @@ function bindSimpleView() {
   follow();
 }
 
-feature({ name: "simple-view", order: 660, bind: bindSimpleView, render: follow, renderOrder: 660 });
+feature({ name: "simple-view", order: 660, bind: bindSimpleView, render: follow, renderOrder: 660,
+          ui: { simpleViewOn: simpleViewOn, setSimpleView: setSimpleView } });

@@ -76,8 +76,10 @@ class TestModuleWiring(unittest.TestCase):
 
     def test_settings_switch_next_to_density(self):
         js = read("settings-board.js")
-        self.assertIn('import { setSimpleView, simpleViewOn } from "/simple-view.js";', js)
-        self.assertIn('switchRow({ id: "simple-view", label: "Simple view", get: simpleViewOn,', js)
+        self.assertIn('switchRow({ id: "simple-view", label: "Simple view",', js)
+        self.assertIn("ui.simpleViewOn()", js)
+        self.assertIn("ui.setSimpleView(on)", js)
+        self.assertIn("ui: { simpleViewOn: simpleViewOn, setSimpleView: setSimpleView }", read(JS))
         self.assertIn("theme.field, density.field, simple, closed, rail, optionBox);", js)
 
     def test_shortcut_listed_and_reserved(self):

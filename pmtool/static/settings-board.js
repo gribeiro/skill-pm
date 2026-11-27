@@ -9,18 +9,17 @@
 // board.display pref, as the Display popover saves it); "Show closed
 // sprints" is closed.js's setShowClosed(); the Activity rail is
 // activity-rail.js's setActivityRail(); Simple view is simple-view.js's
-// setSimpleView(). Plugins add their own switches with
+// setSimpleView() (through ui, so this module doesn't import it). Plugins add their own switches with
 // boardOption() (the burn-up graph's fold, while the burnup plugin is
 // mounted). Server reads GET /api/info (build, database, address) and the
 // key store from GET /api/models.
-import { api, el, feature, state } from "/core.js";
+import { api, el, feature, state, ui } from "/core.js";
 import { showHelp } from "/keys.js";
 import { settingsSection } from "/settings.js";
 import { backendText, loadModels } from "/settings-models.js";
 import { setShowClosed } from "/closed.js";
 import { changeDisplay, getDisplay } from "/display.js";
 import { activityRailShown, setActivityRail } from "/activity-rail.js";
-import { setSimpleView, simpleViewOn } from "/simple-view.js";
 
 var THEMES = [["system", "System", "Follow the computer's setting"], ["light", "Light", ""], ["dark", "Dark", ""]];
 var DENSITY = [["comfortable", "Comfortable"], ["compact", "Compact"]];
@@ -101,7 +100,8 @@ function buildBoard(box) {
     if (b) changeDisplay({ density: b.getAttribute("data-density-choice") });
   });
 
-  var simple = switchRow({ id: "simple-view", label: "Simple view", get: simpleViewOn, set: function (on) { setSimpleView(on); },
+  var simple = switchRow({ id: "simple-view", label: "Simple view", get: function () { return !!(ui.simpleViewOn && ui.simpleViewOn()); },
+    set: function (on) { if (ui.setSimpleView) ui.setSimpleView(on); },
     help: "Cards show only the title, priority, sprint and labels, and the Activity rail and the extra header and filter controls are hidden. Your display options stay as they are. Also the Simple view button in the filter row, M, or the command menu. Remembered for every browser, per project (the one picked in the header)." });
   var closed = switchRow({ id: "show-closed", label: "Show closed sprints", get: function () { return state.showClosed; },
     set: setShowClosed, help: "Lists closed sprints in the Sprint picker and shows their tasks under All sprints. Also next to the Sprint picker. Saved for every browser." });
