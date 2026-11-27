@@ -13,7 +13,16 @@ h1 a { display: inline-flex; align-items: center; gap: var(--space-2); vertical-
 .brand-name { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
 /* Below 1440 px: the mark alone (the name stays for screen readers), so the
    one-row header (010-header.css) has room for its controls. Phones hide
-   the whole h1 (090-phone.css): there is no room there. */
+   the whole h1 in the row (090-phone.css): there is no room there; it is
+   the first row of the Filters disclosure instead (below). */
 @media (min-width: 641px) and (max-width: 1439px) {
   .brand-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}
+/* Phones: the mark and name head the open Filters disclosure, before the
+   page links (order 9 in their own files), as a full-width 44 px row like
+   them, so the product is named one tap away (PM decision on
+   qa-bug-logo-hidden-on-phone; the row itself stays as direction.md has it). */
+@media (max-width: 640px) {
+  header.top.filters-open h1 { position: static; order: 8; flex: 1 1 100%; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+  header.top.filters-open h1 a { min-height: 44px; gap: var(--space-3); padding-inline: var(--space-2); font-size: var(--text-md); border-radius: var(--radius); }
 }

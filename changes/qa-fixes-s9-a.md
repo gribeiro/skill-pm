@@ -6,3 +6,6 @@
 - A long label on a card ends in "…" inside its pill instead of being cut
   mid-letter; the full name is still the chip's text and its tooltip
   (`css/150-labels.css`).
+- Phones: the ServicePM mark and name head the Filters disclosure, a row
+  that links home, so the product is named one tap away; the header row
+  itself is unchanged (`css/290-servicepm-logo.css`).
