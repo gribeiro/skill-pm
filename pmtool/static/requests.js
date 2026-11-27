@@ -11,6 +11,7 @@ import { $, ALL, ago, api, el, enc, eventKind, feature, state, ui } from "/core.
 import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
 import { headerIcon } from "/header-icons.js";
+import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
 
 var RUNNING_MS = 2500;
 var btn, count, panel, list, rows = [], phases = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
@@ -177,23 +178,19 @@ export function requestRows() { return rows; }
 // ------------------------------------------------------------ hooks
 
 // Activity feed sentences (the generic ones say "Request 3 updated").
-var STATUS_TEXT = { working: "the PM assistant is on it", "new": "waiting on the PM",
-                    planned: "tasks filed", answered: "answered", declined: "closed" };
+// feed-rows.js decides which of these events get a feed row at all.
+var SAID = { questions: "The PM assistant asked you about request ", result: "The PM assistant finished request ",
+             failed: "The PM assistant failed on request ", answers: "You answered the questions on request ",
+             undo: "You undid the tasks of request " };
 eventKind("request_update", { sentence: function (d) {
-  var c = d.changes || {};
-  if (c.status) return ["Request " + d.request + ": " + (STATUS_TEXT[c.status["new"]] || c.status["new"])];
-  if (c.reply) return ["The PM replied to request " + d.request];
-  return ["Request " + d.request + ": assistant run updated"];
+  if (requestUpdateText(d)) return requestUpdateText(d);
+  return [(d.changes && d.changes.reply ? "The PM replied to request " : "Assistant run updated on request ") + d.request];
 } });
 eventKind("request_message", { sentence: function (d) {
-  var p = String(d.preview || ""), k = (p.match(/"kind": "(\w+)"/) || [])[1];
-  var text = { questions: "The PM assistant asked you about request ", result: "The PM assistant finished request ",
-               failed: "The PM assistant failed on request ", answers: "You answered the questions on request ",
-               undo: "You undid the tasks of request " }[k];
-  if (text) return [text + d.request];
-  return [(d.author === "pm" ? "The PM replied on request " : "New message on request ") + d.request];
+  var k = requestMessageKind(d);
+  if (SAID[k]) return [SAID[k] + d.request];
+  return [(d.author === "pm" ? "The PM replied to request " : "New message on request ") + d.request];
 } });
-
 
 function onEvents(events) {
   if (events.some(function (e) { return /^request_/.test(e.kind); })) load();
