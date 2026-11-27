@@ -125,5 +125,5 @@ class SkillNamesPmTestTest(CLITestCase):
         for bullet in ("- **Workers:**", "- **Headless limits:**"):
             line = lead.split(bullet, 1)[1].split("\n", 1)[0]
             self.assertIn("pm test", line, bullet)
-        with open(os.path.join(ROOT, "README.md")) as f:
+        with open(os.path.join(ROOT, "README_AGENTS.md")) as f:
             self.assertIn("| `pm test [PATH]", f.read())
