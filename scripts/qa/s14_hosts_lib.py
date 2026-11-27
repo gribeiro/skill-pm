@@ -900,6 +900,10 @@ if __name__ == "__main__":
         print(dict(causes))
         for k, (t, g) in sorted(examples.items()):
             print("EX", k, repr(t)[:90], "->", repr(g)[:90])
+    elif which == "overmask":
+        from pmtool import text_mask
+        for t in sys.argv[2:]:
+            print(repr(t), "->", repr(text_mask.mask_text(t)))
     elif which == "variants":
         import s13_security_lib as s13
         from pmtool import text_mask, transcript_mask

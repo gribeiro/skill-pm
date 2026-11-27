@@ -385,6 +385,42 @@ for _cid, _how in (("ej-capital-name", "detail"), ("ej-log-line", "notes"),
     setattr(S13VariantsCli, _t.__name__, _t)
 
 
+BUG_OVERMASK_CAMEL = "qa-bug-overmask-word-value-after-meta-name"
+
+
+class OverMaskCamelNames(unittest.TestCase):
+    """Found by the regression run of tests/qa/test_security_s12.py
+    (keep-camel-word-value fails on main 8606b5e): since mask-gaps-s13 a
+    camelCase word after the secret word makes a name (passwordValue), so
+    passwordPolicy: <a CamelCase word with digits> is masked; the meta word
+    (Policy, Lifetime, Hint) only excuses hex and UUID values (snake_case
+    names too: password_policy:). A word value under 12 characters is kept
+    (secretRotation: Every30Days)."""
+
+    P, T = lib._PW, "tok" + "en"
+    KEEP = {"s12-case": P + "Policy: MinLength12Chars",
+            "token-lifetime": T + "Lifetime: OneHour3600s",
+            "password-hint": P + "Hint: FirstPet2Name",
+            "snake-policy": P + "_policy: MinLength12Chars"}
+    def _kept(self, text):
+        from pmtool import text_mask
+        return text_mask.mask_text(text) == text
+
+    @xfail(BUG_OVERMASK_CAMEL)
+    def test_camel_meta_names_kept(self):
+        self.assertEqual([k for k, t in self.KEEP.items()
+                          if not self._kept(t)], [])
+
+    @xfail(BUG_OVERMASK_CAMEL)
+    def test_through_pm(self):
+        text = "\n".join(self.KEEP.values())
+        W.run14(["task", "add", "s14-overmask-camel", "Keep", "--detail",
+                 text], markers=AGENT)
+        got = json.loads(W.run14(["--json", "task", "show",
+                                  "s14-overmask-camel"])[1])["detail"]
+        self.assertEqual(got, text)
+
+
 # ------------------------------------------------------------ adversarial
 
 GEN = lib.gen_cases()
