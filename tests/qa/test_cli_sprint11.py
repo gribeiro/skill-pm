@@ -374,6 +374,11 @@ class StaleBurnupCodePaths(unittest.TestCase):
                     for n, line in enumerate(f, 1):
                         if OLD_ROUTE.search(line):
                             hits.append((path, n))
+        # QA's own reports quote the done definition; they are not docs of
+        # the product.
+        hits = [h for h in hits if not h[0].startswith(
+            (os.path.join("docs", "qa") + os.sep,
+             os.path.join("tests", "qa") + os.sep))]
         changelog = [h for h in hits if h[0] == "CHANGELOG.md"
                      or h[0].startswith("changes" + os.sep)]
         rest = [h for h in hits if h not in changelog]
