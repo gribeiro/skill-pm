@@ -90,8 +90,7 @@ export function combobox(anchor, o) {
   empty.hidden = true;
   pop.append(list, empty);
   var status = el("span", "sr-only");
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-live", "polite");
+  status.setAttribute("role", "status"); // polite
   anchor.after(box);
   (input.closest("label") || box).after(pop, status);
 

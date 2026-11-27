@@ -9,7 +9,7 @@
 // closed sprints, as the server sends them) under a heading per status,
 // each with its status as text; "All sprints" and "No sprint" are pinned:
 // typing filters only the sprints, by name.
-import { $, ALL, NO_SPRINT, SPRINT_PREFIX, feature } from "/core.js";
+import { $, ALL, NO_SPRINT, SPRINT_PREFIX, el, feature } from "/core.js";
 import { selectCombobox } from "/combobox.js";
 
 export var STATUS_TEXT = { active: "Active", planned: "Planned", closed: "Closed" };
@@ -30,7 +30,7 @@ export function countText(n) {
 }
 
 var FIELDS = [
-  // select id, the name's id, value prefix, pinned values
+  // select id, an id for its name, value prefix, pinned values
   ["sprint", "sprint-filter-name", SPRINT_PREFIX, [ALL, NO_SPRINT]],
   ["detail-sprint", "detail-sprint-name", "", [""]],
   ["create-sprint", "create-sprint-name", "", [""]]
@@ -38,14 +38,35 @@ var FIELDS = [
 
 export var pickers = {};
 
+// The select's label names the box: its word "Sprint" gets an id for the
+// input's aria-labelledby (the header's .filter-name span; the sheet's
+// bare text, put in a span; the form's whole label), and the label points
+// at the input, so a click on it focuses the box. Returns that id.
+export function nameFrom(sel, id) {
+  var label = sel.labels && sel.labels[0];
+  if (!label) return null;
+  var n = label.querySelector(".filter-name");
+  if (!n && label.contains(sel)) {
+    var t = label.firstChild;
+    if (!t || t.nodeType !== 3 || !t.textContent.trim()) return null;
+    n = el("span", null, t.textContent.trim());
+    t.replaceWith(n, " ");
+  }
+  n = n || label;
+  if (!n.id) n.id = id;
+  return n.id;
+}
+
 function bindSprintPicker() {
   FIELDS.forEach(function (f) {
     var sel = $(f[0]);
     if (!sel || pickers[f[0]]) return;
+    var label = sel.labels && sel.labels[0], name = nameFrom(sel, f[1]);
     pickers[f[0]] = selectCombobox(sel, {
-      id: f[0] + "-combo", labelledBy: f[1], emptyText: "No sprint matches", countText: countText,
+      id: f[0] + "-combo", labelledBy: name, emptyText: "No sprint matches", countText: countText,
       describe: function (value, text) { return describeSprint(value, text, f[2], f[3]); }
     });
+    if (label) label.htmlFor = f[0] + "-combo";
   });
 }
 

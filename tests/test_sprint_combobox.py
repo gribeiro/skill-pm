@@ -28,20 +28,25 @@ class TestMarkup(unittest.TestCase):
     def setUp(self):
         self.html = read("index.html")
 
-    def test_selects_keep_their_ids_and_labels_name_the_boxes(self):
-        for sel, name in FIELDS:
-            with self.subTest(field=sel):
-                self.assertEqual(self.html.count('<select id="%s"' % sel), 1)
-                # The label points at the combobox input and its words have
-                # an id: the input's aria-labelledby, so its name is "Sprint".
-                self.assertEqual(len(re.findall(r'<label[^>]* for="%s-combo"' % sel, self.html)), 1)
-                m = re.search(r'id="%s"[^>]*>([^<]*)<' % name, self.html)
-                self.assertIsNotNone(m)
-                self.assertEqual(m.group(1), "Sprint")
+    def test_selects_and_labels_are_as_before(self):
+        # The page is unchanged: sprint-picker.js points each label at its
+        # box and gives the word "Sprint" an id for aria-labelledby.
+        self.assertIn('<label class="filter" for="sprint" id="sprint-wrap" hidden><span class="filter-name">Sprint</span>', self.html)
+        self.assertIn('<label id="detail-sprint-wrap" hidden>Sprint <select id="detail-sprint"></select></label>', self.html)
+        self.assertIn('<label for="create-sprint">Sprint</label>', self.html)
+        for sel, _ in FIELDS:
+            self.assertEqual(self.html.count('<select id="%s"' % sel), 1)
+
+    def test_labels_name_the_boxes(self):
+        src = read("sprint-picker.js")
+        self.assertIn('var n = label.querySelector(".filter-name");', src)
+        self.assertIn('t.replaceWith(n, " ");', src)
+        self.assertIn('if (label) label.htmlFor = f[0] + "-combo";', src)
+        self.assertIn("labelledBy: name", src)
 
     def test_wraps_still_start_hidden(self):
         self.assertIn('id="sprint-wrap" hidden>', self.html)
-        self.assertIn('id="detail-sprint-wrap" for="detail-sprint-combo" hidden>', self.html)
+        self.assertIn('<label id="detail-sprint-wrap" hidden>', self.html)
         self.assertIn('<div class="field" id="create-sprint-wrap" hidden>', self.html)
 
     def test_new_ids_are_unique(self):
@@ -49,7 +54,8 @@ class TestMarkup(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)), "duplicate ids in index.html")
         # Nothing in the page or another module already uses the ids the
         # boxes create.
-        made = {s + "-combo" for s, _ in FIELDS} | {s + "-combo-list" for s, _ in FIELDS}
+        made = ({s + "-combo" for s, _ in FIELDS} | {s + "-combo-list" for s, _ in FIELDS}
+                | {n for _, n in FIELDS})
         self.assertFalse(made & set(ids))
         for name in board_files.MODULES:
             if name in ("combobox.js", "sprint-picker.js"):
@@ -86,7 +92,7 @@ class TestWiring(unittest.TestCase):
                      'setAttribute("aria-controls", listId)', 'setAttribute("aria-autocomplete", "list")',
                      'setAttribute("aria-labelledby", o.labelledBy)', 'setAttribute("role", "listbox")',
                      'setAttribute("role", "option")', '"aria-activedescendant"', '"aria-selected"',
-                     'setAttribute("aria-live", "polite")', 'setAttribute("role", "status")'):
+                     'setAttribute("role", "status")'):
             self.assertIn(attr, src)
         self.assertNotIn("innerHTML", src)
 
