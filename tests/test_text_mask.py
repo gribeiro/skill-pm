@@ -296,6 +296,7 @@ class TestUserText(Planted):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("PM_AGENT", None)
             os.environ.pop("CLAUDECODE", None)
+            os.environ.pop("ANTIGRAVITY_AGENT", None)
             self.assertEqual(text_mask.cli_writer(None, tty), text_mask.USER)
             self.assertEqual(text_mask.cli_writer("you", tty),
                              text_mask.USER)

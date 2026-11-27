@@ -178,6 +178,10 @@ function paintList() {
       ui.openAsk({ project: r.project, id: r.id, from: btn });
     });
     li.append(b);
+    // A goal request: the sprint it was planned into, with a link to it
+    // (request-goal.js; a hook, so the feed's node tests load this alone).
+    var plan = ui.goalPlanLine ? ui.goalPlanLine(r, function () { toggle(false); }) : null;
+    if (plan) li.append(plan);
     list.append(li);
   });
   if (older.count) {

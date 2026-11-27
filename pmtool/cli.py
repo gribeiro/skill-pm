@@ -1112,6 +1112,8 @@ def cmd_status(ctx, args):
             t["slug"] for t in data["escalations"]))
     if data["requests_waiting"]["count"]:
         lines.append(_fmt_requests_waiting(data["requests_waiting"]))
+    if data["goals_to_plan"]:
+        lines.append(_fmt_goals(data["goals_to_plan"]))
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
     return data, "\n".join(lines)
@@ -1120,14 +1122,22 @@ def cmd_status(ctx, args):
 def _add_requests_waiting(ctx, data, exists):
     """``requests_waiting`` (and its alias ``requests_waiting_on_pm``):
     requests from the board the PM hasn't replied to, whatever their
-    status (pmtool.request_waiting)."""
-    w, fresh = {"count": 0, "ids": [], "requests": []}, []
+    status (pmtool.request_waiting); ``goals_to_plan``: goal requests not
+    planned into a sprint yet, acknowledged or not (pmtool.request_goal)."""
+    w, fresh, goals = {"count": 0, "ids": [], "requests": []}, [], []
     if exists:
         from pmtool import assistant, request_waiting
         w = assistant.waiting_summary(ctx.conn, ctx.project, hint=ctx.repo)
         fresh = request_waiting.unstarted_from_user(ctx.conn, ctx.project)
+        goals = assistant.goals_to_plan(ctx.conn, ctx.project, hint=ctx.repo)
     data["requests_waiting"] = data["requests_waiting_on_pm"] = w
     data["from_user_unstarted"] = fresh
+    data["goals_to_plan"] = goals
+
+
+def _fmt_goals(goals):
+    from pmtool import request_goal
+    return request_goal.fmt_goals(goals)
 
 
 def _fmt_from_user(tasks):
@@ -1222,6 +1232,8 @@ def cmd_orient(ctx, args):
         if data["project"]["requests_waiting"]["count"]:
             lines.append(_fmt_requests_waiting(
                 data["project"]["requests_waiting"]))
+        if data["project"]["goals_to_plan"]:
+            lines.append(_fmt_goals(data["project"]["goals_to_plan"]))
         if data["project"]["from_user_unstarted"]:
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))

@@ -7,6 +7,10 @@ read them (and notice finished assistant runs); ``reply``, ``ack`` and ``close``
 are the PM's. ``--open`` (``--waiting``) lists every request waiting on the
 PM, whatever its status (:mod:`pmtool.request_waiting`): until the PM
 replies, acknowledges or closes it.
+``close N --status planned --sprint NAME`` ties a goal request (a big
+goal the assistant handed over: :mod:`pmtool.request_goal`) to the sprint
+the PM planned it into, with its tasks (``--task``, or the sprint's tasks
+filed since the request).
 ``ask`` and ``result`` are for the assistant only: they take JSON
 (``--file F``, ``--file -`` for stdin, or ``--data JSON``) validated
 against the board's schemas. Standard library only.
@@ -16,7 +20,8 @@ import json
 import sys
 
 from pmtool import assistant, cli, db, request_waiting, requests_store as rs
-from pmtool import text_mask
+from pmtool import request_goal, text_mask
+from pmtool.sprint_label import sprint_label
 
 CLOSE_STATUSES = ("planned", "declined", "answered")
 ACK_TEXT = "The PM has seen this and is on it."
@@ -48,6 +53,11 @@ def fmt_row(r):
                                              ensure_ascii=False))
     if r["understood"]:
         line += "\n    understood: " + r["understood"]
+    if r.get("goal") and not r.get("plan"):
+        line += "\n    goal to plan as a sprint: " + r["goal"]["title"]
+    if r.get("plan"):
+        line += "\n    planned as %s" % sprint_label(r["plan"]["sprint"],
+                                                    lower=True)
     for i in r["instructions"]:
         line += "\n    instruction: " + i
     if r["tasks"]:
@@ -72,6 +82,21 @@ def fmt_view(v):
         if res["answer"]:
             out.append("  answer: " + res["answer"])
         out += ["  assumption: " + a for a in res["assumptions"]]
+        g = res.get("goal")
+        if g:
+            out.append("  goal to plan as a sprint: " + g["title"])
+            if g["outcome"]:
+                out.append("    outcome: " + g["outcome"])
+            out += ["    outline: " + x for x in g["outline"]]
+            out += ["    constraint: " + x for x in g["constraints"]]
+    p = v.get("plan")
+    if p:
+        out.append("  planned as %s (%s, %s): %s" % (
+            sprint_label(p["sprint"], lower=True),
+            "%s sprint" % p["sprint_status"] if p["sprint_status"]
+            else "sprint removed",
+            "made for this request" if p["new_sprint"] else "existing",
+            ", ".join(p["task_slugs"]) or "no tasks"))
     for t in v["tasks"]:
         out.append("  task %s: %s" % (t["slug"], "%s [%s, %s]" % (
             t["title"], t["priority"], t["status"]) if t["exists"]
@@ -173,12 +198,22 @@ def cmd_close(ctx, args):
     rid = _id(args.id)
     ctx.require_project()
     req = rs.get_request(ctx.conn, ctx.project, rid, messages=True)
-    slugs = list(req["task_slugs"])
+    slugs, named = list(req["task_slugs"]), []
     for s in args.task:
         t = cli._get_task(ctx, s)
-        if t["slug"] not in slugs:
-            slugs.append(t["slug"])
-    if request_waiting.is_waiting(dict(req, status="new"), req["messages"]):
+        if t["slug"] not in named:
+            named.append(t["slug"])
+    plan = None
+    if args.sprint is not None:
+        if args.status != "planned":
+            raise ValueError("--sprint goes with --status planned")
+        # The plan message stops the request waiting too (via "close").
+        plan = request_goal.record_plan(ctx.conn, ctx.project, rid,
+                                        args.sprint, named)
+        named = plan["tasks"]
+    slugs += [x for x in named if x not in slugs]
+    if plan is None and request_waiting.is_waiting(dict(req, status="new"),
+                                                   req["messages"]):
         # Closing is an answer too: say so in the thread, so the request
         # stops waiting on the PM and the user sees it was heard.
         rs.add_message(ctx.conn, ctx.project, rid, "Closed as %s%s." % (
@@ -188,8 +223,14 @@ def cmd_close(ctx, args):
     # Inbox item) even when the status stays the same, e.g. closing as
     # planned a request the assistant already planned.
     rs.update_request(ctx.conn, ctx.project, rid, status=args.status,
-                      task_slugs=slugs, via="close")
+                      task_slugs=slugs, via="close", extra={
+                          "sprint": plan["sprint"], "tasks": plan["tasks"]}
+                      if plan else None)
     v = _view(ctx, rid)
+    if plan:
+        return v, "closed request #%d as planned: %s, %s" % (
+            rid, sprint_label(plan["sprint"], lower=True),
+            ", ".join(plan["tasks"]) or "no tasks")
     return v, "closed request #%d as %s" % (rid, args.status)
 
 
@@ -264,6 +305,10 @@ def register(sub):
     c.add_argument("--status", required=True, choices=CLOSE_STATUSES)
     c.add_argument("--task", action="append", default=[], metavar="SLUG",
                    help="a task it became (repeatable)")
+    c.add_argument("--sprint", metavar="NAME",
+                   help="with --status planned: the sprint a goal request "
+                        "was planned into (its tasks: --task, or the "
+                        "sprint's tasks filed since the request)")
     k = cli.add_command(rsub, "ask", cmd_ask, "assistant only: ask the user "
                                               "multiple-choice questions")
     k.add_argument("id")
