@@ -570,7 +570,9 @@ class TestDisclosureFocusOrderInChrome(unittest.TestCase):
                 # Back from Needs you: Filters comes right before the pickers.
                 b.js("document.getElementById('filters-toggle').focus(), 1")
                 b.key("Tab")
-                self.assertEqual(b.js("document.activeElement.id"), "project-combo")
+                # Below 768 px the folded page links lead the band, before
+                # the pickers (board-leftovers-6).
+                self.assertEqual(b.js("document.activeElement.id"), "project-combo" if w >= 768 else "inbox-open")
                 before = b.js("(() => { const all = [...document.querySelectorAll('header.top .bar *')];"
                               " return all.indexOf(document.getElementById('project')) < all.indexOf(document.getElementById('needs')); })()")
                 self.assertFalse(before)
