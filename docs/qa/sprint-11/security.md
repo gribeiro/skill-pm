@@ -366,7 +366,8 @@ the over-masking sample, the `doctor --fix` bytes check and
 `test_no_unknown_leak_in_the_dom` passes: no key outside the filed bugs
 reaches the DOM.
 
-`pm test` on the branch: PMTEST_RESULT.
+`pm test` on the branch: **PASS** (compile, changelog, logo, tests,
+smoke), 113.9 s.
 
 ## Re-running
 
