@@ -350,6 +350,9 @@ window.__qa = (function () {
       var r = n.getBoundingClientRect();
       if (!inViewport(r)) continue;
       if (n.closest('[disabled], [aria-disabled="true"]')) continue;
+      // the label of a disabled control (WCAG 1.4.3 exempts inactive UI)
+      var lab = n.closest('label');
+      if (lab && lab.querySelector('input:disabled, select:disabled, textarea:disabled')) continue;
       // under an open modal dialog only the dialog counts
       var modal = document.querySelector('dialog[open]');
       if (modal && !modal.contains(n)) continue;
@@ -594,6 +597,12 @@ class Board:
             self.viewport(width or self.width or 1440, theme or self.theme or
                           "light", touch, height)
         if clear:
+            # Server-side board state too (display options are per project
+            # in the prefs table): every surface starts from the defaults.
+            # Leave the page first: it flushes a pending prefs save on exit.
+            self.cdp.call("Page.navigate", url="about:blank")
+            time.sleep(0.4)
+            self.execute("DELETE FROM prefs")
             self.cdp.call("Page.navigate", url=self.url)
             bs.wait_rendered(self.cdp)
             self.js("localStorage.clear(); sessionStorage.clear(); true")
@@ -707,7 +716,16 @@ class Board:
                       modifiers=mods)
         time.sleep(0.08)
 
+    def into_view(self, sel):
+        """Scroll ``sel`` into the window when it is outside it."""
+        self.js("(function(){var n=document.querySelector(%s);if(!n)return;"
+                "var r=n.getBoundingClientRect();"
+                "if(r.top<0||r.bottom>innerHeight||r.left<0||r.right>innerWidth)"
+                "n.scrollIntoView({block:'center',inline:'nearest'});})()"
+                % json.dumps(sel))
+
     def click(self, sel, button="left", mods=(), offset=None):
+        self.into_view(sel)
         r = self.rect(sel)
         if not r:
             raise QAError("nothing visible to click: %s" % sel)
@@ -775,6 +793,14 @@ class Board:
         c = self.conn()
         try:
             return [dict(r) for r in c.execute(q, args).fetchall()]
+        finally:
+            c.close()
+
+    def execute(self, q, args=()):
+        c = self.conn()
+        try:
+            c.execute(q, args)
+            c.commit()
         finally:
             c.close()
 
@@ -892,7 +918,7 @@ def _surface_ask(b):
     b.key("c")
     b.wait("document.getElementById('ask') && document.getElementById('ask').open")
     b.type("Add dark mode to the order history page")
-    return "#ask .sheet"
+    return "#ask"
 
 
 def _surface_create(b):
@@ -903,7 +929,7 @@ def _surface_create(b):
     b.click('.lane[data-status="backlog"] .lane-add')
     b.wait("document.getElementById('create').open")
     b.type("Add a size guide to product pages")
-    return "#create .sheet"
+    return "#create"  # the dialog (its form scrolls inside it on phones)
 
 
 def _surface_display(b):
@@ -972,7 +998,8 @@ def _surface_toast(b):
     b.focus_card("newsletter-signup")
     b.key("p")
     b.wait("!document.getElementById('quick-menu').hidden")
-    b.key("1")
+    # a value it doesn't have yet (the sweep runs this once per width/theme)
+    b.key("3" if b.task("newsletter-signup")["priority"] == "P0" else "1")
     b.wait("!document.getElementById('undo-toast').hidden")
     b.settle(0.3)
     return "#undo-toast"
