@@ -19,6 +19,12 @@ function measure() {
   layout.style.setProperty("--rail-room", room);
 }
 
+var frame = 0;
+function later() {
+  if (frame) return;
+  frame = requestAnimationFrame(function () { frame = 0; measure(); });
+}
+
 function bindRailRoom() {
   layout = document.querySelector("main .board-layout");
   if (!layout) return;
@@ -27,7 +33,11 @@ function bindRailRoom() {
   if (!window.ResizeObserver) return;
   // What sits above the row (sprint strip, needs-you, a notice) changes its
   // top; the row's own height changing is harmless (same top, same room).
-  var ro = new ResizeObserver(measure);
+  // Measured in the next frame, not in the callback: a new --rail-room
+  // resizes the rail and so the observed .wrap, and doing that inside the
+  // callback logged "ResizeObserver loop completed with undelivered
+  // notifications" (resizeobserver-loop-warning).
+  var ro = new ResizeObserver(later);
   ro.observe(layout.parentElement);
   for (var el = layout.previousElementSibling; el; el = el.previousElementSibling) ro.observe(el);
   var head = document.querySelector("header.top");
