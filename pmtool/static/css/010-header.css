@@ -17,7 +17,8 @@
    closed", the live word (the dot stays), the Inbox word (310-inbox.css),
    the command button (Cmd/Ctrl+K; 120-cmdk.css) and the theme switch (also
    in Settings > Board and the command menu), and the insets tighten.
-   Below 1024 px the row may wrap; phones: 090-phone.css. */
+   641-1023 px: the pickers fold into the Filters disclosure
+   (560-header-tablet.css); phones: 090-phone.css. */
 /* contrast: fg on bg text: header text and quiet buttons */
 /* contrast: muted on bg text: picker label, Show closed, live status */
 /* contrast: fg on lane text: a quiet header button on hover */
@@ -121,7 +122,7 @@ header.top .bar .settings-open[aria-current="page"] { background: var(--accent-s
    the Project label likewise (the picker is first and shows a project's
    name); "Show closed" shows only "closed" (the checkbox makes it read as a
    control); the theme switch goes (Settings > Board and the command menu
-   have it). Below about 1000 px it still wraps. Touch screens: below. */
+   have it). Below 1024 px: 560-header-tablet.css. Touch screens: below. */
 @media (min-width: 641px) and (max-width: 1279px) {
   .bar { column-gap: 8px; }
   #live-text, .filter-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

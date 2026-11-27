@@ -78,7 +78,10 @@ class TestPhoneCss(unittest.TestCase):
 
     def test_phone_selectors_only_inside_phone_media_queries(self):
         for prelude, body in self.blocks:
-            phone = prelude.startswith("@media") and "max-width: 640px" in prelude
+            # The Filters disclosure also folds the pickers up to 1023 px
+            # (phone.js FOLD_QUERY, css/560-header-tablet.css).
+            phone = prelude.startswith("@media") and any(
+                q in prelude for q in ("max-width: 640px", "max-width: 767px", "max-width: 1023px"))
             text = prelude + "{" + body if not prelude.startswith("@media") else body
             for sel in self.PHONE_ONLY:
                 with self.subTest(block=prelude, selector=sel):
