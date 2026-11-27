@@ -31,7 +31,7 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import archive, db, gitops, relations, triage
+from pmtool import archive, db, gitops, ranking, relations, triage
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -434,6 +434,7 @@ def cmd_task_list(ctx, args):
     labels = _label_args(args.label)
     tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status,
                           labels=labels)
+    tasks = ranking.order_for(ctx.conn, ctx.project, tasks)  # Manual order
     mode = args.archived_mode or "0"
     tasks, n_arch = archive.select(ctx.conn, tasks, mode)
     text = "\n".join(fmt_task(t, status=True, sprint=True)
@@ -531,14 +532,23 @@ def cmd_task_update(ctx, args):
         labels = [x for x in labels + _label_args(args.add_label)
                   if x not in drop]
         fields["labels"] = labels
-    if not fields and args.parent is None:
+    place = {k: getattr(args, k) for k in ("before", "after", "top", "bottom")
+             if getattr(args, k)}
+    if not fields and args.parent is None and not place:
         raise ValueError("nothing to update; pass at least one field option")
     if args.parent is not None:  # "-" or "": top level
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
                                  _squad_opt(args.parent))
     if fields:
         t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
-    return t, "updated " + fmt_task(t, status=True, sprint=True)
+    text = "updated " + fmt_task(t, status=True, sprint=True)
+    if place:  # the manual order (pmtool/ranking.py)
+        t = ranking.move(ctx.conn, ctx.project, [t["slug"]],
+                         **place)["tasks"][0]
+        at, n = ranking.position(ctx.conn, ctx.project, t["slug"])
+        text += "\n  position %d of %d in %s" % (
+            at, n, STATUS_LABEL[t["status"]])
+    return t, text
 
 
 def _squad_opt(value):
@@ -636,6 +646,15 @@ def register_task(sub):
                    help="remove a label (repeatable)")
     u.add_argument("--parent", metavar="SLUG|-",
                    help="make it a sub-task of SLUG; - for top level")
+    up = u.add_mutually_exclusive_group()  # the manual order
+    up.add_argument("--before", metavar="OTHER",
+                    help="place it just before task OTHER (manual order)")
+    up.add_argument("--after", metavar="OTHER",
+                    help="place it just after task OTHER (manual order)")
+    up.add_argument("--top", action="store_true",
+                    help="place it at the top of its lane (manual order)")
+    up.add_argument("--bottom", action="store_true",
+                    help="place it at the bottom of its lane (manual order)")
 
     d = add_command(tsub, "drop", cmd_task_drop, "delete a task")
     d.add_argument("slug")
@@ -857,6 +876,8 @@ def _status_data(ctx, args=None):
     exists = db.get_project(ctx.conn, ctx.project) is not None
     name, sprint = _scope(ctx, args) if exists else (None, None)
     tasks = db.list_tasks(ctx.conn, ctx.project) if exists else []
+    if exists:  # Manual order: by rank within each status
+        tasks = ranking.order_for(ctx.conn, ctx.project, tasks)
     if name is not None:
         tasks = [t for t in tasks if t["sprint"] == name]
     tasks, n_arch = archive.select(
@@ -1399,6 +1420,10 @@ def _close_run_after_merge(ctx, t, data, lines):
 
 def cmd_merge(ctx, args):
     from pmtool import merge_train
+    args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
+                                                           None))
+    if leftover is not None:  # `pm merge --wait SLUG`
+        args.slugs = list(args.slugs) + [leftover]
     if len(args.slugs) != 1 or args.ready or args.prepare:
         # Several slugs, --ready or --prepare: see pmtool.merge_train.
         return merge_train.cmd_merge_many(ctx, args)
@@ -1408,7 +1433,16 @@ def cmd_merge(ctx, args):
     # Plugin vetoes (before_merge hooks); --force does not skip them.
     from pmtool.plugins import boot
     boot.before_merge(ctx, t, args)
-    with merge_train.merge_lock(ctx.project):
+    into = (getattr(args, "into", None) or "").strip()
+    target = into or _base_branch(ctx, ctx.repo_root())
+    branches = [t["branch"] or "pm/" + t["slug"]]
+    if into and not into.startswith("squad/"):
+        # merge_into_squad refuses it; don't leave a lock file named so.
+        targets, branches = [], branches + [into]
+    else:
+        targets = [target]
+    with merge_train.merge_lock(ctx.project, targets, wait=args.wait_s,
+                                branches=branches):
         if getattr(args, "into", None):
             from pmtool import squad_merge
             data, text = squad_merge.merge_into_squad(ctx, args, t)
@@ -1552,6 +1586,8 @@ def register_git(sub):
     m.add_argument("--into", metavar="squad/NAME",
                    help="merge into a squad's integration branch (in its "
                         "own worktree) instead of the base; never pushed")
+    from pmtool import merge_train
+    merge_train.add_wait_arg(m)
     rc = add_command(sub, "recover", cmd_recover,
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",

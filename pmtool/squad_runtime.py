@@ -30,29 +30,40 @@ import uuid
 from pmtool import cli, db, squads
 
 DEFAULT_MAX_TURNS = 400
+# How a headless lead must run its workers: a `claude -p` session ends
+# when the lead's turn ends, and nothing re-invokes it when a background
+# agent finishes, so background workers die with the turn. Said in the
+# system prompt and in both resume messages.
+FOREGROUND_RULE = (
+    "Start your workers with the Agent tool in the foreground: all the "
+    "workers that should run in parallel as separate Agent calls in ONE "
+    "message, never with run_in_background, so the calls return when the "
+    "workers finish. Then review and merge them, and repeat until nothing "
+    "is ready; only then end your turn.")
 DEFAULT_RESUME_MESSAGE = ("Continue: run pm recover --squad {name} and keep "
-                          "going. Don't end your turn while a worker is "
-                          "running.")
+                          "going. " + FOREGROUND_RULE + " Don't end your "
+                          "turn while a worker is running.")
 # Added to the lead's system prompt on every launch and resume (also a
 # resume with its own --message): a headless lead that ends its turn kills
 # its background workers.
 LEAD_RULES = (
-    "You are a headless squad lead (squad {name}). Never end your turn "
-    "while one of your workers (a background agent) is running: ending it "
-    "kills the worker and leaves its task in progress with uncommitted "
-    "work. Wait for each worker's completion notification, review it and "
-    "merge it, and finish only when nothing of yours is running and "
-    "nothing is ready. Before finishing, run `pm squad show {name} --json` "
-    "and confirm no task of your squad is in progress (`rollup.in_progress` "
-    "is empty).")
+    "You are a headless squad lead (squad {name}). Your claude -p session "
+    "ends when your turn ends, and nothing re-invokes you when a "
+    "background agent finishes, so you can't wait for a completion "
+    "notification. " + FOREGROUND_RULE + " Never end your turn while one "
+    "of your workers is running: ending it kills the worker and leaves "
+    "its task in progress with uncommitted work. Finish only when nothing "
+    "of yours is running and nothing is ready. Before finishing, run "
+    "`pm squad show {name} --json` and confirm no task of your squad is "
+    "in progress (`rollup.in_progress` is empty).")
 # Resume message when the lead stopped with tasks in progress.
 CUT_OFF_MESSAGE = (
     "Your previous turn ended while {tasks} {were} in progress, so {its} "
     "worker was probably cut off. Run pm recover --squad {name}; for each "
     "of those tasks check its worktree for uncommitted work, keep it, and "
     "restart its worker in that worktree (tell the worker to continue from "
-    "what is there). Then keep going, and don't end your turn while a "
-    "worker is running.")
+    "what is there). Then keep going. " + FOREGROUND_RULE + " Don't end "
+    "your turn while a worker is running.")
 STOP_GRACE = 10.0       # seconds to wait after SIGINT before SIGTERM
 TERM_GRACE = 5.0        # seconds to wait after SIGTERM before SIGKILL
 TAIL_BYTES = 2 * 1024 * 1024
@@ -377,13 +388,38 @@ def last_result(path):
 # error_max_structured_output_retries; its terminal_reason values include
 # completed, max_turns, budget_exhausted, aborted_tools and
 # aborted_streaming (read from the binary's schema, not seen in a live run).
-STOP_REASONS = ("max_turns", "budget", "interrupted", "error")
+# "ended_early" is not read from the log: the lead exited normally (exit
+# status 0) while its squad still had tasks in progress, which is what a
+# lead that started its workers in the background does (see
+# :func:`ended_early`).
+STOP_REASONS = ("max_turns", "budget", "interrupted", "error", "ended_early")
 STOP_TEXT = {
     "max_turns": "stopped at the turn cap (pass a higher --max-turns)",
     "budget": "stopped at the budget cap (pass a higher --budget)",
     "interrupted": "interrupted (signal or pm squad stop)",
     "error": "ended with an error (see pm squad logs)",
+    "ended_early": "ended early: exited normally while tasks were still in "
+                   "progress (its workers were probably started in the "
+                   "background and cut off)",
 }
+
+
+def ended_early(reason, ex, in_progress):
+    """``"ended_early"`` when a lead's exit record ``ex`` says exit status
+    0 (no signal received) while its squad has ``in_progress`` tasks and
+    its log gave no other ``reason``; else ``reason``."""
+    if reason is not None or not in_progress or not ex:
+        return reason
+    if ex.get("returncode") != 0 or ex.get("signal") or any(
+            ex.get("signals_received") or ()):
+        return reason
+    return "ended_early"
+
+
+def squad_in_progress(conn, project, name):
+    """Slugs of squad ``name``'s tasks in progress (any sprint)."""
+    return [t["slug"] for t in db.list_tasks(conn, project)
+            if t.get("squad") == name and t["status"] == "in_progress"]
 
 
 def stop_reason(summary):
@@ -641,6 +677,9 @@ def _mark_exited(ctx, sq, st, kind="squad_exit", totals=None):
             "pid": sq.get("lead_pid"), "result": result}
     data.update({k: totals[k] for k in EXIT_TOTALS})
     ex = exit_record(lead_exit_file(sq, st))
+    data["stop_reason"] = ended_early(
+        data["stop_reason"], ex,
+        squad_in_progress(ctx.conn, ctx.project, sq["name"]))
     if ex:
         data["exit"] = {k: ex.get(k) for k in ("returncode", "signal",
                                                "signals_received", "ended")}
@@ -881,6 +920,10 @@ def _squad_row(ctx, sq):
            "exit_code": ex.get("returncode"), "exit_signal": ex.get("signal"),
            "ended": ex.get("ended"), "exit": exit_text(ex)}
     row.update(totals)
+    if not alive:
+        row["stop_reason"] = ended_early(
+            row["stop_reason"], ex,
+            squad_in_progress(ctx.conn, ctx.project, sq["name"]))
     row["exited_now"] = exited
     return row
 
@@ -918,7 +961,9 @@ def fmt_row(r):
         line += "\n  last result: %s, %s turns, $%s, %d denials" % (
             res["subtype"], res["num_turns"], res["cost_usd"],
             res["permission_denials"])
-        if r.get("stop_reason"):
+        if r.get("stop_reason") == "ended_early":
+            line += "\n  lead: %s" % STOP_TEXT["ended_early"]
+        elif r.get("stop_reason"):
             line += "\n  last segment: %s" % STOP_TEXT[r["stop_reason"]]
     if r["log"]:
         line += "\n  log: " + r["log"]
@@ -938,8 +983,8 @@ def cmd_ps(ctx, args):
         stops={r["name"]: r["stop_reason"] for r in rows})}
     for r in rows:
         x = roll[r["name"]]
-        r.update({k: x[k] for k in ("needs_resume", "resume_reason",
-                                    "resume_cmd")})
+        r.update({k: x[k] for k in ("stop_reason", "needs_resume",
+                                    "resume_reason", "resume_cmd")})
     text = "\n".join(fmt_row(r) for r in rows) or "no squads"
     return {"project": ctx.project, "squads": rows}, text
 

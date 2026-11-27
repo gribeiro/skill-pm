@@ -82,14 +82,45 @@ class time_limit:
         return False
 
 
+# git refuses at once when another git process holds one of its lock
+# files (``index.lock``, ``packed-refs.lock``, a ref's or the config's
+# ``.lock``): pm merges into different branches run at the same time, so
+# such a refusal is retried for a few seconds (:data:`LOCK_RETRY_DELAYS`).
+# The command changed nothing (git takes the lock before writing), so
+# running it again is safe; a lock that stays (a crashed git) still fails.
+_TRANSIENT_LOCK = re.compile(
+    r"(Unable to create '[^'\n]+\.lock'|could not lock config file)"
+    r"[^\n]*File exists")
+LOCK_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.0, 1.0, 1.0)
+
+
+def transient_lock_error(stderr):
+    """Whether git's ``stderr`` says it only found another git's lock."""
+    return bool(_TRANSIENT_LOCK.search(stderr or ""))
+
+
 def _git(repo, args, check=True, timeout=None):
     """Run git and return the CompletedProcess (stdout/stderr as text).
 
     ``timeout`` (seconds; default: the thread's :class:`time_limit`, else
-    none) raises :class:`GitError` when git takes longer.
+    none) raises :class:`GitError` when git takes longer. A refusal because
+    another git process holds a lock file is retried (see
+    :data:`LOCK_RETRY_DELAYS`).
     """
     if timeout is None:
         timeout = getattr(_limits, "seconds", None)
+    for delay in LOCK_RETRY_DELAYS + (None,):
+        proc = _git_once(repo, args, timeout)
+        if (proc.returncode == 0 or delay is None
+                or not transient_lock_error(proc.stderr)):
+            break
+        time.sleep(delay)
+    if check and proc.returncode != 0:
+        raise GitError(args, proc.returncode, proc.stderr)
+    return proc
+
+
+def _git_once(repo, args, timeout):
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo)] + list(args),
@@ -105,8 +136,6 @@ def _git(repo, args, check=True, timeout=None):
         raise GitError(args, -1, "timed out after %s seconds" % timeout)
     except OSError as e:  # git missing, bad cwd, ...
         raise GitError(args, -1, str(e))
-    if check and proc.returncode != 0:
-        raise GitError(args, proc.returncode, proc.stderr)
     return proc
 
 

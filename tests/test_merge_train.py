@@ -227,14 +227,18 @@ class BatchTest(TrainTestCase):
         self.task("a")
         self.task("b")
         before = self.state()
-        with merge_train.merge_lock("proj"):
+        with merge_train.merge_lock("proj", ["main"]):
             out, err = self.pm_fail("--json", *self.G, "merge", "a", "b")
-            self.assertIn("another `pm merge` is running for project proj",
-                          json.loads(out)["error"])
+            self.assertIn("another `pm merge` into main is running for "
+                          "project proj", json.loads(out)["error"])
             out, err = self.pm_fail(*self.G, "merge", "a")
-            self.assertIn("another `pm merge` is running", err)
+            self.assertIn("another `pm merge` into main is running", err)
+            self.assertIn("--wait", err)
+        # --prepare writes task branches only: the base's lock doesn't
+        # stop it, the task branch's does.
+        with merge_train.merge_lock("proj", [], branches=["pm/a"]):
             out, err = self.pm_fail(*self.G, "merge", "--prepare", "a")
-            self.assertIn("another `pm merge` is running", err)
+            self.assertIn("another `pm merge` into pm/a is running", err)
         self.assertEqual(self.state(), before)
         d = self.merge("a", "b")
         self.assertEqual(len(d["merged"]), 2)

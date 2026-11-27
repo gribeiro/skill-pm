@@ -16,8 +16,8 @@ import { announce, typing } from "/keys.js";
 
 var GROUP_LABEL = { none: "No grouping", priority: "Priority", owner: "Owner", sprint: "Sprint",
                     squad: "Squad", label: "Label" };
-var ORDER_LABEL = { priority: "Priority", updated: "Last updated", created: "Created", title: "Title" };
-var DIR_LABEL = { priority: ["P0 first", "P2 first"], updated: ["Oldest first", "Newest first"],
+export var ORDER_LABEL = { priority: "Priority", updated: "Last updated", created: "Created", title: "Title" };
+export var DIR_LABEL = { priority: ["P0 first", "P2 first"], updated: ["Oldest first", "Newest first"],
                   created: ["Oldest first", "Newest first"], title: ["A to Z", "Z to A"] };
 var FIELD_LABEL = { slug: "Slug", priority: "Priority", owner: "Owner", sprint: "Sprint", labels: "Labels",
                     runs: "Run badges", git: "Git chip", waits: "Waits on", time: "Updated time" };

@@ -1,59 +1,124 @@
 // PM local board: Settings > Board (how this browser shows the board) and
 // Settings > Server (read-only facts about the running `pm serve`).
-// Board drives the existing controls instead of keeping a copy of their
-// state: the theme buttons carry data-theme-choice, so theme.js applies and
-// saves a click on them as on the header's; "Show closed sprints" toggles
-// closed.js's header checkbox. These choices stay in this browser, as before.
-// Server reads GET /api/info (build, database, address) and the key store
-// from GET /api/models.
-import { $, api, el, feature, state } from "/core.js";
+// Board keeps no copy of the choices: each control calls its module's own
+// setter and reads its getter at every render. The theme buttons carry
+// data-theme-choice, so theme.js applies and saves a click on them as on the
+// header's; card density is display.js's changeDisplay() (the project's
+// board.display pref, as the Display popover saves it); "Show closed
+// sprints" is closed.js's setShowClosed(); the Activity rail is
+// activity-rail.js's setActivityRail(). Plugins add their own switches with
+// boardOption() (the burn-up graph's fold, while the burnup plugin is
+// mounted). Server reads GET /api/info (build, database, address) and the
+// key store from GET /api/models.
+import { api, el, feature, state } from "/core.js";
 import { showHelp } from "/keys.js";
 import { settingsSection } from "/settings.js";
 import { backendText, loadModels } from "/settings-models.js";
+import { setShowClosed } from "/closed.js";
+import { changeDisplay, getDisplay } from "/display.js";
+import { activityRailShown, setActivityRail } from "/activity-rail.js";
 
 var THEMES = [["system", "System", "Follow the computer's setting"], ["light", "Light", ""], ["dark", "Dark", ""]];
-var closedBox = null;
+var DENSITY = [["comfortable", "Comfortable"], ["compact", "Compact"]];
+var OPTIONS = [];      // boardOption() specs, in the order added
+var switches = [];     // {spec, input}
+var densityGroup = null, optionBox = null;
 
 function themeNow() { return document.documentElement.getAttribute("data-theme") || "system"; }
 
-function buildBoard(box) {
-  var theme = el("div", "settings-field");
-  var label = el("p", "settings-label", "Theme");
-  label.id = "set-theme-label";
+// A switch another module (a plugin) adds to Settings > Board:
+// {id, label, help, get() -> bool, set(bool)}. Returns off().
+export function boardOption(spec) {
+  OPTIONS.push(spec);
+  fillOptions();
+  return function off() {
+    var i = OPTIONS.indexOf(spec);
+    if (i >= 0) OPTIONS.splice(i, 1);
+    fillOptions();
+  };
+}
+
+function segmented(labelText, id, items, attr, current) {
+  var field = el("div", "settings-field");
+  var label = el("p", "settings-label", labelText);
+  label.id = id + "-label";
   var group = el("div", "settings-theme");
   group.setAttribute("role", "group");
-  group.setAttribute("aria-labelledby", "set-theme-label");
-  THEMES.forEach(function (t) {
+  group.setAttribute("aria-labelledby", label.id);
+  items.forEach(function (t) {
     var b = el("button", null, t[1]);
     b.type = "button";
-    b.setAttribute("data-theme-choice", t[0]);
-    b.setAttribute("aria-pressed", themeNow() === t[0] ? "true" : "false");
+    b.setAttribute(attr, t[0]);
+    b.setAttribute("aria-pressed", t[0] === current ? "true" : "false");
     if (t[2]) b.title = t[2];
     group.append(b);
   });
-  theme.append(label, group, el("p", "muted small settings-help", "Also in the header. Kept in this browser."));
+  field.append(label, group);
+  return { field: field, group: group };
+}
 
-  var closed = el("div", "settings-field settings-switch");
+function switchRow(spec) {
+  var id = "set-" + spec.id;
+  var wrap = el("div", "settings-field settings-switch");
   var l = el("label");
-  closedBox = el("input");
-  closedBox.type = "checkbox";
-  closedBox.id = "set-show-closed";
-  closedBox.setAttribute("aria-describedby", "set-show-closed-help");
-  l.append(closedBox, document.createTextNode(" Show closed sprints"));
-  var help = el("p", "muted small settings-help", "Lists closed sprints in the Sprint picker and shows their tasks under All sprints. Kept in this browser.");
-  help.id = "set-show-closed-help";
-  closed.append(l, help);
-  closedBox.addEventListener("change", function () {
-    var head = $("closed-toggle");
-    if (!head) return;
-    head.checked = closedBox.checked;
-    head.dispatchEvent(new Event("change", { bubbles: true }));
+  var input = el("input");
+  input.type = "checkbox";
+  input.id = id;
+  input.setAttribute("aria-describedby", id + "-help");
+  input.checked = !!spec.get();
+  l.append(input, document.createTextNode(" " + spec.label));
+  var help = el("p", "muted small settings-help", spec.help);
+  help.id = id + "-help";
+  wrap.append(l, help);
+  input.addEventListener("change", function () { spec.set(input.checked); });
+  switches.push({ spec: spec, input: input });
+  return wrap;
+}
+
+function fillOptions() {
+  if (!optionBox) return;
+  var had = document.activeElement && optionBox.contains(document.activeElement) ? document.activeElement.id : "";
+  switches = switches.filter(function (s) { return !optionBox.contains(s.input); });
+  optionBox.replaceChildren.apply(optionBox, OPTIONS.map(switchRow));
+  optionBox.hidden = !OPTIONS.length;
+  if (had && document.getElementById(had)) document.getElementById(had).focus();
+}
+
+function buildBoard(box) {
+  var theme = segmented("Theme", "set-theme", THEMES, "data-theme-choice", themeNow());
+  theme.field.append(el("p", "muted small settings-help", "Also in the header. Kept in this browser."));
+
+  var density = segmented("Card density", "set-density", DENSITY, "data-density-choice", getDisplay().density);
+  densityGroup = density.group;
+  density.field.append(el("p", "muted small settings-help",
+    "Compact cards are tighter and leave out the notes. Saved for the project picked in the header (under All projects, for every project without its own); also under Display in the filter row."));
+  densityGroup.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-density-choice]");
+    if (b) changeDisplay({ density: b.getAttribute("data-density-choice") });
   });
-  box.append(el("p", "muted settings-intro", "How this browser shows the board. Nothing here changes what the PM does."), theme, closed);
+
+  var closed = switchRow({ id: "show-closed", label: "Show closed sprints", get: function () { return state.showClosed; },
+    set: setShowClosed, help: "Lists closed sprints in the Sprint picker and shows their tasks under All sprints. Also next to the Sprint picker. Kept in this browser." });
+  var rail = switchRow({ id: "activity-rail", label: "Show the Activity rail on wide screens", get: activityRailShown,
+    set: setActivityRail, help: "On: from 1280 px wide, the Activity feed stays open next to the lanes. Off: it opens from the Activity button in the header, as on smaller screens, and the lanes get the width. Kept in this browser." });
+  optionBox = el("div", "settings-form settings-board-options");
+  fillOptions();
+  box.append(el("p", "muted settings-intro", "How this browser shows the board. Nothing here changes what the PM does."),
+             theme.field, density.field, closed, rail, optionBox);
 }
 
 function renderBoard() {
-  if (closedBox && closedBox.checked !== state.showClosed) closedBox.checked = state.showClosed;
+  if (densityGroup) {
+    var d = getDisplay().density;
+    densityGroup.querySelectorAll("button").forEach(function (b) {
+      var on = b.getAttribute("data-density-choice") === d ? "true" : "false";
+      if (b.getAttribute("aria-pressed") !== on) b.setAttribute("aria-pressed", on);
+    });
+  }
+  switches.forEach(function (s) {
+    var v = !!s.spec.get();
+    if (s.input.checked !== v) s.input.checked = v;
+  });
 }
 
 // ------------------------------------------------------------ server
@@ -90,7 +155,7 @@ function showServer() {
   });
 }
 
-settingsSection({ id: "board", title: "Board", order: 20, keywords: "theme dark light closed sprints display",
+settingsSection({ id: "board", title: "Board", order: 20, keywords: "theme dark light density compact closed sprints activity rail feed burn-up display",
                   build: buildBoard, render: renderBoard });
 settingsSection({ id: "server", title: "Server", order: 40, keywords: "server database port build version keyboard shortcuts",
                   build: buildServer, show: showServer });
