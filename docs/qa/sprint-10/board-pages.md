@@ -14,6 +14,9 @@ clicked while the detail sheet is open**
 (`qa-bug-reload-button-inert-under-sheet`, P0, hidden in Sprint 9 by the
 idle reload). Every page x width x theme row passes; accessibility passes.
 
+`scripts/check.sh` (`pm test` on this branch): PASS (compile, changelog,
+tests, smoke), 349.3 s.
+
 ## Full `tests/qa/test_board_pages.py` on 87ef55d
 
 | Run | Result |
