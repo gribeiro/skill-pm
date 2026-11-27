@@ -582,3 +582,44 @@ class TestSearchRowLongLabelInChrome(unittest.TestCase):
         b.js("(() => { const s = document.getElementById('filter-label'); s.value = '';"
              " s.dispatchEvent(new Event('change', {bubbles: true})); return 1; })()")
         b.wait("document.getElementById('filter-label').title === 'Any label'")
+
+
+# --------------------- phone: the Triage icon clear of its count badge
+
+TRIAGE_RECTS = """(() => { const a = document.querySelector('.triage-open'), c = a.querySelector('.count'), s = a.querySelector('svg');
+  const r = x => { const q = x.getBoundingClientRect(); return {l: q.left, t: q.top, r: q.right, b: q.bottom}; };
+  return {link: r(a), count: r(c), icon: r(s), text: c.textContent,
+          overflow: document.documentElement.scrollWidth > innerWidth}; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestTriageBadgeInChrome(unittest.TestCase):
+    """At 390 px (touch) with new Triage items, the count badge sits on the
+    button's corner and leaves the icon whole (it hid half of it at "99"),
+    up to three digits; the button stays a 44 px target."""
+
+    @classmethod
+    def setUpClass(cls):
+        def prepare(conn):
+            from pmtool import triage
+            for i in range(120):
+                triage.add_item(conn, "demo", "Problem %d" % i, "detail", source="worker")
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare)
+
+    def test_badge_clear_of_the_icon(self):
+        b = self.b
+        b.size(390, 844, touch=True)
+        b.open("/?project=demo")
+        b.wait("document.querySelector('.triage-open .count') && !document.querySelector('.triage-open .count').hidden", 8)
+        for text in ("120", "99", "7"):
+            with self.subTest(count=text):
+                b.js("document.querySelector('.triage-open .count').textContent = %s, 1" % json.dumps(text))
+                r = b.js(TRIAGE_RECTS)
+                ix = min(r["count"]["r"], r["icon"]["r"]) - max(r["count"]["l"], r["icon"]["l"])
+                iy = min(r["count"]["b"], r["icon"]["b"]) - max(r["count"]["t"], r["icon"]["t"])
+                self.assertFalse(ix > 1 and iy > 1, r)  # at most a 1 px touch
+                self.assertGreaterEqual(r["link"]["r"] - r["link"]["l"], 44)
+                self.assertGreaterEqual(r["link"]["b"] - r["link"]["t"], 44)
+                self.assertGreaterEqual(r["count"]["t"], 0)
+                self.assertLessEqual(r["count"]["r"], r["link"]["r"] + 0.5)
+                self.assertFalse(r["overflow"])
