@@ -407,6 +407,10 @@ def _is_page_route(path):
     if path in ("/squads", "/squads/", "/settings", "/settings/",
                 "/triage", "/triage/"):
         return True
+    if path.startswith("/") and "." not in path and path.count("/") <= 2 and \
+            (path[:-1] if path.endswith("/") else path) in \
+            board_assets.page_routes():
+        return True  # a feature's page (pageRoute() in its module)
     parts = path.split("/")
     if len(parts) in (3, 4) and parts[1] == "settings" and \
             re.match(r"^[a-z]{1,32}$", parts[2]) and parts[3:] in ([], [""]):

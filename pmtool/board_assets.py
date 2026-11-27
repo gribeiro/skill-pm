@@ -16,6 +16,8 @@ by hand. ``pm serve`` works them out from the directory on every request:
   ``<!-- pm:modulepreload -->`` a ``<link rel="modulepreload">`` per module,
   and ``<!-- pm:shortcuts -->`` the shortcut dialog's sections, merged from
   ``static/shortcuts/*.html`` (see :func:`shortcut_sections`).
+* A module's own page (``pageRoute("inbox", "/inbox")`` in it, see
+  ``static/route.js``) is served as index.html (:func:`page_routes`).
 
 Standard library only; the build fingerprint (``server.code_fingerprint``)
 already covers every file these are made from.
@@ -29,6 +31,8 @@ STATIC_DIR = os.path.join(PKG_DIR, "static")
 ENTRY = "app.js"
 GENERATED = "modules.js"
 CLASSIC_RE = re.compile(r'<script src="/([\w-]+\.js)"></script>')
+PAGE_ROUTE_RE = re.compile(
+    r'^pageRoute\("[a-z][a-z0-9-]*", "(/[a-z][a-z0-9-]*)"\);', re.M)
 SECTION_RE = re.compile(
     r'^<!--\s*section\s+order="(\d+)"\s+title="([^"]*)"\s*-->\s*$')
 
@@ -59,6 +63,15 @@ def stylesheets(static=STATIC_DIR):
         return []
     return ["/css/" + n for n in sorted(os.listdir(d))
             if n.endswith(".css") and not n.startswith(".")]
+
+
+def page_routes(static=STATIC_DIR):
+    """Paths of the pages modules add with a top-level
+    ``pageRoute("<view>", "/<path>");`` line, e.g. ``{"/inbox"}``."""
+    out = set()
+    for n in modules(static):
+        out.update(PAGE_ROUTE_RE.findall(_read(os.path.join(static, n))))
+    return out
 
 
 def modules_js(static=STATIC_DIR):
