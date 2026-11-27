@@ -35,6 +35,11 @@ header.top .filter-row .display-btn[aria-expanded="true"] { background: var(--ac
   /* Inside the phone "Filters" disclosure (phone.js): the box on its own
      line, then the chips, the count and Clear. */
   .filter-row { gap: var(--space-2); }
-  #filter-q { flex: 1 1 100%; width: auto; min-height: 40px; font-size: 16px; }
-  header.top .filter-row .display-btn { min-height: 44px; padding-inline: var(--space-3); }
+  #filter-q { flex: 1 1 100%; width: auto; min-height: 40px; font-size: var(--text-lg); }
+  /* Display and the Views button (300-board-saved-views.css) open the
+     disclosure's filter part as two quiet full-width rows, the words in
+     line with the picker labels above (the row's fill bleeds into the
+     gutter, so it has room around the words when pressed). */
+  header.top .filter-row .display-btn { order: -1; flex: 1 1 100%; justify-content: flex-start; text-align: left; margin: 0 calc(-1 * var(--space-2)) var(--space-1); min-height: 44px; padding-inline: var(--space-2); font-size: var(--text-md); }
+  header.top .filter-row .display-btn:active { background: var(--surface-hover); }
 }

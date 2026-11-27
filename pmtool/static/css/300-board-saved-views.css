@@ -83,12 +83,19 @@
   .views-btn, .views-update, .views-new, .fav-item { min-height: 44px; padding-inline: 14px; }
   .views-item, .views-act, .views-mini, .views-star { min-height: 44px; }
   .views-star { min-width: 44px; }
-  .views-field input, .views-rename input { min-height: 44px; font-size: 16px; }
+  .views-field input, .views-rename input { min-height: 44px; font-size: var(--text-lg); }
 }
 @media (max-width: 640px) {
   .views-pop { width: calc(100vw - 16px); }
-  .views-ctl { flex: 1 1 100%; }
-  .views-btn { max-width: 100%; }
+  /* In the Filters disclosure: a quiet full-width row, first of the filter
+     part, like Display after it (030-filter.css); the chevron at the end. */
+  .views-ctl { order: -2; flex: 1 1 100%; margin-inline: calc(-1 * var(--space-2)); }
+  .views-btn { flex: 1 1 100%; max-width: none; justify-content: flex-start; padding-inline: var(--space-2); font-size: var(--text-md); background: transparent; border-color: transparent; }
+  .views-btn:active { background: var(--surface-hover); }
+  .views-btn.is-mod { border-color: var(--accent); }
+  .views-btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .views-btn .views-chev { margin-left: auto; }
+  .views-ctl > :is(.views-update, .views-new) { padding-inline: var(--space-2); }
 }
 @media (prefers-reduced-motion: reduce) {
   .views-item, .fav-item { transition: none; }
