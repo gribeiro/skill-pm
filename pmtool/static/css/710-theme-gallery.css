@@ -1,0 +1,57 @@
+/* Settings > Board: the theme gallery (theme-gallery.js). A grid of
+   cards, each a radio; the theme in use has an --accent outline and the
+   "In use" tag, a theme being tried a dashed --focus outline and the
+   "Trying" tag (words, not colour alone). The miniature board on each card
+   is painted with that theme's own colours, fonts and corners, which
+   theme-gallery.js sets on the card as --tp-<token> from GET /api/themes
+   (a theme's own tokens resolve only on <html>); everything else is the
+   page's tokens. The mode buttons above it are settings-board.js's
+   segmented group (.settings-theme in 210-settings.css). */
+/* contrast: accent on accent-soft text: the "In use" tag */
+/* contrast: focus on progress-soft text: the "Trying" tag */
+/* contrast: muted on card text: a card's credit and description */
+/* contrast: fg on card text: a card's name and the "Trying ..." line */
+
+.tg-mode { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-2); }
+.tg-mode .settings-help { flex: 1 1 100%; }
+/* "Trying <name>. ...": under the cards, held at the bottom of the window
+   while the gallery is taller than it, so nothing above the cards moves. */
+.tg-status { position: sticky; bottom: var(--space-3); z-index: var(--z-sticky); align-self: flex-start; max-width: 100%; margin: var(--space-2) 0 0; padding: var(--space-1-5) var(--space-3); color: var(--fg); background: var(--card); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--shadow-3); }
+.tg-status:empty { visibility: hidden; }
+
+.tg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); gap: var(--space-3); margin-top: var(--space-1); min-width: 0; }
+.tg-grid > p { margin: 0; grid-column: 1 / -1; }
+
+.tg-card { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding: var(--space-2); background: var(--card); color: var(--fg); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); cursor: pointer; font-family: var(--tp-font-body); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.tg-card:hover { border-color: var(--border-hover); }
+.tg-card[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 var(--border-width) var(--accent); }
+.tg-card[data-trying] { border-style: dashed; border-color: var(--focus); }
+.tg-card:focus { outline: none; }
+.tg-card:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+
+.tg-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-1); min-width: 0; margin-top: var(--space-1); }
+.tg-name { font-family: var(--tp-font-heading); font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: var(--leading-tight); overflow-wrap: anywhere; min-width: 0; }
+.tg-tag { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-sm); font-family: var(--font-body); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 18px; color: var(--accent); background: var(--accent-soft); }
+.tg-tag:empty { display: none; }
+.tg-card[data-trying] .tg-tag { color: var(--focus); background: var(--progress-soft); }
+.tg-credit, .tg-desc { font-size: var(--text-xs); color: var(--muted); line-height: var(--leading-tight); overflow-wrap: anywhere; }
+.tg-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+
+/* The miniature board: --tp-* only (the theme's own values). */
+.tg-mini { display: flex; flex-direction: column; gap: var(--space-1); aspect-ratio: 16 / 10; padding: var(--space-1); overflow: hidden; background: var(--tp-bg); border: var(--border-width) solid var(--tp-line); border-radius: var(--tp-radius-md); }
+.tg-m-head { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+.tg-m-logo { width: 10px; height: 10px; flex: none; background: var(--tp-accent); border-radius: calc(var(--tp-radius-md) / 2); }
+.tg-m-line { width: 40%; height: 4px; background: var(--tp-line); border-radius: var(--radius-pill); }
+.tg-m-lanes { flex: 1 1 auto; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); min-height: 0; }
+.tg-m-lane { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 3px; background: var(--tp-lane); border-radius: calc(var(--tp-radius-lg) / 2); }
+.tg-m-title { font-family: var(--tp-font-heading); font-size: var(--text-3xs); font-weight: var(--weight-semibold); line-height: 1; color: var(--tp-muted); }
+.tg-m-card { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 3px; background: var(--tp-card); border: var(--border-width) solid var(--tp-border); border-radius: calc(var(--tp-radius-md) / 2); }
+.tg-m-pri { width: 7px; height: 7px; flex: none; border-radius: var(--radius-pill); }
+.tg-m-p0 { background: var(--tp-p0); }
+.tg-m-p1 { background: var(--tp-p1); }
+.tg-m-p2 { background: var(--tp-p2); }
+.tg-m-text { flex: 1 1 auto; height: 4px; min-width: 0; background: var(--tp-fg); border-radius: var(--radius-pill); }
+.tg-m-mark { width: 4px; height: 7px; flex: none; border-radius: var(--radius-pill); }
+.tg-m-focus { background: var(--tp-focus); }
+.tg-m-you { background: var(--tp-you); }
+.tg-m-btn { margin-top: auto; align-self: flex-end; padding: 1px var(--space-1); font-family: var(--tp-font-heading); font-size: var(--text-3xs); font-weight: var(--weight-semibold); line-height: 1.2; color: var(--tp-accent-fg); background: var(--tp-accent); border-radius: calc(var(--tp-radius-md) / 2); }

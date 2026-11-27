@@ -3,9 +3,11 @@
 // Board keeps no copy of the choices: each control calls its module's own
 // setter and reads its getter at every render; every one of them is saved
 // with the prefs API (prefs.js), so every browser shows the same, except the
-// theme, which is per device. The theme buttons carry data-theme-choice, so
-// theme.js applies and keeps a click on them as on the header's (and
-// theme-pref.js saves it as the default for new browsers); card density is display.js's changeDisplay() (the project's
+// theme and the mode, which are per device. The theme is the gallery of
+// theme-gallery.js (through ui, as Simple view), with the mode at its top; the mode buttons carry
+// data-theme-choice, so theme.js applies and keeps a click on them as on
+// the header's (and theme-pref.js saves it as the default for new
+// browsers); card density is display.js's changeDisplay() (the project's
 // board.display pref, as the Display popover saves it); "Show closed
 // sprints" is closed.js's setShowClosed(); the Activity rail is
 // activity-rail.js's setActivityRail(); Simple view is simple-view.js's
@@ -21,13 +23,13 @@ import { setShowClosed } from "/closed.js";
 import { changeDisplay, getDisplay } from "/display.js";
 import { activityRailShown, setActivityRail } from "/activity-rail.js";
 
-var THEMES = [["system", "System", "Follow the computer's setting"], ["light", "Light", ""], ["dark", "Dark", ""]];
+var MODES = [["system", "System", "Follow the computer's light or dark setting"], ["light", "Light", ""], ["dark", "Dark", ""]];
 var DENSITY = [["comfortable", "Comfortable"], ["compact", "Compact"]];
 var OPTIONS = [];      // boardOption() specs, in the order added
 var switches = [];     // {spec, input}
 var densityGroup = null, optionBox = null;
 
-function themeNow() { return document.documentElement.getAttribute("data-theme") || "system"; }
+function modeNow() { return document.documentElement.getAttribute("data-theme") || "system"; }
 
 // A switch another module (a plugin) adds to Settings > Board:
 // {id, label, help, get() -> bool, set(bool)}. Returns off().
@@ -88,8 +90,9 @@ function fillOptions() {
 }
 
 function buildBoard(box) {
-  var theme = segmented("Theme", "set-theme", THEMES, "data-theme-choice", themeNow());
-  theme.field.append(el("p", "muted small settings-help", "Also in the header. Kept on this device; your latest pick is also the theme a new browser starts with."));
+  var mode = segmented("Mode", "set-mode", MODES, "data-theme-choice", modeNow());
+  mode.field.append(el("p", "muted small settings-help", "Light or dark, in any theme. Also in the header. Kept on this device; your latest pick is also the mode a new browser starts with."));
+  var theme = ui.themeGallery ? ui.themeGallery(mode.field) : mode.field;
 
   var density = segmented("Card density", "set-density", DENSITY, "data-density-choice", getDisplay().density);
   densityGroup = density.group;
@@ -109,8 +112,8 @@ function buildBoard(box) {
     set: setActivityRail, help: "On: from 1280 px wide, the Activity feed stays open next to the lanes. Off: it opens from the Activity button in the header, as on smaller screens, and the lanes get the width. Saved for every browser." });
   optionBox = el("div", "settings-form settings-board-options");
   fillOptions();
-  box.append(el("p", "muted settings-intro", "How the board looks for you. Saved with your board preferences, so every browser shows the same; only the theme is kept per device. Nothing here changes what the PM does."),
-             theme.field, density.field, simple, closed, rail, optionBox);
+  box.append(el("p", "muted settings-intro", "How the board looks for you. Saved with your board preferences, so every browser shows the same; only the theme and the mode are kept per device. Nothing here changes what the PM does."),
+             theme, density.field, simple, closed, rail, optionBox);
 }
 
 function renderBoard() {
@@ -161,7 +164,7 @@ function showServer() {
   });
 }
 
-settingsSection({ id: "board", title: "Board", order: 20, keywords: "theme dark light density compact simple closed sprints activity rail feed burn-up display",
+settingsSection({ id: "board", title: "Board", order: 20, keywords: "theme themes gallery colours colors fonts palette mode appearance dark light density compact simple closed sprints activity rail feed burn-up display",
                   build: buildBoard, render: renderBoard });
 settingsSection({ id: "server", title: "Server", order: 40, keywords: "server database port build version keyboard shortcuts",
                   build: buildServer, show: showServer });

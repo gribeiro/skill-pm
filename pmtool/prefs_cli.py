@@ -7,7 +7,10 @@ view: global, overridden by the project's).
 
 import json
 
-from pmtool import cli, gitops, prefs
+from pmtool import cli, gitops, prefs, themes
+
+# The theme pick (docs/design/themes.md): only a listed theme's id.
+THEME_NAME_PREF = "board.theme-name"
 
 
 def _scope(ctx, args):
@@ -67,6 +70,8 @@ def cmd_prefs_set(ctx, args):
     value = _parse_value(args.value)
     if value is None:
         raise ValueError("null is not a pref value; use pm prefs unset")
+    if args.key == THEME_NAME_PREF:
+        themes.check_choice(value)
     stored = prefs.set_pref(ctx.conn, scope, args.key, value, project)
     return ({"scope": scope, "project": project, "key": args.key,
              "value": stored},
