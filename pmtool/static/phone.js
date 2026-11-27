@@ -325,4 +325,10 @@ export function bindPhone() {
   sync();
 }
 
-feature({ name: "phone", order: 90, bind: bindPhone });
+// After every render too, not only when the board's lanes change: a page
+// opened by its URL (/inbox, /hello, ...) renders the lanes while it hides
+// the bar, and Board then shows the same lanes with no mutation to observe.
+// Last (renderOrder 995): the pages' html.view-* classes are set by then.
+function afterRender() { if (laneBar) afterBoard(); }
+
+feature({ name: "phone", order: 90, renderOrder: 995, bind: bindPhone, render: afterRender });

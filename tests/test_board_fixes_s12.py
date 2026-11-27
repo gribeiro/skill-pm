@@ -181,3 +181,75 @@ class TestPickerGroupsInChrome(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# -------------------- phone lane tabs after a page opened by its URL
+
+def hello_browser(cls, n_tasks=10):
+    """A Browser on a board with the example plugin "hello" enabled (its
+    /hello page), as tests/test_board_leftovers_6.py mounts it."""
+    import os
+    import shutil
+    import tempfile
+    from unittest import mock
+    from pmtool.plugins import kernel as kernel_mod
+    home = tempfile.mkdtemp()
+    cls.addClassCleanup(shutil.rmtree, home, True)
+    env = {k: v for k, v in os.environ.items() if k != "PM_NO_PLUGINS"}
+    env["PM_HOME"] = home
+    patch = mock.patch.dict(os.environ, env, clear=True)
+    patch.start()
+    cls.addClassCleanup(patch.stop)
+    kernel_mod.reset()
+    cls.addClassCleanup(kernel_mod.reset)
+    root = os.path.join(home, "plugins", "hello")
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                 "examples", "plugins", "hello"), root,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+    def prepare(conn):
+        from pmtool.plugins import manifest as manifest_mod, state as state_mod
+        os.environ["PM_DB"] = conn.execute("PRAGMA database_list").fetchone()[2]
+        state_mod.enable(conn, manifest_mod.load(root, "user"))
+    return Browser(cls, n_tasks=n_tasks, prepare=prepare)
+
+
+PAGES = ("/hello", "/inbox", "/insights", "/settings", "/triage", "/squads")
+LANE_BAR = """(() => { const b = document.getElementById('lane-bar');
+  return {shown: !!(b && !b.hidden && b.offsetParent), current: b && b.querySelector('[aria-current]') ?
+          b.querySelector('[aria-current]').dataset.status || b.querySelector('[aria-current]').textContent : null}; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestPhoneLaneTabsAfterAPageInChrome(unittest.TestCase):
+    """At 390 px (touch), each page opened by its URL, then Board in the
+    header: the lane tabs are there, one marked as the lane in view, as
+    after a reload."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = hello_browser(cls)
+
+    def test_board_after_each_page(self):
+        b = self.b
+        b.size(390, 844, touch=True)
+        b.open("/?project=demo")
+        b.wait(LANE_BAR + ".shown")
+        bad = {}
+        for path in PAGES:
+            with self.subTest(path=path):
+                b.size(390, 844, touch=True)
+                b.open(path + "?project=demo")
+                time.sleep(0.4)
+                self.assertFalse(b.js(LANE_BAR)["shown"], path)
+                b.js("document.getElementById('nav-board').click(), 1")
+                b.wait("location.pathname === '/'")
+                try:
+                    b.wait(LANE_BAR + ".shown && " + LANE_BAR + ".current !== null", 3)
+                except AssertionError:
+                    bad[path] = b.js(LANE_BAR)
+                if path == "/hello":
+                    b.js("window.scrollTo(0, 0), 1")
+                    b.shot("phone-lane-tabs-after-hello-390")
+                self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
+        self.assertEqual(bad, {})
