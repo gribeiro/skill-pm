@@ -16,6 +16,9 @@ import { CHART_MIN, PHASES, cycleFinding, dur, durShort, firstPassFinding, group
          qaFinding, slowFinding, spreadText, squadFinding, throughputFinding, usd } from "/insights-geom.js";
 import { PRI, barsFigure, countFigure, cycleFigure, legend, numbers, panel, rateFigure, throughputFigure } from "/insights-charts.js";
 
+// "1 task", "2 tasks": every count with its noun says one in the singular.
+export function count(n, one) { return n + " " + (n === 1 ? one : one + "s"); }
+
 export var GROUPS = [["label", "Label"], ["priority", "Priority"], ["template", "Template"], ["model", "Model"], ["squad", "Squad"]];
 var OUTCOME_KINDS = { ok: ["ok", null], failed: ["failed", "hatch"], abandoned: ["abandoned", "dots"] };
 var PHASE_KINDS = { queue: ["queue", "dots"], in_progress: ["progress", null], review: ["review", "hatch"], blocked: ["blocked", "cross"] };
@@ -76,7 +79,7 @@ function outcomeRows(models) {
   return models.map(function (m) {
     return { label: m.model, total: m.finished,
              parts: [{ key: "ok", value: m.ok }, { key: "failed", value: m.failed }, { key: "abandoned", value: m.abandoned }],
-             text: m.model + ": " + m.finished + " finished runs, " + m.ok + " ok, " + m.failed + " failed, " + m.abandoned + " abandoned" +
+             text: m.model + ": " + count(m.finished, "finished run") + ", " + m.ok + " ok, " + m.failed + " failed, " + m.abandoned + " abandoned" +
                    (m.open ? ", " + m.open + " still open" : "") };
   });
 }
@@ -86,7 +89,7 @@ function modelPanel(d) {
   var chart = m.filter(function (x) { return x.finished >= CHART_MIN; });
   var p = panel({
     id: "models", title: "Runs by model", finding: modelFinding(m),
-    figure: chart.length ? barsFigure(outcomeRows(chart), OUTCOME_KINDS, function (v) { return v + " runs"; }) : null,
+    figure: chart.length ? barsFigure(outcomeRows(chart), OUTCOME_KINDS, function (v) { return count(v, "run"); }) : null,
     numbers: m.length ? numbers(m.map(function (x) { return [x.model, x.ok + " ok of " + x.finished + " finished"]; })) : null,
     note: m.length > chart.length ? "Models with fewer than " + CHART_MIN + " finished runs are only in the table." : "Each run counts under the model it was started with.",
     table: { caption: "Run outcomes by model", head: ["Model", "Runs", "Finished", "Ok", "Failed", "Abandoned", "Ok rate"],
@@ -200,7 +203,7 @@ function qaPanel(d) {
   var p = panel({
     id: "qa", title: "QA bugs and flaky tests", finding: qaFinding(s, d.totals),
     figure: fewSprints(s) || !d.totals.qa.filed ? null : countFigure(s, function (x) { return x.qa.filed; }, function (x) {
-      return x.qa.filed + " QA bugs, " + x.qa.fixed + " fixed" + (x.qa.fix.n ? ", median time to fix " + durShort(x.qa.fix.median) : "");
+      return count(x.qa.filed, "QA bug") + ", " + x.qa.fixed + " fixed" + (x.qa.fix.n ? ", median time to fix " + durShort(x.qa.fix.median) : "");
     }),
     numbers: null,
     note: "QA bugs: tasks labelled qa and bug, in the sprint they were scheduled in; time to fix runs from filing to done.",
@@ -226,7 +229,7 @@ function squadPanel(d) {
   var q = d.squads;
   var rows = q.map(function (x) {
     return { label: x.squad, total: x.cost_usd, parts: [{ key: "cost", value: x.cost_usd }],
-             text: x.squad + ": " + usd(x.cost_usd) + " over " + x.sessions + " session" + (x.sessions === 1 ? "" : "s") + ", " + x.stops + " stops" };
+             text: x.squad + ": " + usd(x.cost_usd) + " over " + count(x.sessions, "session") + ", " + count(x.stops, "stop") };
   });
   return panel({
     id: "squads", title: "Squad cost", finding: squadFinding(q),
@@ -240,10 +243,10 @@ function squadPanel(d) {
 
 export function kpis(d) {
   var t = d.totals, dl = el("dl", "ins-kpis");
-  [["Done", String(t.done), "of " + t.tasks + " tasks" + (t.duplicates ? ", " + t.duplicates + " duplicates left out" : "")],
+  [["Done", String(t.done), "of " + count(t.tasks, "task") + (t.duplicates ? ", " + count(t.duplicates, "duplicate") + " left out" : "")],
    ["Median cycle time", dur(t.cycle.median), "n=" + t.cycle.n + (t.cycle.n > 1 ? ", " + durShort(t.cycle.min) + "–" + durShort(t.cycle.max) : "")],
-   ["First-pass rate", pct(t.first_pass.rate), t.first_pass.ok + " of " + t.first_pass.n + " tasks with a run"],
-   ["Runs ok", pct(t.runs.finished ? t.runs.ok / t.runs.finished : null), t.runs.ok + " of " + t.runs.finished + " finished runs"]
+   ["First-pass rate", pct(t.first_pass.rate), t.first_pass.ok + " of " + count(t.first_pass.n, "task") + " with a run"],
+   ["Runs ok", pct(t.runs.finished ? t.runs.ok / t.runs.finished : null), t.runs.ok + " of " + count(t.runs.finished, "finished run")]
   ].forEach(function (k) {
     var box = el("div", "ins-kpi");
     box.append(el("dt", null, k[0]), el("dd", "ins-kpi-value", k[1]), el("dd", "ins-kpi-sub", k[2]));
