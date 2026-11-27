@@ -53,7 +53,7 @@ function send(method, path, body, retried) {
     opts.body = JSON.stringify(body);
   }
   var sent = opts.headers["X-PM-Token"] || "";
-  return fetch(path, opts).then(function (r) {
+  return fetch(path, opts).catch(function (e) { throw unreachable(method, e); }).then(function (r) {
     if (r.status === 403 && r.headers.get("X-PM-Token-Refused") && !retried) {
       // A token from an earlier server: another tab may have refreshed it.
       if (token && token !== sent) return send(method, path, body, true);
@@ -63,6 +63,20 @@ function send(method, path, body, retried) {
     }
     return answer(r);
   });
+}
+
+// fetch() failed with no answer (pm serve stopped or restarting, the
+// network down): one plain sentence for every caller instead of the
+// browser's own "Failed to fetch" / "Load failed". A write says it wasn't
+// saved; err.network marks it, err.status stays unset (no answer).
+export var UNREACHABLE = "Couldn't reach the board server.";
+export var NOT_SAVED = UNREACHABLE + " Your change wasn't saved; try again when it's back.";
+
+function unreachable(method, cause) {
+  var err = new Error(method === "GET" || method === "HEAD" ? UNREACHABLE : NOT_SAVED);
+  err.network = true;
+  err.cause = cause;
+  return err;
 }
 
 function answer(r) {

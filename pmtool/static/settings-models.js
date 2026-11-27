@@ -175,10 +175,18 @@ function modelRow(m, worker) {
   li.append(acts);
   if (u.confirm) {
     var c = el("div", "model-confirm");
+    var keep = button("Keep", "no:" + m.name, function () { setRow(m.name, { confirm: false }); });
     // Keep, then the confirming Remove last, like every other confirm.
     c.append(el("p", null, "Remove " + m.name + "?" + (m.has_key ? " Its saved key is deleted too." : "")),
-             button("Keep", "no:" + m.name, function () { setRow(m.name, { confirm: false }); }),
+             keep,
              button("Remove", "yes:" + m.name, function () { remove(m); }, "danger"));
+    // Escape is Keep (focus back on Remove), as on the other Settings confirms.
+    c.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || u.busy) return;
+      e.preventDefault();
+      e.stopPropagation();
+      keep.click();
+    });
     li.append(c);
   }
   if (u.busy) li.append(el("p", "muted small", "Working…"));

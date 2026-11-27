@@ -235,7 +235,8 @@ function submit() {
     if (err.status === 405) {
       generalError("The board server is out of date and can't create tasks; run pm serve --ensure, then try again.");
     } else {
-      generalError("Couldn't create the task: " + err.message);
+      // No answer (api.js: err.network): its sentence says it all.
+      generalError(err.network ? err.message : "Couldn't create the task: " + err.message);
     }
     save.focus();
   });

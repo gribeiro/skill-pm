@@ -4,15 +4,19 @@
 //   combobox(anchor, opts)        an input after `anchor`; opts:
 //     id, labelledBy              the input's id and the id of its name
 //     options()                   [{value, label, text, search, status,
-//                                   group, pinned, disabled, detail}] in
-//                                   list order (detail: a secondary line)
+//                                   group, groupLabel, pinned, disabled,
+//                                   detail}] in list order (detail: a
+//                                   secondary line; rows of a group are
+//                                   consecutive; groupLabel: the group's
+//                                   name for assistive tech, if not group)
 //     value()                     the current value; onPick(value)
 //     emptyText, countText(n)     "No ... matches" and the live count
 //   selectCombobox(select, opts)  the same, kept in step with a <select>
 //     that stays in the page, hidden, as the control that holds the value:
 //     setting .value, rebuilding its options, .focus() and aria-invalid
 //     reach the box, and a pick sets the select and fires input + change,
-//     so every reader of the select keeps working.
+//     so every reader of the select keeps working. opts.describe(value,
+//     text) adds to each option's row; opts.arrange(rows) may reorder them.
 //
 // Focus or a click opens the list; typing filters it (case-insensitive
 // substring of `search`; pinned rows always stay) and highlights the first
@@ -127,7 +131,7 @@ export function combobox(anchor, o) {
     var res = matchRows(opts(), dirty ? input.value : "");
     rows = res.rows;
     if (!rows.some(function (r) { return r.value === active && !r.disabled; })) active = dirty ? res.first : null;
-    var s = JSON.stringify(rows.map(function (r) { return [r.value, r.label, r.status, r.group, !!r.disabled, r.detail || ""]; })) +
+    var s = JSON.stringify(rows.map(function (r) { return [r.value, r.label, r.status, r.group, r.groupLabel || "", !!r.disabled, r.detail || ""]; })) +
             (dirty && !res.matches ? "|none" : "") + "|" + o.value();
     if (s !== sig) {
       sig = s;
@@ -144,7 +148,8 @@ export function combobox(anchor, o) {
             var h = el("div", "menu-head combo-head", g);
             h.id = o.id + "-g" + (gi++);
             h.setAttribute("aria-hidden", "true");
-            holder.setAttribute("aria-labelledby", h.id);
+            if (r.groupLabel && r.groupLabel !== g) holder.setAttribute("aria-label", r.groupLabel);
+            else holder.setAttribute("aria-labelledby", h.id);
             holder.append(h);
             list.append(holder);
           }
@@ -350,10 +355,11 @@ export function selectCombobox(sel, o) {
   var cb = combobox(sel, {
     id: o.id, labelledBy: o.labelledBy, emptyText: o.emptyText, countText: o.countText,
     options: function () {
-      return Array.prototype.map.call(sel.options, function (op) {
+      var rows = Array.prototype.map.call(sel.options, function (op) {
         var r = { value: op.value, label: op.textContent, text: op.textContent, disabled: op.disabled };
         return o.describe ? Object.assign(r, o.describe(op.value, op.textContent)) : r;
       });
+      return o.arrange ? o.arrange(rows) : rows;
     },
     value: get,
     onPick: function (v) {

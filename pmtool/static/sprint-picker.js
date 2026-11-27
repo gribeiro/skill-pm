@@ -5,18 +5,22 @@
 // keeps its id, options and change event, so board.js, detail.js,
 // create.js, closed.js, stale.js, views.js, the URL state and the command
 // menu's sprint entries read and set it as before; the box mirrors it.
-// The rows are the select's options in its order (active, planned, then
-// closed sprints, as the server sends them) under a heading per status,
-// each with its status as text; "All sprints" and "No sprint" are pinned:
-// typing filters only the sprints, by name. A sprint in a milestone shows
-// it as a second line (milestones.js sets sprintMilestone()), and typing
-// the milestone's name finds its sprints.
+// The rows are the select's options grouped by milestone, as `pm sprint
+// list` groups them: a heading per milestone (open ones in their order,
+// then closed ones, "(closed)" after the name), then "No milestone"; in a
+// group the sprints keep the select's order (active, planned, closed) and
+// each shows its status as text (milestones.js sets sprintMilestone()).
+// With no sprint in a milestone the headings are the statuses (Active,
+// Planned, Closed). "All sprints" and "No sprint" are pinned: typing
+// filters only the sprints, by name or by their milestone's name, across
+// the groups.
 import { $, ALL, NO_SPRINT, SPRINT_PREFIX, el, feature } from "/core.js";
 import { selectCombobox } from "/combobox.js";
 
 export var STATUS_TEXT = { active: "Active", planned: "Planned", closed: "Closed" };
 
-// fn(sprint name) -> the name of its milestone, or null.
+// fn(sprint name) -> its milestone {name, rank, closed} (rank: its place
+// in the milestone list), or null.
 var milestoneOf = null;
 export function sprintMilestone(fn) { milestoneOf = fn; }
 
@@ -30,7 +34,28 @@ export function describeSprint(value, text, prefix, pinned) {
   var status = m ? m[1] : "planned", word = STATUS_TEXT[status] || status;
   var out = { label: name, search: name, status: word, group: word };
   var ms = milestoneOf ? milestoneOf(name) : null;
-  if (ms) { out.detail = "Milestone: " + ms; out.search = name + "\n" + ms; }
+  if (ms) { out.milestone = ms; out.search = name + "\n" + ms.name; }
+  return out;
+}
+
+export var NO_MILESTONE = "No milestone";
+
+// The rows in list order: when any sprint is in a milestone, the sprints
+// (in the slots between the pinned rows) sorted by their milestone's rank,
+// stable, the ones in none last, each with its milestone as its group.
+export function groupByMilestone(rows) {
+  if (!rows.some(function (r) { return r.milestone; })) return rows;
+  var slots = [], sprints = [];
+  rows.forEach(function (r, i) { if (!r.pinned) { slots.push(i); sprints.push([r, i]); } });
+  function rank(r) { return r.milestone ? r.milestone.rank : Infinity; }
+  sprints.sort(function (a, b) { return rank(a[0]) - rank(b[0]) || a[1] - b[1]; });
+  var out = rows.slice();
+  sprints.forEach(function (x, k) {
+    var r = Object.assign({}, x[0]), m = r.milestone;
+    r.group = m ? m.name + (m.closed ? " (closed)" : "") : NO_MILESTONE;
+    r.groupLabel = m ? "Milestone " + r.group : NO_MILESTONE;
+    out[slots[k]] = r;
+  });
   return out;
 }
 
@@ -73,7 +98,8 @@ function bindSprintPicker() {
     var label = sel.labels && sel.labels[0], name = nameFrom(sel, f[1]);
     pickers[f[0]] = selectCombobox(sel, {
       id: f[0] + "-combo", labelledBy: name, emptyText: "No sprint matches", countText: countText,
-      describe: function (value, text) { return describeSprint(value, text, f[2], f[3]); }
+      describe: function (value, text) { return describeSprint(value, text, f[2], f[3]); },
+      arrange: groupByMilestone
     });
     if (label) label.htmlFor = f[0] + "-combo";
   });

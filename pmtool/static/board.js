@@ -110,7 +110,9 @@ export function render() {
   var onlyClosed = !squadsView && !missing && !noProjects && closedEmpty();
   renderClosed(onlyClosed);
   boardEl.hidden = squadsView || missing || noProjects || onlyClosed;
-  $("skip-board").hidden = boardEl.hidden; // it targets a lane
+  // It targets a lane: only on the board view (other pages hide #board
+  // with their html.view-* class, not its hidden attribute).
+  $("skip-board").hidden = boardEl.hidden || state.view !== "board";
   if (squadsView || missing || noProjects) renderNeedsStrip(stripEl, [], openDetail);
   ui.renderSprint(state.tasks.filter(sprintMatch), squadsView || missing || noProjects);
   if (squadsView) { renderSquads(); return; }

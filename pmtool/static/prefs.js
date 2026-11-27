@@ -158,7 +158,9 @@ function send(s, e, leaving) {
     if (!retry) done(e);
     if (failSaid) return;
     failSaid = true;
-    showNotice("Couldn't save your board preferences (" + err.message + "). " +
+    // No answer (api.js: err.network): its sentence already says why.
+    showNotice((err.network ? "Couldn't reach the board server, so your board preferences aren't saved yet. "
+                            : "Couldn't save your board preferences (" + err.message + "). ") +
                (retry ? "They stay as you set them on this page and are saved when the server answers again."
                       : "This page keeps them until you reload."));
   });
