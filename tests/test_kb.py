@@ -278,7 +278,9 @@ class TestAppendOnly(KBTestCase):
         e = self.pj("kb", "show", "merge-lock")
         for k in ("title", "summary", "tags", "kind"):
             self.assertEqual(state[k], e[k], k)
-        ev = self.events()
+        # Writes only: an agent's `pm kb show` also logs a quiet kb_read
+        # (kb-briefs; tests/test_kb_brief.py).
+        ev = [x for x in self.events() if x[0] != "kb_read"]
         self.assertEqual([k for k, _ in ev],
                          ["kb_add", "kb_edit", "kb_link", "kb_unlink"])
         self.assertEqual(ev[1][1]["before"]["title"], "Merge lock times out")

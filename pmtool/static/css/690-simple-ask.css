@@ -1,0 +1,39 @@
+/* Simple view's Ask the PM button in the header row (simple-ask.js;
+   docs/design/direction.md, Header, "Simple view"). Simple view hides the
+   Requests button, whose panel holds the only on-screen Ask the PM button
+   above phone width; this one takes its place in the row, after Filters
+   and before "Simple view".
+     - Simple view off: never shown, so the header is exactly as before.
+     - Simple view on, from 768 px: shown with its icon, its words and the
+       needs-you count; 641-767 px: its icon and count (below). This rule adds #ask-head to the header row's
+       keep-list in css/660-simple-view.css: the same specificity as that
+       list (html:root matches :root's weight plus the list's
+       :has(input:checked)), and a later file, so it wins.
+     - 640 px and less: never shown; the floating Ask the PM button
+       (#new-task-fab) is the phone's.
+   Its [hidden] (requests.js: until the board is ready and has a project)
+   still hides it. Structural only, on the board's tokens. */
+/* contrast: fg on bg text: the Ask the PM button at rest */
+/* contrast: fg on lane text: the Ask the PM button on hover */
+
+header.top .bar > #ask-head { display: none; }
+@media (min-width: 641px) {
+  html:root[data-simple] header.top .bar > #ask-head:not([hidden]) { display: inline-flex !important; }
+}
+
+/* A quiet header button, like Requests: no box at rest, a --lane fill on
+   hover, at the control height (44 px on touch screens). */
+header.top .bar > .ask-head { align-items: center; justify-content: center; gap: var(--space-1-5); flex: none; min-height: var(--control-h); padding: 0 var(--space-2); font-size: var(--text-sm); line-height: var(--leading); white-space: nowrap; color: var(--fg); background: transparent; border-color: transparent; border-radius: var(--radius); }
+header.top .bar > .ask-head:hover { background: var(--lane); border-color: transparent; }
+header.top .bar > .ask-head svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@media (pointer: coarse) {
+  header.top .bar > .ask-head { min-height: 44px; min-width: 44px; }
+}
+/* 641-767 px: with Needs you pressed, a three-digit count and a long squad
+   filter, the words would push the row past the window, so the button is
+   its icon and count there, like Requests below 1280 px (its name stays
+   "Ask the PM ..."; the words are only visually hidden). */
+@media (min-width: 641px) and (max-width: 767px) {
+  header.top .bar > .ask-head { min-width: var(--control-h); padding: 0 var(--space-1-5); }
+  header.top .bar > .ask-head .ask-head-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}

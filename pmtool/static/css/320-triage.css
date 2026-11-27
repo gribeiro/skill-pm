@@ -64,7 +64,7 @@ html.view-triage .new-task-fab { display: none !important; }
 .triage-row:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
 .triage-row:last-child { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
 .triage-row:hover { background: var(--surface-hover); }
-.triage-row:has(.triage-pick[aria-current="true"]) { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.triage-row:has(.triage-pick[aria-current="true"]) { background: var(--accent-soft); box-shadow: inset var(--bar-current-w) 0 0 var(--accent); }
 .triage-pick { display: grid; gap: var(--space-1); width: 100%; text-align: left; font: inherit; color: var(--fg); background: transparent; border: 0; border-radius: var(--radius); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); min-height: 44px; cursor: pointer; }
 .triage-pick[aria-current="true"] { background: transparent; }
 .triage-pick:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
@@ -123,7 +123,7 @@ html.view-triage .new-task-fab { display: none !important; }
      icon button with the count as a badge on the icon's corner, so the
      row still fits 390 px (090-phone.css). The name stays "Triage N". */
   header.top:not(.filters-open) .triage-open { position: relative; min-width: var(--control-h); padding: 0; }
-  header.top:not(.filters-open) .triage-open .count { position: absolute; top: var(--space-1); right: 0; box-shadow: 0 0 0 2px var(--bg); }
+  header.top:not(.filters-open) .triage-open .count { position: absolute; top: var(--space-1); right: 0; box-shadow: var(--ring-knockout); }
   .filters-open .triage-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: var(--text-md); }
   .filters-open .triage-open-text { position: static; width: auto; height: auto; margin: 0; clip: auto; }
   .triage-view { padding-top: var(--space-3); }

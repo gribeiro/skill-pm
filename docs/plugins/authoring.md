@@ -159,7 +159,15 @@ Every file in `provides.static` is an ES module served at
 `/x/<name>/<file>`; the board imports it after its own modules and calls
 its `mount(board)` export. Files in `provides.css` are added as
 stylesheets; scope their selectors under `[data-plugin="<name>"]` or
-`.plugin-<name>` and use the board's CSS custom properties.
+`.plugin-<name>` and use the board's CSS custom properties: no colour,
+font, font size, radius or shadow written by hand, so the board's themes
+restyle your plugin too (the built-in plugins are held to this by
+`tests/test_themes.py`).
+
+A plugin cannot ship a theme. Its stylesheets are added after the page has
+loaded, so a theme from a plugin would paint the default theme first and
+then switch; a theme is one data file in `pmtool/static/themes/` instead
+([docs/design/themes.md](../design/themes.md), Plugins).
 
 ```js
 export function mount(board) {

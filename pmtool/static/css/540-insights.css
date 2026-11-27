@@ -106,13 +106,13 @@ html.view-insights .new-task-fab { display: none !important; }
 .ins-numbers dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-xs); overflow-wrap: anywhere; }
 
 /* The SVG figures. */
-.ins-svg { display: block; overflow: visible; font-family: var(--font-mono); font-size: 11px; }
+.ins-svg { display: block; overflow: visible; font-family: var(--font-mono); font-size: var(--text-2xs); }
 .ins-svg .axis text { fill: var(--muted); }
-.ins-svg .axis .n { font-size: 10px; }
+.ins-svg .axis .n { font-size: var(--text-3xs); }
 .ins-svg .grid { stroke: var(--line); stroke-width: 1; }
 .ins-svg .base { stroke: var(--border); stroke-width: 1; }
 .ins-svg .val, .ins-svg .row-label { fill: var(--fg); }
-.ins-svg .row-label { font-family: var(--font-body); font-size: 12px; }
+.ins-svg .row-label { font-family: var(--font-body); font-size: var(--text-xs); }
 .ins-svg .none { fill: var(--muted); }
 .ins-svg .hit { fill: transparent; }
 .ins-svg .whisker { stroke: var(--border); stroke-width: 1.5; fill: none; }
@@ -122,7 +122,7 @@ html.view-insights .new-task-fab { display: none !important; }
 .ins-svg .point, .ins-legend .point { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
 .ins-svg .rate-line, .ins-legend .rate-line { stroke: var(--accent); stroke-width: 2; fill: none; }
 .ins-mark { outline: none; cursor: default; }
-.ins-mark:focus-visible .hit { stroke: var(--focus); stroke-width: 2; rx: 4px; }
+.ins-mark:focus-visible .hit { stroke: var(--focus); stroke-width: 2; rx: var(--radius-sm); }
 .ins-mark:hover .hit { fill: var(--surface-hover); fill-opacity: 0.5; }
 .mark.p0 { fill: var(--p0); }
 .mark.p1 { fill: var(--p1); }
@@ -139,7 +139,7 @@ html.view-insights .new-task-fab { display: none !important; }
 
 .ins-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .ins-legend li { display: inline-flex; align-items: center; gap: var(--space-1-5); }
-.ins-legend svg { flex: none; border-radius: 2px; }
+.ins-legend svg { flex: none; border-radius: var(--radius-xs); }
 
 .ins-flaky { border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); }
 .ins-flaky h4 { margin: 0 0 var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
