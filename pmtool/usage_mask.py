@@ -13,6 +13,13 @@ message still says what went wrong, and replaces with ``[masked]``:
   however short, unless it is a placeholder (``$VAR``, ``<x>``, a number);
 - any other value that looks generated (:func:`mask_rules.random_value`,
   the masker's own test): under an unknown flag it has no telling name.
+
+:func:`elide` is the second half alone, for the errors a command's handler
+raises (``no task 'VALUE'``, ``no model 'VALUE'``): whatever the masker
+masks, and any value that looks generated, become ``[masked]``; ordinary
+words, slugs, paths, URLs, numbers and dates stay. ``pm``'s one error
+printer (``cli._fail``) applies it to every ``pm: error:`` line and the
+``--json`` ``error``.
 """
 
 import re
@@ -76,5 +83,24 @@ def clean(message):
         out.append(msg[pos:s])
         out.append(MASK)
         pos = e
+    out.append(msg[pos:])
+    return "".join(out)
+
+
+def elide(message):
+    """``message`` (any ``pm: error:`` text) with secret-looking and
+    generated-looking values replaced by ``[masked]``; see the module
+    docstring. Trailing punctuation stays with the sentence."""
+    if not message or not isinstance(message, str):
+        return message
+    msg = text_mask.mask_text(message)
+    out, pos = [], 0
+    for m in _TOKEN.finditer(msg):
+        tok = m.group(0).rstrip(".:;!?")
+        if tok == MASK or not mask_rules.random_value(tok):
+            continue
+        out.append(msg[pos:m.start()])
+        out.append(MASK)
+        pos = m.start() + len(tok)
     out.append(msg[pos:])
     return "".join(out)

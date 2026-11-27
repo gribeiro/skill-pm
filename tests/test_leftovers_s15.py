@@ -363,5 +363,52 @@ class TestAssistantSetsItsOwnPmRequest(_tra.CLICase):
                 if e["kind"] == "task_add" and e["data"].get("slug") == "offline-cache-r%d" % rid]
         self.assertEqual([e["data"].get("source") for e in adds], ["request:%d" % rid])
 
+# ------------------------------------------------------------ handler errors don't echo generated values
+
+from tests import test_cli as _tc  # noqa: E402
+
+RANDOM = "Zx9kQ2mPw7vLr4Tb"
+
+
+class TestElide(unittest.TestCase):
+    def test_messages(self):
+        from pmtool import usage_mask
+        cases = {
+            "no task 'zx9kq2mpw7vlr4tb' in project 'demo'": "no task '[masked]' in project 'demo'",
+            "no model '%s' (see pm model list)" % RANDOM: "no model '[masked]' (see pm model list)",
+            "bad value %s." % RANDOM: "bad value [masked].",
+            "token ghp_" + "a1B2" * 9: "token [masked]",
+        }
+        for given, want in cases.items():
+            self.assertEqual(usage_mask.elide(given), want, given)
+
+    def test_ordinary_values_stay(self):
+        from pmtool import usage_mask
+        for msg in ("no task 'fix-login-2fa' in project 'servicepm'",
+                    "no model 'claude-opus-4-5-20251101' (see pm model list)",
+                    "sprint 'Sprint 12' is closed", "see /Users/me/projects/x/pmtool/cli.py",
+                    "https://example.com/a/b?c=1 is not reachable", "commit 8606b5e is not on main",
+                    "2026-11-27T10:00:00Z is in the past", "--status must be one of backlog, todo"):
+            self.assertEqual(usage_mask.elide(msg), msg)
+
+
+class TestHandlerErrorsMasked(_tc.CLITestCase):
+    def test_text_and_json(self):
+        code, out, err = self.run_pm("-p", "demo", "task", "show", RANDOM)
+        self.assertEqual(code, 2)
+        self.assertIn("pm: error: no task '[masked]' in project 'demo'", err)
+        self.assertNotIn(RANDOM.lower(), err.lower())
+        code, out, err = self.run_pm("-p", "demo", "--json", "task", "show", RANDOM)
+        self.assertEqual(json.loads(out), {"error": "no task '[masked]' in project 'demo'"})
+        code, out, err = self.run_pm("model", "show", RANDOM)
+        self.assertEqual(code, 2)
+        self.assertNotIn(RANDOM, err + out)
+        self.assertIn("[masked]", err)
+
+    def test_slug_stays(self):
+        code, out, err = self.run_pm("-p", "demo", "task", "show", "fix-login-2fa")
+        self.assertIn("no task 'fix-login-2fa'", err)
+
+
 if __name__ == "__main__":
     unittest.main()
