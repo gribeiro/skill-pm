@@ -98,8 +98,11 @@ class TestWiring(unittest.TestCase):
 
     def test_keys(self):
         src = read("combobox.js")
-        for k in ('"ArrowDown"', '"ArrowUp"', '"Home"', '"End"', '"Enter"', '"Escape"', '"Tab"'):
+        for k in ('"ArrowDown"', '"ArrowUp"', '"Enter"', '"Escape"', '"Tab"'):
             self.assertIn(k, src)
+        # Home/End and Page Up/Down: combo-scroll.js's PAGE_KEYS.
+        self.assertIn("PAGE_KEYS[k] && open", src)
+        self.assertIn('{ Home: "first", End: "last", PageUp: -8, PageDown: 8 }', read("combo-scroll.js"))
         # Esc with the list open (or text typed) stays in the box; the
         # second one reaches the dialog.
         esc = src[src.index('k === "Escape"'):src.index('k === "Tab"')]
@@ -199,8 +202,10 @@ console.log(JSON.stringify(out));
 def run_node():
     tmp = tempfile.mkdtemp()
     try:
-        fix = lambda s: s.replace('from "/core.js"', 'from "./core.js"').replace('from "/combobox.js"', 'from "./combobox.js"')
+        fix = lambda s: (s.replace('from "/core.js"', 'from "./core.js"').replace('from "/combobox.js"', 'from "./combobox.js"')
+                         .replace('from "/combo-scroll.js"', 'from "./combo-scroll.js"'))
         files = {"combobox.js": fix(read("combobox.js")), "sprint-picker.js": fix(read("sprint-picker.js")),
+                 "combo-scroll.js": fix(read("combo-scroll.js")),
                  "core.js": CORE, "run.mjs": RUN, "package.json": '{"type": "module"}'}
         for name, text in files.items():
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:

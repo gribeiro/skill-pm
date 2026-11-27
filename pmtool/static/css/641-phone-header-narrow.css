@@ -1,0 +1,14 @@
+/* The phone header below 390 px (board-fixes-s13). From 390 px the row
+   (Board, Squads, Needs you with its word and count, Filters, Activity, the
+   live dot) fits; narrower (320-389 px: small phones, split screens) it ran
+   up to 45 px past the screen edge with no plugin link at all. There Needs
+   you is the person icon and its count, as in the crowded row of
+   090-phone.css (its name stays "Needs you N": the words are sized to 0),
+   the gaps tighten, and should it still not fit the row wraps rather than
+   overflow the page. */
+@media (max-width: 389px) {
+  header.top .bar { flex-wrap: wrap; column-gap: var(--space-1); row-gap: var(--space-1); }
+  header.top .bar #needs { font-size: 0; gap: var(--space-1); padding-inline: var(--space-1-5); }
+  header.top .bar #needs::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon-person) center / 16px no-repeat; mask: var(--icon-person) center / 16px no-repeat; }
+  header.top .bar #needs .count { font-size: var(--text-2xs); }
+}

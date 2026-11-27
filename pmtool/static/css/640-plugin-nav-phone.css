@@ -1,0 +1,18 @@
+/* Plugin header links on a phone (plugin-pages.js; board-fixes-s13). The
+   phone's header row has no room to spare (Board, Squads, Needs you,
+   Filters, Activity and the live dot fill 390 px), so a plugin's link is
+   never in it, on any page; it is a row of the Filters disclosure instead,
+   with Inbox, Triage, Insights and Settings (the same box as Insights's
+   row, 540-insights.css), and the command menu's "Go to <title>" leads
+   there too. Wider, the link follows the header's width rules (fit()). */
+/* contrast: fg on bg text: a plugin's row in the Filters disclosure */
+/* contrast: accent on accent-soft text: the current plugin page's row */
+
+.plugin-nav-row { display: none; }
+@media (max-width: 640px) {
+  header.top .views a.plugin-nav { display: none; }
+  header.top.filters-open .bar > .plugin-nav-row { display: inline-flex; order: 9; flex: 1 1 100%; align-items: center; justify-content: flex-start; gap: var(--space-3); min-height: 44px; padding-inline: var(--space-2); font-size: var(--text-md); color: var(--fg); text-decoration: none; border-radius: var(--radius); animation: disclose-in var(--dur-base) var(--ease-out); }
+  header.top.filters-open .bar > .plugin-nav-row:active { background: var(--surface-hover); }
+  header.top.filters-open .bar > .plugin-nav-row[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+  .plugin-nav-row svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+}

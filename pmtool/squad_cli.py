@@ -40,7 +40,8 @@ def fmt_rollup_row(r):
     c = r["counts"]
     head = r["name"] if r["supervisor"] else "%s [%s]" % (
         r["name"], lead_state(r))
-    line = "%s: %s; %d ready" % (head, cli._fmt_counts(c), len(r["ready"]))
+    counts = cli._fmt_counts(c, r.get("duplicates", 0))
+    line = "%s: %s; %d ready" % (head, counts, len(r["ready"]))
     if r["needs_you"]:
         line += "; needs you %d (%s)" % (r["needs_you"],
                                          ", ".join(r["needs_you_tasks"]))

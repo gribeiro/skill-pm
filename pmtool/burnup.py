@@ -23,8 +23,18 @@ at close still count at the end, and events after the close are ignored.
 close, for closed sprints only (open sprints have no end date).
 
 Tasks with no events (imported, or from before the event log) are treated
-as having had their current sprint and status all along. Standard library
-only.
+as having had their current sprint and status all along.
+
+Duplicates follow the one rule (:func:`db.done_duplicate`): a task done as
+a duplicate is out of the sprint's scope altogether, by its state now, as
+the sprint strip and every other count (so a closed sprint's scope agrees
+with the strip's count plus what it carried). What a closed sprint
+completed is what was true at its close: a task that was a done duplicate
+at the ``sprint_close`` event (marked one by ``relation_add`` and not
+unmarked, and done, replayed from the events) is never counted completed,
+even when it was reopened after the close and so is in scope again; that
+close's retro listed it under ``duplicates``, not ``done``
+(burnup-duplicate-reopened-after-close). Standard library only.
 """
 
 import json
@@ -131,14 +141,17 @@ def _apply(st, ev, name):
             st[3] = True
 
 
-def series(name, start, end, events, tasks, skip=(), cutoff=None):
+def series(name, start, end, events, tasks, skip=(), cutoff=None,
+           uncredited=()):
     """The burn-up points for sprint ``name``.
 
     ``start``/``end``: epoch seconds. ``events``: dicts with ``id``, ``ts``
     (epoch), ``task_id``, ``kind`` and ``data`` (a dict) of the
     :data:`KINDS`, oldest first. ``tasks``: the current tasks (``id``,
     ``sprint``, ``status``). ``skip``: event ids to ignore (a closed
-    sprint's carry-over moves); ``cutoff``: ignore events with a larger id.
+    sprint's carry-over moves); ``cutoff``: ignore events with a larger id;
+    ``uncredited``: task ids never counted completed (a closed sprint's
+    done duplicates at its close).
 
     Returns ``(points, step)``; a point is ``{t, scope, started,
     completed}`` with ``t`` an ISO timestamp.
@@ -166,12 +179,12 @@ def series(name, start, end, events, tasks, skip=(), cutoff=None):
             _apply(states[events[i]["task_id"]], events[i], name)
             i += 1
         scope = started = completed = 0
-        for exists, inside, status, ever, _ in states.values():
+        for tid, (exists, inside, status, ever, _) in states.items():
             if exists and inside:
                 scope += 1
                 done = status == "done"
                 started += 1 if ever or done else 0
-                completed += 1 if done else 0
+                completed += 1 if done and tid not in uncredited else 0
         points.append({"t": fmt_ts(t), "scope": scope, "started": started,
                        "completed": completed})
     return points, step
@@ -220,6 +233,39 @@ def _close_marks(conn, project, sprint, events):
     return cutoff, set(last.values())
 
 
+def _done_duplicates_at(conn, project, cutoff, events, tasks):
+    """Ids of the tasks that were done duplicates at event id ``cutoff``
+    (a sprint's close): marked a duplicate (``relation_add`` on the
+    duplicate's side, not removed since) and done then. A task's status
+    then is the ``to`` of its last ``status`` event up to ``cutoff``, else
+    the ``from`` of its first one after, else its status now."""
+    marked = set()
+    for r in conn.execute(
+            "SELECT task_id, kind, data FROM events WHERE project = ? AND"
+            " task_id IS NOT NULL AND kind IN ('relation_add',"
+            " 'relation_remove') AND id <= ? ORDER BY id", (project, cutoff)):
+        try:
+            data = json.loads(r["data"]) if r["data"] else {}
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict) or data.get("kind") != "duplicate" \
+                or data.get("role"):
+            continue
+        (marked.add if r["kind"] == "relation_add" else marked.discard)(
+            r["task_id"])
+    status = {t["id"]: t["status"] for t in tasks}
+    before, after = {}, {}
+    for e in events:
+        if e["kind"] != "status" or e["task_id"] not in marked:
+            continue
+        if e["id"] <= cutoff:
+            before[e["task_id"]] = e["data"].get("to")
+        else:
+            after.setdefault(e["task_id"], e["data"].get("from"))
+    return {tid for tid in marked
+            if before.get(tid, after.get(tid, status.get(tid))) == "done"}
+
+
 def burnup(conn, project, sprint=None, now=None):
     """The burn-up payload for a sprint of ``project``.
 
@@ -259,13 +305,16 @@ def burnup(conn, project, sprint=None, now=None):
     end = max(end, start)
     # Tasks done as duplicates (pmtool.relations) were never in scope; one
     # reopened (not done, still a duplicate_of) counts again, as in the
-    # sprint strip (static/sprint.js).
+    # sprint strip (static/sprint.js). A closed sprint never credits a
+    # task that was a done duplicate at its close.
     tasks = db.list_tasks(conn, project)
+    uncredited = (_done_duplicates_at(conn, project, cutoff, events, tasks)
+                  if cutoff is not None else set())
     dups = {t["id"] for t in tasks if db.done_duplicate(t)}
     events = [e for e in events if e["task_id"] not in dups]
     points, step = series(name, start, end, events,
                           [t for t in tasks if t["id"] not in dups], skip,
-                          cutoff)
+                          cutoff, uncredited)
     last = points[-1]
     out.update({"start": fmt_ts(start), "end": fmt_ts(end),
                 "step_seconds": step, "unit": unit_of(step), "points": points,
