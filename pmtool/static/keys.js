@@ -23,6 +23,10 @@ var open = null;      // {id, button} while the Move menu is open
 var lastFocus = null; // {id, move} for the card title or Move button that had focus
 var rove = null;      // id of the card whose title and Move button are tabbable
 var helpReturn = null;
+// More Move-menu items from other features (bulk-edit.js's Select), after
+// the lanes: moveAction({ act, label(t), run(id), when?(t) }).
+var EXTRA = [];
+export function moveAction(spec) { EXTRA.push(spec); }
 
 function name(t) { return t.title || t.slug || "Untitled task"; }
 function laneOf(t) { return t.status || "backlog"; }
@@ -129,6 +133,15 @@ function fill(t) {
     b.setAttribute("role", "menuitem");
     return b;
   });
+  EXTRA.forEach(function (x) {
+    if (x.when && !x.when(t)) return;
+    var b = el("button", "move-item move-extra", x.label(t));
+    b.type = "button";
+    b.tabIndex = -1;
+    b.dataset.act = x.act;
+    b.setAttribute("role", "menuitem");
+    list.push(b);
+  });
   menu.replaceChildren.apply(menu, [head].concat(list));
 }
 
@@ -181,10 +194,11 @@ function closeMenu(refocus) {
   }
 }
 
-function choose(status) {
-  var id = open.id;
-  closeMenu(false);
-  moveTask(id, status, true);
+function choose(b) {
+  var id = open.id, act = b.dataset.act;
+  closeMenu(!!act);
+  if (!act) { moveTask(id, b.dataset.status, true); return; }
+  EXTRA.forEach(function (x) { if (x.act === act) x.run(id); });
 }
 
 function onMenuKey(e) {
@@ -193,7 +207,7 @@ function onMenuKey(e) {
   else if (k === "ArrowUp") list[(i - 1 + n) % n].focus();
   else if (k === "Home") list[0].focus();
   else if (k === "End") list[n - 1].focus();
-  else if (k === "Enter" || k === " ") { if (i >= 0) choose(list[i].dataset.status); }
+  else if (k === "Enter" || k === " ") { if (i >= 0) choose(list[i]); }
   else if (k === "Escape" || k === "Tab") closeMenu(true);
   else if (k.length === 1 && /\S/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) {
     // Type-ahead: the next lane whose name starts with that letter.
@@ -322,7 +336,7 @@ export function bindKeys() {
   menu.addEventListener("keydown", onMenuKey);
   menu.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest('[role="menuitem"]') : null;
-    if (b && open) choose(b.dataset.status);
+    if (b && open) choose(b);
   });
   // Focus leaving the menu (e.g. `/` to search) closes it.
   menu.addEventListener("focusout", function (e) {
