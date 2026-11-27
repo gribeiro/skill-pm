@@ -27,11 +27,12 @@ class Browser(_Browser):
 
 class TestModelFormButtonOrder(unittest.TestCase):
     """Settings > Models: the primary button comes last in the form's actions
-    """
+    and in the API key row."""
 
     def test_source_order(self):
         js = read("settings-model-build.js")
         self.assertIn('acts.append(test, btn("Close", h.close), save);', js)
+        self.assertIn('.after(cancelK, saveK);', js)
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
@@ -56,6 +57,10 @@ class TestModelFormInChrome(unittest.TestCase):
         b.js("document.querySelector('[data-k=\"edit:local\"]').click()")
         b.wait("document.querySelector('.mf-actions .primary').textContent === 'Save changes'")
         self.assertEqual(b.shown_order(".mf-actions button"), ["Test", "Close", "Save changes"])
+        # The API key row: Replace opens it with Cancel, then Save key.
+        b.js("[...document.querySelectorAll('.mf-key-hint button')].filter(n => n.textContent === 'Replace')[0].click()")
+        b.wait("!document.querySelector('#mf-key').closest('.settings-field').hidden")
+        self.assertEqual(b.shown_order(".mf-keybox .settings-field button"), ["Cancel", "Save key"])
         b.shot("model-form-buttons")
 
 

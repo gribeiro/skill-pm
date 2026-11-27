@@ -102,7 +102,7 @@ export function buildModelForm(box, h) {
   f.key.spellcheck = false;
   wrap.key = field("key", "API key", f.key);
   var saveK = btn("Save key", h.saveKey), cancelK = btn("Cancel", h.cancelReplace);
-  wrap.key.querySelector("input").after(saveK, cancelK);
+  wrap.key.querySelector("input").after(cancelK, saveK);  // the confirming button last
   var hint = el("div", "mf-key-hint"), hintText = el("span");
   var replace = btn("Replace", h.replace);
   hint.append(hintText, replace, btn("Remove", h.removeKey, "danger"));
