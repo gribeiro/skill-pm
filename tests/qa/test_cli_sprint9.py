@@ -197,7 +197,8 @@ class ServerMixin:
                 raw = r.read()
                 return r.status, raw
         except urllib.error.HTTPError as e:
-            return e.code, e.read()
+            with e:
+                return e.code, e.read()
 
     def api(self, method, path, body=None, status=200):
         code, raw = self.http(method, path, body)
