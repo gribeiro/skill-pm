@@ -200,5 +200,41 @@ class TestGoKeysInChrome(unittest.TestCase):
         self.assertEqual(b.js("location.pathname"), "/")
 
 
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestBackForwardViewInChrome(unittest.TestCase):
+    """Back/forward re-applies the entry's saved view, not only its filters."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls)
+        cls.b.size(1280, 800)
+
+    def test_back_restores_the_view_and_its_display(self):
+        b = self.b
+        b.open("/?project=demo")
+        b.js("import('/core.js').then(c => c.api('POST', '/api/views/demo', {name: 'Grouped',"
+             " definition: {pri: ['P0', 'P1'], display: {group: 'priority'}}}))"
+             ".then(() => import('/views.js')).then(v => v.loadViews('demo'))")
+        b.wait("import('/views.js').then(v => v.savedViews().length === 1)")
+        b.js("import('/views.js').then(v => v.applyView(v.viewById(v.savedViews()[0].id)))")
+        b.wait("document.getElementById('board').dataset.group === 'priority'")
+        b.wait("location.search.indexOf('view=Grouped') >= 0")
+        # Another entry, where the view is changed back to All tasks.
+        b.js("import('/core.js').then(c => c.go('/squad/web?project=demo'))")
+        b.wait("location.pathname === '/squad/web'")
+        b.js("import('/views.js').then(v => v.applyView(v.viewById('b:all')))")
+        b.wait("!document.getElementById('board').dataset.group")
+        b.js("history.back()")
+        b.wait("location.pathname === '/'")
+        b.wait("document.getElementById('board').dataset.group === 'priority'")
+        self.assertEqual(b.js("import('/views.js').then(v => v.currentView().name)"), "Grouped")
+        self.assertIn("view=Grouped", b.js("location.search"))
+        # And forward: All tasks again, with the user's own display options.
+        b.js("history.forward()")
+        b.wait("location.pathname === '/squad/web'")
+        b.wait("!document.getElementById('board').dataset.group")
+        self.assertEqual(b.js("import('/views.js').then(v => v.currentView().name)"), "All tasks")
+
+
 if __name__ == "__main__":
     unittest.main()
