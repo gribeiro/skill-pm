@@ -208,8 +208,12 @@ function legend(d) {
 }
 
 // The points as a table for screen readers (the SVG itself is one image).
+// The table sits in an .sr-only box instead of being one: a table ignores
+// height: 1px, so an .sr-only table is as tall as its rows, and with one row
+// per point it stretched the page into an empty band below the board.
 function table(d) {
-  var t = el("table", "sr-only");
+  var box = el("div", "sr-only"), t = el("table");
+  box.append(t);
   t.append(el("caption", null, "Burn-up of " + d.sprint + ", " + d.unit + " steps"));
   var head = el("tr");
   ["Time", "Scope", "Started", "Completed"].forEach(function (h) { head.append(el("th", null, h)); });
@@ -220,7 +224,7 @@ function table(d) {
               el("td", null, p.started), el("td", null, p.completed));
     t.append(tr);
   });
-  return t;
+  return box;
 }
 
 export function burnupOpen() { return open; }
