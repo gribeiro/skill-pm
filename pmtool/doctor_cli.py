@@ -95,6 +95,14 @@ def _project_of(conn, table, row):
     if table == "comments":
         r = conn.execute("SELECT project FROM tasks WHERE id = ?",
                          (row["task_id"],)).fetchone()
+    elif table in ("kb_attempts", "kb_history", "kb_links"):
+        r = conn.execute("SELECT project FROM kb_entries WHERE id = ?",
+                         (row["entry_id"],)).fetchone()
+    elif table == "kb_outcomes":
+        r = conn.execute("SELECT e.project FROM kb_outcomes o JOIN"
+                         " kb_attempts a ON a.id = o.attempt_id JOIN"
+                         " kb_entries e ON e.id = a.entry_id WHERE o.id = ?",
+                         (row["id"],)).fetchone()
     else:  # request_messages
         r = conn.execute("SELECT project FROM requests WHERE id = ?",
                          (row["request_id"],)).fetchone()

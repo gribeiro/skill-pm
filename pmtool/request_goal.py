@@ -25,7 +25,9 @@ No migration: everything lives in the rows requests already have.
   Undo drops the plan's tasks still untouched in Backlog and the request
   waits on the PM again. When that leaves the sprint made for the plan
   (``new_sprint``) empty and still planned, it is deleted too
-  (:func:`drop_empty_sprint`; the undo says ``sprint_deleted``).
+  (:func:`drop_empty_sprint`; the undo says ``sprint_deleted``); when the
+  sprint stays (it was there before, or other work is in it), the
+  request's next line says so (``UNDONE_KEPT``).
 
 :func:`goals_to_plan` lists the goal requests the PM still has to plan,
 acknowledged or not (``goals_to_plan`` in ``pm status --json``). Standard
@@ -54,6 +56,9 @@ WITHDRAWN_NEXT = ("You withdrew it; the PM sees that on its next check and "
                   "plans nothing for it.")
 UNDONE_DELETED = ("You undid the plan, and %s, made for it and left "
                   "empty, was deleted. The request waits on the PM again.")
+UNDONE_KEPT = ("You undid the plan and its tasks were removed; %s stays (it "
+               "was there before the plan, or other work is in it). The "
+               "request waits on the PM again.")
 NEXT_PLANNED = ("Its tasks start when the PM starts %s; open the sprint to "
                 "follow them.")
 
@@ -266,12 +271,18 @@ def label(phase, req, goal, plan, msgs):
     return None
 
 
-def next_text(goal, plan, undo=None):
+def next_text(goal, plan, undo=None, undone=False):
+    """The request's next line. ``undo``: the latest Undo's data;
+    ``undone``: it came after the plan (:func:`undone_after_plan`)."""
     from pmtool.sprint_label import sprint_label
     if (undo or {}).get("withdrawn"):
         return WITHDRAWN_NEXT
     if plan and (undo or {}).get("sprint_deleted") == plan.get("sprint"):
         return UNDONE_DELETED % sprint_label(plan["sprint"], lower=True)
+    if plan and undone and not (undo or {}).get("kept"):
+        # Every task taken back, the sprint left in place: nothing of the
+        # plan will start with it.
+        return UNDONE_KEPT % sprint_label(plan["sprint"], lower=True)
     if plan:
         return NEXT_PLANNED % sprint_label(plan["sprint"], lower=True)
     return NEXT if goal else None

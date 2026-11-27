@@ -1,7 +1,7 @@
 """Mask secrets in the text agents write to the task store (task titles,
 details and notes, comments, sprint updates, triage items, requests and
 their messages, run notes and verdicts, sprint and squad goals, milestone
-names and goals, project settings) before it is stored, and in every
+names and goals, knowledge base entries and attempts, project settings) before it is stored, and in every
 event's data.
 
 Why at write time: a secret an agent pasted (it read a ``.env`` or a key
@@ -101,6 +101,18 @@ WRITERS = {
     "pmtool.squads.update_squad": "goal (writer)",
     "pmtool.squads.remove_squad": "no free text",
     "pmtool.squads.assign": "no free text",
+    "pmtool.kb.add_entry": "title, summary, body (writer); slug, tags, "
+                           "task links refused (identifiers)",
+    "pmtool.kb.edit_entry": "title, summary, body (writer); tags refused "
+                            "(identifiers)",
+    "pmtool.kb.add_attempt": "change, rationale, predicted, observed "
+                             "(writer); files refused (identifiers)",
+    "pmtool.kb.record_outcome": "observed (writer)",
+    "pmtool.kb.link_task": "no free text (a task slug)",
+    "pmtool.kb.unlink_task": "no free text (a task slug)",
+    "pmtool.kb.remove_entry": "no free text (the user only)",
+    "pmtool.kb.restore_entry": "no free text (the user only)",
+    "pmtool.kb.purge_entry": "no free text (the user only)",
     "pmtool.milestones.add_milestone": "name, goal (writer)",
     "pmtool.milestones.update_milestone": "name, goal (writer)",
     "pmtool.milestones.close_milestone": "no free text",
