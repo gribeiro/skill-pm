@@ -96,11 +96,15 @@ def elide(message):
     msg = text_mask.mask_text(message)
     out, pos = [], 0
     for m in _TOKEN.finditer(msg):
-        tok = m.group(0).rstrip(".:;!?")
-        if tok == MASK or not mask_rules.random_value(tok):
+        tok, start = m.group(0).rstrip(".:;!?"), m.start()
+        name, eq, value = tok.partition("=")
+        if eq and not mask_rules.random_value(name):
+            # NAME=value (PM_PLUGIN_TRUST=1): the name stays, the value is judged
+            tok, start = value, start + len(name) + 1
+        if not tok or tok == MASK or not mask_rules.random_value(tok):
             continue
-        out.append(msg[pos:m.start()])
+        out.append(msg[pos:start])
         out.append(MASK)
-        pos = m.start() + len(tok)
+        pos = start + len(tok)
     out.append(msg[pos:])
     return "".join(out)

@@ -379,6 +379,8 @@ class TestElide(unittest.TestCase):
             "no model '%s' (see pm model list)" % RANDOM: "no model '[masked]' (see pm model list)",
             "bad value %s." % RANDOM: "bad value [masked].",
             "token ghp_" + "a1B2" * 9: "token [masked]",
+            "PM_PLUGIN_TRUST=1 is ignored": "PM_PLUGIN_TRUST=1 is ignored",
+            "set X_KEY=%s first" % RANDOM: "set X_KEY=[masked] first",
         }
         for given, want in cases.items():
             self.assertEqual(usage_mask.elide(given), want, given)

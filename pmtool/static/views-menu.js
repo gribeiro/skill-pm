@@ -254,8 +254,7 @@ function show(m) {
   place();
 }
 
-// The button, or the Simple view button while Simple view hides it
-// (simple-view.js's anchorFor(btn)).
+// The button, or the Simple view button while Simple view hides it (anchorFor).
 function anchor() { return ui.anchorFor ? ui.anchorFor(btn) : btn; }
 
 function place() {
