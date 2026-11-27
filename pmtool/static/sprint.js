@@ -33,7 +33,10 @@ export function day(iso) {
 }
 
 // {total, done, review, in_progress, blocked, backlog} for a task list.
+// A task closed as a duplicate was never delivered nor in scope: it is left
+// out, as `pm stats`, the retro and the burn-up leave it out.
 export function countTasks(tasks) {
+  tasks = tasks.filter(function (t) { return !(t.duplicate_of && t.status === "done"); });
   var c = { total: tasks.length };
   SEGMENTS.forEach(function (k) { c[k] = 0; });
   tasks.forEach(function (t) {

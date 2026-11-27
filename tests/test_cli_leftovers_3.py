@@ -1,7 +1,13 @@
 """Small CLI fixes from Sprint 9 triage (cli-leftovers-3)."""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 from pmtool import db
+from tests import board_files
 from tests.test_cli import CLITestCase
 from tests.test_task_auto_archive import backdate, days_ago
 
@@ -68,6 +74,45 @@ class StatusAllArchivedTest(CLITestCase):
         d = self.j("status", "--all", "--archived")
         self.assertEqual(d["totals"]["done"], 2)
         self.assertNotIn("Archived:", self.ok("status", "--all", "--archived"))
+
+
+NODE = shutil.which("node")
+STUBS = {
+    "core.js": 'export var $ = null, ALL = "*", NO_SPRINT = "none", '
+               'SPRINT_PREFIX = "s:", state = {}, ui = {}, el = null;\n'
+               'export var LANES = [["backlog", "Backlog"], ["in_progress", '
+               '"In progress"], ["review", "Review"], ["blocked", "Blocked"], '
+               '["done", "Done"]];\nexport function feature() {}\n',
+    "runs.js": "export function duration() {}\n"
+               "export function statsPayload() {}\n",
+}
+RUN = """
+const { countTasks } = await import("./sprint.js");
+console.log(JSON.stringify(countTasks([
+  { status: "done" }, { status: "done", duplicate_of: "a" },
+  { status: "review" }, { status: "backlog", duplicate_of: null }])));
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class SprintStripDuplicatesTest(unittest.TestCase):
+    def test_duplicates_are_not_counted_as_done(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        js = board_files.served("sprint.js").replace('"/core.js"', '"./core.js"')
+        js = js.replace('"/runs.js"', '"./runs.js"')
+        files = dict(STUBS, **{"sprint.js": js, "run.mjs": RUN,
+                               "package.json": '{"type": "module"}'})
+        for name, text in files.items():
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        c = json.loads(res.stdout)
+        # 3 of 4 in scope (the duplicate is left out), 1 done, as pm stats.
+        self.assertEqual((c["total"], c["done"], c["review"], c["backlog"]),
+                         (3, 1, 1, 1))
 
 
 if __name__ == "__main__":
