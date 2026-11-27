@@ -1,0 +1,57 @@
+/* Motion: the shared enter and exit of overlays and the card entrance
+   (docs/design/direction.md section 2, "Quiet motion", and the Motion
+   tokens in app.css). Loaded after 003-overlays.css, before every feature,
+   and written as :where() (no specificity), so a feature's own transition
+   or animation wins, and a feature that adds a <dialog>, a role="menu"
+   popup, a non-modal role="dialog" popover or a .toast gets the motion
+   without restating it.
+
+   - Enter (003-overlays.css has the keyframes): dialogs rise 8 px and fade
+     over --dur-slow, side sheets slide 24 px (080-detail.css), menus and
+     popovers drop 4 px over --dur-base, the toast rises 8 px.
+   - Exit (here): the reverse, shorter (--dur-base for dialogs, --dur-fast
+     for menus, popovers and the toast). A closing overlay keeps its place
+     (the top layer, display) until it has faded, takes no clicks while it
+     fades, and the app sees it closed at once ([open] and [hidden] change
+     as before; only the paint lingers).
+   - Cards: a card that arrives in a lane (added, moved by Move, a drag or
+     another client, or shown again by a filter) fades in, settling 4 px.
+     A card that stays is not re-animated by a poll (reconcile.js keeps the
+     node). The just-added ring is 040-board.css.
+
+   Everything is inside prefers-reduced-motion: no-preference; under reduce
+   app.css also zeroes the durations and turns animation off. */
+@media (prefers-reduced-motion: no-preference) {
+  /* -- Dialogs: fade and sink 8 px on close; side sheets slide back out. */
+  :where(dialog) {
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      translate var(--dur-base) var(--ease-out),
+      display var(--dur-base) allow-discrete,
+      overlay var(--dur-base) allow-discrete;
+  }
+  /* Once closed it is no longer :modal, so the UA's modal placement goes;
+     it is restated here so the dialog fades where it was, scrolled page or
+     not. */
+  :where(dialog:not([open])) { position: fixed; inset-block: 0; overflow: hidden; opacity: 0; translate: 0 8px; pointer-events: none; }
+  :where(dialog#detail, dialog.tx-dialog):not([open]) { translate: 24px 0; }
+  :where(dialog)::backdrop {
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      display var(--dur-base) allow-discrete,
+      overlay var(--dur-base) allow-discrete;
+  }
+  :where(dialog:not([open]))::backdrop { opacity: 0; }
+
+  /* -- Menus, popovers and the toast: fade on hide. -------------------- */
+  :where([role="menu"], .move-menu, [role="dialog"]:not(dialog), .toast, .refresh-ready, .requests-panel) {
+    transition: opacity var(--dur-fast) var(--ease-out), display var(--dur-fast) allow-discrete;
+  }
+  :where([role="menu"], .move-menu, [role="dialog"]:not(dialog), .toast, .refresh-ready, .requests-panel)[hidden] { opacity: 0; pointer-events: none; }
+  /* Popovers that are not menus (Display, Saved views) drop in like one. */
+  :where([role="dialog"]:not(dialog)):not([hidden]) { animation: menu-in var(--dur-base) var(--ease-out); }
+
+  /* -- Cards arriving in a lane. ---------------------------------------- */
+  :where(.lane .card) { animation: card-in var(--dur-base) var(--ease-out); }
+}
+@keyframes card-in { from { opacity: 0; translate: 0 -4px; } }
