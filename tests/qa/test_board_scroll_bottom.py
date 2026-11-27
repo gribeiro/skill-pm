@@ -199,6 +199,8 @@ class TestBoardScrollsToItsContent(Base):
                 set_rail(rail == "shown")
                 try:
                     m = open_page("/", FEW, VIEWPORTS[0])
+                    self.assertEqual(H["cdp"].evaluate(
+                        "document.documentElement.classList.contains('activity-rail-hidden')"), rail == "hidden")
                 finally:
                     set_rail(True)
                 self.assertTrue(m["burnupTable"])
