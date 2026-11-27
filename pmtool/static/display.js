@@ -25,8 +25,8 @@
 //     order: "priority" | "updated" | "created" | "title",
 //     dir: "asc" | "desc",   // asc: P0 first, oldest first, A to Z
 //     density: "comfortable" | "compact",
-//     fields: { slug: false, priority: true, owner: true, sprint: true,
-//               labels: true, runs: true, git: true, waits: true, time: true } }
+//     fields: { slug: false, priority: true, owner: true, sprint: true, labels: true,
+//               runs: true, git: true, waits: true, comments: true, time: true } }
 import { $, api, boardEl, enc, feature, showNotice, state, ui } from "/core.js";
 // The rows and the order live in display-groups.js; importers keep using this module.
 export { boardLayout, groupKeyOf, groupName, groupTasks, laneOrder, toggleRow } from "/display-groups.js";
@@ -37,12 +37,12 @@ export var GROUPS = ["none", "priority", "owner", "sprint", "squad", "label"];
 export var ORDERS = ["priority", "updated", "created", "title"];
 export var DIRS = ["asc", "desc"];
 export var DENSITIES = ["comfortable", "compact"];
-export var FIELDS = ["slug", "priority", "owner", "sprint", "labels", "runs", "git", "waits", "time"];
+export var FIELDS = ["slug", "priority", "owner", "sprint", "labels", "runs", "git", "waits", "comments", "time"];
 export var DEFAULTS = {
   v: 1, layout: "board", group: "none", showEmpty: false, order: "priority", dir: "asc",
   density: "comfortable",
   fields: { slug: false, priority: true, owner: true, sprint: true, labels: true,
-            runs: true, git: true, waits: true, time: true }
+            runs: true, git: true, waits: true, comments: true, time: true }
 };
 // The direction an order starts in when it is picked.
 export var NATURAL_DIR = { priority: "asc", updated: "desc", created: "desc", title: "asc" };

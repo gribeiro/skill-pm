@@ -136,6 +136,17 @@ class Browser:
 
 
 BROWSER = os.environ.get("PM_BROWSER_TESTS") == "1"
+SLUGS = {}
+
+
+def prepare(conn):
+    """Extra demo data the checks below need, on top of board_shots.seed()."""
+    from pmtool import comments, db
+    tasks = db.list_tasks(conn, "demo")
+    SLUGS.update({t["slug"][:3]: t["slug"] for t in tasks})
+    comments.add_comment(conn, "demo", SLUGS["t05"], "First thought.")
+    comments.add_comment(conn, "demo", SLUGS["t05"], "Second thought.")
+    comments.add_comment(conn, "demo", SLUGS["t06"], "Only one here.")
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
@@ -234,6 +245,34 @@ class TestBackForwardViewInChrome(unittest.TestCase):
         b.wait("location.pathname === '/squad/web'")
         b.wait("!document.getElementById('board').dataset.group")
         self.assertEqual(b.js("import('/views.js').then(v => v.currentView().name)"), "All tasks")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestBoardChecksInChrome(unittest.TestCase):
+    """The smaller leftovers, on one served demo board."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, prepare=prepare)
+        cls.b.size(1280, 900)
+
+    def setUp(self):
+        self.b.open("/?project=demo")
+        self.addCleanup(self.b.js, "import('/display.js').then(m => m.resetDisplay())")
+
+    def test_comment_chip_has_a_display_toggle(self):
+        b = self.b
+        sel = ".card .comment-chip"
+        b.wait("document.querySelectorAll('#board %s').length >= 2" % sel)
+        self.assertNotEqual(b.js("getComputedStyle(document.querySelector('#board %s')).display" % sel), "none")
+        b.js("document.querySelector('.display-btn').click()")
+        b.wait("!!document.getElementById('display-f-comments')")
+        label = b.js("document.getElementById('display-f-comments').closest('label').textContent.trim()")
+        self.assertEqual(label, "Comments")
+        b.js("document.getElementById('display-f-comments').click()")
+        b.wait("document.getElementById('board').getAttribute('data-hide') === 'comments'")
+        self.assertEqual(b.js("getComputedStyle(document.querySelector('#board %s')).display" % sel), "none")
+        b.key("Escape")
 
 
 if __name__ == "__main__":

@@ -20,7 +20,8 @@ var ORDER_LABEL = { priority: "Priority", updated: "Last updated", created: "Cre
 var DIR_LABEL = { priority: ["P0 first", "P2 first"], updated: ["Oldest first", "Newest first"],
                   created: ["Oldest first", "Newest first"], title: ["A to Z", "Z to A"] };
 var FIELD_LABEL = { slug: "Slug", priority: "Priority", owner: "Owner", sprint: "Sprint", labels: "Labels",
-                    runs: "Run badges", git: "Git chip", waits: "Waits on", time: "Updated time" };
+                    runs: "Run badges", git: "Git chip", waits: "Waits on", comments: "Comments",
+                    time: "Updated time" };
 var MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 
 var btn = null, pop = null, open = false, F = {};

@@ -8,3 +8,4 @@
   shortcuts dialog says so.
 - Saved views: back and forward re-apply the history entry's view (its
   display options, sprint and the rest), not only its filters.
+- Display options: a "Comments" card field hides the comment-count chip.

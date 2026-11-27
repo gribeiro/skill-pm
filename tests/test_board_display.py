@@ -258,7 +258,7 @@ class TestDisplayLogic(unittest.TestCase):
             "v": 1, "layout": "board", "group": "none", "showEmpty": False, "order": "priority",
             "dir": "asc", "density": "comfortable",
             "fields": {"slug": False, "priority": True, "owner": True, "sprint": True, "labels": True,
-                       "runs": True, "git": True, "waits": True, "time": True}})
+                       "runs": True, "git": True, "waits": True, "comments": True, "time": True}})
         # No attribute on #board, the tasks as one group (the same array),
         # and board.js's own sort (laneOrder() is null).
         self.assertEqual(o["attrsAtDefaults"], {})
@@ -356,7 +356,7 @@ class TestPrefValue(unittest.TestCase):
         value = {"v": 1, "layout": "list", "group": "label", "showEmpty": True, "order": "title",
                  "dir": "desc", "density": "compact",
                  "fields": {k: True for k in ("slug", "priority", "owner", "sprint", "labels",
-                                              "runs", "git", "waits", "time")}}
+                                              "runs", "git", "waits", "comments", "time")}}
         prefs.set_pref(conn, "project", "board.display", value, project="demo")
         self.assertEqual(prefs.get_pref(conn, "board.display", project="demo"), value)
         prefs.set_pref(conn, "global", "board.display", {"v": 1, "group": "owner"})
