@@ -43,6 +43,7 @@ after all, it appends v8; it never edits v7.
 | worker-model registry | `models` | `pmtool/models.py` |
 | Ask the PM | `requests`, `request_messages` | `pmtool/requests_store.py` |
 | sub-tasks and links (v8) | `tasks.parent`, `task_relations` | `pmtool/relations.py` (`set_parent`, `relate`, `unrelate`; `db.delete_task` makes sub-tasks top level) |
+| triage queue (v9) | `triage` | `pmtool/triage.py` (`add_item`, `list_items`, `accept`, `decline`, `duplicate`, `snooze`, `reopen`; `db.delete_task` clears items' links to the task, counted as `triage_items`) |
 
 ### `comments`: `pmtool/comments.py`
 

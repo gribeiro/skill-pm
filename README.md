@@ -159,6 +159,26 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 | `pm qa report SPRINT` | the path of the sprint's report, `docs/qa/<sprint-slug>.md`, if it exists |
 | `pm qa plan [SPRINT]` | add the QA task for a closed sprint (default: the last closed), as `pm sprint close` does; idempotent |
 
+### Triage
+
+Problems a worker (or the PM, or QA) finds outside its task's scope go to a triage queue instead of straight into the backlog (`pmtool/triage.py`, table `triage`). The PM triages when idle or at sprint planning, and you can triage on the board's [Triage page](#triage-page).
+
+| command | does |
+|---|---|
+| `pm triage add TITLE --detail D [--from SLUG] [--label L ...] [--priority P] [--source worker\|pm\|qa]` | file a finding (`--from`: the task it was found during; `--priority`: a suggestion; source `pm` by default) |
+| `pm triage list [--status S]` | the queue (default: `new`, oldest first; `snoozed`, `accepted`, `declined`, `duplicate` or `all`), plus `counts` |
+| `pm triage show ID` | one item |
+| `pm triage accept ID [--slug S] [--title T] [--priority P] [--sprint NAME] [--label L ...] [--parent SLUG]` | make a backlog task from it |
+| `pm triage decline ID --reason R` | decline it (a reason is required) |
+| `pm triage duplicate ID SLUG` | mark it a duplicate of a task |
+| `pm triage snooze ID --until TIME` | hide it until a time, or until the next sprint starts |
+| `pm triage reopen ID` | put a declined, duplicate or snoozed item back to `new` |
+
+- Accepting makes the task with the item's title and detail, priority the suggested one (else `P2`), no sprint unless `--sprint` (the PM plans it), the item's labels plus `triaged` (and any `--label`), owner `pm`, and the note "From triage #N (found during SLUG)"; the item keeps the task as `task`. `--parent` makes it a sub-task.
+- Marking a duplicate adds the item's detail to the task as a comment while the task is open, so nothing is lost.
+- `--until` takes a UTC time (`2026-12-01T09:00:00Z`), a date (`2026-12-01`: 09:00 local), `tomorrow` (09:00 local), a duration (`90m`, `4h`, `2d`, `1w`) or `next-sprint` (until the first planned sprint starts). A snoozed item whose time has come reads as `new` again; nothing runs in the background.
+- An accepted item can't be reopened while its task exists. Dropping a task clears the items' links to it. Every item in `--json` output has `id`, `title`, `detail`, `source` (`worker`, `pm`, `you`, `qa`, `assistant`), `from_task`, `labels`, `suggested_priority`, `status`, `task`, `reason`, `snoozed_until`, `created` and `updated`. `pm status --json` has `triage: {new: N}`, and `pm status` says "Triage: N new" when there are any.
+
 ### Runs and stats
 
 | command | does |
@@ -275,7 +295,7 @@ Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.
 | `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions |
 
 - The assistant (`pmtool/assistant.py`, prompt in `pmtool/templates/assistant_prompt.md`) is a headless `claude -p` session started like a squad lead (detached, stream-json log, pid, `--resume`), with Bash limited to `pm *` plus Read, Glob and Grep, the project's repository as its working directory when the board knows it, and the same `PM_DB`. It reads the request and the board, then asks the user multiple-choice questions (at most 2 rounds) or files backlog tasks labelled `from-user` and/or records an instruction for the PM. Its JSON is validated (`pm request ask`/`result` print what's wrong, so it can fix it); a run that ends without writing anything is reminded once, then marked failed.
-- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory).
+- No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory); each run's `claude` runs under `pmtool/worker_wrap.py`, which writes its exit status, signal and end time to `<id>-<session>-<n>.exit.json` there, so a failure's details always start with the exit status (`exit status 3`, `killed by signal SIGTERM`), then the last stderr lines, even when a different server process notices the end.
 - Status: `working` while the assistant has it (running, or waiting on your answer), `new` when it's for the PM (an instruction, a failed assistant run, or `--no-assistant`), `planned` when tasks were filed, `answered`, `declined` (also after Undo removed everything).
 
 ### Models and API keys
@@ -380,6 +400,7 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 - **Inbox:** `G` then `I` opens it; there `J`/`K` or `↓`/`↑` move between items, `Enter` opens one and marks it read, `E` marks read or unread, `Shift+E` marks all read and `H` snoozes (1 hour, tomorrow morning, until it changes).
 - **Transcript:** `T` on a card opens its transcript; in the viewer `J`/`K` or `↓`/`↑` move between items, `Home`/`End` go to the first or last, `Enter` expands a tool call, `/` searches and `Esc` closes.
 - **Quick edits** (the focused card, or the card under the mouse): `S` changes the status, `P` the priority and `A` the owner, each in a small list where `1`–`5` (or `↑`/`↓` and `Enter`) picks a value. `Shift+F10`, the `Menu` key or a right-click on a card opens a card menu: Open, Change status, Change priority, Change owner and Copy slug. A right-click on selected text or a long-press on a touch screen keeps the browser's own menu; on touch, the same edits are in the detail sheet and the Move menu.
+- **Triage page** (`/triage`; `G` then `T` anywhere opens it): `J`/`K` (or `↓`/`↑` in the list) move between items, `1` accept, `2` decline, `3` duplicate, `H` snooze, `Enter` confirms a form and `Esc` closes it.
 - **Undo:** after a move or edit made on the board (drag, Move menu, `Shift+←`/`→`, quick edits), a message at the bottom says what changed, with an Undo button; `Ctrl+Z` (`⌘Z` on a Mac) undoes the last one, but not while you're typing in a field or a dialog is open. Undo writes the previous value back the same way. If the task changed again since (a worker, the PM or another tab), it says so and leaves the task alone.
 
 A "Skip to In progress" link comes first in the Tab order.
@@ -407,13 +428,17 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 - **Models:** the [model registry](#models-and-api-keys): each model's provider, model id, whether it is on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR") and the last Test result; add or edit one (provider picker, OpenAI / Ollama / LM Studio presets, Fetch models, an environment variable instead of a key), Test it, turn it on or off, remove it, or "Use for workers". The API key field is write-only: the key is sent once to `PUT /api/models/<name>/key`, the field is cleared, and only its last 4 characters are shown after that. The page says where it is stored (the macOS Keychain, or a private file next to the database).
 - **Server:** the address, database, build and process of the running `pm serve`, and where keys are stored.
 
+### Triage page
+
+`/triage` (the tray button in the header, with the count of new items; "Go to Triage" in the command menu; or `G` then `T`) lists the new triage items oldest first, each with who reported it, its suggested priority, its age and the task it was found during (click it to open that task). The pane next to the list shows the selected item: its detail, labels and status, and Accept, Decline, Duplicate and Snooze. Accept opens a small form prefilled from the item (title, priority, sprint: none by default, labels, parent, slug, detail; `Enter` creates the task), Decline asks for the reason, Duplicate opens the task picker, and Snooze offers 1 hour, tomorrow 9:00, the next sprint's start (when there is a planned sprint) or a date. Filter buttons show the Snoozed, Accepted, Declined and Duplicates history, where an item can be reopened (or woken). Keys on the page: `J`/`K` move, `1` accept, `2` decline, `3` duplicate, `H` snooze, `Esc` closes a form. With "All projects" picked it lists every project's items. Decisions made here are recorded as yours.
+
 ### Squad pages
 
 For a project split into squads, `/squads` shows one card per squad (plus the supervisor-level "No squad" bucket) with its goal, status, progress (done/total), how many tasks need you, its escalations (a count next to needs-you and a list that opens each task) and what's in progress. `/squad/<name>` is the same lanes as the main board filtered to that squad, and the board's Squad filter switches between them. Both update live and can be opened directly; add `?project=<name>` to pick the project. A project without squads shows an empty state on `/squads` and no Squad filter.
 
 ### JSON API
 
-All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>` and `/settings[/<section>]` all serve the same page.
+All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]` and `/triage` all serve the same page.
 
 | route | returns |
 |---|---|
@@ -443,6 +468,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?, parent?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
 | `POST /api/relations/<project>/<slug>/parent` | `{parent}`: make the task a sub-task (`""` = top level); a bad parent: 400 with `field` |
 | `POST /api/relations/<project>/<slug>`, `DELETE /api/relations/<project>/<slug>/<other>?kind=` | add `{kind: duplicate\|related, other, force?}` (a duplicate with unmerged commits or an unfinished run: 409 with `blockers` unless `force`) / remove the links (none: 404) |
+| `GET /api/triage/<project>?status=` | the project's triage items (`status`: `new` by default, or `snoozed`, `accepted`, `declined`, `duplicate`, `all`): `{project, status, items, counts, next_sprint}` |
+| `GET /api/triage/<project>/<id>`, `POST /api/triage/<project>` | one item / file one as `you` (`{title, detail, from?, labels?, priority?}`, 201) |
+| `POST /api/triage/<project>/<id>/accept` | `{title?, detail?, slug?, priority?, sprint?, labels?, parent?}`: make a backlog task from it; `{item, task}`. Bad values: 400 with `field` |
+| `POST /api/triage/<project>/<id>/decline` / `.../duplicate` / `.../snooze` / `.../reopen` | `{reason}` / `{task}` (`{item, task, comment}`) / `{until}` / `{}`; decided as `you` |
 | `GET /api/requests?project=` | the project's requests (newest 50): `{project, requests: [{id, body, status, phase, label, cost_usd, tasks, understood, instructions, failure, ...}], settings}` |
 | `POST /api/requests` | `{project, body, assistant?}`: file a request and start the PM assistant; 201 and its view |
 | `GET /api/requests/<project>/<id>` | one request's view: `phase` (`running`, `waiting`, `done`, `failed`, `sent`, `closed`), `label`, `activity`, `questions`, `result`, `tasks`, `failure`, `next`, `cost_usd`, `turns` |

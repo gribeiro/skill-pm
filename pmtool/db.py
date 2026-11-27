@@ -374,6 +374,37 @@ MIGRATIONS = [
     );
     CREATE INDEX idx_task_relations_other ON task_relations(other_id);
     """,
+    # v9: the triage queue (pmtool/triage.py). Additive only. Problems found
+    # outside a task's scope wait here until they are accepted (task_id:
+    # the task made from it), declined (reason), marked a duplicate
+    # (task_id: the original) or snoozed (snoozed_until: a UTC time, or
+    # "sprint:<name>" until that sprint starts). from_task is the task it
+    # was found during. Both task columns are cleared when the task goes.
+    """
+    CREATE TABLE triage (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'pm'
+            CHECK (source IN ('worker','pm','you','qa','assistant')),
+        from_task TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+        labels TEXT NOT NULL DEFAULT '[]',
+        suggested_priority TEXT
+            CHECK (suggested_priority IN ('P0','P1','P2')),
+        status TEXT NOT NULL DEFAULT 'new'
+            CHECK (status IN ('new','accepted','declined','duplicate',
+                              'snoozed')),
+        task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        snoozed_until TEXT,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    CREATE INDEX idx_triage_project ON triage(project, status, id);
+    CREATE INDEX idx_triage_from ON triage(from_task);
+    CREATE INDEX idx_triage_task ON triage(task_id);
+    """,
 ]
 
 
@@ -846,6 +877,8 @@ def delete_task(conn, project, slug):
                 data[key] = n
         from pmtool import relations  # v8: children go top-level, links go
         data.update(relations.forget(conn, current))
+        from pmtool import triage  # v9: triage items lose the link
+        data.update(triage.forget(conn, current))
         conn.execute("DELETE FROM tasks WHERE id = ?", (tid,))
         _log(conn, project, "task_delete", tid, data)
 
