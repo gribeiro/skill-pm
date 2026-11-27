@@ -448,6 +448,11 @@ class GitData(unittest.TestCase):
         d = gitlinks.task_code(conn, "demo", "leak", self.repo)
         self.assertEqual([c["subject"] for c in d["commits"]],
                          ["Add config with [masked]"])
+        ghp = "gh" + "p_" + rand("branchname", 36)
+        git(self.repo, "branch", "pm/s11-" + ghp)
+        o = gitops.orient(self.repo)
+        self.assertNotIn(ghp, json.dumps(o))
+        self.assertIn("pm/s11-[masked]", [b["name"] for b in o["pm_branches"]])
         r = gitops.review(self.repo, "main", "pm/leak")
         self.assertNotIn(self.key, json.dumps(r))
         self.assertTrue(r["log"][0].endswith("Add config with [masked]"))

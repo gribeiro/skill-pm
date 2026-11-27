@@ -49,8 +49,8 @@ after all, it appends v8; it never edits v7.
     Changing an identifier silently would break what refers to it.
   - **opaque**: ids, enums, timestamps, numbers, flags, `models.key_hint`.
   - **external** (`secret_columns.EXTERNAL`): commit subjects read from
-    git (the git links' Code section, `pm review`'s commit list) are
-    masked when read: git history can't be rewritten; so are task
+    git (the git links' Code section, `pm review`'s commit list) and the
+    branch names `pm orient` lists are masked when read: git history can't be rewritten; so are task
     template files (description, title prefix, body), which an agent can
     write in the repo.
 - Both maskers share the rules in `pmtool/mask_rules.py`: prefixed

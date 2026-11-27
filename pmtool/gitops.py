@@ -211,7 +211,9 @@ def _ahead_behind(repo, base, branch):
 
 
 def orient(repo):
-    """Snapshot of the repo state for the PM."""
+    """Snapshot of the repo state for the PM. Branch names come from git
+    (anyone can make one): masked when read, for display."""
+    from pmtool import text_mask
     root = repo_root(repo)
     if root is None:
         raise GitError(["rev-parse", "--show-toplevel"], 128,
@@ -228,12 +230,13 @@ def orient(repo):
                 continue
             name, sha = line.rsplit(" ", 1)
             ahead, behind = _ahead_behind(root, base, name)
-            pm_branches.append({"name": name, "sha": sha,
+            pm_branches.append({"name": text_mask.mask_text(name),
+                                "sha": sha,
                                 "ahead": ahead, "behind": behind})
     return {
         "root": root,
         "base": base,
-        "current_branch": _current_branch(root),
+        "current_branch": text_mask.mask_text(_current_branch(root)),
         "has_commits": has_commits(root),
         "dirty": dirty,
         "pm_branches": pm_branches,
