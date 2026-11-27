@@ -13,6 +13,7 @@ import {
   onDisplayChange, resetDisplay
 } from "/display.js";
 import { announce, typing } from "/keys.js";
+import { anchorFor } from "/simple-view.js";
 
 var GROUP_LABEL = { none: "No grouping", priority: "Priority", owner: "Owner", sprint: "Sprint",
                     squad: "Squad", label: "Label" };
@@ -140,8 +141,8 @@ function sync() {
 // Under the button, inside the window (a sheet across the width on a phone).
 function place() {
   if (!open) return;
-  var r = btn.getBoundingClientRect(), pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
-  var left = Math.min(r.left, window.innerWidth - w - pad), top = r.bottom + 4;
+  var at = anchorFor(btn), r = at ? at.getBoundingClientRect() : null, pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
+  var left = r ? Math.min(r.left, window.innerWidth - w - pad) : pad, top = r ? r.bottom + 4 : 64;
   if (top + h > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - h - pad);
   pop.style.left = Math.max(pad, left) + "px";
   pop.style.top = top + "px";
@@ -164,7 +165,8 @@ function close(refocus) {
   open = false;
   pop.hidden = true;
   btn.setAttribute("aria-expanded", "false");
-  if (refocus) btn.focus({ preventScroll: true });
+  var to = refocus && anchorFor(btn);
+  if (to) to.focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------ switches

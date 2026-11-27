@@ -11,6 +11,7 @@ import { $, ALL, ago, api, el, enc, eventKind, feature, state, ui } from "/core.
 import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
 import { headerIcon } from "/header-icons.js";
+import { anchorFor } from "/simple-view.js";
 import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
 
 var RUNNING_MS = 2500;
@@ -55,18 +56,21 @@ function build() {
   var x = el("button", "icon", "×");
   x.type = "button";
   x.setAttribute("aria-label", "Close requests");
-  x.addEventListener("click", function () { toggle(false); btn.focus(); });
+  x.addEventListener("click", function () { toggle(false); refocus(); });
   head.append(h, ask, x);
   list = el("ol", "requests-list");
   panel.append(head, list);
   document.querySelector("header.top").append(panel);
   panel.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { e.preventDefault(); toggle(false); btn.focus(); }
+    if (e.key === "Escape") { e.preventDefault(); toggle(false); refocus(); }
   });
   document.addEventListener("click", function (e) {
     if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) toggle(false);
   });
 }
+
+// Back to the button, or to the Simple view button while Simple view hides it.
+function refocus() { var to = anchorFor(btn); if (to) to.focus(); }
 
 function toggle(open) {
   open = open === undefined ? panel.hidden : open;

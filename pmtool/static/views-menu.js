@@ -13,6 +13,7 @@
 import { $, el, errorText, feature, state } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce, typing } from "/keys.js";
+import { anchorFor } from "/simple-view.js";
 import {
   allViews, applyView, canSave, currentView, deleteView, isModified, moveView, nameProblem,
   onViewsChange, renameView, saveAs, savedViews, updateCurrent
@@ -256,8 +257,8 @@ function show(m) {
 
 function place() {
   if (!open) return;
-  var r = btn.getBoundingClientRect(), pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
-  var left = r.width ? Math.min(r.left, window.innerWidth - w - pad) : pad, top = r.height ? r.bottom + 4 : 64;
+  var at = anchorFor(btn), r = at ? at.getBoundingClientRect() : null, pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
+  var left = r ? Math.min(r.left, window.innerWidth - w - pad) : pad, top = r ? r.bottom + 4 : 64;
   if (top + h > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - h - pad);
   pop.style.left = Math.max(pad, left) + "px";
   pop.style.top = top + "px";
@@ -277,7 +278,8 @@ function close(refocus) {
   pop.hidden = true;
   pop.replaceChildren();
   btn.setAttribute("aria-expanded", "false");
-  if (refocus && btn.offsetParent) btn.focus({ preventScroll: true });
+  var to = refocus && anchorFor(btn);
+  if (to) to.focus({ preventScroll: true });
 }
 
 function onPopKey(e) {
