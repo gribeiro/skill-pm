@@ -22,7 +22,7 @@ button.icon { font-size: var(--text-2xl); line-height: 1; padding: var(--space-0
    44x44 px on phones and touch screens (after their base rules, so it wins). */
 @media (max-width: 640px), (pointer: coarse) {
   button.icon, #notice-close, .chip { min-width: 44px; min-height: 44px; }
-  .theme-opts button { min-width: 44px; min-height: 44px; font-size: 14px; }
+  .theme-opts button { min-width: 44px; min-height: 44px; font-size: var(--text-md); }
 }
 .sheet p { margin: 0; }
 #detail-id { font-size: var(--text-xs); margin-top: calc(-1 * var(--space-1)); overflow-wrap: anywhere; }
@@ -91,6 +91,6 @@ textarea { width: 100%; resize: vertical; min-height: 72px; line-height: var(--l
   .runs-table td.verdict { grid-column: 1 / -1; }
   .runs-table td.verdict:not(:empty)::before { content: "Verdict: "; color: var(--muted); }
   h1 { font-size: var(--text-xl); }
-  .views a { padding: 4px 8px; }
+  .views a { padding: var(--space-1) var(--space-2); }
 }
 

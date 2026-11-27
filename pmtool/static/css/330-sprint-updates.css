@@ -66,7 +66,7 @@
 @media (pointer: coarse), (max-width: 640px) {
   .su-line, .su-pick, .su-close, .su-submit, .su-item button.link { min-height: 44px; }
   .su-close { min-width: 44px; }
-  .su-textarea { font-size: 16px; }
+  .su-textarea { font-size: var(--text-lg); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .su-line { transition: border-color var(--t), background-color var(--t); }
