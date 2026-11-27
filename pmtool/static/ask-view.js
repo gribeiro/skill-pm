@@ -8,10 +8,13 @@
 //   - the result: what it understood, tasks filed (each opens its card),
 //     instructions passed to the PM, the answer, assumptions, what happens
 //     next, and what Undo did;
+//   - a goal handed to the PM to plan, and the sprint it was planned into
+//     (request-goal.js);
 //   - a failure, said plainly, with the assistant's own text if any.
 // Every value is rendered with textContent.
 import { LANE_LABEL, ago, el } from "/core.js";
 import { sprintLabel } from "/sprint-label.js";
+import { goalSections, planLine } from "/request-goal.js";
 
 export var OTHER = "\u0000other";
 
@@ -167,7 +170,7 @@ export function pickKey(form, e) {
 
 // ------------------------------------------------------------ result
 
-function taskItem(t, onOpen) {
+export function taskItem(t, onOpen) {
   var li = el("li", "ask-task");
   if (!t.exists) {
     li.classList.add("is-gone");
@@ -192,7 +195,9 @@ export function resultView(v, onOpen) {
   s.append(el("p", null, r.understood || ""));
   box.append(s);
   if (r.answer) { s = section("", "Answer"); s.append(el("p", "ask-prose", r.answer)); box.append(s); }
-  if (v.tasks.length) {
+  var goal = goalSections(v, v.request.project, taskItem, onOpen);
+  goal.forEach(function (g) { box.append(g); });
+  if (v.tasks.length && !v.plan) {
     var n = v.tasks.filter(function (t) { return t.exists; }).length;
     s = section("", n === 1 ? "Task filed" : n + " tasks filed");
     var ul = el("ul", "ask-tasks");
@@ -224,6 +229,7 @@ export function undoNote(u) {
 
 export function undoText(u) {
   var bits = [];
+  if (u.withdrawn) bits.push("You withdrew the goal “" + u.withdrawn + "”.");
   if (u.removed.length) bits.push("Removed " + u.removed.map(function (t) { return "“" + t.title + "”"; }).join(", ") + ".");
   u.kept.forEach(function (t) { bits.push("Couldn't undo “" + t.title + "”: " + t.why + "."); });
   return bits.join(" ");
@@ -292,6 +298,8 @@ export function recentList(rows, onPick) {
     b.addEventListener("click", function () { onPick(r); });
     li.hidden = i >= 4;
     li.append(b);
+    var plan = planLine(r);
+    if (plan) li.append(plan);
     ul.append(li);
   });
   s.append(ul);

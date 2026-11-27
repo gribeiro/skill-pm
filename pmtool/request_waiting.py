@@ -12,7 +12,8 @@ No migration: it is worked out from the ``requests`` and
   assistant turned off) is waiting too.
 
 So the status says what the assistant did (``planned``: tasks filed,
-``answered``, ``new``: an instruction, a failure or no assistant), and a
+``answered``, ``new``: an instruction, a goal to plan as a sprint, a
+failure or no assistant), and a
 PM message after it says the PM has seen it: ``pm request reply`` (and
 ``ack``) writes one, and ``pm request close`` writes one when the request
 was still waiting. New information after that (another assistant result,
@@ -78,6 +79,8 @@ def reason(msgs, res, n_tasks, failure, fail_short):
     last = last[-1] if last else None
     if last is not None and last["author"] == "you" \
             and last.get("kind") == "undo":
+        if (last.get("data") or {}).get("withdrawn"):
+            return "the user withdrew the goal, not acknowledged"
         return "the user undid filed tasks, not acknowledged"
     if failure:
         return "assistant failed (%s)" % fail_short.get(failure["reason"],
@@ -85,6 +88,8 @@ def reason(msgs, res, n_tasks, failure, fail_short):
     if last is None:
         return "sent straight to the PM (no assistant)"
     bits = []
+    if res and res.get("goal"):
+        bits.append("goal to plan as a sprint")
     if res and res.get("instructions"):
         bits.append("instruction for the PM")
     if n_tasks:
@@ -110,8 +115,9 @@ def close_note_ids(conn, project, request_id=None):
 
 def is_reply(m, close_notes=()):
     """Whether message ``m`` is a reply the PM wrote (not a close note:
-    ``m["kind"] == "close"`` or its id in ``close_notes``)."""
-    return (m["author"] == "pm" and m.get("kind") != "close"
+    ``m["kind"]`` ``close`` or ``plan`` (``pm request close --sprint``'s
+    record of the plan), or its id in ``close_notes``)."""
+    return (m["author"] == "pm" and m.get("kind") not in ("close", "plan")
             and m["id"] not in close_notes)
 
 

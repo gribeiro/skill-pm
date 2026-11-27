@@ -8,7 +8,8 @@
 //     the smaller slug (so older events pair up too);
 //   - request_update / request_message: one row per meaningful step (asked,
 //     the assistant asked you, filed tasks or answered or left notes, failed,
-//     the PM replied, closed or reopened), not the run bookkeeping (status
+//     the PM replied, closed or reopened; a goal handed to the PM to plan,
+//     then planned as a sprint), not the run bookkeeping (status
 //     working, pid, session, cost), the reply field next to the PM's own
 //     message, the "result" message next to its status change, or your
 //     answers (the assistant's next step is the row);
@@ -52,6 +53,14 @@ export function requestUpdateText(d) {
   var c = d.changes && typeof d.changes === "object" ? d.changes : {};
   var st = c.status, r = d.request, t = c.task_slugs;
   var k = t ? ((t["new"] || []).length - (t.old || []).length) : 0;
+  // pm request close --sprint: a goal planned into a sprint (the sprint's
+  // name as sprint-label.js says it, inline: node tests load this alone).
+  if (d.via === "close" && d.sprint) {
+    var s = String(d.sprint), n = (d.tasks || []).length;
+    return ["Request " + r + " planned as " + (/^\s*sprint\b/i.test(s) ? s : "sprint " + s) + (n ? ": " + tasks(n) : "")];
+  }
+  // A goal result (request_goal.py): handed to the PM to plan.
+  if (d.via === "result" && d.goal) return ["Request " + r + " handed to the PM to plan as a sprint"];
   // pm request close (via: "close"): always its row, even when the status
   // stayed the same (status: the one it closed as).
   if (d.via === "close") return closedText(r, d.status || (st && st["new"]), k);
