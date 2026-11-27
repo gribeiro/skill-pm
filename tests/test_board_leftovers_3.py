@@ -82,6 +82,49 @@ class TestStatusAllLeavesArchivedOut(CLITestCase):
         self.assertNotIn("Archived:", self.ok("status", "--all", "--archived"))
 
 
+class TestBoardEditIsOneTransaction(unittest.TestCase):
+    """A board edit (single or batch) and its board_edit event commit
+    together: when the event can't be written, the edit is rolled back."""
+
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        db.upsert_project(self.conn, "p")
+        db.add_task(self.conn, "p", "a", "A")
+
+    def test_event_and_edit_together(self):
+        from pmtool.routes.tasks import apply_edit
+        t = apply_edit(self.conn, "p", "a", {"priority": "P0", "status": "review"}, {"batch": "b1"})
+        self.assertEqual((t["priority"], t["status"]), ("P0", "review"))
+        (ev,) = db.list_events(self.conn, "p", task_id=t["id"], limit=1)
+        self.assertEqual(ev["kind"], "board_edit")
+        self.assertEqual(ev["data"]["fields"], {"priority": "P0", "status": "review"})
+        self.assertEqual(ev["data"]["changes"]["status"], {"old": "backlog", "new": "review"})
+        self.assertEqual((ev["data"]["source"], ev["data"]["batch"]), ("local-board", "b1"))
+        # Nothing changed: no event.
+        n = len(db.list_events(self.conn, "p", limit=100))
+        apply_edit(self.conn, "p", "a", {"priority": "P0"})
+        self.assertEqual(len(db.list_events(self.conn, "p", limit=100)), n)
+
+    def test_a_failed_event_rolls_the_edit_back(self):
+        from unittest import mock
+        from pmtool.routes.tasks import apply_edit
+        real = db._log
+
+        def failing(conn, project, kind, *a, **k):
+            if kind == "board_edit":
+                raise RuntimeError("disk full")
+            return real(conn, project, kind, *a, **k)
+
+        with mock.patch.object(db, "_log", failing):
+            with self.assertRaises(RuntimeError):
+                apply_edit(self.conn, "p", "a", {"priority": "P0"})
+        t = db.get_task(self.conn, "p", "a")
+        self.assertNotEqual(t["priority"], "P0")
+        self.assertEqual([e["kind"] for e in db.list_events(self.conn, "p", limit=100)
+                          if e["kind"] in ("update", "board_edit")], [])
+
+
 def load_shots():
     spec = importlib.util.spec_from_file_location("board_shots", ROOT / "scripts" / "board_shots.py")
     shots = importlib.util.module_from_spec(spec)

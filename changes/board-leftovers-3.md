@@ -20,3 +20,6 @@
   ending a line with its separator; and `pm status --all` leaves archived
   done tasks out of its counts like `pm status` (a new "Archived: N done
   tasks left out" line; `--archived` counts them).
+- Board edits: a task's change and its `board_edit` event (single edits and
+  each task of a batch) are now written in one transaction
+  (`db.update_task(..., also_log=(kind, data_fn))`).
