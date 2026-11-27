@@ -4,3 +4,4 @@
 - Board header: the Triage link shows its word from 1440 px (1600 px on touch screens), where Inbox and Requests show theirs (`static/css/491-header-triage-word.css`).
 - Activity feed: accepting a triage item is one row ("accepted ... from triage as T"), not also "Added T": the task_add a triage accept logs carries `via: "triage_accept"` (`db.add_task(via=)`), and feed-rows.js leaves it out. The task sheet and `pm log` still list it.
 - Activity feed: marking a triage item a duplicate is one row, not also the comment it copies onto the task: that comment_add carries `via: "triage_duplicate"` (`comments.add_comment(via=)`). The comment itself still shows in the task's thread.
+- Activity feed: no "Pushed main" row after every merge (the merge row tells it); a failed push and "Auto-push resumed" still show.

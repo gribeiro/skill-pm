@@ -213,6 +213,15 @@ class TestFeedTwins(unittest.TestCase):
                          [2])
 
 
+    def test_a_merge_and_its_push_are_one_row(self):
+        rows = run_feed([ev(1, "merge", {"into": "main", "merge_sha": "abc1234"}, "alpha"),
+                         ev(2, "push", {"branch": "main", "remote": "origin", "merge_sha": "abc1234"}, "alpha"),
+                         ev(3, "push_failed", {"branch": "main", "remote": "origin", "error": "rejected"}, "alpha"),
+                         ev(4, "push_resumed", {})])
+        self.assertEqual([r[0] for r in rows if r[1]], [1, 3, 4])
+        self.assertTrue(rows[2][2].startswith("Push of main to origin failed"), rows[2][2])
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
