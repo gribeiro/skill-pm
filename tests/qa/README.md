@@ -34,6 +34,7 @@ machine):
 | `test_board_pages_s10.py` | `-p 'test_board_pages_s10.py'` | Chrome | ~3-5 min |
 | `test_board_pages_s11.py` | `-p 'test_board_pages_s11.py'` | Chrome | ~8 min |
 | `test_security_s11.py` | `-p test_security_s11.py` | git, python3; Chrome for `BoardInChrome` (skips without) | ~7 min |
+| `test_security_s12.py` | `-p test_security_s12.py` | git, python3 | ~20 s |
 
 One test or class of a module: add `-k NAME` (repeatable), e.g.
 `-p test_security_s11.py -k PlantedKeys -k DoctorSecrets` (no Chrome
@@ -81,6 +82,7 @@ class), `-p test_board_s11.py -k test_triage_and_inbox_words_agree`.
 | `test_board_s11.py` | Sprint 11 board core in headless Chrome: the card peek (keyboard, Space held), closed-sprint leftovers (/squads header, All projects, long names), board-leftovers-3 and first-fix-batch items, no BrokenPipe tracebacks, touch header with 2- and 3-digit counts, tag ellipsis, board-leftovers-4 items, phone re-test (every tab and layout), ResizeObserver notice. Report: `docs/qa/sprint-11/board-core.md`. |
 | `test_board_pages_s11.py` | Sprint 11 pages in headless Chrome: Settings button order (every row), the Ask box Tab trap, header words at 1024-1600 mouse/touch, touch header, Inbox follow-ups, feed noise, the Requests panel, auto-refresh re-tests (idle pages, typed text, the note in every modal), 11 pages x 3 widths x 2 themes, accessibility of the new pages. Report: `docs/qa/sprint-11/board-pages.md`. |
 | `test_security_s11.py` | Sprint 11 secret masking, adversarial: one test per planted fake key (about 120 agent-writable paths x key variants: task fields, comments, triage, sprint updates, runs, escalations, request assistant, labels/slugs/branches/sprint/view/model/squad/template/prefs fields, commit subjects, transcripts across block, page and live-tail boundaries), searched in every CLI output (text and `--json`), every API route, the server log, the raw `pm.db`/`-wal` bytes, every table and event, archives and files; the user's own text (stored as typed, warned, events masked); over-masking samples; `pm doctor secrets` (and `--fix`); the board in Chrome (DOM, attributes, inputs, AX tree). Report: `docs/qa/sprint-11/security.md`. |
+| `test_security_s12.py` | Sprint 12 security, adversarial: the board write token (every write route of the route table without / with a wrong, stale or other server's token, header and method variants, token in query/cookie/body, Origin/Host tricks, cross-site simple requests, keep-alive reuse, leaks in GET routes, errors, static files, logs, events, DB, files and `pm serve --ensure/--status`, randomness) and the new masking rules (task-text and transcript maskers on ~130 attack and ordinary-text cases, the identifier refusal through every CLI update path and the board API, doctor on raw identifier rows). `QA_S12_STRICT=1` (or `scripts/qa/s12_security_strict.py`) runs the bugs' expected failures as plain tests. Report: `docs/qa/sprint-12/security.md`. |
 
 ## Harness and helper scripts (`scripts/qa/`)
 
@@ -112,6 +114,9 @@ class), `-p test_board_s11.py -k test_triage_and_inbox_words_agree`.
 | `s11_pages_probe.py` | `python3 scripts/qa/s11_pages_probe.py OUTDIR WHAT...` (`tabs:PATH[:N]`, `tabto:PATH:SEL[:THEME]`, `js:PATH:EXPR`, `shot:PATH:W[:THEME[:touch]]`). |
 | `s11_pages_copy_shots.py` | Copies the pages shots into `docs/qa/shots/sprint-11/pages/`. |
 | `run_modules.py` | `python3 scripts/qa/run_modules.py OUTDIR test_a.py [test_b.py ...]`: runs the modules one after another (cwd = the checkout the script is in, so imports resolve there), one log per module in `OUTDIR`, and a line per module (ran, failures, errors, skipped, expected failures, unexpected successes, seconds) in `OUTDIR/summary.txt`. |
+| `s12_security_lib.py` | Sprint 12 security harness: `text_cases()` (masking attack and ordinary-text cases), `visible()` (text as a reader sees it), `Server` (`pm serve --port 0` with a raw-socket client: exact headers, methods, Host), `fill(route)` (a concrete path for each route of the table), `db_state()`. `python3 scripts/qa/s12_security_lib.py text\|transcript` prints the masking matrix. |
+| `s12_security_probe.py` | `python3 scripts/qa/s12_security_probe.py idents`: what the identifier check finds in ordinary and secret-holding identifiers (in-process). |
+| `s12_security_strict.py` | `python3 scripts/qa/s12_security_strict.py OUTFILE [-k PATTERN]`: runs `test_security_s12.py` with `QA_S12_STRICT=1`. |
 
 **Board writes need the page token** (since mask-gaps-s11-b, 2e6bb7b):
 every write (any method but GET under `/api/`) sends `X-PM-Token`, else
