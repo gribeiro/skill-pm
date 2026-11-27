@@ -17,7 +17,6 @@ html.view-plugin #needs,
 html.view-plugin #sprint-wrap,
 html.view-plugin #squad-wrap,
 html.view-plugin #closed-wrap,
-html.view-plugin .lane-bar,
 html.view-plugin .new-task-fab { display: none !important; }
 
 .plugin-page { padding-block: var(--space-6) var(--space-12); min-width: 0; overflow-wrap: anywhere; }
@@ -30,5 +29,6 @@ html.view-plugin .new-task-fab { display: none !important; }
 header.top .views a.plugin-nav { white-space: nowrap; }
 header.top .views a.plugin-nav.plugin-nav-nofit { display: none; }
 @media (max-width: 640px) {
+  html.view-plugin .lane-bar { display: none !important; }
   .plugin-page { padding-top: var(--space-3); }
 }
