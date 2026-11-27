@@ -18,6 +18,8 @@
   pointer-events: none; overflow-wrap: anywhere;
 }
 .peek[hidden] { display: none; }
+/* Pinned, it is a manual popover (top layer): undo the UA's centring. */
+.peek[popover] { inset: auto; margin: 0; height: auto; }
 .peek > * { flex: none; min-width: 0; margin: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .peek:not([hidden]) { animation: peek-in var(--dur-fast) var(--ease-out); }
