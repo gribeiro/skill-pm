@@ -170,7 +170,10 @@ class TestEnsureRestartsStale(EnsureTestCase):
         first = self.ensure()
         with mock.patch.object(server, "code_fingerprint",
                                return_value="0" * 12):
-            rc, out, err = self.run_pm("serve", "--ensure")
+            # The recorded server's port: were it ever forgotten, the
+            # default 8765 would mean the user's own board.
+            rc, out, err = self.run_pm("serve", "--ensure", "--port",
+                                       str(first["port"]))
         self.assertEqual(rc, 0, err)
         self.assertEqual(out.strip(), first["url"])  # stdout: just the URL
         self.assertIn("restarted the board server", err)

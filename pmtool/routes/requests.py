@@ -1,6 +1,6 @@
 """``/api/requests``: Ask the PM (``pmtool.assistant``)."""
 
-from pmtool import assistant, db, text_mask
+from pmtool import assistant, db, requests_store, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -24,13 +24,31 @@ def _rid(req):
 
 @route("GET", "requests", query="project=", doc="""the project's requests,
        newest first (at most 50): {project, requests: [{id, body, status,
-       phase, label, created, updated, cost_usd, tasks, ...}], settings}""")
+       phase, label, created, updated, cost_usd, tasks, ...}], settings,
+       older: {count, need_you}} (``older``: the requests past the 50, and
+       how many of them wait on your answer or failed)""")
 def list_requests(req):
     p = _project(req, req.query.get("project", ""))
     rows = [assistant.row(v) for v in assistant.list_views(
         req.conn, p, **_ctx(req))]
     return {"project": p, "requests": rows,
-            "settings": assistant.settings(req.conn, p)}
+            "settings": assistant.settings(req.conn, p),
+            "older": _older(req, p)}
+
+
+# The phases the board's Requests button counts (requests.js attention()).
+NEED_YOU = ("waiting", "failed")
+
+
+def _older(req, p):
+    """The requests the list leaves out, so the button's count covers every
+    request, as the Inbox does. Read as they are (no reconcile): a run
+    still going is not counted either way."""
+    rest = requests_store.list_requests(req.conn, p)[assistant.LIST_LIMIT:]
+    need = sum(1 for r in rest if assistant.view(
+        req.conn, p, r["id"], reconcile_first=False,
+        **_ctx(req))["phase"] in NEED_YOU)
+    return {"count": len(rest), "need_you": need}
 
 
 @route("POST", "requests", doc="""{project, body, assistant?}: file a

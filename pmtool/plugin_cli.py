@@ -659,6 +659,13 @@ def cmd_doctor(ctx, args):
             warn(p, "installed in several places (%s); %s is the one used"
                  % (", ".join(c.origin for c in _usable(_candidates(k, name))),
                     p.origin))
+    # Board keys the board uses itself (pmtool/plugins/keys.py).
+    from pmtool.plugins import keys as keys_mod
+    reserved = keys_mod.reserved_keys()
+    for name, p in sorted(k.plugins.items()):
+        if name in wanted and p.manifest is not None:
+            for msg in keys_mod.clashes(p.manifest, p.root, reserved):
+                problem(p, "key_clash", msg)
     conflicts = _conflicts(k, wanted, builtins)
     for c in conflicts:
         problems.append({"plugin": c["plugins"][-1], "origin": None,

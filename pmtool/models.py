@@ -29,7 +29,7 @@ Standard library only.
 
 import re
 
-from pmtool import db
+from pmtool import db, text_mask
 from pmtool.storage import (GLOBAL_PROJECT, MAX_JSON, check_choice,
                             dump_json, load_json)
 
@@ -42,6 +42,8 @@ _ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
 _RUNNER_RE = re.compile(r"^[a-z0-9._-]{0,32}$")
 _URL_RE = re.compile(r"^https?://[^\s]{1,500}$")
 _MAX_MODEL_ID = 200
+_WHAT = {"model_id": "model id", "base_url": "model base URL",
+         "api_key_env": "model key variable", "runner": "model runner"}
 
 
 def check_name(name):
@@ -49,7 +51,7 @@ def check_name(name):
     if not isinstance(name, str) or not _NAME_RE.match(name):
         raise ValueError("invalid model name %r: 1-64 characters of "
                          "A-Z, a-z, 0-9, '.', '_', ':' and '-'" % (name,))
-    return name
+    return text_mask.check_identifier("model name", name)
 
 
 def _clean(fields):
@@ -62,6 +64,7 @@ def _clean(fields):
         elif k == "options":
             if not isinstance(v, dict):
                 raise ValueError("model options must be a JSON object")
+            text_mask.check_identifier("model option", v)
             out[k] = dump_json("model options", v, MAX_JSON)
         else:
             if v is None:
@@ -76,7 +79,7 @@ def _clean(fields):
                   "runner": bool(_RUNNER_RE.match(v))}[k]
             if not ok:
                 raise ValueError("invalid model %s %r" % (k, v))
-            out[k] = v
+            out[k] = text_mask.check_identifier(_WHAT[k], v)
     return out
 
 

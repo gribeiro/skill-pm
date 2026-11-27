@@ -33,7 +33,7 @@ import shlex
 import threading
 import time
 
-from pmtool import cli, db, gitops
+from pmtool import cli, db, gitops, text_mask
 from pmtool.gitops import GitError
 
 GIT_TIMEOUT = 5.0     # seconds per git call
@@ -190,8 +190,11 @@ def _commits(repo, rng):
     for line in out.splitlines():
         parts = line.split("\0")
         if len(parts) == 3:
+            # Agents write commit messages and git history can't be
+            # rewritten: masked when read (pmtool/secret_columns.EXTERNAL).
             commits.append({"sha": parts[0], "short": parts[0][:7],
-                            "subject": parts[1], "time": parts[2]})
+                            "subject": text_mask.mask_text(parts[1]),
+                            "time": parts[2]})
     return commits
 
 
@@ -277,7 +280,8 @@ def _fill(conn, project, t, repo, branch, merge, out):
     if merge and full:
         line = gitops.run_git(repo, "log", "-1", "--format=%s%x00%cI", full, "--")
         subject, _, when = line.partition("\0")
-        out["merge"].update(sha=full, short=full[:7], subject=subject,
+        out["merge"].update(sha=full, short=full[:7],
+                            subject=text_mask.mask_text(subject),
                             time=when, found=True)
     rq = shlex.quote(repo)
     if full and (t["status"] == "done" or not exists):

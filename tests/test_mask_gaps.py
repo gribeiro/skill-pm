@@ -1,0 +1,544 @@
+"""The masking gaps QA found in Sprint 11 (mask-gaps-s11), closed:
+
+* identifier-like fields (slugs, labels, branch names, sprint, view and
+  squad names, squad scopes, view definitions, model fields, pref keys)
+  refuse a secret; pref values are masked; commit subjects read from git
+  are masked when read (pmtool/secret_columns.py, text_mask.check_identifier);
+* more formats: AWS secret access keys, URL passwords, ``?token=`` values,
+  ``password=`` assignments with a random-looking value, more provider
+  keys, two private-key body lines alone (pmtool/mask_rules.py);
+* splitting: zero-width and other format characters, full-width forms,
+  backslash-newline, ``\\uXXXX`` and ``%XX`` escapes (mask_rules.normalised).
+
+Every fake key is built from parts at run time, so no file holds one.
+Ordinary text stays as written (negative cases per rule), and masking
+stays linear on a 300 KB single-token input.
+"""
+import hashlib
+import json
+import os
+import sqlite3
+import time
+import unittest
+from unittest import mock
+
+from pmtool import (db, doctor_cli, gitlinks, gitops, mask_rules, models,
+                    prefs, squads, text_mask, transcript_mask as tm, views)
+from tests.test_cli import CLITestCase
+from tests.test_gitops import commit, git, init_repo
+
+ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+B64 = ALNUM + "+/"
+UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+HEX = "0123456789abcdef"
+
+
+def rand(tag, n, alphabet=ALNUM):
+    """``n`` characters of ``alphabet``, fixed per ``tag``, mixing classes
+    like a real key."""
+    out, i = [], 0
+    while len(out) < n:
+        for b in hashlib.sha256(("%s/%d" % (tag, i)).encode()).digest():
+            if len(out) < n:
+                out.append(alphabet[b % len(alphabet)])
+        i += 1
+    s = "".join(out)
+    if alphabet in (ALNUM, B64) and n >= 8:
+        s = "Q7" + s[2:-2] + "z9"
+    return s
+
+
+def akia(tag):
+    return "AK" + "IA" + "Q7" + rand(tag, 14, UPPER)
+
+
+def aws_secret(tag):
+    return "Ab/" + rand(tag, 37, B64)
+
+
+def provider_keys():
+    """{kind: a fake key of that kind}."""
+    return {
+        "Stripe key": "sk" + "_live_" + rand("stripe", 24),
+        "Stripe restricted key": "rk" + "_live_" + rand("rk", 24),
+        "Stripe test key": "sk" + "_test_" + rand("sktest", 24),
+        "GitLab token": "gl" + "pat-" + rand("glpat", 20),
+        "GitHub OAuth": "gh" + "o_" + rand("gho", 36),
+        "GitHub server": "gh" + "s_" + rand("ghs", 36),
+        "Slack app token": "xa" + "pp-1-" + rand("xapp", 30, UPPER + "-"),
+        "Slack webhook": "https://hooks.slack" + ".com/services/T" +
+                         rand("t", 8, UPPER) + "/B" + rand("b", 8, UPPER) +
+                         "/" + rand("hook", 24),
+        "Google OAuth": "ya" + "29." + rand("ya29", 40),
+        "OpenAI project key": "sk-" + "proj-" + rand("proj", 48),
+        "Anthropic key": "sk-" + "ant-api03-" + rand("ant", 80),
+        "npm token": "np" + "m_" + rand("npm", 36),
+        "PyPI token": "py" + "pi-AgEIcHlwaS5vcmc" + rand("pypi", 60),
+        "SendGrid key": "S" + "G." + rand("sg1", 22) + "." + rand("sg2", 43),
+        "Twilio key": "S" + "K" + rand("twilio", 32, HEX),
+        "DigitalOcean token": "do" + "p_v1_" + rand("do", 64, HEX),
+        "Hugging Face token": "h" + "f_" + rand("hf", 34),
+    }
+
+
+def pem_body(tag, n):
+    return [rand("%s/%d" % (tag, i), 64, B64) for i in range(n)]
+
+
+MASKERS = (("task text", text_mask.mask_text), ("transcript", tm.mask))
+
+
+class Formats(unittest.TestCase):
+    def check(self, text, secret, want=None):
+        for name, mask in MASKERS:
+            with self.subTest(masker=name, text=text[:50]):
+                out = mask(text)
+                self.assertNotIn(secret, out)
+                if want is not None:
+                    self.assertEqual(out, want)
+
+    def test_aws_credentials_file(self):
+        s = aws_secret("ini")
+        ini = ("[default]\naws_access_key_id = %s\naws_secret_access_" +
+               "key = %s\nregion = eu-west-1") % (akia("ini"), s)
+        self.check(ini, s, "[default]\naws_access_key_id = [masked]\n"
+                           "aws_secret_access_key = [masked]\n"
+                           "region = eu-west-1")
+        self.assertIn("AWS secret key", text_mask.kinds(ini))
+        # env style, JSON, and a CSV row next to the key id
+        self.check("AWS_SECRET_ACCESS_" + "KEY=" + s, s)
+        self.check(json.dumps({"SecretAccessKey": s,
+                               "AccessKeyId": akia("j")}), s)
+        self.check("%s,%s" % (akia("csv"), s), s)
+
+    def test_url_password(self):
+        pw = rand("dburl", 20)
+        url = "DATABASE_URL=postgres://qa_admin:%s@db.example.com:5432/app"
+        self.check(url % pw, pw, url % "[masked]")
+        self.assertEqual(text_mask.kinds(url % pw), ["URL password"])
+
+    def test_url_query_token(self):
+        tok = rand("query", 32)
+        self.check("https://api.example.com/v1/items?tok" + "en=" + tok +
+                   "&page=2", tok, "https://api.example.com/v1/items?token="
+                   "[masked]&page=2")
+
+    def test_password_assignments(self):
+        pw = rand("envpw", 24)
+        self.check("DB_PASS" + "WORD=" + pw, pw, "DB_PASSWORD=[masked]")
+        self.check("db_password = " + pw, pw)
+        self.check("password: " + pw, pw)
+        body = json.dumps({"db": {"user": "app", "pass" + "word": pw}})
+        out = text_mask.mask_text(body)
+        self.assertNotIn(pw, out)
+        self.assertEqual(json.loads(out)["db"],
+                         {"user": "app", "password": "[masked]"})
+
+    def test_provider_keys(self):
+        for kind, key in provider_keys().items():
+            with self.subTest(kind=kind):
+                self.check("use " + key + " now", key, "use [masked] now")
+                self.assertTrue(text_mask.kinds(key))
+
+    def test_two_key_lines_alone(self):
+        a, b = pem_body("pair", 2)
+        for text in ("%s\n%s" % (a, b), "%s\n%s\n" % (a, b),
+                     "sed -n 4,5p key.pem\n%s\n%s\n$ " % (a, b)):
+            self.check(text, a[8:28])
+            self.check(text, b[8:28])
+
+
+class NotOverMasked(unittest.TestCase):
+    """Negative cases for every new rule."""
+
+    ORDINARY = [
+        # git SHAs, UUIDs, hashes, also next to an AWS key id's name
+        "aws_access_key_id is read from 973c47a1d2e3f4a5b6c7d8e9f0a1b2c3d4e"
+        "5f6a7",
+        "commit 41ed06408e468a7365cc628ee038a529f3baa3c6 (aws docs)",
+        "session 3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c resumed",
+        # placeholders in docs
+        "keys look like sk-ant-api03-… or sk-ant-api03-... (see docs)",
+        "the Stripe key starts with sk" + "_live_ and is 32+ characters",
+        "hf_hub_download, npm_config_cache, SK_FLAGS, glpat- prefix",
+        # URLs with no password, or a placeholder one
+        "ssh://git@github.com/acme/app.git and https://user@host/path",
+        "postgres://user:password@localhost/db",
+        "postgres://app:${DB_PASS}@db:5432/app and mysql://root:<pw>@h/x",
+        "https://example.com/docs?page=2&sort=desc#tokens",
+        "GET /api/items?token=<token>&key=abc",
+        # assignments whose value is not random
+        "password=<yours>; password=$DB_PASSWORD; password: changeme",
+        "DB_PASSWORD=/run/secrets/db_password",
+        "PM_DB=/tmp/x CHECK_JOBS=4 PM_SECRETS=file KEY_RUN=16",
+        "secret_key = settings.SECRET_KEY",
+        "token=GH_TOKEN_NAME api_key: none secret: my-app-secret-name",
+        "The token is refreshed every hour; the secret is in the vault.",
+        "password_min_length: 12, token_ttl=3600",
+        # a longer word that contains a secret word is not its name
+        "?author=johnsmith12345&design=abcdef123456 tokenizer: "
+        "bertBase12345x secretary=Q7abcdefghij9",
+        # base64 that is not two lone key lines
+        "\n".join(("%064x" % (i * 7919)) for i in range(1, 3)),
+        "\n".join(rand("b76/%d" % i, 76, B64) for i in range(2)),
+        # MIME base64 (76 per line) is not a key body (64 or 70)
+        "\n".join(rand("mime/%d" % i, 76, B64) for i in range(6)),
+        "-----BEGIN CERTIFICATE-----\n" + "\n".join(pem_body("cert", 2)) +
+        "\n-----END CERTIFICATE-----",
+        "fixture: " + rand("fix", 64, B64),
+        # ordinary Unicode and escapes
+        "Résumé → naïve café; 100% done; C:\\Users\\me\\",
+        "export X=1 \\\n  Y=2",
+    ]
+
+    def test_ordinary_text(self):
+        for t in self.ORDINARY:
+            with self.subTest(text=t[:50]):
+                self.assertEqual(text_mask.mask_text(t), t)
+                self.assertEqual(text_mask.kinds(t), [])
+
+    def test_random_value(self):
+        self.assertTrue(mask_rules.random_value(rand("rv", 16)))
+        self.assertTrue(mask_rules.random_value("hunter2hunter2"))
+        for v in ("file", "/tmp/some/long/path", "settings.SECRET_KEY",
+                  "MY_SECRET_NAME", "refreshed-every-hour", "<token>",
+                  "${{ secrets.TOKEN }}", "$DB_PASSWORD", "changeme123456",
+                  "your-password-here", "xxxxxxxxxxxxxxxx", "123456789012"):
+            with self.subTest(v=v):
+                self.assertFalse(mask_rules.random_value(v))
+
+
+class Evasion(unittest.TestCase):
+    """A key split by invisible characters or escapes is still masked;
+    the span masked is the one in the original text."""
+
+    KEY = "sk-" + "ant-api03-" + rand("zw", 80)
+
+    def split(self, sep, at=19):
+        return self.KEY[:at] + sep + self.KEY[at:]
+
+    def check(self, text):
+        for name, mask in MASKERS:
+            with self.subTest(masker=name, text=repr(text[:30])):
+                out = mask("before " + text + " after")
+                self.assertEqual(out, "before [masked] after")
+
+    def test_format_characters(self):
+        for sep in ("\u200b", "\u200c", "\u200d", "\u2060", "\ufeff",
+                    "\u00ad", "\u200e", "\u202e", "\u2066"):
+            self.check(self.split(sep))
+        self.check(self.split("\u200b\u200b", 6))   # QA's case: after 6
+
+    def test_full_width_and_escapes(self):
+        fw = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c
+                     for c in self.KEY[:10]) + self.KEY[10:]
+        self.check(fw)
+        self.check(self.split("\\\n"))
+        self.check(self.KEY.replace("-", "\\u002d"))
+        self.check(self.KEY.replace("-", "%2D"))
+        self.check(self.split("\\u200b"))
+
+    def test_lookalikes_are_out_of_reach(self):
+        # A Cyrillic letter in the prefix: not a usable key, kept as
+        # written (docs/storage.md lists what masking can't catch).
+        look = "AK" + "I\u0410" + rand("look", 16, UPPER)
+        self.assertEqual(text_mask.mask_text(look), look)
+
+    def test_mapping_keeps_the_rest(self):
+        text = "caf\u00e9 \u200b" + self.split("\u200b") + " na\u00efve \u2192"
+        self.assertEqual(text_mask.mask_text(text),
+                         "caf\u00e9 \u200b[masked] na\u00efve \u2192")
+
+
+class EventDataKeys(unittest.TestCase):
+    def test_dict_keys_are_masked(self):
+        aws = akia("evkey")
+        ghp = "gh" + "p_" + rand("evkey", 36)
+        out = text_mask.mask_value({"changes": {"options": {
+            aws: 1, ghp: 2, "temperature": 0.2}}})
+        self.assertEqual(out, {"changes": {"options": {
+            "[masked]": 1, "[masked]2": 2, "temperature": 0.2}}})
+
+
+class Performance(unittest.TestCase):
+    """Masking runs on every write and transcript page: linear, also on
+    a 300 KB single token (the earlier quadratic regex)."""
+
+    def timed(self, fn, text):
+        best = None
+        for _ in range(2):
+            t = time.perf_counter()
+            fn(text)
+            d = time.perf_counter() - t
+            best = d if best is None else min(best, d)
+        return best
+
+    def test_large_single_tokens(self):
+        for name, mk in (("url-safe", lambda n: rand("perf", n, ALNUM + "-_")),
+                         ("base64", lambda n: rand("perf", n, B64)),
+                         ("key=", lambda n: "password=" * (n // 9)),
+                         ("zero-width", lambda n: "a\u200b" * (n // 2)),
+                         ("escapes", lambda n: "%41" * (n // 3))):
+            small, big = mk(75_000), mk(300_000)
+            for mname, mask in MASKERS:
+                with self.subTest(input=name, masker=mname):
+                    a = self.timed(mask, small)
+                    b = self.timed(mask, big)
+                    self.assertLess(b, 2.0)
+                    # 4x the input: about 4x the time; quadratic is 16x
+                    self.assertLess(b, max(a, 0.01) * 9)
+
+
+class Identifiers(CLITestCase):
+    """Identifier-like fields refuse a secret (as an agent runs pm), with
+    a message that never shows it; nothing is stored."""
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"PM_AGENT": "1", "PM_HOME":
+                                           os.path.join(self.tmp, "home")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.repo = self.make_repo("demo")
+        self.P = ("-p", "demo", "--repo", self.repo)
+        self.ok(*self.P, "project", "set", "--goal", "g")
+        self.ok(*self.P, "task", "add", "t", "T")
+
+    def refused(self, secret, *argv):
+        rc, out, err = self.run_pm(*self.P, *argv)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("looks like it contains a secret", err)
+        self.assertNotIn(secret, out + err)
+        conn = sqlite3.connect(self.dbfile)
+        dump = "\n".join(conn.iterdump())
+        conn.close()
+        self.assertNotIn(secret, dump)
+        self.assertNotIn(secret.lower(), dump)
+
+    def test_qa_steps(self):
+        ghp = "gh" + "p_" + rand("ghp", 36)
+        proj = "sk-" + "proj-" + rand("proj", 48)
+        aws = akia("slug")
+        self.refused(ghp, "task", "move", "t", "in_progress", "--branch",
+                     "pm/s11-" + ghp)
+        self.refused(proj, "sprint", "add", "Sprint " + proj)
+        self.refused(ghp, "view", "add", "by search", "--definition",
+                     json.dumps({"q": ghp}))
+        self.refused(ghp, "view", "add", "v " + ghp, "--definition", "{}")
+        self.refused(aws, "squad", "add", "ops", "--scope",
+                     "keys/" + aws + "/**")
+        self.refused(proj, "model", "add", "m1", "--provider",
+                     "openai-compatible", "--model-id", "m-" + proj)
+        goog = "AI" + "za" + rand("aiza", 35)
+        self.refused(goog, "model", "add", "m2", "--provider",
+                     "openai-compatible", "--model-id", "m2", "--base-url",
+                     "https://llm.example.com/v1?key=" + goog)
+        ant = "sk-" + "ant-api03-" + rand("ant", 80)
+        self.refused(ant, "model", "add", "m3", "--provider",
+                     "openai-compatible", "--model-id", "m3", "--option",
+                     "note=" + ant)
+        self.refused(aws, "model", "add", "m4", "--provider",
+                     "openai-compatible", "--model-id", "m4", "--option",
+                     aws + "=1")
+        low = aws.lower()
+        self.refused(aws, "task", "add", low, "x")
+        self.refused(aws, "task", "add", "t2", "x", "--label", low)
+        # triage accept derives the slug from the title (free text, where
+        # a lowercased id is not a key, so it stays in the item)
+        item = self.j(*self.P, "triage", "add", "Rotate " + low, "--detail",
+                      "d")
+        rc, out, err = self.run_pm(*self.P, "triage", "accept",
+                                   str(item["id"]))
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("this slug looks like it contains a secret", err)
+        conn = db.connect()
+        self.assertEqual([t["slug"] for t in db.list_tasks(conn, "demo")],
+                         ["t"])
+        conn.close()
+        # ordinary identifiers still work
+        self.ok(*self.P, "task", "move", "t", "in_progress", "--branch",
+                "pm/t")
+        self.ok(*self.P, "task", "add", "asia-pacific-rollout", "x",
+                "--label", "aws")
+
+    def test_storage_functions(self):
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        aws = akia("fn")
+        for fn in (lambda: db.add_task(conn, "demo", aws.lower(), "x",
+                                       writer=text_mask.USER),
+                   lambda: db.clean_label(aws.lower()),
+                   lambda: db.upsert_project(conn, "demo", base="pm/" + aws),
+                   lambda: views.check_view_name("v " + aws),
+                   lambda: views.clean_definition({"q": aws}),
+                   lambda: squads.add_squad(conn, "demo", "s", scope=[aws]),
+                   lambda: models.check_name("m-" + aws),
+                   lambda: models.add_model(conn, "mm", "command",
+                                            runner="r", model_id=aws),
+                   lambda: prefs.check_key("k." + aws.lower())):
+            with self.assertRaises(text_mask.SecretLike) as cm:
+                fn()
+            self.assertNotIn(aws.lower(), str(cm.exception).lower())
+
+    def test_board_api_refuses_with_a_message(self):
+        import http.client
+        import threading
+        from pmtool import server
+        srv = server.BoardServer("127.0.0.1", 0)
+        srv.quiet = True
+        th = threading.Thread(target=srv.serve_forever, args=(0.05,),
+                              daemon=True)
+        th.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(),
+                                 th.join(5)))
+        low = akia("board").lower()
+        for path, body in (("/api/tasks/demo/t", {"labels": [low]}),
+                           ("/api/tasks", {"project": "demo", "slug": low,
+                                           "title": "x"})):
+            c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+            c.request("POST", path, json.dumps(body), {
+                "Host": "127.0.0.1:%d" % srv.port,
+                "Content-Type": "application/json"})
+            r = c.getresponse()
+            data = r.read().decode()
+            c.close()
+            with self.subTest(path=path):
+                self.assertEqual(r.status, 400, data)
+                self.assertIn("looks like it contains a secret", data)
+                self.assertNotIn(low, data.lower())
+
+    def test_pref_values_are_masked(self):
+        proj = "sk-" + "proj-" + rand("pref", 48)
+        out = self.ok(*self.P, "prefs", "set", "board.note", "pref " + proj)
+        self.assertNotIn(proj, out)
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        self.assertEqual(prefs.get_pref(conn, "board.note", "demo"),
+                         "pref [masked]")
+
+
+class GitData(unittest.TestCase):
+    """Commit subjects are read from git (history can't be rewritten):
+    masked when read, in the git links and in pm review."""
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = os.path.realpath(self._tmp.name)
+        env = mock.patch.dict(os.environ, {
+            "PM_DB": os.path.join(tmp, "pm.db"),
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+        gitlinks.clear_cache()
+        self.addCleanup(gitlinks.clear_cache)
+        self.repo = init_repo(os.path.join(tmp, "demo"))
+        commit(self.repo, "README", "hi\n", "init")
+        git(self.repo, "checkout", "-q", "-b", "pm/leak")
+        self.key = "sk-" + "proj-" + rand("commit", 48)
+        commit(self.repo, "a.txt", "a\n", "Add config with " + self.key)
+        git(self.repo, "checkout", "-q", "main")
+
+    def test_git_links_and_review(self):
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        db.upsert_project(conn, "demo", base="main")
+        db.add_task(conn, "demo", "leak", "Leak")
+        d = gitlinks.task_code(conn, "demo", "leak", self.repo)
+        self.assertEqual([c["subject"] for c in d["commits"]],
+                         ["Add config with [masked]"])
+        ghp = "gh" + "p_" + rand("branchname", 36)
+        git(self.repo, "branch", "pm/s11-" + ghp)
+        o = gitops.orient(self.repo)
+        self.assertNotIn(ghp, json.dumps(o))
+        self.assertIn("pm/s11-[masked]", [b["name"] for b in o["pm_branches"]])
+        r = gitops.review(self.repo, "main", "pm/leak")
+        self.assertNotIn(self.key, json.dumps(r))
+        self.assertTrue(r["log"][0].endswith("Add config with [masked]"))
+
+
+class TemplateFiles(CLITestCase):
+    """A task template file (an agent can write one in the repo) is
+    masked when read."""
+
+    def test_template_masked_on_read(self):
+        from pmtool import task_templates
+        ghp = "gh" + "p_" + rand("tpl", 36)
+        a, b = pem_body("tplpem", 2)
+        t = task_templates.parse(
+            "---\ndescription: Leaky " + ghp + "\n---\n## Context\n\n" +
+            a + "\n" + b + "\n\n## Done when\n\n- [[the check]]\n",
+            "leaky")
+        dump = json.dumps(task_templates.summary(t, body=True))
+        for s in (ghp, a[8:28], b[8:28]):
+            self.assertNotIn(s, dump)
+        self.assertEqual(t["description"], "Leaky [masked]")
+
+
+class Doctor(CLITestCase):
+    """pm doctor secrets scans the newly covered columns; --fix masks
+    text and leaves identifiers (it says to rename them)."""
+
+    def test_new_columns(self):
+        conn = db.connect()
+        db.upsert_project(conn, "demo")
+        db.add_task(conn, "demo", "t", "T")
+        aws = akia("doc")
+        ghp = "gh" + "p_" + rand("docghp", 36)
+        # stored before the checks existed: written straight into the DB
+        conn.execute("UPDATE tasks SET labels = ? WHERE slug = 't'",
+                     (json.dumps([aws.lower()]),))
+        conn.execute("INSERT INTO sprints (project, name, status, position,"
+                     " created, updated) VALUES ('demo', ?, 'planned', 1,"
+                     " 'x', 'x')", ("Sprint " + ghp,))
+        ghp2 = "gh" + "p_" + rand("docpref", 36)
+        conn.execute("INSERT INTO prefs (scope, project, key, value, "
+                     "updated) VALUES ('project', 'demo', 'board.note', ?,"
+                     " 'x')", (json.dumps("note " + ghp2),))
+        from pmtool import comments
+        body = pem_body("docpem", 26)
+        pem = "\n".join(["-----BEGIN RSA " + "PRIVATE KEY-----"] + body +
+                         ["-----END RSA " + "PRIVATE KEY-----"])
+        comments.add_comment(conn, "demo", "t", "pasted " + pem,
+                             writer=text_mask.USER)
+        ant = "sk-" + "ant-api03-" + rand("docant", 80)
+        conn.execute("UPDATE tasks SET detail = ? WHERE slug = 't'",
+                     ("old text " + ant,))
+        conn.commit()
+        conn.close()
+        rc, out, err = self.run_pm("doctor", "secrets")
+        self.assertEqual(rc, 1, err)
+        self.assertNotIn(ghp, out)
+        self.assertIn("sprints #1 (demo) name: GitHub token (an identifier",
+                      out)
+        self.assertIn("tasks #1 (demo) labels: AWS key id", out)
+        self.assertIn("prefs #1 (demo) value: GitHub token", out)
+        rc, out, err = self.run_pm("--json", "doctor", "secrets", "--fix")
+        doc = json.loads(out)
+        self.assertEqual((rc, doc["fixed"], doc["identifiers"]), (1, 3, 2))
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        self.assertEqual(prefs.get_pref(conn, "board.note", "demo"),
+                         "note [masked]")
+        # no old copy in free pages or the WAL
+        raw = b""
+        for suffix in ("", "-wal"):
+            if os.path.exists(self.dbfile + suffix):
+                with open(self.dbfile + suffix, "rb") as f:
+                    raw += f.read()
+        self.assertNotIn(ghp2.encode(), raw)
+        self.assertNotIn(ant[20:60].encode(), raw)
+        self.assertFalse([x for x in body if x[8:28].encode() in raw])
+
+    def test_every_covered_column_is_scanned(self):
+        from pmtool import secret_columns as sc
+        scanned = {(t, c) for t, texts, jsons, idents in doctor_cli.TABLES
+                   for c in texts + jsons + idents}
+        want = {(t, c) for t, cols in sc.COLUMNS.items()
+                for c, (k, _) in cols.items() if k in (sc.TEXT, sc.IDENT)}
+        self.assertEqual(scanned, want)
+
+
+if __name__ == "__main__":
+    unittest.main()
