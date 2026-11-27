@@ -1,0 +1,92 @@
+/* Simple view (simple-view.js; docs/design/direction.md, Header, "Simple
+   view"). Everything keys off one attribute on <html>, data-simple, which
+   theme.js sets before the first paint and simple-view.js keeps in step.
+   Every rule hides by default and lists what stays, so a chip, a panel or
+   a header button another module or a plugin adds later is hidden too,
+   with no change here. Hidden is display: none, never clipping: out of the
+   Tab order and the accessibility tree.
+     cards        the title, the priority, the sprint and the labels (and
+                  the grip, Move and the bulk-select box, which are how a
+                  card is moved and picked, not information)
+     header row   the mark, the views, the Project, Squad and Sprint
+                  pickers, Filters, Settings, the live dot, the current
+                  page's own button and the Simple view button; Needs you
+                  and Show closed stay while they are on (an active filter
+                  stays in sight)
+     search row   the search box, the "X of Y" count, Clear filters and
+                  the Simple view button
+     main column  the crumb, the empty states, the sprint strip's head line,
+                  the lanes (or list, or rows) and the pages; not the
+                  needs-you strip, the burn-up, sprint updates or the
+                  Activity rail
+   Structural only, on the board's tokens. */
+/* contrast: fg on bg text: the Simple view button at rest */
+/* contrast: accent on accent-soft text: the Simple view button while on */
+/* contrast: accent on bg ui: the Simple view button's border while on */
+
+/* ------------------------------------------------------------ cards */
+:root[data-simple] #board .card > :not(.head, .meta, .bulk-pick),
+:root[data-simple] #board .card > .head > :not(.pri, h3, .bulk-pick),
+:root[data-simple] #board .card > .meta > :not(.labels, .sprint-tag, .drag-handle, .move) { display: none !important; }
+:root[data-simple] #board .card::before { content: none !important; display: none !important; }
+
+/* ------------------------------------------------------------ the header */
+:root[data-simple] header.top > :not(.bar, #filter-row, #notice, #lane-bar),
+:root[data-simple] header.top .bar > :not(h1, .views, .summary, .spacer, label[for="project"], #squad-wrap, #sprint-wrap, .combo-pop, .sr-only, #filters-toggle, #settings-open, #live, #simple-head, #needs[aria-pressed="true"], #closed-wrap:has(input:checked), [aria-current="page"]),
+:root[data-simple] #filter-row > :not(label[for="filter-q"], #filter-q, #filter-count, #filter-clear, #simple-toggle) { display: none !important; }
+
+/* ------------------------------------------------------------ main's column */
+:root[data-simple] main .wrap > :not(#crumb, .empty, #sprint-strip, .board-layout, section[id$="-view"], .plugin-page, #plugins-banner),
+:root[data-simple] #sprint-strip > :not(.sprint-head),
+:root[data-simple] #sprint-strip > .sprint-head > :not(h2, .sprint-status, .sprint-dates, .sprint-count, .closed-note),
+:root[data-simple] main .board-layout > :not(#closed-empty, #board) { display: none !important; }
+/* No rail column: the lanes take the width (as with the rail hidden). */
+:root[data-simple] main .board-layout { display: block; }
+/* The phone's one-line strip without its chevron keeps its height. */
+@media (max-width: 640px) {
+  :root[data-simple] .sprint-strip.compact { min-height: 44px; padding-right: var(--space-4); }
+}
+
+/* ------------------------------------------------------------ the buttons */
+/* A quiet toggle at the control height; while on, the pressed look
+   (--accent-soft), not the header toggles' needs-you purple. */
+.simple-toggle { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5); flex: none; min-height: var(--control-h); padding: 0 var(--space-2); font-size: var(--text-sm); line-height: var(--leading); white-space: nowrap; color: var(--fg); background: transparent; border-color: transparent; border-radius: var(--radius); }
+.simple-toggle:hover { background: var(--lane); border-color: transparent; }
+.simple-toggle[aria-pressed="true"],
+.simple-toggle[aria-pressed="true"]:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: var(--weight-semibold); }
+.simple-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+@media (pointer: coarse) {
+  .simple-toggle { min-height: 44px; min-width: 44px; }
+}
+/* With the Display button hidden, the search row's button keeps the end. */
+:root[data-simple] header.top .filter-row .simple-toggle { margin-left: auto; }
+
+/* The search row's button: from 1024 px, and on a phone in the Filters
+   disclosure (the search row is there), as a full-width row like Display.
+   From 641 to 1023 px the search row keeps its own layout: the header's
+   twin stands in for it. */
+@media (min-width: 641px) and (max-width: 1023px) {
+  header.top .filter-row .simple-toggle { display: none; }
+}
+@media (max-width: 640px) {
+  header.top .filter-row .simple-toggle { order: -1; flex: 1 1 100%; justify-content: flex-start; margin: 0 calc(-1 * var(--space-2)) var(--space-1); min-height: 44px; padding-inline: var(--space-2); font-size: var(--text-md); }
+  :root[data-simple] header.top .filter-row .simple-toggle { margin-left: calc(-1 * var(--space-2)); }
+}
+
+/* The header row's twin: below 1024 px it is in the row while Simple view
+   is on, and (641-1023 px) in the open Filters disclosure while it is off;
+   from 1024 px it shows only while on, on a page without the search row. */
+header.top .bar > #simple-head { display: none; }
+@media (max-width: 1023px) {
+  :root[data-simple] header.top .bar > #simple-head { display: inline-flex; }
+}
+@media (min-width: 641px) and (max-width: 1023px) {
+  header.top.filters-open .bar > #simple-head { display: inline-flex; order: 11; }
+}
+@media (min-width: 1024px) {
+  :root[data-simple] header.top:has(> #filter-row[hidden]) .bar > #simple-head,
+  :root[data-simple].view-plugin header.top .bar > #simple-head { display: inline-flex; }
+}
+@media (max-width: 640px) {
+  header.top .bar > #simple-head { min-height: var(--control-h); padding: var(--space-1) var(--space-2); }
+}

@@ -417,6 +417,9 @@ itself (`css/540-insights.css`):
 | 768-1023 | mark, views (with Insights; touch: not at 768-799), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, theme switch |
 | 641-767 | mark, views (with Insights), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
 | 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, theme switch; Requests is on the Ask the PM button |
+| Simple view on, 1024 px and up | mark, views, pickers, Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, Insights, command button, theme switch, plugin buttons |
+| Simple view on, 641-1023 | mark, views, Filters, "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
+| Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage |
 
 A plugin's header link (`board.navLink`, `static/plugin-pages.js`) is a
 view link that never pushes the row onto a second line: it shows only
@@ -439,6 +442,24 @@ screen readers), the gaps are 8 px and the Views button is capped; below
 1024 px the Label select is capped at 7rem; and in the one-line range the
 search box shrinks first, to 6rem (`css/620-leftovers-s13.css`).
 On a phone it lives in the Filters disclosure.
+
+**Simple view** (`static/simple-view.js`, `css/660-simple-view.css`) is one
+switch, `data-simple` on `<html>` (set by `theme.js` before the first
+paint), that strips the whole board: cards keep the title, priority, sprint
+and labels (plus the grip, Move and the bulk-select box); the header row
+keeps what the table's "Simple view on" rows say; the search row keeps the
+search box, the count and Clear (an active filter stays in sight) and the
+button; main's column keeps the crumb, the sprint strip's head line and the
+lanes, not the needs-you strip, burn-up, sprint updates or the Activity
+rail. Every rule hides by default (`display: none`) and lists what stays, so
+a chip, panel or header button added later is hidden with no change. Its
+button, "Simple view" (`aria-pressed`, key M), is at the end of the search
+row from 1024 px and on a phone (in the Filters disclosure, as a row like
+Display); from 641 to 1023 px the search row is left as it is and the
+header's twin stands in: in the open Filters band while off, in the row
+while on. While on, the twin is in the header row at every width below
+1024 px, and from 1024 px on a page without the search row, so it is always
+in sight. Off, the header row and the search row are exactly as above.
 
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
 the live dot; page links live in the Filters disclosure, except Triage
