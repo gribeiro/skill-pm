@@ -87,13 +87,12 @@ class BoardCase(unittest.TestCase):
                               % json.dumps(sel)))
 
     def no_page_errors(self):
-        # "ResizeObserver loop completed with undelivered notifications" is
-        # Chrome's benign notice (a resize callback changed layout; the
-        # rest is delivered next frame): not a script error. Seen once in
-        # Sprint 10 in test_saved_views.
-        errs = [e for e in self.b.js("window.__qaErrors || []")
-                if not e.startswith("ResizeObserver loop")]
-        self.assertEqual(errs, [])
+        # Sprint 10 ignored "ResizeObserver loop completed with undelivered
+        # notifications" here (seen once in test_saved_views, triage #37).
+        # resizeobserver-loop-warning is fixed (1943a81, qa-fixes-s10-b
+        # 384e0a8), so Sprint 11 QA removed the ignore: every window error
+        # fails the test again.
+        self.assertEqual(self.b.js("window.__qaErrors || []"), [])
 
     def assertNoOverflow(self, what=""):
         o = self.b.js("__qa.overflow()")
@@ -571,18 +570,30 @@ class BoardCore(BoardCase):
         b = self.fresh("/inbox")
         b.wait("document.querySelector('.inbox-row')")
         # Sprint 10 (inbox-important-only): the line reads "N waiting on
-        # you · M unread"; what waits on you can't be marked read, and the
-        # header badge and tab title count what waits on you (see
-        # tests/qa/test_board_s10.py for the badge against the done
-        # definition).
+        # you · M unread"; what waits on you can't be marked read.
+        # PM decision (comment #24 on qa-bug-inbox-badge-counts-waiting-
+        # only): the header badge and the tab title count only what waits
+        # on the user, not the unread items. Sprint 11 QA: asserted
+        # exactly (badge == the API's waiting == the Waiting section's
+        # items), not just "contains the digits".
         sub = b.js("document.querySelector('.inbox-sub').textContent")
         m = re.search(r"(\d+) unread", sub)
         self.assertTrue(m, sub)
         n = int(m.group(1))
         w = re.match(r"(\d+) waiting on you", sub)
-        if w:
-            self.assertIn("(%s)" % w.group(1), b.js("document.title"))
-            self.assertIn(w.group(1), b.text("#inbox-open"))
+        st, data = b.api("GET", "/api/inbox?project=%s" % P)
+        self.assertEqual(st, 200)
+        waiting = int(w.group(1)) if w else 0
+        self.assertEqual(waiting, data["waiting"])
+        badge = b.js("(function(){var c=document.querySelector('#inbox-open .count');"
+                     "return c && !c.hidden && c.textContent.trim() ? Number(c.textContent) : 0})()")
+        self.assertEqual(badge, data["waiting"], "badge %r vs waiting %r (unread %r)"
+                         % (badge, data["waiting"], data["unread"]))
+        self.assertEqual(badge, len([i for i in data["items"] if i.get("section") == "waiting"]))
+        title = re.match(r"\((\d+)\) ", b.js("document.title"))
+        self.assertEqual(int(title.group(1)) if title else 0, data["waiting"])
+        if data["unread"] != data["waiting"]:
+            self.assertNotEqual(badge, data["unread"])
         # (the row's actions show on hover)
         b.hover(".inbox-sec:not([data-section=waiting]) .inbox-item .inbox-row")
         b.settle(0.3)
@@ -601,6 +612,11 @@ class BoardCore(BoardCase):
         # Edge: mark all read empties the count and the title
         b.click(".inbox-all")
         b.wait("!/unread/.test(document.querySelector('.inbox-sub').textContent)")
+        # reading everything leaves the badge alone: it counts what waits
+        st, data = b.api("GET", "/api/inbox?project=%s" % P)
+        self.assertEqual(b.js("(function(){var c=document.querySelector('#inbox-open .count');"
+                              "return c && !c.hidden && c.textContent.trim() ? Number(c.textContent) : 0})()"),
+                         data["waiting"])
         if not w:
             self.assertEqual(b.text(".inbox-sub"), "All read")
             self.assertNotRegex(b.js("document.title"), r"^\(\d+\)")
@@ -745,6 +761,10 @@ class BoardCore(BoardCase):
                 self.assertTrue(self.painted("header.top h1 svg"), "no mark in the phone Filters disclosure")
                 self.assertTrue(self.painted("header.top h1 .brand-name"), "no name in the phone Filters disclosure")
                 self.assertEqual(b.text("header.top h1 .brand-name"), "ServicePM")
+                # Sprint 11 QA: mark and name share that one row
+                mark, name = b.rect("header.top h1 svg"), b.rect("header.top h1 .brand-name")
+                self.assertLess(abs(mark["y"] - name["y"]), 6, "mark and name on different rows: %r %r" % (mark, name))
+                self.assertLess(mark["x"], name["x"])
                 brought = [n for n in b.js(rows_js) if (n["tag"], n["id"]) not in closed]
                 h1 = [n for n in brought if n["tag"] == "H1"]
                 self.assertTrue(h1, "the mark row should come with the disclosure: %r" % brought)
