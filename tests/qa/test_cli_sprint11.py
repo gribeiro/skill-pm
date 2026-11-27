@@ -35,7 +35,7 @@ def child_env(tmp):
     """os.environ for a child that runs product tests: temp DB and homes,
     no agent markers."""
     env = {k: v for k, v in os.environ.items()
-           if k not in ("CLAUDECODE", "PM_AGENT", "PM_DB", "PM_HOME")}
+           if k not in ("CODEX_THREAD_ID", "CLAUDECODE", "PM_AGENT", "PM_DB", "PM_HOME")}
     home = os.path.join(tmp, "home")
     os.makedirs(home, exist_ok=True)
     env.update({"PM_DB": os.path.join(tmp, "pm.db"),

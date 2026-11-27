@@ -6,8 +6,8 @@ what code runs. :func:`trust_problem` is the one check, used by ``pm
 plugin add|enable`` (``plugin_cli.trust_check``) and the hooks-bridge's
 ``pm hooks add``. It returns why not, or None:
 
-1. ``CLAUDECODE`` or ``ANTIGRAVITY_AGENT`` is set: a Claude Code or
-   Antigravity session is running this.
+1. A host agent marker in :data:`HOST_AGENT_ENVS` identifies a Claude
+   Code, Antigravity or Codex session.
 2. ``PM_AGENT`` (:data:`AGENT_ENV`) is set: pm started this process tree
    for an agent (``squad_runtime.lead_env`` sets it for squad leads,
    ``pm worker`` runs and the request assistant, and their children
@@ -43,7 +43,7 @@ except ImportError:  # not POSIX
     pwd = None
 
 AGENT_ENV = "PM_AGENT"
-HOST_AGENT_ENVS = ("CLAUDECODE", "ANTIGRAVITY_AGENT")
+HOST_AGENT_ENVS = ("CLAUDECODE", "ANTIGRAVITY_AGENT", "CODEX_THREAD_ID")
 TRUST_ENV = "PM_PLUGIN_TRUST"
 
 

@@ -64,7 +64,7 @@ class S9Case(unittest.TestCase):
         self.userhome = os.path.join(self.tmp, "home")
         os.makedirs(self.userhome)
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS",
+                    if k not in ("CODEX_THREAD_ID", "CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS",
                                  "PM_DB", "PM_HOME")}
         self.env.update(GIT_ENV)
         self.env.update({"PM_DB": self.db, "PM_HOME": self.home,

@@ -158,7 +158,7 @@ class TestHelloEndToEnd(PluginTestCase):
 
     def run_pm(self, *argv, rc=0):
         env = {k: v for k, v in os.environ.items()
-               if k not in ("CLAUDECODE", "ANTIGRAVITY_AGENT", "PM_AGENT")}
+               if k not in ("CODEX_THREAD_ID", "CLAUDECODE", "ANTIGRAVITY_AGENT", "PM_AGENT")}
         env.update({"PM_DB": self.dbfile, "PM_HOME": self.home,
                     "PM_PLUGIN_TRUST": "1"})
         env.pop("PM_NO_PLUGINS", None)

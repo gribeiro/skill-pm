@@ -76,7 +76,7 @@ class AgentDetectionTest(unittest.TestCase):
 
         tty = TTY()
         with mock.patch.dict(os.environ, {}, clear=False):
-            for k in ("PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT"):
+            for k in ("CODEX_THREAD_ID", "PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT"):
                 os.environ.pop(k, None)
             self.assertFalse(text_mask.agent_env())
             self.assertEqual(text_mask.cli_writer(None, tty), text_mask.USER)
