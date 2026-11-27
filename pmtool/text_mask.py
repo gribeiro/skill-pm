@@ -113,6 +113,10 @@ WRITERS = {
     "pmtool.kb.remove_entry": "no free text (the user only)",
     "pmtool.kb.restore_entry": "no free text (the user only)",
     "pmtool.kb.purge_entry": "no free text (the user only)",
+    "pmtool.kb_brief.log_brief": "event data only (slugs and counts; "
+                                 "masked by db._log)",
+    "pmtool.kb_brief.log_read": "event data only (a slug and provenance; "
+                                "masked by db._log)",
     "pmtool.milestones.add_milestone": "name, goal (writer)",
     "pmtool.milestones.update_milestone": "name, goal (writer)",
     "pmtool.milestones.close_milestone": "no free text",

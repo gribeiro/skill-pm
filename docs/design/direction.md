@@ -426,9 +426,9 @@ itself (`css/540-insights.css`):
 | 768-1023 | mark, views (with Insights; touch: not at 768-799), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, theme switch |
 | 641-767 | mark, views (with Insights), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
 | 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, theme switch; Requests is on the Ask the PM button |
-| Simple view on, 1024 px and up | mark, views, pickers, Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, Insights, command button, theme switch, plugin buttons |
-| Simple view on, 641-1023 | mark, views, Filters, "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
-| Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage |
+| Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, Insights, command button, theme switch, plugin buttons |
+| Simple view on, 641-1023 | mark, views, Filters, "Ask the PM" (with the Requests count; 641-767 its icon and count), "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
+| Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage; the floating Ask the PM button stays |
 
 A plugin's header link (`board.navLink`, `static/plugin-pages.js`) is a
 view link that never pushes the row onto a second line: it shows only
@@ -477,7 +477,14 @@ while on. With filters on (the count and Clear show) the search row's
 button is its icon, square, and on touch screens from 1024 to 1279 px the
 Label select is capped at 10rem for it. While on, the twin is in the header row at every width below
 1024 px, and from 1024 px on a page without the search row, so it is always
-in sight. Off, the header row and the search row are exactly as above.
+in sight. Simple view hides Requests, whose panel holds the only other on-screen
+Ask the PM button above phone width, so from 641 px the row shows an "Ask the PM"
+button in its place (`static/simple-ask.js`, `css/690-simple-ask.css`): a quiet
+button with the Requests icon, its words (from 768 px) and the Requests count (its name
+"Ask the PM, N requests need you"), that opens the Ask the PM box as `C`
+does; on a phone the floating Ask the PM button is the one. It holds one row
+at every width with the widest counts and longest names (`tests/test_simple_ask.py`).
+Off, the header row and the search row are exactly as above.
 
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
 the live dot; page links live in the Filters disclosure, except Triage

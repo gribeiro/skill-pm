@@ -51,7 +51,13 @@ def cmd_run_finish(ctx, args):
                           archive=not args.no_archive)
     text = ("finished run #%d on %s: %s in %ss"
             % (out["run"], t["slug"], out["outcome"], out["seconds"]))
-    return dict(out, slug=t["slug"]), text + _archive_line(out.get("archive"))
+    # A reminder, never a refusal (pmtool.kb_brief.reminder).
+    from pmtool import kb_brief
+    rem = kb_brief.reminder(ctx.conn, ctx.project, t["slug"], run=out["run"])
+    if rem:
+        text += "\nwarning: " + rem["text"]
+    return dict(out, slug=t["slug"], kb_reminder=rem), \
+        text + _archive_line(out.get("archive"))
 
 
 def _archive_line(a):

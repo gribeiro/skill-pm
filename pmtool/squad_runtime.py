@@ -878,7 +878,7 @@ def cmd_launch(ctx, args):
     argv = build_argv("/pm squad-lead %s: %s" % (sq["name"], goal), sid,
                       session_name(ctx.project, sq["name"]), opts["model"],
                       opts["max_turns"], opts["budget"], allowed,
-                      rules=LEAD_RULES.format(name=sq["name"]))
+                      rules=lead_rules(ctx, sq, goal, args.dry_run))
     return _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes)
 
 
@@ -897,8 +897,30 @@ def cmd_resume(ctx, args):
     argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
                       opts["model"], opts["max_turns"], opts["budget"],
                       allowed, resume=True,
-                      rules=LEAD_RULES.format(name=sq["name"]))
+                      rules=lead_rules(ctx, sq, sq.get("goal") or "",
+                                       args.dry_run))
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes)
+
+
+def lead_rules(ctx, sq, goal, dry_run=False):
+    """The lead's system-prompt rules: :data:`LEAD_RULES`, plus the
+    knowledge base's brief for the squad's open tasks and goal when the
+    knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
+    logs no ``kb_brief``)."""
+    from pmtool import kb_brief
+    rules = LEAD_RULES.format(name=sq["name"])
+    tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
+             if t.get("squad") == sq["name"] and t["status"] != "done"]
+    kctx = kb_brief.context(
+        tasks=[t["slug"] for t in tasks],
+        labels=[x for t in tasks for x in t.get("labels") or []],
+        title=goal, text="\n".join("%s\n%s" % (t["title"], t["detail"] or "")
+                                   for t in tasks))
+    knowledge = kb_brief.for_prompt(
+        ctx.conn, ctx.project, "lead", ctx=kctx,
+        no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
+        log=not dry_run)
+    return kb_brief.inject(rules, knowledge)
 
 
 def _squad_row(ctx, sq):

@@ -18,6 +18,7 @@
     pm kb link ENTRY TASK
     pm kb unlink ENTRY TASK
     pm kb export [ENTRY...] [--history] [--out FILE]
+    pm kb brief [--task SLUG] [--run N] [--max-chars N] [--for ROLE]
 
 The writing commands also take the provenance options ``--author``,
 ``--task``, ``--run``, ``--model`` and ``--commit`` (defaults from the
@@ -37,7 +38,7 @@ import re
 import subprocess
 import sys
 
-from pmtool import cli, db, kb, text_mask
+from pmtool import cli, db, kb, kb_brief, text_mask
 
 OFF = ("the knowledge base is off: %s. Turn it on with `pm plugin enable kb`"
        " in a terminal (or Settings > Plugins on the board); its entries are"
@@ -218,7 +219,33 @@ def cmd_show(ctx, args):
     ctx.require_project()
     e = kb.get_entry(ctx.conn, ctx.project, args.entry,
                      with_history=args.history)
+    # An agent's read is logged (quiet: kb_read) for the later evaluation.
+    kb_brief.log_read(ctx.conn, ctx.project, e["slug"],
+                      text_mask.cli_writer())
     return e, kb.entry_markdown(e, history=args.history).rstrip()
+
+
+def cmd_brief(ctx, args):
+    _require_on(ctx)
+    ctx.require_project()
+    task = run = None
+    if args.task:
+        task = cli._get_task(ctx, args.task)["slug"]
+    if args.run is not None:
+        if task is None:
+            raise ValueError("--run needs --task")
+        run = kb._seq(args.run)
+    elif task is not None:
+        from pmtool import runs
+        open_runs = [r["run"] for r in runs.list_runs(ctx.conn, ctx.project,
+                                                       task)
+                     if r["finished"] is None]
+        run = open_runs[-1] if open_runs else None
+    b = kb_brief.build(ctx.conn, ctx.project, task=task, run=run,
+                       role=args.role, max_chars=args.max_chars)
+    if b["mode"] == "empty":
+        return b, "no knowledge base entries yet (nothing to brief)"
+    return b, b["text"].rstrip()
 
 
 def cmd_search(ctx, args):
@@ -439,6 +466,25 @@ def register(subparsers):
         lk.add_argument("entry", metavar="ENTRY")
         lk.add_argument("task_slug", metavar="TASK")
         _prov_opts(lk)
+
+    b = cli.add_command(sub, "brief", cmd_brief,
+                        "the knowledge an agent should start with: whole "
+                        "entries chosen for a task, within a size limit")
+    b.add_argument("--task", metavar="SLUG",
+                   help="the task the brief is for (linked entries first, "
+                        "then its labels and words)")
+    b.add_argument("--run", metavar="N",
+                   help="the task's run (default: its open run), named in "
+                        "the instructions")
+    b.add_argument("--max-chars", type=int, metavar="N",
+                   help="size limit in characters (default %d; everything "
+                        "while the whole base fits in %d)"
+                        % (kb_brief.DEFAULT_MAX_CHARS,
+                           kb_brief.SMALL_BASE_CHARS))
+    b.add_argument("--for", dest="role", choices=kb_brief.ROLES,
+                   default="worker",
+                   help="who reads it: sets the instructions (default "
+                        "worker)")
 
     x = cli.add_command(sub, "export", cmd_export,
                         "entries as Markdown (all live entries if none "
