@@ -61,6 +61,9 @@ export function requestUpdateText(d) {
     if (st["new"] === "answered") return ["The PM assistant answered request " + r];
     return ["The PM assistant left notes for the PM on request " + r];
   }
+  // pm request result with no assistant working on it (--no-assistant):
+  // nobody closed it, a result was filed.
+  if (d.via === "result") return ["Result filed for request " + r + (k > 0 ? ": " + tasks(k) : "")];
   if (st && st["new"] !== "working") {
     if (st["new"] === "new") return ["Request " + r + " reopened"];
     return closedText(r, st["new"], k);

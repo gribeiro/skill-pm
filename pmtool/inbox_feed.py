@@ -193,6 +193,11 @@ def request_update_text(d):
         if st.get("new") == "answered":
             return "The PM assistant answered request %s" % r
         return "The PM assistant left notes for the PM on request %s" % r
+    if d.get("via") == "result":
+        # pm request result on a request no assistant was working on (the
+        # --no-assistant path): nobody closed it, a result was filed.
+        return "Result filed for request %s%s" % (
+            r, ": %s" % _tasks(k) if k > 0 else "")
     if st and st.get("new") != "working":
         if st.get("new") == "new":
             return "Request %s reopened" % r
