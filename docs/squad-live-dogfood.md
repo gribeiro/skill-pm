@@ -198,6 +198,9 @@ per call, as the skill's *Headless limits* say.
 - **Headless background workers:** in `-p` mode the lead ends its turn while
   workers run (a `result` event), then the worker's task notification wakes it
   up and it reviews. That happened every time and nothing hung.
+  (Corrected 2026-11-27: in later real squad runs this did not happen; the
+  lead's session ended with its turn and its background workers died. Leads
+  now start workers in the foreground; see the end of `docs/squads-spike.md`.)
 - **Cross-squad gating:** `web-greeting` stayed in `waiting_on_integration`
   while `api-greet` was only on `squad/api`, and became ready right after
   `pm squad integrate api`.

@@ -1,8 +1,11 @@
 """``pm request``: requests from the user to the PM ("Ask the PM").
 
 ``add`` files one (and starts the PM assistant, :mod:`pmtool.assistant`,
-unless ``--no-assistant``); ``list [--open]`` and ``show`` read them (and
-notice finished assistant runs); ``reply`` and ``close`` are the PM's.
+unless ``--no-assistant``); ``list [--open|--waiting]`` and ``show`` read
+them (and notice finished assistant runs); ``reply``, ``ack`` and ``close``
+are the PM's. ``--open`` (``--waiting``) lists every request waiting on the
+PM, whatever its status (:mod:`pmtool.request_waiting`): until the PM
+replies, acknowledges or closes it.
 ``ask`` and ``result`` are for the assistant only: they take JSON
 (``--file F``, ``--file -`` for stdin, or ``--data JSON``) validated
 against the board's schemas. Standard library only.
@@ -11,9 +14,10 @@ against the board's schemas. Standard library only.
 import json
 import sys
 
-from pmtool import assistant, cli, db, requests_store as rs
+from pmtool import assistant, cli, db, request_waiting, requests_store as rs
 
 CLOSE_STATUSES = ("planned", "declined", "answered")
+ACK_TEXT = "The PM has seen this and is on it."
 
 
 def _id(text):
@@ -48,6 +52,9 @@ def fmt_row(r):
         line += "\n    tasks: " + ", ".join(r["tasks"])
     if r["failure"]:
         line += "\n    assistant failed: " + r["failure"]
+    if r.get("waiting_on_pm"):
+        line += "\n    waiting on the PM since %s: %s" % (
+            r["waiting_since"], r["waiting_reason"])
     return line
 
 
@@ -87,6 +94,11 @@ def fmt_view(v):
     if v["cost_usd"] is not None:
         out.append("  assistant: $%.4f, %d turns" % (v["cost_usd"],
                                                      v["turns"]))
+    if v["pm_waiting"]:
+        out.append("  waiting on the PM since %s: %s (pm request reply %d "
+                   "TEXT, or ack %d, clears it)" % (
+                       v["pm_waiting"]["since"], v["pm_waiting"]["reason"],
+                       req["id"], req["id"]))
     out.append("  next: " + v["next"])
     return "\n".join(out)
 
@@ -101,17 +113,18 @@ def cmd_add(ctx, args):
 
 def cmd_list(ctx, args):
     ctx.require_project()
-    # --open reads everything first: a run noticed as failed just now
-    # becomes open (status new) during the read.
-    rows = [assistant.row(v) for v in assistant.list_views(
-        ctx.conn, ctx.project, None if args.open else args.status,
-        hint=ctx.repo)]
     if args.open:
-        rows = [r for r in rows if r["status"] == "new"]
+        # Every request waiting on the PM, oldest first and with no limit;
+        # runs that ended are noticed first (a failure waits too).
+        rows = [assistant.row(v) for v in assistant.waiting_views(
+            ctx.conn, ctx.project, hint=ctx.repo)]
+    else:
+        rows = [assistant.row(v) for v in assistant.list_views(
+            ctx.conn, ctx.project, args.status, hint=ctx.repo)]
     text = "\n".join(fmt_row(r) for r in rows) or (
-        "no open requests" if args.open else "no requests")
+        "no requests waiting on the PM" if args.open else "no requests")
     return {"project": ctx.project, "open": bool(args.open),
-            "requests": rows}, text
+            "waiting": bool(args.open), "requests": rows}, text
 
 
 def cmd_show(ctx, args):
@@ -128,15 +141,28 @@ def cmd_reply(ctx, args):
     return v, "replied to request #%d" % rid
 
 
+def cmd_ack(ctx, args):
+    """A reply that just says the PM has seen it (TEXT optional)."""
+    args.text = args.text or ACK_TEXT
+    v, _ = cmd_reply(ctx, args)
+    return v, "acknowledged request #%d" % v["request"]["id"]
+
+
 def cmd_close(ctx, args):
     rid = _id(args.id)
     ctx.require_project()
-    req = rs.get_request(ctx.conn, ctx.project, rid)
+    req = rs.get_request(ctx.conn, ctx.project, rid, messages=True)
     slugs = list(req["task_slugs"])
     for s in args.task:
         t = cli._get_task(ctx, s)
         if t["slug"] not in slugs:
             slugs.append(t["slug"])
+    if request_waiting.is_waiting(dict(req, status="new"), req["messages"]):
+        # Closing is an answer too: say so in the thread, so the request
+        # stops waiting on the PM and the user sees it was heard.
+        rs.add_message(ctx.conn, ctx.project, rid, "Closed as %s%s." % (
+            args.status, " (tasks: %s)" % ", ".join(slugs) if slugs else ""),
+            author="pm")
     rs.update_request(ctx.conn, ctx.project, rid, status=args.status,
                       task_slugs=slugs)
     v = _view(ctx, rid)
@@ -190,8 +216,9 @@ def register(sub):
     l = cli.add_command(rsub, "list", cmd_list, "list requests, newest "
                                                  "first")
     g = l.add_mutually_exclusive_group()
-    g.add_argument("--open", action="store_true",
-                   help="only requests waiting on the PM (status new)")
+    g.add_argument("--open", "--waiting", dest="open", action="store_true",
+                   help="every request waiting on the PM, whatever its "
+                        "status, oldest first, with why")
     g.add_argument("--status", choices=rs.STATUSES)
     s = cli.add_command(rsub, "show", cmd_show,
                         "a request with its thread, result and tasks")
@@ -200,6 +227,11 @@ def register(sub):
                         "the PM's reply (shown on the board)")
     r.add_argument("id")
     r.add_argument("text")
+    k = cli.add_command(rsub, "ack", cmd_ack,
+                        "acknowledge a request (a short reply; it stops "
+                        "waiting on the PM)")
+    k.add_argument("id")
+    k.add_argument("text", nargs="?", default=None)
     c = cli.add_command(rsub, "close", cmd_close, "close a request")
     c.add_argument("id")
     c.add_argument("--status", required=True, choices=CLOSE_STATUSES)

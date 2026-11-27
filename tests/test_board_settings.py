@@ -279,7 +279,7 @@ class TestKeyStaysSecretInBrowser(unittest.TestCase):
         hint = self.js("document.querySelector('.mf-key-hint span')"
                        ".textContent")
         self.assertEqual(hint, "Key saved, ends in " + KEY[-4:])
-        self.click(".mf-actions button:nth-of-type(2)")  # Test
+        self.click(".mf-actions button:nth-of-type(1)")  # Test
         self.wait("/Works/.test(document.querySelector("
                   "'.model-form .model-result').textContent)")
         time.sleep(0.3)

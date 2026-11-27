@@ -106,6 +106,7 @@ function save(f) {
     r.dirty = false;
     setState(r, row.push_resumed ? "Saved. Pushing resumed." : "Saved", "");
     ui.render();
+    r.input.dispatchEvent(new CustomEvent("pm-draft-saved", { bubbles: true })); // stale.js: not a draft now
     if (r.queued) { r.queued = false; save(f); }
   }, function (err) {
     saving[f.key] = false;

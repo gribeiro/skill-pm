@@ -67,6 +67,9 @@ wakes up, runs another turn and emits another `result`. The process exits only
 once nothing is pending. The supervisor should treat "process exited" plus "last
 `result` line" as the final state, not the first `result`.
 
+> **Corrected 2026-11-27:** real squad runs did not behave like this; see
+> [What real runs showed](#what-real-runs-showed-2026-11-26-to-27) at the end.
+
 Session ids and resume:
 
 - `--session-id <uuid>` sets the id up front. The supervisor can make the UUID
@@ -143,6 +146,11 @@ plus allow-list as their parent: the subagent's `Bash(python3 *)` and `Write`
 calls were allowed. The `subagent_stats.refused` block has `depth_limit`,
 `concurrency_limit` and `budget` counters, which means there are limits on
 subagent depth and count. None were hit here.
+
+> **Corrected 2026-11-27:** "that is the behaviour a squad lead needs" was wrong: in real
+> squad runs the lead's session ended with its turn and its background
+> workers died with it; see
+> [What real runs showed](#what-real-runs-showed-2026-11-26-to-27) at the end.
 
 ## 4. Permissions
 
@@ -364,3 +372,37 @@ is alive. For a lead that has exited, use `--resume` with the instruction.
    cleans them per directory.
 7. `claude --bg` / `claude stop` / `claude agents` is a built-in alternative to
    nohup and pids that wasn't evaluated.
+
+## What real runs showed (2026-11-26 to 27)
+
+Added after the spike; the sections above are left as they were written.
+
+Sections 1 and 3 say that background subagents keep a headless `claude -p`
+lead's process alive and that their completion notification wakes the lead
+for another turn (`e4`, a single 25 s subagent; the live dogfood in
+`docs/squad-live-dogfood.md` saw the same on a toy repo). Three real squad
+runs on 2026-11-26 showed the opposite:
+
+- The lead started its workers with `run_in_background: true` and ended its
+  turn. Its session ended with that turn (a final `result`, then the
+  process exited).
+- Nothing re-invoked it when a worker finished: no second turn, no review,
+  no merge.
+- The workers died with the lead, leaving their tasks `in_progress` with
+  uncommitted work in their worktrees.
+
+Why `e4` behaved differently was not established. The lead's contract does
+not rely on it any more: a headless lead starts its workers as
+**foreground** `Agent` calls (all the parallel ones in one message, never
+`run_in_background`), so the calls return when the workers finish, then
+reviews and merges, and never ends its turn while a worker is running. This
+is `FOREGROUND_RULE` / `LEAD_RULES` in `pmtool/squad_runtime.py` (passed with
+`--append-system-prompt` on every launch and resume, and in the default and
+cut-off resume messages) and *Squad-lead mode* in `skills/pm/SKILL.md`. A
+lead that exits 0 with tasks still in progress is reported as
+`stop_reason: ended_early` (`pm squad ps`, `pm status --squads`, the
+`squad_exit` event, the Inbox). Commit `1f49176`.
+
+What still holds from this spike: one `result` per turn segment (a resume or
+a message to a running lead starts another), SIGINT/SIGTERM behaviour, and
+that killed subagents are not restarted on resume.

@@ -1,0 +1,9 @@
+/* The header's Triage link shows its word where Inbox and Requests show
+   theirs: from 1440 px with a mouse, from 1600 px on a touch screen
+   (490-touch-header.css), as the wordmark and the Requests word do. Below
+   that it is its icon and count; its name stays "Triage" (320-triage.css
+   keeps the word for screen readers). board-leftovers-4. */
+@media (min-width: 1440px) and (not (pointer: coarse)), (min-width: 1600px) {
+  header.top .bar .triage-open-text { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  header.top .bar .triage-open { gap: var(--space-1-5); }
+}

@@ -1,0 +1,11 @@
+/* Phones: the undo toast sits above the floating "Ask the PM" button, as
+   the selection bar does (360-board-bulk-edit.css: 76 px, the button's
+   16 px inset, its 48 px and a 12 px gap), not over it; with the selection
+   bar showing, that file puts it above the bar. Where the button is hidden
+   (no project, Inbox, Triage, Settings) the toast keeps its place at the
+   bottom. board-leftovers-4. */
+@media (max-width: 640px) {
+  html:not(.view-inbox, .view-triage, .view-settings) body:not(.bulk-on):has(#new-task-fab:not([hidden])) .toast {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+}

@@ -49,19 +49,45 @@ def fmt_item(i, members=False):
     return out
 
 
+def _no_waiting_line(data, args):
+    """What to say when the page has no Waiting on you section, agreeing
+    with the header's count: nothing waits, or what waits is filtered off
+    the page (read, with --unread; past --limit). None: say nothing (the
+    snoozed listing doesn't show what waits)."""
+    if args.snoozed:
+        return None
+    if not data["waiting"]:
+        return "Nothing is waiting on you."
+    n = data["waiting"]
+    what = "1 item waits" if n == 1 else "%d items wait" % n
+    if args.unread:
+        return ("%s on you, already read: run pm inbox without --unread "
+                "to see %s." % (what, "it" if n == 1 else "them"))
+    return "%s on you, past --limit %d." % (what, args.limit)
+
+
 def cmd_list(ctx, args):
     p = _project(ctx)
+    if args.limit < 1:
+        raise ValueError("--limit must be at least 1")
     data = inbox_feed.inbox(ctx.conn, p, unread=args.unread,
                             limit=args.limit, snoozed=args.snoozed)
     lines = ["%d waiting on you, %d unread%s" % (
         data["waiting"], data["unread"],
         ", %d snoozed" % data["snoozed"] if data["snoozed"] else "")]
-    if not args.snoozed and not any(s["id"] == inbox_feed.WAITING
-                                    for s in data["sections"]):
-        lines += ["", "Nothing is waiting on you."]
+    if not any(s["id"] == inbox_feed.WAITING for s in data["sections"]):
+        line = _no_waiting_line(data, args)
+        if line:
+            lines += ["", line]
     for sec in data["sections"]:
-        lines += ["", "%s (%d):" % (sec["title"], sec["count"])]
+        # The count is of the section's items; with --unread, its unread.
+        count = ("%d unread" % sec["unread"] if args.unread
+                 else "%d" % sec["count"])
+        lines += ["", "%s (%s):" % (sec["title"], count)]
         lines += [fmt_item(i, args.tasks) for i in sec["items"]]
+    if data["more"]:
+        lines += ["", "More items than shown: raise --limit (now %d)."
+                  % args.limit]
     if not args.snoozed:
         s = data["summary"]
         lines += ["", "%s: %s" % (s["title"][0].upper() + s["title"][1:],
@@ -134,7 +160,7 @@ def register(sub):
     p.add_argument("--tasks", action="store_true",
                    help="list the merged tasks under each sprint's roll-up")
     p.add_argument("--limit", type=int, default=inbox_feed.DEFAULT_LIMIT,
-                   help="at most N items (default %(default)s)")
+                   help="at most N items, N >= 1 (default %(default)s)")
     isub = p.add_subparsers(dest="inbox_cmd", metavar="COMMAND")
     rd = cli.add_command(isub, "read", cmd_read, "mark an item (or all) "
                          "read")

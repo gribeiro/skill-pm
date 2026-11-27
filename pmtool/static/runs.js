@@ -220,7 +220,9 @@ export function tickRuns(root) {
 
 // ------------------------------------------------------------ detail sheet
 
-export function isRunEvent(ev) { return ev.kind === "run_start" || ev.kind === "run_finish"; }
+// A run's own events: the sheet's Runs table and Transcript section tell
+// them, so its event list leaves them out.
+export function isRunEvent(ev) { return ev.kind === "run_start" || ev.kind === "run_finish" || ev.kind === "run_transcript"; }
 
 // The task endpoint's `runs` for `t`, fetched by someone else (poll.js):
 // cached, so the chips needn't fetch them again.

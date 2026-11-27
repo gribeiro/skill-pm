@@ -17,7 +17,17 @@
 //     squad_launch / squad_resume / squad_exit / squad_stop;
 //   - project: a settings save that changed nothing;
 //   - update / status: a board edit's own write (via: "board_edit"), told
-//     by the board_edit row logged with it (like the Inbox's _board_caused).
+//     by the board_edit row logged with it (like the Inbox's _board_caused);
+//   - task_add: a task a triage accept made (via: "triage_accept"), told by
+//     its triage_accept row;
+//   - comment_add: the item's text a triage duplicate copied onto the task
+//     (via: "triage_duplicate"), told by its triage_duplicate row;
+//   - push: the auto-push after a merge, told by the merge row (a failed
+//     push, push_failed, and "Auto-push resumed" still show);
+//   - gc: `pm gc --apply` clearing the worktrees and branches of merged
+//     tasks, housekeeping after the merge rows (nothing to act on).
+// What always shows: a merged task, a status change, a comment, a failed
+// run, a sprint close; bookkeeping twins of those don't.
 import { eventKind, feature } from "/core.js";
 
 function slugOf(ev) {
@@ -84,5 +94,9 @@ eventKind("project", { feed: projectFeedRow });
 export function notBoardEditTwin(d) { return d.via !== "board_edit"; }
 eventKind("update", { feed: notBoardEditTwin });
 eventKind("status", { feed: notBoardEditTwin });
+eventKind("task_add", { feed: function (d) { return d.via !== "triage_accept"; } });
+eventKind("comment_add", { feed: function (d) { return d.via !== "triage_duplicate"; } });
+eventKind("push", { feed: function () { return false; } });
+eventKind("gc", { feed: function () { return false; } });
 
 feature({ name: "feed-rows", order: 410 });

@@ -83,7 +83,7 @@ import tempfile
 import threading
 import uuid
 
-from pmtool import cli, db, gitops, runs
+from pmtool import cli, db, flaky, gitops, runs
 from pmtool.cli import PMError
 from pmtool.gitops import GitError, MergeError, _git, run_git
 
@@ -379,6 +379,7 @@ class _Train:
         self.max_runs = max_runs
         self.runs = 0
         self.seconds = 0.0
+        self.flaky = []
         self.tmp = tempfile.mkdtemp(prefix="pm-train-")
         self.wt = os.path.join(self.tmp, "wt")
         self.branch = TRAIN_PREFIX + uuid.uuid4().hex[:12]
@@ -428,6 +429,10 @@ class _Train:
         res = gitops._run_cmd(self.wt, self.test_cmd, self.timeout)
         self.runs += 1
         self.seconds += res["seconds"]
+        if res["returncode"] == 0:
+            # Every passing run is of a prefix that gets merged.
+            self.flaky = flaky.merge_lists(self.flaky,
+                                           flaky.parse(res["output"]))
         return res
 
     def budget_left(self):
@@ -525,6 +530,7 @@ def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None):
         "dropped": dropped,
         "tests": {"runs": train.runs, "seconds": round(train.seconds, 3),
                   "max_runs": max_runs, "exhausted": exhausted},
+        "flaky": train.flaky if accepted else [],
     }
 
 
@@ -865,6 +871,10 @@ def _batch(ctx, args, root, base, tasks):
     if push and push["pushed"]:
         out.append("pushed %s to %s" % (base, push["remote"]))
     out += ["warning: " + w for w in warnings]
+    flaky.report(ctx, args, data, out, r.get("flaky") or [],
+                 "pm merge %s (batch %s onto %s, %s)"
+                 % (" ".join(m["slug"] for m in merged), batch_id, base,
+                    r["head_after"][:7]))
     return data, "\n".join(out)
 
 
