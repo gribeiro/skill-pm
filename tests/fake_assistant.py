@@ -9,7 +9,10 @@ The scenario comes from a marker in the request body (or
 resume), ``[ask2]`` (two rounds), ``[instruction]``, ``[crash]``,
 ``[turns]``, ``[budget]``, ``[garbage]`` (never writes), ``[fixup]`` (writes only when
 nudged), ``[slow]`` (sleeps first; ``$FAKE_ASSISTANT_DELAY`` seconds,
-default 3), ``[hang]`` (waits for a signal). Default: files one task.
+default 3), ``[hang]`` (waits for a signal), ``[goal]`` (a big goal: no
+tasks, a ``goal`` result for the PM to plan), ``[goalbare]`` (a goal with
+an empty outline), ``[goalboth]`` (first sends tasks and a goal, which is
+refused, then the goal alone). Default: files one task.
 """
 import json
 import os
@@ -89,12 +92,24 @@ def file_task(slug, title, detail):
 
 
 def finish(understood, tasks=(), instructions=(), answer="",
-           assumptions=()):
+           assumptions=(), goal=None):
     data = {"understood": understood, "tasks": list(tasks),
             "instructions": list(instructions), "answer": answer,
             "assumptions": list(assumptions)}
-    pm("request", "result", rid, "--file", "-", stdin=json.dumps(data))
+    if goal is not None:
+        data["goal"] = goal
+    r = pm("request", "result", rid, "--file", "-", stdin=json.dumps(data))
     result(text="Recorded the result.")
+    return r
+
+
+GOAL = {"title": "Offline mode for the board",
+        "outcome": "The board opens and takes edits with no network, and "
+                   "syncs them when it is back.",
+        "outline": ["Cache the board's data in the browser",
+                    "Queue edits made offline",
+                    "Sync the queue and resolve conflicts"],
+        "constraints": ["No new dependencies"]}
 
 
 QUESTION = {"questions": [
@@ -136,6 +151,19 @@ if mode == "instruction":
     finish("You want the PM to pause work on the export page.",
            instructions=["Pause work on the export page until the user "
                          "says otherwise."])
+    sys.exit(0)
+if mode in ("goal", "goalbare", "goalboth"):
+    goal = dict(GOAL, outline=[]) if mode == "goalbare" else GOAL
+    if mode == "goalboth":
+        file_task("offline-cache-r%s" % rid, "Cache the board offline",
+                  "Done when it works offline.")
+        r = pm("request", "result", rid, "--file", "-", stdin=json.dumps(
+            {"understood": "You want offline mode.", "goal": goal,
+             "tasks": ["offline-cache-r%s" % rid]}))
+        assert r.returncode, "tasks and a goal were accepted"
+        pm("task", "drop", "offline-cache-r%s" % rid, "--yes")
+    finish("You want the board to work offline.", goal=goal,
+           assumptions=["Read-only would not be enough."])
     sys.exit(0)
 answers = [m for m in show["messages"] if m["kind"] == "answers"]
 picked = answers[-1]["data"]["answers"][0]["selected"] if answers else []

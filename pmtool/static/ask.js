@@ -204,7 +204,7 @@ function fetchView() {
 function signature(v) {
   return JSON.stringify([v.phase, v.phase === "running" ? "" : v.label, v.questions && v.questions.round,
     v.tasks.map(function (t) { return [t.slug, t.exists, t.status, t.undoable]; }),
-    v.failure && v.failure.reason, v.undo, v.pm_replies.length, v.phase === "running" ? 0 : v.cost_usd]);
+    v.failure && v.failure.reason, v.undo, v.pm_replies.length, v.phase === "running" ? 0 : v.cost_usd, v.plan]);
 }
 
 function render(v) {
@@ -223,7 +223,7 @@ function render(v) {
     parts.push(el("p", "muted small", "You can close this box: the assistant keeps working, and Requests shows when it's done."));
   } else if (v.phase === "waiting") {
     parts.push(questions(v));
-  } else if (v.phase === "done") {
+  } else if (v.phase === "done" || (v.phase === "closed" && (v.goal || v.plan))) {
     parts.push(resultView(v, openTask));
   } else if (v.phase === "failed") {
     parts.push(failureView(v));

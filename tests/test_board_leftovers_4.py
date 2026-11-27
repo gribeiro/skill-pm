@@ -332,6 +332,21 @@ SAMPLES = [
                               "changes": {"status": {"new": "planned", "old": "working"}}}),
     ev(42, "request_message", {"request": 4, "author": "pm", "message": 42, "via": "close",
                                "preview": "Closed as planned (tasks: a)."}),
+    # A goal request (request_goal.py): handed to the PM, then planned as
+    # a sprint (pm request close --sprint), with or without its tasks.
+    ev(43, "request_update", {"request": 4, "via": "result", "status": "new", "goal": "Offline mode",
+                              "changes": {"status": {"new": "new", "old": "working"}}}),
+    ev(44, "request_update", {"request": 4, "via": "result", "status": "new", "goal": "Offline mode",
+                              "changes": {}}),
+    ev(45, "request_update", {"request": 4, "via": "close", "status": "planned", "sprint": "Offline mode",
+                              "tasks": ["a", "b"], "changes": {"status": {"new": "planned", "old": "new"},
+                                                               "task_slugs": {"new": ["a", "b"], "old": []}}}),
+    ev(46, "request_update", {"request": 4, "via": "close", "status": "planned", "sprint": "Sprint 9",
+                              "tasks": ["a"], "changes": {}}),
+    ev(47, "request_update", {"request": 4, "via": "close", "status": "planned", "sprint": "S2",
+                              "tasks": [], "changes": {}}),
+    ev(48, "request_message", {"request": 4, "author": "pm", "message": 48, "via": "close",
+                               "preview": '{"kind": "plan", "sprint": "S2", "tasks": []}'}),
 ]
 for _e in SAMPLES:
     _e["title"] = "Fix the login page" if _e["task_id"] else None
