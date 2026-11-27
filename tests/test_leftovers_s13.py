@@ -1,10 +1,12 @@
 """Sprint 13 leftovers (leftovers-s13): small fixes, one test class each."""
 
 import json
+import time
 import unittest
 
 from pmtool import db, inbox_feed
-from tests.test_board_leftovers_4 import NODE, ev, run_feed
+from tests.test_board_leftovers_3 import BROWSER
+from tests.test_board_leftovers_4 import NODE, Browser, ev, run_feed
 from tests.test_qa import P, QATestCase
 from tests.test_request_assistant import CLICase
 
@@ -88,3 +90,44 @@ class ResultWordsAgreeWithTheFeed(unittest.TestCase):
         for e in RESULT_SAMPLES:
             with self.subTest(id=e["id"]):
                 self.assertEqual(inbox_feed.sentence(e, None), feed[e["id"]])
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestComboboxClickAfterEscapeInChrome(unittest.TestCase):
+    """After Escape closes a combobox, clicking the focused box reopens it
+    with its text selected, as the first focus does (typing replaces it)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def selected(self):
+        return self.b.js("(function () { var i = document.getElementById('sprint-combo');"
+                         " return [i.getAttribute('aria-expanded'), i.selectionStart, i.selectionEnd,"
+                         " i.value.length, document.activeElement === i]; })()")
+
+    def test_click_after_escape_selects_all(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("!!document.getElementById('sprint-combo')")
+        b.wait("document.getElementById('sprint').options.length > 1")
+        x, y = b.center("#sprint-combo")
+        b.click(x, y)
+        b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'true'")
+        time.sleep(0.2)
+        st = self.selected()
+        self.assertEqual((st[1], st[2]), (0, st[3]))
+        self.assertGreater(st[3], 0)
+        b.key("Escape")
+        b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'false'")
+        for i in range(2):  # twice: the second click closes, then reopens
+            with self.subTest(round=i):
+                b.click(x + 10, y)
+                b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'true'")
+                time.sleep(0.2)
+                st = self.selected()
+                self.assertTrue(st[4])
+                self.assertEqual((st[1], st[2]), (0, st[3]))
+                b.key("Escape")
+                b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'false'")

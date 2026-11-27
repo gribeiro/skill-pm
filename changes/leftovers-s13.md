@@ -1,2 +1,3 @@
 - The QA task a sprint close generates (and `pm qa plan`) lists a reopened duplicate as delivered work again; only a duplicate that is done is left out, the same rule as every other count.
 - A request given a result with `pm request result` while no assistant was working on it (a `pm request add --no-assistant` request) reads "Result filed for request N: 2 tasks" in the Activity feed and the Inbox, not "Request N closed as planned": nobody closed it.
+- Sprint, Project and Squad pickers and the task sheet's boxes: after Escape, clicking the focused box reopens it with its text selected, as the first click does, so typing replaces it.

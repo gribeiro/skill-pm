@@ -263,7 +263,13 @@ export function combobox(anchor, o) {
     show();
     input.select();
   });
-  input.addEventListener("mousedown", function () { wasFocused = document.activeElement === input; });
+  input.addEventListener("mousedown", function (e) {
+    wasFocused = document.activeElement === input;
+    // A click on the focused, closed box (after Escape or a pick) reopens it
+    // with the text selected: no caret placed, which Chrome would do after
+    // the click when the press lands inside the selection.
+    if (wasFocused && !open && e.button === 0) e.preventDefault();
+  });
   input.addEventListener("click", function () {
     if (!wasFocused) { input.select(); return; } // the focus just opened it
     if (!open) { show(); input.select(); } else if (!dirty) close();
