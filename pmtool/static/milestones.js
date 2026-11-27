@@ -96,12 +96,15 @@ export function targetWords(m) {
   return { text: "Target " + day + ", in " + plural(n, "day", "days"), overdue: false };
 }
 
-// "2 of 4 sprints closed · 31 of 58 tasks done".
-export function progressText(m) {
+// ["2 of 4 sprints closed", "31 of 58 tasks done"].
+export function progressParts(m) {
   var sc = m.sprint_counts || { closed: 0, total: 0 }, t = m.tasks || { done: 0, total: 0 };
-  return sc.closed + " of " + plural(sc.total, "sprint", "sprints") + " closed · " +
-         t.done + " of " + plural(t.total, "task", "tasks") + " done";
+  return [sc.closed + " of " + plural(sc.total, "sprint", "sprints") + " closed",
+          t.done + " of " + plural(t.total, "task", "tasks") + " done"];
 }
+
+// "2 of 4 sprints closed · 31 of 58 tasks done".
+export function progressText(m) { return progressParts(m).join(" · "); }
 
 // The slim bar: a progressbar with its value as text beside it.
 export function bar(m, cls) {
@@ -120,6 +123,9 @@ export function bar(m, cls) {
 }
 
 // ------------------------------------------------------------ the strip line
+
+// " · " that never starts a line (a no-break space before the dot).
+function sep() { return el("span", "ms-sep", "\u00a0· "); }
 
 function selectedName() {
   if (!state.project || state.sprint.indexOf(SPRINT_PREFIX) !== 0) return null;
@@ -147,12 +153,14 @@ function paint() {
   link.title = m.goal ? "Goal: " + m.goal : "Milestones in Settings";
   var parts = [el("span", "ms-word", "Milestone"), " ", link];
   if (m.status === "closed") parts.push(" ", el("span", "ms-badge", "Closed"));
-  parts.push(el("span", "ms-sep", " · "), el("span", "ms-count", progressText(m)));
+  var pp = progressParts(m); // each part stays on one line
+  parts.push(sep(), el("span", "ms-count", pp[0]),
+             sep(), el("span", "ms-count", pp[1]));
   var meter = el("span", "ms-meter");
   meter.append(bar(m), el("span", "ms-pct", pc || "no tasks"));
   parts.push(meter);
   if (tw) {
-    parts.push(el("span", "ms-sep", " · "));
+    parts.push(sep());
     parts.push(el("span", tw.overdue ? "ms-badge ms-overdue" : "ms-target", tw.text));
   }
   line.replaceChildren.apply(line, parts);

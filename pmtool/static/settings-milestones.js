@@ -59,7 +59,8 @@ function showErrors(f, err) {
     if (!f[k].err) return;
     var on = k === key;
     f[k].err.hidden = !on;
-    f[k].err.textContent = on ? "! " + err.message : "";
+    // .field-error puts the "!" in front (003-overlays.css).
+    f[k].err.textContent = on ? err.message.charAt(0).toUpperCase() + err.message.slice(1) : "";
     if (on) f[k].input.setAttribute("aria-invalid", "true"); else f[k].input.removeAttribute("aria-invalid");
   });
   f[key].input.focus();
@@ -319,7 +320,9 @@ function redraw() {
 
 function build(b) {
   box = b;
-  box.append(el("p", "muted settings-intro", "A milestone names a goal that takes several sprints and shows how far along it is. Put a sprint in one with pm sprint add NAME --milestone M or pm sprint set NAME --milestone M."));
+  var intro = el("p", "muted settings-intro", "A milestone names a goal that takes several sprints and shows how far along it is. Put a sprint in one with ");
+  intro.append(el("code", "mono", "pm sprint add NAME --milestone M"), " or ", el("code", "mono", "pm sprint set NAME --milestone M"), ".");
+  box.append(intro);
   pickNote = el("p", "muted", "Pick a project in the header to see its milestones.");
   pickNote.hidden = true;
   addForm = buildAdd();
