@@ -29,7 +29,8 @@ folder name. A rename changes all of those, in this order:
    ``squads/``, ``workers/``, ``requests/`` folders under the state dir and
    ``transcripts/`` under the DB's folder (paths inside their ``.json``
    state files and the transcript archives' headers are updated too), the
-   merge lock file, every git worktree under
+   merge lock files (``merge-<old>.lock`` and ``merge-<old>-<ref>.lock``),
+   every git worktree under
    ``~/projects/.pm-worktrees/<old>/`` (``git worktree move``, so git's
    records follow; branches keep their names), and the repo's
    ``pm.project`` git config (so ``pm`` run inside the repo finds NEW; see
@@ -43,7 +44,6 @@ folder name. A rename changes all of those, in this order:
 on a copy of a DB.
 """
 
-import fcntl
 import json
 import os
 import re
@@ -390,23 +390,15 @@ def blockers(conn, old):
         st = assistant.read_state(old, r["id"])
         if assistant._running(assistant._last_run(st)):
             out.append("request %d's PM assistant is running" % r["id"])
-    path = merge_train.lock_path(old)
-    if os.path.exists(path) and _lock_held(path):
-        out.append("a `pm merge` holds the merge lock (%s)" % path)
+    for path in _lock_files(conn, old):
+        if _lock_held(path):
+            out.append("a `pm merge` holds the merge lock (%s)" % path)
     return out
 
 
 def _lock_held(path):
-    try:
-        with open(path, "a+") as f:
-            try:
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                return True
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    except OSError:
-        return False
-    return False
+    from pmtool import merge_train
+    return merge_train.lock_held(path)
 
 
 # ---------------------------------------------------------------- files
@@ -437,9 +429,18 @@ def folders(conn, old, new):
         {"what": "archived transcripts",
          "from": transcripts._archive_dir(old, conn),
          "to": transcripts._archive_dir(new, conn)},
-        {"what": "merge lock file", "file": True,
-         "from": merge_train.lock_path(old), "to": merge_train.lock_path(new)},
+    ] + [
+        {"what": "merge lock file", "file": True, "from": path,
+         "to": merge_train.renamed_lock_path(path, old, new)}
+        for path in _lock_files(conn, old)
     ]
+
+
+def _lock_files(conn, old):
+    """``merge-<old>.lock`` and every ``merge-<old>-<ref>.lock``."""
+    from pmtool import merge_train
+    return merge_train.lock_files(
+        old, others=[p["name"] for p in db.list_projects(conn)])
 
 
 def other_folders(conn, old, known):

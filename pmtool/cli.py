@@ -1407,6 +1407,10 @@ def _close_run_after_merge(ctx, t, data, lines):
 
 def cmd_merge(ctx, args):
     from pmtool import merge_train
+    args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
+                                                           None))
+    if leftover is not None:  # `pm merge --wait SLUG`
+        args.slugs = list(args.slugs) + [leftover]
     if len(args.slugs) != 1 or args.ready or args.prepare:
         # Several slugs, --ready or --prepare: see pmtool.merge_train.
         return merge_train.cmd_merge_many(ctx, args)
@@ -1416,7 +1420,16 @@ def cmd_merge(ctx, args):
     # Plugin vetoes (before_merge hooks); --force does not skip them.
     from pmtool.plugins import boot
     boot.before_merge(ctx, t, args)
-    with merge_train.merge_lock(ctx.project):
+    into = (getattr(args, "into", None) or "").strip()
+    target = into or _base_branch(ctx, ctx.repo_root())
+    branches = [t["branch"] or "pm/" + t["slug"]]
+    if into and not into.startswith("squad/"):
+        # merge_into_squad refuses it; don't leave a lock file named so.
+        targets, branches = [], branches + [into]
+    else:
+        targets = [target]
+    with merge_train.merge_lock(ctx.project, targets, wait=args.wait_s,
+                                branches=branches):
         if getattr(args, "into", None):
             from pmtool import squad_merge
             data, text = squad_merge.merge_into_squad(ctx, args, t)
@@ -1560,6 +1573,8 @@ def register_git(sub):
     m.add_argument("--into", metavar="squad/NAME",
                    help="merge into a squad's integration branch (in its "
                         "own worktree) instead of the base; never pushed")
+    from pmtool import merge_train
+    merge_train.add_wait_arg(m)
     rc = add_command(sub, "recover", cmd_recover,
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",
