@@ -126,5 +126,39 @@ class TestRequestsCountPastTheList(unittest.TestCase):
         self.assertIn('" not listed"', js)
 
 
+# ------------------------------------- 4. flaky test_serve_stale (both tests)
+
+from tests.test_serve_ensure import EnsureTestCase  # noqa: E402
+
+
+class TestBusyServerIsNotForgotten(EnsureTestCase):
+    """test_serve_stale's restart and --status tests failed once each under
+    load: the recorded server missed the 1 s health check, running_server()
+    took it for dead and removed its state, so `pm serve --ensure` started
+    a second server on the default port (8766: 8765 was taken) and --status
+    said not running. A recorded pid that is still a `pm serve` now gets a
+    second, longer check."""
+
+    def test_one_missed_check_keeps_the_server(self):
+        from unittest import mock
+        from pmtool import server
+        first = self.ensure()
+        orig, calls = server._healthy, []
+
+        def busy(host, port, timeout=None):
+            calls.append(timeout)
+            return False if len(calls) == 1 else orig(host, port, timeout)
+        with mock.patch.object(server, "_healthy", busy):
+            st = self.j("serve", "--status")
+        self.assertEqual((st["running"], st["pid"]), (True, first["pid"]))
+        self.assertEqual(calls[:2], [None, server.BUSY_PROBE_TIMEOUT])
+        self.assertTrue(os.path.exists(self.state_file))
+        calls.clear()
+        with mock.patch.object(server, "_healthy", busy), \
+                mock.patch.object(server, "code_fingerprint", return_value="0" * 12):
+            out = self.ensure(port=first["port"])
+        self.assertEqual((out["restarted"], out["url"]), (True, first["url"]))
+
+
 if __name__ == "__main__":
     unittest.main()
