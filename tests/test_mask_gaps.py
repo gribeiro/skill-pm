@@ -475,6 +475,23 @@ class Identifiers(CLITestCase):
         self.ok(*self.P, "task", "add", "asia-pacific-rollout", "x",
                 "--label", "aws")
 
+    def test_project_rename(self):
+        # qa-bug-project-rename-skips-secret-check: checked like a new
+        # project's name, before the character-set check (which repeats
+        # the name), whatever its case.
+        aws = akia("rename")
+        for new in (aws.lower(), aws, "app-" + aws.lower(),
+                    aws.lower()[:8] + "\u034f" + aws.lower()[8:]):
+            with self.subTest(new=new):
+                self.refused(aws[4:].lower(), "project", "rename", "demo",
+                             new, "--db-only", "--force")
+                self.refused(aws[4:].lower(), "project", "rename", "demo",
+                             new, "--dry-run")
+        conn = sqlite3.connect(self.dbfile)
+        names = [r[0] for r in conn.execute("SELECT name FROM projects")]
+        conn.close()
+        self.assertEqual(names, ["demo"])
+
     def test_storage_functions(self):
         conn = db.connect()
         self.addCleanup(conn.close)

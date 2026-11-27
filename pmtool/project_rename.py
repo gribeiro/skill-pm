@@ -50,7 +50,7 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
-from pmtool import cli, db, gitops
+from pmtool import cli, db, gitops, text_mask
 from pmtool.cli import PMError
 from pmtool.gitops import GitError
 
@@ -94,9 +94,13 @@ PROJECT_KEYS = ("project",)
 # ---------------------------------------------------------------- names
 
 def check_new_name(new):
-    """``new`` if it is a valid project name, else ValueError."""
+    """``new`` if it is a valid project name, else ValueError. A name that
+    holds a secret (a lowercased AWS key id...) is refused first, as when a
+    project is created (db.upsert_project), with a message that does not
+    show it: the other refusals repeat the name."""
     if not isinstance(new, str) or not new.strip():
         raise ValueError("the new project name must not be empty")
+    text_mask.check_identifier("project name", new)
     clean = cli.clean_project_name(new)
     if clean != new:
         raise ValueError(
