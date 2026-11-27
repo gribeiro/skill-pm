@@ -102,6 +102,11 @@ def fmt_item(it, width=100):
         head = ("ERROR" if it["kind"] == "error" else "OUT") + (
             " " + tool["name"] if tool.get("name") else "")
         body = " ".join(it["text"].split())
+    elif it["kind"] == "output":
+        return _fmt_output(it, width)
+    elif it["kind"] == "exit":
+        head = "EXIT" + (" (failed)" if it.get("error") else "")
+        body = it["text"]
     else:
         head = {"final": "FINAL", "system": "SYS"}.get(
             it["kind"], ROLE_LABEL.get(it["role"], it["role"]).upper())
@@ -110,6 +115,28 @@ def fmt_item(it, width=100):
         body = body[:width - 3] + "..."
     ts = (it.get("ts") or "")[11:19]
     return ("%5d %-8s %-14s %s" % (it["i"], ts, head[:14], body)).rstrip()
+
+
+OUTPUT_LINES = 12   # lines of an output block printed (head and tail)
+
+
+def _fmt_output(it, width):
+    """An output block: its lines under an OUTPUT header, indented; a long
+    block shows its first and last lines around a count."""
+    ts = (it.get("ts") or "")[11:19]
+    lines = it["text"].split("\n")
+    if len(lines) > OUTPUT_LINES:
+        k = OUTPUT_LINES // 2
+        lines = lines[:k] + ["[... %d more lines ...]"
+                             % (len(lines) - 2 * k)] + lines[-k:]
+    pad = " " * 15
+    out = [("%5d %-8s %-14s" % (it["i"], ts, "OUTPUT")).rstrip()]
+    for line in lines:
+        line = line.rstrip()
+        if len(line) > width:
+            line = line[:width - 3] + "..."
+        out.append((pad + line).rstrip())
+    return "\n".join(out)
 
 
 def cmd_run_transcript(ctx, args):
@@ -137,6 +164,8 @@ def cmd_run_transcript(ctx, args):
     head += "  %s: %s\n%d messages, %d tool calls, %d errors" % (
         out["state"], out["source"], c.get("messages", 0),
         c.get("tool_calls", 0), c.get("errors", 0))
+    if c.get("output"):
+        head += ", %d output blocks" % c["output"]
     return out, "\n".join([head] + [fmt_item(it) for it in items])
 
 
