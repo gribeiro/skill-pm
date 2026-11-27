@@ -2,7 +2,7 @@
 
 import urllib.parse
 
-from pmtool import cli, comments, db, relations, runs
+from pmtool import archive, cli, comments, db, relations, runs
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import int_param, require_task
 from pmtool.routes.squads import squad_tasks
@@ -14,25 +14,35 @@ TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
 
-@route("GET", "tasks", query="project=&status=&squad=", doc="""``squad``
-       needs ``project``; a squad name, or ``(supervisor)`` for tasks in no
-       squad; each task has ``comment_count``""")
+@route("GET", "tasks", query="project=&status=&squad=&archived=",
+       doc="""``squad`` needs ``project``; a squad name, or
+       ``(supervisor)`` for tasks in no squad; ``archived`` 0 (default:
+       archived tasks left out), 1 (included) or ``only``; each task has
+       ``comment_count`` and ``archived`` (``pmtool.archive``), and
+       ``archived_count`` is the number of archived tasks in scope""")
 def list_tasks(req):
     conn, query = req.conn, req.query
     project = query.get("project") or None
     status = query.get("status") or None
     squad = query.get("squad") or None
+    mode = query.get("archived") or "0"
+    if mode not in archive.MODES:
+        raise HTTPError(400, "archived must be one of %s"
+                        % ", ".join(archive.MODES))
     if project and db.get_project(conn, project) is None:
         raise HTTPError(404, "unknown project %r" % project)
     data = {"project": project, "status": status,
-            "tasks": comments.add_counts(
-                conn, db.list_tasks(conn, project, status))}
+            "tasks": db.list_tasks(conn, project, status)}
     if squad is not None:
         data.update(squad_tasks(conn, project, squad, data["tasks"]))
+    data["tasks"], data["archived_count"] = archive.select(
+        conn, data["tasks"], mode)
+    comments.add_counts(conn, data["tasks"])
     return data
 
 
-@route("GET", "tasks/<project>/<slug>", query="events=", doc="""task + its
+@route("GET", "tasks/<project>/<slug>", query="events=", doc="""task (with
+       ``archived``, as POST answers too) + its
        newest ``events`` (default 20, max 200; larger is clamped),
        ``events_more`` (true if older ones exist), ``runs``
        (``runs.list_runs``, oldest first) and ``run_summary``
@@ -45,6 +55,7 @@ def get_task(req):
     events = db.list_events(req.conn, project, task_id=t["id"],
                             limit=limit + 1)
     comments.add_counts(req.conn, [t])
+    archive.mark(req.conn, [t])
     return {"task": t, "events": events[:limit],
             "events_more": len(events) > limit,
             "runs": runs.list_runs(req.conn, project, t["slug"]),
@@ -104,6 +115,7 @@ def apply_edit(conn, project, slug, body, extra=None):
                             for k in changed}}
         data.update(extra or {})
         db.log_event(conn, project, "board_edit", after["id"], data)
+    archive.mark(conn, [after])
     return after
 
 
@@ -114,7 +126,7 @@ def apply_edit(conn, project, slug, body, extra=None):
        ``field``; unknown project -> 404""")
 def create_task(req):
     """What ``pm task add`` does, from the board."""
-    task = _create(req)
+    task = archive.mark(req.conn, [_create(req)])[0]  # always false
     return 201, task, {"Location": "/api/tasks/%s/%s" % (
         urllib.parse.quote(task["project"], safe=""),
         urllib.parse.quote(task["slug"], safe=""))}

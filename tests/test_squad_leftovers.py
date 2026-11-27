@@ -213,10 +213,10 @@ class LivenessCacheTest(SquadRuntimeCase):
         self.addCleanup(clock.stop)
         self.calls = []
 
-        def fake_alive(pid):
+        def fake_alive(pid, exit_file=None):
             self.calls.append(pid)
             return True
-        p = mock.patch.object(squad_runtime, "lead_alive", fake_alive)
+        p = mock.patch.object(squad_runtime, "lead_check", fake_alive)
         p.start()
         self.addCleanup(p.stop)
         self.pm("squad", "update", "api", "--status", "running",
@@ -245,8 +245,9 @@ class LivenessCacheTest(SquadRuntimeCase):
 
     def test_cached_answer_is_reused_even_if_it_changed(self):
         self.board()
-        p = mock.patch.object(squad_runtime, "lead_alive",
-                              lambda pid: self.calls.append(pid) or False)
+        p = mock.patch.object(squad_runtime, "lead_check",
+                              lambda pid, exit_file=None:
+                              self.calls.append(pid) or False)
         p.start()
         self.addCleanup(p.stop)
         self.assertTrue(self.board()["api"]["alive"])   # still cached
@@ -265,8 +266,9 @@ class LivenessCacheTest(SquadRuntimeCase):
 
     def test_cli_check_refreshes_the_board(self):
         self.board()
-        p = mock.patch.object(squad_runtime, "lead_alive",
-                              lambda pid: self.calls.append(pid) or False)
+        p = mock.patch.object(squad_runtime, "lead_check",
+                              lambda pid, exit_file=None:
+                              self.calls.append(pid) or False)
         p.start()
         self.addCleanup(p.stop)
         self.assertFalse(squads.lead_running({"lead_pid": 4242}))  # ttl 0
@@ -291,7 +293,7 @@ class DeadLeadWordingTest(CapRuntimeCase):
         self.assertFalse(st["needs_resume"])
         self.assertIn("api [running]", self.pm("status", "--squads"))
 
-        os.kill(d["pid"], signal.SIGKILL)               # behind pm's back
+        os.killpg(d["pid"], signal.SIGKILL)             # behind pm's back
         self.wait_for(lambda: not squad_runtime.pid_exists(d["pid"]))
         st = self.row("status", "--squads")
         self.assertEqual((st["status"], st["alive"]), ("running", False))
