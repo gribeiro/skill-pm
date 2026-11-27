@@ -680,11 +680,22 @@ def register_task(sub):
 # ---------------------------------------------------------------- sprint
 
 def _sprint_counts(ctx, name):
-    counts = {s: 0 for s in STATUS_ORDER}
+    """``(counts by status, duplicates)``: tasks done as duplicates
+    (:func:`db.done_duplicate`) are left out of the counts, as the sprint
+    strip, ``pm stats`` and milestone progress leave them out."""
+    counts, dups = {s: 0 for s in STATUS_ORDER}, 0
     for t in db.list_tasks(ctx.conn, ctx.project):
         if t["sprint"] == name:
-            counts[t["status"]] += 1
-    return counts
+            if db.done_duplicate(t):
+                dups += 1
+            else:
+                counts[t["status"]] += 1
+    return counts, dups
+
+
+def _dups_text(n):
+    return ", %d duplicate%s left out" % (n, "" if n == 1 else "s") \
+        if n else ""
 
 
 def _pick_sprint(ctx, name):
@@ -718,11 +729,11 @@ def cmd_sprint_list(ctx, args):
     rows = []
     for s in db.list_sprints(ctx.conn, ctx.project):
         d = dict(s)
-        d["counts"] = _sprint_counts(ctx, s["name"])
+        d["counts"], d["duplicates"] = _sprint_counts(ctx, s["name"])
         rows.append(d)
-    lines = ["%s  %d task(s), %d done" % (
-        _fmt_sprint_head(s), sum(s["counts"].values()), s["counts"]["done"])
-        for s in rows]
+    lines = ["%s  %d task(s), %d done%s" % (
+        _fmt_sprint_head(s), sum(s["counts"].values()), s["counts"]["done"],
+        _dups_text(s["duplicates"])) for s in rows]
     unscheduled = [t["slug"] for t in db.list_tasks(ctx.conn, ctx.project)
                    if not t["sprint"]]
     if unscheduled:
@@ -775,12 +786,13 @@ def cmd_sprint_show(ctx, args):
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t["sprint"] == s["name"]]
     out = dict(s)
-    out["counts"] = _sprint_counts(ctx, s["name"])
+    out["counts"], out["duplicates"] = _sprint_counts(ctx, s["name"])
     out["tasks"] = tasks
     lines = [_fmt_sprint_head(s),
              "  " + ", ".join("%d %s" % (out["counts"][k],
                                           STATUS_LABEL[k].lower())
-                              for k in STATUS_ORDER)]
+                              for k in STATUS_ORDER)
+             + _dups_text(out["duplicates"])]
     if s.get("started"):
         lines.append("  started: %s" % s["started"])
     if s.get("closed"):

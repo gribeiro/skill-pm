@@ -321,6 +321,17 @@ SAMPLES = [
                       "changes": {"sprint": {"old": None, "new": "Sprint 2"}}}, "a"),
     ev(36, "update", {"changes": {"sprint": {"old": "Sprint 2", "new": None}}}, "a"),
     ev(37, "update", {"changes": {"sprint": {"old": "S2", "new": "S3"}}}, "a"),
+    # pm request close (via: "close"): its row even when the status stays
+    # the same, the note it writes, a close of a request the assistant had.
+    ev(38, "request_update", {"request": 4, "changes": {}, "via": "close", "status": "planned"}),
+    ev(39, "request_update", {"request": 4, "via": "close", "status": "declined",
+                              "changes": {"status": {"new": "declined", "old": "planned"}}}),
+    ev(40, "request_update", {"request": 4, "via": "close", "status": "answered",
+                              "changes": {"task_slugs": {"new": ["a"], "old": []}}}),
+    ev(41, "request_update", {"request": 4, "via": "close", "status": "planned",
+                              "changes": {"status": {"new": "planned", "old": "working"}}}),
+    ev(42, "request_message", {"request": 4, "author": "pm", "message": 42, "via": "close",
+                               "preview": "Closed as planned (tasks: a)."}),
 ]
 for _e in SAMPLES:
     _e["title"] = "Fix the login page" if _e["task_id"] else None

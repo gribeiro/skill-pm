@@ -112,7 +112,12 @@ class WaitingCLI(CLICase):
         self.ok(*self.P, "request", "close", str(failed), "--status",
                 "declined")
         v = self.pj("request", "show", str(failed))
-        self.assertEqual(v["pm_replies"][-1]["body"], "Closed as declined.")
+        # The close's note is in the thread (kind "close"), not a reply.
+        self.assertEqual(v["pm_replies"], [])
+        self.assertEqual([(m["kind"], m["body"]) for m in v["messages"]
+                          if m["author"] == "pm"],
+                         [("close", "Closed as declined.")])
+        self.assertIsNone(v["pm_heard"])
         self.ok(*self.P, "request", "reply", str(plain), "Doing Y.")
         self.ok(*self.P, "request", "close", str(plain), "--status",
                 "planned", "--task", "old")
