@@ -1,6 +1,13 @@
 """``/api/x/burnup``: a sprint's burn-up series (built-in plugin ``burnup``;
 the board module is ``static/burnup.js``, the computation stays in
-``pmtool/burnup.py``, which ``pm stats --burnup`` uses too)."""
+``pmtool/burnup.py``, which ``pm stats --burnup`` uses too).
+
+A closed sprint's burn-up is what was true at its close: tasks done as
+duplicates are out of scope as they were at the close (from the events), so
+its final point agrees with that close's retro (done + carried; duplicates
+left out) even after a duplicate is reopened or a task marked a duplicate
+later. An open sprint's uses the tasks' state now, as every other count
+(``db.done_duplicate``)."""
 
 import types
 
