@@ -1,9 +1,11 @@
-// PM local board: Settings > Board (how this browser shows the board) and
+// PM local board: Settings > Board (how the board looks for you) and
 // Settings > Server (read-only facts about the running `pm serve`).
 // Board keeps no copy of the choices: each control calls its module's own
-// setter and reads its getter at every render. The theme buttons carry
-// data-theme-choice, so theme.js applies and saves a click on them as on the
-// header's; card density is display.js's changeDisplay() (the project's
+// setter and reads its getter at every render; every one of them is saved
+// with the prefs API (prefs.js), so every browser shows the same, except the
+// theme, which is per device. The theme buttons carry data-theme-choice, so
+// theme.js applies and keeps a click on them as on the header's (and
+// theme-pref.js saves it as the default for new browsers); card density is display.js's changeDisplay() (the project's
 // board.display pref, as the Display popover saves it); "Show closed
 // sprints" is closed.js's setShowClosed(); the Activity rail is
 // activity-rail.js's setActivityRail(). Plugins add their own switches with
@@ -86,24 +88,24 @@ function fillOptions() {
 
 function buildBoard(box) {
   var theme = segmented("Theme", "set-theme", THEMES, "data-theme-choice", themeNow());
-  theme.field.append(el("p", "muted small settings-help", "Also in the header. Kept in this browser."));
+  theme.field.append(el("p", "muted small settings-help", "Also in the header. Kept on this device; your latest pick is also the theme a new browser starts with."));
 
   var density = segmented("Card density", "set-density", DENSITY, "data-density-choice", getDisplay().density);
   densityGroup = density.group;
   density.field.append(el("p", "muted small settings-help",
-    "Compact cards are tighter and leave out the notes. Saved for the project picked in the header (under All projects, for every project without its own); also under Display in the filter row."));
+    "Compact cards are tighter and leave out the notes. Saved for every browser, for the project picked in the header (under All projects, for every project without its own); also under Display in the filter row."));
   densityGroup.addEventListener("click", function (e) {
     var b = e.target.closest("button[data-density-choice]");
     if (b) changeDisplay({ density: b.getAttribute("data-density-choice") });
   });
 
   var closed = switchRow({ id: "show-closed", label: "Show closed sprints", get: function () { return state.showClosed; },
-    set: setShowClosed, help: "Lists closed sprints in the Sprint picker and shows their tasks under All sprints. Also next to the Sprint picker. Kept in this browser." });
+    set: setShowClosed, help: "Lists closed sprints in the Sprint picker and shows their tasks under All sprints. Also next to the Sprint picker. Saved for every browser." });
   var rail = switchRow({ id: "activity-rail", label: "Show the Activity rail on wide screens", get: activityRailShown,
-    set: setActivityRail, help: "On: from 1280 px wide, the Activity feed stays open next to the lanes. Off: it opens from the Activity button in the header, as on smaller screens, and the lanes get the width. Kept in this browser." });
+    set: setActivityRail, help: "On: from 1280 px wide, the Activity feed stays open next to the lanes. Off: it opens from the Activity button in the header, as on smaller screens, and the lanes get the width. Saved for every browser." });
   optionBox = el("div", "settings-form settings-board-options");
   fillOptions();
-  box.append(el("p", "muted settings-intro", "How this browser shows the board. Nothing here changes what the PM does."),
+  box.append(el("p", "muted settings-intro", "How the board looks for you. Saved with your board preferences, so every browser shows the same; only the theme is kept per device. Nothing here changes what the PM does."),
              theme.field, density.field, closed, rail, optionBox);
 }
 

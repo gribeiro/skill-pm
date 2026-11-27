@@ -23,9 +23,10 @@ import { COMPARE, NATURAL_DIR, ORDERS, getDisplay } from "/display.js";
 import { DIR_LABEL, ORDER_LABEL } from "/display-ui.js";
 import { announce, moveAction } from "/keys.js";
 import { say, undoable } from "/undo.js";
+import { getPref, setPref } from "/prefs.js";
 
 export var HINT = "Switch to Manual order to arrange cards";
-var HINT_KEY = "pm-local-board:manual-order-hint";
+var HINT_KEY = "board.hint.manual-order"; // global pref (prefs.js): said once, in any browser
 var STEP = 1024, seq = 0, mine = {}; // task id -> seq of its latest move
 
 // "Manual" in the Order by select and the command menu.
@@ -54,10 +55,10 @@ export function canArrange() { return !!state.project && state.project !== ALL; 
 
 var hinted = false;
 export function hintOnce() {
-  try { hinted = hinted || window.localStorage.getItem(HINT_KEY) === "1"; } catch (e) { /* memory */ }
+  hinted = hinted || getPref(HINT_KEY, false) === true;
   if (hinted) return;
   hinted = true;
-  try { window.localStorage.setItem(HINT_KEY, "1"); } catch (e) { /* memory */ }
+  setPref(HINT_KEY, true);
   say(HINT);
 }
 

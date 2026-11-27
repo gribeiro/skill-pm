@@ -4,17 +4,15 @@
 // .activity-rail-hidden and css/370-activity-rail.css turns the rail back
 // into the drawer the Activity button opens (feed.js), so the lanes get the
 // width. setActivityRail() is how Settings > Board changes it; the choice is
-// kept in localStorage (in memory when storage is blocked) and follows
-// other tabs.
-import { feature } from "/core.js";
+// the global pref "board.activity-rail" (prefs.js: the same in every
+// browser, cached for the first paint) and follows other tabs and browsers.
+import { feature, ui } from "/core.js";
+import { getPref, onPref, setPref } from "/prefs.js";
 
-var KEY = "pm-local-board:activity-rail";
+var KEY = "board.activity-rail";
 var CLASS = "activity-rail-hidden";
-var memory = true; // used when localStorage throws
 
-function load() {
-  try { return window.localStorage.getItem(KEY) !== "hidden"; } catch (e) { return memory; }
-}
+function load() { return getPref(KEY, true) !== false; }
 
 function apply(shown) {
   document.documentElement.classList.toggle(CLASS, !shown);
@@ -27,21 +25,17 @@ export function activityRailShown() { return shownNow; }
 
 export function setActivityRail(shown) {
   shown = !!shown;
-  memory = shown;
-  try {
-    if (shown) window.localStorage.removeItem(KEY);
-    else window.localStorage.setItem(KEY, "hidden");
-  } catch (e) { /* blocked storage: keep it in memory */ }
+  setPref(KEY, shown);
   shownNow = shown;
   apply(shown);
 }
 
 function bindRail() {
-  window.addEventListener("storage", function (e) {
-    if ((e.key === KEY || e.key === null) && load() !== shownNow) {
-      shownNow = load();
-      apply(shownNow);
-    }
+  onPref(KEY, function (v) {
+    if ((v !== false) === shownNow) return;
+    shownNow = v !== false;
+    apply(shownNow);
+    if (ui.render) ui.render(); // Settings > Board's switch
   });
 }
 

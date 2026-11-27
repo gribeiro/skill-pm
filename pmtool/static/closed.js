@@ -2,29 +2,18 @@
 // lists only active and planned sprints, and "All sprints" leaves out the
 // tasks of closed ones (sprintMatch in state.js reads state.showClosed). The
 // "Show closed" checkbox next to the picker turns that off; the choice is
-// kept in localStorage (in memory when storage is blocked). The sprint strip
+// the global pref "board.show-closed" (prefs.js: the same in every browser,
+// cached for the first render). The sprint strip
 // says how many sprints are hidden, and when nothing else is left to show
 // the board says so (#closed-empty) instead of showing five empty lanes.
 // Display only: the API still returns every sprint and task.
 import { $, ALL, SPRINT_PREFIX, feature, state, ui } from "/core.js";
+import { getPref, onPref, setPref } from "/prefs.js";
 
-var KEY = "pm-local-board:show-closed";
-var memory = false; // used when localStorage throws
-
-function load() {
-  try { return window.localStorage.getItem(KEY) === "1"; } catch (e) { return memory; }
-}
-
-function save(on) {
-  memory = on;
-  try {
-    if (on) window.localStorage.setItem(KEY, "1");
-    else window.localStorage.removeItem(KEY);
-  } catch (e) { /* blocked storage: keep it in memory */ }
-}
+export var SHOW_CLOSED = "board.show-closed";
 
 // Read before the first render (app.js imports this before polling starts).
-state.showClosed = load();
+state.showClosed = getPref(SHOW_CLOSED, false) === true;
 
 function closedNames() {
   var out = {};
@@ -85,10 +74,12 @@ export function renderClosed(empty) {
           ", which " + (n === 1 ? "is" : "are") + " hidden. Nothing was deleted.");
 }
 
-// Also archive.js (the Done lane note's Show).
-export function setShowClosed(on) {
+// Also archive.js (the Done lane note's Show). `fromPref`: another browser
+// or tab changed it, so there is nothing to save.
+export function setShowClosed(on, fromPref) {
+  on = !!on;
   state.showClosed = on;
-  save(on);
+  if (!fromPref) setPref(SHOW_CLOSED, on);
   // Hiding the selected closed sprint: back to the active one, else all.
   if (!on && state.sprint.indexOf(SPRINT_PREFIX) === 0 &&
       closedNames()[state.sprint.slice(SPRINT_PREFIX.length)]) {
@@ -108,10 +99,8 @@ export function bindClosed() {
       if (box.offsetParent) box.focus();
     });
   });
-  // Another tab changed the choice.
-  window.addEventListener("storage", function (e) {
-    if ((e.key === KEY || e.key === null) && load() !== state.showClosed) setShowClosed(load());
-  });
+  // Another tab or browser changed the choice.
+  onPref(SHOW_CLOSED, function (v) { if ((v === true) !== state.showClosed) setShowClosed(v === true, true); });
 }
 
 feature({ name: "closed", order: 20, bind: bindClosed });

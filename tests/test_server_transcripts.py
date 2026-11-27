@@ -32,7 +32,7 @@ class TestTranscriptAPI(ServerTestCase):
         self.assertTrue(d["run"]["open"])
         self.assertEqual(d["run"]["model"], "opus")
         self.assertEqual(d["counts"], {"messages": 3, "tool_calls": 2,
-                                       "errors": 1})
+                                       "errors": 1, "output": 0})
         self.assertEqual(len(d["items"]), 10)
         self.assertFalse(d["more"])
         self.assertEqual(d["bytes"], os.path.getsize(self.src))
