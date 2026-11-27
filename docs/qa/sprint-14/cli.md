@@ -22,6 +22,8 @@
 - New: `tests/qa/test_cli_sprint14.py`, helpers `scripts/qa/s14_cli_lib.py`,
   `scripts/qa/s14_fake_goal.py`, the exploratory `scripts/qa/s14_cli_probe.py`
   (prints what pm says; `python3 scripts/qa/s14_cli_probe.py Probe.<name>`).
+- `pm test /Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s14-cli`
+  (scripts/check.sh): PASS (compile, changelog, logo, tests, smoke), 382 s.
 
 ## Module result
 
