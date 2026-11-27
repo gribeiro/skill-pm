@@ -3,7 +3,7 @@
 import json
 import os
 
-from pmtool import db
+from pmtool import db, prefs
 from pmtool.routes import HTTPError, route
 
 EVENTS_DEFAULT_LIMIT = 100
@@ -47,7 +47,10 @@ def events(req):
     batch exist; poll again with ``since`` = the last returned id.
     ``skip`` leaves out events of those kinds before ``limit`` applies, so
     the Activity feed's page of 50 isn't eaten by preference writes;
-    ``latest_id`` still counts every event.
+    ``latest_id`` still counts every event. With ``project``, global
+    preference writes (``pref_set``/``pref_unset`` under no project) come
+    too, so a board showing one project hears about choices made in
+    another browser (static/prefs.js).
     """
     conn, query = req.conn, req.query
     project = query.get("project") or None
@@ -55,14 +58,15 @@ def events(req):
                 EVENTS_MAX_LIMIT)
     since = int_param(query, "since", None)
     skip = [k for k in (query.get("skip") or "").split(",") if k][:100]
-    latest_id = db.latest_event_id(conn, project)
+    glob = prefs.EVENT_KINDS if project else ()
+    latest_id = db.latest_event_id(conn, project, global_kinds=glob)
     if since is None:
         events = db.list_events(conn, project, limit=limit,
-                                skip_kinds=skip)[::-1]
+                                skip_kinds=skip, global_kinds=glob)[::-1]
         more = False
     else:
         newer = db.list_events(conn, project, limit=limit + 1, since=since,
-                               skip_kinds=skip)
+                               skip_kinds=skip, global_kinds=glob)
         events, more = newer[:limit], len(newer) > limit
     out = {"project": project, "since": since, "latest_id": latest_id,
            "more": more, "events": events}

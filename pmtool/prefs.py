@@ -35,6 +35,9 @@ from pmtool.storage import (GLOBAL_PROJECT, MAX_JSON, check_choice,
                             dump_json, load_json, require_project)
 
 SCOPES = ("global", "project")
+# The kinds this module logs; GET /api/events?project= also returns the
+# global ones (logged under project ""), see pmtool.routes.core.events.
+EVENT_KINDS = ("pref_set", "pref_unset")
 KEY_RE = re.compile(r"^[a-z0-9._-]{1,64}$")
 MAX_VALUE_BYTES = MAX_JSON
 _EVENT_VALUE_BYTES = 200

@@ -20,6 +20,7 @@ from pmtool import db, prefs, server
 from tests import board_files
 from tests.test_board_incremental import logged_kinds
 from tests.test_server import ServerTestCase
+from tests.prefs_stub import PREFS_STUB
 
 PKG = os.path.dirname(server.STATIC_DIR)
 NODE = shutil.which("node")
@@ -132,7 +133,9 @@ class TestRegistry(unittest.TestCase):
         files = {
             "state.mjs": board_files.read("state.js"),
             "poll.mjs": board_files.read("poll.js").replace('from "/api.js"', 'from "./api.mjs"')
-                                                  .replace('from "/state.js"', 'from "./state.mjs"'),
+                                                  .replace('from "/state.js"', 'from "./state.mjs"')
+                                                  .replace('from "/prefs.js"', 'from "./prefs.mjs"'),
+            "prefs.mjs": PREFS_STUB,
             "feed-quiet.mjs": board_files.read("feed-quiet.js")
                                      .replace('from "/core.js"', 'from "./state.mjs"')
                                      .replace('from "/state.js"', 'from "./state.mjs"'),

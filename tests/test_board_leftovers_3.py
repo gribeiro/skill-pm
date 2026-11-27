@@ -436,7 +436,7 @@ class TestBoardChecksInChrome(unittest.TestCase):
 
     def test_triage_reaches_a_task_in_a_hidden_closed_sprint(self):
         b = self.b
-        b.js("localStorage.removeItem('pm-local-board:show-closed')")
+        b.js(SHOW_CLOSED_OFF)
         b.open("/triage?project=demo")
         b.wait("!!document.querySelector('#triage-pane .triage-task')")
         title = b.js("import('/core.js').then(c => c.state.tasks.filter(t => t.slug === %r)[0].title)" % SLUGS["t01"])
@@ -452,6 +452,13 @@ class TestBoardChecksInChrome(unittest.TestCase):
              % SLUGS["t01"])
         b.wait("document.getElementById('rel-picker-list').textContent.indexOf(%r) >= 0" % title)
         b.key("Escape")
+
+
+# "Show closed" back to its default (off): the pref (static/prefs.js) and the
+# page's local copy of it.
+SHOW_CLOSED_OFF = ("fetch('/api/prefs', {method: 'PUT', headers: {'Content-Type': 'application/json'},"
+                   " body: JSON.stringify({scope: 'global', key: 'board.show-closed', value: null})})"
+                   ".then(() => localStorage.removeItem('pm-prefs'))")
 
 
 def prepare_archive(conn):
@@ -476,7 +483,8 @@ class TestArchivedInChrome(unittest.TestCase):
 
     def setUp(self):
         self.b.open("/?project=demo")
-        self.b.js("sessionStorage.clear(); localStorage.removeItem('pm-local-board:show-closed')")
+        self.b.js("sessionStorage.clear()")
+        self.b.js(SHOW_CLOSED_OFF)
 
     def done_lane(self):
         return "#board > .lane.done"
