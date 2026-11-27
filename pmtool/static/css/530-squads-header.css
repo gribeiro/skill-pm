@@ -1,0 +1,5 @@
+/* /squads: no Sprint picker or "Show closed" (squads-header.js); the Squads
+   overview counts every sprint. The pickers on its right close up, as on
+   /inbox, /triage and /settings. */
+html.view-squads #sprint-wrap,
+html.view-squads #closed-wrap { display: none !important; }
