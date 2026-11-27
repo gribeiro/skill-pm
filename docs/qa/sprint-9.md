@@ -22,7 +22,9 @@ main merged in.
 
 - `6800a9c` (qa-s9-cli): PASS (compile, changelog, tests, smoke), 211.6 s;
   `0e5eaaf`: PASS, 141.7 s.
-- `76df6bc` (this branch): PASS (compile, changelog, tests, smoke), 152.4 s.
+- `76df6bc` (this branch): PASS (compile, changelog, tests, smoke), 152.4 s
+  before this report's changes and 312.1 s after them (run alongside the
+  CLI QA module).
 
 **QA suite (`python3 -m unittest discover -s tests/qa -t .`)**: 145 tests.
 Each part ran its own module in full on its base (all OK with the expected
@@ -175,8 +177,9 @@ On this branch:
   10 tests OK.
 - Still `expectedFailure` (bugs open): `test_reverse_duplicate_message`,
   `test_board_section_has_density`, `test_squad_strip_sprint_name_readable_390`.
-- `test_cli_sprint9.py` in full: see "QA suite" above and the final line of
-  this section.
+- `test_cli_sprint9.py` in full
+  (`python3 -m unittest discover -s tests/qa -t . -p test_cli_sprint9.py`):
+  61 tests, OK (expected failures=1), 523 s (alongside a check.sh run).
 
 Not re-done on 76df6bc: the layout sweep screenshots and the full browser
 modules; the six fixed bugs were confirmed by their tests only.
