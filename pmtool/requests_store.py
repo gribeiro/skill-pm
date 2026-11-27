@@ -123,10 +123,14 @@ def list_requests(conn, project, status=None):
     return [_dict(r) for r in rows]
 
 
-def update_request(conn, project, request_id, writer=None, **fields):
+def update_request(conn, project, request_id, writer=None, via=None,
+                   **fields):
     """Set any of ``FIELDS`` (status, reply, task_slugs, session_id, pid,
     cost_usd); returns the request. No change: no event. ``writer``: who
-    wrote the reply (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    wrote the reply (:mod:`pmtool.text_mask`; None: an agent, masked).
+    ``via``: what made the change, kept in the event's data with the
+    resulting ``status`` (``"close"``: ``pm request close``, whose event is
+    logged even when nothing changed, so the close always has its row)."""
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise ValueError("unknown request field(s): %s"
@@ -135,19 +139,22 @@ def update_request(conn, project, request_id, writer=None, **fields):
     cols = text_mask.prepare_fields(conn, writer, _clean(fields), ("reply",))
     changes = {k: {"old": current[k], "new": v}
                for k, v in cols.items() if current[k] != v}
-    if not changes:
+    if not changes and not via:
         return current
     if "reply" in changes:
         changes["reply"] = {"preview": preview(cols["reply"])}
     vals = [dump_json("task_slugs", cols[k]) if k == "task_slugs"
             else cols[k] for k in changes]
+    data = {"request": current["id"], "changes": changes}
+    if via:
+        data["via"] = str(via)
+        data["status"] = cols.get("status", current["status"])
     with conn:
         conn.execute("UPDATE requests SET %s WHERE id = ?"
                      % ", ".join(["updated = ?"] + ["%s = ?" % k
                                                    for k in changes]),
                      [db.now()] + vals + [current["id"]])
-        db._log(conn, project, "request_update", None,
-                {"request": current["id"], "changes": changes})
+        db._log(conn, project, "request_update", None, data)
     return get_request(conn, project, current["id"])
 
 
