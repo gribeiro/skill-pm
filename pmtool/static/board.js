@@ -5,6 +5,7 @@ import {
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
+import { archiveListed, archiveNote } from "/archive.js";
 import { closedEmpty, fallbackSprint, renderClosed, sprintListed } from "/closed.js";
 import { openDetail } from "/detail.js";
 import { bindLaneDrop, dragHandle, selecting } from "/drag.js";
@@ -120,13 +121,14 @@ export function render() {
   // Search and quick filters (filter.js) narrow the lanes and the strip.
   var inSprint = state.tasks.filter(sprintMatch).filter(taskMatches);
   var needs = inSprint.filter(needsYou);
-  var shown = state.needsOnly ? needs : inSprint;
+  // Archived done tasks (archive.js) stay out unless shown.
+  var shown = state.needsOnly ? needs : inSprint.filter(archiveListed);
 
   $("needs-count").textContent = String(needs.length);
   $("needs").setAttribute("aria-pressed", state.needsOnly ? "true" : "false");
   if (!missing && !noProjects) renderNeedsStrip(stripEl, needs, openDetail);
 
-  var changed = false, cache = {};
+  var changed = false, cache = {}, archNote = archiveNote();
   var deps = depIndex();
   // Display options (display.js): #board's children are the five lanes, or
   // swimlane rows of them (`g` names the row; null for the plain lanes), and
@@ -148,6 +150,8 @@ export function render() {
       var cut = cutOk && !doneExpanded && items.length > DONE_SHOWN ? DONE_SHOWN : items.length;
       items.slice(0, cut).forEach(function (t) { want.push(cardNode(t, deps, cache)); });
       if (cutOk && items.length > DONE_SHOWN) want.push(moreButton(items.length - DONE_SHOWN));
+      // What the Done lane leaves out: in the first Done lane only.
+      if (key === "done" && archNote) { want.push(archNote); archNote = null; }
       changed = syncChildren(L.lane, want) || changed;
       return L.lane;
     });

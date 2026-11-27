@@ -1,0 +1,28 @@
+/* Archived tasks (archive.js): the Done lane's "N archived" line, the
+   search's "Include archived" checkbox and the sheet's "Archived" badge. */
+/* contrast: muted on lane text: the Done lane's archived line */
+/* contrast: accent on lane text: its Show / Hide buttons */
+/* contrast: muted on card text: the sheet's Archived badge */
+/* contrast: border on card ui: the badge's outline */
+/* contrast: muted on bg text: the Include archived count */
+
+.lane-archived { flex: none; margin: 4px 0 0; padding: 4px; font-size: 12px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+.lane-archived button.link { min-height: 24px; min-width: 24px; color: var(--accent); font-size: 12px; font-weight: 600; }
+.lane-archived [hidden] { display: none; }
+.archive-part { white-space: nowrap; }
+
+label.archive-filter { display: inline-flex; align-items: center; min-height: 24px; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+label.archive-filter[hidden] { display: none; }
+label.archive-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.archive-search-count { font-variant-numeric: tabular-nums; }
+
+.archived-badge { display: inline-block; align-self: flex-start; width: fit-content; margin: 4px 0 0; padding: 1px 6px; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); }
+.archived-badge[hidden] { display: none; }
+
+#board[data-layout="list"] .lane-archived { margin-top: 6px; }
+
+@media (pointer: coarse) {
+  .lane-archived button.link { min-height: 44px; min-width: 44px; }
+  label.archive-filter { min-height: 44px; }
+  label.archive-filter input { width: 22px; height: 22px; }
+}
