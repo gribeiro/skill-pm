@@ -10,7 +10,7 @@
 //     milestones of its status (open ones stay first), as pm milestone
 //     move --before/--after; focus stays on the button (or its twin at the
 //     end of the list) and the new place is announced.
-// Writes go to /api/milestones/<project>[/<id>[/close|/reopen]] as you
+// Writes go to /api/milestones/<project>[/<id>[/close|/reopen|/move]] as you
 // (stored as typed; secret-warning.js warns under a box). A poll rebuilds a
 // row only when its data changed and never touches an open editor, so
 // typed text and focus survive.
