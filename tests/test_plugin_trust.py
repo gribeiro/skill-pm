@@ -105,7 +105,7 @@ class TrustProblemTest(TrustTestCase):
             self.assertFalse(dict(plugin_trust.terminals())["stdin"])
 
     def test_agent_markers_always_refuse(self):
-        for name in ("CLAUDECODE", plugin_trust.AGENT_ENV):
+        for name in (*plugin_trust.HOST_AGENT_ENVS, plugin_trust.AGENT_ENV):
             env = {name: "1", plugin_trust.TRUST_ENV: "1"}
             with mock.patch.dict(os.environ, env), tty(True, True):
                 why = plugin_trust.trust_problem()

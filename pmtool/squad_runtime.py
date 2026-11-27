@@ -79,7 +79,8 @@ DENIED_SNIP = 100       # characters of a denied Bash command kept
 # model/provider settings, proxies) are kept.
 ENV_DROP = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT",
-            "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT")
+            "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT",
+            "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID")
 ENV_DROP_PREFIXES = ("CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_",
                      "CLAUDE_CODE_BRIDGE_", "ANTIGRAVITY_")
 

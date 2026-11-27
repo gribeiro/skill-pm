@@ -18,8 +18,9 @@ merged one after another. A line appended to a shared list (a changelog, an
 import list, a dispatch chain, the end of one stylesheet) conflicts with
 every other branch that appended to the same place. So the code discovers
 features from the files that exist, and a feature is a set of **new files**.
-After this, the only shared file a feature should still edit is `README.md`
-(see the last row).
+After this, the only shared files a feature should still edit are
+`README_AGENTS.md` and, for a feature people should know about, one line in
+`README.md` (see the last row).
 
 | You are adding | Put it in | Don't edit |
 | --- | --- | --- |
@@ -35,7 +36,7 @@ After this, the only shared file a feature should still edit is `README.md`
 | An API route | `pmtool/routes/<feature>.py` with `@route("GET", "widgets/<project>", query="limit=", doc="...")` on a handler that takes a `Request` (`req.conn`, `req.params`, `req.query`, `req.body`) and returns the JSON body or `(status, body, headers)`. Any method works; writes get the Origin check and the page-token check (`X-PM-Token`; the board's `api()` sends it), then your `guard=` (e.g. loopback only), then the JSON-body check (DELETE takes no body unless `body=True`) before your handler runs. `pm serve`'s docstring table is generated from `doc=`. See `pmtool/routes/__init__.py`. | `server.py` (its docstring, dispatch, `Allow` logic) |
 | A CLI command | `pmtool/<feature>_cli.py` with `register(subparsers)` using `cli.add_command` (see the top of `pmtool/cli.py`). Every `*_cli.py` module is found by name. | `PLUGINS` in `cli.py` |
 | Tests | `tests/test_<feature>.py`. Read the board's page and CSS as served with `tests/board_files.py` (`served("index.html")`, `css()`, `features()`), never a hard-coded file list. `scripts/run_tests.py` runs test classes in parallel processes, so a test may not rely on another's side effects, a fixed port (bind port 0 and keep the socket; a port that must be free for a server started later comes from `free_port()` in `tests/test_serve_ensure.py`, never from binding port 0 and closing it), a shared temp path or the cwd. | other features' test files |
-| Docs | `README.md` is still one file: add your rows inside the section for your area, in sorted position rather than at the end of a table, so two branches rarely touch adjacent lines. `tests/test_readme.py` needs every `pm` subcommand and every `scripts/` file named there. | |
+| Docs | The reference is `README_AGENTS.md`: add your rows inside the section for your area, in sorted position rather than at the end of a table, so two branches rarely touch adjacent lines. `tests/test_readme.py` needs every `pm` subcommand, every `scripts/` file and every `docs/` file named in `README_AGENTS.md` or `README.md`, and `tests/test_readme_api.py` every API route in `README_AGENTS.md`'s JSON API table. `README.md` is the short page for people: at most one plain line per feature in its Features list (board features under "The board"), no command or API tables. | |
 
 Order matters only where the page depends on it: `bind()` order is the
 order listeners are added, and stylesheet order is the cascade. When in

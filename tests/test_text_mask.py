@@ -297,6 +297,7 @@ class TestUserText(Planted):
             os.environ.pop("PM_AGENT", None)
             os.environ.pop("CLAUDECODE", None)
             os.environ.pop("ANTIGRAVITY_AGENT", None)
+            os.environ.pop("CODEX_THREAD_ID", None)
             self.assertEqual(text_mask.cli_writer(None, tty), text_mask.USER)
             self.assertEqual(text_mask.cli_writer("you", tty),
                              text_mask.USER)
@@ -304,9 +305,9 @@ class TestUserText(Planted):
                              text_mask.AGENT)
             self.assertEqual(text_mask.cli_writer(None, pipe),
                              text_mask.AGENT)
-            os.environ["CLAUDECODE"] = "1"
-            self.assertEqual(text_mask.cli_writer(None, tty),
-                             text_mask.AGENT)
+            for marker in ("CLAUDECODE", "CODEX_THREAD_ID"):
+                with mock.patch.dict(os.environ, {marker: "1"}):
+                    self.assertEqual(text_mask.cli_writer(None, tty), text_mask.AGENT)
         with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             text_mask.cli_warn(text_mask.USER, "x " + planted(1)[0])
             text_mask.cli_warn(text_mask.AGENT, "x " + planted(1)[0])

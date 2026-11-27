@@ -1,4 +1,4 @@
-"""README.md's JSON API table agrees with the route registry
+"""README_AGENTS.md's JSON API table agrees with the route registry
 (``pmtool.routes.table()``): every registered route has a row (or is in
 :data:`UNDOCUMENTED`, with why), and every row names a registered route or
 a built-in plugin's route (``pmtool/plugins/builtin/*/pm-plugin.json``).
@@ -29,7 +29,7 @@ UNDOCUMENTED = {}
 
 
 def api_rows(text):
-    """``[(line, method, segments)]`` for every route the README's JSON API
+    """``[(line, method, segments)]`` for every route README_AGENTS.md's JSON API
     table names."""
     start = text.index("\n### JSON API")
     end = text.index("\n## ", start + 1)
@@ -92,7 +92,7 @@ def plugin_routes():
 
 class ReadmeApiTable(unittest.TestCase):
     def setUp(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        with open(os.path.join(ROOT, "README_AGENTS.md"), encoding="utf-8") as f:
             self.rows = api_rows(f.read())
         self.assertGreater(len(self.rows), 50)
 
@@ -105,7 +105,7 @@ class ReadmeApiTable(unittest.TestCase):
             if not any(m == r.method and covers(doc, segs)
                        for _, m, doc in self.rows):
                 missing.append("%s /api/%s" % (r.method, r.path))
-        self.assertEqual(missing, [], "routes missing from README.md's JSON "
+        self.assertEqual(missing, [], "routes missing from README_AGENTS.md's JSON "
                          "API table (add a row, or to UNDOCUMENTED with why)")
 
     def test_every_row_is_a_route(self):
@@ -119,7 +119,7 @@ class ReadmeApiTable(unittest.TestCase):
                     stale.append("line %d: %s /api/%s" % (n, m, "/".join(doc)))
             elif not any(m == tm and covers(doc, segs) for tm, segs in table):
                 stale.append("line %d: %s /api/%s" % (n, m, "/".join(doc)))
-        self.assertEqual(stale, [], "README.md's JSON API table names "
+        self.assertEqual(stale, [], "README_AGENTS.md's JSON API table names "
                          "routes that don't exist")
 
     def test_undocumented_routes_exist(self):

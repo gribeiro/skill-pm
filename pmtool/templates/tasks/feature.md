@@ -24,4 +24,4 @@ labels: feature
 
 - Tests cover the main case and the edge cases above, and the project's test command passes.
 - [[Something anyone can run or see, e.g. "`pm task list` prints the new column"]]
-- The README (or the feature's own doc) says how to use it.
+- The project's docs say how to use it (the README, an agent reference such as README_AGENTS.md where the project has one, or the feature's own doc).

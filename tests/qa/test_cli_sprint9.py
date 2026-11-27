@@ -64,7 +64,7 @@ class S9Case(unittest.TestCase):
         self.userhome = os.path.join(self.tmp, "home")
         os.makedirs(self.userhome)
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS",
+                    if k not in ("CODEX_THREAD_ID", "CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS",
                                  "PM_DB", "PM_HOME")}
         self.env.update(GIT_ENV)
         self.env.update({"PM_DB": self.db, "PM_HOME": self.home,
@@ -287,7 +287,9 @@ class TestsFaster(unittest.TestCase):
         for flag in ("--jobs", "--serial"):
             self.assertIn(flag, p.stdout)
         self.assertIn("run_tests.py", read("scripts", "check.sh"))
-        readme = read("README.md")
+        # The reference half of the README moved to README_AGENTS.md
+        # (readme-split-humans-agents); qa-s14-tidy.
+        readme = read("README_AGENTS.md")
         self.assertIn("--serial", readme)
         self.assertIn("--jobs", readme)
 

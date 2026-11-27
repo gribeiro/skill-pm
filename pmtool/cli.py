@@ -32,7 +32,7 @@ import sys
 from datetime import datetime, timezone
 
 from pmtool import (archive, db, gitops, ranking, relations, text_mask,
-                    triage)
+                    triage, usage_mask)
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -68,7 +68,10 @@ class _UsageError(Exception):
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise _UsageError(message, self.format_usage().strip())
+        # argparse repeats what was typed; a secret under a mistyped flag
+        # must not reach the terminal (see pmtool.usage_mask)
+        raise _UsageError(usage_mask.clean(message),
+                          self.format_usage().strip())
 
     def parse_known_args(self, args=None, namespace=None):
         # Before Python 3.12, argparse fills an optional positional
@@ -450,11 +453,12 @@ def cmd_task_add(ctx, args):
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
     writer = text_mask.cli_writer()
+    from pmtool.request_goal import env_source  # filed by a request's assistant
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
                     owner=f["owner"], depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad), labels=f["labels"],
-                    writer=writer)
+                    source=env_source(ctx.project), writer=writer)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -954,8 +958,12 @@ def _status_data(ctx, args=None):
         ctx.conn, ctx.project, sprint=name if name is not None else "*")]
              if exists else [])
     active = db.active_sprint(ctx.conn, ctx.project) if exists else None
+    # A lane view: Done lists every done task (as the board's Done lane),
+    # and `duplicates` says how many of them are done duplicates, which the
+    # other counts leave out (db.done_duplicate).
     return {"project": ctx.project, "exists": exists, "order":
             list(STATUS_ORDER), "counts": counts, "total": len(tasks),
+            "duplicates": _done_duplicates(tasks),
             "columns": columns, "ready": ready,
             "needs_you": sorted((t for t in tasks if db.needs_you(t)),
                                 key=_needs_rank),
@@ -982,7 +990,7 @@ def _status_all_data(ctx, archived=False):
     conn = ctx.conn
     totals = {s: 0 for s in STATUS_ORDER}
     needs_you, escalations, projects, quiet = [], [], [], []
-    n_archived = 0
+    n_archived = n_dups = 0
     for proj in db.list_projects(conn):
         name = proj["name"]
         # Like pm status: archived done tasks are left out unless asked for.
@@ -993,6 +1001,8 @@ def _status_all_data(ctx, archived=False):
         for t in tasks:
             counts[t["status"]] += 1
             totals[t["status"]] += 1
+        dups = _done_duplicates(tasks)
+        n_dups += dups
         mine = [t for t in tasks if db.needs_you(t)]
         needs_you.extend(mine)
         escalations.extend(t for t in tasks if db.is_escalation(t))
@@ -1002,7 +1012,7 @@ def _status_all_data(ctx, archived=False):
             continue
         projects.append({
             "name": name, "counts": counts, "open_total": open_total,
-            "needs_you": len(mine), "archived": n_arch,
+            "duplicates": dups, "needs_you": len(mine), "archived": n_arch,
             "ready": [t["slug"] for t in db.ready_tasks(conn, name)],
             "ready_to_close": relations.ready_to_close(tasks)})
     projects.sort(key=lambda p: (-p["needs_you"],
@@ -1010,16 +1020,26 @@ def _status_all_data(ctx, archived=False):
     needs_you.sort(key=_needs_rank)
     escalations.sort(key=_needs_rank)
     out = {"all": True, "order": list(STATUS_ORDER), "totals": totals,
-           "needs_you": needs_you, "escalations": escalations,
+           "duplicates": n_dups, "needs_you": needs_you, "escalations": escalations,
            "projects": projects, "quiet": quiet}
     if n_archived:
         out["archived"] = n_archived  # done tasks left out of the counts
     return out
 
 
-def _fmt_counts(c):
-    return ", ".join("%d %s" % (c[s], STATUS_LABEL[s].lower())
-                     for s in STATUS_ORDER)
+def _done_duplicates(tasks):
+    return sum(1 for t in tasks if db.done_duplicate(t))
+
+
+def _fmt_counts(c, dups=0):
+    """``N blocked, ..., N done``; with ``dups`` done duplicates among the
+    done (pm status counts lanes, as the board): "(N closed as
+    duplicates)" after it, the tasks every other count leaves out."""
+    out = ", ".join("%d %s" % (c[s], STATUS_LABEL[s].lower())
+                    for s in STATUS_ORDER)
+    if dups:
+        out += " (%d closed as duplicate%s)" % (dups, "" if dups == 1 else "s")
+    return out
 
 
 def _cmd_status_all(ctx, args):
@@ -1031,7 +1051,8 @@ def _cmd_status_all(ctx, args):
     nproj = len(data["projects"]) + len(data["quiet"])
     if nproj == 0:
         return data, "all projects: no projects in the DB"
-    lines = ["all projects (%d): %s" % (nproj, _fmt_counts(data["totals"]))]
+    lines = ["all projects (%d): %s" % (nproj, _fmt_counts(
+        data["totals"], data["duplicates"]))]
     if data["needs_you"]:
         lines.append("Needs you:")
         for t in data["needs_you"]:
@@ -1046,8 +1067,8 @@ def _cmd_status_all(ctx, args):
         lines.append("Escalations (waiting on the PM): " + ", ".join(
             "%s/%s" % (t["project"], t["slug"]) for t in data["escalations"]))
     for p in data["projects"]:
-        line = "%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
-                                     len(p["ready"]))
+        line = "%s: %s; %d ready" % (p["name"], _fmt_counts(
+            p["counts"], p["duplicates"]), len(p["ready"]))
         if p["ready_to_close"]:
             line += "; ready to close: " + ", ".join(p["ready_to_close"])
         lines.append(line)
@@ -1068,9 +1089,8 @@ def cmd_status(ctx, args):
         return _cmd_status_all(ctx, args)
     data = _status_data(ctx, args)
     _add_requests_waiting(ctx, data, data["exists"])
-    c = data["counts"]
-    head = "%s: " % data["project"] + ", ".join(
-        "%d %s" % (c[s], STATUS_LABEL[s].lower()) for s in STATUS_ORDER)
+    head = "%s: " % data["project"] + _fmt_counts(data["counts"],
+                                                  data["duplicates"])
     lines = []
     sp, active = data["sprint"], data["active_sprint"]
     if sp is not None:
@@ -1866,7 +1886,7 @@ def _emit_json(obj, stream=None):
 
 
 def _fail(msg, as_json, usage=None):
-    msg = " ".join(str(msg).split()) or "error"
+    msg = text_mask.mask_text(" ".join(str(msg).split())) or "error"
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")

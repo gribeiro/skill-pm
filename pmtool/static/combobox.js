@@ -20,12 +20,14 @@
 //
 // Focus or a click opens the list; typing filters it (case-insensitive
 // substring of `search`; pinned rows always stay) and highlights the first
-// match; Up/Down/Home/End move, Enter picks, Esc closes and restores (a
-// second Esc reaches the dialog), Tab or leaving restores. A refresh while
-// open keeps the typed text, the highlight and the scroll. The list is a
-// manual popover (top layer: never clipped by the header or a dialog),
-// placed inside the viewport and the dialog around the box.
+// match; Up/Down, Page Up/Down (8 rows), Home/End move (the list scrolls
+// to the highlight), Enter picks, Esc closes and restores (a second Esc
+// reaches the dialog), Tab or leaving restores. A refresh while open keeps
+// the typed text, the highlight and the scroll. The list is a manual
+// popover (top layer: never clipped by the header or a dialog), placed
+// inside the viewport and the dialog around the box.
 import { el, feature } from "/core.js";
+import { PAGE_KEYS, ownScroll, scrollToRow } from "/combo-scroll.js";
 
 var EDGE = 8, GAP = 4, MAX_H = 320, MIN_W = 224;
 var POPOVER = typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
@@ -60,10 +62,8 @@ export function moveActive(rows, from, step) {
 
 function chevron() {
   var svg = document.createElementNS(SVG, "svg"), p = document.createElementNS(SVG, "path");
-  svg.setAttribute("class", "combo-chev");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
+  var at = { "class": "combo-chev", viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false" };
+  Object.keys(at).forEach(function (k) { svg.setAttribute(k, at[k]); });
   p.setAttribute("d", "M4 6l4 4 4-4");
   svg.append(p);
   return svg;
@@ -135,7 +135,7 @@ export function combobox(anchor, o) {
             (dirty && !res.matches ? "|none" : "") + "|" + o.value();
     if (s !== sig) {
       sig = s;
-      var top = pop.scrollTop, cur = o.value(), group = null, holder = list, gi = 0;
+      var top = pop.scrollTop, cur = o.value(), group = null, holder = list;
       list.textContent = "";
       rows.forEach(function (r, i) {
         var g = r.pinned ? null : (r.group || null);
@@ -145,11 +145,10 @@ export function combobox(anchor, o) {
           if (g) {
             holder = el("div", "combo-group");
             holder.setAttribute("role", "group");
+            // Named from the text, not the heading (CSS upper-cases it).
+            holder.setAttribute("aria-label", r.groupLabel || g);
             var h = el("div", "menu-head combo-head", g);
-            h.id = o.id + "-g" + (gi++);
             h.setAttribute("aria-hidden", "true");
-            if (r.groupLabel && r.groupLabel !== g) holder.setAttribute("aria-label", r.groupLabel);
-            else holder.setAttribute("aria-labelledby", h.id);
             holder.append(h);
             list.append(holder);
           }
@@ -181,10 +180,7 @@ export function combobox(anchor, o) {
     return res;
   }
 
-  function scrollToActive() {
-    var a = list.querySelector('[aria-selected="true"]');
-    if (a && a.scrollIntoView) a.scrollIntoView({ block: "nearest" });
-  }
+  function scrollToActive() { scrollToRow(list.querySelector('[aria-selected="true"]')); }
 
   // Inside the viewport (the visible part, above a phone's keyboard) and
   // the open dialog around the box; below it unless above has more room.
@@ -203,14 +199,16 @@ export function combobox(anchor, o) {
     var left = Math.max(b.left, Math.min(r.left, b.right - w));
     pop.style.left = left + "px";
     pop.style.width = w + "px";
+    var top = pop.scrollTop; // measuring with no max-height resets it
     pop.style.maxHeight = "none";
     var need = pop.offsetHeight, below = b.bottom - r.bottom - GAP, above = r.top - GAP - b.top;
     var down = below >= Math.min(need, MAX_H) || below >= above;
     var h = Math.max(0, Math.min(MAX_H, need, down ? below : above));
     pop.style.maxHeight = h + "px";
+    pop.scrollTop = top;
     pop.style.top = (down ? r.bottom + GAP : r.top - GAP - pop.offsetHeight) + "px";
   }
-  function onMove() { if (open) place(); }
+  function onMove(e) { if (open && !ownScroll(e, pop)) place(); } // not the list's own scroll
 
   function show() {
     if (open || !shown()) return;
@@ -294,9 +292,9 @@ export function combobox(anchor, o) {
       active = moveActive(rows, active, k === "ArrowDown" ? 1 : -1);
       draw();
       scrollToActive();
-    } else if ((k === "Home" || k === "End") && open) {
+    } else if (PAGE_KEYS[k] && open) {
       e.preventDefault();
-      active = moveActive(rows, active, k === "Home" ? "first" : "last");
+      active = moveActive(rows, active, PAGE_KEYS[k]);
       draw();
       scrollToActive();
     } else if (k === "Enter") {

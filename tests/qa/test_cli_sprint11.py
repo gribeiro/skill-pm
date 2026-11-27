@@ -35,7 +35,7 @@ def child_env(tmp):
     """os.environ for a child that runs product tests: temp DB and homes,
     no agent markers."""
     env = {k: v for k, v in os.environ.items()
-           if k not in ("CLAUDECODE", "PM_AGENT", "PM_DB", "PM_HOME")}
+           if k not in ("CODEX_THREAD_ID", "CLAUDECODE", "PM_AGENT", "PM_DB", "PM_HOME")}
     home = os.path.join(tmp, "home")
     os.makedirs(home, exist_ok=True)
     env.update({"PM_DB": os.path.join(tmp, "pm.db"),
@@ -403,11 +403,13 @@ class StaleBurnupCodePaths(unittest.TestCase):
                 sec = [l for l in doc[:n] if l.startswith("### ")][-1]
                 self.assertIn(sec, ("### 9.1 As done (`plugins-builtin`)",
                                     "### 9.2 The plan, as first written"))
+        # The README's reference half (API table, docs list) moved to
+        # README_AGENTS.md (readme-split-humans-agents); qa-s14-tidy.
         for p in ("pmtool/burnup.py", "pmtool/gitlinks.py",
-                  "pmtool/server.py", "README.md"):
+                  "pmtool/server.py", "README.md", "README_AGENTS.md"):
             self.assertNotRegex(read(p), OLD_ROUTE)
-        self.assertIn("/api/x/burnup", read("README.md"))
-        readme = read("README.md")
+        self.assertIn("/api/x/burnup", read("README_AGENTS.md"))
+        readme = read("README_AGENTS.md")
         line = [l for l in readme.splitlines() if "docs/plugins/" in l
                 and "authoring.md" in l]
         self.assertTrue(line, "README's docs/plugins/ line")

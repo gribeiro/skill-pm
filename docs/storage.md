@@ -67,46 +67,68 @@ after all, it appends v8; it never edits v7.
   provider keys (Anthropic `sk-ant-`, OpenAI `sk-`/`sk-proj-`, GitHub
   `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`, GitLab `glpat-`,
   `gldt-`, `glrt-`, `glptt-` and the other `gl*-` tokens, Stripe
-  `sk_live_`/`rk_live_`/`sk_test_` and `whsec_` webhook secrets, Slack `xox?-`/`xapp-`/webhook
+  `sk_live_`/`rk_live_`/`sk_test_` and `whsec_` webhook secrets (also
+  Svix's, in base64), Slack `xox?-`/`xapp-`/webhook
   URLs, Google `AIza`/`ya29.`, npm `npm_`, PyPI `pypi-AgE`, SendGrid
   `SG.`, Twilio `SK`+32 hex, DigitalOcean `dop_v1_`, Hugging Face `hf_`,
   AWS key ids), AWS secret access keys (40 base64 characters named
   `aws_secret_access_key` or within 300 characters of a key id), the
   password of a URL (`postgres://app:[masked]@db/app`: only the
-  password, up to the first `@` followed by a host, so an unencoded `/`
-  or `@` in it is masked too), `?token=`-style query values,
-  `password=`/`secret:`/`"token": "..."` assignments whose value looks
-  random, in the forms `--password=v`, `--password v`, `name := v`,
+  password, up to the first `@` followed by a host or a bracketed IPv6
+  address, so an unencoded `/`, `@`, `#`, `?` or `]` in it is masked too;
+  the user name may be empty, `redis://:pw@host`, or an e-mail address),
+  `?token=`-style query values, `curl -u user:password`, `.netrc` lines
+  (`login u password p`), `password=`/`secret:`/`"token": "..."`
+  assignments whose value looks random, in the forms `--password=v`,
+  `--password v`, `-storepass v` (one dash), `name := v`,
   `'name' => 'v'`, `` name=`v` ``, aligned (`name:` and up to 32
-  spaces), `<password>v</password>` and `<add key="DbPassword"
-  value="v"/>`, with names holding `password`, `passwd`, `pwd`,
-  `passphrase`, `pass` as a word of its own (`DB_PASS`, not `bypass`),
-  `secret`, `token`, `credential`, or `api`/`access`/`private`/`secret`/
-  `signing`/`encryption`/`master`/`client`/`app`/`license`/`deploy` +
-  `key`. Random-looking: 12+ characters of three character classes, or
+  spaces), `name<TAB>v`, a subscript (`os.environ["NAME"] = v`), a comma
+  or a blank before a quoted value (`define('NAME', 'v')`,
+  `#define NAME "v"`, `WITH PASSWORD 'v'`), `<password>v</password>` and
+  `<add key="DbPassword" value="v"/>`, also inside escaped JSON
+  (`{\"password\":\"v\"}`, up to three levels: a JSON string inside
+  JSON, AWS `SecretString`). A quoted value is read to its closing quote,
+  escapes honoured (`\"` inside `"..."` is part of it), so it may hold
+  `&`, `;`, `,`, brackets or a blank (quoted words such as `"see the
+  vault"` are kept); triple quotes, `r""`/`b''`/`f""`, `$'...'`,
+  `@"..."` and `("...")` are quotes. Names hold `password`, `passwd`,
+  `pwd`, `passphrase`, `pass` as a word of its own (`DB_PASS`, not
+  `bypass`), `storepass`/`keypass`, `secret`, `token`, `credential`, or
+  `api`/`access`/`private`/`secret`/`signing`/`encryption`/`master`/
+  `client`/`app`/`license`/`deploy` + `key` (`api.key` too), with words
+  before and after it joined by `_`, `.`, `-` or in camelCase, and a
+  number after it (`PASSWORD2`, `passwordValue`, `apiKeyProd`). A value
+  is judged as the second look reads it (an invisible character inside a
+  date doesn't make it random). Random-looking: 12+ characters of three character classes, or
   letters with digits; not a path, a word, a dotted or `UPPER_CASE` name,
   `$VAR`, `<placeholder>`, an example word such as `changeme`, an ISO
   date or time, or a hex string under 16 (an abbreviated SHA). A hex
   string or UUID is masked only when the name ends with the secret word
   (`token: <sha>`, `api_key: <uuid>`), not when words after it say the
   name is about the secret (`secret_id`, `token_expires_at`,
-  `token-refresh`, `password_hash`: `mask_rules.META_WORDS`); because
+  `tokenExpiresAt`, `token-refresh`, `password_hash`:
+  `mask_rules.META_WORDS`); because
   agent text can't be recovered, that ambiguity is resolved towards
   keeping. Two private-key body lines alone are masked too.
   Each is checked against `tests/fixtures/task_text_sample.json` (real
   task text: nothing in it changes) and negative cases in
-  `tests/test_mask_gaps.py`.
+  `tests/test_mask_gaps.py`; `tests/test_mask_grammar.py` enumerates a
+  grammar of names, forms, quoting and escaping, value shapes and
+  invisible or control characters (about 22,000 combinations, every pair
+  of choices covered) and checks each is masked or kept as the rules say.
 - Before matching, a second look normalises the text: invisible
   characters are removed: every format character (zero-width spaces and
-  joiners, soft hyphens, bidi marks, BOM) and every Unicode
+  joiners, soft hyphens, bidi marks, BOM), every Unicode
   Default_Ignorable_Code_Point (combining grapheme joiner, variation
-  selectors, Hangul fillers, Mongolian selectors, tags...), and combining
-  marks that sit on a key character (`a` + U+0301; a decomposed accent
+  selectors, Hangul fillers, Mongolian selectors, tags...), every control
+  character (C0, DEL and C1: NUL, BEL, ESC, NEL, CSI...) except the five
+  that show as a blank or a line break (tab, LF, VT, FF, CR), and
+  combining marks that sit on a key character (`a` + U+0301; a decomposed accent
   in ordinary text is kept); compatibility forms folded (NFKC: full-width
   letters), `\uXXXX` and `%XX` escapes of key characters decoded and
   backslash-newline continuations joined; what it finds is masked in the
   original text (the whole span, invisible characters included). Plain
-  ASCII text with no escapes skips it. Both maskers stay linear (a
+  ASCII text with no escapes and no control characters skips it. Both maskers stay linear (a
   300 KB single token is a test).
 - **What masking can't catch.** Masking is a safety net against
   accidents (an agent pasting what it read), not a barrier against an
@@ -116,12 +138,26 @@ after all, it appends v8; it never edits v7.
   (a Cyrillic `А` in `AKIA`), cut into pieces shorter than a rule needs,
   or in a format with no fixed prefix and no telling name (a bare random
   password); a key split by a visible blank (a space, NBSP, U+3000, the
-  Braille blank: it reads as two words); a YAML value on the line after
-  its name, `mysql -pVALUE`, generic names such as `auth=`, `pin=` or a
-  cookie name; a hex or UUID secret under a name that describes it
-  (Vault's AppRole `secret_id: <uuid>` is kept, as `secret_id` usually
-  names an id); a URL password with no scheme (`app:pw@host`); a
-  lowercased AWS key id in free text (only identifiers catch it); file names in a branch's diff; other files in the repo. `pm doctor secrets` finds what got in
+  Braille blank, U+2028: it reads as two words) or by a character shown
+  as a box (U+FFFC, U+FFFD); a YAML value on the line after its name or
+  after a tag (`!!str v`), `mysql -pVALUE`, `sshpass -p v`, a flag whose
+  name holds no secret word (`gh secret set NAME --body v`), a type
+  between the name and `=` (`PASSWORD string = "v"`), an unquoted value
+  after a blank (`ENV NAME v`, `password v` in prose) or a backquoted
+  one (`` password `v` ``, as Markdown writes code), generic names such
+  as `auth=`, `auth_key=`, `session_key=`, `bearer=`, `pin=` or a cookie
+  name, names that run words together in upper case (`DBPASS`); an
+  unquoted value cut by `&`, `;` or a blank, a value with one `.` that
+  reads as a dotted name, one starting with `/`, `.`, `~`, `%` or `{`,
+  holding an example word (`example`, `your`), under 12 characters, or
+  made of lower-case words; a hex or UUID secret under a name that
+  describes it (Vault's AppRole `secret_id: <uuid>` is kept, as
+  `secret_id` usually names an id); a URL password with no scheme
+  (`app:pw@host`); a lowercased AWS key id in free text (only identifiers
+  catch it), or one in an identifier, joined to other characters, whose
+  16 characters after the prefix hold no digit (about 4% of real ids; so
+  that `asiapacificrollout` stays a slug); file names in a branch's diff;
+  other files in the repo. `pm doctor secrets` finds what got in
   before (it scans text and identifier columns; `--fix` masks text and
   leaves identifiers, which it tells you to rename).
 - Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ` (`db.now()`).
