@@ -1453,16 +1453,18 @@ def seed_s11(conn, tmp, repo):
     db.update_task(conn, PROJECT, "qa-bug-old-done", status="done")
     add("qa-bug-alone", "Sheet title clipped at 390", labels=["qa", "bug"],
         sprint=SPRINT)
-    add("qa-found-merged", "A task merged in the closed sprint", sprint="Foundations")
-    t = db.get_task(conn, PROJECT, "qa-found-merged")
-    db.log_event(conn, PROJECT, "merge", t["id"], {
-        "branch": "pm/qa-found-merged", "base": "main", "merge_sha": "a1b2c3d4e5f6",
+    # A done task of the closed sprint (board_shots' seed) gets a merge, so
+    # the sprint has a roll-up (the closed sprint can't take new tasks).
+    tid, slug = conn.execute("SELECT id, slug FROM tasks WHERE project = ? AND sprint = "
+                             "'Foundations' ORDER BY slug LIMIT 1", (PROJECT,)).fetchone()
+    db.log_event(conn, PROJECT, "merge", tid, {
+        "branch": "pm/" + slug, "base": "main", "merge_sha": "a1b2c3d4e5f6",
         "tests": {"returncode": 0}})
     milestones.add_milestone(conn, PROJECT, MILESTONE, goal="The pages ship")
     milestones.set_sprint_milestone(conn, PROJECT, SPRINT, MILESTONE)
     conn.commit()
-    f["s11"] = {"leaf_bugs": ["Logo overlaps the menu", "Sheet title clipped at 390",
-                              "Old bug, fixed"],
+    f["s11"] = {"leaf_bugs": ["Logo overlaps the menu", "Sheet title clipped at 390"],
+                "resolved_bugs": ["Old bug, fixed"],
                 "parents": ["Fix the QA bugs of the batch", "Fix the old QA bugs"]}
     return f
 

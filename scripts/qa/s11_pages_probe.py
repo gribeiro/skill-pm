@@ -38,6 +38,24 @@ def main(argv):
                 seq = qa.tab_walk(h, int(n or 30))
                 for i, f in enumerate(seq):
                     print(i, f.get("desc"), repr(f.get("name")), "inDialog" if f.get("inDialog") else "")
+            elif kind == "tabto":
+                # tabto:PATH:SELECTOR[:THEME]  Tab until SELECTOR has focus,
+                # then print its focus styles and shoot.
+                bits = rest.split(":")
+                path, sel = bits[0], bits[1]
+                theme = bits[2] if len(bits) > 2 else "light"
+                h.goto(path, "1440", theme)
+                seq = qa.tab_walk(h, 1)
+                for _ in range(60):
+                    if h.js("document.activeElement.matches(%s)" % json.dumps(sel)):
+                        break
+                    h.key("Tab")
+                print(json.dumps(h.js("""(() => { const a = document.activeElement, s = getComputedStyle(a);
+                  return {desc: a.id || a.className, outline: s.outlineStyle + ' ' + s.outlineWidth + ' ' + s.outlineColor,
+                          shadow: s.boxShadow, border: s.borderColor, fv: a.matches(':focus-visible')}; })()""")))
+                h.js("document.activeElement.scrollIntoView({block: 'center'})")
+                print(h.shot("probe-tabto-%s-%s" % (sel.strip("#.").replace(" ", "_"), theme)))
+                del seq
             elif kind == "js":
                 path, _, expr = rest.partition(":")
                 h.goto(path, "1440", "light")
