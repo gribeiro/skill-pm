@@ -10,6 +10,11 @@ Run from the repo root:
 
 Screenshots go to <tmp>/pm-qa-s9-pages/tests (kept after the run).
 Tests marked expectedFailure are known bugs; each names its bug slug.
+
+Sprint 10 QA (qa-s10-board-pages) re-ran this whole file on main 87ef55d:
+the harness sets the last project with the prefs API (board-prefs-server
+removed the localStorage key), fixed bugs lost their expectedFailure, and
+Sprint 10's own checks are in test_board_pages_s10.py.
 """
 
 import json
@@ -88,10 +93,11 @@ class Base(unittest.TestCase):
         H.close_dialogs()
 
     def assertNoErrors(self):
-        # The sheet asks /api/transcript for every task and gets a 404 when
-        # it has no runs (by design; filed to triage as console noise).
-        errs = [e for e in H.errors() if "favicon" not in e[1]
-                and not ("404" in e[1] and "/api/transcript/" in e[1])]
+        # Sprint 9 let a 404 from /api/transcript through (the sheet asked it
+        # for tasks without runs); fixed in qa-fixes-s9-b (53ef29c,
+        # detail-sheet-logs-a-404-console-error-for-every), so Sprint 10 QA
+        # counts it as an error again.
+        errs = [e for e in H.errors() if "favicon" not in e[1]]
         self.assertEqual(errs, [], "page errors")
 
     def assertLayoutOk(self, width):
@@ -161,14 +167,18 @@ class TestBoardSettings(Base):
         self.assertIn(str(H.srv.port), txt)
         self.assertFalse(H.js("!!document.querySelector('.settings-facts input')"))
 
-    @unittest.expectedFailure  # qa-bug-settings-board-no-density
+    # Was expectedFailure for qa-bug-settings-board-no-density; fixed by
+    # settings-gaps (f19fb8d) and board-prefs-server (d02899f). Sprint 10
+    # QA: the old selector '[data-section=board]' matched the Settings nav
+    # link (text "Board"), not the section, so it never saw the density
+    # control; the check now looks at the controls themselves.
     def test_board_section_has_density(self):
         H.goto("/settings/board", "1440", "light")
         H.wait("!!document.getElementById('set-show-closed')", what="board section")
         H.shot("settings-board-1440-light")
-        self.assertTrue(H.js("(() => { const s = document.querySelector("
-                             "'[data-section=board], #settings-board') || document.body;"
-                             " return /density|compact|comfortable/i.test(s.innerText); })()"))
+        self.assertTrue(H.visible('[data-density-choice="compact"]'))
+        self.assertTrue(H.visible('[data-density-choice="comfortable"]'))
+        self.assertIn("Card density", H.text("#set-density-label"))
 
 
 # ---------------------------------------------------------------- models
@@ -631,19 +641,32 @@ class TestTaskAutoArchive(Base):
 # ---------------------------------------------------------------- auto-refresh
 
 class TestBoardAutoRefresh(Base):
+    # Sprint 10 QA split this test in two (one probe run): the idle reload
+    # broke with the Sprint combobox (qa-bug-auto-refresh-idle-blocked-by-
+    # sprint-combo); the banner and the Reload button still work.
+    facts = None
+
+    def probe(self):
+        if TestBoardAutoRefresh.facts is None:
+            TestBoardAutoRefresh.facts = qa.probe_auto_refresh(H)
+        return TestBoardAutoRefresh.facts
 
     def test_static_change_banner_reload_and_button(self):
-        f = qa.probe_auto_refresh(H)
+        f = self.probe()
         self.assertTrue(f["api_build_after_edit"]["stale"])
         self.assertIn("pm serve --ensure", f["stale_banner"] or "")
         self.assertFalse(f["reloaded_on_edit_only"])
         self.assertNotEqual(f["build_before"], f["build_after_restart"])
-        self.assertTrue(f["idle_reload"], "page did not reload itself when idle")
-        self.assertTrue(f["url_kept"])
-        self.assertFalse(f["banner_after_reload"])
         self.assertIn("Reload", f["reload_button"] or "")
         self.assertFalse(f["reloaded_while_busy"], "reloaded with a dialog open")
         self.assertTrue(f.get("button_reloads"))
+
+    @unittest.expectedFailure  # qa-bug-auto-refresh-idle-blocked-by-sprint-combo
+    def test_idle_reload_keeps_url(self):
+        f = self.probe()
+        self.assertTrue(f["idle_reload"], "page did not reload itself when idle")
+        self.assertTrue(f["url_kept"])
+        self.assertFalse(f["banner_after_reload"])
 
 
 # ---------------------------------------------------------------- plugins
@@ -737,7 +760,8 @@ class TestSquadPages(Base):
         w, sw, text = self.sprint_name_shown("/")
         self.assertGreaterEqual(w / float(sw), 0.5, (w, sw, text))
 
-    @unittest.expectedFailure  # qa-bug-squad-strip-sprint-name-390
+    # Was expectedFailure for qa-bug-squad-strip-sprint-name-390; fixed in
+    # qa-fixes-s9-b (53ef29c), re-tested by Sprint 10 QA.
     def test_squad_strip_sprint_name_readable_390(self):
         w, sw, text = self.sprint_name_shown("/squad/web")
         self.assertGreaterEqual(w / float(sw), 0.5, (w, sw, text))
