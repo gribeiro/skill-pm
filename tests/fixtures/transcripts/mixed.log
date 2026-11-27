@@ -1,0 +1,11 @@
+Starting codex exec (banner, plain text)
+workdir: /work/repo
+{"type": "system", "subtype": "init", "model": "gpt-x", "permissionMode": "dontAsk", "session_id": "s1"}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "Looking at the parser."}, {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "scripts/check.sh"}}]}, "session_id": "s1"}
+stderr: warning: deprecated flag --foo
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "OK"}]}, "session_id": "s1"}
+{"type": "thread.started", "thread_id": "th_1"}
+[1, 2, 3]
+{"type": "rate_limit_event", "session_id": "s1"}
+{"type": "result", "subtype": "success", "result": "All done.", "num_turns": 2, "total_cost_usd": 0.01, "session_id": "s1"}
+runner: bye

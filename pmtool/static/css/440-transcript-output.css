@@ -1,0 +1,15 @@
+/* Transcript output blocks (plain log lines) and the exit row
+   (transcript-items.js). Structural; the board's tokens. */
+/* contrast: fg on lane text: output blocks */
+/* contrast: muted on card text: Output and Exit labels */
+/* contrast: error on error-soft text: Exit (failed) label */
+
+/* The block is the row's body: the summary line would repeat it. */
+.tx-row[data-kind="output"] > .tx-head > .tx-line { display: none; }
+.tx-out { margin-top: var(--space-1); }
+.tx-peek { max-height: none; overflow: hidden; }
+.tx-tail .tx-row[data-kind="output"] .tx-line { display: block; font-family: var(--font-mono); font-size: var(--text-xs); }
+
+/* The exit row closes the run: outlined like the final report. */
+.tx-row[data-kind="exit"] { border-color: var(--border); padding-top: var(--space-1-5); padding-bottom: var(--space-1-5); }
+.tx-row[data-kind="exit"] .tx-line { white-space: normal; overflow-wrap: anywhere; }
