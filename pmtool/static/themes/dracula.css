@@ -1,0 +1,60 @@
+/* theme
+   id: dracula
+   name: Dracula
+   author: ServicePM
+   licence: MIT
+   credit: based on the Dracula palette by Zeno Rocha and the Dracula Theme
+     contributors, <https://draculatheme.com/spec> (Dracula Classic and
+     Alucard Classic, read 2026-11-27; MIT,
+     <https://github.com/dracula/dracula-theme> commit 8d33e54)
+   description: Dracula's dark purple-grey with its purple accent and pink, cyan
+     and green statuses; light is the official Alucard Classic palette.
+*/
+:root[data-theme-name="dracula"] {
+  /* Dark is Dracula Classic, light is the official Alucard Classic.
+     P1 and stopped use yellow (orange is too close to red).
+     Card dark is the spec's opaque line-highlight #353747; lane light is
+     Alucard's line-highlight fallback #e2deca. */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI;
+     --p2 further, darker, to tell P2 from P1 (ΔE). Light: p0
+     #cb3a2a>#c43323, p1 #846e15>#7c6606, p2 #6c664b>#565035, blocked
+     #cb3a2a>#c33122, error #cb3a2a>#c33122. Dark: muted #6272a4>#9caee4,
+     border #6272a4>#6f80b3, accent #bd93f9>#c59dff, p0 #ff5555>#ff9089, p2
+     #6272a4>#9caee4, blocked #ff5555>#ff817a, you #ff79c6>#ff85ca, error
+     #ff5555>#ff817a. */
+  --bg: light-dark(#fffbeb, #21222c);
+  --lane: light-dark(#ece8d6, #282a36);
+  --lane-drop: light-dark(#cec5d3, #4d4467);
+  --card: light-dark(#ffffff, #353747);
+  --fg: light-dark(#1f1f1f, #f8f8f2);
+  --muted: light-dark(#6c664b, #9caee4);
+  --line: light-dark(#bdbaae, #495271);
+  --border: light-dark(#6c664b, #6f80b3);
+  --accent: light-dark(#644ac9, #c59dff);
+  --accent-fg: light-dark(#ffffff, #21222c);
+  --accent-soft: light-dark(#ebe7f8, #463f5d);
+  --focus: light-dark(#036a96, #8be9fd);
+  --p0: light-dark(#c43323, #ff9089);
+  --p1: light-dark(#7c6606, #f1fa8c);
+  --p2: light-dark(#565035, #9caee4);
+  --blocked: light-dark(#c33122, #ff817a);
+  --you: light-dark(#a3144d, #ff85ca);
+  --you-soft: light-dark(#f3e0e8, #533a53);
+  --error: light-dark(#c33122, #ff817a);
+  --error-soft: light-dark(#f8e5e3, #53333c);
+  --live: light-dark(#14710a, #50fa7b);
+  --warn: light-dark(#846e15, #f1fa8c);
+  --progress-soft: light-dark(#deecf1, #3c505e);
+  --amber-soft: light-dark(#efece1, #505447);
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --shadow-1: 0 1px 2px light-dark(rgb(40 42 54 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(40 42 54 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(40 42 54 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(40 42 54 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(40 42 54 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(40 42 54 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(40 42 54 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(40 42 54 / 0.18), rgb(0 0 0 / 0.5));
+}

@@ -1,0 +1,62 @@
+/* theme
+   id: one-dark
+   name: One Dark
+   author: ServicePM
+   licence: MIT
+   credit: based on Atom's One Dark and One Light by GitHub, palette from
+     <https://github.com/atom/atom> packages/one-dark-syntax and
+     one-light-syntax styles/colors.less (MIT, commit 1c3bd35, read
+     2026-11-27)
+   description: Atom's One Dark greys with its blue accent; light is the official
+     One Light palette; sharp corners.
+*/
+:root[data-theme-name="one-dark"] {
+  /* In progress is purple and review orange: One's cyan is too close
+     to its blue accent (ΔE).
+     Dark is One Dark, light is the official One Light (HSL values in
+     colors.less converted to hex). The page and lane greys are derived
+     steps around each syntax background. */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
+     Light: muted #696c77>#636671, border #a0a1a7>#828389, accent
+     #4078f2>#295ed6, p0 #e45649>#c1342b, p1 #cb7701>#985700, p2
+     #696c77>#666973, blocked #e45649>#bf322a, you #cb7701>#9c5a00, live
+     #50a14f>#227624, warn #b76b01>#a15d00. Dark: fg #abb2bf>#b3bac7, muted
+     #828997>#aab1c0, border #5c6370>#767d8b, accent #61afef>#69b7f8, focus
+     #c678dd>#dd8ef5, p0 #e06c75>#ff9197, p2 #828997>#aab1c0, blocked
+     #e06c75>#fd868e, you #d19a66>#dca570, error #e06c75>#fd868e. */
+  --bg: light-dark(#f0f0f1, #21252b);
+  --lane: light-dark(#e5e5e6, #282c34);
+  --lane-drop: light-dark(#c1cde9, #364d63);
+  --card: light-dark(#fafafa, #2f343e);
+  --fg: light-dark(#383a42, #b3bac7);
+  --muted: light-dark(#636671, #aab1c0);
+  --line: light-dark(#d2d2d5, #434954);
+  --border: light-dark(#828389, #767d8b);
+  --accent: light-dark(#295ed6, #69b7f8);
+  --accent-fg: light-dark(#fafafa, #21252b);
+  --accent-soft: light-dark(#e2e9f9, #334659);
+  --focus: light-dark(#a626a4, #dd8ef5);
+  --p0: light-dark(#c1342b, #ff9197);
+  --p1: light-dark(#985700, #e5c07b);
+  --p2: light-dark(#666973, #aab1c0);
+  --blocked: light-dark(#bf322a, #fd868e);
+  --you: light-dark(#9c5a00, #dca570);
+  --you-soft: light-dark(#f4e9da, #4a423e);
+  --error: light-dark(#ca1243, #fd868e);
+  --error-soft: light-dark(#f7e5e3, #4d3941);
+  --live: light-dark(#227624, #98c379);
+  --warn: light-dark(#a15d00, #d19a66);
+  --progress-soft: light-dark(#efdeef, #483b56);
+  --amber-soft: light-dark(#f4e9da, #4e4a42);
+
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --shadow-1: 0 1px 2px light-dark(rgb(56 58 66 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(56 58 66 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(56 58 66 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(56 58 66 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(56 58 66 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(56 58 66 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(56 58 66 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(56 58 66 / 0.18), rgb(0 0 0 / 0.5));
+}
