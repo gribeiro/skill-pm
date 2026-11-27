@@ -130,7 +130,9 @@ def update_request(conn, project, request_id, writer=None, via=None,
     wrote the reply (:mod:`pmtool.text_mask`; None: an agent, masked).
     ``via``: what made the change, kept in the event's data with the
     resulting ``status`` (``"close"``: ``pm request close``, whose event is
-    logged even when nothing changed, so the close always has its row)."""
+    logged even when nothing changed, so the close always has its row;
+    ``"result"``: ``pm request result``, worded as a filed result, not a
+    close, when no assistant was working on it)."""
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise ValueError("unknown request field(s): %s"

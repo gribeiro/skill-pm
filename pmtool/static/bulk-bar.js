@@ -17,6 +17,7 @@ import { announce } from "/keys.js";
 import { cleanLabel, knownLabels, labelsOf } from "/labels.js";
 import { count, selectedText } from "/bulk-model.js";
 import { batchEdit, setConfirm } from "/bulk-write.js";
+import { sprintMenuNodes } from "/bulk-sprint-menu.js";
 import {
   clearSelection, onSelection, selectLane, selectedIds, selectionSize
 } from "/bulk-edit.js";
@@ -192,9 +193,10 @@ function fill(kind) {
   menu.removeAttribute("aria-modal");
   menu.setAttribute("aria-label", of);
   var cur = common(kind, list);
-  menu.replaceChildren.apply(menu, [head].concat(values(kind).map(function (v) {
-    return item(v[1], v[0], v[0] === cur ? "true" : "false");
-  })));
+  function one(label, value) { return item(label, value, value === cur ? "true" : "false"); }
+  // Sprint…: grouped by milestone as the Sprint pickers are.
+  menu.replaceChildren.apply(menu, [head].concat(kind === "sprint" ? sprintMenuNodes(values(kind), one)
+    : values(kind).map(function (v) { return one(v[1], v[0]); })));
 }
 
 // Labels: one check box per known label (checked: all have it, mixed: some),

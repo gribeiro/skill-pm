@@ -7,7 +7,7 @@
 // Edit open the form in settings-model-form.js. The list is rebuilt only
 // when what it shows changed, and focus goes back to the same control.
 // No key ever reaches this module: the API returns has_key and key_hint only.
-import { api, el, enc, feature, state, ui } from "/core.js";
+import { api, el, enc, errorText, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { settingsProject, settingsSection, storeProject } from "/settings.js";
 import { closeModelForm, openModelForm } from "/settings-model-form.js";
@@ -241,7 +241,7 @@ function show() {
   var status = document.getElementById("models-status");
   if (!loaded) status.textContent = "Loading models…";
   loadModels(true).then(function () { status.textContent = ""; renderList(); },
-                        function (err) { status.textContent = "Couldn't load models: " + err.message; });
+                        function (err) { status.textContent = errorText("Couldn't load models: ", err); });
 }
 
 settingsSection({ id: "models", title: "Models", order: 30,

@@ -7,7 +7,7 @@
 // have Edit and Delete. Bodies are rendered as text (comment-text.js).
 // Typed text is a per-task draft in sessionStorage and the box is never
 // re-rendered, so polls don't touch it.
-import { $, ago, api, el, enc, feature, findTask, state, ui, when } from "/core.js";
+import { $, ago, api, el, enc, errorText, feature, findTask, state, ui, when } from "/core.js";
 import { isAlert, sentence } from "/feed.js";
 import { richText } from "/comment-text.js";
 
@@ -76,7 +76,7 @@ export function fetchThread() {
     renderThread();
   }, function (err) {
     if (mine !== seq || cur !== c) return;
-    loadError = err.status === 404 ? "" : "Couldn't load comments: " + err.message;
+    loadError = err.status === 404 ? "" : errorText("Couldn't load comments: ", err);
     renderThread();
   });
 }
@@ -222,7 +222,7 @@ function post() {
     }
     renderThread();
   }, function (err) {
-    if (cur === c) stateEl.textContent = "Not posted: " + err.message;
+    if (cur === c) stateEl.textContent = errorText("Not posted: ", err);
   }).then(function () { posting = false; });
 }
 
@@ -264,7 +264,7 @@ function startEdit(li, c) {
       if (data) data.comments = data.comments.map(function (x) { return x.id === c.id ? after : x; });
       done(true);
       say("Comment saved");
-    }, function (err) { msg.textContent = "Not saved: " + err.message; });
+    }, function (err) { msg.textContent = errorText("Not saved: ", err); });
   }
   save.addEventListener("click", submit);
   cancel.addEventListener("click", function () { done(false); });
@@ -303,7 +303,7 @@ function askDelete(li, c) {
       box.focus({ preventScroll: true });
       renderThread();
       say("Comment deleted");
-    }, function (err) { msg.textContent = "Not deleted: " + err.message; });
+    }, function (err) { msg.textContent = errorText("Not deleted: ", err); });
   });
   no.addEventListener("click", keep);
   ask.addEventListener("keydown", function (e) {

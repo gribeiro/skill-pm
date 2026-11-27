@@ -5,7 +5,7 @@
 // server enables only plugins it already trusts, and says why not
 // otherwise). Adding a plugin stays `pm plugin add PATH` in a terminal.
 // Below the list, the sections plugins add with board.settingsSection().
-import { api, el, enc, feature } from "/core.js";
+import { api, el, enc, errorText, feature } from "/core.js";
 import { settingsSection } from "/settings.js";
 import { applyPluginList, loadPlugins, onPluginsChanged, pluginList, pluginRegs,
          reportPluginError } from "/plugins.js";
@@ -78,7 +78,7 @@ function toggle(name, on, note) {
     sig = null;
     render();
     var again = document.getElementById("plugin-note-" + name);
-    if (again) again.textContent = "Not saved: " + err.message;
+    if (again) again.textContent = errorText("Not saved: ", err);
   });
 }
 

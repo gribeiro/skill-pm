@@ -51,7 +51,9 @@ function nothingText(tasks, changes) {
 // ------------------------------------------------------------ writing
 
 // Apply `entries` now, send them, and roll back what the server refused.
-// Resolves to {ok: [entry], refused: [{title, error, entry}]}.
+// Resolves to {ok: [entry], refused: [{title, error, entry}], network}
+// (network: api.js's sentence when a call got no answer; its tasks go back
+// without a refused row each).
 function send(entries) {
   var token = "bulk-" + (++seq);
   entries.forEach(function (e) {
@@ -63,7 +65,7 @@ function send(entries) {
     Object.assign(t, e.after);
   });
   if (ui.render) ui.render();
-  var ok = [], refused = [];
+  var ok = [], refused = [], network = null;
   var byEntry = {};
   entries.forEach(function (e) { byEntry[e.project + "\n" + e.slug] = e; });
   function settle(e) {
@@ -76,7 +78,7 @@ function send(entries) {
     if (t) Object.keys(e.after).forEach(function (k) {
       if (JSON.stringify(t[k]) === JSON.stringify(e.after[k])) t[k] = e.before[k];
     });
-    refused.push({ title: e.title, error: error, entry: e });
+    if (error !== null) refused.push({ title: e.title, error: error, entry: e });
   }
   return Promise.all(calls(entries).map(function (c) {
     var body = { project: c.project, slugs: c.slugs, changes: c.changes };
@@ -94,12 +96,14 @@ function send(entries) {
         if (e) back(e, r.error || "refused");
       });
     }, function (err) {
-      c.slugs.forEach(function (slug) { back(byEntry[c.project + "\n" + slug], err.message); });
+      // No answer (api.js: err.network): one sentence, not one per task.
+      if (err.network) network = err.message;
+      c.slugs.forEach(function (slug) { back(byEntry[c.project + "\n" + slug], err.network ? null : err.message); });
     });
   })).then(function () {
     if (ui.render) ui.render();
     if (ui.renderDetail) ui.renderDetail();
-    return { ok: ok, refused: refused };
+    return { ok: ok, refused: refused, network: network };
   });
 }
 
@@ -125,12 +129,13 @@ export function batchEdit(ids, changes, opts) {
     });
   }
   return send(p.entries).then(function (r) {
+    if (r.network && !r.ok.length && !r.refused.length) { say(r.network); return r; }
     var parts = [];
     if (r.ok.length) parts.push(phrase(summary(r.ok), who(r.ok), LANE_LABEL));
     else parts.push("Couldn't change " + who(p.entries));
     if (r.refused.length) parts.push(refusedText(r.refused));
     if (opts.note) parts.push(opts.note);
-    var msg = parts.join("; ");
+    var msg = parts.join("; ") + (r.network ? ". " + r.network : "");
     if (r.ok.length) undoable(msg, function () { return undoBatch(r.ok); }, r.ok[0].id);
     else say(msg);
     return r;
@@ -150,11 +155,12 @@ function undoBatch(done) {
   var skip = skipped.length ? "skipped " + skipped.join("; ") : "";
   if (!back.length) { say("Can't undo: " + skipped.join("; ")); return Promise.resolve(); }
   return send(back).then(function (r) {
+    if (r.network && !r.ok.length && !r.refused.length) { say(r.network); return; }
     var parts = [];
     if (r.ok.length) parts.push(phrase(summary(r.ok), who(r.ok), LANE_LABEL, true));
     if (r.refused.length) parts.push("couldn't put back " + r.refused.map(function (x) { return x.title + ": " + x.error; }).join("; "));
     if (skip) parts.push(skip);
-    var s = parts.join("; ");
+    var s = parts.join("; ") + (r.network ? ". " + r.network : "");
     say(s.charAt(0).toUpperCase() + s.slice(1), r.ok.length ? r.ok[0].id : null);
   });
 }

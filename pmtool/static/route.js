@@ -84,7 +84,7 @@ export function applyRoute() {
     state.gen++;
     state.tasks = [];
     ui.render();
-    refresh().catch(function (err) { showNotice("Couldn't load tasks: " + err.message); });
+    refresh().catch(function (err) { showNotice(err.network ? err.message : "Couldn't load tasks: " + err.message); });
   }
 }
 

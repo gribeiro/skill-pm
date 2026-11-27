@@ -16,7 +16,7 @@ It has three parts that share one SQLite database:
 
 This links `skills/pm` into `~/.claude/skills/pm` and `bin/pm` into `~/.local/bin/pm`, so editing them here changes the installed ones. An existing non-symlink at either path is moved to a `.bak.<timestamp>` backup. It's safe to run again. If `~/.local/bin` isn't on your `PATH`, it says so. Start a new Claude Code session to pick up the skill.
 
-The CLI also runs as `python3 -m pmtool`.
+The CLI also runs as `python3 -m pmtool`. It needs Python 3.9 or newer (macOS's own `/usr/bin/python3` is 3.9) and nothing outside the standard library; `tests/test_leftovers_s13.py` keeps `pmtool/` parseable as 3.9.
 
 ## Quick start
 

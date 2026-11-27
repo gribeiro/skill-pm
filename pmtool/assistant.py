@@ -395,8 +395,10 @@ def record_result(conn, project, rid, data):
     slugs += [s for s in res["tasks"] if s not in slugs]
     status = ("new" if res["instructions"] else
               "planned" if res["tasks"] else "answered")
+    # via="result": the feed words it as a filed result, not a close,
+    # when no assistant was working on it (pm request add --no-assistant).
     rs.update_request(conn, project, req["id"], status=status,
-                      task_slugs=slugs)
+                      task_slugs=slugs, via="result")
     return {"message": m["id"], "status": status, "tasks": res["tasks"]}
 
 

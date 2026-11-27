@@ -153,7 +153,7 @@ function showServer() {
     fact(facts, "API keys stored in", models ? backendText(models.key_backend) : "unknown");
   }, function (err) {
     facts.textContent = "";
-    facts.append(el("p", "field-error", "Couldn't reach the server: " + err.message));
+    facts.append(el("p", "field-error", err.network ? err.message : "Couldn't reach the server: " + err.message));
   });
 }
 

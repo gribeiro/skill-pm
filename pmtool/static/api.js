@@ -72,6 +72,16 @@ function send(method, path, body, retried) {
 export var UNREACHABLE = "Couldn't reach the board server.";
 export var NOT_SAVED = UNREACHABLE + " Your change wasn't saved; try again when it's back.";
 
+// A failed call's text for the user: `prefix` + the server's message (+
+// `suffix`), or the network sentence alone when no answer came
+// (err.network), never "Couldn't update X: Couldn't reach the board
+// server. ...". Every caller that words an API error goes through it
+// (tests/test_leftovers_s13.py greps for stragglers).
+export function errorText(prefix, err, suffix) {
+  if (err && err.network) return err.message;
+  return prefix + ((err && err.message) || String(err)) + (suffix || "");
+}
+
 function unreachable(method, cause) {
   var err = new Error(method === "GET" || method === "HEAD" ? UNREACHABLE : NOT_SAVED);
   err.network = true;

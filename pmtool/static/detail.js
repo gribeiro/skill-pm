@@ -1,7 +1,7 @@
 // PM local board: the task detail sheet (a modal <dialog>).
 import {
   $, LANES, LANE_LABEL, OWNERS, PRIORITIES, ago, api, boardEl, cssEscape, el,
-  enc, feature, findTask, isEscalation, needsYou, showNotice, state, ui, when
+  enc, errorText, feature, findTask, isEscalation, needsYou, showNotice, state, ui, when
 } from "/core.js";
 import { ESCALATION_TITLE, needsReason, reasonKey } from "/needs.js";
 import { isAlert, sentence } from "/feed.js";
@@ -107,7 +107,7 @@ export function fetchDetail() {
     if (err.status === 404) { taskGone(true); return; }
     $("detail-events-state").textContent = "";
     var list = $("detail-events");
-    list.replaceChildren(el("li", "muted", "Couldn't load events: " + err.message));
+    list.replaceChildren(el("li", "muted", errorText("Couldn't load events: ", err)));
   });
 }
 
@@ -282,7 +282,7 @@ export function edit(id, fields) {
       });
     }
     var what = Object.keys(changed).join(", ");
-    var msg = "Couldn't update " + what + " of \u201c" + (t.title || t.slug) + "\u201d: " + err.message;
+    var msg = errorText("Couldn't update " + what + " of \u201c" + (t.title || t.slug) + "\u201d: ", err);
     state.errors[id] = msg;
     showNotice(msg);
   }).then(function () {

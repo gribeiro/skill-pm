@@ -431,6 +431,13 @@ on touch screens). From 641 to 839 px (641-899 on touch) it is two lines
 by design, not a wrap: the Views button and the search box, which takes
 the rest; then the chips, Label, the count and Clear, and Display at the
 end (`css/580-board-leftovers-5.css`; confirmed by the PM in Sprint 12).
+With every filter on (a modified saved view, a label picked, every chip
+pressed) the row still holds: below 1440 px "Update view" and "Save as
+new" move into the Views menu (the button still says "modified"); below
+1280 px the count reads "X of Y" and Clear filters "Clear" (whole for
+screen readers), the gaps are 8 px and the Views button is capped; below
+1024 px the Label select is capped at 7rem; and in the one-line range the
+search box shrinks first, to 6rem (`css/620-leftovers-s13.css`).
 On a phone it lives in the Filters disclosure.
 
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
