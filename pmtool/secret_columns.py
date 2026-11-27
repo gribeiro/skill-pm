@@ -1,0 +1,194 @@
+"""Where a secret could be stored, column by column, and what stops it.
+
+Every column of every table in the task store is in :data:`COLUMNS`, as
+one of:
+
+* :data:`TEXT`: free text, masked when it is written (agent text always;
+  the user's own text is stored as typed with a warning, see
+  :mod:`pmtool.text_mask`), or always masked (event data, prefs). JSON
+  columns (:data:`JSON`) are masked value by value.
+* :data:`IDENT`: an identifier (slug, label, name, branch, glob, model
+  id...). A secret in it is refused when it is written
+  (:func:`pmtool.text_mask.check_identifier`, "... looks like a secret;
+  choose another ..."): silently changing an identifier would break what
+  refers to it. The note says where it is checked, or which checked
+  identifier it is made from.
+* :data:`OPAQUE`: ids, enums, timestamps, numbers, flags: nothing a
+  secret fits in (or, for ``key_hint``, the 4 characters the secret
+  store shows by design).
+
+:data:`EXTERNAL` lists data read from outside the DB (git, template
+files) that is shown on the board or in ``pm`` output: masked when it is
+read, since git history can't be rewritten and files are written
+outside pm.
+
+``tests/test_secret_columns.py`` fails for a column that is not here, so
+a migration that adds one has to say how it is covered. ``pm doctor
+secrets`` scans every TEXT and IDENT column (:func:`scanned`). Standard
+library only.
+"""
+
+TEXT = "text"
+IDENT = "identifier"
+OPAQUE = "opaque"
+
+_ID = (OPAQUE, "row id")
+_TS = (OPAQUE, "timestamp")
+_PROJECT = (IDENT, "project name (db.upsert_project)")
+_TASK = (IDENT, "project--slug (db._clean_slug)")
+
+COLUMNS = {
+    "comments": {
+        "id": _ID, "task_id": _TASK,
+        "author": (OPAQUE, "enum (comments.AUTHORS)"),
+        "body": (TEXT, "comments.add_comment, edit_comment (writer)"),
+        "created": _TS, "edited": _TS},
+    "events": {
+        "id": _ID, "ts": _TS, "project": _PROJECT, "task_id": _TASK,
+        "kind": (OPAQUE, "event kind (code)"),
+        "data": (TEXT, "db._log (always masked)")},
+    "favourites": {
+        "project": _PROJECT, "kind": (OPAQUE, "enum"),
+        "ref": (IDENT, "a task slug or view id (views._resolve)"),
+        "task_id": _TASK, "view_id": _ID, "position": (OPAQUE, "number"),
+        "created": _TS},
+    "inbox_seen": {
+        "project": _PROJECT, "last_seen": _TS,
+        "last_event_id": _ID},
+    "inbox_state": {
+        "project": _PROJECT,
+        "item_key": (IDENT, "made from kind and slug (inbox.check_item_key)"),
+        "task_id": _TASK, "read_at": _TS, "snoozed_until": _TS,
+        "updated": _TS},
+    "milestones": {
+        "id": _ID, "project": _PROJECT,
+        "name": (TEXT, "milestones.add_milestone, update_milestone (writer)"),
+        "goal": (TEXT, "milestones.add_milestone, update_milestone (writer)"),
+        "target": (OPAQUE, "date"), "status": (OPAQUE, "enum"),
+        "position": (OPAQUE, "number"), "created": _TS, "updated": _TS,
+        "closed": _TS},
+    "models": {
+        "name": (IDENT, "models.check_name"),
+        "provider": (OPAQUE, "enum"),
+        "model_id": (IDENT, "models._clean"),
+        "base_url": (IDENT, "models._clean (and no user:password)"),
+        "api_key_env": (IDENT, "models._clean"),
+        "runner": (IDENT, "models._clean"),
+        "options": (IDENT, "models._clean (names and values)"),
+        "enabled": (OPAQUE, "flag"), "has_key": (OPAQUE, "flag"),
+        "key_hint": (OPAQUE, "last 4 characters of the stored key, by "
+                             "design"),
+        "created": _TS, "updated": _TS},
+    "prefs": {
+        "scope": (OPAQUE, "enum"), "project": _PROJECT,
+        "key": (IDENT, "prefs.check_key"),
+        "value": (TEXT, "prefs.set_pref (always masked)"),
+        "updated": _TS},
+    "projects": {
+        "name": (IDENT, "db.upsert_project"),
+        "goal": (TEXT, "db.upsert_project (writer)"),
+        "base": (IDENT, "db.upsert_project (a branch name)"),
+        "test_cmd": (TEXT, "db.upsert_project (writer)"),
+        "conventions": (TEXT, "db.upsert_project (writer)"),
+        "prefers_pr": (OPAQUE, "flag"), "updated": _TS,
+        "auto_merge": (OPAQUE, "flag"), "max_workers": (OPAQUE, "number"),
+        "worker_model": (IDENT, "a registered model name"),
+        "auto_push": (OPAQUE, "flag"),
+        "archive_after_days": (OPAQUE, "number")},
+    "request_messages": {
+        "id": _ID, "request_id": _ID, "author": (OPAQUE, "enum"),
+        "body": (TEXT, "requests_store.add_message (writer, JSON by value)"),
+        "created": _TS},
+    "requests": {
+        "id": _ID, "project": _PROJECT,
+        "body": (TEXT, "requests_store.add_request (writer)"),
+        "status": (OPAQUE, "enum"),
+        "reply": (TEXT, "requests_store.update_request (writer)"),
+        "task_slugs": (IDENT, "slugs (db._clean_slug)"),
+        "session_id": (OPAQUE, "a Claude session id (UUID)"),
+        "pid": (OPAQUE, "number"), "cost_usd": (OPAQUE, "number"),
+        "created": _TS, "updated": _TS},
+    "sprint_updates": {
+        "id": _ID, "project": _PROJECT,
+        "sprint": (IDENT, "a sprint name (db._clean_sprint_name)"),
+        "health": (OPAQUE, "enum"),
+        "body": (TEXT, "sprint_updates.add_sprint_update (writer)"),
+        "author": (OPAQUE, "enum"), "created": _TS},
+    "sprints": {
+        "id": _ID, "project": _PROJECT,
+        "name": (IDENT, "db._clean_sprint_name"),
+        "goal": (TEXT, "db.add_sprint (writer)"),
+        "status": (OPAQUE, "enum"), "position": (OPAQUE, "number"),
+        "started": _TS, "closed": _TS,
+        "retro": (IDENT, "slugs and counts (db._retro)"),
+        "created": _TS, "updated": _TS, "milestone_id": _ID},
+    "squads": {
+        "id": _ID, "project": _PROJECT,
+        "name": (IDENT, "squads._clean_name"),
+        "goal": (TEXT, "squads.add_squad, update_squad (writer)"),
+        "scope": (IDENT, "squads._check_scope"),
+        "status": (OPAQUE, "enum"),
+        "lead_session": (OPAQUE, "a Claude session id"),
+        "lead_pid": (OPAQUE, "number"), "max_workers": (OPAQUE, "number"),
+        "worker_model": (IDENT, "a registered model name"),
+        "created": _TS, "updated": _TS},
+    "task_deps": {"task_id": _TASK, "dep_id": _TASK},
+    "task_relations": {"task_id": _TASK, "other_id": _TASK,
+                       "kind": (OPAQUE, "enum"), "created": _TS},
+    "tasks": {
+        "id": _TASK, "project": _PROJECT,
+        "slug": (IDENT, "db._clean_slug"),
+        "title": (TEXT, "db.add_task, update_task (writer)"),
+        "detail": (TEXT, "db.add_task, update_task (writer)"),
+        "status": (OPAQUE, "enum"), "priority": (OPAQUE, "enum"),
+        "owner": (OPAQUE, "enum"),
+        "branch": (IDENT, "db.update_task"),
+        "notes": (TEXT, "db.update_task (writer)"),
+        "created": _TS, "updated": _TS,
+        "sprint": (IDENT, "a sprint name"), "squad": (IDENT, "a squad name"),
+        "labels": (IDENT, "db.clean_label"),
+        "parent": (IDENT, "a task slug"), "rank": (OPAQUE, "number")},
+    "triage": {
+        "id": _ID, "project": _PROJECT,
+        "title": (TEXT, "triage.add_item (writer)"),
+        "detail": (TEXT, "triage.add_item (writer)"),
+        "source": (OPAQUE, "enum"), "from_task": _TASK,
+        "labels": (IDENT, "db.clean_label"),
+        "suggested_priority": (OPAQUE, "enum"),
+        "status": (OPAQUE, "enum"), "task_id": _TASK,
+        "reason": (TEXT, "triage.decline (writer)"),
+        "snoozed_until": _TS, "created": _TS, "updated": _TS},
+    "views": {
+        "id": _ID, "project": _PROJECT,
+        "name": (IDENT, "views.check_view_name"),
+        "definition": (IDENT, "views.clean_definition (every string)"),
+        "position": (OPAQUE, "number"), "created": _TS, "updated": _TS},
+}
+
+# SQLite's own tables.
+INTERNAL = ("sqlite_sequence", "sqlite_stat1")
+
+# Columns holding JSON: scanned value by value.
+JSON = {("events", "data"), ("request_messages", "body"),
+        ("prefs", "value"), ("models", "options"), ("views", "definition"),
+        ("tasks", "labels"), ("triage", "labels"),
+        ("requests", "task_slugs"), ("squads", "scope"),
+        ("sprints", "retro")}
+
+# Read from git, shown on the board and in pm output: masked on read.
+EXTERNAL = {
+    "commit subjects (git links: detail sheet, /api/x/gitlinks)":
+        "pmtool.gitlinks._commits",
+    "merge commit subjects (git links)": "pmtool.gitlinks._fill",
+    "branch commit list (pm review)": "pmtool.gitops.review",
+    "git branch names (pm orient)": "pmtool.gitops.orient",
+    "task template files (.pm/templates, ~/.claude/pm/templates)":
+        "pmtool.task_templates.parse",
+}
+
+
+def scanned(kind):
+    """``[(table, columns)]`` of the columns of class ``kind``."""
+    return [(t, tuple(c for c, (k, _) in cols.items() if k == kind))
+            for t, cols in sorted(COLUMNS.items())
+            if any(k == kind for k, _ in cols.values())]

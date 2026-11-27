@@ -542,7 +542,7 @@ def _clean_slug(slug):
     s = slugify(slug)
     if not s:
         raise ValueError("invalid slug %r" % (slug,))
-    return s
+    return text_mask.check_identifier("slug", s)
 
 
 def _deps_of(conn, tid, project):
@@ -587,7 +587,7 @@ def clean_label(name):
     if not _LABEL_RE.match(s):
         raise ValueError("invalid label %r: use a-z, 0-9, spaces, '-' "
                          "and '_', starting with a letter or digit" % s)
-    return s
+    return text_mask.check_identifier("label", s)
 
 
 def clean_labels(labels):
@@ -708,6 +708,9 @@ def upsert_project(conn, name, source=None, writer=None, **fields):
                              ("goal", "conventions", "test_cmd"))
     if not name or not str(name).strip():
         raise ValueError("project name must not be empty")
+    text_mask.check_identifier("project name", name)
+    if fields.get("base"):
+        text_mask.check_identifier("base branch name", fields["base"])
     for k in BOOL_PROJECT_FIELDS:
         if k in fields:
             fields[k] = 1 if fields[k] else 0
@@ -878,6 +881,8 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
     for k in ("detail", "branch", "notes"):
         if k in fields and fields[k] is None:
             fields[k] = ""
+    if fields.get("branch"):
+        text_mask.check_identifier("branch name", fields["branch"])
     current = get_task(conn, project, slug)
     if current is None:
         raise KeyError("no task %r in project %r" % (slug, project))
@@ -1048,7 +1053,7 @@ def _clean_sprint_name(name):
     if not slugify(name):
         raise ValueError("invalid sprint name %r (needs a letter or digit)"
                          % name)
-    return name
+    return text_mask.check_identifier("sprint name", name)
 
 
 def _sprint_dict(row):
