@@ -5,8 +5,8 @@
 //     tasks done", a slim bar with its percentage as text (not colour
 //     alone), and the target date with how far off it is, an overdue one
 //     said in words in a badge; the name links to Settings > Milestones;
-//   - the Sprint pickers show a sprint's milestone as a second line
-//     (sprintMilestone() in sprint-picker.js), and typing a
+//   - the Sprint pickers group the sprints by milestone, in this list's
+//     order (sprintMilestone() in sprint-picker.js), and typing a
 //     milestone's name finds its sprints;
 //   - Activity sentences for the milestone_* and sprint_milestone kinds;
 //   - storeAll() takes a move's answer (every milestone, in the new order).
@@ -70,7 +70,7 @@ export function milestoneOfSprint(name) {
 
 sprintMilestone(function (name) {
   var m = milestoneOfSprint(name);
-  return m ? m.name : null;
+  return m ? { name: m.name, rank: rows.indexOf(m), closed: m.status === "closed" } : null;
 });
 
 // ------------------------------------------------------------ words

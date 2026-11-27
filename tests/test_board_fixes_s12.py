@@ -1,0 +1,183 @@
+"""Board fixes from QA's pass over Sprint 12 (board-fixes-s12), one class
+per bug; see changes/board-fixes-s12.md. Static and node checks always run;
+the Chrome checks need PM_BROWSER_TESTS=1 (and Chrome), and every one sets
+its window size first."""
+import json
+import time
+import unittest
+
+from tests import board_files
+from tests.test_board_leftovers_3 import BROWSER
+from tests.test_board_leftovers_4 import Browser
+from tests.test_board_leftovers_5 import NODE, run_node
+
+read = board_files.read
+
+
+# ------------------------------------- Sprint pickers grouped by milestone
+
+PICKER_CORE = """
+export function feature() {}
+export function el(tag, cls, text) { return { tag, cls, text }; }
+export var $ = () => null, ALL = "", NO_SPRINT = "none", SPRINT_PREFIX = "s:";
+"""
+
+PICKER_RUN = r"""
+const P = await import("./sprint-picker.mjs");
+const MS = { Now: { name: "Launch", rank: 1, closed: false }, Old: { name: "Launch", rank: 1, closed: false },
+             Beta1: { name: "Beta", rank: 0, closed: false }, Gone: { name: "Done one", rank: 2, closed: true } };
+const pin = ["", "none"];
+const rows = (list) => list.map(([v, t]) => Object.assign({ value: v, label: t }, P.describeSprint(v, t, "s:", pin)));
+const LIST = [["", "All sprints"], ["s:Now", "Now (active)"], ["s:Beta1", "Beta1"], ["s:Loose", "Loose"],
+              ["s:Old", "Old (closed)"], ["s:Gone", "Gone (closed)"], ["none", "No sprint"]];
+const show = (rs) => rs.map((r) => [r.label, r.group || "", r.status || "", r.groupLabel || ""]);
+const out = {};
+out.plain = show(P.groupByMilestone(rows(LIST)));
+P.sprintMilestone((n) => MS[n] || null);
+out.grouped = show(P.groupByMilestone(rows(LIST)));
+out.search = rows(LIST)[2].search;
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TestPickerGroupsInNode(unittest.TestCase):
+    """groupByMilestone(): milestones in their order, then No milestone;
+    statuses kept; pinned rows stay put; no milestones: as before."""
+
+    def test_groups(self):
+        src = read("sprint-picker.js").replace('from "/core.js"', 'from "./core.mjs"') \
+            .replace('import { selectCombobox } from "/combobox.js";', "var selectCombobox = null;")
+        out = run_node({"sprint-picker.mjs": src, "core.mjs": PICKER_CORE, "run.mjs": PICKER_RUN}, "run.mjs")
+        self.assertEqual(out["plain"], [
+            ["All sprints", "", "", ""], ["Now", "Active", "Active", ""], ["Beta1", "Planned", "Planned", ""],
+            ["Loose", "Planned", "Planned", ""], ["Old", "Closed", "Closed", ""], ["Gone", "Closed", "Closed", ""],
+            ["No sprint", "", "", ""]])
+        self.assertEqual(out["grouped"], [
+            ["All sprints", "", "", ""],
+            ["Beta1", "Beta", "Planned", "Milestone Beta"],
+            ["Now", "Launch", "Active", "Milestone Launch"],
+            ["Old", "Launch", "Closed", "Milestone Launch"],
+            ["Gone", "Done one (closed)", "Closed", "Milestone Done one (closed)"],
+            ["Loose", "No milestone", "Planned", "No milestone"],
+            ["No sprint", "", "", ""]])
+        self.assertEqual(out["search"], "Beta1\nBeta")
+
+
+def prepare_milestones(conn):
+    from pmtool import db, milestones as ms
+    db.add_sprint(conn, "demo", "Loose", goal="Loose work")
+    ms.add_milestone(conn, "demo", "Pages beta", writer="user")
+    ms.add_milestone(conn, "demo", "Q1 platform", writer="user")
+    ms.set_sprint_milestone(conn, "demo", "Later", "Q1 platform")
+    ms.set_sprint_milestone(conn, "demo", "Board polish", "Pages beta")
+    ms.set_sprint_milestone(conn, "demo", "Foundations", "Pages beta")
+
+
+PICKER = r"""((id) => { const i = document.getElementById(id);
+  const list = document.getElementById(i.getAttribute('aria-controls'));
+  return {groups: [...list.querySelectorAll('[role=group]')].map(g => [g.querySelector('.combo-head').textContent,
+            g.getAttribute('aria-label') || document.getElementById(g.getAttribute('aria-labelledby')).textContent,
+            [...g.querySelectorAll('[role=option]')].map(o => o.querySelector('.combo-label').textContent + ' ' +
+              o.querySelector('.combo-status').textContent)]),
+          loose: [...list.children].filter(n => n.getAttribute('role') === 'option').map(o => o.textContent),
+          headsAreOptions: [...list.querySelectorAll('.combo-head')].some(h => h.getAttribute('role') === 'option' ||
+            h.closest('[role=option]')),
+          details: list.querySelectorAll('.combo-detail').length}; })"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestPickerGroupsInChrome(unittest.TestCase):
+    """The three Sprint pickers group by milestone in Chrome."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare_milestones)
+
+    def open_picker(self, combo):
+        b = self.b
+        b.js("document.getElementById(%s).scrollIntoView({block: 'center'}), 1" % json.dumps(combo))
+        b.click(*b.center("#" + combo))
+        b.wait("document.getElementById(%s).getAttribute('aria-expanded') === 'true'" % json.dumps(combo))
+        time.sleep(0.2)
+        return b.js(PICKER + "(%s)" % json.dumps(combo))
+
+    def close_picker(self):
+        self.b.key("Escape")
+
+    def test_grouped_with_status_and_show_closed(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("!!document.getElementById('sprint-combo')")
+        b.wait("document.getElementById('sprint').options.length > 2")
+        time.sleep(0.5)  # milestones load
+        p = self.open_picker("sprint-combo")
+        b.shot("picker-grouped-1440")
+        self.close_picker()
+        self.assertEqual(p["groups"], [
+            ["Pages beta", "Milestone Pages beta", ["Board polish Active"]],
+            ["Q1 platform", "Milestone Q1 platform", ["Later Planned"]],
+            ["No milestone", "No milestone", ["Loose Planned"]]])
+        self.assertEqual(p["loose"], ["All sprints", "No sprint"])
+        self.assertFalse(p["headsAreOptions"])
+        self.assertEqual(p["details"], 0)
+        # Typing filters across the groups, by sprint or milestone name.
+        self.open_picker("sprint-combo")
+        b.js("document.getElementById('sprint-combo').select(), 1")
+        for ch in "q1 pl":
+            b.cdp.call("Input.insertText", text=ch)
+        time.sleep(0.3)
+        p = b.js(PICKER + "('sprint-combo')")
+        self.assertEqual([g[0] for g in p["groups"]], ["Q1 platform"])
+        self.close_picker()
+        self.close_picker()
+        # Show closed: Foundations under its milestone, marked Closed.
+        b.js("import('/closed.js').then(m => m.setShowClosed(true)), 1")
+        b.wait("[...document.getElementById('sprint').options].some(o => o.value === 's:Foundations')")
+        p = self.open_picker("sprint-combo")
+        self.close_picker()
+        self.assertEqual(p["groups"][0], ["Pages beta", "Milestone Pages beta", ["Board polish Active", "Foundations Closed"]])
+        b.js("import('/closed.js').then(m => m.setShowClosed(false)), 1")
+        # The task sheet's and New task's pickers too.
+        for combo, opener in (("detail-sprint-combo", "document.querySelector('.card-title').click()"),
+                              ("create-sprint-combo", "document.querySelector('.lane-add').click()")):
+            with self.subTest(picker=combo):
+                b.js("document.querySelectorAll('dialog[open]').forEach(d => d.close()), 1")
+                b.js(opener + ", 1")
+                b.wait("!!document.getElementById(%s) && !!document.getElementById(%s).offsetParent"
+                       % (json.dumps(combo), json.dumps(combo)))
+                p = self.open_picker(combo)
+                self.close_picker()
+                self.assertEqual([g[0] for g in p["groups"]], ["Pages beta", "Q1 platform", "No milestone"])
+                self.assertEqual(p["groups"][0][2], ["Board polish Active"])
+        b.js("document.querySelectorAll('dialog[open]').forEach(d => d.close()), 1")
+
+    def test_no_milestones_groups_by_status(self):
+        from pmtool import db, milestones as ms
+        b = self.b
+        conn = db.connect(b.db_path)
+        try:
+            for n in ("Pages beta", "Q1 platform"):
+                ms.remove_milestone(conn, "demo", n)
+            try:
+                b.size(1440, 900)
+                b.open("/?project=demo")
+                b.wait("document.getElementById('sprint').options.length > 2")
+                time.sleep(0.5)
+                p = self.open_picker("sprint-combo")
+                self.close_picker()
+                self.assertEqual([(g[0], g[2]) for g in p["groups"]],
+                                 [("Active", ["Board polish Active"]), ("Planned", ["Later Planned", "Loose Planned"])])
+            finally:
+                ms.add_milestone(conn, "demo", "Pages beta", writer="user")
+                ms.add_milestone(conn, "demo", "Q1 platform", writer="user")
+                ms.set_sprint_milestone(conn, "demo", "Later", "Q1 platform")
+                ms.set_sprint_milestone(conn, "demo", "Board polish", "Pages beta")
+                ms.set_sprint_milestone(conn, "demo", "Foundations", "Pages beta")
+        finally:
+            conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
