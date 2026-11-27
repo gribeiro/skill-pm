@@ -102,7 +102,7 @@ export function buildModelForm(box, h) {
   f.key.spellcheck = false;
   wrap.key = field("key", "API key", f.key);
   var saveK = btn("Save key", h.saveKey), cancelK = btn("Cancel", h.cancelReplace);
-  wrap.key.querySelector("input").after(saveK, cancelK);
+  wrap.key.querySelector("input").after(cancelK, saveK);  // the confirming button last
   var hint = el("div", "mf-key-hint"), hintText = el("span");
   var replace = btn("Replace", h.replace);
   hint.append(hintText, replace, btn("Remove", h.removeKey, "danger"));
@@ -144,7 +144,7 @@ export function buildModelForm(box, h) {
   var save = btn("Add model", h.submit, "primary");
   var test = btn("Test", function () { h.test(false); });
   var acts = el("div", "row mf-actions");
-  acts.append(save, test, btn("Close", h.close));
+  acts.append(test, btn("Close", h.close), save);  // primary last (direction.md)
   card.append(wrap.name, wrap.model_id, wrap.base_url, wrap.envbox, wrap.api_key_env, keybox,
               wrap.command, wrap.runner, wrap.options, on, general, acts, result);
   // Typing in a field clears its error.

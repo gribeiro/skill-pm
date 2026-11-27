@@ -1,0 +1,10 @@
+/* Phones: the bulk confirm row's question takes its own line and the two
+   buttons share the next one at the right, Cancel then the primary Move
+   (primary last, docs/design/direction.md). Before, Cancel squeezed in
+   next to the question and Move wrapped to the left of the next line, so
+   Move read first. board-leftovers-4. */
+@media (max-width: 640px) {
+  .bulk-confirm .bulk-confirm-text { flex-basis: 100%; }
+  .bulk-confirm .bulk-no { margin-left: auto; }
+  .bulk-confirm button { white-space: nowrap; }
+}

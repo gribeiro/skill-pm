@@ -352,11 +352,12 @@ Requests, Activity, Settings, command), live, theme. Views and the theme
 switch are segmented quiet buttons; the current view takes
 `--accent-soft`. Controls share one height (`--control-h`). Room is made
 with CSS only and every accessible name stays: below 1440 px the wordmark
-and the Requests word go; below 1280 px the Project label, "Show ", the
+and the Requests and Triage words go; below 1280 px the Project label, "Show ", the
 live and Inbox words, the command button and the theme switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
-136 px); the /squads summary wraps onto two lines inside the row. A new
-header item must fit 1024 px on `/` with the needs, inbox and triage
+136 px) and Needs you is `--icon-person` plus its count; from 1280 to
+1599 px "Show closed" is "closed"; the /squads summary wraps onto two
+lines inside the row. A new header item must fit 1024 px on `/` with the needs, inbox and triage
 counts showing; measure, do not guess. Inbox (a tray with an arrow in),
 Triage (a check and a cross beside two lines) and Requests (a speech
 bubble with three dots) draw their icons from `header-icons.js`: one
@@ -366,15 +367,17 @@ in one colour; their titles name the page and its keys.
 
 On touch screens wider than a phone (`(pointer: coarse) and (min-width:
 641px)`) every header control is 44 px and the command button shows, so
-the header gives way one width step earlier than with a mouse: from 1280
-to 1439 px the Project label, "Show " and the live and Inbox words go
-(the theme switch stays), and below 1280 px, on top of the mouse
-mid-width rules, the gaps go to 6 px, the Project and Squad pickers cap at
-8rem and Sprint at 120 px, and Needs you is `--icon-person` plus its count
-(words sized to 0, as on the crowded phone row). The views and Triage get
-44 px targets (the views group is 48 px tall, like the theme switch). One
-row at 1024 and 1280 px with three-digit counts and Triage's new count;
-shots in `shots/touch/`.
+the header gives way one width step earlier than with a mouse: from 1440
+to 1599 px the wordmark and the Requests and Triage words go too; from 1280 to 1599 px
+the Project label, "Show " and the live and Inbox words go (the theme
+switch stays), and below 1280 px, on top of the mouse mid-width rules, the
+gaps go to 6 px, the Project and Squad pickers cap at 8rem and Sprint at
+120 px, and Inbox, Triage and Requests are square 44 px icon buttons with
+their count as a corner badge (as on the crowded phone row). The views and
+Triage get 44 px targets (the views group is 48 px tall, like the theme
+switch). One row at 1024, 1280, 1440 and 1600 px with three-digit counts,
+Triage's new count and a Requests count (`css/490-touch-header.css`,
+checked by `tests/test_board_leftovers_4.py`); shots in `shots/touch/`.
 
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
 the live dot; page links live in the Filters disclosure, except Triage

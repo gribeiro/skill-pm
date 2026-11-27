@@ -80,7 +80,11 @@
 @keyframes chip-pulse { from { opacity: 1; } to { opacity: 0.3; } }
 
 /* -- Tags: pills in the label tones. -------------------------------------- */
+/* inline-block, not the family's inline-flex: a flex box's text is an
+   anonymous flex item, which text-overflow never ellipsizes, so a long
+   name was cut mid-letter (the label chip had the same fix, 150-labels.css). */
 :where(.tag, .label-chip, .proj, .squad-tag, .sprint-tag) {
+  display: inline-block;
   border-radius: var(--radius-pill); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: var(--fg); background: var(--lane);
 }
