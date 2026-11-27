@@ -353,16 +353,18 @@ AGENT_AUTHORS = ("pm", "worker", "assistant", "qa")
 
 
 def agent_env():
-    """Is an agent running this process (``PM_AGENT`` or ``CLAUDECODE``
-    set)?"""
-    return bool(os.environ.get("PM_AGENT") or os.environ.get("CLAUDECODE"))
+    """Is an agent running this process (``PM_AGENT``, ``CLAUDECODE`` or
+    ``ANTIGRAVITY_AGENT`` set)?"""
+    return bool(os.environ.get("PM_AGENT")
+                or os.environ.get("CLAUDECODE")
+                or os.environ.get("ANTIGRAVITY_AGENT"))
 
 
 def cli_writer(author=None, stdin=None):
     """Who is writing through ``pm``: :data:`USER` only for a person at a
-    terminal (stdin is a TTY, no ``PM_AGENT``/``CLAUDECODE``) writing as
-    themselves (no author, or ``you``); :data:`AGENT` otherwise (an
-    agent's tool calls have no TTY)."""
+    terminal (stdin is a TTY, no ``PM_AGENT``/``CLAUDECODE``/
+    ``ANTIGRAVITY_AGENT``) writing as themselves (no author, or ``you``);
+    :data:`AGENT` otherwise (an agent's tool calls have no TTY)."""
     if author in AGENT_AUTHORS or agent_env():
         return AGENT
     stdin = sys.stdin if stdin is None else stdin

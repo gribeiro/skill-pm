@@ -26,7 +26,8 @@ class TestFreezeExample(PluginTestCase):
     def setUp(self):
         super().setUp()
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS")}
+                    if k not in ("CLAUDECODE", "ANTIGRAVITY_AGENT",
+                                 "PM_AGENT", "PM_NO_PLUGINS")}
         self.env["PM_PLUGIN_TRUST"] = "1"
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "t@example.invalid")
