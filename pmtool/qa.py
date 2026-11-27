@@ -199,6 +199,24 @@ def build_brief(sprint, delivered, carried, squad_name, base):
     return text
 
 
+def kb_section(conn, project, sprint, delivered, detail):
+    """``detail`` with the knowledge base's brief for the delivered tasks
+    appended (matched on their links, labels, titles and done definitions;
+    at most ``kb_brief.CAPS["qa"]`` characters), or as it is when the
+    knowledge base is off or empty."""
+    from pmtool import kb_brief
+    labels = []
+    for d in delivered:
+        t = db.get_task(conn, project, d["slug"]) or {}
+        labels += t.get("labels") or []
+    kctx = kb_brief.context(
+        tasks=[d["slug"] for d in delivered], labels=labels,
+        text="\n".join("%s\n%s" % (d["title"], d["done_definition"])
+                       for d in delivered))
+    return kb_brief.inject(detail, kb_brief.for_prompt(conn, project, "qa",
+                                                        ctx=kctx))
+
+
 # ---------------------------------------------------------------- close
 
 def _next_sprint_name(conn, project, closed_name):
@@ -283,6 +301,7 @@ def plan_after_close(conn, project, sprint_name, base=None):
     detail = build_brief(s, delivered,
                          (s.get("retro") or {}).get("carried") or [],
                          sq["name"], base)
+    detail = kb_section(conn, project, s, delivered, detail)
     db.add_task(conn, project, slug, "QA of %s" % s["name"], detail=detail,
                 priority="P1", sprint=nxt["name"], squad=sq["name"],
                 labels=[LABEL])
