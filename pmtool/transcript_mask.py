@@ -20,7 +20,11 @@ process (the board's transcript API, ``pm run transcript``, the archive,
   where the key name contains key, token, secret, password, passwd or
   credential, unless the value is a number, a boolean or a ``$VARIABLE``;
 * every run of 8+ characters of the ``keys`` passed in (the board passes
-  the models' resolvable API keys, see :func:`model_keys`).
+  the models' resolvable API keys, see :func:`model_keys`);
+* the rules shared with task text (:mod:`pmtool.mask_rules`): more
+  provider keys, AWS secret keys, URL passwords, assignments with spaces
+  around ``=``, two lone private-key lines; every rule also looks at the
+  text with invisible characters removed and escapes decoded.
 
 Text is never cut before it is masked. :func:`mask_cut` is the one way
 to shorten a text: it masks first (for a very long text, the two windows
@@ -46,6 +50,8 @@ import re
 import threading
 import time
 
+from pmtool import mask_rules
+
 MASK = "[masked]"
 MARGIN = 512           # characters of context kept around a cut
 RUN_MAX = 64 << 10     # a run of non-space characters longer than this,
@@ -70,7 +76,7 @@ TOKEN_KINDS = (
             r"(?:\.[A-Za-z0-9_\-]*)?"),
     ("private key", r"-----BEGIN " + _PEM_NAME + r".*?(?:-----END " +
                     _PEM_NAME + r"|\Z)"),
-)
+) + mask_rules.TOKEN_KINDS
 _TOKENS = re.compile("|".join(p for _, p in TOKEN_KINDS), re.S)
 
 # Key material with no BEGIN line in the same text (``tail -5 key.pem``):
@@ -164,6 +170,7 @@ def _found(t, keys):
     out += [m.span(2) for m in _JSON.finditer(t) if not _safe(m.group(2))]
     out += [(m.start(2), m.end(3)) for m in _YAML.finditer(t)
             if not _safe(m.group(3))]
+    out += [f[:2] for f in mask_rules.extra(t)]
     return out
 
 
@@ -180,7 +187,7 @@ def spans(text, keys=(), inside=False, before=""):
     keys = [k for k in keys if k and len(k) >= 8]
     off = len(before) + 1 if before else 0
     t = before + "\n" + text if before else text
-    found = _found(t, keys)
+    found = mask_rules.through(t, lambda x: _found(x, keys))
     if inside or inside is None:
         e = PEM_END.search(t, off)
         if inside is None and e is not None:

@@ -1,0 +1,291 @@
+"""Secret rules shared by both maskers (:mod:`pmtool.transcript_mask` for
+transcripts and logs, :mod:`pmtool.text_mask` for task text), added after
+QA's Sprint 11 attack on the masking:
+
+* :data:`TOKEN_KINDS`: more prefixed provider keys (Stripe, GitLab, Slack
+  app tokens and webhooks, Google OAuth, npm, PyPI, SendGrid, Twilio,
+  DigitalOcean, Hugging Face). Each is a prefix, a minimum length and the
+  provider's character set, so ordinary words don't match.
+* :func:`extra`: rules that need context: an AWS secret access key (40
+  base64 characters named ``aws_secret_access_key`` or next to an AWS key
+  id), the password of a URL (``scheme://user:password@host``: only the
+  password), a URL query value named like a secret (``?token=...``), a
+  ``password=``/``secret:``/``"token": "..."`` assignment whose value looks
+  random (:func:`random_value`), and two private-key body lines alone
+  (``sed -n 4,5p key.pem``).
+* :func:`normalised`: the text as the rules see it a second time, with
+  invisible format characters (zero-width spaces, soft hyphens, bidi
+  marks, BOM) removed, compatibility forms folded (NFKC: full-width
+  letters), ``\\uXXXX`` escapes and ``%XX`` escapes of key characters
+  decoded and backslash-newline line continuations joined; a span found
+  there maps back to the original text, which is what gets masked.
+
+This is a safety net against accidents (an agent pasting what it read),
+not a barrier against an agent hiding a secret on purpose: see
+``docs/storage.md`` ("What masking can't catch"). Every regex here is
+linear: names and values have bounded lengths and rules start only where
+a name can start. Standard library only.
+"""
+
+import bisect
+import re
+import unicodedata
+
+TOKEN_KINDS = (
+    ("Stripe key", r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}"),
+    ("GitLab token", r"\bglpat-[A-Za-z0-9_\-]{20,}"),
+    ("Slack token", r"\bxapp-\d-[A-Za-z0-9\-]{20,}"
+                    r"|https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/"
+                    r"B[A-Z0-9]{6,}/[A-Za-z0-9]{20,}"),
+    ("Google OAuth token", r"\bya29\.[0-9A-Za-z_\-]{20,}"),
+    ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
+    ("PyPI token", r"\bpypi-AgE[A-Za-z0-9_\-]{50,}"),
+    ("SendGrid key", r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b"),
+    ("Twilio key", r"\bSK[0-9a-f]{32}\b"),
+    ("DigitalOcean token", r"\bdo[opr]_v1_[a-f0-9]{64}\b"),
+    ("Hugging Face token", r"\bhf_[A-Za-z0-9]{34,}\b"),
+)
+
+SAFE_VALUE = re.compile(r"(?i)^(?:[-+]?\d+(?:\.\d+)?|true|false|null|none|"
+                        r"yes|no|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\[masked\]|"
+                        r"\*+|x+|\.\.\.|<[^>]*>)$")
+# Words people write where a value goes in an example: the whole value,
+# or a part of it.
+PLACEHOLDERS = ("pass", "pwd", "secret", "token", "value", "here", "dummy",
+                "test", "admin", "root", "user", "foo", "bar", "abc123")
+PLACEHOLDER_PARTS = ("password", "passwd", "changeme", "example",
+                     "placeholder", "redacted", "masked", "your")
+
+
+def safe(value):
+    """A value no rule masks: short, a number, a boolean, ``$VAR``,
+    ``<placeholder>``, ``***``, ``[masked]``."""
+    return len(value) < 3 or bool(SAFE_VALUE.match(value))
+
+
+def placeholder(value):
+    """``safe``, a ``$``/``%``/``{``/``<`` template, or an example word
+    (``password``, ``changeme``, ``your-token``, ``xxxx``...)."""
+    v = value.lower()
+    return (safe(value) or value[:1] in "$%{<" or v in PLACEHOLDERS or
+            any(w in v for w in PLACEHOLDER_PARTS) or
+            set(v) <= set("x*.-_"))
+
+
+_PATH_SEG = re.compile(r"[a-z0-9_.\-~]*")
+# Code and config names, not values: settings.SECRET_KEY, GH_TOKEN_2,
+# my-api-token.
+_DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"
+                     r"(?:\(\))?")
+_CONST = re.compile(r"[A-Z]+(?:_[A-Z0-9]+)+")
+_WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
+
+
+def random_value(v):
+    """Does ``v`` look like a generated secret rather than a word, path,
+    number, URL or placeholder? 12+ characters, not a placeholder, not a
+    path, and either three character classes (lower, upper, digit, other)
+    or letters with digits."""
+    if len(v) < 12 or placeholder(v) or "://" in v:
+        return False
+    if v[0] in "/.~" or (v[1:3] == ":\\"):
+        return False
+    if "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/")):
+        return False
+    if _DOTTED.fullmatch(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
+        return False
+    low = any(c.islower() for c in v)
+    up = any(c.isupper() for c in v)
+    dig = any(c.isdigit() for c in v)
+    other = any(not c.isalnum() for c in v)
+    return low + up + dig + other >= 3 or ((low or up) and dig)
+
+
+# ------------------------------------------------------------ context rules
+
+_B64_40 = r"[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])"
+AWS_NAMED = re.compile(r"(?i)(?<![A-Za-z0-9_])aws_?secret_?(?:access_?)?key"
+                       r"[\"']?\s{0,4}[:=]\s{0,4}[\"']?(" + _B64_40 + r")")
+AWS_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+_AWS_NEAR = re.compile(r"(?<![A-Za-z0-9/+=])" + _B64_40)
+AWS_WINDOW = 300
+
+URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,15}://"
+                      r"[^\s:/?#@\[\]\"'<>]{1,256}:"
+                      r"([^\s/?#@\[\]\"'<>]{1,256})@")
+_SECRET_NAME = (r"(?:passw(?:or)?d|pwd|secret|token|api_?key|apikey|"
+                r"access_?key|private_?key|credentials?|auth|sig|signature)")
+URL_QUERY = re.compile(r"(?i)[?&][A-Za-z0-9_.\-]{0,40}" + _SECRET_NAME +
+                       r"[A-Za-z0-9_.\-]{0,40}=([^&\s#\"'<>]{8,512})")
+_ASSIGN_NAME = (r"(?:passw(?:or)?d|pwd|secret|token|api_?key|apikey|"
+                r"access_?key|private_?key|credentials?)")
+ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])[A-Za-z0-9_.\-]{0,40}" +
+                    _ASSIGN_NAME + r"[A-Za-z0-9_.\-]{0,40}"
+                    r"[\"']?[ \t]{0,4}[:=][ \t]{0,4}[\"']?"
+                    r"([^\s\"'`,;&|<>(){}\[\]]{1,256})")
+# Two body lines of a PEM (64 per line) or OpenSSH (70) key, alone.
+_KEY_LINE = r"[ \t]*(?:[A-Za-z0-9+/]{70}|[A-Za-z0-9+/]{64})[ \t]*"
+KEY_PAIR = re.compile(r"(?m)^" + _KEY_LINE + r"\r?\n" + _KEY_LINE + r"$")
+_B64_LINE = re.compile(r"[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*\r?")
+
+
+def _mixed(s):
+    return (re.search(r"[A-Z]", s) is not None and
+            re.search(r"[a-z]", s) is not None and
+            re.search(r"[0-9]", s) is not None)
+
+
+def _line_around(t, start, end):
+    """The line before ``start`` and the line after ``end`` (no ends)."""
+    a = t.rfind("\n", 0, max(0, start - 1))
+    before = t[a + 1:max(0, start - 1)] if start > 0 else ""
+    b = t.find("\n", end + 1)
+    after = t[end + 1:b if b != -1 else len(t)] if end < len(t) else ""
+    return before, after
+
+
+def _key_pair(t, m):
+    s = m.group(0)
+    lines = s.split("\n")
+    if not all(_mixed(x) for x in lines) or not re.search(r"[+/]", s):
+        return False
+    before, after = _line_around(t, m.start(), m.end())
+    if _B64_LINE.fullmatch(before) or _B64_LINE.fullmatch(after):
+        return False        # part of a longer block (KEY_BLOCK's case)
+    if "-----BEGIN " in before or "-----END " in after:
+        return False        # a certificate's or public key's whole body
+    return True
+
+
+def extra(t):
+    """``[(start, end, kind)]`` found by the context rules (unsorted)."""
+    out = []
+    if "aws" in t.lower() or "AKIA" in t or "ASIA" in t:
+        out += [m.span(1) + ("AWS secret key",) for m in AWS_NAMED.finditer(t)
+                if _mixed(m.group(1))]
+        for m in AWS_ID.finditer(t):
+            lo = max(0, m.start() - AWS_WINDOW)
+            for n in _AWS_NEAR.finditer(t, lo, m.end() + AWS_WINDOW):
+                if _mixed(n.group(0)) and not (m.start() <= n.start() <
+                                                m.end()):
+                    out.append(n.span() + ("AWS secret key",))
+    if "://" in t:
+        out += [m.span(1) + ("URL password",) for m in URL_CRED.finditer(t)
+                if not placeholder(m.group(1))]
+    if "=" in t:
+        out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
+                if not placeholder(m.group(1)) and
+                (random_value(m.group(1)) or len(m.group(1)) >= 16)]
+    if "=" in t or ":" in t:
+        out += [m.span(1) + ("password",) for m in ASSIGN.finditer(t)
+                if random_value(m.group(1))]
+    out += [m.span() + ("private key",) for m in KEY_PAIR.finditer(t)
+            if _key_pair(t, m)]
+    return out
+
+
+# ------------------------------------------------------------ normalising
+
+# Characters (or escapes) the second look rewrites: anything non-ASCII,
+# a backslash-newline, a \uXXXX escape, a %XX escape.
+_SPECIAL = re.compile(r"[^\x00-\x7f]+|\\\r?\n|\\u[0-9a-fA-F]{4}|"
+                      r"%[0-9A-Fa-f]{2}")
+_KEY_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                 "0123456789+/=_-.")
+
+
+def _rewrite(piece):
+    if piece[0] == "\\":
+        if piece[1] in "\r\n":
+            return ""
+        c = chr(int(piece[2:], 16))
+        if unicodedata.category(c) == "Cf":
+            return ""
+        return c if c in _KEY_CHARS else piece
+    if piece[0] == "%":
+        c = chr(int(piece[1:], 16))
+        return c if c in _KEY_CHARS else piece
+    out = []
+    for c in piece:
+        if unicodedata.category(c) == "Cf":
+            continue
+        out.append(unicodedata.normalize("NFKC", c))
+    return "".join(out)
+
+
+class Normalised:
+    """``text`` as :func:`normalised` rewrites it, and the way back."""
+
+    def __init__(self, text, pieces):
+        # pieces: (orig start, orig end, replacement) in order
+        self.text = text
+        out, self._n, self._o, self._oe, self._rep = [], [], [], [], []
+        pos = n = 0
+        for s, e, rep in pieces:
+            if s > pos:
+                self._seg(n, pos, s, False)
+                out.append(text[pos:s])
+                n += s - pos
+            self._seg(n, s, e, True)
+            out.append(rep)
+            n += len(rep)
+            pos = e
+        if pos < len(text):
+            self._seg(n, pos, len(text), False)
+            out.append(text[pos:])
+        self.norm = "".join(out)
+
+    def _seg(self, n, s, e, rep):
+        self._n.append(n)
+        self._o.append(s)
+        self._oe.append(e)
+        self._rep.append(rep)
+
+    def _find(self, n):
+        return max(0, bisect.bisect_right(self._n, n) - 1)
+
+    def start(self, n):
+        k = self._find(n)
+        if self._rep[k]:
+            return self._o[k]
+        return self._o[k] + (n - self._n[k])
+
+    def end(self, n):
+        if n <= 0:
+            return 0
+        k = self._find(n - 1)
+        if self._rep[k]:
+            return self._oe[k]
+        return self._o[k] + (n - self._n[k])
+
+    def span(self, s, e):
+        """The original span of the normalised span ``s:e``."""
+        return self.start(s), self.end(e)
+
+
+def normalised(text):
+    """A :class:`Normalised` of ``text``, or None when the second look
+    would see the same text (plain ASCII with no escapes)."""
+    if text.isascii() and "\\" not in text and "%" not in text:
+        return None
+    pieces = []
+    for m in _SPECIAL.finditer(text):
+        rep = _rewrite(m.group(0))
+        if rep != m.group(0):
+            pieces.append((m.start(), m.end(), rep))
+    if not pieces:
+        return None
+    return Normalised(text, pieces)
+
+
+def through(text, find):
+    """``find(text)`` (``[(start, end, ...)]``) plus what ``find`` sees in
+    the normalised text, mapped back to ``text``."""
+    out = list(find(text))
+    nz = normalised(text)
+    if nz is not None:
+        for f in find(nz.norm):
+            s, e = nz.span(f[0], f[1])
+            if e > s:
+                out.append((s, e) + tuple(f[2:]))
+    return out
