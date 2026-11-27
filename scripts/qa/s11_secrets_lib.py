@@ -355,10 +355,31 @@ class World:
                              (err or "")))
         return err
 
+    def page_token(self):
+        """The write token of our own ``pm serve`` (Sprint 12): a subprocess
+        server hands it out only in the board page's
+        ``<meta name="pm-write-token">``."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        try:
+            c.request("GET", "/")
+            page = c.getresponse().read().decode("utf-8", "replace")
+        finally:
+            c.close()
+        m = re.search(r'<meta name="pm-write-token" content="([^"]+)">', page)
+        if not m:
+            raise AssertionError("no pm-write-token meta on the board page")
+        return m.group(1)
+
     def api(self, method, path, body=None, record=True):
+        """Writes under /api/ carry the page token (``X-PM-Token``)."""
+        token = None
+        if method.upper() != "GET" and path.startswith("/api/"):
+            token = self.page_token()
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         try:
             h = {"Origin": self.base}
+            if token:
+                h["X-PM-Token"] = token
             data = None
             if body is not None:
                 data = json.dumps(body).encode()

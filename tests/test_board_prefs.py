@@ -125,7 +125,8 @@ NODE = shutil.which("node")
 STUBS = {
     "state.js": "export const feats = []; export function feature(f) { feats.push(f); }",
     "api.js": ("export const notices = []; export function showNotice(m) { notices.push(m); }"
-               " export function api(m, p, b) { return globalThis.__api(m, p, b); }"),
+               " export function api(m, p, b) { return globalThis.__api(m, p, b); }"
+               " export function writeHeaders(h) { return h || {}; }"),
 }
 
 # A fake localStorage and /api/prefs. argv[2]: JSON {local: {...}, server:

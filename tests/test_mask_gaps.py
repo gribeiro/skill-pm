@@ -398,6 +398,7 @@ class Identifiers(CLITestCase):
             c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
             c.request("POST", path, json.dumps(body), {
                 "Host": "127.0.0.1:%d" % srv.port,
+                "X-PM-Token": srv.write_token,
                 "Content-Type": "application/json"})
             r = c.getresponse()
             data = r.read().decode()

@@ -2,26 +2,85 @@
 
 import { $ } from "/state.js";
 
-export function api(method, path, body) {
+// Board writes carry the page token (X-PM-Token) the server put in this
+// page's <meta name="pm-write-token">; without it the server refuses the
+// write (403 + X-PM-Token-Refused), so only the board writes through the
+// API: agents write through `pm`. A server restart (pm serve --ensure, a
+// merge) makes a new token: a refused write fetches the page again, takes
+// its token and retries once, so nothing the user typed is lost and every
+// tab recovers on its own.
+var TOKEN_META = 'meta[name="pm-write-token"]';
+var token = typeof document !== "undefined" ? readToken(document) : "";
+var refreshing = null;
+
+function readToken(doc) {
+  var m = doc && doc.querySelector(TOKEN_META);
+  return (m && m.getAttribute("content")) || "";
+}
+
+// The headers a write sends (also for prefs.js's keepalive save).
+export function writeHeaders(h) {
+  h = h || {};
+  if (token) h["X-PM-Token"] = token;
+  return h;
+}
+
+// Fetch the page again for the current server's token (one at a time).
+export function refreshToken() {
+  if (!refreshing) {
+    refreshing = fetch("/", { cache: "no-store", headers: { "Accept": "text/html" } })
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .then(function (html) {
+        var t = html ? readToken(new DOMParser().parseFromString(html, "text/html")) : "";
+        if (t) {
+          token = t;
+          var m = document.querySelector(TOKEN_META);
+          if (m) m.setAttribute("content", t);
+        }
+        return t;
+      }, function () { return ""; })
+      .then(function (t) { refreshing = null; return t; });
+  }
+  return refreshing;
+}
+
+function send(method, path, body, retried) {
   var opts = { method: method, cache: "no-store",
                headers: { "Accept": "application/json" } };
+  if (method !== "GET" && method !== "HEAD") writeHeaders(opts.headers);
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
+  var sent = opts.headers["X-PM-Token"] || "";
   return fetch(path, opts).then(function (r) {
-    return r.text().then(function (text) {
-      var data = null;
-      try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
-      if (!r.ok) {
-        var err = new Error((data && data.error) || ("HTTP " + r.status));
-        err.status = r.status;
-        err.field = (data && data.field) || null; // the request field at fault
-        throw err;
-      }
-      return data;
-    });
+    if (r.status === 403 && r.headers.get("X-PM-Token-Refused") && !retried) {
+      // A token from an earlier server: another tab may have refreshed it.
+      if (token && token !== sent) return send(method, path, body, true);
+      return refreshToken().then(function (t) {
+        return t && t !== sent ? send(method, path, body, true) : answer(r);
+      });
+    }
+    return answer(r);
   });
+}
+
+function answer(r) {
+  return r.text().then(function (text) {
+    var data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    if (!r.ok) {
+      var err = new Error((data && data.error) || ("HTTP " + r.status));
+      err.status = r.status;
+      err.field = (data && data.field) || null; // the request field at fault
+      throw err;
+    }
+    return data;
+  });
+}
+
+export function api(method, path, body) {
+  return send(method, path, body, false);
 }
 
 // ------------------------------------------------------------ status UI

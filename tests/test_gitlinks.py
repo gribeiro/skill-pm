@@ -101,7 +101,8 @@ class CodeTestCase(unittest.TestCase):
         self.addCleanup(c.close)
         c.request(method, path, headers={"Host": "127.0.0.1:%d" % srv.port,
                                          "Content-Type": "application/json",
-                                         "Content-Length": "2"},
+                                         "Content-Length": "2",
+                                         "X-PM-Token": srv.write_token},
                   body=b"{}" if method == "POST" else None)
         resp = c.getresponse()
         body = resp.read()

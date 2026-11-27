@@ -25,7 +25,7 @@
 // The values kept in localStorage before this module are moved into prefs
 // once (MIGRATE): a value the server lacks is saved, then the old key is
 // removed; a value the server already has wins.
-import { api, showNotice } from "/api.js";
+import { api, showNotice, writeHeaders } from "/api.js";
 import { feature } from "/state.js";
 
 var CACHE_KEY = "pm-prefs";
@@ -166,7 +166,7 @@ function send(s, e, leaving) {
 
 function keepalive(b) {
   return window.fetch("/api/prefs", { method: "PUT", keepalive: true, cache: "no-store",
-    headers: { "Accept": "application/json", "Content-Type": "application/json" }, body: JSON.stringify(b)
+    headers: writeHeaders({ "Accept": "application/json", "Content-Type": "application/json" }), body: JSON.stringify(b)
   }).then(function (r) {
     if (!r.ok) { var err = new Error("HTTP " + r.status); err.status = r.status; throw err; }
     return null;

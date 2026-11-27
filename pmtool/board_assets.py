@@ -136,6 +136,20 @@ def _fill(html, marker, text):
     return html[:m.start()] + text + html[m.end():]
 
 
+def with_write_token(html, name, token):
+    """``html`` with ``<meta name="<name>" content="<token>">`` right after
+    its charset line: the page token board writes carry (``pm serve``'s
+    docstring, Security). A ``<meta>``, not an inline script: the page's
+    CSP is ``default-src 'self'``."""
+    import html as _html
+    tag = '<meta name="%s" content="%s">' % (_html.escape(name),
+                                             _html.escape(token))
+    m = re.search(r"<meta charset=[^>]*>", html, re.I)
+    if m is None:
+        raise ValueError("index.html has no <meta charset> line")
+    return html[:m.end()] + "\n" + tag + html[m.end():]
+
+
 def index_html(static=STATIC_DIR):
     """index.html with the stylesheet, modulepreload and shortcut lines."""
     html = _read(os.path.join(static, "index.html"))

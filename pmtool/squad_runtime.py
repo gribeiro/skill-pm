@@ -55,7 +55,9 @@ LEAD_RULES = (
     "its task in progress with uncommitted work. Finish only when nothing "
     "of yours is running and nothing is ready. Before finishing, run "
     "`pm squad show {name} --json` and confirm no task of your squad is "
-    "in progress (`rollup.in_progress` is empty).")
+    "in progress (`rollup.in_progress` is empty). Write to the task store "
+    "only through `pm`; never call the board's HTTP API, and tell your "
+    "workers the same.")
 # Resume message when the lead stopped with tasks in progress.
 CUT_OFF_MESSAGE = (
     "Your previous turn ended while {tasks} {were} in progress, so {its} "

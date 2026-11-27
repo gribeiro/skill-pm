@@ -111,6 +111,18 @@ class), `-p test_board_s11.py -k test_triage_and_inbox_words_agree`.
 | `s11_core_copy_shots.py` | Copies the board-core bug and representative shots into `docs/qa/shots/sprint-11/core/`. |
 | `s11_pages_probe.py` | `python3 scripts/qa/s11_pages_probe.py OUTDIR WHAT...` (`tabs:PATH[:N]`, `tabto:PATH:SEL[:THEME]`, `js:PATH:EXPR`, `shot:PATH:W[:THEME[:touch]]`). |
 | `s11_pages_copy_shots.py` | Copies the pages shots into `docs/qa/shots/sprint-11/pages/`. |
+| `run_modules.py` | `python3 scripts/qa/run_modules.py OUTDIR test_a.py [test_b.py ...]`: runs the modules one after another (cwd = the checkout the script is in, so imports resolve there), one log per module in `OUTDIR`, and a line per module (ran, failures, errors, skipped, expected failures, unexpected successes, seconds) in `OUTDIR/summary.txt`. |
+
+**Board writes need the page token** (since mask-gaps-s11-b, 2e6bb7b):
+every write (any method but GET under `/api/`) sends `X-PM-Token`, else
+the server answers 403. The helpers send it: `board_qa.Board.api()` and
+`board_pages_qa.Harness.api()` use the in-process server's
+`srv.write_token`; `ServerMixin.http()` (`test_cli_sprint9.py`) and
+`s11_secrets_lib.World.api()` read it from the `<meta name="pm-write-token">`
+of their own `pm serve --port 0` page. Pass `token=False` to `Board.api()`,
+`Harness.api()` or `ServerMixin.http()` to send a write without it. In-page
+writes go through the board's own `api.js`, which sends it; a raw `fetch()`
+write in a test must read the meta tag itself.
 
 The `s9_*` helpers take a sprint or slugs as arguments and work for later
 sprints too (`python3 scripts/qa/s9_sprint_tasks.py "Sprint 10"`).

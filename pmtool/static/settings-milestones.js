@@ -5,7 +5,11 @@
 //     and bar as the strip), target, goal and sprints (milestone-sprints.js:
 //     add a sprint, take one out), with Edit (rename,
 //     target, goal: inline), Close and Reopen. Closing one whose sprints
-//     are not all closed asks first and says which are open.
+//     are not all closed asks first and says which are open;
+//   - Move up and Move down (where it can move) change its place among the
+//     milestones of its status (open ones stay first), as pm milestone
+//     move --before/--after; focus stays on the button (or its twin at the
+//     end of the list) and the new place is announced.
 // Writes go to /api/milestones/<project>[/<id>[/close|/reopen]] as you
 // (stored as typed; secret-warning.js warns under a box). A poll rebuilds a
 // row only when its data changed and never touches an open editor, so
@@ -13,7 +17,7 @@
 import { api, el, enc, feature, state } from "/core.js";
 import { announce } from "/keys.js";
 import { settingsProject, settingsSection } from "/settings.js";
-import { bar, load, milestones, onMilestones, progressText, store, targetWords } from "/milestones.js";
+import { bar, load, milestones, onMilestones, progressText, store, storeAll, targetWords } from "/milestones.js";
 import { sprintsPart, sprintsSig } from "/milestone-sprints.js";
 
 var box = null, addForm = null, list = null, empty = null, pickNote = null;
@@ -120,8 +124,14 @@ function buildAdd() {
 
 // ------------------------------------------------------------ rows
 
+// The milestones of m's status in list order (open ones list first).
+function group(m) {
+  return milestones().filter(function (x) { return x.project === m.project && x.status === m.status; });
+}
+
 function sig(m) {
-  return JSON.stringify([m.name, m.status, m.goal, m.target, m.days_left, m.tasks, m.sprint_counts,
+  var g = group(m), at = g.findIndex(function (x) { return x.id === m.id; });
+  return JSON.stringify([at === 0, at === g.length - 1, m.name, m.status, m.goal, m.target, m.days_left, m.tasks, m.sprint_counts,
                          (m.sprints || []).map(function (s) { return s.name + ":" + s.status; }), sprintsSig()]);
 }
 
@@ -157,6 +167,9 @@ function drawView(it, m) {
   acts.append(action("Edit", "edit", function () { openEditor(m.id); }));
   if (m.status === "open") acts.append(action("Close", "close", function () { closeIt(m.id, false); }));
   else acts.append(action("Reopen", "reopen", function () { reopen(m.id); }));
+  var g = group(m), at = g.findIndex(function (x) { return x.id === m.id; });
+  if (at > 0) acts.append(action("Move up", "up", function () { move(m.id, -1); }));
+  if (at >= 0 && at < g.length - 1) acts.append(action("Move down", "down", function () { move(m.id, 1); }));
   acts.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-describedby", h.id); });
   parts.push(acts);
   var had = it.view.contains(document.activeElement) ? document.activeElement.dataset.action : null;
@@ -270,6 +283,23 @@ function askClose(id, message) {
 
 function dropConfirm(it) {
   if (it && it.confirm) { it.confirm.remove(); it.confirm = null; }
+}
+
+// One place up (-1) or down (1) among the milestones of its status.
+function move(id, step) {
+  var p = settingsProject(), m = byId(id);
+  if (!p || !m) return;
+  var g = group(m), at = g.findIndex(function (x) { return x.id === id; }), other = g[at + step];
+  if (!other) return;
+  var body = step < 0 ? { before: other.id } : { after: other.id };
+  api("POST", "/api/milestones/" + enc(p.name) + "/" + id + "/move", body).then(function (out) {
+    storeAll(p.name, out.milestones);
+    var it = items[id], now = group(m), pos = now.findIndex(function (x) { return x.id === id; });
+    var b = it && (it.view.querySelector('[data-action="' + (step < 0 ? "up" : "down") + '"]') ||
+                   it.view.querySelector('[data-action="' + (step < 0 ? "down" : "up") + '"]'));
+    if (b) b.focus({ preventScroll: false });
+    announce("Moved milestone " + m.name + " to place " + (pos + 1) + " of " + now.length);
+  }, function (err) { announce("Not moved: " + err.message); });
 }
 
 function reopen(id) {

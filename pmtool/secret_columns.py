@@ -65,8 +65,8 @@ COLUMNS = {
         "name": (TEXT, "milestones.add_milestone, update_milestone (writer)"),
         "goal": (TEXT, "milestones.add_milestone, update_milestone (writer)"),
         "target": (OPAQUE, "date"), "status": (OPAQUE, "enum"),
-        "position": (OPAQUE, "number"), "created": _TS, "updated": _TS,
-        "closed": _TS},
+        "position": (OPAQUE, "number (add_milestone, move_milestone)"),
+        "created": _TS, "updated": _TS, "closed": _TS},
     "models": {
         "name": (IDENT, "models.check_name"),
         "provider": (OPAQUE, "enum"),

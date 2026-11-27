@@ -151,8 +151,10 @@ class TestBusyServerIsNotForgotten(EnsureTestCase):
             return False if len(calls) == 1 else orig(host, port, timeout)
         with mock.patch.object(server, "_healthy", busy):
             st = self.j("serve", "--status")
-        self.assertEqual((st["running"], st["pid"]), (True, first["pid"]))
-        self.assertEqual(calls[:2], [None, server.BUSY_PROBE_TIMEOUT])
+        # --status makes the short check only (board-leftovers-6): the
+        # server is reported as not answering, and its record is kept.
+        self.assertEqual((st["running"], st["answering"], st["pid"]), (True, False, first["pid"]))
+        self.assertEqual(calls, [None])
         self.assertTrue(os.path.exists(self.state_file))
         calls.clear()
         with mock.patch.object(server, "_healthy", busy), \
@@ -421,7 +423,7 @@ class TestCycleTimeOutlierInChrome(unittest.TestCase):
                    " box.append(svg); document.body.append(box);"
                    " return [...svg.querySelectorAll('.over-val')].map(t => t.textContent).join(','); })"
                    % json.dumps(sprints))
-        self.assertEqual(out, "216h,120h")
+        self.assertEqual(out, "9d,5d")  # durShort says days from 48 h (board-leftovers-6)
         b.shot("insights-cycle-axis")
         # The boxes use the height (the plot is 14-168 px; with the axis at
         # 216h the boxes' tops were at 166).
@@ -568,7 +570,9 @@ class TestDisclosureFocusOrderInChrome(unittest.TestCase):
                 # Back from Needs you: Filters comes right before the pickers.
                 b.js("document.getElementById('filters-toggle').focus(), 1")
                 b.key("Tab")
-                self.assertEqual(b.js("document.activeElement.id"), "project-combo")
+                # Below 768 px the folded page links lead the band, before
+                # the pickers (board-leftovers-6).
+                self.assertEqual(b.js("document.activeElement.id"), "project-combo" if w >= 768 else "inbox-open")
                 before = b.js("(() => { const all = [...document.querySelectorAll('header.top .bar *')];"
                               " return all.indexOf(document.getElementById('project')) < all.indexOf(document.getElementById('needs')); })()")
                 self.assertFalse(before)

@@ -29,7 +29,13 @@ after all, it appends v8; it never edits v7.
   (`pmtool/text_mask.py`): every function that writes text a person or an
   agent typed takes `writer=` (`text_mask.AGENT`, the default for None:
   masked; `text_mask.USER`: stored as typed, for what the user typed on
-  the board), and `db._log` masks every event's data. A new writing
+  the board), and `db._log` masks every event's data. The board's API
+  routes pass `text_mask.USER`, so they are for the user only: every write
+  needs the page token (`X-PM-Token`, handed out only in the served page;
+  `README.md`, Security), which keeps agents that call the API with `curl`
+  from having their text stored as the user's. Agents write through `pm`.
+  Reading the token out of the page gets around this on purpose; the token
+  is a guard against accidents, like the masking itself. A new writing
   function in these modules needs an entry in `text_mask.WRITERS` saying
   how it masks (`tests/test_text_mask.py` checks).
 - Every column of every table is classified in `pmtool/secret_columns.py`
@@ -109,7 +115,7 @@ after all, it appends v8; it never edits v7.
 | sub-tasks and links (v8) | `tasks.parent`, `task_relations` | `pmtool/relations.py` (`set_parent`, `relate`, `unrelate`; `db.delete_task` makes sub-tasks top level) |
 | triage queue (v9) | `triage` | `pmtool/triage.py` (`add_item`, `list_items`, `accept`, `decline`, `duplicate`, `snooze`, `reopen`; `db.delete_task` clears items' links to the task, counted as `triage_items`) |
 | manual order (v10) | `tasks.rank` | `pmtool/ranking.py` (`move`, `move_before`, `move_after`, `move_to_top`, `move_to_bottom`; a REAL per project, midpoint inserts, a rebalance when a gap gets too small; `db.add_task` puts a new task at the bottom of its priority group) |
-| milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
+| milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
 
@@ -185,7 +191,7 @@ Namespace keys by feature (`board.density`, `board.card.fields`,
 
 - `set_pref(conn, scope, key, value, project=None)` (`value=None` deletes), `unset_pref`
 - `get_pref(conn, key, project=None, default=None)` (merged), `get_prefs(conn, project=None)` (merged dict), `list_prefs(conn, scope, project=None)` (one layer), `prefs_view(conn, project=None)`
-- HTTP: `GET /api/prefs?project=` returns `prefs_view`: `{project, global, overrides, prefs}`. `PUT /api/prefs` with `{scope, project?, key, value}` sets or deletes one pref (`value: null`) and returns the same payload. Both have the server's write guards (Host, Origin, JSON content type, 64 KiB body).
+- HTTP: `GET /api/prefs?project=` returns `prefs_view`: `{project, global, overrides, prefs}`. `PUT /api/prefs` with `{scope, project?, key, value}` sets or deletes one pref (`value: null`) and returns the same payload. Both have the server's write guards (Host, Origin, the page token, JSON content type, 64 KiB body).
 - CLI: `pm prefs get [KEY]`, `pm prefs set KEY VALUE`, `pm prefs unset KEY` (`--global` for global prefs).
 - Events: `pref_set` (with the value when it is at most 200 bytes, else `bytes`), `pref_unset`.
 - Keys in use: `board.display` (object), project-scoped, or global for the board's "All projects" view (a project without its own uses the global one): the board's display options, written by `static/display.js`; its JSON shape (version 1: `layout`, `group`, `showEmpty`, `order`, `dir`, `density`, `fields`) is documented at the top of that file and read back with `getDisplay()` / `setDisplay()`.
@@ -239,7 +245,7 @@ Use `model_registry`, not the backends, so `has_key`/`key_hint` stay in step:
 
 - `add_request(conn, project, body)`, `update_request(conn, project, request_id, **fields)` (`FIELDS`), `delete_request`
 - `get_request(conn, project, request_id, messages=False)`, `list_requests(conn, project, status=None)` (newest first)
-- `add_message(conn, project, request_id, body, author="you")`, `list_messages(conn, project, request_id)`
+- `add_message(conn, project, request_id, body, author="you", writer=None, via=None)` (`via="close"`: `pm request close`'s note, left out of the Activity feed and the Inbox), `list_messages(conn, project, request_id)`
 - Events: `request_add`, `request_update`, `request_message`, `request_delete`.
 - Waiting on the PM, computed from these rows (`pmtool/request_waiting.py`): `waiting_ids(conn, project)` (`{id: since}`: status not `working`/`declined` and no `pm` message newer than every other message), `is_waiting(req, msgs)`.
 
@@ -254,9 +260,10 @@ one milestone; sprint rows carry it as `milestone_id`.
 
 - `add_milestone(conn, project, name, goal="", target=None, writer=None)`, `update_milestone(conn, project, name, new_name=None, goal=None, target=..., writer=None)` (adds `changed`)
 - `close_milestone(conn, project, name, force=False)` (ValueError while a sprint of it is open, unless `force`), `reopen_milestone`, `remove_milestone` (detaches its sprints)
+- `move_milestone(conn, project, name, before=None, after=None, top=False, bottom=False)`: exactly one; rewrites the project's `position`s 1..n (open milestones still list first); adds `moved` (False: already there, nothing written)
 - `set_sprint_milestone(conn, project, sprint, milestone)` (`None`: no milestone; a closed milestone takes no new sprint)
 - Reads: `get_milestone(conn, project, name)` (then case-insensitive), `get_by_id`, `list_milestones(conn, project, status=None)` (open first, by position), `milestone_of(conn, project, sprint)`, `progress(conn, project, name=None)` (each milestone plus `sprints`, `sprint_counts`, `tasks` `{done, total, duplicates}` counted as `pm stats` does, `ratio`, `days_left`, `overdue`), `progress_of_sprint`.
-- Events: `milestone_add`, `milestone_update`, `milestone_close`, `milestone_reopen`, `milestone_remove`, `sprint_milestone` (data names milestones and sprints by name).
+- Events: `milestone_add`, `milestone_update`, `milestone_close`, `milestone_reopen`, `milestone_remove`, `milestone_move` (`{milestone, before|after|top|bottom, position}`), `sprint_milestone` (data names milestones and sprints by name).
 
 ## Not here
 

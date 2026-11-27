@@ -59,6 +59,10 @@ class ServerTestCase(unittest.TestCase):
         conn.putrequest(method, path, skip_host=True,
                         skip_accept_encoding=True)
         hdrs = {"Host": host if host is not None else self.host}
+        if method not in ("GET", "HEAD"):
+            # The board page's write token (headers={TOKEN_HEADER: None}
+            # leaves it out).
+            hdrs[server.TOKEN_HEADER] = self.srv.write_token
         hdrs.update(headers or {})
         if body is not None and not isinstance(body, bytes):
             body = json.dumps(body).encode()

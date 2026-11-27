@@ -263,6 +263,7 @@ class TestUserText(Planted):
             c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
             c.request("POST", path, json.dumps(body), {
                 "Host": "127.0.0.1:%d" % srv.port,
+                "X-PM-Token": srv.write_token,
                 "Content-Type": "application/json"})
             r = c.getresponse()
             data = json.loads(r.read() or b"{}")

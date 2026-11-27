@@ -5,6 +5,12 @@ only and the board's static files are plain ES modules with no build step
 and no dependencies. Tests never touch the real database: they set `PM_DB`
 to a temp file.
 
+Agents (the PM, squad leads, workers, the request assistant) write to the
+task store only through `pm`; never call the board's HTTP API. The board's
+API is the user's path: text written through it is stored as typed, while
+`pm` masks secrets in agent text, and its writes need the page token
+(`README.md`, Security). Worker briefs say so in one line.
+
 ## Adding a feature without touching shared files
 
 Several workers build features in parallel branches, and the branches are
@@ -26,7 +32,7 @@ After this, the only shared file a feature should still edit is `README.md`
 | Keyboard shortcuts | `pmtool/static/shortcuts/<NNN>-<feature>.html`: a `<!-- section order="10" title="Anywhere" -->` line, then one `<dt>...</dt><dd>...</dd>` line per shortcut. Entries join an existing section by its exact title (Anywhere 10, On a card 20, Move menu 30, Needs you list 40, Command menu 50, Quick edits 60) or start a new one with a new order. The server merges them into the dialog. | the shortcuts `<dialog>` in `index.html` |
 | A command-menu entry | `registerCommand(...)` (from `"/cmdk.js"`) called in your own module. | `cmdk.js` |
 | An event kind | `eventKind("<kind>", { task: true, sentence: function (d, T, ev) { return ["Did a thing to ", T]; } })` in your module (`eventKind` comes from `"/core.js"`). `task: true` means it changes only its task's row, so the poll refetches just that task; `sentence` is the Activity feed's text. | `TASK_KINDS` in `poll.js`, the `switch` in `feed.js` |
-| An API route | `pmtool/routes/<feature>.py` with `@route("GET", "widgets/<project>", query="limit=", doc="...")` on a handler that takes a `Request` (`req.conn`, `req.params`, `req.query`, `req.body`) and returns the JSON body or `(status, body, headers)`. Any method works; writes get the Origin check, then your `guard=` (e.g. loopback only), then the JSON-body check (DELETE takes no body unless `body=True`) before your handler runs. `pm serve`'s docstring table is generated from `doc=`. See `pmtool/routes/__init__.py`. | `server.py` (its docstring, dispatch, `Allow` logic) |
+| An API route | `pmtool/routes/<feature>.py` with `@route("GET", "widgets/<project>", query="limit=", doc="...")` on a handler that takes a `Request` (`req.conn`, `req.params`, `req.query`, `req.body`) and returns the JSON body or `(status, body, headers)`. Any method works; writes get the Origin check and the page-token check (`X-PM-Token`; the board's `api()` sends it), then your `guard=` (e.g. loopback only), then the JSON-body check (DELETE takes no body unless `body=True`) before your handler runs. `pm serve`'s docstring table is generated from `doc=`. See `pmtool/routes/__init__.py`. | `server.py` (its docstring, dispatch, `Allow` logic) |
 | A CLI command | `pmtool/<feature>_cli.py` with `register(subparsers)` using `cli.add_command` (see the top of `pmtool/cli.py`). Every `*_cli.py` module is found by name. | `PLUGINS` in `cli.py` |
 | Tests | `tests/test_<feature>.py`. Read the board's page and CSS as served with `tests/board_files.py` (`served("index.html")`, `css()`, `features()`), never a hard-coded file list. `scripts/run_tests.py` runs test classes in parallel processes, so a test may not rely on another's side effects, a fixed port (bind port 0 and keep the socket; a port that must be free for a server started later comes from `free_port()` in `tests/test_serve_ensure.py`, never from binding port 0 and closing it), a shared temp path or the cwd. | other features' test files |
 | Docs | `README.md` is still one file: add your rows inside the section for your area, in sorted position rather than at the end of a table, so two branches rarely touch adjacent lines. `tests/test_readme.py` needs every `pm` subcommand and every `scripts/` file named there. | |

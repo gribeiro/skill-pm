@@ -178,6 +178,7 @@ A milestone (the idea of Linear's project milestones) names a goal that takes se
 | `pm milestone add NAME [--goal G] [--target YYYY-MM-DD]` | add an open milestone |
 | `pm milestone close NAME [--force]` | close it; refused while one of its sprints is open, unless `--force` |
 | `pm milestone list [--open]` | milestones with their progress, open first |
+| `pm milestone move NAME --before OTHER\|--after OTHER\|--top\|--bottom` | change its place in the list (Settings > Milestones has Move up and Move down); open milestones stay first |
 | `pm milestone remove NAME` | delete it; its sprints stay, in no milestone |
 | `pm milestone reopen NAME` | reopen a closed milestone |
 | `pm milestone show NAME` | its goal, target, sprints (each with done/total) and progress |
@@ -294,7 +295,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
 | `pm serve --ensure` | start the board detached (or reuse the running one) and print its URL |
-| `pm serve --status` | say whether the `--ensure` server is running, and whether it is `stale` |
+| `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.
@@ -565,7 +566,9 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404 |
 
-Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, caps request bodies at 64 KiB, and never sends CORS headers.
+Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, requires the page token on every write (below), caps request bodies at 64 KiB, and never sends CORS headers.
+
+Every write (any method but GET under `/api/`, plugin routes included) needs the page token in an `X-PM-Token` header, else it is refused with 403 ("use the board, or the pm CLI"). The server makes a new random token each time it starts and hands it out only inside the board page it serves (`<meta name="pm-write-token">`); it is never logged, stored or put in an event. The page sends it on every write; after a restart (`pm serve --ensure`, a merge) an open page's first write is refused, and the page fetches the new token and retries it, so nothing you typed is lost. Why: text written through the board is stored as you typed it (with a warning first), while `pm` masks secrets in agent text, and the server can't tell who is calling on this machine. The token keeps agents and scripts from writing through the API by accident or by habit (a `curl` with the right `Origin` is refused), and the agent instructions say to write only through `pm`. It is not a barrier against a local program that sets out to get around it: anything on this machine can fetch the page and read the token, the same way it could open the database file. Doing that is circumventing a control, not using the API.
 
 ## Squads
 

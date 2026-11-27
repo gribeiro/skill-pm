@@ -552,7 +552,9 @@ def take_shots(cdp, base, paths, out, project=None, log=print):
         cdp.call("Page.navigate", url=base)
         wait_rendered(cdp)
         cdp.evaluate("fetch('/api/prefs', {method: 'PUT', headers: "
-                     "{'Content-Type': 'application/json'}, body: "
+                     "{'Content-Type': 'application/json', 'X-PM-Token': "
+                     "document.querySelector('meta[name=pm-write-token]')"
+                     ".content}, body: "
                      "JSON.stringify({scope: 'global', key: %s, value: %s})})"
                      ".then(r => r.ok)"
                      % (json.dumps(LAST_PROJECT), json.dumps(project)))
