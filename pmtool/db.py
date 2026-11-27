@@ -405,7 +405,20 @@ MIGRATIONS = [
     CREATE INDEX idx_triage_from ON triage(from_task);
     CREATE INDEX idx_triage_task ON triage(task_id);
     """,
+    # v10: manual order (pmtool/ranking.py). Additive only. tasks.rank is a
+    # REAL, one sequence per project across statuses; the backfill numbers
+    # each project's tasks in today's order (priority, then created) so
+    # nothing moves on upgrade.
+    ("""
+    ALTER TABLE tasks ADD COLUMN rank REAL NOT NULL DEFAULT 0;
+    CREATE INDEX idx_tasks_rank ON tasks(project, rank);
+    """, lambda conn: _backfill_ranks(conn)),
 ]
+
+
+def _backfill_ranks(conn):
+    from pmtool import ranking  # ranking imports db
+    ranking.backfill(conn)
 
 
 # ---------------------------------------------------------------- helpers
@@ -602,6 +615,7 @@ def _set_deps(conn, project, slug, deps):
     )
 
 
+_PRI_INDEX = {p: i for i, p in enumerate(PRIORITIES)}
 _PRIORITY_ORDER = ("CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 "
                    "WHEN 'P2' THEN 2 ELSE 3 END")
 
@@ -741,6 +755,7 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
         raise ValueError("task %r already exists in project %r"
                          % (slug, project))
     ts = now()
+    from pmtool import ranking  # v10: the bottom of its priority group
     with conn:
         try:
             conn.execute(
@@ -750,6 +765,7 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
                 (tid, project, slug, title, detail or "", priority, owner,
                  sprint, squad, json.dumps(labels), ts, ts),
             )
+            ranking.place_new(conn, project, tid, priority)
         except sqlite3.IntegrityError as e:
             raise ValueError("could not add task %r to project %r: %s"
                              % (slug, project, e)) from None
@@ -913,6 +929,9 @@ def ready_tasks(conn, project, sprint=None, squad=None, labels=None):
     out = [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
     if labels:
         out = [t for t in out if has_labels(t, labels)]
+    # Priority first; the manual order (v10 rank) breaks ties.
+    out.sort(key=lambda t: (_PRI_INDEX.get(t["priority"], 3),
+                            t.get("rank", 0)))
     # A parent with open sub-tasks isn't startable: the sub-tasks are the work.
     return [t for t in out if not waiting_on_integration(conn, project, t)
             and not (t.get("progress") and t["progress"]["done"]
