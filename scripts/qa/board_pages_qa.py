@@ -1133,6 +1133,12 @@ def probe_auto_refresh(h):
             facts["reload_button"] = None
         facts["reloaded_while_busy"] = h.js("window.__qaMarker !== 2")
         facts["shot_button"] = str(h.shot("auto-refresh-reload-button"))
+        # Sprint 10: can the pointer reach the button with the sheet open?
+        facts["button_hit"] = h.js("""(() => {
+          const b = document.querySelector('.refresh-ready button');
+          if (!b) return null; const r = b.getBoundingClientRect();
+          return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; })()""")
+        facts["sheet_open_at_click"] = h.js("document.getElementById('detail').open")
         if facts["reload_button"]:
             h.click(".refresh-ready button")
             try:

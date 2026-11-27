@@ -52,6 +52,23 @@ def tearDownModule():
         H = None
 
 
+def pump(h=None):
+    """CDP events (network, console) are read only while a call waits for
+    its reply: make one, so the lists are up to date."""
+    (h or H).js("0")
+
+
+def press_enter(h):
+    """Enter as Chrome sends it from a keyboard (with its text, so a
+    focused button gets its click); the harness's key() sends none."""
+    base = {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13,
+            "nativeVirtualKeyCode": 13}
+    h.cdp.call("Input.dispatchKeyEvent", type="keyDown", text="\r",
+               unmodifiedText="\r", **base)
+    h.cdp.call("Input.dispatchKeyEvent", type="keyUp", **base)
+    time.sleep(0.15)
+
+
 def wait_until(fn, timeout=10.0, what="condition"):
     end = time.monotonic() + timeout
     last = None
@@ -402,10 +419,15 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
                 rep, bad = self.storage_calls(h)
                 self.assertEqual(bad, [], page)
         print("localStorage keys:", report, file=sys.stderr)
+        # The display and views caches are prefs.js's readLocal/writeLocal
+        # first-paint copies (display.js, views.js); the spy above shows
+        # prefs.js writes them. The Sprint 9 keys are gone.
+        caches = ("pm-local-board:display", "pm-local-board:views")
         for keys in report.values():
             self.assertFalse([k for k in keys if k.startswith("pm-local-board:") and
-                              k not in ("pm-local-board:display",)],
+                              k not in caches],
                              "pre-prefs keys left: %s" % keys)
+            self.assertLessEqual(set(keys), {"pm-prefs", "pm-theme"} | set(caches), keys)
 
     def test_4_old_local_values_migrated_once(self):
         # A browser that still has pre-prefs localStorage values (Sprint 9)
@@ -423,7 +445,7 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
                                 global_pref("board.activity-rail")) == (True, False, False),
                        timeout=15, what="migrated prefs")
             left = D.js("Object.keys(localStorage).filter(k => k.startsWith('pm-local-board:')"
-                        " && k !== 'pm-local-board:display')")
+                        " && k !== 'pm-local-board:display' && k !== 'pm-local-board:views')")
             self.assertEqual(left, [])
         reset_prefs()
 
@@ -524,7 +546,8 @@ class TestRetestedBugs(Base):
         H.cdp.requests.clear()
         H.click('[data-density-choice="compact"]')
         H.click("#set-show-closed")
-        wait_until(lambda: [u for m, u in H.cdp.requests if m == "PUT" and "/api/prefs" in u],
+        wait_until(lambda: pump() or [u for m, u in H.cdp.requests
+                                      if m == "PUT" and "/api/prefs" in u],
                    what="PUT /api/prefs")
         H.cdp.call("Network.disable")
         wait_until(lambda: global_pref("board.show-closed") is True, what="show closed saved")
@@ -556,6 +579,8 @@ class TestRetestedBugs(Base):
             H.errors()
             H.open_task("qa-no-runs")
             time.sleep(1.5)
+            pump()
+            self.assertTrue(H.cdp.requests, "the network log saw nothing")
             asked = [u for m, u in H.cdp.requests if "/api/transcript/" in u and "qa-no-runs" in u]
             bad = [r for r in H.cdp.responses if r[0] >= 400]
             errs = [e for e in H.errors() if "favicon" not in e[1]]
@@ -572,7 +597,8 @@ class TestRetestedBugs(Base):
         H.errors()
         H.open_task("qa-comments")
         time.sleep(1.5)
-        bad = [r for r in H.cdp.responses if r[0] >= 400]
+        pump()
+        bad =[r for r in H.cdp.responses if r[0] >= 400]
         errs = [e for e in H.errors() if "favicon" not in e[1]]
         H.cdp.call("Network.disable")
         self.assertEqual(bad, [])
@@ -645,10 +671,22 @@ class TestAccessibilityS10(Base):
             H.key("Tab")
             f = H.focused()
             f["key"] = H.js(FOCUS_EXTRA)
+            if f["desc"] == "body" and seq:
+                # Past the last control focus leaves the page (to the
+                # browser's own UI); the next Tab must come back to the top.
+                # (The walk starts after a click at the top left, so it
+                # begins after the skip link; the wrap lands on it.)
+                H.key("Tab")
+                first = H.focused()
+                self.assertNotEqual(first["desc"], "body", "Tab does not come back to the page")
+                self.assertLess(first.get("y", 0) if "y" in first else 0, 200)
+                break
             seq.append(f)
         self.assertEqual([i for i, f in enumerate(seq) if f["desc"] == "body"], [], "focus lost")
         self.assertEqual([f["desc"] for f in seq if not f.get("name")], [], "unnamed")
         self.assertEqual([f["desc"] for f in seq if not f.get("ring")], [], "no focus ring")
+        print("tab order %s (%d stops): %s" % (path, len(seq), [f["key"] or f["desc"] for f in seq]),
+              file=sys.stderr)
         return [f["key"] for f in seq]
 
     def test_tab_reaches_settings_board_controls(self):
@@ -673,7 +711,7 @@ class TestAccessibilityS10(Base):
         H.key(" ")
         wait_until(lambda: global_pref("board.show-closed") is False, what="space again")
         H.focus('[data-density-choice="compact"]')
-        H.key("Enter")
+        press_enter(H)
         self.assertEqual(H.attr('[data-density-choice="compact"]', "aria-pressed"), "true")
         H.focus('[data-density-choice="comfortable"]')
         H.key(" ")

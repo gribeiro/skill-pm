@@ -659,6 +659,15 @@ class TestBoardAutoRefresh(Base):
         self.assertNotEqual(f["build_before"], f["build_after_restart"])
         self.assertIn("Reload", f["reload_button"] or "")
         self.assertFalse(f["reloaded_while_busy"], "reloaded with a dialog open")
+
+    # Sprint 10 QA: the Reload button sits under the modal sheet (inert);
+    # the click closes the sheet. Sprint 9 passed only because the idle
+    # reload then ran.
+    @unittest.expectedFailure  # qa-bug-reload-button-inert-under-sheet
+    def test_reload_button_works_with_sheet_open(self):
+        f = self.probe()
+        self.assertTrue(f["sheet_open_at_click"])
+        self.assertTrue(f.get("button_hit"), "the Reload button is under the modal sheet")
         self.assertTrue(f.get("button_reloads"))
 
     @unittest.expectedFailure  # qa-bug-auto-refresh-idle-blocked-by-sprint-combo

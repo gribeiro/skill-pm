@@ -15,6 +15,7 @@ after the DOMContentLoaded baseline (qa-bug-auto-refresh-idle-blocked-by-sprint-
 
 import json
 import sys
+import tempfile
 import time
 import pathlib
 
@@ -69,6 +70,23 @@ def main():
             for i in range(6):
                 time.sleep(1)
                 print(i, json.dumps(h.js(SAFE_JS)))
+            if "--sheet" in sys.argv:
+                # Is the Reload button clickable with the detail sheet open?
+                h.open_task("qa-comments")
+                hit = h.js("""(() => { const b = document.querySelector('.refresh-ready button');
+                  const r = b.getBoundingClientRect();
+                  const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                  return {hit: e ? e.tagName + '#' + e.id + '.' + e.className : null,
+                          isButton: e === b, rect: [r.left, r.top, r.width, r.height]}; })()""")
+                print("sheet open, hit test:", hit)
+                h.out = pathlib.Path(tempfile.gettempdir()) / "pm-qa-s10-pages"
+                h.out.mkdir(parents=True, exist_ok=True)
+                h.shot("auto-refresh-reload-under-sheet-1440-light")
+                h.click(".refresh-ready button")
+                time.sleep(3)
+                print("after click: marker", h.js("window.__qaMarker"),
+                      "sheet open", h.js("document.getElementById('detail').open"))
+                return 0
             if len(sys.argv) > 1:
                 # Outline the field stale.js counts as typed, then shoot.
                 h.js("document.getElementById('sprint-combo').style.outline = '3px solid red'")
