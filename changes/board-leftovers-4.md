@@ -1,0 +1,1 @@
+- Settings > Models: the model form's buttons read Test, Close, then the primary Add model / Save changes, as in every other dialog (`static/settings-model-build.js`).
