@@ -415,6 +415,30 @@ MIGRATIONS = [
     ALTER TABLE tasks ADD COLUMN rank REAL NOT NULL DEFAULT 0;
     CREATE INDEX idx_tasks_rank ON tasks(project, rank);
     """, lambda conn: _backfill_ranks(conn)),
+    # v11: milestones (pmtool/milestones.py). Additive only. A milestone
+    # names a goal delivered over several sprints; a sprint belongs to at
+    # most one (sprints.milestone_id, set to NULL when the milestone goes).
+    # Names are unique per project; target is a YYYY-MM-DD date or NULL.
+    """
+    CREATE TABLE milestones (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        target TEXT,
+        status TEXT NOT NULL DEFAULT 'open'
+            CHECK (status IN ('open','closed')),
+        position INTEGER NOT NULL,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        closed TEXT,
+        UNIQUE (project, name)
+    );
+    CREATE INDEX idx_milestones_project ON milestones(project, position);
+    ALTER TABLE sprints ADD COLUMN milestone_id INTEGER
+        REFERENCES milestones(id) ON DELETE SET NULL;
+    CREATE INDEX idx_sprints_milestone ON sprints(milestone_id);
+    """,
 ]
 
 

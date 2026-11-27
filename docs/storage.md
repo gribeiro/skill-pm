@@ -52,6 +52,7 @@ after all, it appends v8; it never edits v7.
 | sub-tasks and links (v8) | `tasks.parent`, `task_relations` | `pmtool/relations.py` (`set_parent`, `relate`, `unrelate`; `db.delete_task` makes sub-tasks top level) |
 | triage queue (v9) | `triage` | `pmtool/triage.py` (`add_item`, `list_items`, `accept`, `decline`, `duplicate`, `snooze`, `reopen`; `db.delete_task` clears items' links to the task, counted as `triage_items`) |
 | manual order (v10) | `tasks.rank` | `pmtool/ranking.py` (`move`, `move_before`, `move_after`, `move_to_top`, `move_to_bottom`; a REAL per project, midpoint inserts, a rebalance when a gap gets too small; `db.add_task` puts a new task at the bottom of its priority group) |
+| milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
 
@@ -184,6 +185,21 @@ Use `model_registry`, not the backends, so `has_key`/`key_hint` stay in step:
 - `add_message(conn, project, request_id, body, author="you")`, `list_messages(conn, project, request_id)`
 - Events: `request_add`, `request_update`, `request_message`, `request_delete`.
 - Waiting on the PM, computed from these rows (`pmtool/request_waiting.py`): `waiting_ids(conn, project)` (`{id: since}`: status not `working`/`declined` and no `pm` message newer than every other message), `is_waiting(req, msgs)`.
+
+### `milestones`: `pmtool/milestones.py` (v11)
+
+`id`, `project` (FK, cascades), `name` (unique per project; whitespace
+collapsed, at most 80 characters, not `-`/`none`/`all`/`*`, no slug clash
+with another), `goal`, `target` (`YYYY-MM-DD` or NULL), `status`
+(`open`/`closed`), `position`, `created`, `updated`, `closed`.
+`sprints.milestone_id` (FK, `ON DELETE SET NULL`) puts a sprint in at most
+one milestone; sprint rows carry it as `milestone_id`.
+
+- `add_milestone(conn, project, name, goal="", target=None, writer=None)`, `update_milestone(conn, project, name, new_name=None, goal=None, target=..., writer=None)` (adds `changed`)
+- `close_milestone(conn, project, name, force=False)` (ValueError while a sprint of it is open, unless `force`), `reopen_milestone`, `remove_milestone` (detaches its sprints)
+- `set_sprint_milestone(conn, project, sprint, milestone)` (`None`: no milestone; a closed milestone takes no new sprint)
+- Reads: `get_milestone(conn, project, name)` (then case-insensitive), `get_by_id`, `list_milestones(conn, project, status=None)` (open first, by position), `milestone_of(conn, project, sprint)`, `progress(conn, project, name=None)` (each milestone plus `sprints`, `sprint_counts`, `tasks` `{done, total, duplicates}` counted as `pm stats` does, `ratio`, `days_left`, `overdue`), `progress_of_sprint`.
+- Events: `milestone_add`, `milestone_update`, `milestone_close`, `milestone_reopen`, `milestone_remove`, `sprint_milestone` (data names milestones and sprints by name).
 
 ## Not here
 

@@ -1,7 +1,8 @@
 """Mask secrets in the text agents write to the task store (task titles,
 details and notes, comments, sprint updates, triage items, requests and
-their messages, run notes and verdicts, sprint and squad goals, project
-settings) before it is stored, and in every event's data.
+their messages, run notes and verdicts, sprint and squad goals, milestone
+names and goals, project settings) before it is stored, and in every
+event's data.
 
 Why at write time: a secret an agent pasted (it read a ``.env`` or a key
 file while working) never reaches the DB, the events, the board, the Inbox
@@ -84,6 +85,12 @@ WRITERS = {
     "pmtool.squads.update_squad": "goal (writer)",
     "pmtool.squads.remove_squad": "no free text",
     "pmtool.squads.assign": "no free text",
+    "pmtool.milestones.add_milestone": "name, goal (writer)",
+    "pmtool.milestones.update_milestone": "name, goal (writer)",
+    "pmtool.milestones.close_milestone": "no free text",
+    "pmtool.milestones.reopen_milestone": "no free text",
+    "pmtool.milestones.remove_milestone": "no free text",
+    "pmtool.milestones.set_sprint_milestone": "no free text",
 }
 MODULES = sorted({k.rsplit(".", 1)[0] for k in WRITERS})
 

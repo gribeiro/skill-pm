@@ -49,18 +49,25 @@ export function duration(seconds) {
   return Math.floor(h / 24) + "d " + (h % 24) + "h";
 }
 
+// Coarse time since an open run started, as runs.js's elapsed() (which
+// moves the label in place while the peek shows): <1m, 12m, 2h 5m.
+export function since(secs) {
+  if (isNaN(secs)) return "";
+  return secs < 60 ? "<1m" : duration(Math.floor(secs / 60) * 60);
+}
+
 // The latest run of `runs` (runs.list_runs, oldest first): {run, state,
-// model, elapsed, verdict}; state is "running" while it is open, else its
-// outcome in words. null when there are none.
+// model, elapsed, verdict, started}; state is "running" while it is open,
+// else its outcome in words; started only while open. null when none.
 export function latestRun(runs, now) {
   if (!Array.isArray(runs) || !runs.length) return null;
   var r = runs[runs.length - 1], open = !r.finished;
-  var secs = open ? (now - Date.parse(r.started)) / 1000 : r.seconds;
   return {
-    run: r.run, open: open,
+    run: r.run, open: open, started: open ? String(r.started || "") : "",
     state: open ? "running" : (OUTCOME[r.outcome] || String(r.outcome || "finished")),
     failed: !open && r.outcome === "failed",
-    model: r.model || "", elapsed: duration(secs), verdict: r.verdict || ""
+    model: r.model || "", verdict: r.verdict || "",
+    elapsed: open ? since((now - Date.parse(r.started)) / 1000) : duration(r.seconds)
   };
 }
 
@@ -77,7 +84,8 @@ export function lastComment(comments) {
 // t: a task of the board's payload. opts: {tasks (the board's tasks, for
 // dependency and parent statuses), statusLabel ({status: "In progress"}),
 // extra (the fetched {runs, comments}, or null while it is loading,
-// undefined when nothing needs fetching), now (ms)}.
+// undefined when nothing needs fetching), now (ms), pinned (shown without a
+// held key: the hint says how to close it)}.
 export function peekModel(t, opts) {
   var o = opts || {}, labels = o.statusLabel || {}, tasks = o.tasks || [];
   var byKey = {};
@@ -105,7 +113,8 @@ export function peekModel(t, opts) {
     failed: !!(extra && extra.error),
     run: extra ? latestRun(extra.runs, o.now || Date.now()) : null,
     comment: extra ? lastComment(extra.comments) : null,
-    comments: t.comment_count || 0
+    comments: t.comment_count || 0,
+    pinned: !!o.pinned
   };
 }
 
