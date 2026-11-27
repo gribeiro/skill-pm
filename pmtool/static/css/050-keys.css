@@ -19,8 +19,10 @@
 /* contrast: muted on card ui: --border-hover, hovered controls, menu and toast outline */
 .move-menu { position: fixed; z-index: var(--z-menu); min-width: 176px; display: flex; flex-direction: column; gap: 1px; }
 .move-item { font-size: var(--text-sm); }
+/* Phones and touch screens: Move is a 44 px target (direction.md: quiet
+   buttons keep 44 px there), not the 40 px phone control height. */
 @media (max-width: 640px), (pointer: coarse) {
-  .card .move { min-height: 40px; min-width: 56px; font-size: var(--text-sm); }
+  .card .move { min-height: 44px; min-width: 56px; font-size: var(--text-sm); }
   .move-item { min-height: 44px; font-size: var(--text-md); }
 }
 /* Keyboard shortcuts: a centred dialog (003-overlays.css), sections in the

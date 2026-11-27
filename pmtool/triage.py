@@ -38,6 +38,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from pmtool import comments, db
+from pmtool.sprint_label import sprint_label
 from pmtool.storage import (MAX_BODY, check_choice, check_id, clean_body,
                             preview)
 
@@ -476,7 +477,7 @@ def fmt_item(d):
 
 def until_text(until):
     if until and until.startswith(SPRINT_PREFIX):
-        return "sprint %s starts" % until[len(SPRINT_PREFIX):]
+        return "%s starts" % sprint_label(until[len(SPRINT_PREFIX):], lower=True)
     return until or "?"
 
 
