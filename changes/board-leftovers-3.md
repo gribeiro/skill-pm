@@ -1,3 +1,8 @@
 - Board display options: the swimlane rows and the lane order moved from
   `static/display.js` to `static/display-groups.js` (display.js still exports
   every name), so both stay well under the 400-line limit.
+- Board keys: one rule for the G keys (G then I Inbox, S Settings, T Triage),
+  in `static/go-keys.js`. After G a hint lists the letters for one second; the
+  next key always goes to that page, never a card's own key (T transcript,
+  S status); Esc or waiting cancels, and any other key works as usual. The
+  shortcuts dialog says so.

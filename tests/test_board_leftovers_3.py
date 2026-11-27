@@ -1,0 +1,204 @@
+"""Small board fixes (board-leftovers-3): the G keys' one rule (go-keys.js),
+and the other leftovers listed in changes/board-leftovers-3.md. Static checks
+always run; the Chrome checks need PM_BROWSER_TESTS=1 (and Chrome)."""
+import importlib.util
+import os
+import pathlib
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+
+from tests import board_files
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+read = board_files.read
+
+
+class TestGoKeysWiring(unittest.TestCase):
+    def test_every_g_key_uses_the_shared_helper(self):
+        for name, letter in (("inbox.js", "i"), ("triage.js", "t"), ("settings.js", "s")):
+            js = read(name)
+            self.assertIn('import { goKey } from "/go-keys.js";', js)
+            self.assertIn('goKey("%s", ' % letter, js)
+            self.assertNotIn("chordAt", js)
+            self.assertNotIn("CHORD_MS", js)
+        # No other module keeps its own G timer.
+        for name in board_files.MODULES:
+            if name != "go-keys.js":
+                self.assertNotRegex(read(name), r'k === "g" && ', name)
+
+    def test_rule_is_in_the_shortcuts_dialog(self):
+        page = board_files.served("index.html")
+        self.assertIn("<dt><kbd>G</kbd> then a letter</dt>", page)
+        self.assertIn("<kbd>Esc</kbd> or waiting cancels", page)
+        js = read("go-keys.js")
+        self.assertIn("export var GO_MS = 1000;", js)
+        self.assertIn('window.addEventListener("keydown", onKey, true);', js)
+        self.assertIn("/css/400-go-keys.css", board_files.board_assets.stylesheets())
+
+
+def load_shots():
+    spec = importlib.util.spec_from_file_location("board_shots", ROOT / "scripts" / "board_shots.py")
+    shots = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shots)
+    return shots
+
+
+KEYS = {"Escape": ("Escape", 27, ""), "Enter": ("Enter", 13, "\r"), "Tab": ("Tab", 9, "")}
+
+
+class Browser:
+    """One served demo DB and one headless Chrome page, for a test class."""
+
+    def __init__(self, case_cls, n_tasks=30, prepare=None):
+        self.shots = shots = load_shots()
+        if not shots.find_chrome():
+            raise unittest.SkipTest("Chrome not found")
+        from pmtool import server
+        self.tmp = tempfile.mkdtemp()
+        case_cls.addClassCleanup(shutil.rmtree, self.tmp, True)
+        path = shots.prepare_db(self.tmp, None, n_tasks)
+        if prepare:
+            from pmtool import db
+            conn = db.connect(path)
+            try:
+                prepare(conn)
+            finally:
+                conn.close()
+        self.db_path = path
+        srv = server.BoardServer("127.0.0.1", 0, db_path=path)
+        srv.quiet = True
+        threading.Thread(target=srv.serve_forever, args=(0.05,), daemon=True).start()
+        case_cls.addClassCleanup(srv.server_close)
+        case_cls.addClassCleanup(srv.shutdown)
+        self.url = srv.url
+        prof = pathlib.Path(self.tmp) / "prof"
+        prof.mkdir()
+        chrome = shots.Chrome(shots.find_chrome(), prof)
+        case_cls.addClassCleanup(chrome.close)
+        chrome.wait_port()
+        ws = shots.WebSocket(chrome.page_ws_url())
+        case_cls.addClassCleanup(ws.close)
+        self.cdp = shots.CDP(ws)
+        self.cdp.call("Page.enable")
+
+    def size(self, w, h):
+        self.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+
+    def open(self, path="/"):
+        self.cdp.call("Page.navigate", url=self.url.rstrip("/") + path)
+        time.sleep(0.2)
+        self.shots.wait_rendered(self.cdp)
+
+    def js(self, expr):
+        return self.cdp.evaluate(expr)
+
+    def wait(self, expr, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            v = self.js(expr)
+            if v:
+                return v
+            time.sleep(0.05)
+        raise AssertionError("timed out waiting for: " + expr)
+
+    def key(self, k, shift=False):
+        if k in KEYS:
+            name, vk, text = KEYS[k]
+            code = name
+        else:
+            name, vk, text, code = k, ord(k.upper()), k, "Key" + k.upper()
+        mods = 8 if shift else 0
+        self.cdp.call("Input.dispatchKeyEvent", type="keyDown", key=name, code=code, text=text,
+                      windowsVirtualKeyCode=vk, modifiers=mods)
+        self.cdp.call("Input.dispatchKeyEvent", type="keyUp", key=name, code=code,
+                      windowsVirtualKeyCode=vk, modifiers=mods)
+
+    def click(self, x, y):
+        for t in ("mouseMoved", "mousePressed", "mouseReleased"):
+            self.cdp.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+
+    def center(self, selector):
+        r = self.js("(function () { var r = document.querySelector(%r).getBoundingClientRect();"
+                    " return [r.left + r.width / 2, r.top + r.height / 2]; })()" % selector)
+        return r[0], r[1]
+
+    def shot(self, name):
+        import base64
+        out = os.environ.get("PM_SHOTS_DIR")
+        if not out:
+            return
+        data = self.cdp.call("Page.captureScreenshot", format="png")["data"]
+        with open(os.path.join(out, name + ".png"), "wb") as f:
+            f.write(base64.b64decode(data))
+
+
+BROWSER = os.environ.get("PM_BROWSER_TESTS") == "1"
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestGoKeysInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls)
+        cls.b.size(1280, 800)
+
+    def setUp(self):
+        self.b.open("/")
+        # Focus a card that has a transcript (T) so a card key could fire.
+        self.b.js("document.querySelector('#board .card').focus()")
+
+    def hint(self):
+        return self.b.js("(function () { var h = document.querySelector('.go-hint');"
+                         " return h && !h.hidden ? h.textContent : ''; })()")
+
+    def test_g_shows_the_hint_and_t_always_opens_triage(self):
+        b = self.b
+        b.key("g")
+        self.assertEqual(self.hint(), "G… I Inbox · S Settings · T Triage")
+        b.shot("go-hint")
+        b.key("t")
+        b.wait("location.pathname === '/triage'")
+        self.assertEqual(self.hint(), "")
+        self.assertFalse(b.js("!!document.querySelector('dialog[open]')"))  # no transcript
+
+    def test_g_then_s_opens_settings_not_the_status_menu(self):
+        b = self.b
+        b.key("g")
+        b.key("s")
+        b.wait("location.pathname.indexOf('/settings') === 0")
+        self.assertFalse(b.js("!!document.querySelector('.move-menu:not([hidden]), [role=menu]:not([hidden])')"))
+
+    def test_escape_cancels_and_the_next_key_is_a_card_key_again(self):
+        b = self.b
+        b.key("g")
+        b.key("Escape")
+        self.assertEqual(self.hint(), "")
+        # The card is still focused; T now goes to the card (transcript or its note).
+        b.key("t")
+        time.sleep(0.3)
+        self.assertEqual(b.js("location.pathname"), "/")
+
+    def test_waiting_cancels(self):
+        b = self.b
+        b.key("g")
+        time.sleep(1.2)
+        self.assertEqual(self.hint(), "")
+        b.key("i")
+        time.sleep(0.3)
+        self.assertEqual(b.js("location.pathname"), "/")
+
+    def test_other_keys_end_the_sequence_and_work_as_usual(self):
+        b = self.b
+        b.key("g")
+        b.key("x")
+        self.assertEqual(self.hint(), "")
+        b.key("i")
+        time.sleep(0.3)
+        self.assertEqual(b.js("location.pathname"), "/")
+
+
+if __name__ == "__main__":
+    unittest.main()

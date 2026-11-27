@@ -17,13 +17,14 @@
 import { $, ALL, api, el, enc, feature, go, routeUrl, showNotice, state, ui } from "/core.js";
 import { pageRoute } from "/route.js";
 import { registerCommand } from "/cmdk.js";
-import { announce, typing } from "/keys.js";
+import { announce } from "/keys.js";
+import { goKey } from "/go-keys.js";
 
 pageRoute("inbox", "/inbox");
 
-var RELOAD_MS = 300, CHORD_MS = 1500, LIMIT = 200;
+var RELOAD_MS = 300, LIMIT = 200;
 var data = { items: [], snoozedItems: [], unread: 0, needsYou: 0, snoozed: 0, loadedFor: null, ready: false, error: null };
-var listeners = [], seq = 0, timer = null, btn = null, count = null, chordAt = 0;
+var listeners = [], seq = 0, timer = null, btn = null, count = null;
 var wantSnoozed = false;
 
 export function inboxData() { return data; }
@@ -168,7 +169,6 @@ function build() {
   btn.addEventListener("click", function () { openInbox(); });
   var before = $("requests-toggle") || $("activity-toggle");
   before.before(btn);
-  window.addEventListener("keydown", onKey, true);
 }
 
 function paintButton() {
@@ -195,23 +195,8 @@ export function openInbox() {
   go(routeUrl("inbox"));
 }
 
-function dialogOpen() { return !!document.querySelector("dialog[open]"); }
-
-// G then I (within CHORD_MS), when not typing and no dialog is open.
-function onKey(e) {
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (typing(e.target) || typing(document.activeElement) || dialogOpen()) { chordAt = 0; return; }
-  var k = (e.key || "").toLowerCase();
-  if (k === "g" && !e.shiftKey) { chordAt = Date.now(); return; }
-  if (k === "i" && !e.shiftKey && chordAt && Date.now() - chordAt <= CHORD_MS) {
-    chordAt = 0;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    openInbox();
-    return;
-  }
-  if (k !== "shift") chordAt = 0;
-}
+// G then I (go-keys.js has the rule every G key follows).
+goKey("i", "Inbox", openInbox);
 
 // ------------------------------------------------------------ hooks
 

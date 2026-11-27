@@ -18,6 +18,7 @@
 import { $, ALL, ago, api, el, enc, eventKind, feature, go, state, ui, when } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce, typing } from "/keys.js";
+import { goKey } from "/go-keys.js";
 import { syncChildren } from "/reconcile.js";
 import { formOpen, startAction, closeForm } from "/triage-forms.js";
 import { SOURCE, paintPane, resetPane, statusText, taskLink } from "/triage-pane.js";
@@ -26,7 +27,7 @@ var FILTERS = [["new", "New"], ["snoozed", "Snoozed"], ["accepted", "Accepted"],
                ["declined", "Declined"], ["duplicate", "Duplicates"]];
 var link, linkCount, view, filterBox, list, pane, empty;
 var items = [], nextSprint = {}, filter = "new", selected = null, loadedFor = null;
-var seq = 0, wake = null, chordAt = 0, CHORD_MS = 1500, rowsByKey = {};
+var seq = 0, wake = null, rowsByKey = {};
 
 export function keyOf(it) { return it.project + "#" + it.id; }
 export function itemByKey(k) { return items.filter(function (it) { return keyOf(it) === k; })[0] || null; }
@@ -303,17 +304,8 @@ function dialogOpen() { return !!document.querySelector("dialog[open]"); }
 
 function onKey(e) {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (typing(e.target) || typing(document.activeElement) || dialogOpen()) { chordAt = 0; return; }
+  if (typing(e.target) || typing(document.activeElement) || dialogOpen()) return;
   var k = (e.key || "").toLowerCase();
-  if (k === "g" && !e.shiftKey) { chordAt = Date.now(); return; }
-  if (k === "t" && chordAt && Date.now() - chordAt <= CHORD_MS) {
-    chordAt = 0;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    openTriage();
-    return;
-  }
-  if (k !== "shift") chordAt = 0;
   if (!onPage() || formOpen() || e.shiftKey) return;
   var inList = list.contains(document.activeElement);
   var map = { j: 1, k: -1 };
@@ -329,6 +321,9 @@ function onKey(e) {
   e.stopImmediatePropagation();
   fn();
 }
+
+// G then T (go-keys.js has the rule every G key follows).
+goKey("t", "Triage", openTriage);
 
 export function openTriage() {
   if (onPage()) { $("triage-title").focus(); return; }
