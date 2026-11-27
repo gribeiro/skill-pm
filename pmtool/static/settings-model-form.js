@@ -12,7 +12,7 @@
 //     saved, ends in abcd" with Replace and Remove;
 //   - Test (inline result), Save, Cancel. The server's errors go under the
 //     field they are about (its `field`, else read from the message).
-import { api, el, enc, feature } from "/core.js";
+import { api, el, enc, errorText, feature } from "/core.js";
 import { announce } from "/keys.js";
 import { backendText, modelsData, recordTest, storeModel, testText } from "/settings-models.js";
 import { BASE_HINT, buildModelForm } from "/settings-model-build.js";
@@ -171,7 +171,7 @@ function busy(on) {
 function fail(err) {
   var n = setError(errorField(err) || "general", err.message);
   if (n) n.focus(); else form.general.focus();
-  announce("Not saved: " + err.message);
+  announce(errorText("Not saved: ", err));
 }
 
 function submit() {
@@ -240,7 +240,7 @@ function runTest(fetchList) {
     } else form.result.textContent = testText(r);
     form.result.className = "model-result " + (r.ok ? "test-ok" : "test-bad");
     storeModel(form.model);
-  }, function (err) { busy(false); form.result.textContent = "Failed: " + err.message; form.result.className = "model-result test-bad"; });
+  }, function (err) { busy(false); form.result.textContent = errorText("Failed: ", err); form.result.className = "model-result test-bad"; });
 }
 
 var HANDLERS = {

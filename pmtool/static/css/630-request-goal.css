@@ -1,0 +1,14 @@
+/* Goal requests (request-goal.js): the goal and its plan in the Ask box,
+   and the line under a request row naming the sprint. Structural only;
+   the look comes from 200-ask.css and the shared files. */
+/* contrast: accent on card text: Open sprint link (Ask box, request rows) */
+/* contrast: muted on card text: the sprint line under a request row */
+.goal-title { font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.goal-plan-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); overflow-wrap: anywhere; }
+button.link.goal-open { color: var(--accent); font-size: var(--text-sm); font-weight: var(--weight-semibold); min-height: 24px; padding-inline: var(--space-0); }
+.goal-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) var(--space-2); padding: var(--space-0) var(--space-2) var(--space-1); font-size: var(--text-xs); color: var(--muted); min-width: 0; }
+.goal-row-text { min-width: 0; overflow-wrap: anywhere; }
+.goal-row button.link.goal-open { font-size: var(--text-xs); }
+@media (pointer: coarse), (max-width: 640px) {
+  button.link.goal-open { min-height: 44px; }
+}

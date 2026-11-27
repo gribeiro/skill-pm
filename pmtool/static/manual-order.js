@@ -17,7 +17,7 @@
 // rebalance (other tasks renumbered) refetches everything.
 // With another order on, Alt+arrows and a drag inside a lane say "Switch to
 // Manual order to arrange cards" (a drag says it once).
-import { ALL, LANE_LABEL, api, boardEl, cssEscape, enc, eventKind, feature, findTask, refresh,
+import { ALL, LANE_LABEL, api, boardEl, cssEscape, enc, errorText, eventKind, feature, findTask, refresh,
          showNotice, state, ui } from "/core.js";
 import { COMPARE, NATURAL_DIR, ORDERS, getDisplay } from "/display.js";
 import { DIR_LABEL, ORDER_LABEL } from "/display-ui.js";
@@ -169,7 +169,7 @@ export function send(moving, body) {
     });
     ui.render();
     refocus(first.id);
-    var msg = "Couldn't move " + name(first) + ": " + err.message;
+    var msg = errorText("Couldn't move " + name(first) + ": ", err);
     showNotice(msg);
     say(msg, first.id);
     return false;

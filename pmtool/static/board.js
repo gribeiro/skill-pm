@@ -1,7 +1,7 @@
 // PM local board: the header pickers, the lanes and the cards (dragging: drag.js).
 import {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, SPRINT_PREFIX, STATUS_LABEL, SUPERVISOR,
-  ago, boardEl, byPriorityThenUpdated, el, feature, hasSquads, isEscalation,
+  ago, boardEl, byPriorityThenUpdated, el, errorText, feature, hasSquads, isEscalation,
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
@@ -365,7 +365,7 @@ export function bindBoard() {
     syncUrl();
     renderSquadPicker();
     render();
-    refresh().catch(function (err) { showNotice("Couldn't load tasks: " + err.message); });
+    refresh().catch(function (err) { showNotice(errorText("Couldn't load tasks: ", err)); });
   });
   // Every feature's render hook, not only the board's (bulk-edit.js keys
   // its selection to the sprint it last rendered).

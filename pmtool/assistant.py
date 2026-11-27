@@ -20,18 +20,24 @@ author     kind       meaning
 =========  =========  =================================================
 assistant  questions  ``{round, questions}`` (up to 3 multiple-choice)
 assistant  result     ``{understood, tasks, instructions, answer,
-                      assumptions}``
+                      assumptions}``, and ``goal: {title, outcome,
+                      outline, constraints}`` for a big goal handed to
+                      the PM to plan (:mod:`pmtool.request_goal`)
 assistant  failed     ``{reason, text, detail}`` (written by this module)
 you        answers    ``{round, answers: [{header, question, selected,
                       other}]}``
-you        undo       ``{removed, kept}``
+you        undo       ``{removed, kept}`` (``withdrawn``: the goal's
+                      title, when Undo took back a goal not planned yet)
+pm         plan       ``{sprint, tasks, new_sprint, status}``: ``pm
+                      request close --sprint`` tied the request to the
+                      sprint its goal was planned into
 =========  =========  =================================================
 
 The fixed status set is used like this, so no migration is needed:
 ``working`` = the assistant owns it (running, or waiting on the user's
 answer: the last outcome message is ``questions``); ``new`` = open for the
-PM (an instruction was recorded, the assistant failed, or it was filed with
-``--no-assistant``); ``planned`` = tasks were filed; ``answered`` = answered
+PM (an instruction or a goal was recorded, the assistant failed, or it was
+filed with ``--no-assistant``); ``planned`` = tasks were filed; ``answered`` = answered
 from the board; ``declined`` = withdrawn (Undo removed everything) or
 declined by the PM. ``phase`` (:func:`view`) is what the board shows.
 Whatever the status, a request waits on the PM until the PM replies
@@ -62,7 +68,7 @@ import time
 import uuid
 
 from pmtool import db, gitlinks, prefs, requests_store as rs
-from pmtool import request_waiting
+from pmtool import request_goal, request_waiting
 from pmtool import squad_runtime as sr
 from pmtool import text_mask, transcript_mask
 from pmtool import worker_runtime as wr
@@ -77,7 +83,7 @@ ALLOWED = ("Bash(pm *)", "Read", "Glob", "Grep")
 LIST_LIMIT = 50
 TEXT_KEEP = 4000          # characters of assistant text kept in a failure
 OUTCOMES = ("questions", "result", "failed")
-KINDS = {"assistant": OUTCOMES, "you": ("answers", "undo")}
+KINDS = {"assistant": OUTCOMES, "you": ("answers", "undo"), "pm": ("plan",)}
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "templates", "assistant_prompt.md")
@@ -112,6 +118,7 @@ NEXT = {
               "if you need more.",
     "failed": SAVED + " Or retry the assistant.",
     "sent": "The PM reads it on its next check and replies here.",
+    "goal": request_goal.NEXT,
     "waiting": "Answer the questions to continue; nothing reaches the PM "
                "until then.",
 }
@@ -223,7 +230,7 @@ def _messages(conn, project, rid):
     notes = request_waiting.close_note_ids(conn, project, rid)
     out = [parse_message(m) for m in rs.list_messages(conn, project, rid)]
     for m in out:
-        if m["id"] in notes:
+        if m["id"] in notes and m["kind"] == "text":
             m["kind"] = "close"
     return out
 
@@ -321,8 +328,11 @@ def clean_result(conn, project, req, data):
     ``from-user`` label and be filed since the request was made."""
     if not isinstance(data, dict):
         raise ValueError("expected a JSON object {understood, tasks, "
-                         "instructions, answer, assumptions}")
-    out = {"understood": _text("understood", data.get("understood"), 1000),
+                         "instructions, answer, assumptions} (or goal "
+                         "instead of tasks)")
+    goal = request_goal.clean_goal(data.get("goal"))
+    out = {"understood": _text("understood", data.get("understood"), 1000,
+                               required=goal is None),
            "instructions": _texts("instructions", data.get("instructions"),
                                   2000, 10),
            "answer": _text("answer", data.get("answer"), 4000, False, False),
@@ -351,9 +361,10 @@ def clean_result(conn, project, req, data):
     if len(tasks) > 10:
         raise ValueError("tasks: at most 10")
     out["tasks"] = tasks
-    if not (tasks or out["instructions"] or out["answer"]):
-        raise ValueError("record at least one of tasks, instructions or "
-                         "answer")
+    request_goal.check_result(out, goal)
+    if not (tasks or out["instructions"] or out["answer"] or goal):
+        raise ValueError("record at least one of tasks, instructions, "
+                         "answer or goal")
     return out
 
 
@@ -393,11 +404,17 @@ def record_result(conn, project, rid, data):
     m = _say(conn, project, req["id"], "assistant", res)
     slugs = list(req["task_slugs"])
     slugs += [s for s in res["tasks"] if s not in slugs]
-    status = ("new" if res["instructions"] else
+    status = ("new" if res["instructions"] or res.get("goal") else
               "planned" if res["tasks"] else "answered")
+    # via="result": the feed words it as a filed result, not a close,
+    # when no assistant was working on it (pm request add --no-assistant).
+    # A goal's title goes in the event: the feed and the Inbox word it as
+    # handed to the PM to plan.
+    extra = {"goal": res["goal"]["title"]} if res.get("goal") else None
     rs.update_request(conn, project, req["id"], status=status,
-                      task_slugs=slugs)
-    return {"message": m["id"], "status": status, "tasks": res["tasks"]}
+                      task_slugs=slugs, via="result", extra=extra)
+    return {"message": m["id"], "status": status, "tasks": res["tasks"],
+            "goal": res.get("goal")}
 
 
 # ---------------------------------------------------------------- runs
@@ -785,6 +802,12 @@ def undo(conn, project, rid):
     Backlog; ``{removed: [{slug, title}], kept: [{slug, title, why}]}``."""
     with _LOCK:
         req = rs.get_request(conn, project, rid)
+        msgs = _messages(conn, project, rid)
+        res = _latest(msgs, "result")
+        goal = res["data"].get("goal") if res else None
+        plan = request_goal.plan_of(msgs)
+        if request_goal.can_withdraw(req, goal, plan, msgs):
+            return request_goal.withdraw(conn, project, req, goal, msgs, _say)
         removed, kept = [], []
         for slug in req["task_slugs"]:
             t = db.get_task(conn, project, slug)
@@ -803,7 +826,11 @@ def undo(conn, project, rid):
         res = _latest(_messages(conn, project, rid), "result")
         more = res and (res["data"]["instructions"] or res["data"]["answer"])
         fields = {"task_slugs": [k["slug"] for k in kept]}
-        if not kept and not more and req["status"] == "planned":
+        if plan and not kept:
+            # The PM planned a goal and the user took every task back: it
+            # waits on the PM again (the sprint it made is left to it).
+            fields["status"] = "new"
+        elif not kept and not more and req["status"] == "planned":
             fields["status"] = "declined"
         rs.update_request(conn, project, rid, **fields)
         return {"removed": removed, "kept": kept}
@@ -871,7 +898,12 @@ def _tasks(conn, project, req):
     return out
 
 
-def _label(phase, res, req, n_tasks, failure, act):
+def _label(phase, res, req, n_tasks, failure, act, plan=None, msgs=()):
+    if phase not in ("running", "waiting", "failed"):
+        g = request_goal.label(phase, req, (res or {}).get("goal"), plan,
+                               msgs)
+        if g:
+            return g
     if phase == "running":
         return act
     if phase == "waiting":
@@ -933,6 +965,8 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
                    "message": FAILURES.get(d.get("reason"), "It failed."),
                    "saved": SAVED}
     tasks = _tasks(conn, project, req)
+    goal = res.get("goal") if res else None
+    plan = request_goal.plan_of(msgs)
     act = activity(run, run.get("kind") == "answers") if phase == "running" \
         else None
     cost, turns = total_cost(st)
@@ -951,6 +985,10 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
     else:
         nxt = ""
     undo_m = _latest(msgs, "undo")
+    if phase in ("done", "sent", "closed") and (goal or plan) and \
+            req["status"] != "declined":
+        nxt = request_goal.next_text(goal, plan,
+                                     undo_m["data"] if undo_m else None)
     n_tasks = sum(1 for t in tasks if t["exists"])
     waiting = None
     if phase not in ("running", "waiting") and \
@@ -960,11 +998,15 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
                    "since": request_waiting.since(req, msgs)}
     return {
         "request": req, "phase": phase,
-        "label": _label(phase, res, req, n_tasks, failure, act),
+        "label": _label(phase, res, req, n_tasks, failure, act, plan, msgs),
         "activity": act, "questions": questions, "result": res,
+        "goal": goal,
+        "plan": request_goal.plan_view(plan, tasks, conn, project),
         "tasks": tasks, "failure": failure, "next": nxt,
         "undo": undo_m["data"] if undo_m else None,
-        "can_undo": any(t.get("undoable") for t in tasks),
+        "can_undo": any(t.get("undoable") for t in tasks) or (
+            phase not in ("running", "waiting") and
+            request_goal.can_withdraw(req, goal, plan, msgs)),
         "can_retry": phase == "failed" or (phase == "sent" and not run),
         "rounds_used": used, "rounds_left": max(0, MAX_ROUNDS - used),
         "pm_replies": [{"body": m["body"], "created": m["created"]}
@@ -992,6 +1034,7 @@ def row(v):
             "understood": res.get("understood", ""),
             "instructions": res.get("instructions", []),
             "answer": res.get("answer", ""),
+            "goal": v["goal"], "plan": v["plan"],
             "failure": (v["failure"] or {}).get("message"),
             "pm_replied": bool(v["pm_replies"]),
             "pm_heard": v["pm_heard"],
@@ -1021,14 +1064,25 @@ def waiting_views(conn, project, hint=None, db_path=None):
 
 
 def waiting_summary(conn, project, hint=None, db_path=None):
-    """``{count, ids, requests: [{id, reason, since, body}]}`` for
-    ``pm status`` and ``pm orient``."""
+    """``{count, ids, requests: [{id, reason, since, body, goal}]}`` for
+    ``pm status`` and ``pm orient`` (``goal``: a goal to plan as a sprint,
+    or None)."""
     vs = waiting_views(conn, project, hint, db_path)
     return {"count": len(vs), "ids": [v["request"]["id"] for v in vs],
             "requests": [{"id": v["request"]["id"],
                           "reason": v["pm_waiting"]["reason"],
                           "since": v["pm_waiting"]["since"],
-                          "body": v["request"]["body"][:200]} for v in vs]}
+                          "body": v["request"]["body"][:200],
+                          "goal": v["goal"] if not v["plan"] else None}
+                         for v in vs]}
+
+
+def goals_to_plan(conn, project, hint=None, db_path=None):
+    """Goal requests the PM has not planned yet, acknowledged or not
+    (:func:`pmtool.request_goal.goals_to_plan`), oldest first."""
+    views = [view(conn, project, r["id"], hint, db_path)
+             for r in reversed(rs.list_requests(conn, project, "new"))]
+    return request_goal.goals_to_plan(conn, project, views)
 
 
 def submit(conn, project, body, hint=None, db_path=None, assistant=True,

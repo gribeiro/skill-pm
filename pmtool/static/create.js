@@ -14,7 +14,7 @@
 // The dialog is outside #board, so polls never touch what is typed in it.
 import {
   $, ALL, NO_SPRINT, OWNERS, PRIORITIES, SPRINT_PREFIX, SUPERVISOR, api, boardEl,
-  cssEscape, enc, feature, findTask, showNotice, state, ui
+  cssEscape, enc, errorText, feature, findTask, showNotice, state, ui
 } from "/core.js";
 import { announce } from "/keys.js";
 
@@ -235,8 +235,7 @@ function submit() {
     if (err.status === 405) {
       generalError("The board server is out of date and can't create tasks; run pm serve --ensure, then try again.");
     } else {
-      // No answer (api.js: err.network): its sentence says it all.
-      generalError(err.network ? err.message : "Couldn't create the task: " + err.message);
+      generalError(errorText("Couldn't create the task: ", err));
     }
     save.focus();
   });

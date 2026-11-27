@@ -7,7 +7,7 @@
 // ui.renderRelations), each with add and remove controls; adding opens a
 // task picker (relation-picker.js). Writes go to /api/relations/...
 import {
-  $, api, boardEl, el, enc, eventKind, feature, findTask, refresh, showNotice, state, ui
+  $, api, boardEl, el, enc, errorText, eventKind, feature, findTask, refresh, showNotice, state, ui
 } from "/core.js";
 import { item } from "/deps.js";
 import { announce } from "/keys.js";
@@ -353,7 +353,7 @@ function write(b, method, path, body, done, onFail) {
   }, function (err) {
     if (onFail && onFail(err)) return;
     showError(err.message);
-    showNotice("Couldn't change the links: " + err.message);
+    showNotice(errorText("Couldn't change the links: ", err));
   });
 }
 

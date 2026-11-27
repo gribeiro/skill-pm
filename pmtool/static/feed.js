@@ -298,7 +298,7 @@ function load() {
   }, function (err) {
     if (loadedFor !== p) return;
     loadedFor = null; // retry on the next render
-    list.replaceChildren(el("li", "muted feed-empty", "Couldn't load activity: " + err.message));
+    list.replaceChildren(el("li", "muted feed-empty", err.network ? err.message : "Couldn't load activity: " + err.message));
   });
 }
 
