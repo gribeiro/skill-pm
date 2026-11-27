@@ -9,6 +9,9 @@
 //   - a "Filters" disclosure folds the project, squad and sprint pickers and
 //     the search row (app.css shows them while header.top has .filters-open);
 //   - the sprint strip is one line until tapped.
+// The Filters button (and the Activity icon) also show from 641 to 1023 px,
+// where the pickers fold into the same disclosure (FOLD_QUERY;
+// css/560-header-tablet.css lays it out there).
 // (needs.js caps the needs-you strip itself, at every width.)
 // It needs no hooks in other modules: like filter.js, it watches #board
 // with a MutationObserver. app.js calls bindPhone() once.
@@ -16,6 +19,7 @@ import { $, ALL, LANES, SPRINT_PREFIX, boardEl, cssEscape, el, feature, state } 
 import { filters } from "/filter.js";
 
 export var PHONE_QUERY = "(max-width: 640px)";
+export var FOLD_QUERY = "(max-width: 1023px)";
 export var SHORT_LABEL = { backlog: "Backlog", in_progress: "Doing", review: "Review",
                            blocked: "Blocked", done: "Done" };
 // Lanes tried for the initial lane, in order; Backlog when all are empty.
@@ -23,6 +27,7 @@ export var INITIAL_ORDER = ["in_progress", "review", "blocked", "done"];
 var SVG = "http://www.w3.org/2000/svg";
 
 var mq = window.matchMedia ? window.matchMedia(PHONE_QUERY) : null;
+var foldMq = window.matchMedia ? window.matchMedia(FOLD_QUERY) : null;
 var head = document.querySelector("header.top");
 var strip = $("sprint-strip");
 var laneBar, filtersBtn, filtersCount, sprintBtn, feedIcon;
@@ -36,6 +41,7 @@ var emptyGen = null, emptyTasks = null; // an empty task list seen for this gen
 var sprintOpen = false;
 
 function phone() { return !!mq && mq.matches; }
+function folded() { return !!foldMq && foldMq.matches; }
 
 // The first non-empty lane of INITIAL_ORDER, else Backlog. counts: status -> n.
 export function initialLane(counts) {
@@ -228,11 +234,13 @@ export function activeFilterCount(f, squad, sprint, sprintDefault) {
 }
 
 function renderFiltersButton() {
-  filtersBtn.hidden = !phone();
+  filtersBtn.hidden = !folded();
   // Only the board's: other pages (/squads, /inbox, ...) hide the pickers
   // and the filter row. "Show closed" is a display choice, not a filter: the
   // Done lane's note says what it hides (board-closed-leftovers).
-  var n = phone() && state.view === "board" ? activeFilterCount(filters, state.squad,
+  // From 641 px the search row stays out of the disclosure: count the picks.
+  var f = phone() ? filters : { q: "", pri: [], owner: [], label: "" };
+  var n = folded() && state.view === "board" ? activeFilterCount(f, state.squad,
     state.sprints.length ? state.sprint : ALL, state.sprints.length ? defaultSprint() : ALL) : 0;
   filtersCount.hidden = !n;
   filtersCount.textContent = n ? String(n) : "";
@@ -291,8 +299,8 @@ function buildSprintButton() {
 // ------------------------------------------------------------ wiring
 
 function sync() {
-  if (!phone()) setFiltersOpen(false);
-  feedIcon.toggleAttribute("hidden", !phone());
+  if (!folded()) setFiltersOpen(false);
+  feedIcon.toggleAttribute("hidden", !folded());
   renderSprintStrip();
   afterBoard();
 }
@@ -310,8 +318,10 @@ export function bindPhone() {
   boardEl.addEventListener("touchstart", function () { touching = true; jumping = null; }, { passive: true });
   boardEl.addEventListener("touchend", function () { touching = false; }, { passive: true });
   boardEl.addEventListener("touchcancel", function () { touching = false; }, { passive: true });
-  if (mq.addEventListener) mq.addEventListener("change", sync);
-  else if (mq.addListener) mq.addListener(sync);
+  [mq, foldMq].forEach(function (q) {
+    if (q.addEventListener) q.addEventListener("change", sync);
+    else if (q.addListener) q.addListener(sync);
+  });
   sync();
 }
 
