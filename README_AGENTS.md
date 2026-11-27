@@ -810,6 +810,8 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
+- `docs/db-spike.md`: spike on whether SQLite is good enough or the store should move to Postgres (decision: stay on SQLite), with the measurements and follow-up tasks.
+- `scripts/spike/db_bench.py`: that spike's throwaway benchmark (store sizes, board and `pm status` query costs, write contention, claim races); it refuses the real database.
 - `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).
 - `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points), `authoring.md` (how to write one) and `core-wiring.md` (the plugin board's core wiring).
 - `docs/design/`: the board's visual direction: `direction.md` (what the design is and why, the token system, component rules) and `shots/` (before and after screenshots).
