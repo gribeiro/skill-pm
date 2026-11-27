@@ -5,6 +5,7 @@ window size first."""
 
 import json
 import os
+import re
 import time
 import unittest
 
@@ -17,6 +18,158 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SHOWN = "(s => { const n = document.querySelector(s); return !!n && n.getClientRects().length > 0; })(%s)"
 RECT = "(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })(%s)"
+
+
+# ------------------------------------------------------------ README_AGENTS.md's keyboard shortcuts
+
+STOP = {"the", "and", "a", "an", "or", "to", "of", "in", "on", "its", "it", "for", "with", "then", "that", "this",
+        "you", "your", "one", "all", "them", "is", "are", "by", "at", "as", "from", "there", "same", "what"}
+NAMES = {"⌘": "cmd", "command": "cmd", "escape": "esc", "control": "ctrl"}
+KEYWORDS = {"esc", "enter", "space", "tab", "home", "end", "shift", "ctrl", "cmd", "alt", "menu", "f10",
+            "←", "→", "↑", "↓"}
+
+
+def _key(k):
+    k = k.strip().lower()
+    return NAMES.get(k, k)
+
+
+def shortcut_rows():
+    """[(section, [key, ...], meaning)] for every <dt>/<dd> of the
+    shortcuts dialog (static/shortcuts/*.html)."""
+    import html as h
+    from pmtool import board_assets
+    from pmtool.plugins.keys import DT_RE, KBD_RE, _text
+    out = []
+    for _, title, entries in board_assets.shortcut_sections(board_assets.STATIC_DIR):
+        for line in entries:
+            m = DT_RE.match(line)
+            if m:
+                keys = [_key(h.unescape(k)) for k in KBD_RE.findall(m.group(1))]
+                out.append((_text(title), keys, _text(m.group(2))))
+    return out
+
+
+def readme_section():
+    with open(os.path.join(ROOT, "README_AGENTS.md"), encoding="utf-8") as f:
+        text = f.read()
+    start = text.index("### Keyboard shortcuts")
+    return text[start:text.index("\n### ", start + 1)]
+
+
+def _tokens(text):
+    """The keys named in backticks in `text`."""
+    out = set()
+    for span in re.findall(r"`([^`]+)`", text):
+        if span == "/":
+            out.add("/")
+            continue
+        for part in re.split(r"[+/\s–-]+", span):
+            if not part:
+                continue
+            if part.startswith("⌘") and len(part) > 1:
+                out.update(("cmd", part[1:].lower()))
+            else:
+                out.add(_key(part))
+    return out
+
+
+def readme_clauses(section=None):
+    """[(keys, words, lead key, text)] for each clause (split at ';' and
+    sentence ends) of each bullet of README_AGENTS.md's Keyboard shortcuts
+    section; the lead key is the single key a clause starts with ("`C`
+    opens ...")."""
+    out = []
+    for bullet in re.findall(r"^- (.*)$", section or readme_section(), flags=re.M):
+        for clause in re.split(r";\s|\.\s(?=[A-Z`])", bullet):
+            lead = re.match(r"^(?:\*\*[^*]*\*\*[^`]*)?`([^`]+)` (?=[a-z])(?!then\b)", clause)
+            out.append((_tokens(clause), set(re.findall(r"[a-z0-9]+", clause.lower())),
+                        {_key(lead.group(1))} if lead and len(lead.group(1)) == 1 else set(), clause))
+    return out
+
+
+def _meaning(dd):
+    """The significant words of the dialog's one-line meaning, up to the
+    first bracket, colon or semicolon."""
+    lead = re.split(r"[(:;]", dd)[0]
+    return [w for w in re.findall(r"[a-z0-9]+", lead.lower()) if len(w) >= 3 and w not in STOP]
+
+
+def _has(words, w):
+    return any(x[:5] == w[:5] if len(w) >= 5 else x == w or x.startswith(w) for x in words)
+
+
+def row_problems(row, clauses):
+    """None when a clause names every key of the row and at least half of
+    the words of its meaning; else what is missing."""
+    section, keys, dd = row
+    want = _meaning(dd)
+    best = None
+    for tokens, words, _, _ in clauses:
+        if not set(keys) <= tokens:
+            continue
+        hit = sum(1 for w in want if _has(words, w))
+        if 2 * hit >= len(want):
+            return None
+        best = max(best or 0, hit)
+    return "%s: %s %r (%s)" % (section, "+".join(keys), dd, "keys not named in one clause" if best is None else
+                                "meaning not there")
+
+
+def clause_problems(rows, clauses):
+    """README clauses that start with keys the dialog lists (exactly those
+    keys on one of its rows) but say something none of those rows says."""
+    out = []
+    for _, words, lead, clause in clauses:
+        same = [r for r in rows if lead and set(r[1]) == lead]
+        if same and not any(2 * sum(1 for w in _meaning(r[2]) if _has(words, w)) >= len(_meaning(r[2])) for r in same):
+            out.append(clause)
+    return out
+
+
+def stale_keys(rows, section=None):
+    """Keys README_AGENTS.md's section names that the dialog doesn't."""
+    known = set()
+    for _, keys, _ in rows:
+        known.update(keys)
+    named = set()
+    for span in re.findall(r"`([^`]+)`", section or readme_section()):
+        parts = [p for p in re.split(r"[+/\s–-]+", span) if p]
+        if parts and all(len(p) == 1 or _key(p) in KEYWORDS or (p.startswith("⌘") and len(p) == 2) for p in parts):
+            named |= _tokens("`%s`" % span)
+    return sorted(named - known)
+
+
+class TestReadmeShortcutsAgreeWithTheDialog(unittest.TestCase):
+    """README_AGENTS.md's Keyboard shortcuts and the board's shortcuts dialog
+    (static/shortcuts/*.html) can't drift: every dialog row's keys are named
+    in one README clause with at least half the words of its one-line
+    meaning; a README clause starting with a key the dialog lists says what
+    the dialog says; and the README names no key the dialog doesn't."""
+
+    def setUp(self):
+        self.rows = shortcut_rows()
+        self.assertGreater(len(self.rows), 50)
+
+    def test_every_dialog_row_is_in_the_readme(self):
+        clauses = readme_clauses()
+        self.assertEqual([p for p in (row_problems(r, clauses) for r in self.rows) if p], [])
+
+    def test_readme_clauses_say_what_the_dialog_says(self):
+        self.assertEqual(clause_problems(self.rows, readme_clauses()), [])
+
+    def test_no_key_the_dialog_does_not_list(self):
+        self.assertEqual(stale_keys(self.rows), [])
+
+    def test_one_anywhere_bullet(self):
+        self.assertEqual(readme_section().count("- **Anywhere:**"), 1)
+
+    def test_catches_drift(self):
+        old = readme_section() + "\n- **Anywhere:** `C` opens the New task form; `Y` yanks the card.\n"
+        self.assertEqual(clause_problems(self.rows, readme_clauses(old)), ["**Anywhere:** `C` opens the New task form"])
+        self.assertEqual(stale_keys(self.rows, old), ["y"])
+        gone = [r for r in self.rows if r[1] == ["m"]][0]
+        self.assertIsNotNone(row_problems(gone, readme_clauses(readme_section().replace("`M`", "`W`"))))
 
 
 # ------------------------------------------------------------ Simple view and hidden controls
