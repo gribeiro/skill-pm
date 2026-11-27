@@ -14,12 +14,15 @@
 //     its items' sizes and rows, 16 px to spare and no overflow with it,
 //     measured after every render and resize (the current page's link is
 //     tried first). Otherwise it is hidden and "Go to <title>" in the
-//     command menu is the way there;
+//     command menu is the way there. On a phone (640 px and less) it is
+//     never in the row (css/640-plugin-nav-phone.css): it is a row of the
+//     Filters disclosure instead, with Inbox, Insights and Settings;
 //   - opened directly (address bar, reload) a plugin page shows "Loading…"
 //     until its plugin mounts, and says so if it never does.
 import { $, ALL, el, feature, state } from "/core.js";
 import { applyRoute, dropPageRoute, go, pagePath, pageRoute, pageView, parseRoute, routeUrl } from "/route.js";
 import { registerCommand } from "/cmdk.js";
+import { PHONE_QUERY } from "/phone.js";
 
 var PATH_RE = /^\/[a-z][a-z0-9-]{0,31}$/;
 var SPARE = 16;           // px the header row keeps free with a plugin link
@@ -120,9 +123,11 @@ function render() {
   if (cur) document.title = str(cur.spec.title) + " · ServicePM";
   links.forEach(function (n) {
     var c = cur && cur.path === n.href ? "page" : "false";
-    if (n.a.getAttribute("aria-current") !== c) n.a.setAttribute("aria-current", c);
     var href = pages[n.href] ? routeUrl(pages[n.href].view) : n.href;
-    if (n.a.getAttribute("href") !== href) n.a.setAttribute("href", href);
+    [n.a, n.row].forEach(function (a) {
+      if (a.getAttribute("aria-current") !== c) a.setAttribute("aria-current", c);
+      if (a.getAttribute("href") !== href) a.setAttribute("href", href);
+    });
   });
   fit();
 }
@@ -140,7 +145,16 @@ export function addNavLink(plugin, spec) {
   a.setAttribute("aria-current", "false");
   var nav = document.querySelector("header.top nav.views");
   if (nav) nav.append(a);
-  var n = { plugin: plugin, spec: spec, href: href.replace(/[?#].*$/, ""), a: a };
+  // The phone's Filters row (before Settings, as Insights's).
+  var row = el("a", "plugin-nav-row");
+  row.href = href;
+  row.dataset.route = "";
+  row.dataset.plugin = plugin;
+  row.setAttribute("aria-current", "false");
+  row.append(pageIcon(), el("span", null, title));
+  var gear = $("settings-open"), bar = document.querySelector("header.top .bar");
+  if (gear && gear.parentNode === bar) gear.before(row); else if (bar) bar.append(row);
+  var n = { plugin: plugin, spec: spec, href: href.replace(/[?#].*$/, ""), a: a, row: row };
   links.push(n);
   render();
   return function () {
@@ -148,8 +162,25 @@ export function addNavLink(plugin, spec) {
     if (i < 0) return;
     links.splice(i, 1);
     a.remove();
+    row.remove();
     fitSoon();
   };
+}
+
+// A page, in the header icons' style (16 px, 1.5 px strokes).
+function pageIcon() {
+  var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
+  [["width", "16"], ["height", "16"], ["viewBox", "0 0 16 16"], ["aria-hidden", "true"], ["focusable", "false"],
+   ["class", "header-icon"]].forEach(function (x) { svg.setAttribute(x[0], x[1]); });
+  p.setAttribute("d", "M4 1.75h5.5L12.25 4.5v9.75h-8.5zM9.5 1.75V4.5h2.75M6 8h4M6 10.5h4");
+  svg.append(p);
+  return svg;
+}
+
+// The width the page must keep within: the layout viewport, not the page's
+// own width (on a phone's browser innerWidth grows with an overflowing row).
+function screenWidth() {
+  return Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth);
 }
 
 // The size and row of every shown header item but the views (whose width
@@ -170,7 +201,7 @@ function spare(bar) {
 }
 
 function fits(bar, base) {
-  if (document.documentElement.scrollWidth > window.innerWidth) return false;
+  if (document.documentElement.scrollWidth > screenWidth()) return false;
   var views = bar.querySelector("nav.views");
   if (views && base.views !== null && Math.abs(views.getBoundingClientRect().top - base.views) > 4) return false;
   var now = layout(bar);
@@ -187,9 +218,10 @@ export function fit() {
   var bar = document.querySelector("header.top .bar");
   if (!bar || !links.length) return;
   links.forEach(function (n) { n.a.classList.add("plugin-nav-nofit"); });
+  if (window.matchMedia && window.matchMedia(PHONE_QUERY).matches) return; // never in a phone's row
   var views = bar.querySelector("nav.views");
   var base = { items: layout(bar), spare: spare(bar), views: views ? views.getBoundingClientRect().top : null };
-  var overflowBefore = document.documentElement.scrollWidth > window.innerWidth;
+  var overflowBefore = document.documentElement.scrollWidth > screenWidth();
   var order = links.filter(function (n) { return n.a.getAttribute("aria-current") === "page"; })
     .concat(links.filter(function (n) { return n.a.getAttribute("aria-current") !== "page"; }));
   order.forEach(function (n) {

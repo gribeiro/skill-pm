@@ -274,6 +274,9 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
     return {"name": name, "goal": goal, "status": status,
             "supervisor": squad is None, "counts": counts,
             "open_total": len(tasks) - counts["done"],
+            # Done duplicates among the done (db.done_duplicate): the lanes
+            # keep them, progress leaves them out (board_rows).
+            "duplicates": sum(1 for t in tasks if db.done_duplicate(t)),
             "needs_you": len(needs),
             "needs_you_tasks": [t["slug"] for t in needs],
             "escalations": len(escalations),
@@ -463,8 +466,9 @@ def board_rows(conn, project, sprint="*"):
     for row in rollup(conn, project, sprint=sprint, ttl=LIVENESS_TTL):
         row = dict(row)
         row["squad"] = None if row["supervisor"] else records.get(row["name"])
-        row["total"] = sum(row["counts"].values())
-        row["done"] = row["counts"].get("done", 0)
+        # Progress: done duplicates left out, as every count but the lanes.
+        row["total"] = sum(row["counts"].values()) - row["duplicates"]
+        row["done"] = row["counts"].get("done", 0) - row["duplicates"]
         row["running"] = [
             {k: titles[s].get(k) for k in ("slug", "title", "owner", "branch")}
             for s in row["in_progress"] if s in titles]
