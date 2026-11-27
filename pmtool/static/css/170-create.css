@@ -16,8 +16,9 @@ dialog#create { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh -
 .create-confirm { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius); padding: var(--space-3); }
 .create-confirm p { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
 .create-confirm .row { margin-top: var(--space-2); }
-.create-actions { flex-wrap: wrap; margin-top: 0; padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); }
-.create-actions #create-hint { margin-left: auto; }
+/* Actions at the bottom right, primary last; the key hint on the left. */
+.create-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 0; padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); }
+.create-actions #create-hint { margin-right: auto; }
 /* The primary button: one per dialog or form, the accent fill. */
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: var(--weight-semibold); }
 button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); border-color: var(--fg); }
@@ -33,7 +34,6 @@ button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--f
   .create .controls { grid-template-columns: 1fr; }
   .create input[type="text"], .create select, .create textarea { font-size: var(--text-lg); min-height: 44px; }
   .create-actions button { min-height: 44px; }
-  .create-actions { justify-content: flex-start; }
   #create-hint { display: none; }
   .new-task-fab { position: fixed; z-index: var(--z-fab); right: var(--space-4); bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 48px; padding: 0 var(--space-4); border-radius: var(--radius-pill); font-size: var(--text-lg); font-weight: var(--weight-semibold); background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-3); }
   .new-task-fab span { font-size: var(--text-2xl); line-height: 1; }
