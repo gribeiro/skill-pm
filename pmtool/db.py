@@ -4,11 +4,16 @@ All public functions return plain dicts / lists of dicts.
 Every write function logs an event in the same transaction and commits.
 """
 
+import contextlib
+import functools
+import itertools
 import json
 import os
 import pathlib
 import re
 import sqlite3
+import threading
+import time
 from datetime import datetime, timezone
 
 from pmtool import text_mask
@@ -552,15 +557,184 @@ def db_path():
     return pathlib.Path.home() / ".claude" / "pm" / "pm.db"
 
 
+class Connection(sqlite3.Connection):
+    """What :func:`connect` returns: a plain ``sqlite3.Connection``, except
+    that a ``with conn:`` block run inside :func:`write_tx` is a savepoint
+    of that transaction instead of a commit (outside one it commits or
+    rolls back as usual). So a store function that writes in ``with
+    conn:`` can be called inside a ``write_tx`` and stays part of it."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pm_tx_depth = 0   # write_tx blocks open on this connection
+        self._pm_blocks = []   # per open ``with conn:``: savepoint or None
+
+    def __enter__(self):
+        name = None
+        if self.pm_tx_depth and self.in_transaction:
+            name = _savepoint(self)
+        self._pm_blocks.append(name)
+        return super().__enter__()
+
+    def __exit__(self, exc_type, exc, tb):
+        name = self._pm_blocks.pop() if self._pm_blocks else None
+        if name is None:
+            return super().__exit__(exc_type, exc, tb)
+        _end_savepoint(self, name, exc_type is None)
+        return False
+
+
+_SAVEPOINTS = itertools.count(1)
+
+
+def _savepoint(conn):
+    name = "pm_sp_%d" % next(_SAVEPOINTS)
+    conn.execute("SAVEPOINT " + name)
+    return name
+
+
+def _end_savepoint(conn, name, ok):
+    if not conn.in_transaction:
+        return  # committed under us (a plain sqlite3 connection)
+    if not ok:
+        conn.execute("ROLLBACK TO " + name)
+    conn.execute("RELEASE " + name)
+
+
+class Conflict(ValueError):
+    """A conditional write lost: the row is no longer in the state the
+    caller expected (another process changed it first). Nothing was
+    written and no event was logged."""
+
+
+@contextlib.contextmanager
+def write_tx(conn):
+    """One write transaction for a read and the writes that depend on it.
+
+    Outside a transaction it runs ``BEGIN IMMEDIATE``: the database's write
+    lock is taken (waiting up to the busy timeout) before the block reads
+    anything, so no other process can write between the block's reads and
+    its writes. It commits when the block ends and rolls back if it raises.
+
+    Nesting: inside a transaction that is already open (an outer
+    ``write_tx``, or a transaction the caller began), the block is a
+    savepoint of it. An error inside rolls back only the block's own writes
+    (and re-raises); the outermost transaction commits. On a
+    :class:`Connection` (every :func:`connect`), ``with conn:`` blocks
+    inside are savepoints too, so the store functions that use them can be
+    called in a ``write_tx``. Joining a deferred transaction that has only
+    read so far does not take the lock early: if another process wrote
+    since, the first write fails with "database is locked" (it never writes
+    over a newer row). See docs/storage.md, "Making a claim atomic"."""
+    if conn.in_transaction:
+        name = _savepoint(conn)
+        _tx_depth(conn, 1)
+        try:
+            yield conn
+        except BaseException:
+            _end_savepoint(conn, name, False)
+            raise
+        else:
+            _end_savepoint(conn, name, True)
+        finally:
+            _tx_depth(conn, -1)
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    _tx_depth(conn, 1)
+    try:
+        yield conn
+    except BaseException:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    else:
+        try:
+            conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+    finally:
+        _tx_depth(conn, -1)
+
+
+def _tx_depth(conn, step):
+    if isinstance(conn, Connection):
+        conn.pm_tx_depth += step
+
+
+def atomic(fn):
+    """Decorator: run ``fn(conn, ...)`` inside :func:`write_tx` on its
+    first argument."""
+    @functools.wraps(fn)
+    def wrapper(conn, *args, **kwargs):
+        with write_tx(conn):
+            return fn(conn, *args, **kwargs)
+    return wrapper
+
+
+# Connection settings; docs/storage.md, "Connection settings", says why.
+BUSY_TIMEOUT_S = 10.0      # how long a writer waits for the write lock
+OPTIMIZE_EVERY_S = 3600.0  # the board server's PRAGMA optimize: hourly
+OPTIMIZE_BUSY_MS = 100     # optimize gives up rather than wait longer
+OPTIMIZE_ANALYSIS_LIMIT = 400  # rows ANALYZE samples per index
+
+
 def connect(path=None):
+    """Open the store (default :func:`db_path`) and migrate it. WAL
+    journal, ``synchronous = NORMAL`` (under WAL only), foreign keys on,
+    a busy timeout of :data:`BUSY_TIMEOUT_S`; a :class:`Connection`."""
     p = pathlib.Path(path).expanduser() if path is not None else db_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(p), timeout=10)
+    conn = sqlite3.connect(str(p), timeout=BUSY_TIMEOUT_S,
+                           factory=Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
+    mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+    if str(mode).lower() == "wal":
+        # Safe with WAL: a power cut can lose the last commits, never
+        # corrupt the file. Without WAL it keeps the default (FULL).
+        conn.execute("PRAGMA synchronous = NORMAL")
     migrate(conn)
     return conn
+
+
+_optimized = {"at": None}
+_optimize_lock = threading.Lock()
+
+
+def optimize(conn, every=None):
+    """``PRAGMA optimize`` on ``conn`` before it is closed: SQLite runs
+    ANALYZE (sampling :data:`OPTIMIZE_ANALYSIS_LIMIT` rows) only on tables
+    whose statistics are missing or stale, usually nothing. ``every``:
+    seconds; run it only once that long has passed since this process
+    first asked (or last ran it), so a short-lived process never does.
+    Never raises and never waits more than :data:`OPTIMIZE_BUSY_MS` for
+    the lock. Returns whether it ran."""
+    if conn.in_transaction:
+        return False
+    if every is not None:
+        with _optimize_lock:
+            now_s = time.monotonic()
+            last = _optimized["at"]
+            if last is None or now_s - last < every:
+                if last is None:
+                    _optimized["at"] = now_s
+                return False
+            _optimized["at"] = now_s
+    try:
+        busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        conn.execute("PRAGMA busy_timeout = %d" % OPTIMIZE_BUSY_MS)
+        try:
+            conn.execute("PRAGMA analysis_limit = %d"
+                         % OPTIMIZE_ANALYSIS_LIMIT)
+            # 0x10002: also tables this connection didn't use (3.46+).
+            conn.execute("PRAGMA optimize = 0x10002").fetchall()
+        finally:
+            conn.execute("PRAGMA busy_timeout = %d" % busy)
+    except sqlite3.Error:
+        return False
+    return True
 
 
 def migrate(conn):
@@ -953,8 +1127,20 @@ def list_tasks(conn, project=None, status=None, labels=None):
     return out
 
 
+def _task_changes(current, fields):
+    changes = {}
+    for k, v in fields.items():
+        old = current[k]
+        if k == "depends_on":
+            if sorted(old) != sorted(v):
+                changes[k] = {"old": old, "new": sorted(v)}
+        elif old != v:
+            changes[k] = {"old": old, "new": v}
+    return changes
+
+
 def update_task(conn, project, slug, on_change=None, log_extra=None,
-                writer=None, **fields):
+                writer=None, expect_status=None, **fields):
     """Change a task's fields and log its status/update event.
     ``on_change(conn, task_id, changes)``: called inside the same
     transaction when something changed (``changes``: ``{field: {old,
@@ -962,7 +1148,17 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
     ``log_extra``: keys added to the status/update event's data (e.g.
     ``via: "board_edit"`` when a board edit logs its own event next).
     ``writer``: who wrote the title, detail and notes
-    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    (:mod:`pmtool.text_mask`; None: an agent, masked).
+    ``expect_status``: a claim. The change is made only if the task's
+    status is still this one when the write lock is held (a conditional
+    ``UPDATE ... WHERE status = ?`` in :func:`write_tx`); otherwise it
+    raises :class:`Conflict` and writes nothing, so of several processes
+    claiming one task exactly one wins and logs the event.
+
+    The task is read again and compared inside the write transaction, so
+    the event's ``from`` and ``changes`` are the row as it was replaced."""
+    if expect_status is not None:
+        _check_enum("status", expect_status)
     unknown = set(fields) - set(TASK_FIELDS)
     if unknown:
         raise ValueError("unknown task field(s): %s"
@@ -991,26 +1187,33 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
     if "sprint" in fields and fields["sprint"] != current["sprint"]:
         fields["sprint"] = _check_task_sprint(conn, project, fields["sprint"])
 
-    changes = {}
-    for k, v in fields.items():
-        old = current[k]
-        if k == "depends_on":
-            if sorted(old) != sorted(v):
-                changes[k] = {"old": old, "new": sorted(v)}
-        elif old != v:
-            changes[k] = {"old": old, "new": v}
-    if not changes:
-        return current
+    if expect_status is None and not _task_changes(current, fields):
+        return current  # nothing to write: no lock taken
 
-    tid = current["id"]
-    cols = [k for k in changes if k != "depends_on"]
-    with conn:
-        conn.execute(
-            "UPDATE tasks SET %s WHERE id = ?"
-            % ", ".join(["updated = ?"] + ["%s = ?" % k for k in cols]),
-            [now()] + [json.dumps(fields[k]) if k == "labels" else fields[k]
-                       for k in cols] + [tid],
-        )
+    with write_tx(conn):
+        # Again under the write lock: what the row is now, not before.
+        current = get_task(conn, project, slug)
+        if current is None:
+            raise KeyError("no task %r in project %r" % (slug, project))
+        if expect_status is not None and current["status"] != expect_status:
+            raise Conflict("task %r is %s, not %s: it changed before this "
+                           "write (nothing was written)"
+                           % (slug, current["status"], expect_status))
+        changes = _task_changes(current, fields)
+        if not changes:
+            return current
+        tid = current["id"]
+        cols = [k for k in changes if k != "depends_on"]
+        sql = ("UPDATE tasks SET %s WHERE id = ?"
+               % ", ".join(["updated = ?"] + ["%s = ?" % k for k in cols]))
+        args = ([now()] + [json.dumps(fields[k]) if k == "labels"
+                           else fields[k] for k in cols] + [tid])
+        if expect_status is not None:
+            sql += " AND status = ?"
+            args.append(expect_status)
+        if conn.execute(sql, args).rowcount != 1 and expect_status:
+            raise Conflict("task %r is no longer %s (nothing was written)"
+                           % (slug, expect_status))
         if "depends_on" in changes:
             _set_deps(conn, project, slug, fields["depends_on"])
         if "status" in changes:
@@ -1190,6 +1393,7 @@ def sprint_scope(conn, project, sprint=None):
     return _require_sprint(conn, project, sprint)["name"]
 
 
+@atomic
 def add_sprint(conn, project, name, goal="", position=None, writer=None):
     """Add a planned sprint. ``writer``: who wrote the goal
     (:mod:`pmtool.text_mask`; None: an agent, masked)."""
@@ -1237,6 +1441,7 @@ def active_sprint(conn, project):
         " ORDER BY position, id LIMIT 1", (project,)).fetchone())
 
 
+@atomic
 def start_sprint(conn, project, name):
     """Make ``name`` the active sprint; only one may be active at a time."""
     s = _require_sprint(conn, project, name)
@@ -1383,6 +1588,7 @@ def _retro(conn, project, sprint, tasks):
                                  if cycles else None)}
 
 
+@atomic
 def close_sprint(conn, project, name, carry_to=None):
     """Close a sprint, move its unfinished tasks on, and return the retro.
 

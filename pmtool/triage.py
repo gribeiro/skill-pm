@@ -264,6 +264,7 @@ def _free_slug(conn, project, base):
     return slug
 
 
+@db.atomic
 def accept(conn, project, item_id, slug=None, title=None, detail=None,
            priority=None, sprint=None, labels=None, parent=None, by="pm",
            writer=None):
@@ -319,6 +320,7 @@ def accept(conn, project, item_id, slug=None, title=None, detail=None,
             "task": db.get_task(conn, project, t["slug"])}
 
 
+@db.atomic
 def decline(conn, project, item_id, reason, by="pm", writer=None):
     """Decline the item; ``reason`` is required. Returns the item.
     ``writer``: who wrote the reason (:mod:`pmtool.text_mask`)."""
@@ -335,6 +337,7 @@ def decline(conn, project, item_id, reason, by="pm", writer=None):
     return get_item(conn, project, item["id"])
 
 
+@db.atomic
 def duplicate(conn, project, item_id, task_slug, by="pm", writer=None):
     """Mark the item a duplicate of task ``task_slug``. While that task is
     open (not done), the item's detail is added to it as a comment by
@@ -412,6 +415,7 @@ def parse_until(conn, project, text, now=None):
     return _fmt_ts(dt)
 
 
+@db.atomic
 def snooze(conn, project, item_id, until, by="pm"):
     """Snooze the item until ``until`` (see :func:`parse_until`; a stored
     value from it is accepted as is). Returns the item."""
@@ -426,6 +430,7 @@ def snooze(conn, project, item_id, until, by="pm"):
     return get_item(conn, project, item["id"])
 
 
+@db.atomic
 def reopen(conn, project, item_id, by="pm"):
     """Put the item back to ``new``. An accepted item whose task still
     exists can't be reopened (work on the task, or drop it first)."""
