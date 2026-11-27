@@ -4,7 +4,13 @@ The items come from :mod:`pmtool.inbox_feed` (the same function as ``GET
 /api/inbox``), so the CLI and the board agree; read and snooze state is the
 database's (:mod:`pmtool.inbox`)::
 
-    pm inbox [--unread] [--snoozed] [--limit N] [--json]
+    pm inbox [--unread] [--snoozed] [--tasks] [--limit N] [--json]
+
+It prints the board's sections: Waiting on you, Failures and QA bugs,
+Results (one roll-up per sprint for merged tasks), then the summary line
+of everything else. ``--json``: ``{sections: [{id, title, count, unread,
+items}], summary: {total, days, counts, text, title}, waiting, items,
+unread, ...}`` (see ``inbox_feed.inbox``)
     pm inbox read KEY|--all [--unread]
     pm inbox snooze KEY --until TIME|--until-change|--clear
     pm inbox seen
@@ -22,32 +28,46 @@ def _project(ctx):
     return ctx.project
 
 
-def fmt_item(i):
+def _snoozed(i):
+    if not i["snoozed"]:
+        return ""
+    return "  (snoozed%s)" % (
+        "" if i["snoozed_until"] == inbox_feed.UNTIL_CHANGE
+        else " until " + i["snoozed_until"])
+
+
+def fmt_item(i, members=False):
     mark = "*" if i["unread"] else " "
-    head = "%s %s  %s" % (mark, i["time"], i["title"])
-    if i["snoozed"]:
-        head += "  (snoozed%s)" % (
-            "" if i["snoozed_until"] == inbox_feed.UNTIL_CHANGE
-            else " until " + i["snoozed_until"])
-    return "%s\n    %s\n    key: %s" % (head, i["summary"], i["key"])
+    title = i["title"]
+    if i.get("new_count"):
+        title += " (%d new)" % i["new_count"]
+    head = "%s %s  %s%s" % (mark, i["time"], title, _snoozed(i))
+    out = "%s\n    %s\n    key: %s" % (head, i["summary"], i["key"])
+    for m in (i.get("members") or ()) if members else ():
+        out += "\n      %s %s%s" % (m["task"], m["title"],
+                                     "  (warnings)" if m["warnings"] else "")
+    return out
 
 
 def cmd_list(ctx, args):
     p = _project(ctx)
     data = inbox_feed.inbox(ctx.conn, p, unread=args.unread,
                             limit=args.limit, snoozed=args.snoozed)
-    lines = ["%d unread, %d need you%s" % (
-        data["unread"], data["needs_you"],
+    lines = ["%d waiting on you, %d unread%s" % (
+        data["waiting"], data["unread"],
         ", %d snoozed" % data["snoozed"] if data["snoozed"] else "")]
-    for section, needs in (("Needs you", True), ("Updates", False)):
-        rows = [i for i in data["items"] if i["needs_you"] == needs]
-        if rows:
-            lines.append("")
-            lines.append(section + ":")
-            lines += [fmt_item(i) for i in rows]
-    if not data["items"]:
-        lines.append("Nothing here." if not args.unread
-                     else "Nothing unread.")
+    if not args.snoozed and not any(s["id"] == inbox_feed.WAITING
+                                    for s in data["sections"]):
+        lines += ["", "Nothing is waiting on you."]
+    for sec in data["sections"]:
+        lines += ["", "%s (%d):" % (sec["title"], sec["count"])]
+        lines += [fmt_item(i, args.tasks) for i in sec["items"]]
+    if not args.snoozed:
+        s = data["summary"]
+        lines += ["", "%s: %s" % (s["title"][0].upper() + s["title"][1:],
+                                  s["text"])]
+    elif not data["items"]:
+        lines.append("Nothing snoozed.")
     return data, "\n".join(lines)
 
 
@@ -111,6 +131,8 @@ def register(sub):
                    help="only unread items")
     p.add_argument("--snoozed", action="store_true",
                    help="only the snoozed items")
+    p.add_argument("--tasks", action="store_true",
+                   help="list the merged tasks under each sprint's roll-up")
     p.add_argument("--limit", type=int, default=inbox_feed.DEFAULT_LIMIT,
                    help="at most N items (default %(default)s)")
     isub = p.add_subparsers(dest="inbox_cmd", metavar="COMMAND")
@@ -119,7 +141,7 @@ def register(sub):
     rd.add_argument("key", nargs="?", help="the item's key (pm inbox shows "
                     "it)")
     rd.add_argument("--all", action="store_true",
-                    help="every item that isn't snoozed")
+                    help="every item that isn't snoozed or waiting on you")
     rd.add_argument("--unread", action="store_true",
                     help="mark unread instead")
     sn = cli.add_command(isub, "snooze", cmd_snooze, "hide an item until a "

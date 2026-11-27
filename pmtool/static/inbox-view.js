@@ -1,27 +1,36 @@
 // PM local board: the Inbox page (/inbox, a view like Squads and Settings;
-// inbox.js holds the data). Newest first, in two sections: "Needs you"
-// (waits on you now) and "Updates" (for your information). Each row: an
-// unread dot (with the word for screen readers, and a bold title), the
-// title, the Activity sentence of its newest event, when, and Read and
-// Snooze buttons. Rows are one roving Tab stop; keys while the page shows:
+// inbox.js holds the data, inbox-rows.js draws the rows). Three sections,
+// each a headed region shown only when it has items, newest first inside:
+// "Waiting on you", "Failures and QA bugs", "Results" (a roll-up per sprint
+// of merged tasks), then the summary line "N other updates". When nothing
+// waits on you, the page says so first. Rows are one roving Tab stop, in
+// visual order (the tasks of an open roll-up included); keys while the
+// page shows:
 //   J / K or Down / Up   next / previous row
-//   Enter                open the task's sheet (or the request) and mark it read
-//   E / Shift+E          mark read or unread / mark all read
+//   Enter / Space        open the task's sheet (or the request) and mark it
+//                        read; on a roll-up or the summary line, open or
+//                        close it in place
+//   E / Shift+E          mark read or unread / mark all read (not what
+//                        waits on you: that goes away when you act on it)
 //   H                    snooze: 1 hour, tomorrow morning, until it changes
-// Opening the page records "seen" but marks nothing read. Rows are kept
-// across polls (rebuilt only when their text changes), and so is the
-// selected row and focus. While it shows, html.view-inbox hides the board's
-// own parts (css/310-inbox.css).
-import { ALL, ago, el, feature, findTask, go, state, ui, when } from "/core.js";
+// Opening the page records "seen" but marks nothing read. Rows, the open
+// roll-ups and summary line, the selected row and focus survive polls.
+// While it shows, html.view-inbox hides the board's parts (css/310-inbox.css).
+import { $, ALL, el, feature, findTask, go, routeUrl, state, ui } from "/core.js";
 import { announce, typing } from "/keys.js";
-import { inboxData, itemId, markSeen, onInboxChange, readAll, setRead, showSnoozed, snooze } from "/inbox.js";
+import { canReadAll, inboxData, itemId, markSeen, onInboxChange, readAll, setRead, showSnoozed, snooze } from "/inbox.js";
+import { createRows, createSummary, memberId, target } from "/inbox-rows.js";
 
-var view, sub, lists = {}, empty, snoozeBtn, snoozedList, menu = null;
-var rows = {};          // item id -> {sig, li}
-var selected = null;    // item id of the roving row
+var SECTIONS = [["waiting", "Waiting on you"], ["problems", "Failures and QA bugs"], ["results", "Results"]];
+var view, sub, lists = {}, heads = {}, calm, empty, snoozeBtn, snoozedList, otherList, summary, menu = null, rows;
+var selected = null;    // data-id of the roving row
+var expanded = {};      // item id -> true for open roll-ups
+var otherOpen = false;
 var wasOn = false, newIds = {}, captured = null, showingSnoozed = false, selIndex = 0, wasFocused = false;
 
 function build() {
+  rows = createRows({ open: open, toggleRead: toggleRead, menu: openMenu, member: openMember,
+                      unsnooze: function (i) { snooze(i, { until: null }); announce("Back in the inbox"); } });
   view = el("section", "inbox-view");
   view.id = "inbox-view";
   view.setAttribute("aria-labelledby", "inbox-title");
@@ -37,20 +46,31 @@ function build() {
   var titles = el("div", "inbox-titles");
   titles.append(h, sub);
   head.append(titles, all);
-  view.append(head);
-  [["needs", "Needs you"], ["updates", "Updates"]].forEach(function (s) {
-    var sec = el("section", "inbox-sec"), sh = el("h3", null, s[1]);
+  calm = el("p", "inbox-calm", "Nothing is waiting on you.");
+  calm.hidden = true;
+  view.append(head, calm);
+  SECTIONS.forEach(function (s) {
+    var sec = el("section", "inbox-sec"), sh = el("h3");
     sh.id = "inbox-" + s[0] + "-h";
     sec.setAttribute("aria-labelledby", sh.id);
+    sec.dataset.section = s[0];
     var ul = el("ul", "inbox-list");
-    ul.dataset.section = s[0];
     sec.append(sh, ul);
     lists[s[0]] = ul;
+    heads[s[0]] = sh;
     view.append(sec);
   });
+  summary = createSummary(function () {
+    otherOpen = !otherOpen;
+    selected = "other";
+    paint();
+  }, openActivity);
+  otherList = el("ul", "inbox-list inbox-other-list");
+  otherList.setAttribute("aria-label", "Other updates");
+  otherList.append(summary.li);
   empty = el("p", "inbox-empty muted");
   empty.hidden = true;
-  view.append(empty);
+  view.append(otherList, empty);
   snoozeBtn = el("button", "link inbox-snoozed-toggle");
   snoozeBtn.type = "button";
   snoozeBtn.setAttribute("aria-expanded", "false");
@@ -71,19 +91,19 @@ function build() {
   if (/^\/+inbox\/?$/.test(window.location.pathname)) document.documentElement.classList.add("view-inbox");
 }
 
-// ------------------------------------------------------------ rows
-
-function target(i) {
-  if (i.task) return { kind: "task", id: i.project + "--" + i.task };
-  var m = /^request:(\d+)$/.exec(i.key);
-  if (m && ui.openAsk) return { kind: "request", id: Number(m[1]) };
-  m = /^squad:(.+)$/.exec(i.key);
-  if (m) return { kind: "squad", name: m[1] };
-  return null;
-}
+// ------------------------------------------------------------ opening
 
 function open(i, from) {
-  var t = target(i);
+  var t = target(i, ui);
+  if (t && t.kind === "rollup") {
+    var id = itemId(i), on = !expanded[id];
+    if (on) expanded[id] = true; else delete expanded[id];
+    selected = id;
+    if (on && i.unread) setRead(i, true);
+    else paint();
+    announce(on ? i.count + " merged task" + (i.count === 1 ? "" : "s") + " listed" : "Closed");
+    return;
+  }
   if (i.unread) setRead(i, true);
   if (!t) { announce("Marked read"); return; }
   if (t.kind === "task") {
@@ -96,87 +116,28 @@ function open(i, from) {
   }
 }
 
-function sig(i, snoozed) {
-  return [i.title, i.summary, i.time, i.unread, i.count, !!(newIds[itemId(i)] || i.new), snoozed, state.project === ALL,
-          ago(i.time)].join("|");
+function openMember(i, m, from) {
+  select(memberId(i, m));
+  var id = i.project + "--" + m.task;
+  if (findTask(id) && ui.openDetail) ui.openDetail(id, from);
+  else announce("That task isn't on the board any more");
 }
 
-// One <li> per item, kept for as long as the item is listed (focus and an
-// open Snooze menu survive polls); its text is redrawn when it changes.
-function rowFor(i, snoozed) {
-  var id = itemId(i), s = sig(i, snoozed), c = rows[id];
-  if (!c || c.snoozed !== snoozed) c = rows[id] = makeRow(id, snoozed);
-  c.item = i;
-  if (c.sig === s) return c.li;
-  c.sig = s;
-  c.li.dataset.unread = i.unread ? "true" : "false";
-  var t = target(i);
-  if (t && t.kind === "task") c.main.setAttribute("aria-haspopup", "dialog");
-  else c.main.removeAttribute("aria-haspopup");
-  var title = el("span", "inbox-title");
-  if (i.unread) title.append(el("span", "sr-only", "Unread: "));
-  title.append(i.title);
-  var meta = el("span", "inbox-meta");
-  if (state.project === ALL) meta.append(el("span", "proj", i.project));
-  if (newIds[id] || i.new) meta.append(el("span", "inbox-new", "New"));
-  var tm = el("time", null, ago(i.time));
-  tm.dateTime = i.time;
-  tm.title = when(i.time);
-  meta.append(tm);
-  if (i.count > 1) meta.append(el("span", null, i.count + " updates"));
-  if (snoozed) {
-    meta.append(el("span", null, i.snoozed_until && i.snoozed_until < "9999"
-      ? "snoozed until " + when(i.snoozed_until) : "snoozed until it changes"));
-  }
-  c.text.replaceChildren(title, el("span", "inbox-summary", i.summary), meta);
-  if (snoozed) {
-    c.acts[0].setAttribute("aria-label", "Unsnooze: " + i.title);
-  } else {
-    c.acts[0].textContent = i.unread ? "Mark read" : "Mark unread";
-    c.acts[0].setAttribute("aria-label", (i.unread ? "Mark read: " : "Mark unread: ") + i.title);
-    c.acts[1].setAttribute("aria-label", "Snooze: " + i.title);
-  }
-  return c.li;
-}
-
-function makeRow(id, snoozed) {
-  var li = el("li", "inbox-item");
-  li.dataset.id = id;
-  var main = el("button", "inbox-row");
-  main.type = "button";
-  main.dataset.id = id;
-  main.tabIndex = -1;
-  var dot = el("span", "inbox-dot");
-  dot.setAttribute("aria-hidden", "true");
-  var text = el("span", "inbox-text");
-  main.append(dot, text);
-  function item() { return rows[id] ? rows[id].item : null; }
-  main.addEventListener("click", function () { if (item()) { select(id); open(item(), main); } });
-  var box = el("span", "inbox-acts"), acts;
-  if (snoozed) {
-    acts = [action("Unsnooze", function () { snooze(item(), { until: null }); announce("Back in the inbox"); })];
-  } else {
-    acts = [action("Mark read", function () { toggleRead(item()); }, "E"),
-            action("Snooze", function (e) { openMenu(item(), e.currentTarget); }, "H")];
-  }
-  box.append.apply(box, acts);
-  li.append(main, box);
-  return { li: li, main: main, text: text, acts: acts, snoozed: snoozed, sig: null, item: null };
-}
-
-function action(label, fn, key) {
-  var b = el("button", "inbox-act", label);
-  b.type = "button";
-  b.tabIndex = -1;
-  if (key) b.setAttribute("aria-keyshortcuts", key);
-  b.addEventListener("click", fn);
-  return b;
+// The Activity feed lives on the board: go there and open it (a drawer
+// below 1280 px or with the rail hidden).
+function openActivity() {
+  go(routeUrl("board", ALL));
+  var t = $("activity-toggle");
+  if (t && t.offsetParent !== null && t.getAttribute("aria-expanded") !== "true") t.click();
 }
 
 function toggleRead(i) {
+  if (i.section === "waiting") { announce("This waits on you until you act on it; H snoozes it"); return; }
   setRead(i, !!i.unread);
   announce(i.unread ? "Marked unread" : "Marked read");
 }
+
+// ------------------------------------------------------------ painting
 
 function fill(ul, nodes) {
   var same = nodes.length === ul.children.length && nodes.every(function (n, k) { return ul.children[k] === n; });
@@ -186,7 +147,10 @@ function fill(ul, nodes) {
   if (had && had.isConnected) had.focus({ preventScroll: true });
 }
 
-function visible() { return Array.prototype.slice.call(view.querySelectorAll(".inbox-list:not([hidden]) .inbox-row")); }
+function visible() {
+  return Array.prototype.slice.call(view.querySelectorAll(".inbox-list:not([hidden]) .inbox-row"))
+    .filter(function (b) { return !b.closest("[hidden]"); });
+}
 
 function rove() {
   var all = visible();
@@ -201,9 +165,12 @@ function rove() {
     if (on) selIndex = k;
     b.tabIndex = on ? 0 : -1;
     b.closest("li").classList.toggle("is-selected", on);
-    b.closest("li").querySelectorAll(".inbox-act").forEach(function (x) { x.tabIndex = on ? 0 : -1; });
+    var line = b.parentNode.classList.contains("inbox-line") ? b.parentNode : null;
+    if (line) line.querySelectorAll(".inbox-act").forEach(function (x) { x.tabIndex = on ? 0 : -1; });
   });
 }
+
+function newest(a, b) { return String(b.time).localeCompare(String(a.time)) || b.event_id - a.event_id; }
 
 function paint() {
   if (!view || state.view !== "inbox") return;
@@ -213,38 +180,48 @@ function paint() {
     captured = state.project;
     newIds = {};
     d.items.forEach(function (i) { if (i.new) newIds[itemId(i)] = true; });
-    Object.keys(rows).forEach(function (id) { rows[id].sig = null; });
+    rows.redraw();
     markSeen();
   }
   wasFocused = view.contains(document.activeElement) && document.activeElement !== view.querySelector("#inbox-title");
-  var needs = d.items.filter(function (i) { return i.needs_you; });
-  var upd = d.items.filter(function (i) { return !i.needs_you; });
   var keep = {};
-  fill(lists.needs, needs.map(function (i) { keep[itemId(i)] = 1; return rowFor(i, false); }));
-  fill(lists.updates, upd.map(function (i) { keep[itemId(i)] = 1; return rowFor(i, false); }));
-  lists.needs.parentNode.hidden = !needs.length;
-  lists.updates.parentNode.hidden = !upd.length;
+  function row(i, snoozed) {
+    keep[itemId(i)] = 1;
+    return rows.rowFor(i, { snoozed: snoozed, isNew: !!(newIds[itemId(i)] || i.new), expanded: !!expanded[itemId(i)] });
+  }
+  var unread = 0;
+  SECTIONS.forEach(function (s) {
+    var mine = d.items.filter(function (i) { return i.section === s[0]; }).sort(newest);
+    fill(lists[s[0]], mine.map(function (i) { return row(i, false); }));
+    lists[s[0]].parentNode.hidden = !mine.length;
+    var n = s[0] === "waiting" ? 0 : mine.filter(function (i) { return i.unread; }).length;
+    unread += n;
+    heads[s[0]].textContent = s[1] + " (" + mine.length + ")";
+    heads[s[0]].setAttribute("aria-label", s[1] + ", " + mine.length + " item" + (mine.length === 1 ? "" : "s") +
+      (n ? ", " + n + " unread" : ""));
+  });
   var sn = showingSnoozed ? d.snoozedItems : [];
-  fill(snoozedList, sn.map(function (i) { keep[itemId(i)] = 1; return rowFor(i, true); }));
+  fill(snoozedList, sn.map(function (i) { return row(i, true); }));
   snoozedList.hidden = !showingSnoozed;
   snoozeBtn.hidden = !d.snoozed && !showingSnoozed;
   snoozeBtn.textContent = (showingSnoozed ? "Hide snoozed" : "Show snoozed") + " (" + d.snoozed + ")";
-  Object.keys(rows).forEach(function (id) { if (!keep[id]) delete rows[id]; });
+  rows.forget(keep);
+  Object.keys(expanded).forEach(function (id) { if (!keep[id]) delete expanded[id]; });
   var loading = !d.ready;
-  empty.hidden = loading || !!d.items.length;
-  empty.textContent = d.error ? "Couldn't load the inbox: " + d.error
-    : "Nothing here. Merges, tasks sent to you, questions, failed runs, new comments and sprint closes show up here as they happen.";
-  sub.textContent = loading ? "Loading…" : d.unread
-    ? d.unread + " unread" + (d.needsYou ? " · " + d.needsYou + " need" + (d.needsYou === 1 ? "s" : "") + " you" : "")
-    : "All read";
-  view.querySelector(".inbox-all").disabled = !d.unread;
+  calm.hidden = loading || !!d.error || d.waiting > 0;
+  summary.paint(d.summaries, otherOpen);
+  otherList.hidden = loading || !!d.error;
+  empty.hidden = !d.error;
+  empty.textContent = d.error ? "Couldn't load the inbox: " + d.error : "";
+  var parts = (d.waiting ? [d.waiting + " waiting on you"] : []).concat(unread ? [unread + " unread"] : []);
+  sub.textContent = loading ? "Loading…" : parts.join(" · ") || "All read";
+  view.querySelector(".inbox-all").disabled = !canReadAll();
   rove();
 }
 
 // ------------------------------------------------------------ keys
 
-function selectedItem() { return rows[selected] ? rows[selected].item : null; }
-function selectedSnoozed() { return !!(rows[selected] && rows[selected].li.parentNode === snoozedList); }
+function found() { return selected ? rows.find(selected) : null; }
 
 function select(id, focus) {
   selected = id;
@@ -263,7 +240,7 @@ function step(by) {
   select(all[next].dataset.id, true);
 }
 
-// Arrows inside the list only (they scroll the page elsewhere).
+// Arrows inside the lists only (they scroll the page elsewhere).
 function onListKey(e) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || menu) return;
   if (!e.target.closest || !e.target.closest(".inbox-item")) return;
@@ -274,18 +251,23 @@ function onListKey(e) {
 function onKey(e) {
   if (state.view !== "inbox" || !view || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || menu) return;
   if (typing(e.target) || typing(document.activeElement) || document.querySelector("dialog[open]")) return;
-  var k = e.key, i = selectedItem();
+  var k = e.key, f = found(), i = f && !f.member ? f.item : null;
   if (k === "j" || k === "J" || k === "k" || k === "K") { e.preventDefault(); step(/j/i.test(k) ? 1 : -1); return; }
   if ((k === "e" || k === "E") && e.shiftKey) { e.preventDefault(); readAll(); return; }
-  if (k === "Enter" && i && !(e.target.closest && e.target.closest("button, a"))) { e.preventDefault(); open(i, null); return; }
+  if (k === "Enter" && !(e.target.closest && e.target.closest("button, a"))) {
+    var b = visible().filter(function (x) { return x.dataset.id === selected; })[0];
+    if (b) { e.preventDefault(); b.click(); }
+    return;
+  }
   if (!i || selectedSnoozed()) return;
   if (k === "e") { e.preventDefault(); toggleRead(i); }
   else if (k === "h" || k === "H") {
     e.preventDefault();
-    var li = rows[selected].li;
-    openMenu(i, li.querySelector(".inbox-act:last-child"));
+    openMenu(i, rows.get(selected).li.querySelector(".inbox-line .inbox-act:last-child"));
   }
 }
+
+function selectedSnoozed() { var c = rows.get(selected); return !!(c && c.li.parentNode === snoozedList); }
 
 // ------------------------------------------------------------ snooze menu
 
@@ -328,15 +310,16 @@ function openMenu(i, anchor) {
       items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
     } else if (e.key === "Home" || e.key === "End") { e.preventDefault(); items[e.key === "Home" ? 0 : items.length - 1].focus(); }
   });
-  var li = anchor.closest("li");
-  li.append(box);
+  anchor.closest(".inbox-line").append(box);
   menu = { box: box, anchor: anchor, id: itemId(i) };
   box.querySelector("button").focus();
 }
 
-// The row to select once the current one leaves the list.
+// The row to select once the current one leaves the list (not its own
+// merged tasks, which leave with it).
 function neighbour() {
-  var all = visible(), at = all.findIndex(function (b) { return b.dataset.id === selected; });
+  var all = visible().filter(function (b) { return b.dataset.id.indexOf(selected + "/") !== 0; });
+  var at = all.findIndex(function (b) { return b.dataset.id === selected; });
   var n = all[at + 1] || all[at - 1];
   return n ? n.dataset.id : null;
 }

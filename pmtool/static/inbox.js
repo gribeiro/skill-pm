@@ -1,13 +1,16 @@
-// PM local board: the Inbox's data and its ways in. What happened that
-// matters to you since you last looked (merges, tasks sent to you, blocks,
-// failed runs, comments from the PM, sprint closes, failed pushes...),
-// computed by the server from the event log (GET /api/inbox, the same as
-// `pm inbox`); read and snooze state is stored there too, so every browser
-// agrees. This module:
+// PM local board: the Inbox's data and its ways in. Only what matters, in
+// sections computed by the server from the event log (GET /api/inbox, the
+// same as `pm inbox`): Waiting on you (tasks for your review, blocked or
+// sent to you, the assistant's questions, a paused auto-push), Failures and
+// QA bugs (until they are resolved), Results (one roll-up per sprint of
+// merged tasks, QA reports, answers to your requests), then one summary
+// line counting everything else. Read and snooze state is stored there
+// too, so every browser agrees. This module:
 //   - registers the page /inbox (pageRoute; inbox-view.js draws it);
-//   - adds an Inbox button with the unread count to the header, next to
-//     Requests (icon + count when the header is crowded);
-//   - puts the unread count in the tab title: "(3) ServicePM";
+//   - adds an Inbox button to the header, next to Requests (icon + count
+//     when the header is crowded), whose count is what waits on you: zero,
+//     and no count, is the normal state;
+//   - puts that count in the tab title: "(2) ServicePM";
 //   - G then I opens the Inbox; command-menu entries;
 //   - loads the items at start and again after each poll that brought
 //     events (debounced), without a board refetch; under "All projects" it
@@ -24,13 +27,15 @@ import { goKey } from "/go-keys.js";
 pageRoute("inbox", "/inbox");
 
 var RELOAD_MS = 300, LIMIT = 200;
-var data = { items: [], snoozedItems: [], unread: 0, needsYou: 0, snoozed: 0, loadedFor: null, ready: false, error: null };
+var data = { items: [], snoozedItems: [], summaries: [], unread: 0, waiting: 0, snoozed: 0,
+             loadedFor: null, ready: false, error: null };
 var listeners = [], seq = 0, timer = null, btn = null, count = null;
 var wantSnoozed = false;
 
 export function inboxData() { return data; }
 export function onInboxChange(fn) { listeners.push(fn); }
 export function itemId(i) { return i.project + " " + i.key; }
+export function canReadAll() { return data.items.some(readable); }
 
 function projects() {
   if (state.project !== ALL) return [state.project];
@@ -61,7 +66,8 @@ export function loadInbox() {
       var lists = res[0];
       data.items = [].concat.apply([], lists.map(function (d) { return d.items || []; })).sort(newest);
       data.unread = lists.reduce(function (n, d) { return n + (d.unread || 0); }, 0);
-      data.needsYou = lists.reduce(function (n, d) { return n + (d.needs_you || 0); }, 0);
+      data.waiting = lists.reduce(function (n, d) { return n + (d.waiting || 0); }, 0);
+      data.summaries = lists.map(function (d, k) { return Object.assign({ project: names[k] }, d.summary || {}); });
       data.snoozed = lists.reduce(function (n, d) { return n + (d.snoozed || 0); }, 0);
       data.snoozedItems = res[1] ? [].concat.apply([], res[1].map(function (d) { return d.items || []; })).sort(newest) : [];
       data.loadedFor = forProject;
@@ -88,8 +94,11 @@ function scheduleLoad() {
 
 function recount() {
   data.unread = data.items.filter(function (i) { return i.unread; }).length;
-  data.needsYou = data.items.filter(function (i) { return i.unread && i.needs_you; }).length;
+  data.waiting = data.items.filter(function (i) { return i.section === "waiting"; }).length;
 }
+
+// What "Mark all read" reads: everything but what waits on you.
+function readable(i) { return i.unread && i.section !== "waiting"; }
 
 function changed() {
   paintButton();
@@ -109,6 +118,8 @@ function post(path, body) {
 export function setRead(item, read) {
   if (item.unread === !read) return Promise.resolve();
   item.unread = !read;
+  item.new_count = 0;
+  (item.members || []).forEach(function (m) { m.unread = !read; });
   recount();
   changed();
   return post("/api/inbox/read", { project: item.project, key: item.key, read: read });
@@ -116,9 +127,11 @@ export function setRead(item, read) {
 
 export function readAll() {
   var names = {};
-  data.items.forEach(function (i) { if (i.unread) { names[i.project] = true; i.unread = false; } });
+  data.items.forEach(function (i) {
+    if (readable(i)) { names[i.project] = true; i.unread = false; i.new_count = 0; }
+  });
   var list = Object.keys(names);
-  if (!list.length) { announce("Nothing unread"); return Promise.resolve(); }
+  if (!list.length) { announce("Nothing to mark read"); return Promise.resolve(); }
   recount();
   changed();
   announce("Marked all read");
@@ -166,19 +179,19 @@ function build() {
 function paintButton() {
   if (!btn) return;
   btn.hidden = !state.ready || !state.projects.length;
-  var n = data.unread;
+  var n = data.waiting;
   count.hidden = !n;
   count.textContent = n ? String(n) : "";
-  btn.setAttribute("aria-label", "Inbox" + (n ? ", " + n + " unread" : ""));
+  btn.setAttribute("aria-label", "Inbox" + (n ? ", " + n + " waiting on you" : ""));
   var cur = state.view === "inbox" ? "page" : "false";
   if (btn.getAttribute("aria-current") !== cur) btn.setAttribute("aria-current", cur);
 }
 
-// "(3) ServicePM": after every render (renderOrder 990, so after the views
+// "(2) ServicePM" (what waits on you): after every render (renderOrder 990, so after the views
 // set their own title) and whenever the count changes.
 function paintTitle() {
   var base = document.title.replace(/^\(\d+\) /, "");
-  var want = (data.unread ? "(" + data.unread + ") " : "") + base;
+  var want = (data.waiting ? "(" + data.waiting + ") " : "") + base;
   if (document.title !== want) document.title = want;
 }
 
@@ -202,7 +215,8 @@ function render() {
     data.items = [];
     data.snoozedItems = [];
     data.ready = false;
-    data.unread = data.needsYou = data.snoozed = 0;
+    data.summaries = [];
+    data.unread = data.waiting = data.snoozed = 0;
     loadInbox();
   }
   paintButton();
@@ -215,7 +229,7 @@ registerCommand({ id: "go:inbox", title: "Go to Inbox", group: "Go to", hint: "G
   run: function () { openInbox(); } });
 registerCommand({ id: "inbox:read-all", title: "Inbox: mark all read", group: "Inbox",
   keywords: "inbox clear read all notifications", hint: "Shift E",
-  when: function () { return data.unread > 0; },
+  when: function () { return data.items.some(readable); },
   run: function () { readAll(); } });
 
 feature({ name: "inbox", order: 310, renderOrder: 990, bind: build, onEvents: onEvents, render: render,
