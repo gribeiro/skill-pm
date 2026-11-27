@@ -1,6 +1,6 @@
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="pmtool/static/logo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="pmtool/static/logo-light.svg"><img src="pmtool/static/logo-light.svg" alt="ServicePM" width="342" height="64"></picture></h1>
 
-ServicePM (`pm`) is an autonomous project manager for Claude Code and Antigravity. Type `/pm <goal>` in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
+ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex and Antigravity. Type `$pm <goal>` in Codex or `/pm <goal>` in the other hosts in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
 
 **Agents and contributors:** the full reference (every `pm` command, the board's JSON API, squad operations, storage and development) is in [README_AGENTS.md](README_AGENTS.md).
 
@@ -35,13 +35,13 @@ cd claude-pm
 ./install.sh
 ```
 
-This links the `/pm` skill into Claude Code (`~/.claude/skills/pm`) and Antigravity, and the `pm` command into `~/.local/bin`. Pass `--claude` or `--antigravity` to install for one host only. It is safe to run again. Start a new Claude Code or Antigravity session to pick up the skill.
+This links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity, and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to install for one host only. It is safe to run again. Start a new Claude Code or Antigravity session to pick up the skill.
 
 You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. Squads and Ask the PM also need the `claude` CLI on your `PATH`.
 
 ## Quick start
 
-In any git repo, start Claude Code (or Antigravity) and give it a goal:
+In Codex, enter `$pm add input validation to the signup form` in a git repo. In Claude Code or Antigravity, enter the goal as follows.
 
 ```text
 /pm add input validation to the signup form

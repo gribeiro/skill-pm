@@ -68,6 +68,21 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(os.path.islink(pm))
         self.install(None, "--bogus", rc=2)
 
+    def test_codex_skill_install(self):
+        skill, agy, pm = self.links()
+        codex = os.path.join(self.home, ".agents", "skills", "pm")
+        self.install(None, "--claude")
+        self.assertFalse(os.path.lexists(codex))
+        os.unlink(skill)
+        self.install(None, "--codex")
+        self.assertFalse(os.path.lexists(skill))
+        self.assertFalse(os.path.lexists(agy))
+        self.assertTrue(os.path.islink(pm))
+        self.assertEqual(os.path.realpath(codex), os.path.join(ROOT, "skills", "pm"))
+        os.unlink(codex)
+        self.install()
+        self.assertTrue(os.path.islink(codex))
+
     def test_installed_pm_runs(self):
         self.install()
         _, _, pm = self.links()
