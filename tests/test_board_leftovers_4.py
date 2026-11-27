@@ -449,6 +449,37 @@ class TestSprintAddSaysItOnce(CLITestCase):
                          "added sprint S2 (planned): g")
 
 
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestTagsEllipsizeInChrome(unittest.TestCase):
+    """The shared tag rule (css/002-chips.css): a long project, sprint or
+    squad name is cut with an ellipsis, which needs a block box, not the
+    chip family's inline-flex."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def test_block_box_and_clipped(self):
+        b = self.b
+        b.size(1024, 768)
+        b.open("/?project=demo")
+        got = b.js("""(() => { const meta = document.querySelector('#board .card .meta');
+          const out = {};
+          for (const cls of ['tag', 'proj', 'squad-tag', 'sprint-tag']) {
+            const n = document.createElement('span'); n.className = cls; n.style.maxWidth = '80px';
+            n.textContent = 'A very long name that cannot fit in a card ' + cls; meta.append(n);
+            const st = getComputedStyle(n);
+            out[cls] = [st.display, st.textOverflow, n.scrollWidth > n.clientWidth];
+          }
+          return JSON.stringify(out); })()""")
+        b.shot("tags-ellipsis")
+        for cls, (display, overflow, clipped) in json.loads(got).items():
+            with self.subTest(cls=cls):
+                self.assertIn(display, ("inline-block", "block"))
+                self.assertEqual(overflow, "ellipsis")
+                self.assertTrue(clipped)
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
