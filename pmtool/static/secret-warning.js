@@ -25,13 +25,17 @@ function checked(box) {
 
 function clear(box) {
   var w = shown.get(box);
-  if (w) {
-    w.remove();
-    shown.delete(box);
-  }
-  if (box.getAttribute("aria-describedby") === "secret-warning-" + idOf(box)) {
-    box.removeAttribute("aria-describedby");
-  }
+  if (!w) return;
+  w.remove();
+  shown.delete(box);
+  var id = "secret-warning-" + idOf(box);
+  var rest = describedBy(box).filter(function (x) { return x !== id; });
+  if (rest.length) box.setAttribute("aria-describedby", rest.join(" "));
+  else box.removeAttribute("aria-describedby");
+}
+
+function describedBy(box) {
+  return (box.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
 }
 
 var nextId = 1;
@@ -55,7 +59,8 @@ function show(box, text) {
     w.textContent = text;
     announce(text);
   }
-  if (!box.getAttribute("aria-describedby")) box.setAttribute("aria-describedby", w.id);
+  var list = describedBy(box);
+  if (list.indexOf(w.id) === -1) box.setAttribute("aria-describedby", list.concat(w.id).join(" "));
 }
 
 function check(box) {
