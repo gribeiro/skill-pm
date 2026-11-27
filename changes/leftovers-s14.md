@@ -16,3 +16,7 @@
 - Inbox: the row of a planned goal request has an "Open sprint" button next to
   Mark read (in the row's Tab stop, 44 px on touch) that shows the sprint on
   the board; the item carries `sprint` while the sprint exists.
+- `pm request result` refuses a `goal` while tasks the assistant filed for
+  that request are still there, listed in the result or not. The assistant
+  runs with `PM_REQUEST=<project>:<id>` and `pm task add` records
+  `source: "request:<id>"` in the `task_add` event, which the check reads.

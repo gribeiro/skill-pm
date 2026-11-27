@@ -364,6 +364,8 @@ def clean_result(conn, project, req, data):
         raise ValueError("tasks: at most 10")
     out["tasks"] = tasks
     request_goal.check_result(out, goal)
+    if goal is not None:
+        request_goal.check_none_filed(conn, project, req)
     if not (tasks or out["instructions"] or out["answer"] or goal):
         raise ValueError("record at least one of tasks, instructions, "
                          "answer or goal")
@@ -478,7 +480,10 @@ def _spawn(conn, project, rid, kind, prompt, sid, resume, hint, db_path):
     wrap = [sys.executable, "-I", wr.WRAP, exit_file, "-", "--",
             shutil.which(argv[0])] + argv[1:]
     try:
-        pid = sr._spawn(wrap, cwd, log, err, env_for(db_path))
+        env = env_for(db_path)
+        # Tasks it files are tagged with the request (request_goal.ENV).
+        env[request_goal.ENV] = request_goal.env_value(project, rid)
+        pid = sr._spawn(wrap, cwd, log, err, env)
     except Exception as e:  # noqa: BLE001 - recorded for the user
         run["done"] = True
         write_state(project, rid, st)

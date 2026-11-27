@@ -7,7 +7,10 @@ No migration: everything lives in the rows requests already have.
 * The assistant records the goal in its result (``pm request result``),
   next to ``understood`` and ``assumptions``: ``goal: {title, outcome,
   outline: [...], constraints: [...]}``, checked by :func:`clean_goal`. A
-  goal result files no tasks (one with both is refused). The request's
+  goal result files no tasks: one that lists tasks is refused, and so is
+  one while tasks the assistant filed for the request are still there
+  (:func:`check_none_filed`; its run has ``PM_REQUEST`` set, and ``pm
+  task add`` records ``source: "request:<id>"``). The request's
   status becomes ``new`` (open for the PM, like an instruction) and its
   ``request_update`` event carries ``goal`` (the title), so the Activity
   feed and the Inbox word it as a hand-over.
@@ -30,8 +33,14 @@ library only.
 """
 
 import json
+import os
 
 from pmtool import db, requests_store as rs
+
+# The request assistant runs with PM_REQUEST=<project>:<id>; `pm task add`
+# records ``source: "request:<id>"`` in the task_add event, so the server
+# knows which tasks the assistant filed for which request.
+ENV = "PM_REQUEST"
 
 TITLE_MAX, OUTCOME_MAX, ITEM_MAX = 120, 1000, 300
 OUTLINE_MOST, CONSTRAINTS_MOST = 15, 10
@@ -111,6 +120,44 @@ def check_result(out, goal):
     if not out["understood"]:
         out["understood"] = "You want: %s." % goal["title"].rstrip(".")
     return out
+
+
+def env_value(project, rid):
+    return "%s:%d" % (project, int(rid))
+
+
+def env_source(project):
+    """``"request:<id>"`` when this process is the assistant of a request
+    of ``project`` (:data:`ENV`), else None: the ``source`` of a task it
+    files."""
+    p, _, rid = (os.environ.get(ENV) or "").rpartition(":")
+    return "request:" + rid if p == project and rid.isdigit() else None
+
+
+def filed_for(conn, project, rid):
+    """Slugs of the tasks still there that the assistant of request
+    ``rid`` filed (task_add events with ``source: "request:<id>"``)."""
+    rows = conn.execute(
+        "SELECT t.slug FROM events e JOIN tasks t ON t.id = e.task_id"
+        " WHERE e.project = ? AND e.kind = 'task_add' AND"
+        " json_extract(e.data, '$.source') = ? AND e.id = (SELECT MAX(id)"
+        " FROM events WHERE kind = 'task_add' AND task_id = t.id)"
+        " ORDER BY e.id",
+        (project, "request:%d" % int(rid))).fetchall()
+    return list(dict.fromkeys(r[0] for r in rows))
+
+
+def check_none_filed(conn, project, req):
+    """A goal result is refused while tasks the assistant filed for this
+    request (:func:`filed_for`) are still there, listed or not."""
+    slugs = filed_for(conn, project, req["id"])
+    if slugs:
+        raise ValueError(
+            "a goal result files no tasks, but you filed %s for this "
+            "request: drop %s (pm task drop SLUG --yes) and record the "
+            "goal, or record %s as tasks instead of a goal" % (
+                ", ".join(slugs), "it" if len(slugs) == 1 else "them",
+                "it" if len(slugs) == 1 else "them"))
 
 
 # ---------------------------------------------------------------- the plan

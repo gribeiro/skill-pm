@@ -453,11 +453,12 @@ def cmd_task_add(ctx, args):
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
     writer = text_mask.cli_writer()
+    from pmtool.request_goal import env_source  # filed by a request's assistant
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
                     owner=f["owner"], depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad), labels=f["labels"],
-                    writer=writer)
+                    source=env_source(ctx.project), writer=writer)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
