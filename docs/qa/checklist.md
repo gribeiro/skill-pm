@@ -130,6 +130,37 @@ free port.
         probe `scripts/qa/s11_pages_probe.py`) and
         `tests/qa/test_security_s11.py` (secret masking, see **Secrets**
         below);
+      - since Sprint 12, `tests/qa/test_cli_sprint12.py` (milestones CLI
+        and API, Insights API vs `pm stats`, sprint updates, plugin
+        reserved keys and pages, requests past 50, `pm serve --ensure/
+        --status/--stop` and the token from the CLI side),
+        `tests/qa/test_board_s12.py` (Insights, tablet header 641-1023 px,
+        tablet leftovers, pinned peek, core sweep with console and 403
+        checks; `scripts/qa/s12_core_sweep.py`, the product's peek Chrome
+        suite via `scripts/qa/s12_core_peek_suite.py`),
+        `tests/qa/test_board_pages_s12.py` (Settings > Milestones, the
+        strip's milestone line and pickers, sprint updates popover, plugin
+        pages, Settings writes with the token and a restart, 13 pages x 6;
+        `known_bug(slug)` markers) and `tests/qa/test_security_s12.py` (write
+        token attacks, the new masking rules, identifier refusal;
+        `scripts/qa/s12_security_strict.py` runs its expected failures as
+        plain tests);
+      - **write token** (since mask-gaps-s11-b, merged 2e6bb7b): every board
+        API write (any method but GET under `/api/`, plugin routes too) needs
+        the page's token in `X-PM-Token`, else 403 with
+        `X-PM-Token-Refused`. QA helpers must send it: `board_qa.Board.api()`
+        and `board_pages_qa.Harness.api()` use the in-process server's
+        `srv.write_token`; `test_cli_sprint9.ServerMixin.http()` and
+        `s11_secrets_lib.World.api()` read `<meta name="pm-write-token">`
+        from their own `pm serve` (afresh per write, so a restart's new token
+        is used); `token=False` sends a write without it. Any new helper that
+        writes must do the same. A restart with a page open makes the page's
+        next write 403 once, then `api.js` retries with the new token: a
+        browser log of that 403 is by design;
+      - run modules one after another with
+        `python3 scripts/qa/run_modules.py OUTDIR MODULE...` (one log per
+        module; its summary line counts "expected failures" as failures
+        too, so read each log's last line);
       - helpers: `scripts/qa/s9_sprint_tasks.py "Sprint N"` (delivered
         tasks of a sprint, one per line, so no task is missed),
         `scripts/qa/s9_cli_defs.py SLUG...` (done definitions),
@@ -141,7 +172,10 @@ free port.
 - [ ] **Secrets:** run `tests/qa/test_security_s11.py` (`python3 -m
       unittest discover -s tests/qa -t . -p test_security_s11.py`) or the
       probe `python3 scripts/qa/s11_secrets_lib.py --md` (the leak table)
-      and `python3 scripts/qa/s11_secrets_browser.py DIR` (Chrome). For any
+      and `python3 scripts/qa/s11_secrets_browser.py DIR` (Chrome), and
+      `tests/qa/test_security_s12.py` (the write token on every write route,
+      the masking matrix `python3 scripts/qa/s12_security_lib.py
+      text|transcript`, identifier refusal). For any
       new agent-writable path the sprint added (a field, a route, a log),
       plant fake keys (built at run time from fragments with
       `s11_secrets_lib.make`; never write a full key literal in any file or
