@@ -1,0 +1,173 @@
+/* The Insights page (insights.js, insights-view.js, insights-charts.js):
+   panels of charts over closed sprints, each with its finding, its n and a
+   "Show table" toggle. Structural rules on the board's tokens only, so a
+   restyle of app.css applies here too. Panels follow direction.md section 4
+   (card surface, --line border, --radius-lg, --shadow-1, one uppercase
+   title). Marks take the role colours (accent = done/ok, error = failed,
+   p0/p1/p2 = priorities, focus = in progress, you = review, blocked =
+   blocked, border = neutral counts and waiting) and, past the first series,
+   a pattern on top, so no series is told apart by colour alone.
+   The Insights link joins the header's views (Board, Squads): 65 px. The
+   header is full below 1600 px (1700 on touch screens) with the counts
+   showing, so there the link shows only on /insights itself (where the
+   board's pickers are hidden); G then N, the command menu and the sprint
+   strip's "Compare sprints in Insights" lead here at every width. */
+/* contrast: muted on card text: findings, notes, axis labels, table headers */
+/* contrast: fg on card text: values, KPI numbers, table cells */
+/* contrast: muted on bg text: the page's scope line and notes */
+/* contrast: accent on card text: Show table */
+/* contrast: accent on card ui: done/ok marks, first-pass points and line */
+/* contrast: p0 on card ui: P0 bar segments */
+/* contrast: p1 on card ui: P1 bar segments (hatched) */
+/* contrast: p2 on card ui: P2 bar segments (dotted) */
+/* contrast: error on card ui: failed run segments (hatched) */
+/* contrast: border on card ui: abandoned runs, waiting time, neutral bars, whiskers */
+/* contrast: focus on card ui: in-progress time */
+/* contrast: you on card ui: review time (hatched) */
+/* contrast: blocked on card ui: blocked time (cross-hatched) */
+/* contrast: fg on lane text: the tooltip */
+/* contrast: accent on accent-soft text: the current range and grouping, the Insights link on /insights */
+
+/* While /insights shows, the board's own parts are hidden whatever their
+   modules set; the header keeps the project picker and the views. */
+html.view-insights main .wrap > :not(#insights-view),
+html.view-insights #filter-row,
+html.view-insights #needs,
+html.view-insights #sprint-wrap,
+html.view-insights #squad-wrap,
+html.view-insights #closed-wrap,
+html.view-insights .new-task-fab { display: none !important; }
+
+@media (max-width: 1599px), (pointer: coarse) and (max-width: 1699px) {
+  header.top #nav-insights:not([aria-current="page"]) { display: none; }
+}
+.ins-facts-link { align-self: center; font-size: var(--text-xs); color: var(--accent); min-height: 24px; display: inline-flex; align-items: center; }
+#sprint-strip[hidden] .ins-facts-link { display: none; }
+
+.insights-view { padding-block: var(--space-6) var(--space-12); min-width: 0; }
+.insights-view[hidden] { display: none; }
+.ins-head { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; }
+.ins-titles { flex: 1 1 auto; min-width: 0; }
+.ins-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; }
+.ins-head h2:focus { outline: none; }
+.ins-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.ins-sub { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.ins-by { align-self: flex-start; flex-wrap: wrap; }
+.ins-range button, .ins-by button { min-height: 28px; padding-inline: var(--space-2); font-size: var(--text-sm); }
+.ins-status { margin: var(--space-3) 0 0; color: var(--muted); }
+.ins-status:empty { display: none; }
+
+/* The KPI row: four numbers with their n. */
+.ins-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-4) 0 0; }
+.ins-kpi { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); padding: var(--space-3) var(--space-4); min-width: 0; }
+.ins-kpi dt { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
+.ins-kpi dd { margin: 0; }
+.ins-kpi-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-2xl); font-weight: var(--weight-semibold); color: var(--fg); line-height: var(--leading-tight); margin-top: var(--space-1) !important; }
+.ins-kpi-sub { font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+
+/* The panels: two columns from 1024 px, one below. */
+.ins-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+.ins-panel { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); padding: var(--space-3) var(--space-4); min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ins-panel[data-chart="breakdown"] { grid-column: 1 / -1; }
+.ins-title { margin: 0; font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); }
+.ins-title:focus { outline: none; }
+.ins-finding { margin: 0; font-size: var(--text-md); color: var(--fg); text-wrap: pretty; }
+.ins-note { margin: 0; font-size: var(--text-xs); color: var(--muted); text-wrap: pretty; }
+.ins-figure { min-width: 0; }
+.ins-figure[hidden] { display: none; }
+.ins-scroll { overflow-x: auto; }
+.ins-table-toggle { align-self: flex-start; min-height: 24px; padding: 0; color: var(--accent); font-size: var(--text-sm); }
+.ins-table-wrap { overflow-x: auto; }
+.ins-table-wrap[hidden] { display: none; }
+
+/* Tables (the text alternative, and the breakdown itself). */
+.ins-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.ins-table th, .ins-table td { padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--line); text-align: left; vertical-align: baseline; }
+.ins-table thead th { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); white-space: nowrap; }
+.ins-table tbody th { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.ins-table .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-xs); white-space: nowrap; }
+.ins-breakdown tbody th { white-space: nowrap; overflow-wrap: normal; }
+.ins-barcell { min-width: 9rem; }
+.ins-barcell > span:last-child { display: inline-block; min-width: 4.5rem; }
+.ins-track { display: inline-block; width: 5rem; height: 8px; margin-right: var(--space-2); vertical-align: middle; background: var(--lane); border-radius: var(--radius-sm); overflow: hidden; }
+.ins-bar { display: block; height: 100%; border-radius: var(--radius-sm); }
+.ins-bar.cycle { background: var(--border); }
+.ins-bar.rework { background: var(--p1); }
+
+/* Few values: the numbers themselves. */
+.ins-numbers { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.ins-numbers dt { color: var(--muted); }
+.ins-numbers dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-xs); overflow-wrap: anywhere; }
+
+/* The SVG figures. */
+.ins-svg { display: block; overflow: visible; font-family: var(--font-mono); font-size: 11px; }
+.ins-svg .axis text { fill: var(--muted); }
+.ins-svg .axis .n { font-size: 10px; }
+.ins-svg .grid { stroke: var(--line); stroke-width: 1; }
+.ins-svg .base { stroke: var(--border); stroke-width: 1; }
+.ins-svg .val, .ins-svg .row-label { fill: var(--fg); }
+.ins-svg .row-label { font-family: var(--font-body); font-size: 12px; }
+.ins-svg .none { fill: var(--muted); }
+.ins-svg .hit { fill: transparent; }
+.ins-svg .whisker { stroke: var(--border); stroke-width: 1.5; fill: none; }
+.ins-svg .box { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.ins-svg .median { stroke: var(--fg); stroke-width: 2.5; }
+.ins-svg .dot { fill: var(--accent); stroke: var(--card); stroke-width: 1.5; }
+.ins-svg .point, .ins-legend .point { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.ins-svg .rate-line, .ins-legend .rate-line { stroke: var(--accent); stroke-width: 2; fill: none; }
+.ins-mark { outline: none; cursor: default; }
+.ins-mark:focus-visible .hit { stroke: var(--focus); stroke-width: 2; rx: 4px; }
+.ins-mark:hover .hit { fill: var(--surface-hover); fill-opacity: 0.5; }
+.mark.p0 { fill: var(--p0); }
+.mark.p1 { fill: var(--p1); }
+.mark.p2 { fill: var(--p2); }
+.mark.ok { fill: var(--accent); }
+.mark.failed { fill: var(--error); }
+.mark.abandoned, .mark.queue, .mark.neutral { fill: var(--border); }
+.mark.progress { fill: var(--focus); }
+.mark.review { fill: var(--you); }
+.mark.blocked { fill: var(--blocked); }
+.pat { pointer-events: none; }
+.pat-line { stroke: var(--card); stroke-width: 1.5; }
+.pat-dot { fill: var(--card); }
+
+.ins-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
+.ins-legend li { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+.ins-legend svg { flex: none; border-radius: 2px; }
+
+.ins-flaky { border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); }
+.ins-flaky h4 { margin: 0 0 var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.ins-flaky ul { margin: 0; padding-left: var(--space-4); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.ins-flaky p { margin: 0; font-size: var(--text-sm); }
+
+.ins-notes { margin: var(--space-4) 0 0; padding-left: var(--space-4); }
+
+/* The tooltip: a nicety (each mark's value is its accessible name and in the
+   table too). */
+.ins-tip { position: absolute; z-index: var(--z-menu); max-width: 280px; padding: var(--space-1) var(--space-2); background: var(--lane); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius-sm); box-shadow: var(--shadow-3); font-size: var(--text-xs); pointer-events: none; }
+.ins-tip[hidden] { display: none; }
+
+@media (max-width: 1023px) {
+  .ins-grid { grid-template-columns: minmax(0, 1fr); }
+  .ins-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  html.view-insights .lane-bar { display: none !important; }
+  .insights-view { padding-top: var(--space-3); }
+  .ins-kpi-value { font-size: var(--text-xl); }
+  .ins-range button, .ins-by button, .ins-table-toggle, .ins-facts-link { min-height: 44px; }
+  /* The phone row has Board and Squads only: Insights is a row of the
+     Filters disclosure (with Inbox and Settings), and stays in the row on
+     /insights itself. */
+  header.top:not(.filters-open) #nav-insights:not([aria-current="page"]) { display: none; }
+  .filters-open #nav-insights { display: none; }
+  header.top.filters-open .bar > #insights-open { display: inline-flex; order: 9; flex: 1 1 100%; align-items: center; justify-content: flex-start; gap: var(--space-3); min-height: 44px; padding-inline: var(--space-2); font-size: var(--text-md); color: var(--fg); text-decoration: none; border-radius: var(--radius); }
+  header.top.filters-open .bar > #insights-open:active { background: var(--surface-hover); }
+  header.top.filters-open .bar > #insights-open[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+  #insights-open svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; flex: none; }
+}
+/* The phone's Filters row only. */
+#insights-open { display: none; }
+@media (pointer: coarse) {
+  .ins-range button, .ins-by button, .ins-table-toggle, .ins-facts-link { min-height: 44px; }
+}

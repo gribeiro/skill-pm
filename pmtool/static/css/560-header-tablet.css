@@ -1,0 +1,64 @@
+/* The header from 641 to 1023 px (header-tablet-widths; docs/design/
+   direction.md, Header, "641-1023 px"). One row, never wider than the
+   window, with either pointer. The phone's Filters disclosure (phone.js
+   shows its button up to 1023 px) is the row's overflow:
+   - closed, the row is the mark, the views, Needs you (icon and count),
+     Filters, the page buttons as icons (Inbox, Triage, Requests, Activity,
+     Settings, the command button on touch) and the live dot;
+   - the Project, Squad and Sprint pickers, Show closed and the theme
+     switch live in the disclosure, which opens as a band under the row
+     with their labels showing;
+   - where 44 px touch icons don't fit (below 800 px on a touch screen) the
+     page links join the disclosure too, as on a phone: the row keeps the
+     views, Needs you, Filters, Activity, the live dot and Triage while it
+     has new items (its signal), and the current page's own button.
+   The search row stays under the header row on the board (it has its own
+   row from 641 px). Every accessible name stays: words are sized to 0 or
+   visually hidden, never removed. */
+/* contrast: accent on accent-soft text: the Filters count */
+/* contrast: fg on bg text: the labels in the open disclosure */
+/* At every width, a long project or squad name in its picker ends in an
+   ellipsis (Chrome and Firefox; a native select clips it in Safari; the
+   open list shows it in full). */
+header.top label.filter select { text-overflow: ellipsis; }
+@media (min-width: 641px) and (max-width: 1023px) {
+  /* -- Closed: the pickers, Show closed and the theme switch are folded. */
+  header.top:not(.filters-open) .bar > label.filter,
+  header.top:not(.filters-open) .theme-switch { display: none; }
+
+  /* -- The Filters button: the funnel icon, the word, the picks count. */
+  header.top .bar .filters-toggle { flex: none; justify-content: center; white-space: nowrap; }
+  header.top .bar .toggle svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+  header.top .bar .filters-toggle .count { background: var(--accent-soft); color: var(--accent); }
+
+  /* -- Activity: its icon (phone.js adds it); the name stays "Activity". */
+  header.top .bar #activity-toggle { font-size: 0; gap: 0; min-width: var(--control-h); padding: 0; justify-content: center; }
+
+  /* -- Open: the folded controls take a band of their own under the row
+        (a zero-height break, then the pickers side by side with their
+        labels), the theme switch last. */
+  header.top.filters-open .bar { flex-wrap: wrap; row-gap: var(--space-2); }
+  header.top.filters-open .bar::after { content: ""; order: 9; flex: 0 0 100%; height: 0; }
+  header.top.filters-open .bar > label.filter { order: 11; flex: 0 1 auto; min-width: 0; gap: var(--space-1-5); font-size: var(--text-sm); color: var(--fg); }
+  header.top.filters-open .bar > label.filter:not(.closed-filter) select { max-width: 16rem; }
+  header.top.filters-open .bar > label.filter .combo { max-width: 16rem; }
+  header.top.filters-open .bar #sprint-wrap .combo { max-width: 16rem; }
+  header.top.filters-open .bar .filter-name,
+  header.top.filters-open .bar .closed-show { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  header.top.filters-open .bar > label.filter[for="project"] { font-size: var(--text-sm); gap: var(--space-1-5); }
+  header.top.filters-open .theme-switch { display: inline-flex; order: 12; margin-left: auto; }
+}
+/* Below 768 px the row has no room for every page button: Inbox,
+   Settings and the command button fold into the disclosure too, and
+   Triage while it has no new items, as on a phone. Each stays in the row
+   on its own page. Requests stays (its count is a live signal and its
+   panel hangs from the header). In the open band they lead, with their
+   words, before the pickers. */
+@media (min-width: 641px) and (max-width: 767px) {
+  header.top:not(.filters-open) .bar > :is(#inbox-open, .settings-open, .cmdk-open):not([aria-current="page"]),
+  header.top:not(.filters-open) .bar > .triage-open:not([aria-current="page"]):not(.has-new) { display: none; }
+  header.top.filters-open .bar > :is(#inbox-open, .triage-open, .settings-open, .cmdk-open) { order: 10; position: static; gap: var(--space-1-5); padding-inline: var(--space-2); }
+  header.top.filters-open .bar > :is(#inbox-open, .triage-open) .count { position: static; box-shadow: none; }
+  header.top.filters-open .bar :is(.inbox-label, .triage-open-text) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  header.top.filters-open .bar :is(.settings-open-text, .cmdk-open-text) { display: inline; }
+}

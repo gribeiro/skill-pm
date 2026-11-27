@@ -379,6 +379,41 @@ switch). One row at 1024, 1280, 1440 and 1600 px with three-digit counts,
 Triage's new count and a Requests count (`css/490-touch-header.css`,
 checked by `tests/test_board_leftovers_4.py`); shots in `shots/touch/`.
 
+From 641 to 1023 px (tablets, narrow windows; either pointer) the
+header is still one row and never wider than the window, and the phone's
+Filters disclosure is its overflow: one rule, not a breakpoint per
+control. The Project, Squad and Sprint pickers, Show closed and the theme
+switch always fold into it in this range; the row keeps the mark, the
+views, Needs you (`--icon-person` and its count), Filters (funnel, word,
+and the count of non-default picks: squad, sprint), the page buttons as
+icons with their counts (on touch, square 44 px buttons with corner
+badges, as at 641-1279 px) and the live dot. Below 768 px the page links
+fold too, as on a phone: Inbox, Settings and the command button, and
+Triage while it has no new items; each stays in the row on its own page,
+and Requests stays (a live count; its panel hangs from the header).
+Opened, the disclosure is a band under the row: the folded page links
+with their words, then the pickers side by side with their labels, Show
+closed, and the theme switch at the end; the search row stays where it
+is. A long name in a picker ends in an ellipsis (`text-overflow` on the
+native select; Safari clips it instead). One row with no overflow from
+641 to 1023 px on `/`, a squad's board, `/squads`, `/inbox`, `/triage`
+and `/settings`, with three-digit counts, long project, squad and sprint
+names and room for a third view link (`css/560-header-tablet.css`,
+`phone.js` `FOLD_QUERY`; checked by `tests/test_header_tablet_widths.py`).
+
+What the header row shows, by width (words hidden are still the
+controls' names; "folded" means in the Filters disclosure):
+
+| Width | Row | Folded or gone |
+|---|---|---|
+| 1600 px and up | everything with its words | nothing |
+| 1440-1599 | everything; "Show closed" reads "closed"; touch: no wordmark, no Requests, Triage, Inbox or live words, no Project label | (touch) only words |
+| 1280-1439 | the mark without the wordmark, no Requests or Triage words, "closed"; touch also drops the Inbox and live words and the Project label | only words |
+| 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, theme switch (mouse: command button) |
+| 768-1023 | mark, views, Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, theme switch |
+| 641-767 | mark, views, Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
+| 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, theme switch; Requests is on the Ask the PM button |
+
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
 the live dot; page links live in the Filters disclosure, except Triage
 while it has new items (its signal). Then the row is "crowded": Triage and
@@ -438,8 +473,8 @@ A new feature's stylesheet should:
    animations in `@media (prefers-reduced-motion: no-preference)` or rely
    on the token durations (they are 0 under reduce).
 6. **Fit the header**: if it adds a header item, check `/`, `/squads` and
-   its own page at 1024 and 1440 px (one row) and at 390 px (no
-   horizontal overflow); give way with CSS (icon only, words sized to 0 or
+   its own page at 1024 and 1440 px and at 641 and 768 px (one row) and at
+   390 px (no horizontal overflow); give way with CSS (icon only, words sized to 0 or
    visually hidden, a row in the phone Filters disclosure), never by
    dropping the accessible name.
 7. **Not restate the shared look**: if a rule repeats 001-003 (a menu's
