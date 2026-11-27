@@ -145,6 +145,17 @@ free port.
         token attacks, the new masking rules, identifier refusal;
         `scripts/qa/s12_security_strict.py` runs its expected failures as
         plain tests);
+      - since Sprint 13, `tests/qa/test_cli_sprint13.py` (re-tests of
+        cli-fixes-s12, `pm request list` at 0-120 requests and `--limit`,
+        `pm request close` in every state, duplicate counts in every
+        counter), `tests/qa/test_board_s13.py` (re-tests of board-fixes-s12,
+        the phone board after every page, the grouped Sprint pickers with 6
+        milestones and 40 sprints, duplicate counts on the page; helpers
+        `scripts/qa/s13_board_lib.py`) and `tests/qa/test_security_s13.py`
+        (the wider assignment and URL rules, invisible and control
+        characters, provider formats, identifiers, over-masking on repo
+        text; `scripts/qa/s13_security_lib.py`,
+        `scripts/qa/s13_security_strict.py`);
       - **write token** (since mask-gaps-s11-b, merged 2e6bb7b): every board
         API write (any method but GET under `/api/`, plugin routes too) needs
         the page's token in `X-PM-Token`, else 403 with
@@ -159,8 +170,8 @@ free port.
         browser log of that 403 is by design;
       - run modules one after another with
         `python3 scripts/qa/run_modules.py OUTDIR MODULE...` (one log per
-        module; its summary line counts "expected failures" as failures
-        too, so read each log's last line);
+        module and a summary line each; since Sprint 13 its `failures=` no
+        longer counts expected failures);
       - helpers: `scripts/qa/s9_sprint_tasks.py "Sprint N"` (delivered
         tasks of a sprint, one per line, so no task is missed),
         `scripts/qa/s9_cli_defs.py SLUG...` (done definitions),
@@ -175,7 +186,9 @@ free port.
       and `python3 scripts/qa/s11_secrets_browser.py DIR` (Chrome), and
       `tests/qa/test_security_s12.py` (the write token on every write route,
       the masking matrix `python3 scripts/qa/s12_security_lib.py
-      text|transcript`, identifier refusal). For any
+      text|transcript`, identifier refusal) and `tests/qa/test_security_s13.py`
+      (`python3 scripts/qa/s13_security_lib.py text|transcript|ident|samples`).
+      For any
       new agent-writable path the sprint added (a field, a route, a log),
       plant fake keys (built at run time from fragments with
       `s11_secrets_lib.make`; never write a full key literal in any file or
