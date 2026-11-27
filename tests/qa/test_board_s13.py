@@ -15,6 +15,9 @@ from board-fixes-s12 (merged 3040580).
 - DuplicateCounts: what the sprint strip, its milestone line, the burn-up
   and Insights show with duplicates done, reopened and of an open task,
   against `pm sprint show`, `pm stats`, `pm milestone show`.
+- PhoneHeaderFits: the phone header in projects other than demo.
+- Leftovers: leftovers-board-leftovers-6 item (1) (the Triage icon and its
+  badge at 390) and reopened-milestone-row-jumps, by their own steps.
 
 Drives headless Chrome over CDP against a BoardServer on a temp PM_DB and
 PM_HOME (scripts/qa/s13_board_lib.py: Sprint 12's pages seed plus the
