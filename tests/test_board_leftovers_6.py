@@ -494,7 +494,7 @@ class TestPluginPagesStatic(unittest.TestCase):
 
 from tests.test_board_leftovers_4 import BIG_COUNTS, HEADER_ROWS  # noqa: E402
 
-LINK_SHOWN = "(() => { const a = document.querySelector('header.top a.plugin-nav'); return !!(a && a.offsetParent); })()"
+LINK_SHOWN = "(() => { const a = document.querySelector('header.top a.plugin-nav[data-plugin=hello]'); return !!(a && a.offsetParent); })()"
 REFIT = "window.dispatchEvent(new Event('resize')), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))"
 
 
@@ -533,7 +533,7 @@ class TestHelloPageInChrome(unittest.TestCase):
         b.size(w, 900, touch=touch)
         b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
         b.open(path + ("&" if "?" in path else "?") + "project=demo")
-        b.wait("!!document.querySelector('header.top a.plugin-nav')", 10)
+        b.wait("!!document.querySelector('header.top a.plugin-nav[data-plugin=hello]')", 10)
         b.js(BIG_COUNTS)
         b.js(REFIT)
 
@@ -544,13 +544,13 @@ class TestHelloPageInChrome(unittest.TestCase):
                 self.load(w, "/hello", scheme=scheme)
                 b.wait("(() => { const s = document.querySelector('.plugin-page[data-plugin=\"hello\"]');"
                        " return s && !s.hidden && !!s.offsetParent; })()", 10)
-                self.assertEqual(b.js("document.querySelector('.plugin-page h2').textContent"), "Hello")
+                self.assertEqual(b.js("document.querySelector('.plugin-page[data-plugin=hello] h2').textContent"), "Hello")
                 self.assertTrue(b.js("document.title").endswith("Hello · ServicePM"))
                 self.assertTrue(b.js("document.documentElement.classList.contains('view-plugin')"))
                 for sel in ("#board", "#filter-row", "#sprint-strip", ".new-task-fab"):
                     self.assertFalse(b.js("(() => { const n = document.querySelector(%s); return !!(n && n.offsetParent); })()"
                                           % json.dumps(sel)), sel)
-                self.assertIn("greeted", b.js("document.querySelector('.plugin-page-body').textContent"))
+                self.assertIn("greeted", b.js("document.querySelector('.plugin-page[data-plugin=hello] .plugin-page-body').textContent"))
                 self.assertEqual(b.js(HEADER_ROWS)["overflow"], False)
                 b.shot("hello-page-%d-%s" % (w, scheme))
 
