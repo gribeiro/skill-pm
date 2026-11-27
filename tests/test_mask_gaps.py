@@ -129,6 +129,36 @@ class Formats(unittest.TestCase):
                    % (pw[:10] + "@" + pw[10:]), pw[10:],
                    "mongodb+srv://app:[masked]@cluster.example.net:27017/db")
 
+    def test_url_password_hash_empty_user_ipv6(self):
+        # qa-bug-url-password-hash-empty-user-ipv6
+        pw = rand("dburl2", 20)
+        for ch in "#?]:[":
+            p = pw[:10] + ch + pw[10:]
+            with self.subTest(ch=ch):
+                self.check("postgres://app:%s@db.example.com/app" % p,
+                           pw[10:], "postgres://app:[masked]@db.example.com"
+                                    "/app")
+        for url, want in (
+                ("redis://:%s@cache.example.com:6379/0",
+                 "redis://:[masked]@cache.example.com:6379/0"),
+                ("rediss://:%s@cache.example.com:6380",
+                 "rediss://:[masked]@cache.example.com:6380"),
+                ("smtp://alerts@example.com:%s@smtp.example.com:587",
+                 "smtp://alerts@example.com:[masked]@smtp.example.com:587"),
+                ("postgres://app:%s@[2001:db8::10]:5432/app",
+                 "postgres://app:[masked]@[2001:db8::10]:5432/app"),
+                ("redis://app:%s@[::1]:6379", "redis://app:[masked]@[::1]:6379"),
+                ("redis://app:%s@[fe80::1%%25en0]/", None),
+                ("postgresqlasyncpg://app:%s@db.example.com/app", None)):
+            with self.subTest(url=url):
+                self.check(url % pw, pw, want)
+        # no password: kept
+        for t in ("http://localhost:8080?next=bob@example.com",
+                  "http://localhost:8080#me@example.com",
+                  "http://[::1]:8080/@alice and https://user@[2001:db8::1]/x",
+                  "ssh://git@github.com:22/org/repo.git@v1"):
+            self.assertEqual(text_mask.mask_text(t), t)
+
     def test_url_query_token(self):
         tok = rand("query", 32)
         self.check("https://api.example.com/v1/items?tok" + "en=" + tok +
@@ -151,6 +181,22 @@ class Formats(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.check("use " + key + " now", key, "use [masked] now")
                 self.assertTrue(text_mask.kinds(key))
+
+    def test_whsec_base64(self):
+        # qa-bug-whsec-base64-secret-partly-kept: Svix-format webhook
+        # secrets are base64 (+ / and = padding), masked whole
+        s = rand("svix", 32, B64)
+        for sec in ("wh" + "sec_" + s[:3] + "/" + s[3:],
+                    "wh" + "sec_" + s[:5] + "+" + s[5:20] + "/" + s[20:],
+                    "wh" + "sec_+" + s[:30] + "=",
+                    "wh" + "sec_" + s[:39] + "=="):
+            with self.subTest(sec=sec):
+                self.check("SIGNING " + sec + " end", sec,
+                           "SIGNING [masked] end")
+        # a path after the prefix is not a secret
+        for t in ("whsec_/docs/webhooks/verifying-payloads-with-svix",
+                  "whsec_rotation_policy_doc/v2"):
+            self.assertEqual(text_mask.mask_text(t), t)
 
     def test_two_key_lines_alone(self):
         a, b = pem_body("pair", 2)
@@ -269,8 +315,99 @@ def _assign_cases():
         "tok" + "en: " + sha[:12], "sec" + "retName: web-tls-cert-2026",
         PW + " => see the vault", "Reset the " + PW + " flow.",
     ]
-    return [(t, v if v in t else (sha if sha in t else uuid))
-            for t in masked] + [(t, None) for t in kept]
+    # qa-bug-escaped-json-password-kept: JSON inside a JSON string (a log
+    # line, AWS SecretString), one and two levels of escaping
+    esc = [
+        '{\\"' + PW + '\\":\\"' + v + '\\"}',
+        '{\\"db_' + PW + '\\": \\"' + v + '\\"}',
+        '{\\\\\\"' + PW + '\\\\\\":\\\\\\"' + v + '\\\\\\"}',
+        '"SecretString": "{\\"username\\":\\"app\\",\\"' + PW + '\\":\\"' +
+        v + '\\"}"',
+        "'{\\'" + PW + "\\': \\'" + v + "\\'}'",
+    ]
+    masked += esc
+    kept += [
+        '{\\"' + PW + '\\":\\"\\"}', '{\\"' + PW + '\\": \\"${DB_PASS}\\"}',
+        '"msg": "{\\"tok' + 'en_expires_at\\":\\"2026-11-27T10:37:22Z\\"}"',
+    ]
+    pairs = [(t, v if v in t else (sha if sha in t else uuid))
+             for t in masked] + [(t, None) for t in kept]
+    # qa-bug-quoted-password-cut-at-punctuation: a quoted value runs to
+    # its closing quote (escapes honoured), whatever it holds; string
+    # literal prefixes and triple quotes are quotes too
+    a, b = rand("punct-a", 8), rand("punct-b", 14)
+    for ch in "&;,|(<[{ \"')]}>`#!":
+        q = "'" if ch == '"' else '"'
+        val = a + ch + b
+        if ch == q:
+            continue
+        pairs.append((PW + ": " + q + val + q, val))
+    pairs += [(PW + ': "' + a + '\\"' + b + '"', b),       # an escaped quote
+              (PW + " = '" + a + "\\'" + b + "'", b)]
+    for tmpl in (PW + ' = """%s"""', PW + " = '''%s'''", PW + ' = r"%s"',
+                 PW + " = b'%s'", PW + ' = rb"%s"', PW + ' = f"%s"',
+                 "export DB_" + PW.upper() + "=$'%s'", PW + ' = @"%s";',
+                 PW + ' = ("%s")', PW + " = ( '%s' )", "--" + PW + ' "%s"',
+                 "--" + PW + "='%s'"):
+        pairs.append((tmpl % (a + "&" + b), b))
+    pairs += [(t, None) for t in (
+        PW + ': "see the vault"', "tok" + 'en: "Use the token from step 2"',
+        PW + ': "correct horse battery staple"', '"' + PW + '": ""',
+        PW + " = ''", PW + ' = getpass.getpass("' + PW.capitalize() + ': ")',
+        "sec" + 'ret: "${{ secrets.DB_PASS }}"', PW + ' = """"""',
+        PW + ': "<your password here>"', PW + ' = r"%s"' % "changeme",
+        PW + ': "unclosed ' + a + '&' + b, PW + ": 'it''s fine'")]
+    # qa-bug-password-name-suffix-and-flag-forms: a number or camelCase
+    # word after the secret word, api.key, single-dash flags, curl -u,
+    # .netrc, name<TAB>value
+    for tmpl in (PW.upper() + "2=%s", "db_" + PW + "1=%s",
+                 PW + "Value=%s", "db" + PW.capitalize() + "Prod=%s",
+                 "sec" + "retString=%s", "tok" + "enValue=%s",
+                 "apiKeyProd=%s", "api.key=%s", "stripe.api.key=%s",
+                 "DB_PASS2=%s", "keytool -storepass %s",
+                 "keytool -keypass %s -alias x",
+                 "keytool -importkeystore -srcstorepass %s",
+                 "psql -" + PW + " %s", "-" + PW + "='%s'",
+                 "curl -u admin:%s https://api.example.com",
+                 "curl --user 'deploy:%s' https://x", "curl --user=ci:%s",
+                 "machine api.example.com login deploy " + PW + " %s",
+                 "machine h\n  login deploy\n  " + PW + " %s\n",
+                 PW + "\t%s", "DB_" + PW.upper() + "\t\t%s",
+                 '"' + PW + '"\t"%s"'):
+        pairs.append((tmpl % v, v))
+    pairs += [(t, None) for t in (
+        "tok" + "enExpiresAt: 2026-11-27T10:37:22Z", "sec" + "retId: " + uuid,
+        "tok" + "enSha: " + sha, PW + "Hash=" + sha, PW.upper() + "S=" + v,
+        "tok" + "enizer\t" + v, "passValue=" + v, "keypassx=" + v,
+        "--" + PW + "-file /run/secrets/db", "docker run -u 1000:1000 img",
+        "docker exec -u root:root c sh", "git push -u origin main:feature",
+        "curl -u $USER:$TOKEN https://x", "the -" + PW + " flag is gone",
+        "ls -la sec" + "ret_dir", "-tok" + "en TOKEN   the API token",
+        "login deploy " + PW + " changeme", "Login with your " + PW + " here",
+        PW + "\t" + PW.upper() + "\ttoken", "tok" + "ens\t4096",
+        PW + "Value: changeme", "sec" + "retName: web-tls-cert-2026")]
+    # forms tests/test_mask_grammar.py found that QA hadn't: a subscript,
+    # a call's arguments, a blank before a quoted value
+    for tmpl in ('os.environ["DB_' + PW.upper() + '"] = "%s"',
+                 "$config['" + PW + "'] = '%s';", "[" + PW + "]=%s",
+                 "define('DB_" + PW.upper() + "', '%s');",
+                 'os.environ.setdefault("API_KEY", "%s")',
+                 '#define API_KEY "%s"', "ENV DB_" + PW.upper() + ' "%s"',
+                 "ALTER USER app WITH " + PW.upper() + " '%s';",
+                 PW + ' "%s"'):
+        pairs.append((tmpl % v, v))
+    # and over-masks it found: an invisible character inside a value that
+    # is not a secret; code or a path after an api-key name
+    pairs += [(t, None) for t in (
+        PW + ": 2026-​11-27T10:37:22Z", "sec" + "ret_key = settings."
+        "SEC͏RET_KEY", "tok" + "en_sha: 3f2a9\x7fc1e7b4d",
+        "by​pass=" + v, "by\x07pass: " + v,
+        "API-KEY: 2026-11-27T10:37:22Z", "API-KEY = sec" + "rets.token_hex(16)",
+        "API-KEY: projects/123/sec" + "rets/db/versions/latest",
+        "the " + PW + " is " + v[:4], "tok" + "en, then sec" + "ret",
+        PW + " `" + v + "`", "sec" + 'ret "sauce recipe"',
+        PW + ", 2fa-codes and keys")]
+    return pairs
 
 
 class AssignmentTable(unittest.TestCase):
@@ -343,6 +480,25 @@ class Evasion(unittest.TestCase):
             self.assertFalse(mask_rules.invisible(c, "a"), repr(c))
         self.assertFalse(mask_rules.invisible("\u0301", " "))
 
+    def test_control_characters(self):
+        # qa-bug-control-chars-split-key: C0 controls, DEL and C1 controls
+        # show as nothing, so they are read past (also in plain-ASCII
+        # text, which the second look used to skip)
+        for sep in ("\x7f", "\x07", "\x1b", "\x00", "\x01", "\x1f", "\x80",
+                    "\x85", "\x9b", "\x9f", "\x1b\x1b\x7f"):
+            with self.subTest(sep=repr(sep)):
+                self.check(self.split(sep))
+        for c in ("\x00", "\x08", "\x0e", "\x1c", "\x7f", "\x80", "\x85",
+                  "\x9f"):
+            self.assertTrue(mask_rules.invisible(c), repr(c))
+        # tab, LF, VT, FF and CR show as a blank or a line break: they
+        # still split a key (and ordinary text with them is kept)
+        for c in ("\t", "\n", "\x0b", "\x0c", "\r"):
+            self.assertFalse(mask_rules.invisible(c), repr(c))
+        for t in ("col1\tcol2\r\nnext\x0cpage", "\x1b[31mred\x1b[0m done",
+                  "bell\x07 ok"):
+            self.assertEqual(text_mask.mask_text(t), t)
+
     def test_full_width_and_escapes(self):
         fw = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c
                      for c in self.KEY[:10]) + self.KEY[10:]
@@ -399,7 +555,13 @@ class Performance(unittest.TestCase):
                          ("xml", lambda n: "<password>" * (n // 10)),
                          ("zero-width", lambda n: "a\u200b" * (n // 2)),
                          ("marks", lambda n: "a\u034f\u0301" * (n // 3)),
-                         ("escapes", lambda n: "%41" * (n // 3))):
+                         ("escapes", lambda n: "%41" * (n // 3)),
+                         # the closing-quote reader, the blank before a
+                         # quote, the second look on ASCII controls
+                         ("esc-json", lambda n: '{\\"password\\":\\"' *
+                          (n // 16)),
+                         ("blank-quote", lambda n: 'password "' * (n // 10)),
+                         ("control", lambda n: "a\x7f" * (n // 2))):
             small, big = mk(75_000), mk(300_000)
             for mname, mask in MASKERS:
                 with self.subTest(input=name, masker=mname):
@@ -518,6 +680,35 @@ class Identifiers(CLITestCase):
         with self.assertRaises(text_mask.SecretLike):
             text_mask.check_session_id("session_id", key)
         self.assertIsNone(text_mask.check_session_id("session_id", " "))
+
+    def test_aws_id_joined(self):
+        # qa-bug-aws-id-joined-in-identifier: an AWS key id joined to other
+        # characters by '_', a letter or a digit, in either case
+        aws = akia("joined")
+        for v in ("team_" + aws.lower(), "x" + aws.lower(), aws.lower() + "2",
+                  "rotate_" + aws, "sess_" + aws.lower(), "Q" + aws + "Q",
+                  "pm/fix_" + aws.lower() + "_now",
+                  "x" + aws.lower()[:9] + "​" + aws.lower()[9:]):
+            with self.subTest(v=v):
+                with self.assertRaises(text_mask.SecretLike):
+                    text_mask.check_identifier("slug", v)
+                with self.assertRaises(ValueError):
+                    text_mask.check_session_id("lead_session", v)
+        new = "team_" + akia("joined-rn").lower()
+        self.refused(new[5:], "project", "rename", "demo", new, "--db-only",
+                     "--force")
+        self.ok(*self.P, "squad", "add", "s2", "--scope", "x/**")
+        self.refused(new[5:], "squad", "update", "s2", "--lead-session",
+                     "sess_" + new[5:])
+        self.refused(new[5:], "task", "add", "x" + new[5:], "x")
+        self.refused(new[5:], "task", "add", "t3", "x", "--label",
+                     "key_" + new[5:])
+        # ordinary identifiers: no digit among the 16, or no 16 in a row
+        for ok in ("asiapacificrolloutplan", "fix_asia_pacific_2026",
+                   "asia-pacific-rollout-2026", "kakiak-asian-2026-q4-12345",
+                   "squad-asia2026", "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"):
+            with self.subTest(ok=ok):
+                self.assertEqual(text_mask.check_identifier("slug", ok), ok)
 
     def test_storage_functions(self):
         conn = db.connect()
