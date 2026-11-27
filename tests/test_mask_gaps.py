@@ -378,12 +378,16 @@ class Performance(unittest.TestCase):
     """Masking runs on every write and transcript page: linear, also on
     a 300 KB single token (the earlier quadratic regex)."""
 
+    RUNS = 3
+
     def timed(self, fn, text):
+        """The best CPU time (this process only, so a loaded machine or a
+        parallel test run does not count) of a few runs."""
         best = None
-        for _ in range(2):
-            t = time.perf_counter()
+        for _ in range(self.RUNS):
+            t = time.process_time()
             fn(text)
-            d = time.perf_counter() - t
+            d = time.process_time() - t
             best = d if best is None else min(best, d)
         return best
 
@@ -391,7 +395,10 @@ class Performance(unittest.TestCase):
         for name, mk in (("url-safe", lambda n: rand("perf", n, ALNUM + "-_")),
                          ("base64", lambda n: rand("perf", n, B64)),
                          ("key=", lambda n: "password=" * (n // 9)),
+                         ("--flag", lambda n: "--password " * (n // 11)),
+                         ("xml", lambda n: "<password>" * (n // 10)),
                          ("zero-width", lambda n: "a\u200b" * (n // 2)),
+                         ("marks", lambda n: "a\u034f\u0301" * (n // 3)),
                          ("escapes", lambda n: "%41" * (n // 3))):
             small, big = mk(75_000), mk(300_000)
             for mname, mask in MASKERS:
@@ -399,8 +406,10 @@ class Performance(unittest.TestCase):
                     a = self.timed(mask, small)
                     b = self.timed(mask, big)
                     self.assertLess(b, 2.0)
-                    # 4x the input: about 4x the time; quadratic is 16x
-                    self.assertLess(b, max(a, 0.01) * 9)
+                    # 4x the input: about 4x the time; quadratic is 16x.
+                    # The floor keeps timer noise on a fast run from
+                    # failing it.
+                    self.assertLess(b, max(a, 0.02) * 10)
 
 
 class Identifiers(CLITestCase):
