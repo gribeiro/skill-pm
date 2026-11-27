@@ -735,9 +735,11 @@ def rename_project(conn, old, new, paths=()):
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
              owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
-             source=None):
+             source=None, via=None):
     """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
-    is recorded in the ``task_add`` event."""
+    is recorded in the ``task_add`` event; so is ``via``, the event kind
+    logged with it that tells the same step (``"triage_accept"``), so the
+    Activity feed shows one row for the two."""
     slug = _clean_slug(slug)
     labels = clean_labels(labels)
     _check_enum("priority", priority)
@@ -775,6 +777,8 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
                 "squad": squad, "labels": labels}
         if source:
             data["source"] = source
+        if via:
+            data["via"] = via
         _log(conn, project, "task_add", tid, data)
     return get_task(conn, project, slug)
 

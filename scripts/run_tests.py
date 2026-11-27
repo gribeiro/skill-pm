@@ -5,6 +5,7 @@ Usage:
   scripts/run_tests.py                     # every tests/test_*.py, --jobs = core count
   scripts/run_tests.py --jobs 4            # at most 4 worker processes
   scripts/run_tests.py --serial            # one process, one after another
+  scripts/run_tests.py --qa                # also the QA squad's tests/qa suites
   scripts/run_tests.py test_cli            # one module (or Class, or Class.test_name)
   scripts/run_tests.py test_cli.CLITest.test_version -v
   scripts/run_tests.py --retry-failed 1   # rerun a failed class once, alone
@@ -27,6 +28,7 @@ fails the run as before, with the first failure's traceback.
 
 import argparse
 import concurrent.futures as cf
+import importlib
 import io
 import json
 import os
@@ -65,16 +67,26 @@ def _own_class_fixture(cls):
     return False
 
 
-def discover_units():
+def test_modules(qa=False):
+    """The modules a full run is made of, in both modes: every
+    tests/test*.py (as ``test_x``), plus, with ``qa``, the QA squad's
+    tests/qa/test*.py (as ``tests.qa.test_x``, the name they expect)."""
+    mods = [p.stem for p in sorted(TESTS.glob("test*.py"))]
+    if qa:
+        mods += [f"tests.qa.{p.stem}"
+                 for p in sorted((TESTS / "qa").glob("test*.py"))]
+    return mods
+
+
+def discover_units(qa=False):
     """(name, [test method names], splittable) per test class, the name
     being "module.Class"; a module that fails to import (or has its own
     load_tests) is one unit on its own, so its error is reported."""
     setup_path()
     units = []
-    for path in sorted(TESTS.glob("test*.py")):
-        mod_name = path.stem
+    for mod_name in test_modules(qa):
         try:
-            mod = __import__(mod_name)
+            mod = importlib.import_module(mod_name)
         except Exception:
             units.append((mod_name, [], False))
             continue
@@ -178,10 +190,11 @@ def child_main(out_path, names, verbosity):
             suite.addTest(sub)
             for t in iter_tests(sub):
                 m = getattr(t, "_testMethodName", None)
-                if m and "." in n:  # "module.Class" or a test in it
+                # "module.Class" or a test in it (not a dotted module)
+                if m and "." in n and n not in sys.modules:
                     keys[id(t)] = n if n.endswith("." + m) else f"{n}.{m}"
     else:
-        suite = loader.discover(str(TESTS), top_level_dir=str(TESTS))
+        suite = loader.loadTestsFromNames(test_modules())
     TimedResult.keys = keys
     stream = io.StringIO() if verbosity < 2 else sys.stderr
     runner = unittest.TextTestRunner(stream=stream, verbosity=verbosity,
@@ -273,6 +286,9 @@ def main(argv=None):
                     help="worker processes (default: core count, %(default)s)")
     ap.add_argument("--serial", action="store_true",
                     help="run everything in one process, one test at a time")
+    ap.add_argument("--qa", action="store_true",
+                    help="also run the QA squad's tests/qa suites (slow; "
+                         "the browser ones start headless Chrome)")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--slowest", type=int, default=10,
                     help="how many of the slowest tests to list (default 10)")
@@ -300,13 +316,17 @@ def main(argv=None):
     base_tmp = tempfile.mkdtemp(prefix="pm-tests-")
     t0 = time.monotonic()
     try:
-        if args.serial or names:
+        if names:
             jobs = 1
-            units = [("all" if not names else " ".join(names), names)]
+            units = [(" ".join(names), names)]
+        elif args.serial:
+            # The same modules as the parallel plan, in one process.
+            jobs = 1
+            units = [("all", test_modules(args.qa))]
         else:
             jobs = max(1, args.jobs)
             units = [(label, unit_names) for label, unit_names, _ in
-                     plan(discover_units(), load_times(), jobs)]
+                     plan(discover_units(args.qa), load_times(), jobs)]
         results = []
         with cf.ThreadPoolExecutor(max_workers=jobs) as pool:
             futs = [pool.submit(run_unit, unit_names, verbosity, base_tmp,
@@ -458,6 +478,12 @@ def report(results, wall, jobs, args, names, flaky=()):
             print(f"        {err}")
             print(f"        {triage_line(test_id, err)}")
         print(f"Logged to {FLAKY_LOG} (scripts/run_tests.py --flaky).")
+        # Machine-readable, one per test (pmtool/flaky.py's convention;
+        # pm merge files them in triage). Inside the banner, which is what
+        # scripts/check.sh prints of a passing run.
+        for test_id, err, _ in entries:
+            print(f"FLAKY: {' '.join(test_id.split())} :: "
+                  f"{' '.join(err.split())}")
         print(bar)
 
     if not names and not args.serial:

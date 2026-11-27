@@ -8,7 +8,8 @@ from one.
 
 ``pm task lint SLUG ...`` (or ``--all-open``) reports tasks whose detail has
 no done definition or still has unfilled ``[[...]]`` blanks, and exits 1
-when any does, so the PM can run it before it starts a worker.
+when any does, so the PM can run it before it starts a worker. A sub-task
+without a done definition of its own passes when its parent has one.
 """
 
 import os
@@ -71,8 +72,13 @@ def cmd_task_lint(ctx, args):
                  if t["status"] != "done"]
     else:
         tasks = [cli._get_task(ctx, s) for s in args.slugs]
-    rows = [{"slug": t["slug"], "title": t["title"], "status": t["status"],
-             "problems": task_templates.lint(t["detail"])} for t in tasks]
+    rows = []
+    for t in tasks:
+        parent = (db.get_task(ctx.conn, t["project"], t["parent"])
+                  if t.get("parent") else None)
+        rows.append({"slug": t["slug"], "title": t["title"],
+                     "status": t["status"], "problems": task_templates.lint(
+                         t["detail"], parent["detail"] if parent else None)})
     bad = [r for r in rows if r["problems"]]
     if bad:
         ctx.exit_code = 1

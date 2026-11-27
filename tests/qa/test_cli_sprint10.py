@@ -1017,26 +1017,27 @@ class InboxImportantOnly(S10Case, ServerMixin):
         code, _ = self.http("GET", "/api/inbox?project=demo&limit=x")
         self.assertEqual(code, 400)
 
-    # Bug qa-bug-inbox-limit-not-validated (P2): pm inbox --limit 0 or a
-    # negative number is accepted; -1 silently drops the last item, and
-    # the output says "1 waiting on you" then "Nothing is waiting on you."
-    @unittest.expectedFailure
+    # Was expectedFailure for qa-bug-inbox-limit-not-validated (P2: --limit
+    # 0/-1 accepted, -1 dropped the last item); fixed in qa-fixes-s10-a
+    # (5361db8, merged 973c47a), re-tested by qa-s10-report.
     def test_limit_must_be_positive(self):
         self.pm("task", "add", "r1", "R1")
         self.pm("task", "move", "r1", "review")
         self.fails("inbox", "--limit", "0")
         self.fails("inbox", "--limit", "-1")
 
-    # Bug qa-bug-inbox-badge-counts-waiting-only (P0): the done definition
-    # says the header badge equals the number of unread items in the three
-    # sections; the badge is `waiting` (every Waiting-on-you item, read or
-    # not), so unread failures and roll-ups never show on it.
-    @unittest.expectedFailure
-    def test_badge_is_the_unread_count_of_the_three_sections(self):
+    # qa-bug-inbox-badge-counts-waiting-only (P0) was closed by PM decision
+    # (comment #24): the badge counts only what waits on you, not the
+    # unread items of the three sections; the unread count stays in the
+    # page subtitle and the JSON. The test now checks that design.
+    def test_badge_counts_what_waits_on_you(self):
         self.seed()
         self.serve()
         d = self.inbox()
-        self.assertEqual(d["waiting"], d["unread"])
+        waiting = [s for s in d["sections"] if s["id"] == "waiting"][0]
+        self.assertEqual(d["waiting"], len(waiting["items"]))
+        self.assertEqual(d["waiting"], 3)
+        self.assertEqual(d["unread"], 8)  # unread stays a separate count
 
 
 # ============================================================= feed-noise-2
@@ -1420,9 +1421,9 @@ print(json.dumps(ids))
         self.assertGreater(len([i for i in self.ids
                                 if i.startswith("test_")]), 500)
 
-    # Bug qa-bug-serial-tests-run-qa-suite (P2, open in the backlog): the
-    # serial plan recurses into tests/qa.
-    @unittest.expectedFailure
+    # Was expectedFailure for qa-bug-serial-tests-run-qa-suite (P2: the
+    # serial plan recursed into tests/qa); fixed in repo-leftovers-4
+    # (13789ef), re-tested by qa-s10-report on 973c47a.
     def test_serial_plan_leaves_the_qa_suites_out(self):
         self.assertEqual([i for i in self.ids if i.startswith("qa.")], [])
 

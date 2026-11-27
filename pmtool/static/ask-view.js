@@ -1,7 +1,7 @@
 // PM local board: the views inside the Ask the PM box (ask.js), built from
 // GET /api/requests/<project>/<id> (pmtool/assistant.py's view()):
 //   - the request as written and a live status line (phase, what the
-//     assistant is doing, time, cost);
+//     assistant is doing, time, cost, whether the PM has picked it up);
 //   - the questions form: radio buttons or checkboxes per question, the
 //     recommended option first, an "Other" choice with a text box on every
 //     question; number keys pick an option, Enter continues;
@@ -14,6 +14,11 @@ import { LANE_LABEL, ago, el } from "/core.js";
 import { sprintLabel } from "/sprint-label.js";
 
 export var OTHER = "\u0000other";
+
+// Whether the PM has picked the request up (pmtool/request_waiting.py):
+// pm_heard is "waiting", "replied" or null (the assistant or you have it).
+export var HEARD = { waiting: "The PM hasn't picked this up yet", replied: "The PM replied" };
+export function heardText(r) { return (r && HEARD[r.pm_heard]) || ""; }
 
 function section(cls, heading, id) {
   var s = el("section", "ask-sec " + cls);
@@ -46,6 +51,7 @@ export function statusText(v, sending) {
   var bits = [v.label];
   if (v.phase === "running" && v.run && v.run.started) bits.push(clock(v.run.started));
   if (v.cost_usd) bits.push("$" + Number(v.cost_usd).toFixed(2));
+  if (heardText(v)) bits.push(heardText(v));
   return bits.join(" · ");
 }
 
@@ -280,8 +286,9 @@ export function recentList(rows, onPick) {
     b.type = "button";
     b.dataset.tone = r.phase;
     b.dataset.key = r.project + "/" + r.id;
+    var heard = heardText(r);
     b.append(el("span", "req-state", r.label), el("span", "req-body", r.body),
-             el("span", "req-meta", "#" + r.id + " · " + ago(r.created)));
+             el("span", "req-meta", "#" + r.id + " · " + ago(r.created) + (heard ? " · " + heard : "")));
     b.addEventListener("click", function () { onPick(r); });
     li.hidden = i >= 4;
     li.append(b);

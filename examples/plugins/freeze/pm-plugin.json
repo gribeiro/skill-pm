@@ -1,0 +1,19 @@
+{
+  "manifest": 1,
+  "name": "freeze",
+  "version": "1.0.0",
+  "description": "Refuse merges into a project while it is frozen.",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "provides": {
+    "commands": ["freeze"],
+    "hooks": ["before_merge", "event:merge"]
+  },
+  "settings": {
+    "frozen": {"type": "boolean", "default": false, "scope": "project",
+               "description": "Refuse merges in this project"},
+    "reason": {"type": "string", "default": "", "scope": "project",
+               "max_length": 200}
+  }
+}

@@ -12,9 +12,12 @@ Events become items, grouped:
   merged, QA report ready (a QA task merged), ready for your review, sent to
   you (owner became ``you``), blocked, run failed / abandoned, sent back
   after review, a new comment by the PM or a worker, QA bug filed (a task
-  labelled ``qa`` + ``bug``), a plugin refused a merge or run;
+  labelled ``qa`` + ``bug`` with no sub-tasks: a parent grouping bugs is
+  not one), a plugin refused a merge or run;
 * per request to the PM (``request:<id>``): the assistant asked you, failed,
-  finished; the PM filed tasks, replied or closed it;
+  finished; the PM filed tasks, replied or closed it. Outside "Waiting on
+  you" its summary also says whether the PM has picked it up
+  (:func:`_request_heard`);
 * ``push``: a push failed and auto-push is paused;
 * ``squad:<name>``: a squad lead stopped at a cap, with an error, or
   early (exit status 0 with tasks still in progress) and needs a resume
@@ -41,7 +44,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from pmtool import db, inbox as store, qa, requests_store
+from pmtool import db, inbox as store, qa, request_waiting, requests_store
 from pmtool.storage import require_project
 
 WINDOW_DAYS = 30
@@ -63,6 +66,8 @@ LONG = re.compile(r"^(notes|detail|goal|conventions|text|verdict)$")
 # ---------------------------------------------------------------- wording
 # The Activity feed's sentences (static/feed.js, requests.js and the
 # feature modules), in Python, for the kinds that become items.
+# tests/test_board_leftovers_4.py (TestInboxWordsAgreeWithTheFeed) runs both
+# on a sample of every kind worded here and fails when they differ.
 
 def clip(s, n):
     s = " ".join(str(s).split())
@@ -141,12 +146,43 @@ def _tests(t):
     return "tests failed (exit %s)" % plain(t.get("returncode"))
 
 
-REQUEST_STATUS = {"working": "the PM assistant is on it",
-                  "new": "waiting on the PM", "planned": "tasks filed",
-                  "answered": "answered", "declined": "closed"}
 REQUEST_MESSAGE = {"questions": "The PM assistant asked you about request ",
                    "result": "The PM assistant finished request ",
-                   "failed": "The PM assistant failed on request "}
+                   "failed": "The PM assistant failed on request ",
+                   "answers": "You answered the questions on request ",
+                   "undo": "You undid the tasks of request "}
+
+
+def _tasks(k):
+    return "%d task%s" % (k, "" if k == 1 else "s")
+
+
+def request_update_text(d):
+    """A request_update's feed sentence, or None when the feed gives it no
+    row: static/feed-rows.js requestUpdateText(), in Python
+    (tests/test_board_leftovers_4.py checks that the two agree)."""
+    c = d.get("changes") if isinstance(d.get("changes"), dict) else {}
+    st, r, t = c.get("status"), d.get("request"), c.get("task_slugs")
+    k = (len(t.get("new") or []) - len(t.get("old") or [])) \
+        if isinstance(t, dict) else 0
+    st = st if isinstance(st, dict) else None
+    if st and st.get("old") == "working":
+        if c.get("pid"):
+            return None  # a failed run: its "failed" message is the row
+        if k > 0:
+            return "The PM assistant filed %s for request %s" % (_tasks(k), r)
+        if st.get("new") == "answered":
+            return "The PM assistant answered request %s" % r
+        return "The PM assistant left notes for the PM on request %s" % r
+    if st and st.get("new") != "working":
+        if st.get("new") == "new":
+            return "Request %s reopened" % r
+        return "Request %s closed%s%s" % (
+            r, "" if st.get("new") == "declined" else " as %s" % st.get("new"),
+            ", %s linked" % _tasks(k) if k > 0 else "")
+    if not st and k > 0:
+        return "%s linked to request %s" % (_tasks(k), r)
+    return None
 AUTHOR = {"you": "You", "pm": "The PM", "worker": "A worker"}
 SQUAD_VERB = {"squad_exit": "exited", "squad_stop": "stopped"}
 
@@ -233,19 +269,17 @@ def sentence(ev, title):
         return "Project renamed from %s to %s" % (d.get("from") or "?",
                                                   d.get("to") or "?")
     if k == "request_update":
-        c = d.get("changes") or {}
-        if isinstance(c.get("status"), dict):
-            new = c["status"].get("new")
-            return "Request %s: %s" % (d.get("request"),
-                                       REQUEST_STATUS.get(new, new))
-        if "reply" in c:
-            return "The PM replied to request %s" % d.get("request")
-        return "Request %s: assistant run updated" % d.get("request")
+        text = request_update_text(d)
+        if text:
+            return text
+        c = d.get("changes") if isinstance(d.get("changes"), dict) else {}
+        return ("The PM replied to request " if c.get("reply")
+                else "Assistant run updated on request ") + str(d.get("request"))
     if k == "request_message":
         text = REQUEST_MESSAGE.get(_message_kind(d))
         if text:
             return text + str(d.get("request"))
-        return ("The PM replied on request " if d.get("author") == "pm"
+        return ("The PM replied to request " if d.get("author") == "pm"
                 else "New message on request ") + str(d.get("request"))
     return k
 
@@ -303,7 +337,8 @@ def classify(ev, task, ctx):
                                     else "Comment from a worker"), False, ""
         if k == "task_add":
             labels = d.get("labels") or []
-            if "qa" in labels and "bug" in labels:
+            # A parent that groups QA bugs is not itself a bug: only leaves.
+            if "qa" in labels and "bug" in labels and not task.get("children"):
                 return key, "qa_bug", "QA bug filed", False, ""
             return None
         if k == "plugin_veto":
@@ -801,6 +836,7 @@ def _build(conn, project, days=WINDOW_DAYS, now=None):
     taken |= {i["key"] for i in problems}
     results = _results(conn, project, f, saved, last_id, now, requests,
                        taken)
+    _request_heard(conn, project, results, now)
     items = []
     for part in (waiting, problems, results):
         items += sorted(part, key=lambda i: (i["time"], i["event_id"]),
@@ -813,6 +849,42 @@ def _build(conn, project, days=WINDOW_DAYS, now=None):
                if f["tasks"][tid]["slug"] not in shown]
     return {"items": items, "state": st,
             "summary": summary_line(f["other"] + routine, resolved)}
+
+
+HEARD_WAITING = "The PM hasn't picked this up yet"
+HEARD_REPLIED = "The PM replied"
+
+
+def _request_heard(conn, project, items, now):
+    """Add to each request item's summary whether the PM has picked it up
+    (``pm_heard``: ``waiting`` / ``replied``), and how long it has waited
+    when the PM has been at work since (its own runs, merges, reviews)."""
+    mine = [i for i in items if i["key"].startswith("request:")]
+    if not mine:
+        return
+    waiting = request_waiting.waiting_ids(conn, project)
+    replied = {r[0] for r in conn.execute(
+        "SELECT DISTINCT m.request_id FROM request_messages m JOIN requests"
+        " r ON r.id = m.request_id WHERE r.project = ? AND m.author = 'pm'",
+        (project,))}
+    for i in mine:
+        try:
+            rid = int(i["key"].split(":", 1)[1])
+        except ValueError:
+            continue
+        if rid in waiting:
+            note, i["pm_heard"] = HEARD_WAITING, "waiting"
+            mins = request_waiting.minutes_since(waiting[rid], now)
+            if mins >= request_waiting.STALE_MINUTES and \
+                    request_waiting.pm_active_since(conn, project,
+                                                    waiting[rid]):
+                note += (": waiting %d min while the PM worked on other "
+                         "things" % mins)
+        elif rid in replied:
+            note, i["pm_heard"] = HEARD_REPLIED, "replied"
+        else:
+            continue
+        i["summary"] = "%s. %s" % (i["summary"], note)
 
 
 def build(conn, project, days=WINDOW_DAYS, now=None):

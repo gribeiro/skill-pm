@@ -31,7 +31,7 @@ Registered from :mod:`pmtool.squad_cli` (``pm squad integrate``);
 
 import os
 
-from pmtool import cli, db, gitops, merge_train, squads
+from pmtool import cli, db, flaky, gitops, merge_train, squads
 from pmtool.cli import PMError
 
 BRANCH_PREFIX = "squad/"
@@ -52,6 +52,10 @@ def _require_squad(ctx, name):
     if sq is None:
         raise PMError("no squad %r in project %r" % (name, ctx.project))
     return sq
+
+
+def _output(r):
+    return r["tests"]["output"] if r["tests"] else ""
 
 
 def _tests_brief(tests):
@@ -123,6 +127,9 @@ def merge_into_squad(ctx, args, t):
     if r["worktree_removed"]:
         lines.append("removed worktree %s" % r["worktree"])
     lines += ["warning: " + w for w in r["warnings"]]
+    flaky.report(ctx, args, data, lines, _output(r),
+                 "pm merge %s --into %s (%s, %s)"
+                 % (t["slug"], target, branch, short), from_task=t["slug"])
     return data, "\n".join(lines)
 
 
@@ -210,6 +217,9 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
         lines.append("pushed %s to %s" % (base, push["remote"]))
     lines += rlines
     lines += ["warning: " + w for w in r["warnings"]]
+    flaky.report(ctx, args, data, lines, _output(r),
+                 "pm squad integrate %s (%s into %s, %s)"
+                 % (sq["name"], sbranch, base, r["merge_sha"][:7]))
     return data, lines
 
 
@@ -272,6 +282,7 @@ def register(ssub):
                         "into the base")
     p.add_argument("squad", metavar="NAME", nargs="?")
     merge_train.add_wait_arg(p)
+    flaky.add_no_triage_arg(p)
     p.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command")
     p.add_argument("--no-push", action="store_true",

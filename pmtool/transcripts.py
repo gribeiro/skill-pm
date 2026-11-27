@@ -23,7 +23,12 @@ give nothing; lines that aren't text (or are over :data:`MAX_LINE`) are
 skipped and counted. A partly written last line waits until it is complete.
 When the run's exit record is found (:func:`transcript_plain.exit_file_for`)
 it is the last item, ``kind`` ``exit`` (``error`` true unless it exited 0).
-Every text is masked (:mod:`pmtool.transcript_mask`) and long ones are cut.
+Every text is masked (:mod:`pmtool.transcript_mask`) and long ones are cut,
+always in that order (:func:`transcript_mask.mask_cut`). An output block is
+masked with what it inherits from the lines before it (it may start inside
+a private key block another block began), which the index records by
+offset (:class:`transcript_mask.LineState`), so every block, page, tail and
+live read masks it the same.
 
 Path safety: only the path recorded for a run (or its archive) is opened,
 after resolving symlinks, and only when it lies inside one of
@@ -148,29 +153,9 @@ def open_checked(path, roots=None):
 
 # ---------------------------------------------------------------- items
 
-def _cut(text, cap):
-    """(text, truncated): the head and tail of ``text`` around a marker."""
-    if len(text) <= cap:
-        return text, False
-    tail = cap // 4
-    head = cap - tail
-    cut = len(text) - head - tail
-    return (text[:head] + "\n[... %d characters cut ...]\n" % cut
-            + text[-tail:]), True
-
-
-def _mask_cut(text, cap, keys):
-    """Masked, then cut. A very long text is masked in the two windows
-    that are kept (with a margin, so a key across a cut is still found)."""
-    if len(text) > cap * 2 + 4096:
-        tail = cap // 4
-        head = text[:cap - tail + 512]
-        end = text[-(tail + 512):]
-        masked = transcript_mask.mask(head, keys)[:cap - tail] + \
-            "\n[... %d characters cut ...]\n" % (len(text) - cap) + \
-            transcript_mask.mask(end, keys)[-tail:]
-        return masked, True
-    return _cut(transcript_mask.mask(text, keys), cap)
+def _mask_cut(text, cap, keys, inside=False, before=""):
+    """Masked, then cut (see :func:`transcript_mask.mask_cut`)."""
+    return transcript_mask.mask_cut(text, cap, keys, inside, before)
 
 
 def _content_text(content):
@@ -209,8 +194,9 @@ SUMMARY_KEYS = ("command", "file_path", "notebook_path", "path", "pattern",
                 "subject")
 
 
-def tool_summary(name, inp, cwd=None):
-    """A one-line summary of a tool call's input (not masked)."""
+def tool_summary(name, inp, cwd=None, keys=()):
+    """A one-line summary of a tool call's input, masked before it is cut
+    (a token cut first may no longer look like one)."""
     s = ""
     if isinstance(inp, dict):
         for k in SUMMARY_KEYS:
@@ -226,6 +212,7 @@ def tool_summary(name, inp, cwd=None):
     elif inp is not None:
         s = str(inp)
     s = s.strip().splitlines()[0] if s.strip() else ""
+    s = transcript_mask.mask(s, keys)
     s = " ".join(_short_path(w, cwd) if w.startswith("/") else w
                  for w in s.split())
     return s if len(s) <= SUMMARY_CAP else s[:SUMMARY_CAP - 1] + "…"
@@ -239,10 +226,14 @@ class Normaliser:
     keeps no text (for counting). ``tools`` maps tool_use ids to names, so
     a result shows the tool it answers. ``breaks``: offsets where an output
     block ends (the index's time gaps); ``ts_at(offset)``: when pm first saw
-    that byte, for output blocks (None: unknown)."""
+    that byte, for output blocks (None: unknown). ``carry``: the file's
+    :class:`transcript_mask.LineState` (what each plain line inherits);
+    ``track``: record into it while feeding (the index does; a read of
+    indexed lines only looks it up). Without one, the normaliser keeps and
+    records its own, from ``start``."""
 
     def __init__(self, keys=(), light=False, tools=None, main_side=None,
-                 breaks=(), ts_at=None):
+                 breaks=(), ts_at=None, carry=None, track=None, start=0):
         self.keys = keys
         self.light = light
         self.tools = {} if tools is None else tools
@@ -252,16 +243,20 @@ class Normaliser:
         self.ts_at = ts_at
         self.block = None   # the output block being gathered
         self.safe = None    # offset with no block pending (items before it)
+        if carry is None:
+            carry, track = transcript_mask.LineState(), True
+        self.carry = carry
+        self.track = carry.tracker(start) if track else None
 
     def feed(self, start, end, raw):
         """The items completed by the line ``raw`` (bytes, or None for one
         over MAX_LINE) at ``start``..``end``. Afterwards :attr:`safe` is the
         last offset where no output block was pending."""
         if raw is None:
-            return self._gap(end, skip=True)
+            return self._gap(start, end, skip=True)
         s = raw.strip()
         if not s:
-            return self._gap(end)
+            return self._gap(start, end)
         obj = _NOT_JSON
         if s[:1] == b"{":
             try:
@@ -272,14 +267,16 @@ class Normaliser:
             items = self.line(obj)
             if items is not None:
                 out = self.flush()
+                if self.track:
+                    self.track.other(start, end)
                 self.safe = end
                 return out + items
         text = transcript_plain.plain_line(raw)
         if text is None:
-            return self._gap(end, skip=True)
+            return self._gap(start, end, skip=True)
         text = text.rstrip()
         if not text:
-            return self._gap(end)
+            return self._gap(start, end)
         out, b = [], self.block
         if b is not None and (
                 len(b["lines"]) >= transcript_plain.BLOCK_LINES or
@@ -288,6 +285,8 @@ class Normaliser:
         if b is None:
             b = self.block = {"start": start, "lines": [], "chars": 0}
             self.safe = start
+        if self.track:
+            self.track.line(start, end, text)
         b["lines"].append(text)
         b["chars"] += len(text) + 1
         if end in self.breaks:
@@ -295,8 +294,10 @@ class Normaliser:
             self.safe = end
         return out
 
-    def _gap(self, end, skip=False):
+    def _gap(self, start, end, skip=False):
         out = self.flush()
+        if self.track:
+            self.track.other(start, end)
         if skip:
             self.skipped += 1
         self.safe = end
@@ -308,10 +309,15 @@ class Normaliser:
         if not b:
             return []
         ts = self.ts_at(b["start"]) if self.ts_at else None
+        # The block is one cut of a longer stream: masked with what its
+        # first line inherits (inside a key block another block began, a
+        # header name ending the line before it).
+        inside, before = self.carry.at(b["start"])
         return [self._item("output", "output", "\n".join(b["lines"]),
-                           RESULT_CAP, ts)]
+                           RESULT_CAP, ts, inside=inside, before=before)]
 
-    def _item(self, kind, role, text, cap, ts, **extra):
+    def _item(self, kind, role, text, cap, ts, inside=False, before="",
+              **extra):
         text = text if isinstance(text, str) else _content_text(text)
         it = {"kind": kind, "role": role, "ts": ts if isinstance(ts, str)
               else None, "size": len(text), "truncated": False,
@@ -320,7 +326,8 @@ class Normaliser:
         if self.light:
             it["text"] = ""
         else:
-            it["text"], it["truncated"] = _mask_cut(text, cap, self.keys)
+            it["text"], it["truncated"] = transcript_mask.mask_cut(
+                text, cap, self.keys, inside, before)
             if it["tool"]:
                 it["tool"] = {"name": it["tool"]["name"],
                               "summary": transcript_mask.mask(
@@ -450,7 +457,8 @@ class Normaliser:
         return self._item("tool_call", "assistant", text, RESULT_CAP, ts,
                           ref=ref, sub=sub, tool={
                               "name": name,
-                              "summary": tool_summary(name, inp, cwd)})
+                              "summary": tool_summary(
+                                  name, inp, cwd, keys=self.keys)})
 
     def _system(self, obj):
         st = obj.get("subtype")
@@ -541,7 +549,8 @@ class _Index:
     ``marks`` [(offset, i)] at such offsets every :data:`CHECK_EVERY`
     items; tool ids -> names; ``breaks``, the offsets where a time gap
     ended an output block; ``seen`` [(offset, epoch)]: the bytes from
-    ``offset`` on were first seen then."""
+    ``offset`` on were first seen then; ``carry``: what each plain line
+    inherits from the ones before it, for masking."""
 
     def __init__(self, ident):
         self.ident = ident
@@ -554,6 +563,7 @@ class _Index:
         self.tools = {}
         self.main_side = None
         self.breaks = set()
+        self.carry = transcript_mask.LineState()
         self.seen = []
         self.size_seen = 0
         self.scans = 0
@@ -603,7 +613,8 @@ def _scan(idx, f, st, final, now=None):
         idx.size_seen = st.st_size
     idx.scans += 1
     norm = Normaliser(light=True, tools=idx.tools, main_side=idx.main_side,
-                      breaks=idx.breaks)
+                      breaks=idx.breaks, carry=idx.carry, track=True,
+                      start=idx.offset)
     norm.safe = first = last = idx.offset
     for start, end, raw in _lines(f, idx.offset, SCAN_BUDGET, final):
         for it in norm.feed(start, end, raw):
@@ -641,6 +652,22 @@ def parse_cursor(text):
     return int(m.group(1)), int(m.group(2))
 
 
+def _line_start(f, offset):
+    """``offset``, or the start of the next line when it isn't one (a
+    cursor pm didn't give out: a read from the middle of a line would show
+    half of a token, which no pattern recognises)."""
+    if offset <= 0:
+        return 0
+    f.seek(offset - 1)
+    if f.read(1) == b"\n":
+        return offset
+    f.seek(offset)
+    while True:
+        more = f.readline(1 << 20)
+        if not more or more.endswith(b"\n"):
+            return f.tell()
+
+
 def read(path, after=None, limit=PAGE, tail=None, final=False, keys=(),
          roots=None, exit=None):
     """A page of items from the transcript at ``path``.
@@ -671,6 +698,7 @@ def read(path, after=None, limit=PAGE, tail=None, final=False, keys=(),
                 offset, i = parse_cursor(after)
                 if offset > idx.offset:
                     offset, i = idx.offset, idx.n
+                offset = _line_start(f, offset)
             elif tail:
                 want = max(0, total - max(1, min(int(tail), PAGE_MAX)))
                 offset, i = [m for m in idx.marks if m[1] <= want][-1]
@@ -678,7 +706,7 @@ def read(path, after=None, limit=PAGE, tail=None, final=False, keys=(),
                 offset, i = 0, 0
             norm = Normaliser(keys=keys, tools=dict(idx.tools),
                               main_side=idx.main_side, breaks=idx.breaks,
-                              ts_at=idx.ts_at)
+                              ts_at=idx.ts_at, carry=idx.carry, track=False)
             norm.safe = offset
             items, pos, at = [], offset, i
             for start, end, raw in _lines(f, offset, READ_BUDGET, final):

@@ -142,7 +142,7 @@ class BoardServer(http.server.ThreadingHTTPServer):
         # The code this process runs (static files are read per request, so
         # this is the build the page should match).
         self.build = code_fingerprint()
-        # Where /api/code looks for the project's repository first (the
+        # Where /api/x/gitlinks looks for the project's repository first (the
         # CLI's --repo, else the working directory).
         self.repo_hint = os.getcwd()
         super().__init__((addr, port), BoardHandler)
@@ -744,7 +744,7 @@ def _spawn(addr, port, dbfile, repo=None):
 
     ``repo`` (the CLI's ``--repo``, else its cwd) is passed on as the new
     server's ``--repo``: a detached server can't see the caller's options,
-    and /api/code looks there first for the project's repository."""
+    and /api/x/gitlinks looks there first for the project's repository."""
     log = os.path.join(state_dir(), LOG_FILE)
     os.makedirs(os.path.dirname(log), exist_ok=True)
     env = dict(os.environ, PM_DB=dbfile)

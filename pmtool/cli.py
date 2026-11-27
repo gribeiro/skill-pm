@@ -689,7 +689,9 @@ def cmd_sprint_add(ctx, args):
     if db.get_project(ctx.conn, ctx.project) is None:
         db.upsert_project(ctx.conn, ctx.project)
     s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "")
-    return s, "added sprint " + _fmt_sprint_head(s)
+    # "added Sprint 9", not "added sprint Sprint 9"; "added sprint S2".
+    from pmtool.sprint_label import sprint_label
+    return s, "added " + _fmt_sprint_head(s, sprint_label(s["name"], lower=True))
 
 
 def cmd_sprint_list(ctx, args):
@@ -1009,6 +1011,7 @@ def cmd_status(ctx, args):
     if getattr(args, "all", False):
         return _cmd_status_all(ctx, args)
     data = _status_data(ctx, args)
+    _add_requests_waiting(ctx, data, data["exists"])
     c = data["counts"]
     head = "%s: " % data["project"] + ", ".join(
         "%d %s" % (c[s], STATUS_LABEL[s].lower()) for s in STATUS_ORDER)
@@ -1051,11 +1054,39 @@ def cmd_status(ctx, args):
     if data["escalations"]:
         lines.append("Escalations (waiting on the PM): " + ", ".join(
             t["slug"] for t in data["escalations"]))
+    if data["requests_waiting"]["count"]:
+        lines.append(_fmt_requests_waiting(data["requests_waiting"]))
+    if data["from_user_unstarted"]:
+        lines.append(_fmt_from_user(data["from_user_unstarted"]))
     return data, "\n".join(lines)
 
 
-def _fmt_sprint_head(s):
-    line = "%s (%s)" % (s["name"], s["status"])
+def _add_requests_waiting(ctx, data, exists):
+    """``requests_waiting`` (and its alias ``requests_waiting_on_pm``):
+    requests from the board the PM hasn't replied to, whatever their
+    status (pmtool.request_waiting)."""
+    w, fresh = {"count": 0, "ids": [], "requests": []}, []
+    if exists:
+        from pmtool import assistant, request_waiting
+        w = assistant.waiting_summary(ctx.conn, ctx.project, hint=ctx.repo)
+        fresh = request_waiting.unstarted_from_user(ctx.conn, ctx.project)
+    data["requests_waiting"] = data["requests_waiting_on_pm"] = w
+    data["from_user_unstarted"] = fresh
+
+
+def _fmt_from_user(tasks):
+    return ("Filed for the user, not started yet: " + ", ".join(
+        "%s (%s)" % (t["slug"], t["sprint"] or "no sprint") for t in tasks))
+
+
+def _fmt_requests_waiting(w):
+    return ("Requests waiting on the PM: %s (pm request list --waiting; "
+            "reply to each)" % "; ".join("#%d %s" % (r["id"], r["reason"])
+                                        for r in w["requests"]))
+
+
+def _fmt_sprint_head(s, name=None):
+    line = "%s (%s)" % (name or s["name"], s["status"])
     if s.get("goal"):
         line += ": " + s["goal"]
     return line
@@ -1116,6 +1147,7 @@ def cmd_orient(ctx, args):
                                if proj is not None else None),
                         "open_counts": open_counts,
                         "open_total": sum(open_counts.values())}}
+    _add_requests_waiting(ctx, data["project"], proj is not None)
     lines = ["repo: %s" % g["root"],
              "base: %s  current: %s  commits: %s"
              % (g["base"], g["current_branch"],
@@ -1131,6 +1163,12 @@ def cmd_orient(ctx, args):
             name, data["project"]["open_total"],
             ", ".join("%s %d" % (k, v) for k, v in open_counts.items())))
         lines.append(qa.fmt_settings(data["project"]["qa"]))
+        if data["project"]["requests_waiting"]["count"]:
+            lines.append(_fmt_requests_waiting(
+                data["project"]["requests_waiting"]))
+        if data["project"]["from_user_unstarted"]:
+            lines.append(_fmt_from_user(
+                data["project"]["from_user_unstarted"]))
     return data, "\n".join(lines)
 
 
@@ -1518,6 +1556,12 @@ def _merge_into_base(ctx, args, t):
     if push and push["pushed"]:
         lines.append("pushed %s to %s" % (base, push["remote"]))
     lines += ["warning: " + w for w in r["warnings"]]
+    from pmtool import flaky
+    flaky.report(ctx, args, data, lines,
+                 r["tests"]["output"] if r["tests"] else "",
+                 "pm merge %s (%s into %s, %s)" % (t["slug"], branch, base,
+                                                   short),
+                 from_task=t["slug"])
     return data, "\n".join(lines)
 
 
@@ -1609,8 +1653,9 @@ def register_git(sub):
     m.add_argument("--into", metavar="squad/NAME",
                    help="merge into a squad's integration branch (in its "
                         "own worktree) instead of the base; never pushed")
-    from pmtool import merge_train
+    from pmtool import flaky, merge_train
     merge_train.add_wait_arg(m)
+    flaky.add_no_triage_arg(m)
     rc = add_command(sub, "recover", cmd_recover,
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",

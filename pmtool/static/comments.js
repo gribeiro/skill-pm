@@ -339,6 +339,7 @@ function bindThread() {
   label.htmlFor = "comment-new";
   box = el("textarea");
   box.id = "comment-new";
+  box.dataset.draft = "kept"; // stale.js: sessionStorage keeps it across a reload
   box.rows = 3;
   box.placeholder = "Add a comment for the PM";
   box.setAttribute("aria-describedby", "comment-hint");

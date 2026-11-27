@@ -609,7 +609,9 @@ class TestAutoRefreshIdle(Base):
     """Regression found in Sprint 10 QA: an idle board must be safe for
     stale.js to reload (board-auto-refresh)."""
 
-    @unittest.expectedFailure  # qa-bug-auto-refresh-idle-blocked-by-sprint-combo
+    # Was expectedFailure for qa-bug-auto-refresh-idle-blocked-by-sprint-
+    # combo; fixed in qa-fixes-s10-a (merged 973c47a), re-tested by
+    # qa-s10-report.
     def test_idle_board_is_safe_to_reload(self):
         H.goto("/", "1440", "light")
         time.sleep(4.5)  # stale.js's idle time with no input

@@ -58,6 +58,10 @@ def make_plugin(base, name, code=None, files=None, raw=None, dirname=None,
 
 class PluginTestCase(unittest.TestCase):
     def setUp(self):
+        # A kernel left by an earlier test in this process (any test that
+        # starts a BoardServer mounts one) would make boot.wanted() True:
+        # start from none.
+        kernel_mod.reset()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = os.path.realpath(self._tmp.name)
