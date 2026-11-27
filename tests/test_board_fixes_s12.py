@@ -379,3 +379,81 @@ class TestUpdatePopoverTabOutInChrome(unittest.TestCase):
         self.assertEqual(b.js(POP_STATE)["text"], "Half a draft")
         b.key("Escape")
         b.wait("document.getElementById('su-pop').hidden")
+
+
+# ------------------------------------- a write with the server unreachable
+
+NOT_SAVED = "Couldn't reach the board server. Your change wasn't saved; try again when it's back."
+
+
+def offline(b, on):
+    b.cdp.call("Network.enable")
+    b.cdp.call("Network.emulateNetworkConditions", offline=on, latency=0,
+               downloadThroughput=-1, uploadThroughput=-1)
+
+
+class TestUnreachableWording(unittest.TestCase):
+    def test_one_place(self):
+        js = read("api.js")
+        self.assertIn('export var NOT_SAVED = UNREACHABLE + " Your change wasn\'t saved; try again when it\'s back.";', js)
+        self.assertIn("return fetch(path, opts).catch(function (e) { throw unreachable(method, e); })", js)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestWriteWhileUnreachableInChrome(unittest.TestCase):
+    """With no answer from pm serve, a write says so in plain words (not
+    the browser's "Failed to fetch"), not as a field's error, and keeps
+    what was typed; once the server answers, the same click works."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=5)
+
+    def tearDown(self):
+        offline(self.b, False)
+
+    def test_add_milestone(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/settings/milestones?project=demo")
+        b.wait("!!document.querySelector('.ms-add button.primary')")
+        offline(b, True)
+        b.js("document.getElementById('ms-add-name').value = 'Written offline', 1")
+        b.js("document.querySelector('.ms-add button.primary').click(), 1")
+        b.wait("!!document.querySelector('.ms-form-err') && !document.querySelector('.ms-form-err').hidden")
+        got = b.js("""(() => ({err: document.querySelector('.ms-form-err').textContent,
+            role: document.querySelector('.ms-form-err').getAttribute('role'),
+            name: document.getElementById('ms-add-name').value,
+            invalid: document.getElementById('ms-add-name').getAttribute('aria-invalid'),
+            nameErr: document.getElementById('ms-add-name-err').hidden}))()""")
+        self.assertEqual(got, {"err": NOT_SAVED, "role": "alert", "name": "Written offline",
+                               "invalid": None, "nameErr": True})
+        b.shot("milestone-add-offline-1440")
+        offline(b, False)
+        b.js("document.querySelector('.ms-add button.primary').click(), 1")
+        b.wait("[...document.querySelectorAll('.ms-list .ms-row-name')].some(n => n.textContent === 'Written offline')")
+        self.assertTrue(b.js("document.querySelector('.ms-form-err').hidden"))
+
+    def test_new_task(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("!!document.querySelector('.lane-add')")
+        b.js("document.querySelector('.lane-add').click(), 1")
+        b.wait("document.getElementById('create').open")
+        b.js("document.getElementById('create-title').value = 'Typed while offline', 1")
+        offline(b, True)
+        b.js("document.getElementById('create').querySelector('button[type=submit], .primary').click(), 1")
+        b.wait("!document.getElementById('create-error').hidden")
+        self.assertEqual(b.js("document.getElementById('create-error').textContent"), NOT_SAVED)
+        self.assertEqual(b.js("document.getElementById('create-title').value"), "Typed while offline")
+        self.assertTrue(b.js("document.getElementById('create').open"))
+        b.js("document.getElementById('create').close(), 1")
+
+    def test_a_read_says_unreachable(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        offline(b, True)
+        msg = b.js("import('/api.js').then(m => m.api('GET', '/api/projects').then(() => 'ok', e => [e.message, !!e.network, e.status === undefined]))")
+        self.assertEqual(msg, ["Couldn't reach the board server.", True, True])
