@@ -39,6 +39,16 @@ class TestGoKeysWiring(unittest.TestCase):
         self.assertIn("/css/400-go-keys.css", board_files.board_assets.stylesheets())
 
 
+class TestParentKeyWiring(unittest.TestCase):
+    def test_key_menu_item_and_shortcut(self):
+        js = read("parent-key.js")
+        self.assertIn('act: "parent", hint: "U",', js)
+        self.assertIn('"Open parent: "', js)
+        self.assertEqual(board_files.features()["parent-key"][:2], ("parent-key.js", 401))
+        self.assertIn("<dt><kbd>U</kbd></dt><dd>Open the task it is part of (its parent)</dd>",
+                      board_files.served("index.html"))
+
+
 def load_shots():
     spec = importlib.util.spec_from_file_location("board_shots", ROOT / "scripts" / "board_shots.py")
     shots = importlib.util.module_from_spec(spec)
@@ -141,13 +151,14 @@ SLUGS = {}
 
 def prepare(conn):
     """Extra demo data the checks below need, on top of board_shots.seed()."""
-    from pmtool import comments, db
+    from pmtool import comments, db, relations
     tasks = db.list_tasks(conn, "demo")
     SLUGS.update({t["slug"][:3]: t["slug"] for t in tasks})
     comments.add_comment(conn, "demo", SLUGS["t05"], "First thought.")
     comments.add_comment(conn, "demo", SLUGS["t05"], "Second thought.")
     comments.add_comment(conn, "demo", SLUGS["t06"], "Only one here.")
     comments.add_comment(conn, "demo", SLUGS["t08"], "A comment on task eight.")
+    relations.set_parent(conn, "demo", SLUGS["t09"], SLUGS["t10"])
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
@@ -160,7 +171,7 @@ class TestGoKeysInChrome(unittest.TestCase):
     def setUp(self):
         self.b.open("/")
         # Focus a card that has a transcript (T) so a card key could fire.
-        self.b.js("document.querySelector('#board .card').focus()")
+        self.b.js("document.querySelector('#board .card .card-title').focus()")
 
     def hint(self):
         return self.b.js("(function () { var h = document.querySelector('.go-hint');"
@@ -291,6 +302,35 @@ class TestBoardChecksInChrome(unittest.TestCase):
         self.assertNotIn("A comment on task eight.", thread)
         self.assertIn("Loading", thread)
         b.wait("document.getElementById('detail-thread').textContent.indexOf('Loading') < 0", timeout=6)
+        b.key("Escape")
+
+    def task_id(self, prefix):
+        return self.b.js("import('/core.js').then(c => c.state.tasks.filter(t => t.slug === %r)[0].id)"
+                         % SLUGS[prefix])
+
+    def test_u_on_a_card_opens_its_parent(self):
+        b = self.b
+        child, parent = self.task_id("t09"), self.task_id("t10")
+        b.wait("!!document.querySelector('#board .card[data-id=\"%s\"] .rel-parent-link')" % child)
+        # The line stays out of the Tab order (one tab stop per card).
+        self.assertEqual(b.js("document.querySelector('#board .card[data-id=\"%s\"] .rel-parent-link').tabIndex"
+                              % child), -1)
+        b.js("document.querySelector('#board .card[data-id=\"%s\"] .card-title').focus()" % child)
+        b.key("u")
+        b.wait("document.getElementById('detail').open")
+        self.assertEqual(b.js("import('/core.js').then(c => c.state.openId)"), parent)
+        b.key("Escape")
+        b.wait("!document.getElementById('detail').open")
+        # And the card menu lists it.
+        b.js("document.querySelector('#board .card[data-id=\"%s\"] .card-title').focus()" % child)
+        b.cdp.call("Input.dispatchKeyEvent", type="keyDown", key="F10", code="F10", windowsVirtualKeyCode=121,
+                   modifiers=8)
+        b.cdp.call("Input.dispatchKeyEvent", type="keyUp", key="F10", code="F10", windowsVirtualKeyCode=121,
+                   modifiers=8)
+        b.wait("[...document.querySelectorAll('[role=menuitem]')].some(x => x.dataset.act === 'parent')")
+        label = b.js("[...document.querySelectorAll('[role=menuitem]')].filter(x => x.dataset.act === 'parent')[0]"
+                     ".textContent")
+        self.assertIn("Open parent: ", label)
         b.key("Escape")
 
 

@@ -11,3 +11,6 @@
 - Display options: a "Comments" card field hides the comment-count chip.
 - Task sheet: opening another task from a dependency link no longer shows the
   previous task's Activity thread while the new one loads.
+- Cards: U on a focused sub-task opens its parent, and the card menu has
+  "Open parent: <title>" (`static/parent-key.js`); the "Part of" line itself
+  stays out of the Tab order so each card keeps one tab stop.
