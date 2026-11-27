@@ -1,57 +1,174 @@
-/* PM local board. Tokens first. Each colour token holds its light and dark
-   value in one light-dark() pair; the used colour-scheme picks one. It is
-   "light dark" by default (follow the OS), and theme.js pins it with
-   data-theme="light" or "dark" on <html> (the header's Theme switch). */
+/* PM local board. Tokens first, then base rules; feature styles live in
+   css/NNN-feature.css. The design direction and the rules for using these
+   tokens are in docs/design/direction.md.
+
+   Each colour token holds its light and dark value in one light-dark() pair;
+   the used colour-scheme picks one. It is "light dark" by default (follow
+   the OS), and theme.js pins it with data-theme="light" or "dark" on <html>
+   (the header's Theme switch). */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f3f4f1, #151a17);
-  --lane: light-dark(#e8eae4, #1d231f);
+
+  /* -- Palette: the 22 base colours (hex, so scripts/contrast_check.py can
+        read them). Sage neutrals, one forest accent, semantic hues. ------- */
+  /* Neutrals: page < lane < card in light; page < lane < card in dark. */
+  --bg: light-dark(#f3f4f1, #151a17);       /* page */
+  --lane: light-dark(#e8eae4, #1b211d);     /* sunken: lanes, kbd, hover rows */
   --lane-drop: light-dark(#d6e6dc, #24382d);
-  --card: light-dark(#ffffff, #252c27);
+  --card: light-dark(#ffffff, #222924);     /* raised: cards, strips, sheet, menus */
   --fg: light-dark(#1d2420, #e4e9e4);
   --muted: light-dark(#5f6a63, #9aa59d);
-  --line: light-dark(#d3d8cf, #38423b);     /* dividers */
+  --line: light-dark(#d9ddd4, #333c36);     /* dividers, tracks (decorative) */
   --border: light-dark(#7c857e, #6f7a72);   /* component boundaries: cards, inputs, chips, badges (3:1) */
+  /* Accent: actions, links, current view, done. */
   --accent: light-dark(#2f6b4f, #7cc39d);
   --accent-fg: light-dark(#ffffff, #10251a);
   --accent-soft: light-dark(#dcebe2, #24382d);
   --focus: light-dark(#1f5fbf, #8ab4ff);
-  --p0: light-dark(#b4352a, #ef7b6f); --p1: light-dark(#9a6414, #e2b05a); --p2: light-dark(#5f6a63, #9aa59d);
+  /* Semantic hues */
+  /* --p1 and --live are a shade darker in light than before the design
+     tokens, so escalation and running text also pass 4.5:1 on --lane (the
+     supervisor squad card). */
+  --p0: light-dark(#b4352a, #ef7b6f); --p1: light-dark(#8f5d12, #e2b05a); --p2: light-dark(#5f6a63, #9aa59d);
   --blocked: light-dark(#b4352a, #ef7b6f);
   --you: light-dark(#7a3fb0, #c9a2ef); --you-soft: light-dark(#efe4f8, #352a40);
   --error: light-dark(#b4352a, #ef7b6f); --error-soft: light-dark(#fbe7e4, #3b2522);
-  --live: light-dark(#287a4d, #6fd39a); --warn: light-dark(#93600f, #e2b05a);
-  --shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4));
-  --sheet-shadow: -8px 0 32px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.5));
-  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --radius: 6px;
-  --t: 120ms;
+  --live: light-dark(#257349, #6fd39a); --warn: light-dark(#93600f, #e2b05a);
+
+  /* -- Semantic roles: aliases of the palette. Use these in new feature
+        CSS; the contrast pairs are checked on the palette tokens they name. */
+  --surface-page: var(--bg);
+  --surface-sunken: var(--lane);
+  --surface: var(--card);
+  --surface-hover: color-mix(in srgb, var(--lane) 60%, var(--card));
+  --text: var(--fg);
+  --text-muted: var(--muted);
+  --border-subtle: var(--line);
+  --border-strong: var(--border);
+  --border-hover: var(--muted);
+  --status-backlog: var(--line);
+  --status-progress: var(--focus);
+  --status-review: var(--you);
+  --status-blocked: var(--blocked);
+  --status-done: var(--accent);
+  --needs-you: var(--you); --needs-you-soft: var(--you-soft);
+  --escalation: var(--p1);
+  --danger: var(--error); --danger-soft: var(--error-soft);
+  --success: var(--live);
+  --selection: color-mix(in srgb, var(--accent) 22%, transparent);
+
+  /* -- Type: system fonts only, no network. ---------------------------- */
+  --font-body: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --text-2xs: 11px;   /* badges, chips, mono meta */
+  --text-xs: 12px;    /* meta, captions, section labels */
+  --text-sm: 13px;    /* controls, secondary text */
+  --text-md: 14px;    /* body, card titles */
+  --text-lg: 16px;    /* panel titles; inputs on phones (no iOS zoom) */
+  --text-xl: 18px;    /* sheet and dialog titles, empty-state headings */
+  --text-2xl: 20px;   /* page title */
+  --leading-tight: 1.25;
+  --leading: 1.45;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --tracking-tight: -0.01em;
+  --tracking-caps: 0.06em;  /* small uppercase section labels */
+
+  /* -- Space: a 4 px grid, with 2 and 6 px for insets inside small parts. */
+  --space-0: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* -- Shape -------------------------------------------------------------- */
+  --radius-sm: 4px;      /* badges, chips with corners, menu rows, kbd */
+  --radius-md: 6px;      /* controls, cards */
+  --radius: var(--radius-md);
+  --radius-lg: 8px;      /* panels: lanes, strips, squad cards, dialogs */
+  --radius-xl: 12px;     /* reserved: large dialogs, sheets with corners */
+  --radius-pill: 999px;  /* filter chips, counts, status pills, FAB */
+  --border-width: 1px;
+  --focus-ring: 2px solid var(--focus);
+  --focus-offset: 2px;
+
+  /* -- Elevation: 0 flat, 1 resting card, 2 raised panel, 3 menus and
+        toasts, 4 dialogs. Light shadows are tinted with the neutral hue;
+        dark ones are deeper because dark surfaces show them less. ------- */
+  --shadow-1: 0 1px 2px light-dark(rgb(22 30 25 / 0.07), rgb(0 0 0 / 0.4));
+  --shadow-2: 0 1px 2px light-dark(rgb(22 30 25 / 0.06), rgb(0 0 0 / 0.35)), 0 4px 12px light-dark(rgb(22 30 25 / 0.06), rgb(0 0 0 / 0.3));
+  --shadow-3: 0 2px 6px light-dark(rgb(22 30 25 / 0.08), rgb(0 0 0 / 0.4)), 0 12px 32px light-dark(rgb(22 30 25 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 4px 12px light-dark(rgb(22 30 25 / 0.1), rgb(0 0 0 / 0.4)), 0 24px 64px light-dark(rgb(22 30 25 / 0.22), rgb(0 0 0 / 0.6));
+  --shadow: var(--shadow-1);
+  --sheet-shadow: -8px 0 32px light-dark(rgb(22 30 25 / 0.18), rgb(0 0 0 / 0.5));
+  --backdrop: light-dark(rgb(20 26 22 / 0.34), rgb(0 0 0 / 0.55));
+
+  /* -- Layers ------------------------------------------------------------- */
+  --z-fab: 4;
+  --z-sticky: 5;
+  --z-drawer: 6;
+  --z-menu: 20;
+  --z-toast: 21;
+  --z-skip: 30;
+
+  /* -- Motion: short, decelerating; nothing moves under reduced motion. -- */
+  --dur-fast: 120ms;   /* hover, colour, opacity */
+  --dur-base: 180ms;   /* small transforms: chevrons, menus */
+  --dur-slow: 240ms;   /* sheets and dialogs entering */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --t: var(--dur-fast);
 }
+/* Contrast: the base pairs are in scripts/contrast_check.py (app.css holds
+   none); pairs for the semantic roles sit by the rules that use them, named
+   by the palette tokens the roles alias. */
 /* A chosen theme overrides the OS; that is the only place dark is chosen. */
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
-  :root { --t: 0ms; }
+  :root { --t: 0ms; --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--font-body); }
+body { background: var(--bg); color: var(--fg); font: var(--text-md)/var(--leading) var(--font-body); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
 [hidden] { display: none !important; }
-.wrap { padding-left: 16px; padding-right: 16px; }
+::selection { background: var(--selection); }
+.wrap { padding-left: var(--space-4); padding-right: var(--space-4); }
 .mono { font-family: var(--font-mono); }
 .muted { color: var(--muted); }
-.small { font-size: 12px; }
+.small { font-size: var(--text-xs); }
 
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
+/* Controls. Zero-specificity :where() rules give any new input, dialog or
+   menu the board's look; feature rules override them without a fight. */
 select, button, textarea {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--card);
-  border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 8px;
+  font: inherit; font-size: var(--text-sm); color: var(--fg); background: var(--card);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: 5px 8px;
+  transition: background-color var(--t) var(--ease-out), border-color var(--t) var(--ease-out), color var(--t) var(--ease-out);
 }
 button { cursor: pointer; }
-button:hover, select:hover { border-color: var(--muted); }
+button:hover, select:hover { border-color: var(--border-hover); }
 select:disabled, button:disabled { opacity: 0.6; cursor: default; }
-
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"])) {
+  font: inherit; font-size: var(--text-sm); color: var(--fg); background: var(--card);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: 5px 8px;
+}
+:where(input, textarea):hover:not(:disabled) { border-color: var(--border-hover); }
+:where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+:where(input:disabled, textarea:disabled) { opacity: 0.6; }
+:where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--accent); }
+:where(dialog) { padding: 0; color: var(--fg); background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-4); }
+:where(dialog)::backdrop { background: var(--backdrop); }
+:where(kbd, code) { font-family: var(--font-mono); }
+:where(hr) { border: 0; border-top: var(--border-width) solid var(--line); margin: var(--space-3) 0; }

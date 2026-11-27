@@ -1,0 +1,32 @@
+/* Burn-up graph in the sprint strip (burnup.js): scope, started, completed */
+.burnup { border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
+.burnup-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) 10px; }
+.burnup-head h3 { margin: 0; font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+.burnup-toggle { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; padding: 0 var(--space-1) 0 0; background: none; border: 0; border-radius: var(--radius-sm); font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--muted); cursor: pointer; }
+.burnup-toggle:hover { color: var(--fg); }
+.burnup-toggle svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-90deg); transition: transform var(--dur-base) var(--ease-out); }
+.burnup-toggle[aria-expanded="true"] svg { transform: none; }
+.burnup-summary { margin: 0; font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.burnup-body { display: flex; flex-direction: column; gap: var(--space-1); max-width: 760px; min-width: 0; }
+.burnup-body[hidden] { display: none; }
+.burnup-figure { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: 96px auto; column-gap: var(--space-1-5); }
+.burnup-y, .burnup-x { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.burnup-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; margin: -6px 0; }
+.burnup-x { display: flex; justify-content: space-between; gap: var(--space-2); }
+.burnup-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.burnup .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.burnup .line { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.burnup .line.scope { stroke: var(--muted); }
+/* Raw tokens (= --status-progress / --status-done): a test pins these two. */
+.burnup .line.started { stroke: var(--focus); }
+.burnup .line.completed { stroke: var(--accent); }
+.burnup .area.completed { fill: var(--accent-soft); stroke: none; }
+.burnup .line.ideal { stroke: var(--border); stroke-width: 1.5; stroke-linecap: round; }
+.burnup-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-0) 14px; font-size: var(--text-xs); color: var(--muted); }
+.burnup-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.burnup-legend b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.burnup-key { flex: none; }
+@media (max-width: 640px) {
+  .burnup-toggle { min-height: 44px; }
+  .burnup-figure { grid-template-rows: 80px auto; }
+}

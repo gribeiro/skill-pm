@@ -25,7 +25,7 @@ if rec:
         f.write(json.dumps({"argv": sys.argv, "cwd": os.getcwd(),
                             "pm_db": os.environ.get("PM_DB"),
                             "env": dict(os.environ),
-                            "pid": os.getpid()}) + "\n")
+                            "pid": os.getpid(), "ppid": os.getppid()}) + "\n")
 
 def out(ev):
     sys.stdout.write(json.dumps(ev) + "\n")
@@ -114,7 +114,7 @@ class SquadRuntimeCase(CLITestCase):
     def _kill_all(self):
         for pid in self.pids:
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.killpg(pid, signal.SIGKILL)  # the wrapper and its claude
             except ProcessLookupError:
                 pass
             proc = squad_runtime._CHILDREN.pop(pid, None)
@@ -262,7 +262,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
         d = self.launch()
         pid, sid = d["pid"], d["session"]
         rec = self.records()[0]
-        self.assertEqual(rec["pid"], pid)
+        self.assertEqual(rec["ppid"], pid)          # pid is the wrapper's
         self.assertEqual(rec["argv"][1:], d["argv"][1:])
         self.assertEqual(rec["cwd"], os.path.realpath(self.repo))
         self.assertEqual(rec["pm_db"], os.path.abspath(self.dbfile))
@@ -316,7 +316,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
                          ("idle", False))
 
         # Kill it behind pm's back: ps notices and marks it stopped.
-        os.kill(d["pid"], signal.SIGKILL)
+        os.killpg(d["pid"], signal.SIGKILL)
         self.wait_for(lambda: not squad_runtime.pid_exists(d["pid"]))
         api = {r["name"]: r for r in self.pj("squad", "ps")["squads"]}["api"]
         self.assertEqual((api["status"], api["alive"], api["exited_now"]),
@@ -418,7 +418,9 @@ class SquadRuntimeTest(SquadRuntimeCase):
         dry = self.pj("squad", "resume", "api", "--dry-run")
         argv = dry["argv"]
         self.assertEqual(argv[1:3],
-                         ["-p", "Continue: run pm recover --squad api and keep going"])
+                         ["-p", "Continue: run pm recover --squad api and "
+                          "keep going. Don't end your turn while a worker "
+                          "is running."])
         self.assertEqual(self.opt(argv, "--resume"), d["session"])
         self.assertNotIn("--session-id", argv)
         self.assertNotIn("note", dry)       # resume reuses the real session

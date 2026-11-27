@@ -157,8 +157,10 @@ API"), and at the top of `pmtool/static/plugins.js`. In short:
 | `board.onEvents(fn)` | `fn(events)` with each poll's new events |
 | `board.command(spec)` | a command-menu row `{title, run(ctx), keywords?, hint?, when?(ctx)}`; `ctx.task` is the selected task |
 | `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit; the board's own keys win |
-| `board.cardChip(fn)` | `fn(task)` returns `null`, a text or `{text, title}`; applied on each board render |
+| `board.cardChip(fn)` | `fn(task)` returns `null`, a text or `{text, title, className?, label?, row?}`; applied on each board render |
 | `board.detailSection(spec)` | `{title, render(box, task)}`: a section of the task sheet |
+| `board.sprintStrip(fn)` | `fn(sprint, inSquad)` after each render of the sprint strip |
+| `board.onRender(fn)`, `board.refresh()` | `fn()` after each board render / re-apply the card chips now |
 | `board.settingsSection(spec)` | `{title, build(box), render?(box)}` under Settings > Plugins |
 | `board.name`, `board.el`, `board.enc`, `board.state`, `board.findTask` | the plugin's name and the board's DOM and state helpers |
 
@@ -170,10 +172,10 @@ return an `unmount` unless it holds other resources (timers, listeners on
 (`default-src 'self'`) allows only same-origin scripts, styles and
 requests, so a module can't load code or call services elsewhere.
 
-> Serving `/x/<name>/...` needs one hook in `pmtool/server.py` that is
-> still pending (`docs/plugins/core-wiring.md`, patch 1). Until it lands
-> the board shows "Plugin NAME failed" for plugins with board modules;
-> their commands, hooks and routes work.
+Two built-in plugins are complete examples of board modules:
+`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph) and
+`pmtool/plugins/builtin/gitlinks/` (the cards' git chips and the task
+sheet's Code section).
 
 ## 6. Testing a plugin
 

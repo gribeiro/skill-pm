@@ -1,10 +1,16 @@
-"""``GET /api/burnup`` and the board's burn-up graph (static/burnup.js)."""
+"""``GET /api/x/burnup`` and the board's burn-up graph: the built-in
+plugin ``burnup`` (pmtool/plugins/builtin/burnup/, its module served as
+/x/burnup/burnup.js)."""
 
 import json
 import re
 
 from pmtool import burnup, db
 from tests.test_server import ServerTestCase
+
+# Served by the built-in plugin while it is mounted (default).
+JS = "/x/burnup/burnup.js"
+CSS = "/x/burnup/burnup.css"
 
 
 class TestBurnupEndpoint(ServerTestCase):
@@ -30,19 +36,19 @@ class TestBurnupEndpoint(ServerTestCase):
             conn.close()
 
     def test_named_closed_sprint(self):
-        data = self.get("/api/burnup?project=alpha&sprint=S1")
+        data = self.get("/api/x/burnup?project=alpha&sprint=S1")
         self.assertEqual(data, self.expected("S1"))
         self.assertEqual((data["sprint"], data["status"]), ("S1", "closed"))
         # Both tasks were carried to S2 at close, and still count for S1.
         self.assertEqual(data["totals"],
                          {"scope": 2, "started": 1, "completed": 0})
         self.assertIsNotNone(data["ideal"])
-        self.assertEqual(self.get("/api/burnup?project=alpha&sprint=%20S1"),
+        self.assertEqual(self.get("/api/x/burnup?project=alpha&sprint=%20S1"),
                          data)
 
     def test_default_is_the_active_sprint(self):
         for q in ("", "&sprint=", "&sprint=%20"):
-            data = self.get("/api/burnup?project=alpha" + q)
+            data = self.get("/api/x/burnup?project=alpha" + q)
             self.assertEqual((data["sprint"], data["status"]),
                              ("S2", "active"))
             self.assertEqual(data["points"][-1]["scope"], 2)
@@ -56,12 +62,12 @@ class TestBurnupEndpoint(ServerTestCase):
                           ("?project=alpha&sprint=all", 400),
                           ("?project=beta", 400)):
             with self.subTest(q=q):
-                data = self.get("/api/burnup" + q, status=status)
+                data = self.get("/api/x/burnup" + q, status=status)
                 self.assertIn("error", data)
-        self.get("/api/burnup/alpha", status=404)
+        self.get("/api/x/burnup/alpha", status=404)
 
     def test_post_is_not_allowed(self):
-        resp, _ = self.request("POST", "/api/burnup?project=alpha", body={},
+        resp, _ = self.request("POST", "/api/x/burnup?project=alpha", body={},
                                headers={"Content-Type": "application/json"})
         self.assertIn(resp.status, (404, 405))
 
@@ -83,11 +89,11 @@ class TestBurnupStatic(ServerTestCase):
         self.assertIn(b'aria-controls="burnup-body"', b.group(0))
 
     def test_module_exports_and_wiring(self):
-        _, js = self.request("GET", "/burnup.js")
+        _, js = self.request("GET", JS)
         for name in (b"renderBurnup", b"onEvents", b"bindBurnup",
-                     b"summary"):
+                     b"summary", b"mount"):
             self.assertIn(b"export function " + name, js)
-        self.assertIn(b"/api/burnup?project=", js)
+        self.assertIn(b'board.api("GET", "?project="', js)
         # Inline SVG from DOM calls, with a text alternative and a table.
         self.assertIn(b"createElementNS(SVG", js)
         self.assertIn(b'"aria-labelledby": "burnup-summary"', js)
@@ -98,15 +104,19 @@ class TestBurnupStatic(ServerTestCase):
         # The legend tells the lines apart by dash, not only by colour.
         self.assertRegex(js, rb'key: "started", label: "Started", '
                              rb'dash: "[0-9 ]+"')
+        # sprint.js calls the plugins' sprint strip hook, if plugins.js is
+        # there; burnup.js registers its renderer, fold toggle and events.
         _, sprint = self.request("GET", "/sprint.js")
-        self.assertIn(b'import { renderBurnup } from "/burnup.js";', sprint)
-        self.assertIn(b"renderBurnup(sc.sprint, inSquad);", sprint)
-        # burnup.js wires itself: its fold toggle and each poll's events.
-        _, js = self.request("GET", "/burnup.js")
-        self.assertIn(b"bind: bindBurnup, onEvents: onEvents", js)
+        self.assertNotIn(b"/burnup.js", sprint)
+        self.assertIn(b"if (ui.renderSprintPlugins) "
+                      b"ui.renderSprintPlugins(sc.sprint, inSquad);", sprint)
+        _, js = self.request("GET", JS)
+        self.assertIn(b"board.sprintStrip(renderBurnup);", js)
+        self.assertIn(b"board.onEvents(onEvents);", js)
+        self.assertIn(b"var unbind = bindBurnup();", js)
 
     def test_series_lines_use_contrast_checked_tokens(self):
-        css = self.board_css()
+        css = self.request("GET", CSS)[1]
         for cls, token in ((b"scope", b"muted"), (b"started", b"focus"),
                            (b"completed", b"accent"), (b"ideal", b"border")):
             self.assertRegex(css, rb"\.burnup \.line\." + cls +
