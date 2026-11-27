@@ -1,0 +1,16 @@
+{
+  "manifest": 1,
+  "name": "kb",
+  "version": "1.0.0",
+  "description": "The project's knowledge base for agents: recurring problems with every attempt, its rationale, predicted and observed outcome and provenance, and wiki pages (pm kb).",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "default_enabled": true,
+  "provides": {
+    "routes": [
+      {"method": "GET", "path": "{project}"},
+      {"method": "GET", "path": "{project}/{slug}"}
+    ]
+  }
+}
