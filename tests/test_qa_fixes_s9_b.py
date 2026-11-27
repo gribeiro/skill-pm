@@ -188,39 +188,35 @@ class TestDroppedConnections(ServerTestCase):
 
 class TestBoardEditOneRow(ServerTestCase):
     """activity-shows-two-rows-for-every-board-quick-ed: the edit's own
-    update/status event and its board_edit share an ``edit`` id; the feed
-    shows the board_edit row only, ``pm log`` keeps both."""
+    update/status event says ``via: "board_edit"``, so the feed shows the
+    board_edit row only; ``pm log`` keeps both."""
 
     def events(self):
         return self.get("/api/events?project=alpha&limit=10")["events"]
 
-    def test_update_and_board_edit_share_an_id(self):
+    def test_update_is_marked(self):
         self.post("/api/tasks/alpha/ui", {"priority": "P0"})
         ev = self.events()
-        upd = [e for e in ev if e["kind"] == "update"]
-        be = [e for e in ev if e["kind"] == "board_edit"]
-        self.assertEqual((len(upd), len(be)), (1, 1))
-        self.assertTrue(upd[0]["data"]["edit"])
-        self.assertEqual(upd[0]["data"]["edit"], be[0]["data"]["edit"])
-        self.assertEqual(upd[0]["data"]["changes"],
-                         {"priority": {"old": "P1", "new": "P0"}})
+        self.assertEqual([e["kind"] for e in ev[-2:]],
+                         ["update", "board_edit"])
+        self.assertEqual(ev[-2]["data"], {
+            "changes": {"priority": {"old": "P1", "new": "P0"}},
+            "via": "board_edit"})
+        self.assertNotIn("via", ev[-1]["data"])
 
-    def test_status_edit_too_and_each_edit_its_own_id(self):
+    def test_status_edit_too(self):
         self.post("/api/tasks/alpha/ui", {"status": "in_progress"})
-        self.post("/api/tasks/alpha/ui", {"status": "review"})
-        ev = self.events()
-        st = [e["data"]["edit"] for e in ev if e["kind"] == "status"]
-        be = [e["data"]["edit"] for e in ev if e["kind"] == "board_edit"]
-        self.assertEqual(len(st), 2)
-        self.assertEqual(st, be)
-        self.assertNotEqual(st[0], st[1])
+        st = [e for e in self.events() if e["kind"] == "status"]
+        self.assertEqual(st[-1]["data"], {"from": "backlog",
+                                         "to": "in_progress",
+                                         "via": "board_edit"})
 
-    def test_cli_update_has_no_edit_id(self):
+    def test_cli_update_is_not_marked(self):
         rc, _, err = self.pm("-p", "alpha", "task", "update", "ui",
                              "--priority", "P2")
         self.assertEqual(rc, 0, err)
         upd = [e for e in self.events() if e["kind"] == "update"]
-        self.assertNotIn("edit", upd[0]["data"])
+        self.assertNotIn("via", upd[-1]["data"])
 
     def test_feed_rule(self):
         from tests import board_files

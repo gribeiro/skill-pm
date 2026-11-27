@@ -16,8 +16,8 @@
 //   - squad: a lead's pid/session/running/stopped bookkeeping, told by its
 //     squad_launch / squad_resume / squad_exit / squad_stop;
 //   - project: a settings save that changed nothing;
-//   - update / status: a board edit's own write, told by the board_edit
-//     row that shares its "edit" id (like the Inbox's _board_caused).
+//   - update / status: a board edit's own write (via: "board_edit"), told
+//     by the board_edit row logged with it (like the Inbox's _board_caused).
 import { eventKind, feature } from "/core.js";
 
 function slugOf(ev) {
@@ -80,8 +80,8 @@ eventKind("request_message", { feed: function (d) {
 eventKind("run_transcript", { feed: function () { return false; } });
 eventKind("squad", { feed: squadFeedRow });
 eventKind("project", { feed: projectFeedRow });
-// A board edit logs update/status, then board_edit with the same "edit" id.
-export function notBoardEditTwin(d) { return !d.edit; }
+// A board edit logs update/status (via: "board_edit"), then its board_edit.
+export function notBoardEditTwin(d) { return d.via !== "board_edit"; }
 eventKind("update", { feed: notBoardEditTwin });
 eventKind("status", { feed: notBoardEditTwin });
 

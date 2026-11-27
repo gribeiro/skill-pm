@@ -820,8 +820,8 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
     ``on_change(conn, task_id, changes)``: called inside the same
     transaction when something changed (``changes``: ``{field: {old,
     new}}``), e.g. to log a second event that must commit with the edit.
-    ``log_extra``: keys added to the status/update event's data (e.g. the
-    id a board edit shares with its ``board_edit`` event)."""
+    ``log_extra``: keys added to the status/update event's data (e.g.
+    ``via: "board_edit"`` when a board edit logs its own event next)."""
     unknown = set(fields) - set(TASK_FIELDS)
     if unknown:
         raise ValueError("unknown task field(s): %s"
