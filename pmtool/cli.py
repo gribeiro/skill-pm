@@ -912,13 +912,17 @@ def _needs_rank(t):
             t["project"], t["slug"])
 
 
-def _status_all_data(ctx):
+def _status_all_data(ctx, archived=False):
     conn = ctx.conn
     totals = {s: 0 for s in STATUS_ORDER}
     needs_you, escalations, projects, quiet = [], [], [], []
+    n_archived = 0
     for proj in db.list_projects(conn):
         name = proj["name"]
-        tasks = db.list_tasks(conn, name)
+        # Like pm status: archived done tasks are left out unless asked for.
+        tasks, n_arch = archive.select(conn, db.list_tasks(conn, name),
+                                       "1" if archived else "0")
+        n_archived += n_arch
         counts = {s: 0 for s in STATUS_ORDER}
         for t in tasks:
             counts[t["status"]] += 1
@@ -932,15 +936,18 @@ def _status_all_data(ctx):
             continue
         projects.append({
             "name": name, "counts": counts, "open_total": open_total,
-            "needs_you": len(mine),
+            "needs_you": len(mine), "archived": n_arch,
             "ready": [t["slug"] for t in db.ready_tasks(conn, name)]})
     projects.sort(key=lambda p: (-p["needs_you"],
                                  -p["counts"]["in_progress"], p["name"]))
     needs_you.sort(key=_needs_rank)
     escalations.sort(key=_needs_rank)
-    return {"all": True, "order": list(STATUS_ORDER), "totals": totals,
-            "needs_you": needs_you, "escalations": escalations,
-            "projects": projects, "quiet": quiet}
+    out = {"all": True, "order": list(STATUS_ORDER), "totals": totals,
+           "needs_you": needs_you, "escalations": escalations,
+           "projects": projects, "quiet": quiet}
+    if n_archived:
+        out["archived"] = n_archived  # done tasks left out of the counts
+    return out
 
 
 def _fmt_counts(c):
@@ -953,7 +960,7 @@ def _cmd_status_all(ctx, args):
         raise PMError("--all cannot be combined with --project")
     if getattr(args, "sprint", None) is not None:
         raise PMError("--all cannot be combined with --sprint")
-    data = _status_all_data(ctx)
+    data = _status_all_data(ctx, getattr(args, "archived", False))
     nproj = len(data["projects"]) + len(data["quiet"])
     if nproj == 0:
         return data, "all projects: no projects in the DB"
@@ -976,6 +983,10 @@ def _cmd_status_all(ctx, args):
                                            len(p["ready"])))
     if data["quiet"]:
         lines.append("Quiet: " + ", ".join(data["quiet"]))
+    if data.get("archived") and not getattr(args, "archived", False):
+        n = data["archived"]
+        lines.append("Archived: %d done task%s left out (pm status --all "
+                     "--archived counts them)" % (n, "" if n == 1 else "s"))
     return data, "\n".join(lines)
 
 

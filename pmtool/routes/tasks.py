@@ -99,24 +99,27 @@ def check_edit(body):
 
 
 def apply_edit(conn, project, slug, body, extra=None):
-    """Write a checked edit and log its ``board_edit`` event (``extra``
-    joins the event's data, e.g. a batch id); returns the task."""
-    before = require_task(conn, project, slug)
+    """Write a checked edit and log its ``board_edit`` event in the same
+    transaction (``extra`` joins the event's data, e.g. a batch id);
+    returns the task."""
+    require_task(conn, project, slug)
+
+    def board_edit(conn, tid, changes):
+        # "fields" (new values) for older consumers; "changes" in the
+        # {field: {old, new}} shape of the CLI's update events.
+        data = {"source": "local-board",
+                "fields": {k: c["new"] for k, c in changes.items()},
+                "changes": changes}
+        data.update(extra or {})
+        db._log(conn, project, "board_edit", tid, data)
+
     try:
-        after = db.update_task(conn, project, slug, **body)
+        after = db.update_task(conn, project, slug,
+                               on_change=board_edit, **body)
     except KeyError as e:
         # The task exists (checked above), so this is a bad value such as
         # an unknown sprint: the request is at fault.
         raise HTTPError(400, cli._err_text(e)) from None
-    changed = {k: after[k] for k in body if before[k] != after[k]}
-    if changed:
-        # "fields" (new values) for older consumers; "changes" in the
-        # {field: {old, new}} shape of the CLI's update events.
-        data = {"source": "local-board", "fields": changed,
-                "changes": {k: {"old": before[k], "new": after[k]}
-                            for k in changed}}
-        data.update(extra or {})
-        db.log_event(conn, project, "board_edit", after["id"], data)
     archive.mark(conn, [after])
     return after
 

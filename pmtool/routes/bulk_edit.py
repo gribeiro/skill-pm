@@ -2,8 +2,8 @@
 tasks of one project, e.g. "move these 5 cards to Review".
 
 Each task goes through the single edit's checks and write
-(``routes.tasks.check_edit`` / ``apply_edit``: ``db.update_task`` in its own
-transaction, then a ``board_edit`` event with source ``local-board``), so
+(``routes.tasks.check_edit`` / ``apply_edit``: ``db.update_task`` and its
+``board_edit`` event, source ``local-board``, in one transaction per task), so
 the batch is not all-or-nothing: a task the rules refuse (a ninth label,
 say) is reported in ``refused`` and the others are still written. Every
 ``board_edit`` event of one call carries the same ``batch`` id.

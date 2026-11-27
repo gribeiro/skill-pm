@@ -41,6 +41,7 @@ export function openDetail(id, from, chained) {
   $("detail-notes").dataset.base = t.notes || "";
   $("detail-notes-state").textContent = "";
   renderDetail();
+  renderDetailEvents(); // empty until fetchDetail(): never the previous task's thread
   if (!dialog.open) {
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
   } else if (chained) {
