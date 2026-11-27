@@ -297,5 +297,23 @@ class TestHelloKeysInChrome(unittest.TestCase):
         self.assertIn("i", reserved)
 
 
+# ------------------------------------------- 6. README: Settings' sections
+
+class TestReadmeSettingsSections(unittest.TestCase):
+    def test_count_and_list_match_the_board(self):
+        import glob
+        static = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pmtool", "static")
+        titles = set()
+        for path in glob.glob(os.path.join(static, "*.js")):
+            with open(path, encoding="utf-8") as f:
+                titles.update(re.findall(r'settingsSection\(\{ id: "[a-z-]+", title: "([^"]+)"', f.read()))
+        readme = open(os.path.join(os.path.dirname(static), "..", "README.md"), encoding="utf-8").read()
+        words = {4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
+        self.assertIn("has %s sections, each also at `/settings/<section>`" % words[len(titles)], readme)
+        part = readme.split("### Settings", 1)[1].split("\n### ", 1)[0]
+        for t in titles:
+            self.assertIn("- **%s:**" % t, part)
+
+
 if __name__ == "__main__":
     unittest.main()
