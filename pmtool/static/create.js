@@ -150,7 +150,8 @@ export function openCreateWith(fields, from) {
 }
 
 function dirty() {
-  return !!(F.title.value.trim() || F.detail.value.trim() || (slugEdited && F.slug.value.trim()));
+  var detail = F.detail.value.trim() && !(ui.createPristine && ui.createPristine()); // task-templates.js
+  return !!(F.title.value.trim() || detail || (slugEdited && F.slug.value.trim()));
 }
 
 function showConfirm() {
@@ -194,6 +195,7 @@ function body() {
   // the server then uses the active sprint, as `pm task add` does.
   if (!$("create-sprint-wrap").hidden) b.sprint = F.sprint.value;
   // task-labels: add `b.labels` from the Labels field here.
+  if (ui.createFields) Object.assign(b, ui.createFields()); // task-templates.js: {template}
   return Object.assign(b, extra);
 }
 

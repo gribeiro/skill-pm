@@ -9,7 +9,7 @@ from pmtool.routes.squads import squad_tasks
 
 EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
 CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
-                 "sprint", "parent")
+                 "sprint", "parent", "template")
 TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
@@ -96,7 +96,8 @@ def edit_task(req):
 
 
 @route("POST", "tasks", doc="""{project, title, slug?, detail?, priority?,
-       owner?, sprint?, parent?}: ``db.add_task`` as ``pm task add`` (slug
+       owner?, sprint?, parent?, template?}: ``db.add_task`` as ``pm task
+       add`` (``template``: as ``--template``, see GET /api/templates; slug
        from the title if left out; sprint defaults to the active one, "" = none);
        201 + the task. Bad values -> 400, a taken slug -> 409, both with
        ``field``; unknown project -> 404""")
@@ -162,12 +163,17 @@ def _create(req):
             relations.check_parent(conn, project, None, parent)
         except (KeyError, ValueError) as e:
             raise HTTPError(400, cli._err_text(e), field="parent") from None
+    f = {"title": title, "detail": body.get("detail", "").strip(),
+         "priority": body.get("priority", "P1"),
+         "owner": body.get("owner", "pm"), "labels": []}
+    if body.get("template", "").strip():  # routes/templates.py
+        from pmtool.routes import templates
+        f = templates.apply(req, project, body)
     try:
-        t = db.add_task(conn, project, slug, title,
-                        detail=body.get("detail", "").strip(),
-                        priority=body.get("priority", "P1"),
-                        owner=body.get("owner", "pm"),
-                        sprint=sprint, source="local-board")
+        t = db.add_task(conn, project, slug, f["title"], detail=f["detail"],
+                        priority=f["priority"], owner=f["owner"],
+                        labels=f["labels"], sprint=sprint,
+                        source="local-board")
     except ValueError as e:
         # A race with another writer (the slug was just taken).
         if "already exists" in str(e):
