@@ -50,9 +50,20 @@ class TestWiring(unittest.TestCase):
         self.assertIn('cutOk = key === "done" && g === null', board)
 
     def test_plain_lanes_are_returned_untouched_when_not_grouped(self):
-        js = read("display.js")
+        js = read("display-groups.js")
         self.assertIn('if (g === "none") return [{ key: null, name: "", tasks: tasks }];', js)
         self.assertIn("if (groups.length === 1 && groups[0].key === null) return { nodes: lanesFor(shown, null), changed: false };", js)
+
+    def test_split_keeps_every_name_on_display_js(self):
+        # Rows and order moved to display-groups.js; importers still use /display.js.
+        js = read("display.js")
+        self.assertIn('export { boardLayout, groupKeyOf, groupName, groupTasks, laneOrder, toggleRow } '
+                      'from "/display-groups.js";', js)
+        for name in ("getDisplay", "setDisplay", "changeDisplay", "resetDisplay", "onDisplayChange",
+                     "holdDisplay", "releaseDisplay", "storedDisplay"):
+            self.assertIn("export function %s(" % name, js)
+        for name in ("display.js", "display-groups.js"):
+            self.assertLess(len(read(name).splitlines()), 300, name)
 
     def test_prefs_key_and_shape_are_documented(self):
         js = read("display.js")
@@ -224,6 +235,7 @@ class TestDisplayLogic(unittest.TestCase):
         put("labels.mjs", local(read("labels.js")))
         put("reconcile.mjs", local(read("reconcile.js")))
         put("display.mjs", local(read("display.js")))
+        put("display-groups.mjs", local(read("display-groups.js")))
         put("run.mjs", NODE_RUN)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True, text=True, timeout=60)
         if res.returncode:
