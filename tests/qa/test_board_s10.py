@@ -86,9 +86,9 @@ class S10Case(unittest.TestCase):
             time.sleep(0.15)
 
     def no_page_errors(self):
-        errs = [e for e in self.b.js("window.__qaErrors || []")
-                if not e.startswith("ResizeObserver loop")]
-        self.assertEqual(errs, [])
+        # Sprint 11 QA: no ResizeObserver notice is ignored any more
+        # (resizeobserver-loop-warning fixed in 1943a81, qa-fixes-s10-b).
+        self.assertEqual(self.b.js("window.__qaErrors || []"), [])
 
     def assertNoOverflow(self, what=""):
         o = self.b.js("__qa.overflow()")

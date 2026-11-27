@@ -1155,10 +1155,10 @@ class Board:
         cl = self.js("__qa.clipped('header.top')") if header else []
         if cl:
             out.append("clipped text in header: " + "; ".join(cl[:3]))
-        # (Chrome's benign "ResizeObserver loop completed with undelivered
-        # notifications" is not a script error: triage #37)
-        errs = [e for e in self.js("window.__qaErrors || []")
-                if not e.startswith("ResizeObserver loop")]
+        # Sprint 11: no ResizeObserver notice is ignored any more (triage
+        # #37, fixed in 1943a81, resizeobserver-loop-warning): every window
+        # error counts.
+        errs = list(self.js("window.__qaErrors || []"))
         if errs:
             out.append("page errors: " + "; ".join(errs[:3]))
         bad = self.js("__qa.contrast(%s)" % json.dumps(contrast_root))
@@ -1318,6 +1318,63 @@ def _surface_closed(b):
     return None
 
 
+def _surface_peek(b):
+    # board-peek (Sprint 11): Space held on a focused card. Not offered on
+    # phones/touch: there the card is focused and nothing shows.
+    b.open("/")
+    if b.width < 641:
+        b.click('.lane-tab[data-status="review"]')
+        b.settle(0.5)
+    b.focus_card("shipping-rates-api")
+    b.key_down(" ")
+    b.wait("(function(){var p=document.getElementById('card-peek');return p&&!p.hidden})()",
+           timeout=2, quiet=True)
+    b.settle(0.3)
+    return "#card-peek"
+
+
+def _surface_squads(b):
+    # board-closed-leftovers: no Sprint picker / Show closed on /squads
+    b.open("/squads")
+    b.settle(0.5)
+    if b.width < 641:
+        b.click("#filters-toggle")
+        b.settle(0.3)
+    return None
+
+
+def _surface_all_projects(b):
+    # board-closed-leftovers: All projects hides closed sprints' tasks
+    b.open("/")
+    b.js("var s=document.getElementById('project');s.value='';"
+         "s.dispatchEvent(new Event('change',{bubbles:true}));true")
+    b.wait("document.querySelectorAll('#board .card').length > 3", quiet=True)
+    b.settle(0.5)
+    if b.width < 641:
+        b.click("#filters-toggle")
+        b.settle(0.3)
+    return None
+
+
+def _surface_long_names(b):
+    # board-closed-leftovers (3): long project/squad/sprint names in the
+    # header (seed_s11's long project; its active sprint has a long name)
+    b.open("/", project=LONG_PROJECT)
+    b.wait("document.querySelector('#board .card')", quiet=True)
+    b.settle(0.4)
+    if b.width < 641:
+        b.click("#filters-toggle")
+        b.settle(0.3)
+    return None
+
+
+SURFACES_S11 = [
+    ("peek", "Card peek (Space held)", _surface_peek),
+    ("squads", "Squads page header", _surface_squads),
+    ("all-projects", "All projects (closed sprints hidden)", _surface_all_projects),
+    ("long-names", "Header with long project/sprint/squad names", _surface_long_names),
+]
+
 SURFACES = [
     ("board", "Board (lanes, cards, sprint strip, burn-up)", _surface_board),
     ("closed-sprint", "Board showing a closed sprint (Show closed on)", _surface_closed),
@@ -1336,14 +1393,17 @@ SURFACES = [
 ]
 
 
-def sweep(out, widths=WIDTHS, themes=THEMES, only=None, log=print):
+def sweep(out, widths=WIDTHS, themes=THEMES, only=None, log=print,
+          seed_fn=None, surfaces=None):
+    """``seed_fn``/``surfaces``: Sprint 11 runs it with ``seed_s11`` and
+    ``SURFACES + SURFACES_S11`` (``--s11``); the defaults are Sprint 9's."""
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     results = []
-    with Board(shots=out) as b:
+    with Board(shots=out, seed_fn=seed_fn) as b:
         for w in widths:
             for th in themes:
-                for name, title, fn in SURFACES:
+                for name, title, fn in (surfaces or SURFACES):
                     if only and name not in only:
                         continue
                     b.viewport(w, th)
@@ -1393,6 +1453,8 @@ def main(argv=None):
     s.add_argument("--themes", default=",".join(THEMES))
     s.add_argument("--only", default="")
     s.add_argument("--md")
+    s.add_argument("--s11", action="store_true",
+                   help="Sprint 11: seed_s11 (long names) and the Sprint 11 surfaces too")
     v = sub.add_parser("serve")
     v.add_argument("--seconds", type=int, default=600)
     args = ap.parse_args(argv)
@@ -1402,7 +1464,9 @@ def main(argv=None):
     if args.cmd == "sweep":
         res = sweep(args.out, [int(x) for x in args.widths.split(",")],
                     args.themes.split(","),
-                    [x for x in args.only.split(",") if x] or None)
+                    [x for x in args.only.split(",") if x] or None,
+                    seed_fn=seed_s11 if args.s11 else None,
+                    surfaces=SURFACES + SURFACES_S11 if args.s11 else None)
         if args.md:
             pathlib.Path(args.md).write_text(markdown(res))
         bad = sum(1 for r in res if r["issues"])

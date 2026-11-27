@@ -87,13 +87,12 @@ class BoardCase(unittest.TestCase):
                               % json.dumps(sel)))
 
     def no_page_errors(self):
-        # "ResizeObserver loop completed with undelivered notifications" is
-        # Chrome's benign notice (a resize callback changed layout; the
-        # rest is delivered next frame): not a script error. Seen once in
-        # Sprint 10 in test_saved_views.
-        errs = [e for e in self.b.js("window.__qaErrors || []")
-                if not e.startswith("ResizeObserver loop")]
-        self.assertEqual(errs, [])
+        # Sprint 10 ignored "ResizeObserver loop completed with undelivered
+        # notifications" here (seen once in test_saved_views, triage #37).
+        # resizeobserver-loop-warning is fixed (1943a81, qa-fixes-s10-b
+        # 384e0a8), so Sprint 11 QA removed the ignore: every window error
+        # fails the test again.
+        self.assertEqual(self.b.js("window.__qaErrors || []"), [])
 
     def assertNoOverflow(self, what=""):
         o = self.b.js("__qa.overflow()")
@@ -762,6 +761,10 @@ class BoardCore(BoardCase):
                 self.assertTrue(self.painted("header.top h1 svg"), "no mark in the phone Filters disclosure")
                 self.assertTrue(self.painted("header.top h1 .brand-name"), "no name in the phone Filters disclosure")
                 self.assertEqual(b.text("header.top h1 .brand-name"), "ServicePM")
+                # Sprint 11 QA: mark and name share that one row
+                mark, name = b.rect("header.top h1 svg"), b.rect("header.top h1 .brand-name")
+                self.assertLess(abs(mark["y"] - name["y"]), 6, "mark and name on different rows: %r %r" % (mark, name))
+                self.assertLess(mark["x"], name["x"])
                 brought = [n for n in b.js(rows_js) if (n["tag"], n["id"]) not in closed]
                 h1 = [n for n in brought if n["tag"] == "H1"]
                 self.assertTrue(h1, "the mark row should come with the disclosure: %r" % brought)
