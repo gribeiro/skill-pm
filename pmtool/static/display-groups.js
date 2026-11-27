@@ -1,37 +1,13 @@
-// PM local board: the grouping and order half of the display options
+// PM local board: the swimlane-rows half of the display options
 // (display.js has the options and their storage, and re-exports all of this):
-//   - laneOrder(): a lane's sort, or null for board.js's own;
 //   - groupTasks() / groupKeyOf() / groupName(): the swimlane rows;
 //   - boardLayout(): #board's children, the plain lanes when not grouped.
-import { LANES, OWNERS, PRIORITIES, boardEl, byPriorityThenUpdated, el, squadLabel, state, ui } from "/core.js";
+import { LANES, OWNERS, PRIORITIES, boardEl, el, squadLabel, state, ui } from "/core.js";
 import { currentDisplay, follow, readJson, setAttr, writeJson } from "/display.js";
 import { knownLabels, labelsOf } from "/labels.js";
 import { syncChildren } from "/reconcile.js";
 
 var COLLAPSE_KEY = "pm-local-board:display-collapsed";
-
-// ------------------------------------------------------------ order
-
-function byText(k) {
-  return function (a, b) { return String(a[k] || "").localeCompare(String(b[k] || "")); };
-}
-var COMPARE = {
-  priority: byPriorityThenUpdated,
-  updated: byText("updated"),
-  created: byText("created"),
-  title: function (a, b) {
-    return String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base", numeric: true }) ||
-           String(a.slug || "").localeCompare(String(b.slug || ""));
-  }
-};
-
-// The sort for a lane, or null for today's (priority, then newest; Done newest first).
-export function laneOrder() {
-  var cur = currentDisplay();
-  if (cur.order === "priority" && cur.dir === "asc") return null;
-  var c = COMPARE[cur.order];
-  return cur.dir === "desc" ? function (a, b) { return c(b, a); } : c;
-}
 
 // ------------------------------------------------------------ groups
 

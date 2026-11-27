@@ -55,12 +55,12 @@ class TestWiring(unittest.TestCase):
         self.assertIn("if (groups.length === 1 && groups[0].key === null) return { nodes: lanesFor(shown, null), changed: false };", js)
 
     def test_split_keeps_every_name_on_display_js(self):
-        # Rows and order moved to display-groups.js; importers still use /display.js.
+        # The rows moved to display-groups.js; importers still use /display.js.
         js = read("display.js")
-        self.assertIn('export { boardLayout, groupKeyOf, groupName, groupTasks, laneOrder, toggleRow } '
+        self.assertIn('export { boardLayout, groupKeyOf, groupName, groupTasks, toggleRow } '
                       'from "/display-groups.js";', js)
         for name in ("getDisplay", "setDisplay", "changeDisplay", "resetDisplay", "onDisplayChange",
-                     "holdDisplay", "releaseDisplay", "storedDisplay"):
+                     "holdDisplay", "releaseDisplay", "storedDisplay", "laneOrder"):
             self.assertIn("export function %s(" % name, js)
         for name in ("display.js", "display-groups.js"):
             self.assertLess(len(read(name).splitlines()), 300, name)

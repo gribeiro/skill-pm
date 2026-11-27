@@ -10,8 +10,8 @@
 //     other modules keep working. The defaults set no attribute, so #board's
 //     DOM is then exactly what board.js renders on its own;
 //   - board.js gets #board's children from boardLayout() and a lane's sort
-//     from laneOrder() (both in display-groups.js, re-exported here): with
-//     no grouping, its five lanes in today's order.
+//     from laneOrder() (boardLayout() is in display-groups.js, re-exported
+//     here): with no grouping, its five lanes in today's order.
 //   - holdDisplay() (views.js): a view's options, shown but not saved;
 // display-ui.js has the popover, the commands and the keys; display-move.js
 // drags across rows and the arrow keys in rows and in the list.
@@ -27,9 +27,9 @@
 //     density: "comfortable" | "compact",
 //     fields: { slug: false, priority: true, owner: true, sprint: true, labels: true,
 //               runs: true, git: true, waits: true, comments: true, time: true } }
-import { $, api, boardEl, enc, feature, showNotice, state, ui } from "/core.js";
-// The rows and the order live in display-groups.js; importers keep using this module.
-export { boardLayout, groupKeyOf, groupName, groupTasks, laneOrder, toggleRow } from "/display-groups.js";
+import { $, api, boardEl, byPriorityThenUpdated, enc, feature, showNotice, state, ui } from "/core.js";
+// The swimlane rows live in display-groups.js; importers keep using this module.
+export { boardLayout, groupKeyOf, groupName, groupTasks, toggleRow } from "/display-groups.js";
 
 export var PREF_KEY = "board.display";
 export var LAYOUTS = ["board", "list"];
@@ -234,6 +234,28 @@ function applyRoot() {
   if (cur.group === "none") setAttr(boardEl, "data-empty-cols", "");
 }
 applyRoot();
+
+// ------------------------------------------------------------ order
+
+function byText(k) {
+  return function (a, b) { return String(a[k] || "").localeCompare(String(b[k] || "")); };
+}
+export var COMPARE = { // manual-order.js adds "manual"
+  priority: byPriorityThenUpdated,
+  updated: byText("updated"),
+  created: byText("created"),
+  title: function (a, b) {
+    return String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base", numeric: true }) ||
+           String(a.slug || "").localeCompare(String(b.slug || ""));
+  }
+};
+
+// The sort for a lane, or null for today's (priority, then newest; Done newest first).
+export function laneOrder() {
+  if (cur.order === "priority" && cur.dir === "asc") return null;
+  var c = COMPARE[cur.order];
+  return cur.dir === "desc" ? function (a, b) { return c(b, a); } : c;
+}
 
 // Flush a pending write when the tab is hidden or closed.
 function bindDisplay() {

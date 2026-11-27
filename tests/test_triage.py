@@ -63,8 +63,11 @@ class TestMigrationV9(unittest.TestCase):
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
                                  .fetchone()[0], len(db.MIGRATIONS))
-                self.assertEqual([dict(r) for r in conn.execute(
-                    "SELECT * FROM tasks ORDER BY id")], before)
+                # Columns added after v9 (v10: rank) aren't compared.
+                self.assertEqual([{k: r[k] for k in r.keys() if k != "rank"}
+                                  for r in conn.execute(
+                                      "SELECT * FROM tasks ORDER BY id")],
+                                 before)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM events")
                                  .fetchone()[0], events)
                 self.assertEqual(conn.execute("PRAGMA foreign_key_check")
