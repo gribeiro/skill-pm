@@ -1,60 +1,81 @@
 /* Selecting several cards (bulk-edit.js) and the selection bar
-   (bulk-bar.js). Structural only: existing tokens for colours, radii and
-   shadows, so the board's restyle applies here too. */
-/* contrast: accent-fg on accent text: the count badge on a multi-card drag */
+   (bulk-bar.js). docs/design/direction.md section 4: the bar is a floating
+   toolbar with the toast's look (003-overlays.css: --card, a 1 px
+   --border-hover outline, --radius, elevation 3), bottom centre. Its
+   actions are quiet buttons (001-controls.css: no box at rest,
+   --surface-hover on hover, --accent-soft and an --accent border while
+   their menu is open) at --control-h; the confirm row's Move is the
+   primary button. Its menus are menus (003-overlays.css). */
+/* contrast: accent-fg on accent text: the count badge on a multi-card drag, the confirm's Move */
 /* contrast: fg on card text: the selection bar */
+/* contrast: muted on card ui: the bar's outline */
+/* contrast: fg on lane text: a bar button on its hover fill */
+/* contrast: accent on accent-soft text: the bar button whose menu is open */
 /* contrast: accent on card ui: a selected card's ring and check box */
+/* contrast: muted on card text: "No labels yet" */
+/* contrast: error on card text: the new label's error */
 
 /* A selected card: a ring (not colour alone: the check box is checked too). */
 .card.bulk-selected { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .card.bulk-dragging { opacity: 0.6; }
-.bulk-pick { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; margin: -2px 2px -2px -4px; cursor: pointer; }
+.bulk-pick { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; margin: calc(-1 * var(--space-0)) var(--space-0) calc(-1 * var(--space-0)) calc(-1 * var(--space-1)); cursor: pointer; }
 .bulk-check { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 @media (pointer: coarse) {
   .bulk-pick { min-width: 44px; min-height: 44px; margin: -10px 0 -10px -10px; }
   .bulk-check { width: 20px; height: 20px; }
 }
 
-/* The drag image: the card with a count. Rendered off screen for a moment. */
+/* The drag image: the card with a count chip. Rendered off screen for a moment. */
 .bulk-ghost { position: fixed; top: -1000px; left: -1000px; pointer-events: none; }
-.bulk-badge { position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: 11px; background: var(--accent); color: var(--accent-fg); font: 600 12px/1 var(--font-body); font-variant-numeric: tabular-nums; }
+.bulk-badge { position: absolute; top: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2)); min-width: 22px; height: 22px; padding: 0 var(--space-1-5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-2); font: var(--weight-semibold) var(--text-xs)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* The bar, fixed at the bottom; the undo toast and the "new events" chip
    move above it, and the lanes get room to scroll their last card clear. */
-.bulk-bar { position: fixed; z-index: calc(var(--z-menu) - 1); left: 16px; right: 16px; bottom: 16px; width: fit-content; max-width: calc(100vw - 32px); margin-inline: auto; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px 6px 14px; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: 13px; }
+.bulk-bar { position: fixed; z-index: calc(var(--z-menu) - 1); left: var(--space-4); right: var(--space-4); bottom: var(--space-4); width: fit-content; max-width: calc(100vw - 2 * var(--space-4)); margin-inline: auto; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-3); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); background: var(--card); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: var(--text-sm); }
 .bulk-bar[hidden] { display: none; }
-.bulk-count { font-weight: var(--weight-semibold, 600); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bulk-actions, .bulk-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bulk-count { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bulk-actions, .bulk-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .bulk-actions[hidden], .bulk-confirm[hidden] { display: none; }
-.bulk-bar button { min-height: 28px; }
+.bulk-bar button { min-height: var(--control-h); padding-block: 0; }
+/* The actions and Clear: quiet, as 001-controls.css's .quiet. A rule
+   splits Clear from the actions. */
+.bulk-actions button { background: transparent; border-color: transparent; color: var(--fg); }
+.bulk-actions button:hover { background: var(--surface-hover); border-color: transparent; }
+.bulk-actions button[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.bulk-actions .bulk-clear { margin-left: var(--space-1); position: relative; }
+.bulk-actions .bulk-clear::before { content: ""; position: absolute; left: calc(-1 * var(--space-1) - 1px); top: var(--space-1-5); bottom: var(--space-1-5); border-left: var(--border-width) solid var(--line); }
 .bulk-confirm-text { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
-.bulk-ok { font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-body.bulk-on .toast { bottom: calc(var(--bulk-h, 44px) + 24px); }
-body.bulk-on .refresh-ready { bottom: calc(var(--bulk-h, 44px) + 24px); }
-body.bulk-on .lane { padding-bottom: calc(var(--bulk-h, 44px) + 24px); scroll-padding-bottom: calc(var(--bulk-h, 44px) + 24px); }
+/* Move in the confirm row: the primary button. */
+.bulk-ok { font-weight: var(--weight-semibold); background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.bulk-ok:hover { border-color: var(--fg); }
+body.bulk-on .toast { bottom: calc(var(--bulk-h, 44px) + var(--space-6)); }
+body.bulk-on .refresh-ready { bottom: calc(var(--bulk-h, 44px) + var(--space-6)); }
+body.bulk-on .lane { padding-bottom: calc(var(--bulk-h, 44px) + var(--space-6)); scroll-padding-bottom: calc(var(--bulk-h, 44px) + var(--space-6)); }
 body.bulk-on #board[data-layout="list"] .lane { padding-bottom: 0; }
-body.bulk-on #board[data-layout="list"] { padding-bottom: calc(var(--bulk-h, 44px) + 24px); }
-html:has(body.bulk-on) { scroll-padding-bottom: calc(var(--bulk-h, 44px) + 24px); }
+body.bulk-on #board[data-layout="list"] { padding-bottom: calc(var(--bulk-h, 44px) + var(--space-6)); }
+html:has(body.bulk-on) { scroll-padding-bottom: calc(var(--bulk-h, 44px) + var(--space-6)); }
 
-/* Its menus open above their button (positioned by bulk-bar.js). */
+/* Its menus open above their button (positioned by bulk-bar.js); the look
+   is 003-overlays.css's menu. */
 .bulk-menu { min-width: 200px; max-height: min(60vh, 420px); overflow-y: auto; }
-.bulk-menu .bulk-none { margin: 4px 10px; color: var(--muted); font-size: 12px; }
-.bulk-new { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 4px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+.bulk-menu .bulk-none { margin: var(--space-1) var(--space-2); color: var(--muted); font-size: var(--text-xs); }
+.bulk-new { display: flex; flex-wrap: wrap; gap: var(--space-1-5); padding: var(--space-1-5) var(--space-1) var(--space-0); border-top: var(--border-width) solid var(--line); margin-top: var(--space-1); }
 .bulk-new input { flex: 1 1 8em; min-width: 0; }
-.bulk-err { flex-basis: 100%; color: var(--error); font-size: 12px; }
+.bulk-new :is(input, button) { min-height: 32px; }
+.bulk-err { flex-basis: 100%; color: var(--danger); font-size: var(--text-xs); }
 .bulk-err:empty { display: none; }
 .bulk-label[aria-checked="mixed"] .quick-check { visibility: visible; }
 
 /* Phone: the bar spans the width above the New task button; menus are
    bottom sheets. */
 @media (max-width: 640px) {
-  .bulk-bar { left: 8px; right: 8px; width: auto; max-width: none; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); padding: 6px 8px; }
-  .bulk-count { flex-basis: 100%; }
+  .bulk-bar { left: var(--space-2); right: var(--space-2); width: auto; max-width: none; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); padding: var(--space-1-5) var(--space-2); }
+  .bulk-count { flex-basis: 100%; padding-inline: var(--space-2); }
   body.bulk-on .toast { bottom: calc(var(--bulk-h, 96px) + 88px + env(safe-area-inset-bottom, 0px)); }
   body.bulk-on .refresh-ready { bottom: calc(var(--bulk-h, 96px) + 88px + env(safe-area-inset-bottom, 0px)); }
   body.bulk-on .lane { padding-bottom: calc(var(--bulk-h, 96px) + 96px); }
-  .bulk-menu.bulk-sheet { left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 70vh; border-radius: var(--radius) var(--radius) 0 0; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .bulk-menu.bulk-sheet { left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 70vh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 640px), (pointer: coarse) {
-  .bulk-bar button { min-height: 44px; }
+  .bulk-bar button, .bulk-new :is(input, button) { min-height: 44px; }
 }

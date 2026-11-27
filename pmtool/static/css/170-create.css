@@ -31,11 +31,11 @@ button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--f
 .new-task-fab { display: none; }
 @media (max-width: 640px) {
   .create .controls { grid-template-columns: 1fr; }
-  .create input[type="text"], .create select, .create textarea { font-size: 16px; min-height: 44px; }
+  .create input[type="text"], .create select, .create textarea { font-size: var(--text-lg); min-height: 44px; }
   .create-actions button { min-height: 44px; }
   .create-actions { justify-content: flex-start; }
   #create-hint { display: none; }
-  .new-task-fab { position: fixed; z-index: var(--z-fab); right: var(--space-4); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 48px; padding: 0 var(--space-4); border-radius: var(--radius-pill); font-size: 15px; font-weight: var(--weight-semibold); background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-3); }
+  .new-task-fab { position: fixed; z-index: var(--z-fab); right: var(--space-4); bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 48px; padding: 0 var(--space-4); border-radius: var(--radius-pill); font-size: var(--text-lg); font-weight: var(--weight-semibold); background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-3); }
   .new-task-fab span { font-size: var(--text-2xl); line-height: 1; }
   main .wrap { padding-bottom: 88px; }
 }

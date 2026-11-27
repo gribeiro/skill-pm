@@ -2,7 +2,7 @@
 .card .meta { align-items: center; }
 /* The drag grip (drag.js), left of Move: six dots, shown on hover and focus
    (always on touch screens). Only it is draggable, so card text selects. */
-.card .drag-handle { flex: none; box-sizing: content-box; width: 12px; height: 18px; padding: 3px 2px; margin-left: auto; color: var(--muted); cursor: grab; border-radius: 3px; background: radial-gradient(circle, currentColor 1.25px, transparent 1.75px) center / 6px 6px space content-box; opacity: 0; transition: opacity var(--t) var(--ease-out); -webkit-user-select: none; user-select: none; }
+.card .drag-handle { flex: none; box-sizing: content-box; width: 12px; height: 18px; padding: 3px 2px; margin-left: auto; color: var(--muted); cursor: grab; border-radius: var(--radius-sm); background: radial-gradient(circle, currentColor 1.25px, transparent 1.75px) center / 6px 6px space content-box; opacity: 0; transition: opacity var(--t) var(--ease-out); -webkit-user-select: none; user-select: none; }
 .card .drag-handle:hover { color: var(--fg); }
 .card .drag-handle:active { cursor: grabbing; }
 .card:hover .drag-handle, .card:focus-within .drag-handle, .card.dragging .drag-handle { opacity: 1; }
@@ -20,8 +20,8 @@
 .move-menu { position: fixed; z-index: var(--z-menu); min-width: 176px; display: flex; flex-direction: column; gap: 1px; }
 .move-item { font-size: var(--text-sm); }
 @media (max-width: 640px), (pointer: coarse) {
-  .card .move { min-height: 40px; min-width: 56px; font-size: 13px; }
-  .move-item { min-height: 44px; font-size: 14px; }
+  .card .move { min-height: 40px; min-width: 56px; font-size: var(--text-sm); }
+  .move-item { min-height: 44px; font-size: var(--text-md); }
 }
 /* Keyboard shortcuts: a centred dialog (003-overlays.css), sections in the
    panel title style, keys in a column. */

@@ -2,9 +2,10 @@
 
 The visual direction for the local board (`pm serve`) and the design tokens
 that carry it. The tokens live in `pmtool/static/app.css` `:root`; every
-feature stylesheet in `pmtool/static/css/` uses them. The follow-up design
-tasks (header, cards, sheet and dialogs, strips, phone) implement the
-component rules at the end of this page, surface by surface.
+feature stylesheet in `pmtool/static/css/` uses them. The component rules
+(section 4) are implemented on every surface; section 5 says how a new
+feature's stylesheet uses the shared component files, and section 6 is a
+gallery of the result.
 
 Screenshots: `docs/design/shots/before/` (before the tokens) and
 `docs/design/shots/after/` (tokens adopted, no surface redesigned yet), made
@@ -232,6 +233,20 @@ scrolling lists.
 Light shadows are tinted with the neutral hue (`rgb(22 30 25 / a)`), dark
 ones are black and deeper. `--backdrop` is the dialog scrim.
 
+### Control heights, extra fills and icons
+
+Defined next to the rules that use them, listed here so the token set is
+complete:
+
+| Token | Value | Where |
+|---|---|---|
+| `--control-h` | 28 px (40 on phones, 44 on touch screens) | `001-controls.css`: header, toolbars, the filter row |
+| `--control-h-dialog` | 32 px (40 / 44) | `001-controls.css`: fields and buttons in dialogs and forms |
+| `--control-h-phone` / `--control-h-touch` | 40 / 44 px | `001-controls.css` |
+| `--progress-soft` | `#e3ecf9` / `#1e2a3d` | `002-chips.css`: in-progress badge fill |
+| `--amber-soft` | `#f6ecd9` / `#3a3020` | `002-chips.css`: rework and amber badge fill |
+| `--icon-person` | `url("/css/icons/person.svg")` | `app.css`: a CSS mask (`background: currentColor`) for a control whose words give way to an icon; the page's CSP allows only `'self'`, so icons are files under `css/icons/`, never `data:` URIs |
+
 Layers: `--z-fab` 4, `--z-sticky` 5 (header), `--z-drawer` 6, `--z-menu` 20,
 `--z-toast` 21, `--z-skip` 30.
 
@@ -254,10 +269,9 @@ placeholder `--muted`), checkboxes and radios (`accent-color`), `dialog`
 (mono), `hr` (`--line`), `::selection`. Feature rules override them at any
 specificity.
 
-## 4. Component rules (for the follow-up tasks)
+## 4. Component rules
 
-These describe the target. The token adoption kept today's shapes; each
-follow-up task brings its surfaces to these rules.
+What every surface follows (the gallery in section 6 shows them).
 
 **Buttons.** Three kinds. *Default*: `--card` fill, 1 px `--border`,
 `--radius`, 13 px, 5 px 8 px padding, hover `--border-hover`. *Primary*
@@ -332,10 +346,39 @@ bottom centre (full width less 32 px on phones), one action button in
 one signal plus text: a 3 px `--danger` left rule and the "alert" flag, not
 also a fill.
 
-**Header.** One row at 1024 px and up: title, views, pickers, search,
-Needs you, command, live, theme. Views and the theme switch are segmented
-quiet buttons; the current view takes `--accent-soft`. Controls share one
-height (28 px desktop, 40 px phone).
+**Header.** One row at 1024 px and up: mark, views, (on /squads the
+summary line), pickers, Needs you, the quiet page buttons (Inbox, Triage,
+Requests, Activity, Settings, command), live, theme. Views and the theme
+switch are segmented quiet buttons; the current view takes
+`--accent-soft`. Controls share one height (`--control-h`). Room is made
+with CSS only and every accessible name stays: below 1440 px the wordmark
+and the Requests word go; below 1280 px the Project label, "Show ", the
+live and Inbox words, the command button and the theme switch go, and the
+insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
+136 px); the /squads summary wraps onto two lines inside the row. A new
+header item must fit 1024 px on `/` with the needs, inbox and triage
+counts showing; measure, do not guess. Inbox, Triage and Requests have the
+same tray-like icons today; worth separating in markup one day.
+
+On touch screens wider than a phone (`(pointer: coarse) and (min-width:
+641px)`) every header control is 44 px and the command button shows, so
+the header gives way one width step earlier than with a mouse: from 1280
+to 1439 px the Project label, "Show " and the live and Inbox words go
+(the theme switch stays), and below 1280 px, on top of the mouse
+mid-width rules, the gaps go to 6 px, the Project and Squad pickers cap at
+8rem and Sprint at 120 px, and Needs you is `--icon-person` plus its count
+(words sized to 0, as on the crowded phone row). The views and Triage get
+44 px targets (the views group is 48 px tall, like the theme switch). One
+row at 1024 and 1280 px with three-digit counts and Triage's new count;
+shots in `shots/touch/`.
+
+On a phone the row holds Board/Squads, Needs you, Filters, Activity and
+the live dot; page links live in the Filters disclosure, except Triage
+while it has new items (its signal). Then the row is "crowded": Triage and
+the Filters count become corner badges on square icon buttons, gaps go to
+4 px, and Needs you shows `--icon-person` plus its count (the words are
+sized to 0, so its name is still "Needs you N"); as a last resort the row
+wraps, it never overflows 390 px.
 
 **Phone.** Lane tabs are a segmented control (quiet buttons in one
 `--line`-bordered group), the current tab in `--accent` / `--accent-fg`. The
@@ -344,3 +387,82 @@ FAB is a pill with `--shadow-3` and leaves room above the last card
 
 **Empty states.** Centred, max 560 px, heading `--text-xl` `--fg`, body
 `--muted`, commands in a `--lane` code chip.
+
+**Floating toolbar** (the bulk-edit selection bar). The toast's look
+(`--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`), bottom
+centre, full width less 16 px on phones above the FAB; its actions are
+quiet buttons at `--control-h` (`--accent-soft` while their menu is open),
+the confirming action is the primary button, its menus are menus.
+
+## 5. Shared component files: how a new feature uses them
+
+Four files load before every feature stylesheet. Every rule in them is
+`:where()` or a bare element plus `:where()`, so it has (almost) no
+specificity: a feature's own rule always wins, and a feature that uses the
+right element or class gets the look without writing anything.
+
+| File | Gives you |
+|---|---|
+| `001-controls.css` | `button.primary`; `.quiet` and `button.icon` (no box until hover); pressed toggles (`aria-pressed`) in `--accent-soft`; `.segmented` groups; `.toolbar` rows at `--control-h`; `.field-label`, `.field-error`, `aria-invalid` borders; 44 px targets for quiet and segmented items on touch. The `--control-h*` tokens. |
+| `002-chips.css` | The chip family: `.count[data-tone]`, `.badge[data-tone]`, `.tag[data-tone]`, `.pri.P0/P1/P2`, plus the board's own chip classes. One height (18 px), one size. |
+| `003-overlays.css` | `<dialog>` (centred, elevation 4, scrim, `.sheet-head` title and close), `role="menu"` / `.move-menu` / `[popover]` boxes and `menuitem` rows, `.toast`, `.field` label-over-control with 32 px controls (40 / 44 on phones and touch). |
+| `004-motion.css` | Enter and exit motion for all of the above and for cards arriving in a lane, only under `prefers-reduced-motion: no-preference`. |
+
+A new feature's stylesheet should:
+
+1. **Use the markup the shared files know** before writing CSS: a
+   `<dialog>` with a `.sheet-head`, `role="menu"` with `menuitem` rows,
+   `.field` wrappers, `button.primary` once per form, `.quiet` for icon and
+   toggle buttons, `.count` / `.badge` / `.tag` for chips. Then style only
+   layout (grid, gaps, widths, placement).
+2. **Use tokens only**: `--text-*` for type, `--space-*` for padding and
+   gaps, `--radius-*`, `--shadow-1..4`, `--dur-*` / `--ease-*`, the colour
+   roles. Literal px are for sizes and touch minimums (24, 40, 44 px),
+   hairlines and layout arithmetic, nothing else. No hex, no `rgba()`
+   (tests check several feature files).
+3. **Name every colour pair it introduces** in a
+   `/* contrast: <fg> on <bg> text|ui: where */` comment, with palette
+   token names, and run `python3 scripts/contrast_check.py`.
+4. **Keep targets**: 24 px everywhere, 44 px under `(pointer: coarse)` and
+   on phones (write the query as `(pointer: coarse), (max-width: 640px)`).
+   Focus rings come from app.css; inside scrolling lists use an inset ring
+   (`outline-offset: -2px`).
+5. **Not move anything under reduced motion**: put transitions and
+   animations in `@media (prefers-reduced-motion: no-preference)` or rely
+   on the token durations (they are 0 under reduce).
+6. **Fit the header**: if it adds a header item, check `/`, `/squads` and
+   its own page at 1024 and 1440 px (one row) and at 390 px (no
+   horizontal overflow); give way with CSS (icon only, words sized to 0 or
+   visually hidden, a row in the phone Filters disclosure), never by
+   dropping the accessible name.
+7. **Not restate the shared look**: if a rule repeats 001-003 (a menu's
+   border and shadow, a primary button's fill), delete it. Override only
+   what differs.
+
+See also CONTRIBUTING.md, *Adding a feature without touching shared
+files*.
+
+## 6. Gallery
+
+Made with a throwaway CDP helper on the `scripts/board_shots.py` demo data
+(plus three triage items); light and dark. Desktop shots are 1x, `chips`,
+`menu-move`, `toast` and the phone shots 2x. All under
+`docs/design/shots/gallery/`.
+
+| Surface | Light | Dark |
+|---|---|---|
+| Board, 1440 | [board-1440-light](shots/gallery/board-1440-light.png) | [board-1440-dark](shots/gallery/board-1440-dark.png) |
+| Header, 1024 | [header-1024-light](shots/gallery/header-1024-light.png) | [header-1024-dark](shots/gallery/header-1024-dark.png) |
+| Header, 1440 | [header-1440-light](shots/gallery/header-1440-light.png) | [header-1440-dark](shots/gallery/header-1440-dark.png) |
+| Header on /squads, 1440 | [header-squads-1440-light](shots/gallery/header-squads-1440-light.png) | [header-squads-1440-dark](shots/gallery/header-squads-1440-dark.png) |
+| Cards and lanes (states: needs you, blocked, escalation, running, failed) | [cards-1440-light](shots/gallery/cards-1440-light.png) | [cards-1440-dark](shots/gallery/cards-1440-dark.png) |
+| Chips (priority, status, tags, count) | [chips-light](shots/gallery/chips-light.png) | [chips-dark](shots/gallery/chips-dark.png) |
+| Detail sheet | [sheet-1440-light](shots/gallery/sheet-1440-light.png) | [sheet-1440-dark](shots/gallery/sheet-1440-dark.png) |
+| Dialog: New task with the template prompt | [dialog-create-1440-light](shots/gallery/dialog-create-1440-light.png) | [dialog-create-1440-dark](shots/gallery/dialog-create-1440-dark.png) |
+| Menu: Move | [menu-move-light](shots/gallery/menu-move-light.png) | [menu-move-dark](shots/gallery/menu-move-dark.png) |
+| Toast | [toast-light](shots/gallery/toast-light.png) | [toast-dark](shots/gallery/toast-dark.png) |
+| Floating toolbar: bulk edit | [bulk-bar-1440-light](shots/gallery/bulk-bar-1440-light.png) | [bulk-bar-1440-dark](shots/gallery/bulk-bar-1440-dark.png) |
+| Phone board (crowded row: Triage has new items) | [phone-board-light](shots/gallery/phone-board-light.png) | [phone-board-dark](shots/gallery/phone-board-dark.png) |
+| Phone Filters disclosure | [phone-filters-light](shots/gallery/phone-filters-light.png) | [phone-filters-dark](shots/gallery/phone-filters-dark.png) |
+| Phone: Shortcuts dialog | [phone-shortcuts-light](shots/gallery/phone-shortcuts-light.png) | [phone-shortcuts-dark](shots/gallery/phone-shortcuts-dark.png) |
+| Phone: Ask the PM dialog | [phone-ask-light](shots/gallery/phone-ask-light.png) | [phone-ask-dark](shots/gallery/phone-ask-dark.png) |
