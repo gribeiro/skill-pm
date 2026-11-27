@@ -5,3 +5,4 @@
 - Activity feed: accepting a triage item is one row ("accepted ... from triage as T"), not also "Added T": the task_add a triage accept logs carries `via: "triage_accept"` (`db.add_task(via=)`), and feed-rows.js leaves it out. The task sheet and `pm log` still list it.
 - Activity feed: marking a triage item a duplicate is one row, not also the comment it copies onto the task: that comment_add carries `via: "triage_duplicate"` (`comments.add_comment(via=)`). The comment itself still shows in the task's thread.
 - Activity feed: no "Pushed main" row after every merge (the merge row tells it); a failed push and "Auto-push resumed" still show.
+- Activity feed: `pm gc --apply` (clearing merged tasks' worktrees and branches) gets no row; `pm log` and the task sheet keep it.

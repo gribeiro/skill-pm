@@ -23,7 +23,9 @@
 //   - comment_add: the item's text a triage duplicate copied onto the task
 //     (via: "triage_duplicate"), told by its triage_duplicate row;
 //   - push: the auto-push after a merge, told by the merge row (a failed
-//     push, push_failed, and "Auto-push resumed" still show).
+//     push, push_failed, and "Auto-push resumed" still show);
+//   - gc: `pm gc --apply` clearing the worktrees and branches of merged
+//     tasks, housekeeping after the merge rows (nothing to act on).
 // What always shows: a merged task, a status change, a comment, a failed
 // run, a sprint close; bookkeeping twins of those don't.
 import { eventKind, feature } from "/core.js";
@@ -95,5 +97,6 @@ eventKind("status", { feed: notBoardEditTwin });
 eventKind("task_add", { feed: function (d) { return d.via !== "triage_accept"; } });
 eventKind("comment_add", { feed: function (d) { return d.via !== "triage_duplicate"; } });
 eventKind("push", { feed: function () { return false; } });
+eventKind("gc", { feed: function () { return false; } });
 
 feature({ name: "feed-rows", order: 410 });

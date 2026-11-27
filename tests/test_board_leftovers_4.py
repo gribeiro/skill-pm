@@ -222,6 +222,13 @@ class TestFeedTwins(unittest.TestCase):
         self.assertTrue(rows[2][2].startswith("Push of main to origin failed"), rows[2][2])
 
 
+    def test_gc_gets_no_row(self):
+        rows = run_feed([ev(1, "gc", {"removed": ["/w/a"], "kept": 2, "branches_deleted": ["pm/a"]}),
+                         ev(2, "merge", {"into": "main"}, "a")])
+        self.assertEqual([r[0] for r in rows if r[1]], [2])
+        self.assertTrue(rows[0][2].startswith("Cleaned up worktrees: 1 removed"), rows[0][2])  # pm log's words
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
