@@ -401,7 +401,8 @@ class TestPhoneBottomInChrome(unittest.TestCase):
         b.open("/?project=demo")
         b.js("import('/undo.js').then(u => u.say('Moved a task to Review'))")
         b.wait("!document.getElementById('undo-toast').hidden")
-        time.sleep(0.3)
+        # Its entry animation settles (it rises 8 px).
+        b.wait("document.getElementById('undo-toast').getAnimations().length === 0")
         g = json.loads(b.js(RECTS % '["undo-toast", "new-task-fab"]'))
         self.assertIsNotNone(g["new-task-fab"])
         self.assertTrue(apart(g["undo-toast"], g["new-task-fab"]), g)
