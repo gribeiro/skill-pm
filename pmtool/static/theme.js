@@ -8,8 +8,9 @@
 // theme-pref.js also saves each pick as the pref "board.theme", which a
 // browser that has no pick of its own follows: before the first paint from
 // prefs.js's local copy ("pm-prefs"), later through window.pmTheme.
-// From that copy it also sets the hidden Activity rail's class before the
-// first paint (activity-rail.js keeps it in step after that).
+// From that copy it also sets the hidden Activity rail's class and Simple
+// view's data-simple before the first paint (activity-rail.js and
+// simple-view.js keep them in step after that).
 (function () {
   "use strict";
   var KEY = "pm-theme";
@@ -29,12 +30,18 @@
     } catch (e) { return memory; }
   }
 
-  // prefs.js's local copy of the global prefs, or null.
-  function cachedGlobal() {
+  // prefs.js's local copy of the prefs ({"": global, project: its own}), or null.
+  function cachedLayers() {
     try {
       var c = JSON.parse(window.localStorage.getItem(PREFS_KEY) || "null");
-      return c && c.layers && c.layers[""] && typeof c.layers[""] === "object" ? c.layers[""] : null;
+      return c && c.layers && typeof c.layers === "object" ? c.layers : null;
     } catch (e) { return null; }
+  }
+
+  // The global prefs from that copy, or null.
+  function cachedGlobal() {
+    var l = cachedLayers();
+    return l && l[""] && typeof l[""] === "object" ? l[""] : null;
   }
 
   // The shared default from that copy.
@@ -96,6 +103,18 @@
   // Applied here from the same local copy of the prefs.
   var RAIL = "board.activity-rail", g = cachedGlobal();
   if (g && g[RAIL] === false) root.classList.add("activity-rail-hidden");
+
+  // Simple view (simple-view.js owns it; the pref "board.simple", per
+  // project, else the global one): data-simple before the first paint, for
+  // the project the board opens on (?project=, else "board.last-project").
+  // Its own scope: theme.js's names (own, load, ...) stay untouched.
+  (function simpleView() {
+    var SIMPLE = "board.simple", layers = cachedLayers(), p = null;
+    try { p = new URLSearchParams(window.location.search).get("project"); } catch (e) { /* no URLSearchParams */ }
+    if (p === null && g) p = typeof g["board.last-project"] === "string" ? g["board.last-project"] : "";
+    var mine = p && layers && layers[p] && typeof layers[p] === "object" ? layers[p][SIMPLE] : undefined;
+    if (typeof mine === "boolean" ? mine : !!(g && g[SIMPLE] === true)) root.setAttribute("data-simple", "");
+  })();
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
