@@ -10,9 +10,10 @@ the board) and, with ``--fix``, mask them in place.
 
 It scans the whole DB (every project): the text columns of tasks,
 comments, sprint updates, triage items, requests and their messages,
-sprints, squads and projects, and every event's data, with the patterns
-of :mod:`pmtool.text_mask` (private keys and key material, provider keys,
-JWTs, authorization headers and bearer tokens, the models' stored keys).
+sprints, squads, milestones and projects, and every event's data, with
+the patterns of :mod:`pmtool.text_mask` (private keys and key material,
+provider keys, JWTs, authorization headers and bearer tokens, the models'
+stored keys).
 JSON columns (event data, the assistant's messages) are scanned value by
 value.
 
@@ -40,6 +41,7 @@ TABLES = (
     ("request_messages", (), ("body",)),
     ("sprints", ("goal",), ()),
     ("squads", ("goal",), ()),
+    ("milestones", ("name", "goal"), ()),
     ("projects", ("goal", "conventions", "test_cmd"), ()),
     ("events", (), ("data",)),
 )

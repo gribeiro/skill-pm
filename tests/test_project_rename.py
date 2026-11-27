@@ -446,6 +446,9 @@ class SchemaCoverageTest(RenameTestCase):
         self.assertEqual(schema["triage"], {"project": pr.PROJECT,  # v9
                                             "from_task": pr.TASK,
                                             "task_id": pr.TASK})
+        self.assertEqual(schema["milestones"], {"project": pr.PROJECT})  # v11
+        self.assertEqual(schema["sprints"], {"project": pr.PROJECT,
+                                             "milestone_id": pr.KEEP})
         tables = [r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'")]
         for t in tables:
