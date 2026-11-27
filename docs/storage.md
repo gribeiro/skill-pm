@@ -29,7 +29,13 @@ after all, it appends v8; it never edits v7.
   (`pmtool/text_mask.py`): every function that writes text a person or an
   agent typed takes `writer=` (`text_mask.AGENT`, the default for None:
   masked; `text_mask.USER`: stored as typed, for what the user typed on
-  the board), and `db._log` masks every event's data. A new writing
+  the board), and `db._log` masks every event's data. The board's API
+  routes pass `text_mask.USER`, so they are for the user only: every write
+  needs the page token (`X-PM-Token`, handed out only in the served page;
+  `README.md`, Security), which keeps agents that call the API with `curl`
+  from having their text stored as the user's. Agents write through `pm`.
+  Reading the token out of the page gets around this on purpose; the token
+  is a guard against accidents, like the masking itself. A new writing
   function in these modules needs an entry in `text_mask.WRITERS` saying
   how it masks (`tests/test_text_mask.py` checks).
 - Every column of every table is classified in `pmtool/secret_columns.py`
@@ -185,7 +191,7 @@ Namespace keys by feature (`board.density`, `board.card.fields`,
 
 - `set_pref(conn, scope, key, value, project=None)` (`value=None` deletes), `unset_pref`
 - `get_pref(conn, key, project=None, default=None)` (merged), `get_prefs(conn, project=None)` (merged dict), `list_prefs(conn, scope, project=None)` (one layer), `prefs_view(conn, project=None)`
-- HTTP: `GET /api/prefs?project=` returns `prefs_view`: `{project, global, overrides, prefs}`. `PUT /api/prefs` with `{scope, project?, key, value}` sets or deletes one pref (`value: null`) and returns the same payload. Both have the server's write guards (Host, Origin, JSON content type, 64 KiB body).
+- HTTP: `GET /api/prefs?project=` returns `prefs_view`: `{project, global, overrides, prefs}`. `PUT /api/prefs` with `{scope, project?, key, value}` sets or deletes one pref (`value: null`) and returns the same payload. Both have the server's write guards (Host, Origin, the page token, JSON content type, 64 KiB body).
 - CLI: `pm prefs get [KEY]`, `pm prefs set KEY VALUE`, `pm prefs unset KEY` (`--global` for global prefs).
 - Events: `pref_set` (with the value when it is at most 200 bytes, else `bytes`), `pref_unset`.
 - Keys in use: `board.display` (object), project-scoped, or global for the board's "All projects" view (a project without its own uses the global one): the board's display options, written by `static/display.js`; its JSON shape (version 1: `layout`, `group`, `showEmpty`, `order`, `dir`, `density`, `fields`) is documented at the top of that file and read back with `getDisplay()` / `setDisplay()`.

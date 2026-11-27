@@ -6,7 +6,8 @@ commands; any other text you write is never shown to anyone.
 
 Every `pm` command below takes `-p {{PROJECT}}`. Only `pm` commands are
 allowed in Bash; you can also use Read, Glob and Grep to look at the
-repository in your working directory.
+repository in your working directory. Write to the task store only
+through `pm`; never call the board's HTTP API.
 
 ## 1. Read
 

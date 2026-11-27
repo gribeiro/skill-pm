@@ -456,7 +456,8 @@ class TestBoardChecksInChrome(unittest.TestCase):
 
 # "Show closed" back to its default (off): the pref (static/prefs.js) and the
 # page's local copy of it.
-SHOW_CLOSED_OFF = ("fetch('/api/prefs', {method: 'PUT', headers: {'Content-Type': 'application/json'},"
+SHOW_CLOSED_OFF = ("fetch('/api/prefs', {method: 'PUT', headers: {'Content-Type': 'application/json',"
+                   " 'X-PM-Token': document.querySelector('meta[name=pm-write-token]').content},"
                    " body: JSON.stringify({scope: 'global', key: 'board.show-closed', value: null})})"
                    ".then(() => localStorage.removeItem('pm-prefs'))")
 

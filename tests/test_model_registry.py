@@ -641,6 +641,8 @@ class APIMixin:
         c = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=10)
         self.addCleanup(c.close)
         hdrs = {"Host": self.host}
+        if method != "GET":
+            hdrs["X-PM-Token"] = self.srv.write_token
         if body is not None:
             body = body if isinstance(body, bytes) else \
                 json.dumps(body).encode()

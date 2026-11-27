@@ -18,7 +18,8 @@ match any one segment (handed to the handler in ``req.params``)::
 
 A handler gets a :class:`Request` and returns the JSON body (status 200),
 or ``(status, body, headers)``. Writes (any method but GET) are checked
-before the handler runs: the ``Origin`` guard, then the route's ``guard``
+before the handler runs: the ``Origin`` guard and the page token
+(``X-PM-Token``, see ``pm serve``'s docstring), then the route's ``guard``
 (if any, e.g. "loopback clients only"), then the body must be a JSON object
 (``req.body``); DELETE routes take no body unless they say ``body=True``. Errors: raise :class:`HTTPError`; a ``KeyError`` is a
 404 and a ``ValueError`` a 400. HEAD is answered by the GET route.

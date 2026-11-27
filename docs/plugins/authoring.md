@@ -130,6 +130,12 @@ Things to know:
   "kind", "data"}`; `hctx.conn` is a fresh DB connection, opened on first
   use and closed after the hook. Events your hook logs are not dispatched
   again.
+- **Write routes get the board's write guards for free**: a POST or PUT
+  route you register is checked like every other board write (Host,
+  Origin, the page token in `X-PM-Token`, JSON body, loopback clients
+  only) before your `func` runs. Call it from your board module with
+  `board.api`, which sends the token; a script or agent calling it with
+  `curl` is refused with 403, as for the board's own routes.
 - **Hooks run with a timeout** in a separate thread; a hook that is still
   running when the timeout is reached is no longer waited for.
 - **Keep files out of the plugin directory**: write to `api.data_dir`.
@@ -160,7 +166,7 @@ API"), and at the top of `pmtool/static/plugins.js`. In short:
 
 | member | what |
 | --- | --- |
-| `board.api(method, path, body)` | a promise of the JSON of `/api/x/<name>/<path>` (rejects with the server's error message) |
+| `board.api(method, path, body)` | a promise of the JSON of `/api/x/<name>/<path>` (rejects with the server's error message); writes carry the page token for you |
 | `board.onEvents(fn)` | `fn(events)` with each poll's new events |
 | `board.command(spec)` | a command-menu row `{title, run(ctx), keywords?, hint?, when?(ctx)}`; `ctx.task` is the selected task |
 | `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit; the board's own keys win (see [Keys](#keys)) |
