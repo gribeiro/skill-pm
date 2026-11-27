@@ -318,6 +318,7 @@ export function bindDetail() {
       if (t && t.notes === value) {
         notes.dataset.base = value;
         $("detail-notes-state").textContent = "saved";
+        notes.dispatchEvent(new CustomEvent("pm-draft-saved", { bubbles: true })); // stale.js: not a draft now
       } else {
         $("detail-notes-state").textContent = state.errors[id] ? "not saved" : "";
       }
