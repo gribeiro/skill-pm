@@ -4,7 +4,7 @@
 The burn-up (pmtool/burnup.py) keeps a closed sprint's carried-over tasks
 in the scope at the close; the strip counted only the board's tasks still
 in the sprint, i.e. what was done there, so a sprint that finished 2 of 16
-said "2/2 done". sprint-carried.js counts retro.carried (tasks the board
+said "2/2 done". sprint.js's carriedOver() counts retro.carried (tasks the board
 has loaded, so a squad board counts its squad's; duplicates left out) into
 the strip's total, never as done, with a "carried over" legend key.
 
@@ -27,10 +27,13 @@ from tests import board_files
 
 NODE = shutil.which("node")
 
-CORE = "export var state = globalThis.__state;\n"
+CORE = ('export var state = globalThis.__state, $ = null, ALL = "*", NO_SPRINT = "none", '
+        'SPRINT_PREFIX = "s:", ui = {}, el = null, LANES = [];\n'
+        'export function feature() {}\n')
+RUNS = "export function duration() {}\nexport function statsPayload() {}\n"
 RUN = r"""
 globalThis.__state = { project: "p", tasks: [] };
-const { carriedOver } = await import("./sprint-carried.mjs");
+const { carriedOver } = await import("./sprint.mjs");
 const S = globalThis.__state;
 const closed = { name: "S1", status: "closed", retro: { carried: ["a", "b", "c", "d", "gone"] } };
 S.tasks = [
@@ -55,8 +58,10 @@ class TestCarriedOver(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, tmp)
-        src = board_files.read("sprint-carried.js").replace('from "/core.js"', 'from "./core.mjs"')
-        for name, text in (("sprint-carried.mjs", src), ("core.mjs", CORE), ("run.mjs", RUN)):
+        src = (board_files.read("sprint.js").replace('from "/core.js"', 'from "./core.mjs"')
+               .replace('from "/runs.js"', 'from "./runs.mjs"'))
+        for name, text in (("sprint.mjs", src), ("core.mjs", CORE), ("runs.mjs", RUNS),
+                           ("run.mjs", RUN)):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
                 f.write(text)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True,
@@ -78,7 +83,8 @@ class TestCarriedOver(unittest.TestCase):
 class TestStripWiring(unittest.TestCase):
     def test_strip_adds_them_to_the_total_as_unfilled(self):
         js = board_files.read("sprint.js")
-        self.assertIn('import { carriedOver } from "/sprint-carried.js";', js)
+        self.assertIn("export function carriedOver(sprint) {", js)
+        self.assertNotRegex(js, r'import [^;]* from "/(?!core|runs)')  # node tests stub only these
         self.assertIn('var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog", "carried"];', js)
         self.assertIn('var LABEL = { carried: "carried over" };', js)
         self.assertIn("c.carried = carriedOver(sc.sprint);\n  c.total += c.carried;", js)
