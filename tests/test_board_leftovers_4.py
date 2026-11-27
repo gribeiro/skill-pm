@@ -128,14 +128,17 @@ class TestPluginTestsStartWithoutAKernel(unittest.TestCase):
 def run_feed(events):
     """[[id, inFeed, sentence], ...] for `events`, from the real feed.js,
     feed-rows.js and requests.js in node (as tests/test_feed_noise.py)."""
-    from tests.test_feed_noise import rewrite
+    def rewrite(text):
+        for mod in ("core", "state", "keys", "cmdk", "header-icons", "feed-rows", "runs", "feed"):
+            text = text.replace('from "/%s.js"' % mod, 'from "./%s.mjs"' % mod)
+        return text
     tmp = tempfile.mkdtemp()
     try:
         files = {
             "state.mjs": read("state.js"),
             "core.mjs": 'export * from "./state.mjs";\n'
                         "export function api() { return new Promise(function () {}); }\n"
-                        "export function showNotice() {}\n",
+                        "export function showNotice() {}\nexport function syncUrl() {}\n",
             "keys.mjs": "export function announce() {}\n",
             "cmdk.mjs": "export function registerCommand() {}\n",
             "header-icons.mjs": "export function headerIcon() { return null; }\n",
@@ -144,9 +147,12 @@ def run_feed(events):
             "feed-rows.mjs": rewrite(read("feed-rows.js")),
             "requests.mjs": rewrite(read("requests.js")),
             "feed.mjs": rewrite(read("feed.js")),
+            "plugin-events.mjs": rewrite(read("plugin-events.js")),
+            "project-rename.mjs": rewrite(read("project-rename.js")),
             "run.mjs": "globalThis.document = { getElementById() { return null; } };\n"
                        'await import("./feed-quiet.mjs"); await import("./feed-rows.mjs");\n'
                        'await import("./requests.mjs");\n'
+                       'await import("./plugin-events.mjs"); await import("./project-rename.mjs");\n'
                        'const feed = await import("./feed.mjs");\n'
                        "const evs = JSON.parse(process.argv[2]);\n"
                        "console.log(JSON.stringify(evs.map(e => [e.id, feed.inFeed(e), feed.describeEvent(e, e.title)])));\n",
@@ -259,6 +265,79 @@ class TestSheetLeavesRunEventsOutInChrome(unittest.TestCase):
                "/A note/.test(document.getElementById('detail-events').textContent)")
         text = b.js("document.getElementById('detail-events').textContent")
         self.assertNotIn("ranscript", text)
+
+
+def req_update(i, changes):
+    return ev(i, "request_update", {"request": 4, "changes": changes})
+
+
+def req_message(i, author, kind=None, text=""):
+    return ev(i, "request_message", {"request": 4, "author": author, "message": i,
+                                     "preview": '{"kind": "%s", "x": 1}' % kind if kind else text})
+
+
+# One or more events of every kind the Inbox words (inbox_feed.sentence).
+SAMPLES = [
+    ev(1, "merge", {"into": "main", "merge_sha": "abcdef1234", "tests": {"returncode": 0}, "warnings": ["w"]}, "a"),
+    ev(2, "merge", {"base": "main", "tests": {"returncode": 2}}, "a"),
+    ev(3, "status", {"from": "in_progress", "to": "review", "changes": {"owner": {"old": "pm", "new": "you"}}}, "a"),
+    ev(4, "status", {"from": "review", "to": "blocked"}, "a"),
+    ev(5, "update", {"changes": {"priority": {"old": "P1", "new": "P0"}, "notes": {"old": "", "new": "x"}}}, "a"),
+    ev(6, "update", {}, "a"),
+    ev(7, "run_finish", {"run": 2, "outcome": "failed", "verdict": "tests broke"}, "a"),
+    ev(8, "comment_add", {"author": "pm", "preview": "Please look at this " * 12}, "a"),
+    ev(9, "comment_add", {"author": "worker"}, "a"),
+    ev(10, "task_add", {"priority": "P1", "owner": "pm", "sprint": "Sprint 3", "squad": "qa",
+                        "labels": ["qa", "bug"]}, "a"),
+    ev(11, "push_failed", {"branch": "main", "remote": "origin", "error": "rejected"}),
+    ev(12, "plugin_veto", {"plugin": "gate", "action": "merge", "reason": "no"}, "a"),
+    ev(13, "plugin_veto", {"plugin": "gate", "action": "integrate", "squad": "qa", "target": "main"}),
+    ev(14, "plugin_veto", {"plugin": "gate", "action": "run_start"}, "a"),
+    ev(17, "sprint_close", {"sprint": "Sprint 3", "done": ["a", "b"], "carried": ["c"], "carried_to": "Sprint 4",
+                            "blocked": ["d"]}),
+    ev(18, "sprint_start", {"sprint": "Sprint 4"}),
+    ev(15, "squad_exit", {"squad": "qa", "result": {"subtype": "error_max_turns", "is_error": True}}),
+    ev(16, "squad_stop", {"squad": "qa"}),
+    ev(19, "project_rename", {"from": "old", "to": "new"}),
+    req_update(20, {"status": {"new": "new", "old": "working"}, "task_slugs": {"new": ["a", "b"], "old": []}}),
+    req_update(21, {"status": {"new": "answered", "old": "working"}}),
+    req_update(22, {"status": {"new": "new", "old": "working"}}),
+    req_update(23, {"status": {"new": "planned", "old": "new"}, "task_slugs": {"new": ["a"], "old": []}}),
+    req_update(24, {"status": {"new": "declined", "old": "new"}}),
+    req_update(25, {"status": {"new": "new", "old": "answered"}}),
+    req_update(26, {"task_slugs": {"new": ["a", "b"], "old": ["a"]}}),
+    req_update(27, {"reply": {"preview": "ok"}}),
+    req_update(28, {"cost_usd": {"new": 1, "old": None}}),
+    req_message(29, "assistant", "questions"),
+    req_message(30, "assistant", "result"),
+    req_message(31, "assistant", "failed"),
+    req_message(32, "pm", text="Picked up."),
+    req_message(33, "you", text="More detail."),
+]
+for _e in SAMPLES:
+    _e["title"] = "Fix the login page" if _e["task_id"] else None
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TestInboxWordsAgreeWithTheFeed(unittest.TestCase):
+    """The Inbox (pmtool/inbox_feed.py, sentence()) says an event in the
+    Activity feed's words (static/feed.js describeEvent() and the feature
+    modules' eventKind sentences): one sample of each kind it words."""
+
+    def test_same_sentences(self):
+        from pmtool import inbox_feed
+        feed = {r[0]: r[2] for r in run_feed(SAMPLES)}
+        for e in SAMPLES:
+            with self.subTest(id=e["id"], kind=e["kind"]):
+                self.assertEqual(inbox_feed.sentence(e, e["title"]), feed[e["id"]])
+
+    def test_every_kind_is_sampled(self):
+        import inspect
+        from pmtool import inbox_feed
+        src = inspect.getsource(inbox_feed.sentence)
+        kinds = set(re.findall(r'k == "(\w+)"', src)) | set(inbox_feed.SQUAD_VERB)
+        sampled = {e["kind"] for e in SAMPLES}
+        self.assertEqual(kinds - sampled, set())
 
 
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];

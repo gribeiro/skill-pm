@@ -63,6 +63,8 @@ LONG = re.compile(r"^(notes|detail|goal|conventions|text|verdict)$")
 # ---------------------------------------------------------------- wording
 # The Activity feed's sentences (static/feed.js, requests.js and the
 # feature modules), in Python, for the kinds that become items.
+# tests/test_board_leftovers_4.py (TestInboxWordsAgreeWithTheFeed) runs both
+# on a sample of every kind worded here and fails when they differ.
 
 def clip(s, n):
     s = " ".join(str(s).split())
@@ -141,12 +143,43 @@ def _tests(t):
     return "tests failed (exit %s)" % plain(t.get("returncode"))
 
 
-REQUEST_STATUS = {"working": "the PM assistant is on it",
-                  "new": "waiting on the PM", "planned": "tasks filed",
-                  "answered": "answered", "declined": "closed"}
 REQUEST_MESSAGE = {"questions": "The PM assistant asked you about request ",
                    "result": "The PM assistant finished request ",
-                   "failed": "The PM assistant failed on request "}
+                   "failed": "The PM assistant failed on request ",
+                   "answers": "You answered the questions on request ",
+                   "undo": "You undid the tasks of request "}
+
+
+def _tasks(k):
+    return "%d task%s" % (k, "" if k == 1 else "s")
+
+
+def request_update_text(d):
+    """A request_update's feed sentence, or None when the feed gives it no
+    row: static/feed-rows.js requestUpdateText(), in Python
+    (tests/test_board_leftovers_4.py checks that the two agree)."""
+    c = d.get("changes") if isinstance(d.get("changes"), dict) else {}
+    st, r, t = c.get("status"), d.get("request"), c.get("task_slugs")
+    k = (len(t.get("new") or []) - len(t.get("old") or [])) \
+        if isinstance(t, dict) else 0
+    st = st if isinstance(st, dict) else None
+    if st and st.get("old") == "working":
+        if c.get("pid"):
+            return None  # a failed run: its "failed" message is the row
+        if k > 0:
+            return "The PM assistant filed %s for request %s" % (_tasks(k), r)
+        if st.get("new") == "answered":
+            return "The PM assistant answered request %s" % r
+        return "The PM assistant left notes for the PM on request %s" % r
+    if st and st.get("new") != "working":
+        if st.get("new") == "new":
+            return "Request %s reopened" % r
+        return "Request %s closed%s%s" % (
+            r, "" if st.get("new") == "declined" else " as %s" % st.get("new"),
+            ", %s linked" % _tasks(k) if k > 0 else "")
+    if not st and k > 0:
+        return "%s linked to request %s" % (_tasks(k), r)
+    return None
 AUTHOR = {"you": "You", "pm": "The PM", "worker": "A worker"}
 SQUAD_VERB = {"squad_exit": "exited", "squad_stop": "stopped"}
 
@@ -233,19 +266,17 @@ def sentence(ev, title):
         return "Project renamed from %s to %s" % (d.get("from") or "?",
                                                   d.get("to") or "?")
     if k == "request_update":
-        c = d.get("changes") or {}
-        if isinstance(c.get("status"), dict):
-            new = c["status"].get("new")
-            return "Request %s: %s" % (d.get("request"),
-                                       REQUEST_STATUS.get(new, new))
-        if "reply" in c:
-            return "The PM replied to request %s" % d.get("request")
-        return "Request %s: assistant run updated" % d.get("request")
+        text = request_update_text(d)
+        if text:
+            return text
+        c = d.get("changes") if isinstance(d.get("changes"), dict) else {}
+        return ("The PM replied to request " if c.get("reply")
+                else "Assistant run updated on request ") + str(d.get("request"))
     if k == "request_message":
         text = REQUEST_MESSAGE.get(_message_kind(d))
         if text:
             return text + str(d.get("request"))
-        return ("The PM replied on request " if d.get("author") == "pm"
+        return ("The PM replied to request " if d.get("author") == "pm"
                 else "New message on request ") + str(d.get("request"))
     return k
 
