@@ -58,7 +58,7 @@ class TestAllProjectsWiring(unittest.TestCase):
 
     def test_phone_filters_count(self):
         js = read("phone.js")
-        self.assertIn('var n = phone() && state.view === "board" ? activeFilterCount(', js)
+        self.assertIn('var n = folded() && state.view === "board" ? activeFilterCount(', js)
         self.assertNotIn("showClosed", js)
 
     def test_phone_filter_rows_can_shrink(self):
