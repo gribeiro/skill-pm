@@ -141,10 +141,10 @@ A task is a worker's brief, and a brief without a checkable done definition gets
 
 `pm project rename OLD NEW` changes a project's id, which also prefixes every task id (`OLD--slug` becomes `NEW--slug`). Run it with `--dry-run` first: it prints the plan (rows per table, folders, worktrees, the git config change) and changes nothing. A real run:
 
-1. refuses if NEW exists or is not a valid name (lowercase letters, digits, `-`, `_`, `.`), if a target folder exists, or if the DB has a table the command doesn't know; and, unless `--force`, while the project has a running squad lead, a running `pm worker`, an open worker run, a request whose PM assistant is running, or a `pm merge` holding the merge lock;
+1. refuses if NEW exists or is not a valid name (lowercase letters, digits, `-`, `_`, `.`), if a target folder exists, or if the DB has a table the command doesn't know; and, unless `--force`, while the project has a running squad lead, a running `pm worker`, an open worker run, a request whose PM assistant is running, or a `pm merge` holding one of its merge locks;
 2. backs up the DB to `<db dir>/backups/pm-before-rename-OLD-to-NEW-<time>.db` and prints the path;
 3. renames every DB row in one transaction (projects, tasks and their ids, dependencies, sprints, squads, events, comments, views, favourites, inbox, prefs, requests; inside event data, task ids, `project` values and paths of moved folders; free text such as titles, notes and prompts is left alone), checked with SQLite's foreign-key and integrity checks before it commits;
-4. moves `squads/OLD`, `workers/OLD`, `requests/OLD` (under `PM_HOME`), `transcripts/OLD` and `merge-OLD.lock` (next to the DB), updating the paths inside their state files, and moves each git worktree under `~/projects/.pm-worktrees/OLD/` to `.pm-worktrees/NEW/` with `git worktree move`. Each step is written to a journal next to the backup; if one fails, the command exits 1 and prints what was done, what wasn't, and the commands that finish or undo it;
+4. moves `squads/OLD`, `workers/OLD`, `requests/OLD` (under `PM_HOME`), `transcripts/OLD` and every `merge-OLD.lock` / `merge-OLD-<branch>.lock` (next to the DB), updating the paths inside their state files, and moves each git worktree under `~/projects/.pm-worktrees/OLD/` to `.pm-worktrees/NEW/` with `git worktree move`. Each step is written to a journal next to the backup; if one fails, the command exits 1 and prints what was done, what wasn't, and the commands that finish or undo it;
 5. sets `git config pm.project NEW` in the repo, so every `pm` command run inside it (or one of its worktrees) finds NEW instead of the folder name; renaming back to the folder's name removes the setting. You can set `pm.project` by hand too;
 6. logs a `project_rename` event. An open board on OLD switches to NEW by itself; `/api/tasks?project=OLD` is a 404 from then on.
 
@@ -219,7 +219,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
-| `pm merge SLUG [--no-tests] [--no-push] [--no-serve] [--force] [--into squad/NAME]` | merge a reviewed branch into the base (or a squad branch) and mark the task done |
+| `pm merge SLUG [--no-tests] [--no-push] [--no-serve] [--force] [--into squad/NAME] [--wait [SECONDS]]` | merge a reviewed branch into the base (or a squad branch) and mark the task done; `--wait`: wait (default 600 s) for another merge into the same branch instead of failing |
 | `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
@@ -252,7 +252,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 **`pm merge --prepare SLUG...`** (or `--prepare --ready`) merges the base into each task's branch in its worktree (a temporary one if none has it checked out) and runs `test_cmd` there, for several tasks at once (`--jobs N`, default the CPU count). The merge is committed (git's usual `Merge branch '<base>' into pm/<slug>`) only when it is clean and the tests pass; otherwise the branch is left as it was. Per task: `clean` (`merged_base`, `sha`), `conflict` (`files`), `tests_failed` (`output_tail`), `dirty` (a worktree with uncommitted changes is refused), `no_branch` or `error`. It never touches the main checkout; exit code 1 when no task is clean.
 
-Every `pm merge` holds a per-project lock file next to the DB (`merge-<project>.lock`); a second one fails at once instead of interleaving.
+Every `pm merge` holds a lock file next to the DB for each branch it writes (`merge-<project>-<branch>.lock`, the `/` written `%2F`): the branch it merges into (the base, or `squad/NAME` with `--into`) and each task branch it merges. `pm squad integrate NAME` holds both `squad/NAME`'s and the base's (always in the same order, so two commands never wait on each other forever); `--prepare` holds only its task branches' (it never writes the base). So merges into different branches run at the same time (a squad lead's `--into squad/NAME` doesn't hold up merges into the base), and a second merge into the same branch fails at once instead of interleaving, or, with `--wait [SECONDS]` (default 600), waits for it, printing on stderr who holds the lock (pid, since when, command) every 30 s. A git command that finds another git's lock file (`index.lock`, `packed-refs.lock`) is retried for a few seconds.
 
 **`pm recover`** checks which `in_progress` tasks need review (commits ahead of the base), need resuming (no commits, but uncommitted or untracked files in the worktree; listed as `dirty`, never touched by `--apply`), or go back to backlog.
 
@@ -377,7 +377,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
 | `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
 | `pm squad resume NAME [--message TEXT] [--budget USD\|--no-budget]` | relaunch a stopped lead with `--resume <session>` |
-| `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve]` | review a squad's integration branch and merge it into the base |
+| `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve] [--wait [SECONDS]]` | review a squad's integration branch and merge it into the base (holds the squad's and the base's merge locks; `--wait` as for `pm merge`) |
 
 The details are under [Squads](#squads) below.
 

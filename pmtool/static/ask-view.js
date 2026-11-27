@@ -116,7 +116,7 @@ export function questionsForm(v, draft) {
   hint.append(el("kbd", null, "1"), "–", el("kbd", null, String(Math.min(5, 1 + Math.max.apply(null, qs.map(function (q) { return q.options.length; }))))),
               " pick · ", el("kbd", null, "Enter"), " continue");
   var row = el("div", "row ask-actions");
-  row.append(go, hint);
+  row.append(hint, go);
   form.append(err, row);
   return form;
 }

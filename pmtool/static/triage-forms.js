@@ -99,7 +99,7 @@ function buttons(form, label) {
   var err = el("p", "triage-error");
   err.setAttribute("role", "alert");
   err.hidden = true;
-  row.append(ok, no);
+  row.append(no, ok); // primary last
   form.append(err, row);
 }
 

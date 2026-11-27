@@ -17,6 +17,7 @@
 import { $, ALL, api, el, enc, feature, go, routeUrl, showNotice, state, ui } from "/core.js";
 import { pageRoute } from "/route.js";
 import { registerCommand } from "/cmdk.js";
+import { headerIcon } from "/header-icons.js";
 import { announce, typing } from "/keys.js";
 
 pageRoute("inbox", "/inbox");
@@ -146,22 +147,13 @@ export function markSeen() {
 
 // ------------------------------------------------------------ header and title
 
-function icon() {
-  var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
-  [["width", "16"], ["height", "16"], ["viewBox", "0 0 16 16"], ["aria-hidden", "true"], ["focusable", "false"]]
-    .forEach(function (a) { svg.setAttribute(a[0], a[1]); });
-  path.setAttribute("d", "M2 9.5 3.8 3h8.4L14 9.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14");
-  svg.append(path);
-  return svg;
-}
-
 function build() {
   btn = el("button", "toggle inbox-open");
   btn.type = "button";
   btn.id = "inbox-open";
   btn.title = "Inbox (G then I)";
   btn.hidden = true;
-  btn.append(icon(), el("span", "inbox-label", "Inbox"));
+  btn.append(headerIcon("inbox"), el("span", "inbox-label", "Inbox"));
   count = el("span", "count");
   count.hidden = true;
   btn.append(count);
