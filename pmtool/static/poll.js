@@ -1,7 +1,6 @@
 // PM local board: fetching tasks, sprints and projects, and the events poll.
 
 import { api, setLive } from "/api.js";
-import { getPref, prefsReady, setPref } from "/prefs.js";
 import {
   ALL, SUPERVISOR, enc, eventKindSpec, needsProject, offBoard, squadRow, state, ui
 } from "/state.js";
@@ -24,16 +23,14 @@ var TASK_KINDS = ["task_add", "update", "status", "task_delete", "board_edit", "
                   "merge_prepare"];
 var lastFull = 0;
 var PROJECTS_EVERY = 15; // refetch the project list every N quiet polls
-var LAST_PROJECT = "board.last-project"; // global pref (prefs.js): every browser opens on it
+// The project the board opens on: last-project.js keeps it as a pref, so
+// every browser opens on it (ui.lastProject / ui.rememberProject).
 var pollTimer = null;
 var polling = false;
 var renamed = {}; // old project name -> current name (GET /api/projects)
 
-function readStore() {
-  var v = getPref(LAST_PROJECT, null);
-  return typeof v === "string" ? v : null;
-}
-function writeStore(v) { if (readStore() !== v) setPref(LAST_PROJECT, v); }
+function readStore() { return ui.lastProject ? ui.lastProject() : null; }
+function writeStore(v) { if (ui.rememberProject) ui.rememberProject(v); }
 
 // ------------------------------------------------------------ fetching
 
@@ -238,7 +235,7 @@ function tick() {
 function step() {
   if (!state.ready) {
     // A browser that has no copy of the last project waits a moment for it.
-    var first = readStore() === null && !state.urlProject ? prefsReady(1500) : Promise.resolve();
+    var first = readStore() === null && !state.urlProject && ui.prefsReady ? ui.prefsReady(1500) : Promise.resolve();
     return first.then(loadProjects).then(function () { return refresh(); })
       .then(function () { state.ready = true; return false; });
   }

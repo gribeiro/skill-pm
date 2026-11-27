@@ -314,4 +314,5 @@ function bindPrefs() {
   window.addEventListener("pagehide", function () { if (timer) flush(true); });
 }
 
-feature({ name: "prefs", order: 5, bind: bindPrefs, onEvents: onEvents });
+// Bound first; its onEvents runs after runs.js and the Activity feed.
+feature({ name: "prefs", order: 5, bind: bindPrefs, onEvents: onEvents, onEventsOrder: 65 });

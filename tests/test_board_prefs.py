@@ -87,8 +87,12 @@ class TestStorageRule(unittest.TestCase):
         feats = board_files.features()
         self.assertEqual(feats["prefs"][:2], ("prefs.js", 5))
         self.assertEqual(feats["theme-pref"][:2], ("theme-pref.js", 6))
+        self.assertEqual(feats["last-project"][:2], ("last-project.js", 7))
+        # poll.js is a core module: it reaches the pref through ui hooks.
+        self.assertNotIn("/prefs.js", board_files.read("poll.js"))
+        self.assertIn("ui.lastProject()", board_files.read("poll.js"))
         # Every module that keeps a choice imports prefs.js, so it runs first.
-        for name in ("closed.js", "activity-rail.js", "poll.js", "cmdk.js", "views.js",
+        for name in ("closed.js", "activity-rail.js", "last-project.js", "cmdk.js", "views.js",
                      "display.js", "display-groups.js", "manual-order.js", "theme-pref.js"):
             self.assertIn('from "/prefs.js";', board_files.read(name), name)
 
