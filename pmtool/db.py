@@ -814,11 +814,14 @@ def list_tasks(conn, project=None, status=None, labels=None):
     return out
 
 
-def update_task(conn, project, slug, on_change=None, **fields):
+def update_task(conn, project, slug, on_change=None, log_extra=None,
+                **fields):
     """Change a task's fields and log its status/update event.
     ``on_change(conn, task_id, changes)``: called inside the same
     transaction when something changed (``changes``: ``{field: {old,
-    new}}``), e.g. to log a second event that must commit with the edit."""
+    new}}``), e.g. to log a second event that must commit with the edit.
+    ``log_extra``: keys added to the status/update event's data (e.g.
+    ``via: "board_edit"`` when a board edit logs its own event next)."""
     unknown = set(fields) - set(TASK_FIELDS)
     if unknown:
         raise ValueError("unknown task field(s): %s"
@@ -871,9 +874,12 @@ def update_task(conn, project, slug, on_change=None, **fields):
             others = {k: v for k, v in changes.items() if k != "status"}
             if others:
                 data["changes"] = others
+            data.update(log_extra or {})
             _log(conn, project, "status", tid, data)
         else:
-            _log(conn, project, "update", tid, {"changes": changes})
+            data = {"changes": changes}
+            data.update(log_extra or {})
+            _log(conn, project, "update", tid, data)
         if on_change is not None:
             on_change(conn, tid, changes)
     return get_task(conn, project, slug)
@@ -1268,10 +1274,13 @@ def log_event(conn, project, kind, task_id=None, data=None):
 
 
 def list_events(conn, project=None, task_id=None, limit=50, since=None,
-                skip_kinds=()):
+                skip_kinds=(), global_kinds=()):
     """Events, newest first; or with ``since``, those with id > since,
     oldest first (for polling). ``limit`` applies in SQL either way, after
-    leaving out events whose kind is in ``skip_kinds``."""
+    leaving out events whose kind is in ``skip_kinds``. With ``project``,
+    ``global_kinds`` also takes the events of those kinds logged under no
+    project (``""``: global preference writes, which a board showing one
+    project must see too)."""
     if since is not None:
         if (isinstance(since, bool) or not isinstance(since, int)
                 or since < 0):
@@ -1279,8 +1288,9 @@ def list_events(conn, project=None, task_id=None, limit=50, since=None,
                              % (since,))
     where, args = [], []
     if project is not None:
-        where.append("project = ?")
+        where.append(_project_where(global_kinds))
         args.append(project)
+        args.extend(global_kinds or ())
     if task_id is not None:
         where.append("task_id = ?")
         args.append(task_id)
@@ -1325,11 +1335,22 @@ def push_paused(conn, project):
     return d
 
 
-def latest_event_id(conn, project=None):
-    """Highest event id (optionally within ``project``), or 0 if none."""
+def _project_where(global_kinds=()):
+    """The events filter for one project, plus ``global_kinds`` events
+    logged under no project (see :func:`list_events`)."""
+    if not global_kinds:
+        return "project = ?"
+    return ("(project = ? OR (project = '' AND kind IN (%s)))"
+            % ",".join("?" * len(global_kinds)))
+
+
+def latest_event_id(conn, project=None, global_kinds=()):
+    """Highest event id (optionally within ``project``, plus its
+    ``global_kinds`` as in :func:`list_events`), or 0 if none."""
     if project is None:
         row = conn.execute("SELECT MAX(id) FROM events").fetchone()
     else:
-        row = conn.execute("SELECT MAX(id) FROM events WHERE project = ?",
-                           (project,)).fetchone()
+        row = conn.execute("SELECT MAX(id) FROM events WHERE "
+                           + _project_where(global_kinds),
+                           (project,) + tuple(global_kinds or ())).fetchone()
     return row[0] or 0

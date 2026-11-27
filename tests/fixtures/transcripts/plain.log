@@ -1,0 +1,13 @@
+Reading the brief from brief.md
+Model: local-coder (command runner)
+
+$ git status --short
+ M pmtool/parser.py
+?? tests/test_parser.py
+
+
+$ scripts/check.sh
+compile: ok
+unittest: Ran 12 tests in 0.4s
+OK
+Done: the parser handles empty input.

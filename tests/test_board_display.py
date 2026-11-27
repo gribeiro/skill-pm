@@ -17,6 +17,7 @@ import unittest
 
 from pmtool import db, prefs
 from tests import board_files
+from tests.prefs_stub import PREFS_STUB
 
 NODE = shutil.which("node")
 
@@ -236,6 +237,7 @@ class TestDisplayLogic(unittest.TestCase):
         put("reconcile.mjs", local(read("reconcile.js")))
         put("display.mjs", local(read("display.js")))
         put("display-groups.mjs", local(read("display-groups.js")))
+        put("prefs.mjs", PREFS_STUB)
         put("run.mjs", NODE_RUN)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True, text=True, timeout=60)
         if res.returncode:

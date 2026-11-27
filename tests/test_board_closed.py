@@ -2,7 +2,7 @@
 
 Off by default: the Sprint picker lists only active and planned sprints and
 "All sprints" leaves out closed sprints' tasks; a "Show closed" checkbox next
-to the picker (kept in localStorage) turns that off. These tests pin the
+to the picker (the "board.show-closed" pref, static/prefs.js) turns that off. These tests pin the
 markup and wiring and, when Node is installed, run state.js and closed.js
 against a small fake DOM. The layout at 390/1024/1440 px is checked in
 headless Chrome (scripts/board_shots.py)."""
@@ -16,6 +16,7 @@ import unittest
 
 from pmtool import server
 from tests import board_files
+from tests.prefs_stub import PREFS_STUB
 
 STATIC = server.STATIC_DIR
 
@@ -70,10 +71,13 @@ class TestClosedWiring(unittest.TestCase):
         self.assertEqual(read("board.js").count("state.tasks.filter(sprintMatch)"), 2)
         self.assertIn("state.tasks.filter(sprintMatch)", read("filter.js"))
 
-    def test_storage_is_guarded(self):
+    def test_choice_is_a_pref(self):
+        # Kept with prefs.js (the same in every browser), not localStorage.
         js = read("closed.js")
-        self.assertEqual(js.count("window.localStorage"), 3)
-        self.assertEqual(js.count("try {"), 2)
+        self.assertNotIn("localStorage", js)
+        self.assertIn('export var SHOW_CLOSED = "board.show-closed";', js)
+        self.assertIn("setPref(SHOW_CLOSED, on)", js)
+        self.assertIn("onPref(SHOW_CLOSED,", js)
         self.assertNotIn("innerHTML", js)
 
 
@@ -90,17 +94,8 @@ function node(id) {
   return els[id];
 }
 globalThis.document = { getElementById: node };
-const store = { "pm-local-board:show-closed": process.argv[2] === "on" ? "1" : null };
-const listeners = {};
-globalThis.window = {
-  localStorage: process.argv[2] === "blocked" ? null : {
-    getItem: (k) => (k in store ? store[k] : null),
-    setItem: (k, v) => { store[k] = String(v); },
-    removeItem: (k) => { store[k] = null; } },
-  addEventListener: (k, f) => { listeners[k] = f; } };
-if (process.argv[2] === "blocked") {
-  Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } });
-}
+const store = globalThis.__prefs = process.argv[2] === "on" ? { "board.show-closed": true } : {};
+globalThis.window = { addEventListener: () => {} };
 const S = await import("./state.js");
 const C = await import("./closed.js");
 const { state, ui } = S;
@@ -155,11 +150,11 @@ out.noneClosed = { wrap: node("closed-wrap").hidden, note: node("closed-note").h
 state.sprints = [{ name: "Old", status: "closed" }, { name: "Now", status: "active" }];
 C.bindClosed();
 node("closed-toggle").handlers.change({ target: { checked: true } });
-out.afterOn = { show: state.showClosed, stored: store["pm-local-board:show-closed"], calls: calls.slice() };
+out.afterOn = { show: state.showClosed, stored: store["board.show-closed"], calls: calls.slice() };
 calls = [];
 state.sprint = "s:Old";
 node("closed-toggle").handlers.change({ target: { checked: false } });
-out.afterOff = { show: state.showClosed, sprint: state.sprint, stored: store["pm-local-board:show-closed"], calls: calls.slice() };
+out.afterOff = { show: state.showClosed, sprint: state.sprint, stored: store["board.show-closed"], calls: calls.slice() };
 state.sprints = [{ name: "Old", status: "closed" }];
 state.sprint = "s:Old";
 node("closed-empty-show").handlers.click();
@@ -171,7 +166,11 @@ state.sprint = "s:Next";
 node("closed-toggle").handlers.change({ target: { checked: true } });
 node("closed-toggle").handlers.change({ target: { checked: false } });
 out.keepsPlanned = state.sprint;
-out.storageListener = typeof listeners.storage;
+// Another browser turns it on: shown, and not saved back.
+state.sprints = [{ name: "Old", status: "closed" }, { name: "Now", status: "active" }];
+calls = [];
+globalThis.__firePref("board.show-closed", true);
+out.remote = { show: state.showClosed, checked: node("closed-toggle").checked, calls: calls.slice() };
 console.log(JSON.stringify(out));
 """
 
@@ -180,7 +179,9 @@ def run_node(mode):
     tmp = tempfile.mkdtemp()
     try:
         files = {"state.js": read("state.js"),
-                 "closed.js": read("closed.js").replace('from "/core.js"', 'from "./core.js"'),
+                 "closed.js": read("closed.js").replace('from "/core.js"', 'from "./core.js"')
+                                               .replace('from "/prefs.js"', 'from "./prefs.js"'),
+                 "prefs.js": PREFS_STUB,
                  "core.js": CORE, "run.mjs": RUN, "package.json": '{"type": "module"}'}
         for name, text in files.items():
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
@@ -203,10 +204,7 @@ class TestClosedBehaviour(unittest.TestCase):
     def test_default_is_off_and_stored_choice_is_read(self):
         self.assertFalse(self.out["loaded"])
         self.assertTrue(run_node("on")["loaded"])
-        # Blocked storage: off, and the toggle still works in memory.
-        blocked = run_node("blocked")
-        self.assertFalse(blocked["loaded"])
-        self.assertTrue(blocked["afterOn"]["show"])
+
 
     def test_sprint_match(self):
         m = self.out["match"]
@@ -245,14 +243,15 @@ class TestClosedBehaviour(unittest.TestCase):
         self.assertEqual(self.out["noneClosed"], {"wrap": True, "note": True, "empty": True})
 
     def test_toggle(self):
-        self.assertEqual(self.out["afterOn"], {"show": True, "stored": "1", "calls": ["picker", "render"]})
+        self.assertEqual(self.out["afterOn"], {"show": True, "stored": True, "calls": ["picker", "render"]})
         # Off with a closed sprint selected: back to the active sprint.
-        self.assertEqual(self.out["afterOff"], {"show": False, "sprint": "s:Now", "stored": None,
+        self.assertEqual(self.out["afterOff"], {"show": False, "sprint": "s:Now", "stored": False,
                                                 "calls": ["picker", "render"]})
         # ... or to "All sprints" when there is none.
         self.assertEqual(self.out["offNoActive"], "")
         self.assertEqual(self.out["keepsPlanned"], "s:Next")
-        self.assertEqual(self.out["storageListener"], "function")
+        self.assertEqual(self.out["remote"]["show"], True)
+        self.assertEqual(self.out["remote"]["calls"], ["picker", "render"])
 
 
 if __name__ == "__main__":

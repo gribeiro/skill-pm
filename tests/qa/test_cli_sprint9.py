@@ -845,9 +845,10 @@ class TaskRelations(S9Case):
         self.fails("task", "relate", "x", "sibling", "orig")
         self.fails("task", "relate", "nope", "related", "x")
 
-    # Bug qa-bug-relate-reverse-duplicate-message (P2): the refusal is
-    # right but the message tells you to mark d2 a duplicate of d2.
-    @unittest.expectedFailure
+    # Bug qa-bug-relate-reverse-duplicate-message (P2): the refusal was
+    # right but the message told you to mark d2 a duplicate of d2. Fixed in
+    # 63d91ba (qa-fixes-s9-b, merged 53ef29c); re-tested in Sprint 10 QA
+    # (qa-s10-cli), so no longer an expectedFailure.
     def test_reverse_duplicate_message(self):
         self.pm("task", "add", "d1", "D1")
         self.pm("task", "add", "d2", "D2")

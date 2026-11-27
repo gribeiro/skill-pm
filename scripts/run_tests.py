@@ -7,6 +7,8 @@ Usage:
   scripts/run_tests.py --serial            # one process, one after another
   scripts/run_tests.py test_cli            # one module (or Class, or Class.test_name)
   scripts/run_tests.py test_cli.CLITest.test_version -v
+  scripts/run_tests.py --retry-failed 1   # rerun a failed class once, alone
+  scripts/run_tests.py --flaky             # the tests that passed on a retry
 
 Each test class runs in its own child process with its own TMPDIR, PM_DB,
 PM_HOME and working directory, so tests can't share temp paths, the
@@ -14,6 +16,13 @@ database or cwd. The slowest classes start first (times are remembered in
 the system temp directory). Failures are printed in full with the test id;
 the last line is the summary with the number of tests run. Exits non-zero
 on any failure, error or crashed worker.
+
+With --retry-failed N, a work item that failed in the parallel pass runs
+again on its own, up to N times. If a retry passes, the run still passes,
+but the test is reported as FLAKY: a banner before the summary, "flaky=K"
+in the summary line, and an entry in the flaky log next to the times file
+(with a `pm triage add` line to file it). A test that fails every retry
+fails the run as before, with the first failure's traceback.
 """
 
 import argparse
@@ -32,6 +41,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 TIMES = Path(tempfile.gettempdir()) / "claude-pm-test-times.json"
+FLAKY_LOG = TIMES.with_name("claude-pm-flaky.log")
 UNIT_TIMEOUT = 900
 
 
@@ -266,12 +276,22 @@ def main(argv=None):
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--slowest", type=int, default=10,
                     help="how many of the slowest tests to list (default 10)")
+    ap.add_argument("--retry-failed", type=int, default=0, metavar="N",
+                    help="rerun a failed class on its own up to N times; one "
+                         "that then passes is reported as flaky (default 0)")
+    ap.add_argument("--flaky", action="store_true",
+                    help="print the flaky log (tests that passed on a retry) "
+                         "and exit")
+    ap.add_argument("--flaky-clear", action="store_true",
+                    help="empty the flaky log (once its tests are filed)")
     ap.add_argument("--child", help=argparse.SUPPRESS)
     ap.add_argument("--verbosity", type=int, default=1, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
 
     if args.child:
         return child_main(args.child, args.names, args.verbosity)
+    if args.flaky or args.flaky_clear:
+        return flaky_command(args.flaky_clear)
 
     names = [n[len("tests."):] if n.startswith("tests.") else n
              for n in (Path(n).stem if n.endswith(".py") else n
@@ -301,13 +321,108 @@ def main(argv=None):
                                      f"({data['run']} tests, "
                                      f"{data['wall']:.1f}s)\n")
                     sys.stdout.flush()
+        flaky = retry_failed(results, dict(units), args.retry_failed,
+                             verbosity, base_tmp)
     finally:
         shutil.rmtree(base_tmp, ignore_errors=True)
     wall = time.monotonic() - t0
-    return report(results, wall, jobs, args, names)
+    return report(results, wall, jobs, args, names, flaky)
 
 
-def report(results, wall, jobs, args, names):
+def is_bad(data):
+    return bool(data["failures"] or data["errors"] or data["unexpected"])
+
+
+def retry_failed(results, names_of, tries, verbosity, base_tmp):
+    """Rerun each failed item of ``results`` on its own, up to ``tries``
+    times; an item that then passes replaces its result in ``results``.
+    Returns [(label, first data, tries it took)] for those (the flaky)."""
+    flaky = []
+    for i, (label, data, output) in enumerate(list(results)):
+        if not is_bad(data) or label not in names_of:
+            continue
+        for n in range(1, tries + 1):
+            sys.stdout.write(f"retry {n}/{tries} {label} (on its own)\n")
+            sys.stdout.flush()
+            _, again, out = run_unit(names_of[label], verbosity, base_tmp,
+                                     label)
+            if not is_bad(again) and again["run"] > 0:
+                results[i] = (label, again, out)
+                flaky.append((label, data, n))
+                break
+    return flaky
+
+
+def first_line(tb):
+    """The assertion or error line of a traceback (its last non-blank
+    line that isn't a diff marker), shortened."""
+    lines = [l.strip() for l in tb.strip().splitlines() if l.strip()]
+    for l in lines:
+        if l.startswith(("AssertionError", "worker exited")) or "Error:" in l:
+            return l[:200]
+    return (lines[-1] if lines else "")[:200]
+
+
+def flaky_entries(flaky):
+    """[(test id, error line, traceback)] per failed test of each flaky
+    item."""
+    out = []
+    for label, data, _ in flaky:
+        for test_id, tb in data["failures"] + data["errors"]:
+            out.append((test_id, first_line(tb), tb))
+        for test_id in data["unexpected"]:
+            out.append((test_id, "unexpected success", ""))
+    return out
+
+
+def triage_line(test_id, err):
+    detail = (f"Failed in a full parallel run of scripts/run_tests.py and "
+              f"passed when rerun on its own: {err}. Find the timing or "
+              f"isolation cause (see {FLAKY_LOG}).")
+    return ("pm triage add " + shell_quote(f"Flaky test: {test_id}")
+            + " --detail " + shell_quote(detail)
+            + " --source pm --label flaky --label test")
+
+
+def shell_quote(s):
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def write_flaky_log(entries):
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        with open(FLAKY_LOG, "a") as f:
+            for test_id, err, tb in entries:
+                tail = "\n".join("    | " + l for l in
+                                 tb.rstrip().splitlines()[-30:])
+                f.write(f"{stamp} {ROOT}\n  FLAKY {test_id}\n  {err}\n"
+                        f"  {triage_line(test_id, err)}\n{tail}\n")
+    except OSError:
+        pass
+
+
+def flaky_command(clear):
+    if clear:
+        try:
+            FLAKY_LOG.unlink()
+        except FileNotFoundError:
+            pass
+        print(f"emptied {FLAKY_LOG}")
+        return 0
+    try:
+        text = FLAKY_LOG.read_text()
+    except FileNotFoundError:
+        text = ""
+    if not text.strip():
+        print(f"no flaky tests logged ({FLAKY_LOG})")
+        return 0
+    print(text.rstrip())
+    print(f"-- {FLAKY_LOG}: file each with its pm triage add line, then "
+          "scripts/run_tests.py --flaky-clear")
+    return 0
+
+
+def report(results, wall, jobs, args, names, flaky=()):
     run = skipped = 0
     failures, errors, unexpected, times = [], [], [], {}
     for label, data, output in sorted(results, key=lambda r: r[0]):
@@ -329,6 +444,21 @@ def report(results, wall, jobs, args, names):
             print(tb.rstrip())
     for label, test_id in unexpected:
         print(f"UNEXPECTED SUCCESS: {test_id}  [{label}]")
+    entries = flaky_entries(flaky)
+    if entries:
+        write_flaky_log(entries)
+        bar = "!" * 70
+        print(bar)
+        print(f"FLAKY: {len(entries)} test(s) failed in the parallel run and "
+              "passed when rerun on their own.")
+        print("Not counted as failures, but each is a timing or isolation bug:"
+              " file it in triage.")
+        for test_id, err, _ in entries:
+            print(f"  FLAKY {test_id}")
+            print(f"        {err}")
+            print(f"        {triage_line(test_id, err)}")
+        print(f"Logged to {FLAKY_LOG} (scripts/run_tests.py --flaky).")
+        print(bar)
 
     if not names and not args.serial:
         known = load_times()
@@ -351,6 +481,8 @@ def report(results, wall, jobs, args, names):
         bits.append(f"unexpected successes={len(unexpected)}")
     if skipped:
         bits.append(f"skipped={skipped}")
+    if entries:
+        bits.append(f"FLAKY={len(entries)}, passed on retry, see above")
     status = "OK" if ok else "FAILED"
     if bits:
         status += f" ({', '.join(bits)})"

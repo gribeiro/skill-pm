@@ -37,6 +37,7 @@ import hashlib
 import http.client
 import http.server
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -108,8 +109,23 @@ def _url_host(addr):
     return "[%s]" % addr if ":" in addr else addr
 
 
+# The browser went away mid-request (a navigation while a poll was in
+# flight): a normal disconnect, not an error.
+CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+_log = logging.getLogger("pmtool.server")
+
+
 class BoardServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # A dropped connection gets one debug line, not socketserver's
+        # traceback; anything else is still printed in full.
+        err = sys.exc_info()[1]
+        if isinstance(err, CLIENT_GONE):
+            _log.debug("client %s went away: %r", client_address, err)
+            return
+        super().handle_error(request, client_address)
 
     def __init__(self, host="127.0.0.1", port=8765, db_path=None):
         if host not in LOOPBACK_HOSTS:
@@ -202,6 +218,11 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         try:
             self._check_host()
             func()
+        except CLIENT_GONE as e:
+            # No one is left to read a reply, so don't try a 500.
+            self.close_connection = True
+            _log.debug("%s %s: client went away: %r", self.command,
+                       self.path, e)
         except HTTPError as e:
             if self.command not in ("GET", "HEAD"):
                 # The body may be unread; don't reuse the connection.
@@ -515,13 +536,30 @@ def _pid_alive(pid):
 
 
 def _is_serve_process(pid):
-    """True if ``pid``'s command line looks like a ``pm serve``."""
+    """True if ``pid``'s command line is a ``pm serve`` (see
+    :func:`_is_serve_cmd`)."""
     try:
         out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
                              capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return False
-    return out.returncode == 0 and "serve" in out.stdout
+    return out.returncode == 0 and _is_serve_cmd(out.stdout)
+
+
+def _is_serve_cmd(command):
+    """True if the command line ``command`` runs pm (``.../pm`` or
+    ``-m pmtool``) with a ``serve`` argument after it.
+
+    Not just "serve" anywhere: the test runner's command line names test
+    classes such as ``test_serve_ensure``, and a checkout's path can be
+    ``.../board-prefs-server/``; a test that records its own pid as the
+    server's would then SIGTERM itself on ``--stop``."""
+    words = command.split()
+    for i, w in enumerate(words):
+        if (os.path.basename(w) == "pm"
+                or (w == "pmtool" and i and words[i - 1] == "-m")):
+            return "serve" in words[i + 1:]
+    return False
 
 
 def _probe(host, port, path, timeout=None):
@@ -727,7 +765,10 @@ def _spawn(addr, port, dbfile, repo=None):
                 return None, "in-use"
             return None, ("the server exited with status %d; %s: %s"
                           % (proc.returncode, log, tail or "(empty log)"))
-        if _healthy(addr, port):
+        # Our server, not whatever took the port after the free-port check
+        # (a server that lost the bind exits soon after): it names its pid.
+        info = _info(addr, port)
+        if info is not None and info.get("pid") == proc.pid:
             st = _state_for(proc.pid, addr, port, dbfile)
             if repo:
                 st["repo"] = os.path.abspath(repo)
