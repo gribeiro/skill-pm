@@ -13,6 +13,10 @@
   `carriedOver()`, insights-geom.js `durShort()`) runs in Node on real
   `/api/events`, `/api/tasks` and `/api/sprints` data.
 - New module: `tests/qa/test_cli_sprint13.py`.
+- `pm test /Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s13-cli`
+  (scripts/check.sh): PASS (compile, changelog, logo, tests, smoke),
+  181.7 s, with test_cli_sprint13 running alongside (it took 324 s then,
+  104 s alone).
 
 ## Module results
 
