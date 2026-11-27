@@ -169,6 +169,9 @@ class Browser:
         case_cls.addClassCleanup(ws.close)
         self.cdp = shots.CDP(ws)
         self.cdp.call("Page.enable")
+        # PM_THEME=<id>: every page in that theme (tests/theme_env.py).
+        from tests import theme_env
+        self.theme = theme_env.apply(self.cdp)
 
     def size(self, w, h):
         self.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)

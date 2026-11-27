@@ -47,7 +47,7 @@ class TestThemeSwitch(ServerTestCase):
 
     def test_storage_is_guarded_and_the_attribute_is_the_only_switch(self):
         js = static("theme.js")
-        self.assertEqual(js.count("localStorage."), 3)
+        self.assertEqual(js.count("localStorage."), 5)  # the mode (3), the theme (2)
         for call in re.finditer(r"localStorage\.", js):
             before = js[:call.start()]
             # Every storage access sits inside a try block.

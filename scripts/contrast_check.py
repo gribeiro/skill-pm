@@ -2,7 +2,7 @@
 """Check the board's colour contrast from the tokens in pmtool/static/app.css.
 
 Usage:
-    scripts/contrast_check.py [--css PATH]
+    scripts/contrast_check.py [--css PATH] [--theme ID ...] [--all-rows]
 
 By default it reads app.css and then every ``pmtool/static/css/*.css`` file
 (the page's stylesheets, in their order). A feature adds its own pairs
@@ -21,6 +21,21 @@ only switch ``color-scheme``), computes the WCAG 2.x contrast ratio of each fore
 prints a table and exits 1 if any pair is under its threshold: 4.5:1 for
 text, 3:1 for non-text boundaries (card, input, chip and badge borders, focus
 rings). Standard library only; tests/test_contrast.py runs it.
+
+Themes (docs/design/themes.md): every ``pmtool/static/themes/<id>.css`` is
+checked too, in both modes, with its tokens over the default ones: the same
+pairs, plus the theme contract (CONTRACT_PAIRS: the focus ring on every
+surface it lands on, text on the status fills) and DISTINCT: colours that
+tell statuses apart must differ by at least MIN_DELTA_E (CIEDE2000). A
+failure names the theme, the mode, the tokens and the value::
+
+    FAIL harbor     dark  --muted         on --lane          4.12:1 (min 4.5)  ...
+    FAIL harbor     light --focus         vs --you           ΔE 9.8 (min 15)   ...
+
+Without ``--css`` it prints every row of the default theme, and only the
+failures of the other themes plus one summary line per theme
+(``--all-rows`` prints them all); ``--theme ID`` checks just that theme
+(``default`` is app.css) and prints all its rows.
 """
 
 import argparse
@@ -29,6 +44,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 CSS = ROOT / "pmtool" / "static" / "app.css"
 CSS_DIR = ROOT / "pmtool" / "static" / "css"
 PAIR_RE = re.compile(r"/\*\s*contrast:\s*([\w-]+)\s+on\s+([\w-]+)\s+(text|ui)\s*:\s*(.*?)\s*\*/")
@@ -86,6 +103,37 @@ PAIRS = [
     ("accent", "card", UI, "burn-up completed line"),
     ("accent", "accent-soft", UI, "burn-up completed line on its area"),
     ("border", "card", UI, "burn-up ideal line (dotted)"),
+]
+
+# The theme contract (docs/design/themes.md), on top of PAIRS and the
+# stylesheets' pairs: checked for the default theme and every theme.
+CONTRACT_PAIRS = [
+    # The focus ring (2 px, offset 2 px, or inset in lists) on every surface
+    # it lands on.
+    ("focus", "lane-drop", UI, "focus ring on a lane while a card is dragged over it"),
+    ("focus", "you-soft", UI, "focus ring on a needs-you row"),
+    ("focus", "error-soft", UI, "focus ring on a notice or a failed row"),
+    ("focus", "progress-soft", UI, "focus ring on an in-progress badge's row"),
+    # Text on the status and accent fills.
+    ("fg", "you-soft", TEXT, "text on a needs-you fill"),
+    ("fg", "error-soft", TEXT, "text on an error fill"),
+    ("fg", "progress-soft", TEXT, "text on an in-progress fill"),
+    ("fg", "amber-soft", TEXT, "text on a rework fill"),
+    ("muted", "accent-soft", TEXT, "meta on a selected row"),
+]
+
+# Colours that alone tell states apart (lane and sprint-bar statuses, chart
+# marks, priority badges, squad states) differ by at least MIN_DELTA_E
+# (CIEDE2000). About 2 is a just-noticeable difference side by side; these
+# are small marks (8 px swatches, 11 px badges, chart bars) read apart from
+# each other, so the floor is well clear of that. The default theme's
+# closest pair (in progress and review, blue and purple) is 19.6.
+MIN_DELTA_E = 15.0
+DISTINCT = [
+    (("focus", "you", "blocked", "accent", "border"),
+     "statuses: in progress, review, blocked, done, backlog"),
+    (("p0", "p1", "p2"), "priorities P0, P1, P2"),
+    (("live", "warn", "error"), "squad and live states: running, stopped, failed"),
 ]
 
 ROOT_RE = re.compile(r":root\s*\{([^}]*)\}")
@@ -160,20 +208,151 @@ def check(css_text):
     return out
 
 
+# ------------------------------------------------------------ themes
+
+def lab(hex_):
+    """CIE L*a*b* (D65) of an sRGB hex colour."""
+    def lin(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(c) for c in rgb(hex_))
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def f(t):
+        return t ** (1 / 3) if t > 216 / 24389 else (24389 / 27 * t + 16) / 116
+    fx, fy, fz = f(x), f(y), f(z)
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+
+def delta_e(a, b):
+    """CIEDE2000 colour difference of two hex colours."""
+    import math
+    L1, a1, b1 = lab(a)
+    L2, a2, b2 = lab(b)
+    cb = (math.hypot(a1, b1) + math.hypot(a2, b2)) / 2
+    g = 0.5 * (1 - math.sqrt(cb ** 7 / (cb ** 7 + 25 ** 7)))
+    a1p, a2p = (1 + g) * a1, (1 + g) * a2
+    c1, c2 = math.hypot(a1p, b1), math.hypot(a2p, b2)
+    h1 = math.degrees(math.atan2(b1, a1p)) % 360 if c1 else 0.0
+    h2 = math.degrees(math.atan2(b2, a2p)) % 360 if c2 else 0.0
+    dl, dc = L2 - L1, c2 - c1
+    dh = 0.0
+    if c1 * c2:
+        dh = h2 - h1
+        dh -= 360 if dh > 180 else -360 if dh < -180 else 0
+    dH = 2 * math.sqrt(c1 * c2) * math.sin(math.radians(dh / 2))
+    lb, cbp = (L1 + L2) / 2, (c1 + c2) / 2
+    if not c1 * c2:
+        hb = h1 + h2
+    elif abs(h1 - h2) <= 180:
+        hb = (h1 + h2) / 2
+    else:
+        hb = (h1 + h2 + (360 if h1 + h2 < 360 else -360)) / 2
+    t = (1 - 0.17 * math.cos(math.radians(hb - 30)) + 0.24 * math.cos(math.radians(2 * hb))
+         + 0.32 * math.cos(math.radians(3 * hb + 6)) - 0.2 * math.cos(math.radians(4 * hb - 63)))
+    rc = 2 * math.sqrt(cbp ** 7 / (cbp ** 7 + 25 ** 7))
+    sl = 1 + 0.015 * (lb - 50) ** 2 / math.sqrt(20 + (lb - 50) ** 2)
+    sc, sh = 1 + 0.045 * cbp, 1 + 0.015 * cbp * t
+    rt = -math.sin(math.radians(60 * math.exp(-((hb - 275) / 25) ** 2))) * rc
+    return math.sqrt((dl / sl) ** 2 + (dc / sc) ** 2 + (dH / sh) ** 2
+                     + rt * (dc / sc) * (dH / sh))
+
+
+def theme_palettes(css_text, ids=None):
+    """[(theme id, {"light": {...}, "dark": {...}})]: the default theme
+    (``css_text``'s tokens), then each theme file's tokens over it."""
+    from pmtool import themes as th
+    base = themes(css_text)
+    out = [(th.DEFAULT_ID, base)]
+    for tid in th.theme_ids():
+        cols = th.colours(th.tokens(th.read(tid), tid))
+        out.append((tid, {m: dict(base[m], **cols[m]) for m in base}))
+    return [r for r in out if ids is None or r[0] in ids]
+
+
+def check_palette(theme_id, palette, pairs, partial=False):
+    """[(theme, mode, fg, bg, value, minimum, ok, note, kind)]: contrast
+    (kind "on") for ``pairs`` + CONTRACT_PAIRS, colour difference (kind
+    "vs") for DISTINCT. ``partial`` (one stylesheet, ``--css``): the
+    contract rows whose tokens it lacks are skipped."""
+    import itertools
+    out = []
+    for mode, t in palette.items():
+        contract = [p for p in CONTRACT_PAIRS if not partial or (p[0] in t and p[1] in t)]
+        distinct = [(tuple(n for n in names if n in t) if partial else names, note)
+                    for names, note in DISTINCT]
+        for fg, bg, minimum, note in pairs + contract:
+            if fg not in t or bg not in t:
+                raise KeyError("%s %s: no --%s or --%s token" % (theme_id, mode, fg, bg))
+            r = int(ratio(t[fg], t[bg]) * 100) / 100
+            out.append((theme_id, mode, fg, bg, r, minimum, r >= minimum, note, "on"))
+        for names, note in distinct:
+            for a, b in itertools.combinations(names, 2):
+                d = int(delta_e(t[a], t[b]) * 10) / 10
+                out.append((theme_id, mode, a, b, d, MIN_DELTA_E, d >= MIN_DELTA_E, note, "vs"))
+    return out
+
+
+def fmt(row):
+    theme, mode, fg, bg, v, minimum, ok, note, kind = row
+    value = ("%5.2f:1 (min %.1f)" % (v, minimum) if kind == "on"
+             else "ΔE %4.1f (min %g)" % (v, minimum))
+    return "%-4s %-10s %-5s --%-13s %s --%-13s %-18s  %s" % (
+        "ok" if ok else "FAIL", theme, mode, fg, kind, bg, value, note)
+
+
+def check_themes(css_text, ids=None):
+    """(rows, problems) for the default theme and every theme file (or
+    just ``ids``): the rows of check_palette, and each theme file's
+    contract problems (pmtool.themes.problems)."""
+    from pmtool import themes as th
+    pairs = PAIRS + css_pairs(css_text)
+    rows, probs = [], []
+    for tid, palette in theme_palettes(css_text, ids):
+        if tid != th.DEFAULT_ID:
+            probs += th.problems(tid)
+        rows += check_palette(tid, palette, pairs)
+    return rows, probs
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--css", help="stylesheet to read (default: app.css and static/css/*.css)")
+    ap.add_argument("--css", help="stylesheet to read (default: app.css and static/css/*.css); "
+                                  "checks that one stylesheet's tokens, no theme files")
+    ap.add_argument("--theme", action="append", metavar="ID",
+                    help="check only this theme (repeatable; 'default' is app.css)")
+    ap.add_argument("--all-rows", action="store_true", help="print every row of every theme")
     args = ap.parse_args(argv)
-    text = (pathlib.Path(args.css).read_text(encoding="utf-8") if args.css
-            else page_css())
-    rows = check(text)
-    bad = 0
-    for theme, fg, bg, r, minimum, ok, note in rows:
-        bad += not ok
-        print("%-4s %-5s --%-11s on --%-11s %5.2f:1 (min %.1f)  %s" % (
-            "ok" if ok else "FAIL", theme, fg, bg, r, minimum, note))
-    print("%d pairs, %d under the threshold" % (len(rows), bad))
-    return 1 if bad else 0
+    if args.css:
+        text = pathlib.Path(args.css).read_text(encoding="utf-8")
+        rows = check_palette("default", themes(text), PAIRS + css_pairs(text), partial=True)
+        probs = []
+    else:
+        from pmtool import themes as th
+        known = [th.DEFAULT_ID] + th.theme_ids()
+        for tid in args.theme or []:
+            if tid not in known:
+                ap.error("no theme %r (themes: %s)" % (tid, ", ".join(known)))
+        rows, probs = check_themes(page_css(), args.theme)
+    bad = sum(not r[6] for r in rows)
+    shown = args.css or args.theme or args.all_rows
+    per = {}
+    for r in rows:
+        per.setdefault(r[0], [0, 0])
+        per[r[0]][0] += 1
+        per[r[0]][1] += not r[6]
+        if shown or r[0] == "default" or not r[6]:
+            print(fmt(r))
+    for p in probs:
+        print("FAIL " + p)
+    if len(per) > 1:
+        for tid, (n, b) in per.items():
+            print("theme %-10s %d checks, %d failed" % (tid, n, b))
+    print("%d pairs, %d under the threshold (%d themes)" % (len(rows), bad, len(per)))
+    if probs:
+        print("%d theme file problems" % len(probs))
+    return 1 if bad or probs else 0
 
 
 if __name__ == "__main__":

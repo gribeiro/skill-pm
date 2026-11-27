@@ -1,0 +1,387 @@
+# Board themes
+
+A theme restyles the whole board: its colours (in a light and a dark
+version), and optionally its fonts, corner radii, type scale and shadows.
+It is **one file**, `pmtool/static/themes/<id>.css`, that sets design tokens.
+Nothing lists the themes: the page links every file, `GET /api/themes` lists
+them, the command menu gets a "Use the <name> theme" entry for each, and the
+tests and the contrast check find them on their own. Adding a theme never
+edits a shared file.
+
+The theme is separate from the **mode** (the header's System / Light / Dark
+switch): every theme has both versions, and the switch picks one on top of
+the chosen theme. The current look is the **default theme** (id `default`,
+named "ServicePM"); it lives in `app.css` and the feature stylesheets, and
+has no theme file.
+
+Contents: [Add a theme](#add-a-theme) · [Tokens](#tokens) ·
+[Fonts](#fonts) · [Check a theme](#check-a-theme) ·
+[How it works](#how-it-works) (for the theme picker) ·
+[Plugins](#plugins) · [Notes for theme authors](#notes-for-theme-authors)
+
+## Add a theme
+
+1. Pick an id: 2-32 characters of `a-z`, `0-9` and `-`, starting with a
+   letter, not `default`, not already a file in `pmtool/static/themes/`.
+2. Copy `pmtool/static/themes/harbor.css` (the sample theme) to
+   `pmtool/static/themes/<id>.css`, change the manifest and the selector's
+   id, and set your tokens.
+3. Run `scripts/theme_check.py <id>` (below) until it says `theme check: ok`.
+4. Look at it: `PM_SHOTS_DIR=<dir> scripts/theme_check.py <id>` keeps the
+   layout sweep's screenshots; switch to it on a board from the command
+   menu ("Use the <name> theme") or with
+   `pm prefs set --global board.theme-name <id>`.
+
+That is all: `tests/test_themes.py` and `scripts/contrast_check.py` check
+every theme file without being told about it.
+
+### The file
+
+```css
+/* theme
+   id: harbor
+   name: Harbor
+   author: ServicePM
+   licence: ServicePM (original)
+   credit: https://example.org/where-the-palette-comes-from
+   description: Slate neutrals, a deep teal accent, serif headings and
+     rounder corners.
+*/
+:root[data-theme-name="harbor"] {
+  --bg: light-dark(#f1f4f7, #10161e);
+  /* ... every required token, then any optional ones ... */
+}
+```
+
+A theme file holds exactly: the manifest comment (first thing in the file),
+**one** `:root[data-theme-name="<id>"] { ... }` block of token declarations,
+and optionally `@font-face` rules for bundled fonts. No other selectors, no
+`!important`, no `@import`, no `url()` except a bundled font's `src`.
+Themes are data, not CSS: they cannot restyle a component, only the tokens
+every component already uses. That is what keeps them safe to add in
+parallel and keeps the layout tests meaningful.
+
+### The manifest
+
+`key: value` lines in the `/* theme ... */` comment; an indented line
+continues the previous value.
+
+| Field | Required | What |
+|---|---|---|
+| `id` | yes | the file name without `.css` |
+| `name` | yes | shown in the picker and the command menu ("Use the Harbor theme"); unique, Title Case, one or two words |
+| `author` | yes | who made this theme file (for original themes in this repo: `ServicePM`) |
+| `licence` | yes | the licence of the palette (and of bundled fonts, if any), e.g. `MIT`, `OFL-1.1`; original themes: `ServicePM (original)` |
+| `description` | yes | one sentence, plain words: the look, not adjectives about quality |
+| `credit` | no | for a well-known palette: its name, author and URL ("Nord by Arctic Ice Studio, https://www.nordtheme.com"); for bundled fonts: the font's name and source |
+
+There are no hand-written preview colours: `GET /api/themes` derives them
+from the tokens (`preview` below), so they cannot drift.
+
+## Tokens
+
+All values in the theme block replace the default theme's. Anything not in
+this section is fixed: a theme that sets it fails the check.
+
+### Required: the 24 colour tokens
+
+Each is a `light-dark(#rrggbb, #rrggbb)` pair (six-digit hex, light first):
+every theme has a light and a dark version, and the contrast check reads
+the hex values. The semantic roles (`--surface`, `--text-muted`,
+`--status-progress`, `--needs-you`, ...) are aliases of these and follow
+them; a theme does not set roles.
+
+| Token | Role | Must pass |
+|---|---|---|
+| `--bg` | page | - |
+| `--lane` | sunken: lanes, kbd, hover rows, supervisor card | - |
+| `--lane-drop` | a lane under a dragged card | focus ring 3:1 |
+| `--card` | raised: cards, strips, sheet, menus, dialogs | - |
+| `--fg` | text | 4.5:1 on bg, card, lane, accent-soft and every soft fill |
+| `--muted` | secondary text | 4.5:1 on bg, card, lane, accent-soft |
+| `--line` | decorative dividers, tracks, the backlog segment | - |
+| `--border` | component boundaries: cards, inputs, chips, badges | 3:1 on bg, card, lane |
+| `--accent` | actions, links, current view, done, the logo tile | 4.5:1 on bg, card, lane, accent-soft |
+| `--accent-fg` | text and the logo's S on an accent fill | 4.5:1 on accent |
+| `--accent-soft` | selected rows, project chip, label tone 0 | - |
+| `--focus` | the focus ring; in progress | 3:1 on every surface |
+| `--p0` `--p1` `--p2` | priority badges and chart marks | 4.5:1 on card; tell apart |
+| `--blocked` | blocked lane, badge, sprint-bar stripes | 4.5:1 on card, lane, bg, error-soft |
+| `--you` / `--you-soft` | needs you; review | you 4.5:1 on card and you-soft; card text 4.5:1 on you |
+| `--error` / `--error-soft` | errors, failed runs, notices | 4.5:1 on error-soft and card |
+| `--live` | live dot, running | 4.5:1 on card and lane |
+| `--warn` | reconnecting, stopped | 4.5:1 on bg and card |
+| `--progress-soft` | in-progress badge fill | focus text 4.5:1 on it |
+| `--amber-soft` | rework and amber badge fill | p1 text 4.5:1 on it |
+
+The full list of pairs is what `scripts/contrast_check.py` prints (its
+`PAIRS`, the `/* contrast: ... */` comments in the feature stylesheets, and
+`CONTRACT_PAIRS`); every one of them is checked for every theme. `--p0`,
+`--blocked` and `--error` may be the same colour (they are in the default),
+and so may `--p2` and `--muted`, and `--p1` and `--warn`.
+
+### Optional
+
+| Tokens | Default | Allowed values |
+|---|---|---|
+| `--font-body` | system UI stack | a font stack ending in a generic family (`sans-serif`, `serif`, `monospace`, `system-ui`, `ui-sans-serif`, `ui-serif`, `ui-monospace`, `ui-rounded`, ...) |
+| `--font-mono` | ui-monospace stack | same; counts, ages and stats use it with `tabular-nums`, so keep it monospaced |
+| `--font-heading` | unset: headings inherit `--font-body` | same; applies to `h1`-`h3`: the brand name, lane, strip and sheet titles, section labels and card titles |
+| `--radius-xs` | 2 px (legend swatches) | 0-4 px |
+| `--radius-sm` | 4 px (badges, menu rows, kbd) | 0-8 px |
+| `--radius-md` | 6 px (controls, cards; `--radius` aliases it) | 0-12 px |
+| `--radius-lg` | 8 px (lanes, strips, dialogs) | 0-16 px |
+| `--radius-xl` | 12 px (reserved) | 0-24 px |
+| `--radius-pill` | 999 px (filter chips, counts, status pills, FAB) | 0-999 px |
+| `--text-3xs` | 10 px (chart axis counts) | 10-11 px |
+| `--text-2xs` | 11 px | 11-12 px |
+| `--text-xs` | 12 px | 11-13 px |
+| `--text-sm` | 13 px | 12-14 px |
+| `--text-md` | 14 px | 13-15 px |
+| `--text-lg` | 16 px (inputs on phones: never under 16, or iOS zooms) | 16-17 px |
+| `--text-xl` | 18 px | 17-19 px |
+| `--text-2xl` | 20 px | 19-22 px |
+| `--leading` | 1.45 | 1.3-1.6 |
+| `--leading-tight` | 1.25 | 1.15-1.35 |
+| `--tracking-tight` | -0.01em | -0.02em-0em |
+| `--tracking-caps` | 0.06em (small uppercase labels) | 0em-0.1em |
+| `--weight-regular` `--weight-medium` `--weight-semibold` `--weight-bold` | 400 500 600 700 | 300-500, 400-600, 500-700, 600-800 |
+| `--shadow-1` `--shadow-2` `--shadow-3` `--shadow-4` | elevation 1-4 (direction.md, Elevation) | box-shadow lists whose colours use `light-dark()` (dark surfaces need deeper shadows), or `none` for a flat theme |
+| `--sheet-shadow` | the side sheet's shadow | same |
+| `--selection` | accent at 22 % | any colour; keep it translucent (it sits under text) |
+| `--backdrop` | dialog scrim | any colour; keep it translucent |
+| `--surface-hover` | lane/card mix | any colour; between `--lane` and `--card` |
+
+The bounds are the "safe to change" range: inside them the layout sweeps
+pass with the default fonts and with a wide monospace body font (measured).
+`--font-*` has no numeric bound, which is why the layout sweep (below) is
+part of the check: a wide display font can push the header to two rows.
+
+### Fixed (a theme may not set these)
+
+Spacing (`--space-*`), control heights (`--control-h*`, the 24/40/44 px
+targets), `--border-width`, `--focus-ring` and `--focus-offset`, z-index
+(`--z-*`), motion (`--dur-*`, `--ease-*`, `--t`), the role aliases, the
+icons, and the state rings of `css/670-theme-tokens.css` (`--ring-added`,
+`--ring-added-from`, `--ring-soft`, `--ring-knockout`, `--bar-current-w`).
+Tests pin them: the 44 px touch targets, the header on one row, the search
+row's lines, the lane-width arithmetic, the focus ring's 3:1.
+
+## Fonts
+
+A theme may use system font stacks (no file, no cost) or fonts bundled in
+the repo under a free licence (SIL OFL 1.1, Apache 2.0, MIT, or similar).
+The page's CSP is `default-src 'self'`: **no network requests**, so no
+Google Fonts or other CDN; a remote URL would simply not load.
+
+To bundle a font:
+
+1. Subset it to Latin (plus the punctuation the board uses: arrows `→`,
+   ellipsis `…`, middle dot `·`, en dash) and convert it to WOFF2, e.g. with
+   `pyftsubset Font.ttf --unicodes="U+0000-00FF,U+2013-2014,U+2018-201D,U+2026,U+2190-2193,U+00B7" --flavor=woff2`.
+2. Save it as `pmtool/static/themes/fonts/<id>-<name>.woff2` (the theme id
+   first, so two themes never collide) and the font's licence as
+   `pmtool/static/themes/fonts/<id>-LICENSE.txt` (or `<id>-OFL.txt`); put
+   the font's name and source in the manifest's `credit`.
+3. Declare it in the theme file, and name it in a token, ending the stack in
+   a system fallback with similar metrics:
+
+```css
+@font-face {
+  font-family: "Harbor Serif";
+  src: url("/themes/fonts/harbor-serif.woff2") format("woff2");
+  font-weight: 400 700;   /* a variable font: one file for every weight */
+  font-display: swap;
+}
+:root[data-theme-name="harbor"] {
+  --font-heading: "Harbor Serif", ui-serif, Georgia, serif;
+  ...
+}
+```
+
+Size limits (the check enforces them): **100 KB per file, 250 KB per
+theme**. Prefer one variable file, or at most two static weights (regular
+and semibold); the board's weights are 400, 500, 600 and 700. Why the
+limit: the server sends every file with `Cache-Control: no-store`, so a
+font is fetched on every page load while its theme is in use (a font
+declared by a theme that is not in use is never fetched). `font-display:
+swap` shows the fallback for the few milliseconds a local fetch takes;
+pick a fallback with similar width so nothing reflows visibly.
+
+## Check a theme
+
+One command runs everything for one theme:
+
+```sh
+scripts/theme_check.py <id>
+```
+
+It runs, in order:
+
+1. the contract (`pmtool/themes.py` `problems()`): manifest, required and
+   allowed tokens, the bounds above, bundled fonts and their licence;
+2. `scripts/contrast_check.py --theme <id>`: every contrast pair, the focus
+   ring on every surface, and the status colours' difference, in both modes;
+3. the Chrome layout sweeps, with
+   `PM_THEME=<id> PM_BROWSER_TESTS=1 python3 scripts/run_tests.py test_theme_layout ...`:
+   `tests/test_theme_layout.py` (no horizontal overflow on Board, Squads,
+   Inbox, Insights, Triage and Settings at 390 to 1600 px, the header on one
+   row from 641 px, 44 px header and card targets on touch screens, the
+   search row's line count), plus the existing header, search-row, tag and
+   phone sweeps listed in `LAYOUT_SWEEPS` in `scripts/theme_check.py`.
+
+`--no-browser` skips step 3; `--all` checks every theme;
+`PM_SHOTS_DIR=<dir>` keeps the screenshots. `PM_THEME=<id>` works with any
+Chrome test that uses the page driver in `tests/test_board_leftovers_3.py`
+(`tests/theme_env.py` sets the pick before each page's first paint), so
+`PM_THEME=<id> PM_BROWSER_TESTS=1 python3 scripts/run_tests.py <module>`
+runs any other Chrome check in your theme.
+
+### What the contrast check requires, and how a failure reads
+
+- **Text** 4.5:1 and **boundaries and indicators** 3:1 (WCAG 2.x), for
+  every pair the page uses, in both modes.
+- **The focus ring** 3:1 on every surface it lands on: bg, card, lane,
+  accent-soft, lane-drop, you-soft, error-soft, progress-soft.
+- **Text on the accent and status fills**: accent-fg on accent, card on
+  you, fg on every soft fill, the status colour on its own soft fill.
+- **Status colours tell apart**: within each group, every two colours differ
+  by at least `MIN_DELTA_E` = 15 (CIEDE2000): in progress / review / blocked
+  / done / backlog (`--focus`, `--you`, `--blocked`, `--accent`,
+  `--border`), the priorities (`--p0`, `--p1`, `--p2`) and the squad states
+  (`--live`, `--warn`, `--error`). About 2 is a just-noticeable difference
+  side by side; these are small marks (8 px swatches, 11 px badges, chart
+  bars) read apart from each other, so the floor is well above that. The
+  default theme's closest pair (in progress and review) is 19.6. Colour is
+  never the only signal on the board (lanes, badges and charts all have
+  words or patterns), so this is about speed of reading, not access.
+
+A failure names the theme, the mode, the tokens and the value:
+
+```
+FAIL harbor     dark  --muted         on --lane          4.12:1 (min 4.5)   lane names and counts
+FAIL harbor     light --focus         vs --you           ΔE 14.0 (min 15)   statuses: in progress, review, ...
+FAIL themes/harbor.css: --text-md: must be 13-15px (got '16px')
+```
+
+## How it works
+
+For the theme picker and anyone touching the mechanism.
+
+**Attributes on `<html>`.** `data-theme` is the mode (`light`, `dark`, or
+absent for System) and is unchanged. `data-theme-name="<id>"` is the theme;
+absent means the default theme. A theme's block is scoped to
+`:root[data-theme-name="<id>"]` (specificity 0,2,0), so it wins over every
+`:root` token block whatever the file order, and only the chosen one
+applies.
+
+**Loading, before the first paint.** `board_assets.theme_stylesheets()`
+adds a `<link rel="stylesheet">` for every theme file after the feature
+stylesheets, so all of them are render-blocking CSS, and `theme.js` (a
+classic script in `<head>`, before any stylesheet) sets
+`data-theme-name` before the first paint. Switching is instant (no fetch),
+and a reload never flashes the default theme (tests/test_themes.py,
+`TestThemeInChrome`, checks the first paint with the modules held back, in
+light, dark and System). Cost, measured: a theme file is 2-3 KB, so 20
+themes add about 45-60 KB to about 300 KB of CSS in 66 files; the first
+contentful paint on the demo board stayed at 116-126 ms (median of 10
+loads, 1 vs 20 themes, within noise). Linking only the chosen theme would
+save those bytes but needs the theme known before `<head>` is parsed (the
+server cannot know a per-device pick) or a script-inserted stylesheet,
+which risks a flash and makes every switch a fetch; not worth 50 KB on
+localhost. Fonts are declared by every theme but fetched only for the one
+in use.
+
+**Saving the pick** (like the mode): this device's pick in localStorage
+(`pm-theme-name`, written only by `theme.js`), and each pick also saved as
+the global pref `board.theme-name` (`theme-name.js`, through `prefs.js`),
+which a browser with no pick of its own follows, before the first paint
+from prefs.js's local copy, later when the pref changes in another browser.
+The value is a theme id, or `default`. `pm prefs set --global
+board.theme-name <id>` sets the shared default from the CLI.
+
+**An unknown id** (a pick whose file was removed, or that breaks the
+contract and so is not listed): the board shows the default theme once the
+list arrives, without saving over the pick.
+
+**`window.pmTheme`** (theme.js): `ownName()` this device's pick or null,
+`currentName()` the id in effect, `chooseName(id)` apply and save (fires
+`pm-theme-name-choice` on `document`), `sharedName(v)` the shared default,
+`applyName(id)` apply without saving. Mode: `own()`, `current()`,
+`shared()` as before.
+
+**`theme-name.js`** (feature order 670), for the picker to import:
+
+| Export | What |
+|---|---|
+| `listThemes()` | Promise of the `GET /api/themes` rows (fetched once per page) |
+| `currentTheme()` | the id in effect (`"default"` for the default) |
+| `chooseTheme(id)` | apply and save a pick |
+| `onThemeChange(fn)` | `fn(id)` after any change (here, another tab, another browser); returns an unsubscribe function |
+| `themeName(id)` | a theme's display name |
+| `THEME_NAME_PREF`, `DEFAULT_THEME` | `"board.theme-name"`, `"default"` |
+
+It also adds one command per theme ("Use the <name> theme", group Theme)
+and announces the change with `announce()`.
+
+**`GET /api/themes`** (`pmtool/routes/themes.py`, `pmtool/themes.py`
+`listing()`): `{default: "default", attribute: "data-theme-name", themes:
+[{id, name, author, licence, credit, description, fonts: [families],
+preview: {light: {token: hex}, dark: {...}}}]}`, the default first, then by
+name. `preview` has `bg lane card fg muted line border accent accent-fg
+accent-soft focus you blocked live warn p0 p1 p2` with the default's values
+filled in for any the theme does not set. A picker draws its swatches or
+mini-boards from these. A live preview of another theme on a card is not
+possible with the token block scoped to `:root` (the roles are resolved on
+`<html>`); preview by drawing with the `preview` colours, or by applying
+the theme to the page (`pmTheme.applyName(id)`, then back) while the user
+browses the gallery.
+
+**Charts and the logo** take their colours from tokens: the Insights
+charts and the sprint bar from CSS classes (`css/540-insights.css`,
+`css/020-sprint.css`), the burn-up from the burnup plugin's stylesheet, the
+header mark from `--accent` and `--accent-fg`. The favicon and the README
+logo files (`scripts/logo.py`) stay in the default theme's colours.
+
+**Tokens only.** `tests/test_themes.py` (`TestStylesheetsUseTokens`) holds
+every stylesheet (app.css, `css/*.css`, the built-in plugins') to tokens: no
+colour, font family, font size in px, corner radius or shadow written by
+hand outside a custom property. A new feature that needs a new value adds a
+token (CONTRIBUTING.md); if it is one a theme should reach, add it to
+`pmtool/themes.py` (`OPTIONAL`, with bounds) and to this document.
+
+## Plugins
+
+A plugin cannot ship a theme. Plugin stylesheets (`provides.css`) are added
+by the plugin's module after the page has loaded, so a plugin theme would
+paint the default theme first and then switch (the flash this mechanism
+exists to avoid), and the page would have to link a plugin's CSS before the
+plugin's trust is checked. A theme is a single data file with no code:
+contribute it to `pmtool/static/themes/` instead.
+
+## Notes for theme authors
+
+- **Well-known palettes**: use the palette's published colours for the
+  roles they fit, then adjust what fails a check (usually `--muted`,
+  `--border` and the status colours in the light version, which many editor
+  palettes never had); say in `description` what was adjusted if it is
+  visible. Credit the source in `credit` and give its licence (most are MIT).
+  A palette with only a dark version needs a light one designed to match.
+- **Status colours**: in progress (`--focus`), review (`--you`), blocked
+  (`--blocked`), done (`--accent`) and backlog (`--border`) must stay
+  distinguishable from each other, and blocked should read as the alarming
+  one. `--focus` is also the focus ring: keep it a clear blue-ish or
+  otherwise high-contrast colour that differs from the accent.
+- **Soft fills** (`--accent-soft`, `--you-soft`, `--error-soft`,
+  `--progress-soft`, `--amber-soft`, `--lane-drop`) are pale tints of their
+  colour in light and low-chroma dark shades of it in dark, close to
+  `--card` in lightness so text on them keeps its contrast.
+- **Shadows**: in dark, shadows barely show; follow the default (black,
+  deeper alphas) or use `none` and rely on `--border` and the surface steps.
+- **Fonts change layout more than colours do**: run the full check, and look
+  at the 390 px and 641-1023 px screenshots, where the header is tightest.
+- **Ids and names are unique**: two workers adding themes in parallel only
+  collide if they pick the same id or name; check `pmtool/static/themes/`
+  on `main` first.
+- No test, list or README edit is needed to add a theme; the changelog
+  fragment (`changes/<task-slug>.md`) is the only other file.

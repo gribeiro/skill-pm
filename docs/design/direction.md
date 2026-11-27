@@ -120,6 +120,12 @@ them, so it needs no relearning.
 
 ## 3. Tokens
 
+Themes override a subset of these tokens (colours, fonts, radii, type
+scale, shadows), one file per theme: see [themes.md](themes.md), which
+lists what a theme may set. Feature stylesheets never write a colour, font
+family, font size, radius or shadow by hand (`tests/test_themes.py`), so
+every theme reaches every surface.
+
 All in `pmtool/static/app.css` `:root`. **Never rename or remove a token**:
 feature stylesheets (including ones being written in parallel) use them; if
 one is replaced, keep the old name as an alias. Colour tokens are hex
@@ -245,6 +251,9 @@ complete:
 | `--control-h-phone` / `--control-h-touch` | 40 / 44 px | `001-controls.css` |
 | `--progress-soft` | `#e3ecf9` / `#1e2a3d` | `002-chips.css`: in-progress badge fill |
 | `--amber-soft` | `#f6ecd9` / `#3a3020` | `002-chips.css`: rework and amber badge fill |
+| `--radius-xs` / `--text-3xs` | 2 px / 10 px | `670-theme-tokens.css`: legend swatches / chart axis counts |
+| `--ring-added`, `--ring-added-from`, `--ring-soft`, `--ring-knockout`, `--bar-current-w` | rings and the current-row bar | `670-theme-tokens.css`: state indicators, fixed across themes |
+| `--font-heading` | unset (headings inherit `--font-body`) | `670-theme-tokens.css`: `h1`-`h3`, for themes |
 | `--icon-person` | `url("/css/icons/person.svg")` | `app.css`: a CSS mask (`background: currentColor`) for a control whose words give way to an icon; the page's CSP allows only `'self'`, so icons are files under `css/icons/`, never `data:` URIs |
 
 Layers: `--z-fab` 4, `--z-sticky` 5 (header), `--z-drawer` 6, `--z-menu` 20,
