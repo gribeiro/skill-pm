@@ -1,0 +1,1 @@
+- /pm skill: a declined or undone goal's leftover empty sprint is deleted with `pm sprint delete NAME`; the CLI table now lists `pm sprint delete`, `pm request` (list, show, reply, ack, close, add) and `pm doctor secrets`, and names `pm inbox`, `pm prefs` and `pm view` as not for the PM. A test keeps every top-level `pm` command in the table or that line (leftovers-s15-b-1).
