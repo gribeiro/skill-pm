@@ -6,6 +6,9 @@ fold, where the header pickers move into Filters)."""
 import json
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 from tests import board_files
@@ -41,6 +44,49 @@ class TestSquadsDirectLoadInChrome(unittest.TestCase):
             b.wait("['inbox-open', 'triage-open', 'requests-toggle'].every(id =>"
                    " !document.getElementById(id).hidden)", timeout=4)
             b.shot("squads-direct-%d" % w)
+
+
+# ------------------------------------------- 3. carried-over reopened duplicates
+
+def run_node(files, main):
+    """Write `files` ({name: text}) to a temp dir and run `main` in node;
+    its stdout parsed as JSON."""
+    tmp = tempfile.mkdtemp()
+    try:
+        for name, text in files.items():
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        res = subprocess.run([NODE, os.path.join(tmp, main)], capture_output=True, text=True,
+                             timeout=60, cwd=tmp)
+        if res.returncode:
+            raise AssertionError(res.stderr)
+        return json.loads(res.stdout)
+    finally:
+        shutil.rmtree(tmp, True)
+
+
+NODE = shutil.which("node")
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TestCarriedOverCountsReopenedDuplicates(unittest.TestCase):
+    """carriedOver() (sprint.js) left every duplicate out, while countTasks()
+    and the burn-up leave out only duplicates that are done."""
+
+    def test_reopened_duplicate_counts(self):
+        from tests.test_sprint_carried import CORE, RUNS
+        src = (read("sprint.js").replace('from "/core.js"', 'from "./core.mjs"')
+               .replace('from "/runs.js"', 'from "./runs.mjs"'))
+        run = (
+            'globalThis.__state = { project: "p", tasks: [] };\n'
+            'const { carriedOver, countTasks } = await import("./sprint.mjs");\n'
+            'globalThis.__state.tasks = [\n'
+            '  { project: "p", slug: "open-dup", sprint: "S2", duplicate_of: "x", status: "in_progress" },\n'
+            '  { project: "p", slug: "done-dup", sprint: "S2", duplicate_of: "x", status: "done" }];\n'
+            'const s = { name: "S1", status: "closed", retro: { carried: ["open-dup", "done-dup"] } };\n'
+            'console.log(JSON.stringify([carriedOver(s), countTasks(globalThis.__state.tasks).total]));\n')
+        out = run_node({"sprint.mjs": src, "core.mjs": CORE, "runs.mjs": RUNS, "run.mjs": run}, "run.mjs")
+        self.assertEqual(out, [1, 1])
 
 
 if __name__ == "__main__":
