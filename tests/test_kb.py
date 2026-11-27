@@ -78,7 +78,7 @@ class KBTestCase(CLITestCase):
     def pj(self, *argv):
         return self.j("-p", "demo", *argv)
 
-    def fail(self, *argv):
+    def pm_err(self, *argv):
         return self.pm_fail("-p", "demo", *argv)[1]
 
     def problem(self, slug="merge-lock"):
@@ -176,11 +176,11 @@ class TestAppendOnly(KBTestCase):
         self.assertIsNone(a1["outcome"])
         self.pj("kb", "outcome", "merge-lock", "1", "failed", "--observed",
                 "18 of 20")
-        err = self.fail("kb", "outcome", "merge-lock", "1", "worked")
+        err = self.pm_err("kb", "outcome", "merge-lock", "1", "worked")
         self.assertIn("already has an outcome", err)
         self.assertIn("--correct", err)
         self.assertIn("no outcome to correct",
-                      self.fail("kb", "outcome", "merge-lock", "2", "worked",
+                      self.pm_err("kb", "outcome", "merge-lock", "2", "worked",
                                 "--correct"))
         fixed = self.pj("kb", "outcome", "merge-lock", "1", "mixed",
                         "--observed", "only while the process lives",
@@ -289,7 +289,7 @@ class TestAppendOnly(KBTestCase):
         self.problem()
         self.pm("kb", "attempt", "merge-lock", "--change", "x")
         self.assertIn("the user's action",
-                      self.fail("kb", "remove", "merge-lock"))
+                      self.pm_err("kb", "remove", "merge-lock"))
         with as_user():
             self.assertIn("pm kb restore merge-lock",
                           self.pm("kb", "remove", "merge-lock"))
@@ -297,14 +297,14 @@ class TestAppendOnly(KBTestCase):
             self.assertEqual(self.pj("kb", "search", "merge")["results"], [])
             self.assertEqual([e["slug"] for e in self.pj(
                 "kb", "list", "--removed")["entries"]], ["merge-lock"])
-        self.assertIn("was removed", self.fail("kb", "attempt", "merge-lock",
+        self.assertIn("was removed", self.pm_err("kb", "attempt", "merge-lock",
                                                "--change", "y"))
-        self.assertIn("removed", self.fail("kb", "add", "merge-lock", "X"))
+        self.assertIn("removed", self.pm_err("kb", "add", "merge-lock", "X"))
         self.assertIn("the user's action",
-                      self.fail("kb", "restore", "merge-lock"))
+                      self.pm_err("kb", "restore", "merge-lock"))
         with as_user():
             self.pm("kb", "restore", "merge-lock")
-            self.assertIn("remove entry", self.fail("kb", "remove",
+            self.assertIn("remove entry", self.pm_err("kb", "remove",
                                                     "merge-lock", "--purge"))
             self.pm("kb", "remove", "merge-lock")
             self.assertIn("for good", self.pm("kb", "remove", "merge-lock",
@@ -374,14 +374,14 @@ class TestProvenance(KBTestCase):
         self.problem()
         attempt = ("kb", "attempt", "merge-lock", "--change", "c")
         self.assertIn("no task 'nope'",
-                      self.fail(*attempt, "--task", "nope"))
+                      self.pm_err(*attempt, "--task", "nope"))
         self.assertIn("has no run #3",
-                      self.fail(*attempt, "--task", "flaky", "--run", "3"))
-        self.assertIn("needs its task", self.fail(*attempt, "--run", "1"))
-        self.assertIn("not a commit", self.fail(*attempt, "--commit",
+                      self.pm_err(*attempt, "--task", "flaky", "--run", "3"))
+        self.assertIn("needs its task", self.pm_err(*attempt, "--run", "1"))
+        self.assertIn("not a commit", self.pm_err(*attempt, "--commit",
                                                 "not-a-ref"))
         self.assertIn('author "you" is for the user',
-                      self.fail(*attempt, "--author", "you"))
+                      self.pm_err(*attempt, "--author", "you"))
         for host, var in (("codex", "CODEX_THREAD_ID"),
                           ("antigravity", "ANTIGRAVITY_AGENT"),
                           ("pm-agent", "PM_AGENT")):
@@ -439,7 +439,7 @@ class TestMasking(KBTestCase):
                       "--file", "keys/" + aws + ".pem"),
                      ("kb", "edit", "merge-lock", "--tag", aws.lower())):
             with self.subTest(argv=argv):
-                err = self.fail(*argv)
+                err = self.pm_err(*argv)
                 self.assertIn("looks like it contains a secret", err)
                 self.assertNotIn(aws, err)
                 self.assertNotIn(aws.lower(), err)
@@ -485,7 +485,7 @@ class TestPluginOff(KBTestCase):
                      ("kb", "search", "lock"), ("kb", "add", "y", "Y"),
                      ("kb", "export")):
             with self.subTest(argv=argv):
-                err = self.fail(*argv)
+                err = self.pm_err(*argv)
                 self.assertIn("the knowledge base is off", err)
                 self.assertIn("disabled for project demo", err)
                 self.assertIn("pm plugin enable kb", err)
@@ -496,7 +496,7 @@ class TestPluginOff(KBTestCase):
 
     def test_off_globally_and_in_safe_mode(self):
         state_mod.disable(self.conn, "kb")
-        self.assertIn("plugin kb is disabled", self.fail("kb", "list"))
+        self.assertIn("plugin kb is disabled", self.pm_err("kb", "list"))
         state_mod.undisable(self.conn, "kb")
         self.pm("kb", "list")
         rc, _, err = self.run_pm("-p", "demo", "--no-plugins", "kb", "list")
@@ -645,7 +645,7 @@ class TestReadAndExport(KBTestCase):
                          ["results"][0]["slug"], "b-title")
         self.assertEqual(self.pj("kb", "search", "flaky", "zzz")["results"],
                          [])
-        self.assertIn("at least one word", self.fail("kb", "search", "%"))
+        self.assertIn("at least one word", self.pm_err("kb", "search", "%"))
 
     def test_hundreds_of_entries_stay_fast(self):
         # 300 entries with 30 attempts each, written directly.

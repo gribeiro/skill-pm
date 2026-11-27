@@ -323,9 +323,13 @@ never turns them into items and the poll doesn't refetch a task):
 | `kb_remove` / `kb_restore` | `entry`, `title` |
 | `kb_purge` | `entry`, `attempts` (how many were deleted) |
 
-Attempt text is not copied into events (the tables hold the record). The
-board task should register them all with `eventKind(..., { quiet: true })`
-except perhaps `kb_add` and `kb_outcome`. One thing to watch: the Inbox
+Attempt text is not copied into events (the tables hold the record).
+`pmtool/static/kb-events.js` gives each kind an Activity-feed sentence
+with `board: false` (no refetch): `tests/test_server_static.py` needs a
+sentence or a quiet registration for every logged kind, and
+`tests/test_feed_quiet.py` allows quiet only for settings noise
+(`pref_`, `inbox_`, `view_`, `favourite_`). Making most kb kinds quiet, as
+planned, means widening that allowlist in the board task. One thing to watch: the Inbox
 scans the newest 5,000 events of its window (`inbox_feed.SCAN_MAX`), so a
 very busy knowledge base could push older items out of that scan; leaving
 `kb_%` out of the scan's query (as `inbox_%` already is) fixes it.
