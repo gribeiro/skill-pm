@@ -418,9 +418,10 @@ class SquadRuntimeTest(SquadRuntimeCase):
         dry = self.pj("squad", "resume", "api", "--dry-run")
         argv = dry["argv"]
         self.assertEqual(argv[1:3],
-                         ["-p", "Continue: run pm recover --squad api and "
-                          "keep going. Don't end your turn while a worker "
-                          "is running."])
+                         ["-p", squad_runtime.DEFAULT_RESUME_MESSAGE
+                          .format(name="api")])
+        self.assertTrue(argv[2].startswith(
+            "Continue: run pm recover --squad api and keep going. "))
         self.assertEqual(self.opt(argv, "--resume"), d["session"])
         self.assertNotIn("--session-id", argv)
         self.assertNotIn("note", dry)       # resume reuses the real session

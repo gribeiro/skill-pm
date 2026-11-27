@@ -4,7 +4,9 @@
 // when it changes) through POST /api/projects/<name>, which checks values as
 // the CLI does and logs the change with source local-board; the field then
 // says "Saved" or shows the server's error under it. A poll that brings new
-// values updates the fields the user isn't editing.
+// values updates the fields the user isn't editing. The project id is
+// shown read-only with the `pm project rename` command; other modules add
+// rows with projectRow() (the QA switch, settings-qa.js).
 import { $, api, el, enc, feature, state, ui } from "/core.js";
 import { settingsProject, settingsSection, settingsUrl, storeProject } from "/settings.js";
 import { enabledModels, loadModels } from "/settings-models.js";
@@ -18,9 +20,8 @@ var FIELDS = [
     help: "Workers branch from it and the PM merges into it." },
   { key: "test_cmd", label: "Test command", kind: "text", mono: true,
     help: "Run on each branch before it is merged. Leave it empty to skip." },
-  // qa-on-sprint-close: the per-project QA option (`pm project set --qa`)
-  // goes here, as a { key: "qa", kind: "switch", effect: ... } row, once
-  // that task is merged. Nothing else needs to change for it.
+  // The QA switch (settings-qa.js) goes after the test command, through
+  // projectRow(): it has its own route.
   { key: "conventions", label: "Conventions", kind: "textarea", rows: 4,
     help: "Rules every worker gets in its brief." },
   { key: "auto_merge", label: "Merge without asking", kind: "switch",
@@ -42,7 +43,12 @@ var DEFAULTS = { auto_merge: true, auto_push: false, prefers_pr: false, max_work
 var rows = {};        // key -> {input, state, error}
 var saving = {};      // key -> true while its request is out
 var builtFor = null;  // project name the inputs were filled for
-var pickerBox = null, formBox = null, pickerFor = null;
+var pickerBox = null, formBox = null, pickerFor = null, idBox = null;
+var EXTRA = [];       // projectRow() specs
+
+// A row other modules add to the form: {after: field key, build() -> node,
+// render(project)}. Registered at import, before the section is built.
+export function projectRow(spec) { EXTRA.push(spec); }
 
 function value(p, key) {
   var v = p[key];
@@ -178,7 +184,18 @@ function build(box) {
   pickerBox = el("div", "settings-pick");
   pickerBox.hidden = true;
   formBox = el("div", "settings-form");
-  FIELDS.forEach(function (f) { formBox.append(fieldRow(f)); });
+  // The project id: read-only (renaming it touches every task id).
+  idBox = el("div", "settings-field");
+  var idLine = el("p", "settings-label", "Project id ");
+  idLine.append(el("code", "mono settings-id"));
+  var idHelp = el("p", "muted small settings-help", "What pm commands and task ids use. To change it, run ");
+  idHelp.append(el("code", "mono"), document.createTextNode(" (try it with --dry-run first)."));
+  idBox.append(idLine, idHelp);
+  formBox.append(idBox);
+  FIELDS.forEach(function (f) {
+    formBox.append(fieldRow(f));
+    EXTRA.forEach(function (x) { if (x.after === f.key) formBox.append(x.build()); });
+  });
   box.append(el("p", "muted settings-intro", "These are the project brief the PM works from. It reads them again before each decision, so a change applies from its next step."),
              pickerBox, formBox);
 }
@@ -217,6 +234,11 @@ function render() {
   if (none) { builtFor = null; return; }
   var fresh = builtFor !== p.name;
   builtFor = p.name;
+  if (fresh) {
+    idBox.querySelector(".settings-id").textContent = p.name;
+    idBox.querySelector(".settings-help code").textContent = "pm project rename " + p.name + " NEW";
+  }
+  EXTRA.forEach(function (x) { x.render(p); });
   FIELDS.forEach(function (f) {
     var r = rows[f.key];
     if (fresh) { r.dirty = false; setState(r, "", ""); }
@@ -227,7 +249,7 @@ function render() {
 }
 
 settingsSection({ id: "project", title: "Project", order: 10,
-                  keywords: "goal base branch test command conventions auto-merge auto-push pull request workers model archive",
+                  keywords: "goal base branch test command qa conventions auto-merge auto-push pull request workers model archive id rename",
                   build: build, render: render,
                   show: function () { loadModels().then(function () { if (state.view === "settings") render(); }, function () {}); } });
 

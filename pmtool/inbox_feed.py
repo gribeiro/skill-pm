@@ -16,8 +16,9 @@ Events become items, grouped:
 * per request to the PM (``request:<id>``): the assistant asked you, failed,
   finished; the PM filed tasks, replied or closed it;
 * ``push``: a push failed and auto-push is paused;
-* ``squad:<name>``: a squad lead stopped at a cap or with an error and
-  needs a resume (``squad_exit`` / ``squad_stop`` with ``stop_reason``);
+* ``squad:<name>``: a squad lead stopped at a cap, with an error, or
+  early (exit status 0 with tasks still in progress) and needs a resume
+  (``squad_exit`` / ``squad_stop`` with ``stop_reason``);
 * ``event:<id>``: a sprint closed (with its retro numbers) or started, the
   project was renamed.
 
@@ -52,7 +53,7 @@ UNTIL_CHANGE = "9999-12-31T23:59:59Z"
 NEEDS_YOU, FYI = "needs_you", "fyi"
 LOCAL = "local-board"
 TITLE_MAX, TEXT_MAX = 60, 140
-STOP_REASONS = ("max_turns", "budget", "error")
+STOP_REASONS = ("max_turns", "budget", "error", "ended_early")
 _SAFE_KEY = re.compile(r"^[^\s\x00-\x1f\x7f]{1,80}$")
 LANE = {"backlog": "backlog", "in_progress": "in progress",
         "review": "review", "blocked": "blocked", "done": "done"}

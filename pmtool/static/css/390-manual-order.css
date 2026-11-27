@@ -1,0 +1,8 @@
+/* Manual order (manual-order.js, manual-order-drag.js): the line that shows
+   where a dragged card goes. A 2 px --accent bar with round ends, over the
+   lane (fixed, so a render can't move it); it takes no pointer events, so
+   the drop still lands on the lane. */
+/* contrast: accent on lane ui: the insertion line in a lane */
+/* contrast: accent on lane-drop ui: the insertion line in the lane being dropped on */
+.rank-line { position: fixed; z-index: var(--z-menu); height: 2px; border-radius: var(--radius-pill); background: var(--accent); pointer-events: none; }
+.rank-line[hidden] { display: none; }

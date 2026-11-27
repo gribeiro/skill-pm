@@ -358,7 +358,7 @@ def resume_info(sq, ready, in_progress, alive=None, stop_reason=None):
         alive = lead_running(sq)
     why = []
     if not alive and (ready or in_progress) and stop_reason in (
-            "max_turns", "budget", "error"):
+            "max_turns", "budget", "error", "ended_early"):
         from pmtool import squad_runtime
         why.append(squad_runtime.STOP_TEXT[stop_reason])
     if not alive and ready:
@@ -380,6 +380,16 @@ def _stop_reason(project, sq):
     if not sq.get("lead_session"):
         return None
     return squad_runtime.last_stop_reason(project, sq)
+
+
+def _ended_early(project, sq, in_progress):
+    """``"ended_early"`` when squad ``sq``'s lead exited with status 0
+    leaving ``in_progress`` tasks, else None (see
+    :func:`squad_runtime.ended_early`)."""
+    from pmtool import squad_runtime
+    st = squad_runtime.read_state(project, sq["name"])
+    ex = squad_runtime.exit_record(squad_runtime.lead_exit_file(sq, st))
+    return squad_runtime.ended_early(None, ex, in_progress)
 
 
 def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0):
@@ -416,6 +426,8 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0):
         if not live:
             stop = (stops[sq["name"]] if stops and sq["name"] in stops
                     else _stop_reason(project, sq))
+        if not live and stop is None and out[-1]["in_progress"]:
+            stop = _ended_early(project, sq, out[-1]["in_progress"])
         out[-1].update({"alive": live, "stop_reason": stop})
         out[-1].update(resume_info(sq, out[-1]["ready"],
                                    out[-1]["in_progress"], live, stop))

@@ -240,7 +240,7 @@ applyRoot();
 function byText(k) {
   return function (a, b) { return String(a[k] || "").localeCompare(String(b[k] || "")); };
 }
-var COMPARE = {
+export var COMPARE = { // manual-order.js adds "manual"
   priority: byPriorityThenUpdated,
   updated: byText("updated"),
   created: byText("created"),
