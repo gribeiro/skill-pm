@@ -184,8 +184,11 @@ def cmd_close(ctx, args):
         rs.add_message(ctx.conn, ctx.project, rid, "Closed as %s%s." % (
             args.status, " (tasks: %s)" % ", ".join(slugs) if slugs else ""),
             author="pm", via="close")
+    # via="close": the close logs its request_update (its feed row and
+    # Inbox item) even when the status stays the same, e.g. closing as
+    # planned a request the assistant already planned.
     rs.update_request(ctx.conn, ctx.project, rid, status=args.status,
-                      task_slugs=slugs)
+                      task_slugs=slugs, via="close")
     v = _view(ctx, rid)
     return v, "closed request #%d as %s" % (rid, args.status)
 

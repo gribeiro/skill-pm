@@ -166,6 +166,12 @@ def _tasks(k):
     return "%d task%s" % (k, "" if k == 1 else "s")
 
 
+def _closed_text(r, status, k):
+    return "Request %s closed%s%s" % (
+        r, "" if not status or status == "declined" else " as %s" % status,
+        ", %s linked" % _tasks(k) if k > 0 else "")
+
+
 def request_update_text(d):
     """A request_update's feed sentence, or None when the feed gives it no
     row: static/feed-rows.js requestUpdateText(), in Python
@@ -175,6 +181,10 @@ def request_update_text(d):
     k = (len(t.get("new") or []) - len(t.get("old") or [])) \
         if isinstance(t, dict) else 0
     st = st if isinstance(st, dict) else None
+    if d.get("via") == "close":
+        # pm request close: always its row, even when the status stayed
+        # the same (``status``: the one it closed as).
+        return _closed_text(r, d.get("status") or (st or {}).get("new"), k)
     if st and st.get("old") == "working":
         if c.get("pid"):
             return None  # a failed run: its "failed" message is the row
@@ -186,9 +196,7 @@ def request_update_text(d):
     if st and st.get("new") != "working":
         if st.get("new") == "new":
             return "Request %s reopened" % r
-        return "Request %s closed%s%s" % (
-            r, "" if st.get("new") == "declined" else " as %s" % st.get("new"),
-            ", %s linked" % _tasks(k) if k > 0 else "")
+        return _closed_text(r, st.get("new"), k)
     if not st and k > 0:
         return "%s linked to request %s" % (_tasks(k), r)
     return None
@@ -383,6 +391,8 @@ def classify(ev, task, ctx):
             c.get("status"), dict) else None
         label = {"planned": "Tasks filed", "answered": "The PM answered",
                  "declined": "Closed by the PM"}.get(st)
+        if d.get("via") == "close":  # pm request close, whatever status
+            label = "Closed by the PM"
         if label is None and st is None and "reply" in c:
             label = "The PM replied"
         if label is None:
