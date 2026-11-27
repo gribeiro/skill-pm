@@ -352,8 +352,8 @@ Requests, Activity, Settings, command), live, theme. Views and the theme
 switch are segmented quiet buttons; the current view takes
 `--accent-soft`. Controls share one height (`--control-h`). Room is made
 with CSS only and every accessible name stays: below 1440 px the wordmark
-and the Requests and Triage words go; below 1280 px the Project label, "Show ", the
-live and Inbox words, the command button and the theme switch go, and the
+and the Requests, Triage and Inbox words go (all three words or none);
+below 1280 px the Project label, "Show ", the live word, the command button and the theme switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
 1599 px "Show closed" is "closed"; the /squads summary wraps onto two
@@ -408,7 +408,7 @@ controls' names; "folded" means in the Filters disclosure):
 |---|---|---|
 | 1600 px and up | everything with its words | nothing |
 | 1440-1599 | everything; "Show closed" reads "closed"; touch: no wordmark, no Requests, Triage, Inbox or live words, no Project label | (touch) only words |
-| 1280-1439 | the mark without the wordmark, no Requests or Triage words, "closed"; touch also drops the Inbox and live words and the Project label | only words |
+| 1280-1439 | the mark without the wordmark, no Requests, Triage or Inbox words, "closed"; touch also drops the live word and the Project label | only words |
 | 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, theme switch (mouse: command button) |
 | 768-1023 | mark, views, Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, theme switch |
 | 641-767 | mark, views, Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
