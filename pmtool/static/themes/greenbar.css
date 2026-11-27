@@ -1,0 +1,81 @@
+/* theme
+   id: greenbar
+   name: Greenbar
+   author: ServicePM
+   licence: ServicePM (original); IBM Plex Mono: OFL-1.1
+   credit: IBM Plex Mono by IBM (SIL OFL 1.1), Latin subset from Fontsource, https://fontsource.org/fonts/ibm-plex-mono
+   description: Monospace everything and square corners: green phosphor on a
+     black screen in dark, line-printer ink on green-bar paper in light.
+*/
+@font-face {
+  font-family: "Greenbar Plex Mono";
+  src: url("/themes/fonts/greenbar-plex-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Greenbar Plex Mono";
+  src: url("/themes/fonts/greenbar-plex-mono-600.woff2") format("woff2");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+:root[data-theme-name="greenbar"] {
+  /* Paper with green bars / a phosphor screen. */
+  --bg: light-dark(#f4f6ee, #080c08);
+  --lane: light-dark(#e1ecd8, #0e160e);
+  --lane-drop: light-dark(#d2e6c8, #15301a);
+  --card: light-dark(#fbfcf7, #131d13);
+  --fg: light-dark(#1d211c, #b6f2ad);
+  --muted: light-dark(#4b574a, #74b56d);
+  --line: light-dark(#c6d9bc, #1f331f);
+  --border: light-dark(#667f61, #4b8a4a);
+  /* Accent: ribbon green / bright phosphor. */
+  --accent: light-dark(#1b6630, #4cff7a);
+  --accent-fg: light-dark(#ffffff, #032b0e);
+  --accent-soft: light-dark(#d5ead3, #133018);
+  --focus: light-dark(#0b5ea6, #5fd3ff);
+  /* Status and priority: the terminal's other colours. */
+  --p0: light-dark(#b0221e, #ff7a70);
+  --p1: light-dark(#835600, #ffb52e);
+  --p2: light-dark(#4b574a, #74b56d);
+  --blocked: light-dark(#b0221e, #ff7a70);
+  --you: light-dark(#86318b, #ee95f5);
+  --you-soft: light-dark(#f2e1f0, #2f1a33);
+  --error: light-dark(#b0221e, #ff7a70);
+  --error-soft: light-dark(#f8dfda, #351616);
+  --live: light-dark(#226430, #8cff9e);
+  --warn: light-dark(#835600, #ffb52e);
+  --progress-soft: light-dark(#dbe8f2, #10283a);
+  --amber-soft: light-dark(#f2e6c6, #33270c);
+
+  /* Type: monospace throughout, one size smaller to fit the wider letters. */
+  --font-body: "Greenbar Plex Mono", "IBM Plex Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --font-mono: "Greenbar Plex Mono", "IBM Plex Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --font-heading: "Greenbar Plex Mono", "IBM Plex Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --tracking-tight: 0em;
+  --tracking-caps: 0.1em;
+  --weight-medium: 400;
+  --weight-semibold: 600;
+  --weight-bold: 600;
+
+  /* Shape: square. */
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-pill: 0;
+
+  /* Elevation: none on the page; floating things glow on the screen. */
+  --shadow-1: none;
+  --shadow-2: none;
+  --shadow-3: 0 0 0 1px light-dark(rgb(29 33 28 / 0.18), rgb(76 255 122 / 0.22)), 4px 4px 0 light-dark(rgb(29 33 28 / 0.12), rgb(0 0 0 / 0.6));
+  --shadow-4: 0 0 0 1px light-dark(rgb(29 33 28 / 0.2), rgb(76 255 122 / 0.25)), 6px 6px 0 light-dark(rgb(29 33 28 / 0.14), rgb(0 0 0 / 0.6)), 0 0 32px light-dark(rgb(29 33 28 / 0), rgb(76 255 122 / 0.08));
+  --sheet-shadow: -1px 0 0 light-dark(rgb(29 33 28 / 0.25), rgb(76 255 122 / 0.3)), -6px 0 0 light-dark(rgb(29 33 28 / 0.06), rgb(0 0 0 / 0.5));
+  --selection: light-dark(rgb(27 102 48 / 0.22), rgb(76 255 122 / 0.28));
+  --backdrop: light-dark(rgb(20 30 20 / 0.3), rgb(0 0 0 / 0.65));
+}

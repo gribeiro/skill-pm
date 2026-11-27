@@ -1,0 +1,57 @@
+/* theme
+   id: gloaming
+   name: Gloaming
+   author: ServicePM
+   licence: ServicePM (original)
+   description: Dusk for long days: low-glare violet-grey surfaces, warm ivory
+     text and a honey accent, with soft corners and elegant headings.
+*/
+:root[data-theme-name="gloaming"] {
+  /* Neutrals: twilight violet-grey. */
+  --bg: light-dark(#f2f0f5, #15141d);
+  --lane: light-dark(#e7e4ed, #1c1a26);
+  --lane-drop: light-dark(#eee2cb, #383022);
+  --card: light-dark(#fdfcfd, #252332);
+  --fg: light-dark(#1e1c29, #ece6da);
+  --muted: light-dark(#5a566e, #aaa3b6);
+  --line: light-dark(#dbd7e2, #33313f);
+  --border: light-dark(#7b7690, #75718b);
+  /* Accent: honey, the last of the light. */
+  --accent: light-dark(#8a5710, #e9ba6c);
+  --accent-fg: light-dark(#ffffff, #2a1b04);
+  --accent-soft: light-dark(#f2e8d6, #3a3122);
+  --focus: light-dark(#3c54c2, #9caeff);
+  /* Status and priority: rose, ember, orchid, sage. */
+  --p0: light-dark(#b2283d, #ff8c95);
+  --p1: light-dark(#a0461a, #f7a272);
+  --p2: light-dark(#5a566e, #aaa3b6);
+  --blocked: light-dark(#b2283d, #ff8c95);
+  --you: light-dark(#86388e, #e2a6e8);
+  --you-soft: light-dark(#f3e4f4, #3a2840);
+  --error: light-dark(#b2283d, #ff8c95);
+  --error-soft: light-dark(#fae3e6, #43252c);
+  --live: light-dark(#2d6a3b, #a1d49c);
+  --warn: light-dark(#a0461a, #f7a272);
+  --progress-soft: light-dark(#e3e7fb, #262d4b);
+  --amber-soft: light-dark(#f8e6d8, #3f2c22);
+
+  /* Type: a humanist heading (Optima on macOS, Candara on Windows). */
+  --font-heading: Optima, Candara, "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+  --leading: 1.5;
+  --tracking-caps: 0.07em;
+
+  /* Shape: soft. */
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+
+  /* Elevation: soft and deep, violet-tinted in light. */
+  --shadow-1: 0 1px 3px light-dark(rgb(40 30 70 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 2px 4px light-dark(rgb(40 30 70 / 0.06), rgb(0 0 0 / 0.4)), 0 8px 22px light-dark(rgb(40 30 70 / 0.08), rgb(0 0 0 / 0.35));
+  --shadow-3: 0 4px 10px light-dark(rgb(40 30 70 / 0.08), rgb(0 0 0 / 0.42)), 0 18px 44px light-dark(rgb(40 30 70 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 8px 20px light-dark(rgb(40 30 70 / 0.1), rgb(0 0 0 / 0.42)), 0 32px 80px light-dark(rgb(40 30 70 / 0.24), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -12px 0 44px light-dark(rgb(40 30 70 / 0.18), rgb(0 0 0 / 0.5));
+  --selection: light-dark(rgb(138 87 16 / 0.2), rgb(233 186 108 / 0.25));
+  --backdrop: light-dark(rgb(30 24 50 / 0.3), rgb(5 4 12 / 0.6));
+}
