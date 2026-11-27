@@ -854,7 +854,23 @@ def _results(conn, project, f, saved, last_id, now, requests, taken):
                          "%s: %s" % (label, body) if body else label,
                          sentence(e, None) + extra, e, saved, last_id, now,
                          count=len(rows), events=rows))
+        sprint = _planned_sprint(conn, project, rows)
+        if sprint:
+            out[-1]["sprint"] = sprint
     return out
+
+
+def _planned_sprint(conn, project, rows):
+    """The sprint a goal request's newest plan event names (``pm request
+    close --sprint``), when it still exists, for the Inbox row's Open
+    sprint button; else None."""
+    for r in reversed(rows):
+        d = r[0].get("data") or {}
+        if isinstance(d, dict) and d.get("via") == "close" and \
+                d.get("sprint"):
+            name = str(d["sprint"])
+            return name if db.get_sprint(conn, project, name) else None
+    return None
 
 
 def summary_line(other, resolved, days=SUMMARY_DAYS):

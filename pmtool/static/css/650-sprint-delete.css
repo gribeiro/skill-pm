@@ -1,0 +1,9 @@
+/* Delete an empty planned sprint (sprint-delete.js): a line under the
+   sprint strip's legend, asking inline. Structural only. */
+/* contrast: muted on card text: "No tasks in this planned sprint." */
+.sprint-delete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; font-size: var(--text-sm); min-width: 0; overflow-wrap: anywhere; }
+.sprint-delete[hidden] { display: none; }
+.sprint-delete button { min-height: 24px; }
+@media (pointer: coarse) {
+  .sprint-delete button { min-height: 44px; }
+}

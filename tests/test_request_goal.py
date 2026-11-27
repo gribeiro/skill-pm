@@ -305,9 +305,11 @@ class GoalCLI(CLICase):
                          [False, False])
         self.assertEqual(v["pm_waiting"]["reason"],
                          "the user undid filed tasks, not acknowledged")
-        # The sprint stays, for the PM to close or reuse.
-        self.assertIsNotNone(db.get_sprint(self.conn(), "demo",
-                                           "Offline mode"))
+        # The sprint was made for the plan and is now empty: deleted
+        # (leftovers-s14; tests/test_sprint_delete.py has the rest).
+        self.assertEqual(out["sprint_deleted"], "Offline mode")
+        self.assertIsNone(db.get_sprint(self.conn(), "demo", "Offline mode"))
+        self.assertIsNone(v["plan"]["sprint_status"])
         self.ok(*self.P, "request", "close", str(rid), "--status",
                 "declined")
         self.assertEqual(self.show(rid)["label"], "Declined")

@@ -9,12 +9,15 @@
 //     that opens in place to its merged tasks, one row per task (each opens
 //     the task's sheet), with "5 new" once it was read and newer merges
 //     joined it, and "warnings" on merges whose tests failed or warned;
+//   - a planned goal request: Open sprint (request-goal.js's openSprint);
 //   - the summary line: "N other updates", a disclosure button that opens
 //     to one sentence of counts and a link to the Activity feed.
 // Every row that takes the roving focus is a button.inbox-row with a
 // data-id, in visual order.
 import { ALL, ago, el, feature, state, when } from "/core.js";
 import { itemId } from "/inbox.js";
+import { openSprint } from "/request-goal.js";
+import { sprintLabel } from "/sprint-label.js";
 
 export var EARLIER = "sprints:earlier:merged";
 
@@ -126,6 +129,21 @@ export function createRows(h) {
     }
   }
 
+  // A planned goal's row: "Open sprint" first among its actions (an
+  // .inbox-act, so it joins the row's roving Tab stop like Mark read).
+  function sprintAct(c, i) {
+    var name = c.mode === "snoozed" ? null : i.sprint || null;
+    if (c.sprintName === name) return;
+    c.sprintName = name;
+    if (c.sprintBtn) { c.sprintBtn.remove(); c.sprintBtn = null; }
+    if (!name) return;
+    var b = action("Open sprint", function () { openSprint(i.project, name); });
+    b.classList.add("inbox-sprint");
+    b.setAttribute("aria-label", "Open " + sprintLabel(name, true) + ": " + i.title);
+    c.sprintBtn = b;
+    c.main.parentNode.querySelector(".inbox-acts").prepend(b);
+  }
+
   // o: {snoozed, isNew, expanded}
   function rowFor(i, o) {
     var id = itemId(i), md = mode(i, o.snoozed), rollup = i.kind === "rollup" && !o.snoozed, c = rows[id];
@@ -133,6 +151,7 @@ export function createRows(h) {
     c.item = i;
     if (rollup) members(c, i, !!o.expanded);
     var s = [i.title, i.summary, i.time, i.unread, i.count, i.new_count, o.isNew, state.project === ALL, ago(i.time)].join("|");
+    sprintAct(c, i);
     if (c.sig === s) return c.li;
     c.sig = s;
     c.li.dataset.unread = i.unread ? "true" : "false";

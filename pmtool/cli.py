@@ -32,7 +32,7 @@ import sys
 from datetime import datetime, timezone
 
 from pmtool import (archive, db, gitops, ranking, relations, text_mask,
-                    triage)
+                    triage, usage_mask)
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -68,7 +68,10 @@ class _UsageError(Exception):
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise _UsageError(message, self.format_usage().strip())
+        # argparse repeats what was typed; a secret under a mistyped flag
+        # must not reach the terminal (see pmtool.usage_mask)
+        raise _UsageError(usage_mask.clean(message),
+                          self.format_usage().strip())
 
     def parse_known_args(self, args=None, namespace=None):
         # Before Python 3.12, argparse fills an optional positional
@@ -450,11 +453,12 @@ def cmd_task_add(ctx, args):
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
     writer = text_mask.cli_writer()
+    from pmtool.request_goal import env_source  # filed by a request's assistant
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
                     owner=f["owner"], depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad), labels=f["labels"],
-                    writer=writer)
+                    source=env_source(ctx.project), writer=writer)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -1882,7 +1886,7 @@ def _emit_json(obj, stream=None):
 
 
 def _fail(msg, as_json, usage=None):
-    msg = " ".join(str(msg).split()) or "error"
+    msg = text_mask.mask_text(" ".join(str(msg).split())) or "error"
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")

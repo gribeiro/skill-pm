@@ -55,7 +55,9 @@ whether it is an ordinary request or a big goal:
   offline mode", "let users share boards with a team"). You don't plan
   it: the PM does, as a new sprint. File NO tasks for it: record it as a
   `goal` in the result (below) and leave `tasks` empty. A result with
-  both `tasks` and a `goal` is refused. Asking first follows the same
+  both `tasks` and a `goal` is refused, and so is a goal while a task you
+  filed for this request is still there (listed or not): drop it first.
+  Asking first follows the same
   rules (the same {{MAX_ROUNDS}} rounds at most).
 - Anything else is an ordinary request: one or a few tasks, an
   instruction or an answer, as follows. When in doubt, it is ordinary.

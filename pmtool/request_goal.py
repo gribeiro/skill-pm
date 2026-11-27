@@ -7,7 +7,10 @@ No migration: everything lives in the rows requests already have.
 * The assistant records the goal in its result (``pm request result``),
   next to ``understood`` and ``assumptions``: ``goal: {title, outcome,
   outline: [...], constraints: [...]}``, checked by :func:`clean_goal`. A
-  goal result files no tasks (one with both is refused). The request's
+  goal result files no tasks: one that lists tasks is refused, and so is
+  one while tasks the assistant filed for the request are still there
+  (:func:`check_none_filed`; its run has ``PM_REQUEST`` set, and ``pm
+  task add`` records ``source: "request:<id>"``). The request's
   status becomes ``new`` (open for the PM, like an instruction) and its
   ``request_update`` event carries ``goal`` (the title), so the Activity
   feed and the Inbox word it as a hand-over.
@@ -19,8 +22,10 @@ No migration: everything lives in the rows requests already have.
   ``tasks``. Without ``--task``, the tasks are the sprint's tasks filed
   since the request was made.
 * Undo before the plan withdraws the goal (:func:`withdraw`); after it,
-  Undo drops the plan's tasks still untouched in Backlog (the sprint
-  stays; the request waits on the PM again).
+  Undo drops the plan's tasks still untouched in Backlog and the request
+  waits on the PM again. When that leaves the sprint made for the plan
+  (``new_sprint``) empty and still planned, it is deleted too
+  (:func:`drop_empty_sprint`; the undo says ``sprint_deleted``).
 
 :func:`goals_to_plan` lists the goal requests the PM still has to plan,
 acknowledged or not (``goals_to_plan`` in ``pm status --json``). Standard
@@ -28,8 +33,14 @@ library only.
 """
 
 import json
+import os
 
 from pmtool import db, requests_store as rs
+
+# The request assistant runs with PM_REQUEST=<project>:<id>; `pm task add`
+# records ``source: "request:<id>"`` in the task_add event, so the server
+# knows which tasks the assistant filed for which request.
+ENV = "PM_REQUEST"
 
 TITLE_MAX, OUTCOME_MAX, ITEM_MAX = 120, 1000, 300
 OUTLINE_MOST, CONSTRAINTS_MOST = 15, 10
@@ -41,6 +52,8 @@ NEXT = ("The PM plans it on its next check: a new sprint with its tasks, "
         "filed.")
 WITHDRAWN_NEXT = ("You withdrew it; the PM sees that on its next check and "
                   "plans nothing for it.")
+UNDONE_DELETED = ("You undid the plan, and %s, made for it and left "
+                  "empty, was deleted. The request waits on the PM again.")
 NEXT_PLANNED = ("Its tasks start when the PM starts %s; open the sprint to "
                 "follow them.")
 
@@ -107,6 +120,44 @@ def check_result(out, goal):
     if not out["understood"]:
         out["understood"] = "You want: %s." % goal["title"].rstrip(".")
     return out
+
+
+def env_value(project, rid):
+    return "%s:%d" % (project, int(rid))
+
+
+def env_source(project):
+    """``"request:<id>"`` when this process is the assistant of a request
+    of ``project`` (:data:`ENV`), else None: the ``source`` of a task it
+    files."""
+    p, _, rid = (os.environ.get(ENV) or "").rpartition(":")
+    return "request:" + rid if p == project and rid.isdigit() else None
+
+
+def filed_for(conn, project, rid):
+    """Slugs of the tasks still there that the assistant of request
+    ``rid`` filed (task_add events with ``source: "request:<id>"``)."""
+    rows = conn.execute(
+        "SELECT t.slug FROM events e JOIN tasks t ON t.id = e.task_id"
+        " WHERE e.project = ? AND e.kind = 'task_add' AND"
+        " json_extract(e.data, '$.source') = ? AND e.id = (SELECT MAX(id)"
+        " FROM events WHERE kind = 'task_add' AND task_id = t.id)"
+        " ORDER BY e.id",
+        (project, "request:%d" % int(rid))).fetchall()
+    return list(dict.fromkeys(r[0] for r in rows))
+
+
+def check_none_filed(conn, project, req):
+    """A goal result is refused while tasks the assistant filed for this
+    request (:func:`filed_for`) are still there, listed or not."""
+    slugs = filed_for(conn, project, req["id"])
+    if slugs:
+        raise ValueError(
+            "a goal result files no tasks, but you filed %s for this "
+            "request: drop %s (pm task drop SLUG --yes) and record the "
+            "goal, or record %s as tasks instead of a goal" % (
+                ", ".join(slugs), "it" if len(slugs) == 1 else "them",
+                "it" if len(slugs) == 1 else "them"))
 
 
 # ---------------------------------------------------------------- the plan
@@ -219,6 +270,8 @@ def next_text(goal, plan, undo=None):
     from pmtool.sprint_label import sprint_label
     if (undo or {}).get("withdrawn"):
         return WITHDRAWN_NEXT
+    if plan and (undo or {}).get("sprint_deleted") == plan.get("sprint"):
+        return UNDONE_DELETED % sprint_label(plan["sprint"], lower=True)
     if plan:
         return NEXT_PLANNED % sprint_label(plan["sprint"], lower=True)
     return NEXT if goal else None
@@ -243,6 +296,21 @@ def withdraw(conn, project, req, goal, msgs, say):
     if not any(m["author"] == "pm" for m in msgs):
         rs.update_request(conn, project, req["id"], status="declined")
     return out
+
+
+def drop_empty_sprint(conn, project, rid, plan):
+    """After Undo took back every task of request ``rid``'s ``plan``:
+    delete the plan's sprint when it was made for this request
+    (``new_sprint``) and is now empty and still planned, and no other
+    request's plan names it. Its name, or None when it stays."""
+    from pmtool import sprint_delete
+    if not plan.get("new_sprint") or not plan.get("sprint"):
+        return None
+    try:
+        return sprint_delete.delete_sprint(conn, project, plan["sprint"],
+                                           plans_ok=(rid,))["sprint"]
+    except (KeyError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------- status

@@ -27,7 +27,9 @@ assistant  failed     ``{reason, text, detail}`` (written by this module)
 you        answers    ``{round, answers: [{header, question, selected,
                       other}]}``
 you        undo       ``{removed, kept}`` (``withdrawn``: the goal's
-                      title, when Undo took back a goal not planned yet)
+                      title, when Undo took back a goal not planned yet;
+                      ``sprint_deleted``: the empty sprint made for the
+                      plan, deleted by the Undo)
 pm         plan       ``{sprint, tasks, new_sprint, status}``: ``pm
                       request close --sprint`` tied the request to the
                       sprint its goal was planned into
@@ -362,6 +364,8 @@ def clean_result(conn, project, req, data):
         raise ValueError("tasks: at most 10")
     out["tasks"] = tasks
     request_goal.check_result(out, goal)
+    if goal is not None:
+        request_goal.check_none_filed(conn, project, req)
     if not (tasks or out["instructions"] or out["answer"] or goal):
         raise ValueError("record at least one of tasks, instructions, "
                          "answer or goal")
@@ -476,7 +480,10 @@ def _spawn(conn, project, rid, kind, prompt, sid, resume, hint, db_path):
     wrap = [sys.executable, "-I", wr.WRAP, exit_file, "-", "--",
             shutil.which(argv[0])] + argv[1:]
     try:
-        pid = sr._spawn(wrap, cwd, log, err, env_for(db_path))
+        env = env_for(db_path)
+        # Tasks it files are tagged with the request (request_goal.ENV).
+        env[request_goal.ENV] = request_goal.env_value(project, rid)
+        pid = sr._spawn(wrap, cwd, log, err, env)
     except Exception as e:  # noqa: BLE001 - recorded for the user
         run["done"] = True
         write_state(project, rid, st)
@@ -821,19 +828,24 @@ def undo(conn, project, rid):
                 removed.append({"slug": slug, "title": t["title"]})
         if not removed and not kept:
             raise ValueError("there are no filed tasks to undo")
-        _say(conn, project, rid, "you",
-             {"kind": "undo", "removed": removed, "kept": kept})
+        out = {"removed": removed, "kept": kept}
+        if plan and not kept:
+            gone = request_goal.drop_empty_sprint(conn, project, rid, plan)
+            if gone:
+                out["sprint_deleted"] = gone
+        _say(conn, project, rid, "you", dict({"kind": "undo"}, **out))
         res = _latest(_messages(conn, project, rid), "result")
         more = res and (res["data"]["instructions"] or res["data"]["answer"])
         fields = {"task_slugs": [k["slug"] for k in kept]}
         if plan and not kept:
             # The PM planned a goal and the user took every task back: it
-            # waits on the PM again (the sprint it made is left to it).
+            # waits on the PM again (the sprint made for it, now empty, is
+            # deleted: sprint_deleted).
             fields["status"] = "new"
         elif not kept and not more and req["status"] == "planned":
             fields["status"] = "declined"
         rs.update_request(conn, project, rid, **fields)
-        return {"removed": removed, "kept": kept}
+        return out
 
 
 # ---------------------------------------------------------------- views

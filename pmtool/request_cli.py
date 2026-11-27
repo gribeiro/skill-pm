@@ -94,7 +94,7 @@ def fmt_view(v):
         out.append("  planned as %s (%s, %s): %s" % (
             sprint_label(p["sprint"], lower=True),
             "%s sprint" % p["sprint_status"] if p["sprint_status"]
-            else "sprint removed",
+            else "sprint deleted",
             "made for this request" if p["new_sprint"] else "existing",
             ", ".join(p["task_slugs"]) or "no tasks"))
     for t in v["tasks"]:

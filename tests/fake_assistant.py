@@ -12,7 +12,9 @@ nudged), ``[slow]`` (sleeps first; ``$FAKE_ASSISTANT_DELAY`` seconds,
 default 3), ``[hang]`` (waits for a signal), ``[goal]`` (a big goal: no
 tasks, a ``goal`` result for the PM to plan), ``[goalbare]`` (a goal with
 an empty outline), ``[goalboth]`` (first sends tasks and a goal, which is
-refused, then the goal alone). Default: files one task.
+refused, then the goal alone), ``[goalhidden]`` (files a task, then sends
+a goal without listing it, which is refused; drops it and sends the goal
+again). Default: files one task.
 """
 import json
 import os
@@ -152,6 +154,14 @@ if mode == "instruction":
            instructions=["Pause work on the export page until the user "
                          "says otherwise."])
     sys.exit(0)
+if mode == "goalhidden":
+    file_task("offline-cache-r%s" % rid, "Cache the board offline",
+              "Done when it works offline.")
+    r = pm("request", "result", rid, "--file", "-", stdin=json.dumps(
+        {"understood": "You want offline mode.", "goal": GOAL}))
+    assert r.returncode, "a goal was accepted with a task filed for it"
+    pm("task", "drop", "offline-cache-r%s" % rid, "--yes")
+    mode = "goal"
 if mode in ("goal", "goalbare", "goalboth"):
     goal = dict(GOAL, outline=[]) if mode == "goalbare" else GOAL
     if mode == "goalboth":
