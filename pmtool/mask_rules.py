@@ -164,9 +164,14 @@ _VALUE = r"(?P<v>" + _VALUE_CHARS + r"{1,256})"
 # it (\"password\": in a log line, AWS SecretString, kubectl's
 # last-applied-configuration), up to three levels (\\\").
 _NAME_QUOTE = r"(?:\\{0,7}[\"'`])?"
-# The opening quote of a value (escaped as above). Where the value ends
-# is found by :func:`_closing`, honouring escapes.
-_OPEN = r"(?P<open>(?P<bs>\\{0,7})(?P<q>[\"'`]))"
+# The opening quote of a value: a quote (escaped as above, or a triple
+# quote), with a string-literal prefix (Python r"", b'', rb"", f"";
+# bash $''; C# @"") and an opening parenthesis (password = ("...")).
+# Where the value ends is found by :func:`_closing`, honouring escapes:
+# a quoted value runs to its closing quote, whatever it holds.
+_OPEN = (r"(?P<open>(?:\([ \t]{0,4})?"
+         r"(?:[rbuf]{1,2}(?=[\"'])|\$(?=')|@(?=\"))?"
+         r"(?P<bs>\\{0,7})(?P<q>\"\"\"|'''|[\"'`]))")
 # A value after a separator: quoted (``open``; its end found in code) or
 # not (``v``, which may be empty after a quote: the value is then read to
 # its closing quote, or not at all).

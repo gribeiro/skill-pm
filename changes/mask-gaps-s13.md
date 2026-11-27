@@ -10,3 +10,7 @@
   log line: `{\"password\":\"...\"}`, AWS `SecretString`, two levels of
   escaping) are masked, and a quoted value is read to its closing quote,
   escapes honoured.
+- A quoted password holding `&`, `;`, `,`, `|`, brackets or a blank is
+  masked whole, and string-literal forms are read as values: triple
+  quotes, Python `r""`/`b''`/`f""` prefixes, bash `$'...'`, C# `@"..."`
+  and `("...")`. Quoted prose (`password: "see the vault"`) is kept.

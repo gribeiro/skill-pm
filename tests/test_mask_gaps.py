@@ -332,6 +332,31 @@ def _assign_cases():
     ]
     pairs = [(t, v if v in t else (sha if sha in t else uuid))
              for t in masked] + [(t, None) for t in kept]
+    # qa-bug-quoted-password-cut-at-punctuation: a quoted value runs to
+    # its closing quote (escapes honoured), whatever it holds; string
+    # literal prefixes and triple quotes are quotes too
+    a, b = rand("punct-a", 8), rand("punct-b", 14)
+    for ch in "&;,|(<[{ \"')]}>`#!":
+        q = "'" if ch == '"' else '"'
+        val = a + ch + b
+        if ch == q:
+            continue
+        pairs.append((PW + ": " + q + val + q, val))
+    pairs += [(PW + ': "' + a + '\\"' + b + '"', b),       # an escaped quote
+              (PW + " = '" + a + "\\'" + b + "'", b)]
+    for tmpl in (PW + ' = """%s"""', PW + " = '''%s'''", PW + ' = r"%s"',
+                 PW + " = b'%s'", PW + ' = rb"%s"', PW + ' = f"%s"',
+                 "export DB_" + PW.upper() + "=$'%s'", PW + ' = @"%s";',
+                 PW + ' = ("%s")', PW + " = ( '%s' )", "--" + PW + ' "%s"',
+                 "--" + PW + "='%s'"):
+        pairs.append((tmpl % (a + "&" + b), b))
+    pairs += [(t, None) for t in (
+        PW + ': "see the vault"', "tok" + 'en: "Use the token from step 2"',
+        PW + ': "correct horse battery staple"', '"' + PW + '": ""',
+        PW + " = ''", PW + ' = getpass.getpass("' + PW.capitalize() + ': ")',
+        "sec" + 'ret: "${{ secrets.DB_PASS }}"', PW + ' = """"""',
+        PW + ': "<your password here>"', PW + ' = r"%s"' % "changeme",
+        PW + ': "unclosed ' + a + '&' + b, PW + ": 'it''s fine'")]
     return pairs
 
 
