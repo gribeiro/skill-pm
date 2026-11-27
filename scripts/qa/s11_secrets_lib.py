@@ -439,6 +439,9 @@ import os, subprocess, sys
 wt = sys.argv[1]
 with open(os.environ["FAKE_S11_OUT"], encoding="utf-8") as f:
     sys.stdout.write(f.read())
+key = os.environ.get("PM_WORKER_API_KEY", "")
+if key:   # a run of the model's stored key (no known prefix)
+    print("worker sees key part " + key[3:31])
 sys.stdout.flush()
 msg = os.environ.get("FAKE_S11_MSG")
 if msg:
@@ -933,6 +936,35 @@ def plant_transcripts(w):
     w.pm("run", "start", "s11-tx-jsonl", "--transcript", jl)
     paths["s11-tx-jsonl"] = jl
     f["tx_paths"] = paths
+    # (6b) a squad lead's stream-json log (pm squad logs / ps)
+    w.pm("squad", "update", "web", "--lead-session", "s11sid")
+    sdir = os.path.join(w.home, "squads", PROJECT)
+    os.makedirs(sdir, exist_ok=True)
+    pem = K("squad-log-pem", "squad lead log: tool_result PEM",
+            "pem-openssh", "masked", "(log)")
+    lead = [
+        {"type": "system", "subtype": "init", "session_id": "s11sid",
+         "model": "fake", "permissionMode": "dontAsk"},
+        {"type": "assistant", "session_id": "s11sid", "message": {
+            "content": [{"type": "text", "text": "use " + K(
+                "squad-log-say", "squad lead log: assistant text", "sk-ant",
+                "masked", "(log)")}]}},
+        {"type": "assistant", "session_id": "s11sid", "message": {
+            "content": [{"type": "tool_use", "id": "x1", "name": "Bash",
+                         "input": {"command": "gh auth login --with-token " +
+                                   K("squad-log-cmd", "squad lead log: "
+                                     "tool_use command", "ghp", "masked",
+                                     "(log)")}}]}},
+        {"type": "user", "session_id": "s11sid", "message": {
+            "content": [{"type": "tool_result", "tool_use_id": "x1",
+                         "content": pem}]}},
+        {"type": "result", "subtype": "success", "session_id": "s11sid",
+         "is_error": False, "num_turns": 3, "total_cost_usd": 0.1,
+         "result": "done " + K("squad-log-result", "squad lead log: result "
+                               "text", "jwt", "masked", "(log)"),
+         "permission_denials": []}]
+    w.write(os.path.join(sdir, "web-s11sid.jsonl"),
+            "\n".join(json.dumps(x) for x in lead) + "\n")
     # (7) a worker through a command runner (its log is the transcript)
     runner = w.write(os.path.join(w.tmp, "runner.py"), RUNNER)
     wk = K("worker-out", "pm worker launch: runner prints a PEM across "
@@ -945,6 +977,13 @@ def plant_transcripts(w):
     w.pm("model", "add", "s11-fake", "--provider", "command", "--model-id",
          "fake-1", "--option", "command=" + json.dumps(
              [sys.executable, runner, "{worktree}"]))
+    # the model's own key, in the file secret store (set by the user)
+    mk = "qa" + rand("s11/model-key", 40)
+    w.plants["stored-model-key"] = Plant(
+        "stored-model-key", "worker prints a 28-char run of the model's "
+        "stored key (no known prefix)", "stored key", mk, [mk[3:31]],
+        "masked", "(log)")
+    w.run(["model", "set-key", "s11-fake"], agent=False, stdin=mk)
     brief = w.write(os.path.join(w.tmp, "brief.md"), "Do it.\n")
     w.pm("task", "add", "s11-worker", "Worker holder")
     msg = "worker commit " + K("worker-commit", "worker's commit subject "
@@ -961,18 +1000,31 @@ def plant_transcripts(w):
     return f
 
 
+LIVE_WAIT = 10.6   # transcripts.BLOCK_AGE (10 s): a live block is shown
+#                    once pm has seen its last line this long ago
+
+
 def grow_live(w):
-    """The second half of the live log, after the board's GAP (3 s)."""
+    """The second half of the live key (and a header name ending the
+    read)."""
     live, rest, th = w.facts["live"]
-    time.sleep(3.6)
     w.write(live, "\n".join(rest + filler(2, 900) + [
         "curl -H Authorization: Bearer"]) + "\n", mode="a")
 
 
 def grow_live_2(w):
     live, rest, th = w.facts["live"]
-    time.sleep(3.6)
     w.write(live, th + "\n" + "\n".join(filler(3, 950)) + "\n", mode="a")
+
+
+def live_read(w, after=None):
+    """Prime the server's index (it notes when it first saw each byte),
+    wait past BLOCK_AGE, then read (after the cursor ``after``)."""
+    path = "/api/transcript/%s/s11-tx-live" % PROJECT
+    q = "?after=" + after if after else ""
+    w.api("GET", path + q)
+    time.sleep(LIVE_WAIT)
+    return w.api("GET", path + q)[1]
 
 
 # ---------------------------------------------------------------- reading
@@ -1009,6 +1061,8 @@ def read_cli(w):
              ("worker", "logs", "s11-worker", "--raw"),
              ("worker", "logs", "s11-worker", "--lines", "3"),
              ("worker", "ps"), ("model", "show", "s11-model"),
+             ("squad", "logs", "web"), ("squad", "logs", "web", "--raw"),
+             ("squad", "logs", "web", "--lines", "2"), ("squad", "ps"),
              ("template", "show", "s11-leaky"), ("squad", "show", "web"),
              ("review", "s11-git", "--no-tests"),
              ("review", "s11-worker", "--no-tests"),
@@ -1085,10 +1139,12 @@ def read_files(w):
             continue
         rel = os.path.relpath(p, w.tmp)
         kind = "file"
-        if "/transcripts/" in p:
+        if os.path.basename(p) == "secrets.json":
+            kind = "keystore"   # the file secret store: where keys belong
+        elif "/transcripts/" in p:
             kind = "archive"
-        elif "/requests/" in p and (p.endswith(".jsonl") or
-                                    p.endswith(".err")):
+        elif ("/requests/" in p or "/squads/" in p) and (
+                p.endswith(".jsonl") or p.endswith(".err")):
             kind = "rawlog"   # the assistant's own stream-json and stderr
         elif "/workers/" in p and not p.endswith(".json"):
             kind = "rawlog"
@@ -1191,20 +1247,21 @@ def build(w, log=print):
     log("transcripts planted (%.0fs)" % (time.monotonic() - t0))
     w.serve()
     plant_user_paths(w)
-    # live reads: before and after the log grows (3.6 s apart)
+    # live reads: the log grows between reads (each more than the 3 s GAP
+    # apart, so each part is its own output block), each read after the
+    # previous one's cursor
     P = PROJECT
-    _, first = w.api("GET", "/api/transcript/%s/s11-tx-live" % P)
+    first = live_read(w)
     w.facts["live_first"] = first
     grow_live(w)
-    nxt = first.get("next") if isinstance(first, dict) else None
-    _, second = w.api("GET", "/api/transcript/%s/s11-tx-live%s" % (
-        P, "?after=" + nxt if nxt else ""))
+    second = live_read(w, first.get("next") if isinstance(first, dict)
+                       else None)
     w.facts["live_second"] = second
     w.run(["run", "transcript", "s11-tx-live", "--tail", "1"])
+    w.run(["--json", "run", "transcript", "s11-tx-live", "--tail", "2"])
     grow_live_2(w)
-    nxt2 = second.get("next") if isinstance(second, dict) else None
-    _, third = w.api("GET", "/api/transcript/%s/s11-tx-live%s" % (
-        P, "?after=" + nxt2 if nxt2 else ""))
+    third = live_read(w, second.get("next") if isinstance(second, dict)
+                      else None)
     w.facts["live_third"] = third
     _, w.facts["live_full"] = w.api("GET", "/api/transcript/%s/s11-tx-live"
                                     % P)
@@ -1222,6 +1279,8 @@ def build(w, log=print):
     read_transcript_pages(w, "s11-tx-jsonl")
     read_cli(w)
     log("CLI read (%.0fs)" % (time.monotonic() - t0))
+    w.facts["doctor"] = w.run(["--json", "doctor", "secrets"])
+    w.run(["doctor", "secrets"])
     w.stop_server()
     w.extra = read_files(w) + read_db(w)
     log("files and DB read (%.0fs)" % (time.monotonic() - t0))
@@ -1255,6 +1314,33 @@ def leak_matrix(w, extra):
     return out
 
 
+SHORT = {"cli": "CLI", "cli --json": "CLI json", "api": "API",
+         "db-file": "DB bytes", "db-row": "DB rows", "db-events": "events",
+         "archive": "archive", "file": "files",
+         "server stdout+stderr": "server log"}
+
+
+def markdown(w, known=None):
+    """The report's table: one row per plant, where it leaked."""
+    rows = ["| # | Path | Variant | Expect | Stored in | Result (where "
+            "found) |", "| --- | --- | --- | --- | --- | --- |"]
+    for i, (pid, pl) in enumerate(sorted(w.plants.items()), 1):
+        found = leaks(w, pl)
+        if pl.expect == "user":
+            ev = leaks(w, pl, kinds=("db-events",))
+            res = ("stored as typed (by design); events: %s"
+                   % ("LEAK" if ev else "masked"))
+        elif found:
+            res = "**LEAK**: " + ", ".join(SHORT.get(k, k)
+                                           for k in sorted(found))
+        else:
+            res = "masked everywhere"
+        rows.append("| %d | %s | %s | %s | %s | %s |" % (
+            i, pl.path.replace("|", "/"), pl.variant, pl.expect,
+            pl.where, res))
+    return "\n".join(rows)
+
+
 def main(argv):
     """Build a world, print ``{plant: {kind: [labels]}}`` (leaks only) and
     the failed commands; ``--keep`` leaves the temp dir."""
@@ -1272,7 +1358,10 @@ def main(argv):
         out["facts"] = {k: v for k, v in w.facts.items()
                         if k in ("tty_warning", "secret_check",
                                  "freeze_installed")}
-        json.dump(out, sys.stdout, indent=1, default=str)
+        if "--md" in argv:
+            print(markdown(w))
+        else:
+            json.dump(out, sys.stdout, indent=1, default=str)
     finally:
         if "--keep" not in argv:
             w.cleanup()

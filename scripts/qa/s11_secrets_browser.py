@@ -93,7 +93,7 @@ def _read(h, pages, name, shots=None):
         try:
             h.out = pathlib.Path(shots)
             h.out.mkdir(parents=True, exist_ok=True)
-            h.shot("s11-" + name)
+            h.shot(name.replace(" ", "-") + "-1440-light")
         except Exception:  # noqa: BLE001 - a screenshot is optional
             pass
 

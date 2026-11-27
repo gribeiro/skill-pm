@@ -42,7 +42,39 @@ import s11_secrets_lib as lib  # noqa: E402
 
 # Plant id -> the bug it shows (each an open qa+bug task). Their tests
 # are expected failures until the bug is fixed.
-KNOWN = {}
+KNOWN = {
+    "branch-name": "qa-bug-secret-in-branch-name",
+    "commit-subject": "qa-bug-secret-in-commit-subject",
+    "worker-commit": "qa-bug-secret-in-commit-subject",
+    "detail-aws-ini": "qa-bug-aws-secret-key-not-masked",
+    "tx-aws-ini": "qa-bug-aws-secret-key-not-masked",
+    "jl-aws": "qa-bug-aws-secret-key-not-masked",
+    "detail-url-userpass": "qa-bug-url-credentials-not-masked",
+    "detail-url-token": "qa-bug-url-credentials-not-masked",
+    "tx-url-userpass": "qa-bug-url-credentials-not-masked",
+    "jl-dburl": "qa-bug-url-credentials-not-masked",
+    "sprint-name": "qa-bug-secret-in-sprint-name",
+    "view-def": "qa-bug-secret-in-saved-view",
+    "squad-scope": "qa-bug-secret-in-squad-scope",
+    "model-id": "qa-bug-secret-in-model-fields",
+    "model-base-url": "qa-bug-secret-in-model-fields",
+    "model-option": "qa-bug-secret-in-model-fields",
+    "slug": "qa-bug-aws-id-in-slug-or-label",
+    "label": "qa-bug-aws-id-in-slug-or-label",
+    "detail-env-password": "qa-bug-password-assignments-kept-in-task-text",
+    "detail-json-password": "qa-bug-password-assignments-kept-in-task-text",
+    "detail-stripe": "qa-bug-provider-key-formats-missing",
+    "detail-glpat": "qa-bug-provider-key-formats-missing",
+    "detail-zwsp": "qa-bug-zero-width-split-key",
+    "jl-split-mid": "qa-bug-pem-middle-lines-unmasked",
+    "view-name": "qa-bug-secret-in-saved-view",
+    "template-desc": "qa-bug-secret-in-template-files",
+    "template-file": "qa-bug-secret-in-template-files",
+    "prefs-value": "qa-bug-secret-in-prefs",
+    "plugin-setting": "qa-bug-secret-in-prefs",
+}
+# Over-masking samples that are masked anyway (open bugs).
+OVERMASK_KNOWN = {"b64-wrapped-76": "qa-bug-overmask-wrapped-base64"}
 
 WORLD = None
 
@@ -121,6 +153,8 @@ PLANT_IDS = (
     "jl-summary", "jl-text", "jl-thinking", "jl-tool-cmd", "jl-result-pem",
     "jl-write-pem", "jl-aws", "jl-dburl", "jl-json-pw", "worker-out",
     "worker-hdr", "worker-commit", "secret-check", "agent-tty-comment",
+    "squad-log-pem", "squad-log-say", "squad-log-cmd", "squad-log-result",
+    "stored-model-key",
 ) + tuple("detail-" + v for v in (
     "pem-plain", "pem-crlf", "pem-indent", "pem-tail5", "pem-body4",
     "sk-proj", "github-pat", "xoxb", "bearer", "x-api-key", "aiza",
@@ -227,12 +261,25 @@ class Boundaries(unittest.TestCase):
     (so the planted-key tests above prove what they claim)."""
 
     def test_line_and_char_cuts_split_the_key(self):
-        for slug in ("s11-tx-lines", "s11-tx-chars", "s11-tx-hdr"):
+        for slug, what in (("s11-tx-lines", "lines"), ("s11-tx-chars",
+                                                       "chars"),
+                           ("s11-tx-hdr", "lines")):
             path = WORLD.facts["tx_paths"][slug]
             with open(path) as f:
-                n = sum(1 for _ in f)
-            # more lines than one block holds: at least two blocks
-            self.assertGreater(n, 100, slug)
+                lines = f.read().splitlines()
+            begin = [i for i, x in enumerate(lines) if "-----BEGIN" in x]
+            if what == "lines":
+                # more lines than one block holds (100): two blocks or more
+                self.assertGreater(len(lines), 100, slug)
+                if begin:
+                    end = [i for i, x in enumerate(lines) if "-----END" in x]
+                    self.assertLess(begin[0], 100, slug)
+                    self.assertGreaterEqual(end[0], 100, slug)
+            else:
+                # the key starts before character 4,000 and ends after it
+                upto = sum(len(x) + 1 for x in lines[:begin[0]])
+                self.assertLess(upto, 4000)
+                self.assertGreater(upto + 26 * 65, 4000)
         doc = WORLD.facts["jsonl_archived"]
         self.assertEqual(doc.get("state"), "archived", doc.get("message"))
 
@@ -247,6 +294,12 @@ class Boundaries(unittest.TestCase):
         self.assertTrue(second[0]["text"].startswith("[masked]"),
                         second[0]["text"][:200])
         self.assertIn("[masked]", first[-1]["text"])
+        # the third starts with the token whose header ended the second
+        # ("Authorization: Bearer" alone: the scheme word itself is masked)
+        self.assertTrue(second[-1]["text"].rstrip().endswith(
+            "Authorization: [masked]"), second[-1]["text"][-200:])
+        self.assertTrue(third[0]["text"].startswith("[masked]"),
+                        third[0]["text"][:200])
         full = _outputs(WORLD.facts["live_full"])
         self.assertGreaterEqual(len(full), 2, "the 3 s gap cut a block")
 
@@ -265,7 +318,10 @@ def _make_om_test(name):
 
 
 for _n in lib.OVERMASK:
-    setattr(OverMasking, "test_" + _n.replace("-", "_"), _make_om_test(_n))
+    _t = _make_om_test(_n)
+    if _n in OVERMASK_KNOWN:  # open bug: see OVERMASK_KNOWN for the slug
+        _t = unittest.expectedFailure(_t)
+    setattr(OverMasking, "test_" + _n.replace("-", "_"), _t)
 
 
 # ------------------------------------------------- pm doctor secrets
@@ -313,6 +369,18 @@ class DoctorSecrets(unittest.TestCase):
     def tearDownClass(cls):
         cls.w.cleanup()
 
+    def test_on_the_planted_world(self):
+        # the main world: the user's rows and the branch name are found
+        # (sprint names, views, squads.scope, models and prefs are not
+        # scanned: see the report)
+        code, out, err = WORLD.facts["doctor"]
+        self.assertEqual(code, 1, out + err)
+        doc = json.loads(out)
+        cols = {(f["table"], f["column"]) for f in doc["findings"]}
+        for want in (("comments", "body"), ("tasks", "title"),
+                     ("tasks", "notes"), ("tasks", "branch")):
+            self.assertIn(want, cols)
+
     def _probes(self):
         return [p for pl in self.w.plants.values() for p in pl.probes]
 
@@ -354,6 +422,7 @@ class DoctorSecrets(unittest.TestCase):
         for p in self._probes():
             self.assertNotIn(p, rows)
 
+    @unittest.expectedFailure  # qa-bug-doctor-fix-leaves-secrets-in-db-file
     def test_fix_leaves_no_bytes_in_the_db_file(self):
         raw = self.bytes_after
         left = [pid for pid, pl in self.w.plants.items()
@@ -411,7 +480,10 @@ class BoardInChrome(unittest.TestCase):
         unknown = {k: v for k, v in self._leaks().items() if k not in KNOWN}
         self.assertEqual(unknown, {})
 
-    @unittest.expectedFailure  # while any KNOWN bug is open
+    # Expected to fail while qa-bug-secret-in-branch-name,
+    # qa-bug-secret-in-sprint-name, qa-bug-aws-id-in-slug-or-label (on every
+    # page) and the other KNOWN bugs shown in sheets are open.
+    @unittest.expectedFailure
     def test_no_leak_in_the_dom(self):
         self.assertEqual(self._leaks(), {})
 
