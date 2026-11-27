@@ -352,7 +352,7 @@ Requests, Activity, Settings, command), live, theme. Views and the theme
 switch are segmented quiet buttons; the current view takes
 `--accent-soft`. Controls share one height (`--control-h`). Room is made
 with CSS only and every accessible name stays: below 1440 px the wordmark
-and the Requests word go; below 1280 px the Project label, "Show ", the
+and the Requests and Triage words go; below 1280 px the Project label, "Show ", the
 live and Inbox words, the command button and the theme switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
@@ -368,7 +368,7 @@ in one colour; their titles name the page and its keys.
 On touch screens wider than a phone (`(pointer: coarse) and (min-width:
 641px)`) every header control is 44 px and the command button shows, so
 the header gives way one width step earlier than with a mouse: from 1440
-to 1599 px the wordmark and the Requests word go too; from 1280 to 1599 px
+to 1599 px the wordmark and the Requests and Triage words go too; from 1280 to 1599 px
 the Project label, "Show " and the live and Inbox words go (the theme
 switch stays), and below 1280 px, on top of the mouse mid-width rules, the
 gaps go to 6 px, the Project and Squad pickers cap at 8rem and Sprint at

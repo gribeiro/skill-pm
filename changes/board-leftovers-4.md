@@ -1,3 +1,4 @@
 - Settings > Models: the model form's buttons read Test, Close, then the primary Add model / Save changes, as in every other dialog (`static/settings-model-build.js`).
 - Settings > Models: the API key row reads Cancel, then Save key.
 - Board header: one row at every width from 1024 px, with a mouse or on a touch screen, with three-digit counts and long project names (`static/css/490-touch-header.css`). On touch screens the words go one step earlier (1440-1599 px: as at 1280-1439, plus the wordmark and the Requests word) and below 1280 px Inbox, Triage and Requests are 44 px icon buttons with a corner count; below 1280 px Needs you is its icon and count with a mouse too; from 1280 to 1599 px "Show closed" reads "closed"; as a last resort the pickers narrow instead of the row wrapping.
+- Board header: the Triage link shows its word from 1440 px (1600 px on touch screens), where Inbox and Requests show theirs (`static/css/491-header-triage-word.css`).

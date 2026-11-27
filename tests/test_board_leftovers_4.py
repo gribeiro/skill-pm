@@ -120,6 +120,18 @@ class TestHeaderOneRowInChrome(unittest.TestCase):
                                          ".filter(n => n.offsetParent && n.getBoundingClientRect().width > 2"
                                          " && !n.closest('h1') && n.getBoundingClientRect().height < 43.5).map(n => n.id)")
                             self.assertEqual(small, [])
+        # The Triage word shows where the Requests word does (1440 px with a
+        # mouse, 1600 px on touch), as Inbox's does.
+        word = ("getComputedStyle(document.querySelector('.triage-open-text')).position === 'static'"
+                " && document.querySelector('.triage-open-text').getBoundingClientRect().width > 20")
+        for w, touch, shows in ((1440, False, True), (1366, False, False), (1440, True, False), (1600, True, True)):
+            with self.subTest(triage_word=w, touch=touch):
+                b.size(w, 900, touch=touch)
+                b.open("/?project=demo")
+                b.js(BIG_COUNTS)
+                self.assertEqual(b.js(word), shows)
+                self.assertEqual(b.js("getComputedStyle(document.querySelector('.requests-label')).position === 'static'"),
+                                 shows)
         # The names stay when the words go.
         b.size(1024, 900, touch=True)
         b.open("/?project=demo")
