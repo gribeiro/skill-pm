@@ -1,6 +1,7 @@
 // PM local board: ways into the transcript viewer (transcript.js).
 //   - cards: a "Transcript" button in the run chip row of a task whose run has
 //     one (from /api/transcripts/<project>, refetched when run events come);
+//     a card with no chip row gets one (data-tx-row) for the button alone;
 //   - T on a focused card, and "View transcript" in the command menu;
 //   - the detail sheet: a Transcript section under Runs with the last few
 //     items of the latest run that has one, "Open full view", and a button
@@ -57,12 +58,31 @@ function onEvents(events) {
 
 // ------------------------------------------------------------ cards
 
+// The card's run chip row; made (where runs.js puts it: before .meta) when
+// the card has none, so a plain-log run with no chips still gets a button.
+function chipRow(c) {
+  var runs = c.querySelector(".runs"), meta = c.querySelector(".meta");
+  if (runs || !meta) return runs;
+  runs = el("div", "runs");
+  runs.dataset.txRow = "";
+  meta.before(runs);
+  return runs;
+}
+
+function unbutton(b) {
+  var row = b.parentNode;
+  b.remove();
+  if (row && "txRow" in row.dataset && !row.children.length) row.remove();
+}
+
 // After every board render: give each card's run chip row its button.
 function decorate() {
   if (scope !== scopeKey()) { loadIndex(); return; }
   boardEl.querySelectorAll(".card").forEach(function (c) {
-    var t = findTask(c.dataset.id), h = has(t), runs = c.querySelector(".runs"), b = c.querySelector(".tx-chip");
-    if (!h || !runs) { if (b) b.remove(); return; }
+    var t = findTask(c.dataset.id), h = has(t), b = c.querySelector(".tx-chip");
+    if (!h) { if (b) unbutton(b); return; }
+    var runs = b ? b.parentNode : chipRow(c);
+    if (!runs) return;
     var label = "View transcript of run " + h.run + ": " + (t.title || t.slug);
     if (b && b.getAttribute("aria-label") === label) return;
     if (!b) {
