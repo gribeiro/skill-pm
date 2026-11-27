@@ -118,7 +118,7 @@ def phone_swimlanes(b, th):
 
 
 def bulk(b, w):
-    b.open("/", width=w, clear=True, height=1000 if w > 640 else None)
+    b.open("/", width=w, theme="dark", clear=True, height=1000 if w > 640 else None)
     b.focus_card("newsletter-signup")
     b.key("p")
     b.wait("!document.getElementById('quick-menu').hidden")
@@ -132,7 +132,7 @@ def bulk(b, w):
     b.settle(0.3)
     b.key("5")
     b.settle(0.5)
-    name = "bulk-confirm-toast-%d-light" % w
+    name = "bulk-confirm-toast-%d-dark" % w  # (light: test_board_s10)
     b.shot(name)
     say(name, b.text(".bulk-confirm-text"))
     b.key("Escape")

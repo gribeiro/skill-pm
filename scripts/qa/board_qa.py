@@ -1060,7 +1060,10 @@ class Board:
         cl = self.js("__qa.clipped('header.top')") if header else []
         if cl:
             out.append("clipped text in header: " + "; ".join(cl[:3]))
-        errs = self.js("window.__qaErrors || []")
+        # (Chrome's benign "ResizeObserver loop completed with undelivered
+        # notifications" is not a script error: triage #37)
+        errs = [e for e in self.js("window.__qaErrors || []")
+                if not e.startswith("ResizeObserver loop")]
         if errs:
             out.append("page errors: " + "; ".join(errs[:3]))
         bad = self.js("__qa.contrast(%s)" % json.dumps(contrast_root))
