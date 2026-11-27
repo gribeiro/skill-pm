@@ -1,0 +1,134 @@
+"""Which requests to the PM ("Ask the PM") are waiting on the PM.
+
+No migration: it is worked out from the ``requests`` and
+``request_messages`` rows. A request is **waiting on the PM** when
+
+* its status is not ``working`` (the assistant owns it: running, or
+  waiting on the user's answers) and not ``declined`` (withdrawn by the
+  user's Undo, or declined by the PM), and
+* no message from author ``pm`` is newer than its newest message from
+  anyone else (the assistant's result or failure, the user's answers or
+  Undo). A request with no messages at all (``--no-assistant``, or the
+  assistant turned off) is waiting too.
+
+So the status says what the assistant did (``planned``: tasks filed,
+``answered``, ``new``: an instruction, a failure or no assistant), and a
+PM message after it says the PM has seen it: ``pm request reply`` (and
+``ack``) writes one, and ``pm request close`` writes one when the request
+was still waiting. New information after that (another assistant result,
+an Undo) makes it wait again.
+
+:func:`waiting_ids` is the rule in SQL (cheap: the Inbox and ``pm status``
+use it); :func:`reason` says why, from :func:`pmtool.assistant.view`'s
+parts. Standard library only.
+"""
+
+from pmtool import db
+from pmtool.storage import require_project
+
+ASSISTANT_OWNED = ("working", "declined")
+STALE_MINUTES = 15
+# Event kinds that only the PM's own work logs: one after a request started
+# waiting means the PM was at work and still hadn't picked it up.
+PM_KINDS = ("run_start", "merge", "merge_batch", "review", "sprint_start",
+            "sprint_close", "triage_accept", "triage_decline")
+
+_WAITING_SQL = """
+SELECT r.id, COALESCE((SELECT MAX(m.created) FROM request_messages m
+                        WHERE m.request_id = r.id AND m.author != 'pm'),
+                       r.created) AS since
+  FROM requests r
+ WHERE r.project = ? AND r.status NOT IN ('working', 'declined')
+   AND COALESCE((SELECT MAX(m.id) FROM request_messages m
+                  WHERE m.request_id = r.id AND m.author = 'pm'), 0)
+       <= COALESCE((SELECT MAX(m.id) FROM request_messages m
+                     WHERE m.request_id = r.id AND m.author != 'pm'), 0)
+ ORDER BY r.id
+"""
+
+
+def waiting_ids(conn, project):
+    """``{id: since}`` for the project's requests waiting on the PM;
+    ``since`` is when the newest thing the PM hasn't seen arrived."""
+    require_project(conn, project)
+    return {r[0]: r[1] for r in conn.execute(_WAITING_SQL, (project,))}
+
+
+def is_waiting(req, msgs):
+    """The same rule for one request and its messages (oldest first)."""
+    if req["status"] in ASSISTANT_OWNED:
+        return False
+    pm = max([m["id"] for m in msgs if m["author"] == "pm"] or [0])
+    other = max([m["id"] for m in msgs if m["author"] != "pm"] or [0])
+    return pm <= other
+
+
+def since(req, msgs):
+    others = [m["created"] for m in msgs if m["author"] != "pm"]
+    return max(others) if others else req["created"]
+
+
+def _n(n, word):
+    return "%d %s%s" % (n, word, "" if n == 1 else "s")
+
+
+def reason(msgs, res, n_tasks, failure, fail_short):
+    """Why a waiting request is waiting, in plain words."""
+    last = [m for m in msgs if m["author"] != "pm"]
+    last = last[-1] if last else None
+    if last is not None and last["author"] == "you" \
+            and last.get("kind") == "undo":
+        return "the user undid filed tasks, not acknowledged"
+    if failure:
+        return "assistant failed (%s)" % fail_short.get(failure["reason"],
+                                                        "error")
+    if last is None:
+        return "sent straight to the PM (no assistant)"
+    bits = []
+    if res and res.get("instructions"):
+        bits.append("instruction for the PM")
+    if n_tasks:
+        bits.append(_n(n_tasks, "task") + " filed")
+    if not bits and res and res.get("answer"):
+        bits.append("answered by the assistant")
+    return ", ".join(bits or ["new from the user"]) + ", not acknowledged"
+
+
+def heard(req, msgs, waiting):
+    """What the board shows the user: ``waiting`` (the PM hasn't picked it
+    up yet), ``replied`` (it has), or None (the assistant or the user has
+    it, or it was withdrawn)."""
+    if waiting:
+        return "waiting"
+    if any(m["author"] == "pm" for m in msgs):
+        return "replied"
+    return None
+
+
+def minutes_since(ts, now):
+    a, b = db._parse_now_ts(ts), db._parse_now_ts(now)
+    if a is None or b is None:
+        return 0
+    return max(0, int((b - a).total_seconds() // 60))
+
+
+def pm_active_since(conn, project, ts):
+    """Whether the PM's own work logged anything at or after ``ts``."""
+    q = ("SELECT 1 FROM events WHERE project = ? AND ts >= ? AND kind IN "
+         "(%s) LIMIT 1" % ", ".join("?" * len(PM_KINDS)))
+    return conn.execute(q, (project, ts) + PM_KINDS).fetchone() is not None
+
+
+def unstarted_from_user(conn, project):
+    """Backlog tasks labelled ``from-user`` (filed for the user, by the
+    assistant or the PM) that no worker has run yet, in any sprint or
+    none: ``[{slug, title, sprint, priority}]``."""
+    out = []
+    for t in db.list_tasks(conn, project, status="backlog",
+                           labels=["from-user"]):
+        if conn.execute("SELECT 1 FROM events WHERE task_id = ? AND kind ="
+                        " 'run_start' LIMIT 1", (t["id"],)).fetchone():
+            continue
+        out.append({"slug": t["slug"], "title": t["title"],
+                    "sprint": t["sprint"], "priority": t["priority"]})
+    return out
