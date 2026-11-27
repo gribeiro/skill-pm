@@ -11,3 +11,4 @@
 - Board: changing the Sprint picker or Needs you runs every feature's render hook, not only the board's, so cards selected right after it (and an open bulk confirm) are no longer cleared at the next full render (`static/board.js`).
 - Phone: the undo toast sits above the floating "Ask the PM" button instead of over it (`static/css/492-phone-toast.css`).
 - Phone: the bulk confirm row puts its question on its own line and Cancel, then the primary Move, together at the right of the next one (`static/css/493-phone-bulk-confirm.css`).
+- `pm sprint add` says "added Sprint 9 (planned)", not "added sprint Sprint 9 (planned)" (a name without the word still reads "added sprint S2").

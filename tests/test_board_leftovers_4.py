@@ -11,6 +11,7 @@ import time
 import unittest
 
 from tests import board_files
+from tests.test_cli import CLITestCase
 from tests.test_board_leftovers_3 import BROWSER, Browser as _Browser
 
 read = board_files.read
@@ -439,6 +440,13 @@ class TestPhoneBottomInChrome(unittest.TestCase):
         b.shot("phone-bulk-confirm")
         b.js("document.querySelector('.bulk-confirm .bulk-no').click()")
         b.js("import('/bulk-edit.js').then(be => be.clearSelection(true))")
+
+
+class TestSprintAddSaysItOnce(CLITestCase):
+    def test_no_doubled_word(self):
+        self.assertEqual(self.ok("-p", "demo", "sprint", "add", "Sprint 9").strip(), "added Sprint 9 (planned)")
+        self.assertEqual(self.ok("-p", "demo", "sprint", "add", "S2", "--goal", "g").strip(),
+                         "added sprint S2 (planned): g")
 
 
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
