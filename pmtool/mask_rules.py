@@ -128,7 +128,7 @@ AWS_WINDOW = 300
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,15}://"
                       r"[^\s:/?#@\[\]\"'<>]{1,256}:"
                       r"([^\s?#\[\]\"'<>]{1,256}?)"
-                      r"@(?=[A-Za-z0-9.\-]{1,253}+(?::[0-9]{1,5}+)?"
+                      r"@(?=[A-Za-z0-9.\-]{1,253}(?::[0-9]{1,5})?"
                       r"(?![A-Za-z0-9.\-:@]))")
 # http://localhost:8080/@user is a port and a path, not a password.
 _PORT_PATH = re.compile(r"[0-9]{1,5}/")
