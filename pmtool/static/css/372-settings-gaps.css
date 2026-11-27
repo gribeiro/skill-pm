@@ -1,0 +1,7 @@
+/* Settings gaps: Settings > Project's QA switch (settings-qa.js), whose
+   squad and scope sit close under the switch's help as part of the same
+   field, and Settings > Board's plugin options (boardOption() in
+   settings-board.js), spaced like the fields before them. */
+.settings-qa .settings-qa-facts { margin: var(--space-1) 0; }
+.settings-qa code { overflow-wrap: anywhere; }
+.settings-section > .settings-board-options { margin-top: var(--space-5); }
