@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 from tests import board_files
@@ -619,6 +620,66 @@ class TestSearchRowInChrome(unittest.TestCase):
                     self.assertEqual(len(got["lines"]), 1, got)
                 if w in (641, 767):
                     b.shot("search-row-%s-%d" % ("touch" if touch else "mouse", w))
+
+
+# ------------------------------- tablet header 5: the rail at the first paint
+
+class TestRailClassBeforeModules(unittest.TestCase):
+    """test_board_prefs.TestTwoBrowsersInChrome's first-paint check failed
+    once under load: the board's modules (one module graph after the body)
+    can arrive after the first paint, so activity-rail.js set the cached
+    "rail hidden" class too late. theme.js, the classic script in <head>,
+    now applies it from the same local copy of the prefs."""
+
+    def test_source(self):
+        js = read("theme.js")
+        self.assertIn('var RAIL = "board.activity-rail", g = cachedGlobal();', js)
+        self.assertIn('root.classList.add("activity-rail-hidden")', js)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestRailAtFirstPaintInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        def prepare(conn):
+            from pmtool import prefs
+            prefs.set_pref(conn, "global", "board.activity-rail", False)
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare)
+
+    def test_slow_modules(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")  # fills the local copy of the prefs
+        b.wait("document.documentElement.classList.contains('activity-rail-hidden')")
+        # Modules that come late (a loaded machine): 1.5 s for /app.js.
+        b.cdp.call("Fetch.enable", patterns=[{"urlPattern": "*/app.js*", "requestStage": "Request"}])
+        b.cdp.call("Page.addScriptToEvaluateOnNewDocument", source=(
+            "window.__railAtPaint = null; new PerformanceObserver((l) => { if (window.__railAtPaint === null)"
+            " window.__railAtPaint = document.documentElement.classList.contains('activity-rail-hidden'); })"
+            ".observe({ type: 'paint', buffered: true });"))
+        cdp, paused = b.cdp, None
+        try:
+            # Navigate by hand to see the Fetch.requestPaused event (CDP.call
+            # drops events).
+            cdp.next_id += 1
+            cdp.ws.send_text(json.dumps({"id": cdp.next_id, "method": "Page.navigate",
+                                         "params": {"url": b.url.rstrip("/") + "/?project=demo"}}))
+            end = time.monotonic() + 15
+            while paused is None and time.monotonic() < end:
+                msg = json.loads(cdp.ws.recv_text())
+                if msg.get("method") == "Fetch.requestPaused":
+                    paused = msg["params"]
+            self.assertIsNotNone(paused, "app.js was never requested")
+            # The page paints while its modules are held back.
+            b.wait("window.__railAtPaint !== null && window.__railAtPaint !== undefined", 5)
+            painted = b.js("window.__railAtPaint")
+            self.assertTrue(b.js("!window.pmBoardModulesRan && !document.getElementById('board').children.length"))
+        finally:
+            if paused:
+                cdp.call("Fetch.continueRequest", requestId=paused["requestId"])
+            cdp.call("Fetch.disable")
+        self.assertIs(painted, True)
+        b.wait("document.getElementById('board').children.length > 0", 10)
 
 
 if __name__ == "__main__":
