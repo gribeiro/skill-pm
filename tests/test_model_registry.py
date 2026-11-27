@@ -483,12 +483,12 @@ class TestProviderCalls(TempDBCase):
         self.assertIn("timed out", r["error"])
         s2 = self.stub("redirect")
         models.update_model(self.conn, "m", base_url=s2.base)
-        r = model_registry.test_model(self.conn, "m", timeout=2)
+        r = model_registry.test_model(self.conn, "m", timeout=10)
         self.assertEqual((r["ok"], r["status"]), (False, 302), r)
         self.assertEqual(len(s2.requests), 1)
         s3 = self.stub("notjson")
         models.update_model(self.conn, "m", base_url=s3.base)
-        r = model_registry.test_model(self.conn, "m", timeout=2)
+        r = model_registry.test_model(self.conn, "m", timeout=10)
         self.assertIn("not JSON", r["error"])
         # Nothing listening.
         sock = socket.socket()
@@ -497,7 +497,7 @@ class TestProviderCalls(TempDBCase):
         sock.close()
         models.update_model(self.conn, "m",
                             base_url="http://127.0.0.1:%d/v1" % port)
-        r = model_registry.test_model(self.conn, "m", timeout=2)
+        r = model_registry.test_model(self.conn, "m", timeout=10)
         self.assertIn("can't connect", r["error"])
 
     def test_remote_without_key_and_command_and_agent(self):

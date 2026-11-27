@@ -112,8 +112,14 @@ class TestInfoAndStaticScript(ServerTestCase):
 class TestEnsureRestartsStale(EnsureTestCase):
     def old_server(self, port):
         env = dict(os.environ, PYTHONPATH=REPO)
-        proc = subprocess.Popen([sys.executable, "-c", OLD_SERVER % port],
-                                env=env, stdin=subprocess.DEVNULL)
+        # Run as `.../pm serve`, the command line of a real old server (pm
+        # only adopts or stops a process whose command line is pm serve).
+        script = os.path.join(self.tmp, "old", "pm")
+        os.makedirs(os.path.dirname(script), exist_ok=True)
+        with open(script, "w") as f:
+            f.write(OLD_SERVER % port)
+        proc = subprocess.Popen([sys.executable, script, "serve", "--port",
+                                 str(port)], env=env, stdin=subprocess.DEVNULL)
         # Reap it as soon as it exits, so a zombie never looks alive.
         threading.Thread(target=proc.wait, daemon=True).start()
         self.addCleanup(lambda: proc.poll() is None and proc.kill())

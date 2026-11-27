@@ -5,6 +5,7 @@ ports, and stops whatever it started in cleanup.
 """
 import json
 import os
+import random
 import socket
 import subprocess
 import sys
@@ -16,13 +17,36 @@ from pmtool import db, server
 from tests.test_cli import CLITestCase
 
 
-def free_port():
+# Ports the tests pick from: below the kernel's ephemeral range (macOS
+# 49152-65535, Linux 32768-60999). A port from bind(("127.0.0.1", 0)) is
+# the kernel's next ephemeral port (macOS hands them out in order), so the
+# ports right after it are the next ones every other process on the machine
+# gets for its own connections and servers: under a parallel suite another
+# test or `pm serve` took them between the pick and the bind (or all of
+# them, for "the next port").
+PORT_LO, PORT_HI = 20000, 32000
+
+
+def _bindable(port):
     s = socket.socket()
     try:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
     finally:
         s.close()
+
+
+def free_port(run=1):
+    """A port that is free now, with the ``run - 1`` ports after it free
+    too, picked at random outside the ephemeral range (see PORT_LO)."""
+    rng = random.SystemRandom()
+    for _ in range(500):
+        base = rng.randrange(PORT_LO, PORT_HI - run)
+        if all(_bindable(p) for p in range(base, base + run)):
+            return base
+    raise unittest.SkipTest("no run of %d free ports" % run)
 
 
 def dead_pid():
@@ -56,7 +80,9 @@ class EnsureTestCase(CLITestCase):
 
     def api(self, url, path):
         port = int(url.rstrip("/").rsplit(":", 1)[1])
-        status, data = server._probe("127.0.0.1", port, path)
+        # A test's own request: a loaded machine can take over the 1 s
+        # health-check timeout to answer it.
+        status, data = server._probe("127.0.0.1", port, path, timeout=30)
         self.assertEqual(status, 200, data)
         return data
 
@@ -110,11 +136,11 @@ class TestEnsure(EnsureTestCase):
         self.assertEqual(self.state()["pid"], out["pid"])
 
     def test_foreign_listener_next_port(self):
+        port = free_port(server.PORT_TRIES)
         foreign = socket.socket()
         self.addCleanup(foreign.close)
-        foreign.bind(("127.0.0.1", 0))
+        foreign.bind(("127.0.0.1", port))
         foreign.listen(5)
-        port = foreign.getsockname()[1]
         out = self.ensure(port=port)
         self.assertEqual(out["reused"], False)
         self.assertGreater(out["port"], port)
@@ -126,9 +152,7 @@ class TestEnsure(EnsureTestCase):
         base = None
         for _ in range(50):  # find 21 consecutive bindable ports
             socks = []
-            base = free_port()
-            if base + server.PORT_TRIES > 65536:
-                continue  # the run would pass 65535; pick another base
+            base = free_port(server.PORT_TRIES)
             try:
                 for p in range(base, base + server.PORT_TRIES):
                     s = socket.socket()

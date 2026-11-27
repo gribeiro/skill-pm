@@ -536,13 +536,30 @@ def _pid_alive(pid):
 
 
 def _is_serve_process(pid):
-    """True if ``pid``'s command line looks like a ``pm serve``."""
+    """True if ``pid``'s command line is a ``pm serve`` (see
+    :func:`_is_serve_cmd`)."""
     try:
         out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
                              capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return False
-    return out.returncode == 0 and "serve" in out.stdout
+    return out.returncode == 0 and _is_serve_cmd(out.stdout)
+
+
+def _is_serve_cmd(command):
+    """True if the command line ``command`` runs pm (``.../pm`` or
+    ``-m pmtool``) with a ``serve`` argument after it.
+
+    Not just "serve" anywhere: the test runner's command line names test
+    classes such as ``test_serve_ensure``, and a checkout's path can be
+    ``.../board-prefs-server/``; a test that records its own pid as the
+    server's would then SIGTERM itself on ``--stop``."""
+    words = command.split()
+    for i, w in enumerate(words):
+        if (os.path.basename(w) == "pm"
+                or (w == "pmtool" and i and words[i - 1] == "-m")):
+            return "serve" in words[i + 1:]
+    return False
 
 
 def _probe(host, port, path, timeout=None):
@@ -748,7 +765,10 @@ def _spawn(addr, port, dbfile, repo=None):
                 return None, "in-use"
             return None, ("the server exited with status %d; %s: %s"
                           % (proc.returncode, log, tail or "(empty log)"))
-        if _healthy(addr, port):
+        # Our server, not whatever took the port after the free-port check
+        # (a server that lost the bind exits soon after): it names its pid.
+        info = _info(addr, port)
+        if info is not None and info.get("pid") == proc.pid:
             st = _state_for(proc.pid, addr, port, dbfile)
             if repo:
                 st["repo"] = os.path.abspath(repo)

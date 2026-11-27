@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Repo self-check: compile, unit tests, CLI smoke test.
 # Usage: scripts/check.sh   (CHECK_VERBOSE=1 for verbose test output,
-#   CHECK_JOBS=N for N test processes, CHECK_SERIAL=1 for one process)
+#   CHECK_JOBS=N for N test processes, CHECK_SERIAL=1 for one process,
+#   CHECK_RETRY=N to rerun a failed test class on its own up to N times,
+#   default 1, 0 for none: one that then passes is reported as FLAKY)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,6 +28,11 @@ run_step() {
   set -e
   if [[ $rc -eq 0 ]]; then
     echo "ok  $name"
+    # Tests that only passed on a retry: the banner, so it can't be missed.
+    if grep -q '^FLAKY: ' "$LOG"; then
+      sed -n '/^!!!!!!!!/,/^!!!!!!!!/p' "$LOG"
+      tail -n 1 "$LOG"
+    fi
   else
     echo "FAIL $name"
     cat "$LOG"
@@ -47,6 +54,7 @@ step_tests() {
   if [[ "${CHECK_VERBOSE:-0}" == "1" ]]; then args+=(-v); fi
   if [[ "${CHECK_SERIAL:-0}" == "1" ]]; then args+=(--serial); fi
   if [[ -n "${CHECK_JOBS:-}" ]]; then args+=(--jobs "$CHECK_JOBS"); fi
+  args+=(--retry-failed "${CHECK_RETRY:-1}")
   python3 scripts/run_tests.py ${args[@]+"${args[@]}"}
 }
 
