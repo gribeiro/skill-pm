@@ -37,6 +37,16 @@ _TS = (OPAQUE, "timestamp")
 _PROJECT = (IDENT, "project name (db.upsert_project)")
 _TASK = (IDENT, "project--slug (db._clean_slug)")
 
+_PROV = {
+    "writer": (OPAQUE, "enum (user, agent)"),
+    "author": (OPAQUE, "enum (kb.AUTHORS)"),
+    "host": (OPAQUE, "enum (kb.HOSTS)"),
+    "task": (IDENT, "a task slug (kb.clean_provenance: db._clean_slug)"),
+    "run": (OPAQUE, "number"),
+    "model": (IDENT, "kb.clean_provenance (check_identifier)"),
+    "commit_sha": (OPAQUE, "7-40 hex characters (kb.clean_provenance)"),
+}
+
 COLUMNS = {
     "comments": {
         "id": _ID, "task_id": _TASK,
@@ -60,6 +70,39 @@ COLUMNS = {
         "item_key": (IDENT, "made from kind and slug (inbox.check_item_key)"),
         "task_id": _TASK, "read_at": _TS, "snoozed_until": _TS,
         "updated": _TS},
+    "kb_attempts": dict(_PROV, **{
+        "id": _ID, "entry_id": _ID, "seq": (OPAQUE, "number"),
+        "change": (TEXT, "kb.add_attempt (writer)"),
+        "rationale": (TEXT, "kb.add_attempt (writer)"),
+        "predicted": (TEXT, "kb.add_attempt (writer)"),
+        "files": (IDENT, "kb.clean_files (check_identifier)"),
+        "created": _TS}),
+    "kb_entries": {
+        "id": _ID, "project": _PROJECT,
+        "slug": (IDENT, "db._clean_slug"),
+        "kind": (OPAQUE, "enum (kb.KINDS)"),
+        "title": (TEXT, "kb.add_entry, edit_entry (writer)"),
+        "summary": (TEXT, "kb.add_entry, edit_entry (writer)"),
+        "body": (TEXT, "kb.add_entry, edit_entry (writer)"),
+        "tags": (IDENT, "kb.clean_tags (db.clean_label)"),
+        "removed": _TS, "created": _TS, "updated": _TS},
+    "kb_history": dict(_PROV, **{
+        "id": _ID, "entry_id": _ID, "action": (OPAQUE, "enum (kb.ACTIONS)"),
+        "before": (TEXT, "kb.add_entry, edit_entry, link_task, unlink_task, "
+                         "remove_entry, restore_entry (writer; values as "
+                         "stored in kb_entries)"),
+        "after": (TEXT, "kb.add_entry, edit_entry, link_task, unlink_task, "
+                        "remove_entry, restore_entry (writer; values as "
+                        "stored in kb_entries)"),
+        "created": _TS}),
+    "kb_links": {
+        "entry_id": _ID, "task": (IDENT, "a task slug (db._clean_slug)"),
+        "created": _TS},
+    "kb_outcomes": dict(_PROV, **{
+        "id": _ID, "attempt_id": _ID,
+        "status": (OPAQUE, "enum (kb.STATUSES)"),
+        "observed": (TEXT, "kb.add_attempt, record_outcome (writer)"),
+        "corrects": _ID, "created": _TS}),
     "milestones": {
         "id": _ID, "project": _PROJECT,
         "name": (TEXT, "milestones.add_milestone, update_milestone (writer)"),
@@ -177,7 +220,9 @@ JSON = {("events", "data"), ("request_messages", "body"),
         ("prefs", "value"), ("models", "options"), ("views", "definition"),
         ("tasks", "labels"), ("triage", "labels"),
         ("requests", "task_slugs"), ("squads", "scope"),
-        ("sprints", "retro")}
+        ("sprints", "retro"), ("kb_entries", "tags"),
+        ("kb_attempts", "files"), ("kb_history", "before"),
+        ("kb_history", "after")}
 
 # Read from git, shown on the board and in pm output: masked on read.
 EXTERNAL = {

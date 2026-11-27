@@ -72,6 +72,12 @@ TABLES = {
     "events": {"project": PROJECT, "task_id": TASK, "data": DATA},
     "sprints": {"project": PROJECT, "milestone_id": KEEP},
     "milestones": {"project": PROJECT},
+    # kb_*.task and kb_links.task hold task slugs, which a rename keeps.
+    "kb_entries": {"project": PROJECT},
+    "kb_attempts": {"entry_id": KEEP},
+    "kb_outcomes": {"attempt_id": KEEP},
+    "kb_links": {"entry_id": KEEP},
+    "kb_history": {"entry_id": KEEP},
     "squads": {"project": PROJECT},
     "comments": {"task_id": TASK},
     "sprint_updates": {"project": PROJECT},
