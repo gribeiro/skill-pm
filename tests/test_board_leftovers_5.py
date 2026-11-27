@@ -310,9 +310,15 @@ class TestReadmeSettingsSections(unittest.TestCase):
         for path in glob.glob(os.path.join(static, "*.js")):
             with open(path, encoding="utf-8") as f:
                 titles.update(re.findall(r'settingsSection\(\{ id: "[a-z-]+", title: "([^"]+)"', f.read()))
-        readme = open(os.path.join(os.path.dirname(static), "..", "README.md"), encoding="utf-8").read()
+        root = os.path.join(os.path.dirname(static), "..")
+        readme = open(os.path.join(root, "README_AGENTS.md"), encoding="utf-8").read()
         words = {4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
-        self.assertIn("has %s sections, each also at `/settings/<section>`" % words[len(titles)], readme)
+        phrase = "has %s sections, each also at `/settings/<section>`" % words[len(titles)]
+        self.assertIn(phrase, readme)
+        # README.md's short Settings line, when it has one, says the same.
+        short = open(os.path.join(root, "README.md"), encoding="utf-8").read()
+        if "sections, each also at" in short:
+            self.assertIn(phrase, short)
         part = readme.split("### Settings", 1)[1].split("\n### ", 1)[0]
         for t in titles:
             self.assertIn("- **%s:**" % t, part)
