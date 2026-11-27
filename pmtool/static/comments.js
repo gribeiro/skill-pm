@@ -241,7 +241,7 @@ function startEdit(li, c) {
   var msg = el("span", "muted small");
   msg.setAttribute("role", "status");
   var row = el("div", "row");
-  row.append(save, cancel, msg);
+  row.append(cancel, save, msg);
   form.append(ta, row);
   body.hidden = acts.hidden = true;
   li.append(form);

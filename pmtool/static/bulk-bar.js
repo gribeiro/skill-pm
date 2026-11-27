@@ -95,7 +95,7 @@ function build() {
   confirmEl.addEventListener("keydown", function (e) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); answer(false); }
   });
-  confirmEl.append(confirmText, confirmOk, no);
+  confirmEl.append(confirmText, no, confirmOk); // confirming action last
   bar.append(countEl, actionsEl, confirmEl);
   menu = el("div", "move-menu bulk-menu");
   menu.id = "bulk-menu";

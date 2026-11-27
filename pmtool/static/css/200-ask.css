@@ -19,9 +19,10 @@ dialog#ask { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32
 .ask select { width: 100%; min-height: 32px; }
 .ask [aria-invalid="true"] { border-color: var(--error); }
 .ask-compose { display: flex; flex-direction: column; gap: var(--space-3); }
-.ask-actions { flex-wrap: wrap; margin-top: 0; }
+/* Actions at the bottom right, primary last; the key hint on the left. */
+.ask-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 0; }
 .ask-actions button { min-height: 32px; padding-inline: var(--space-3); }
-.ask-hint { margin-left: auto; }
+.ask-hint { margin-right: auto; }
 .ask-quote { margin: 0; padding: var(--space-2) var(--space-3); background: var(--lane); border-radius: var(--radius); }
 .ask-quote blockquote { margin: var(--space-0) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; }
 .ask-status { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-3); border-radius: var(--radius); font-weight: var(--weight-semibold); font-size: var(--text-sm); overflow-wrap: anywhere; }
@@ -74,7 +75,7 @@ dialog#ask { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32
 .ask-other { font-size: var(--text-md); padding: var(--space-1-5) var(--space-2); min-height: 32px; margin-left: var(--space-8); width: calc(100% - var(--space-8)); }
 /* Requests: header button and panel (a popover: elevation 3, the menu
    outline). */
-.requests-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; flex: none; }
+.requests-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .requests-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .requests-panel { position: absolute; z-index: var(--z-drawer); top: 100%; right: var(--space-4); width: min(420px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow: auto; background: var(--card); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius-lg); box-shadow: var(--shadow-3); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
 .requests-panel:not([hidden]) { animation: menu-in var(--dur-base) var(--ease-out); }
