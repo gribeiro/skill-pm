@@ -5,8 +5,9 @@ It greets every new task and shows what it did, once per extension point:
 - ``pm hello [NAME]``             a CLI command
 - ``task_add`` events             an event hook, run after the commit
 - ``GET /api/x/hello/greeted``    an API route on the board server
-- ``static/hello.js``             a board module: a card chip and a
-                                  command-menu entry
+- ``static/hello.js``             a board module: a card chip, a
+                                  command-menu entry, keys, and a page
+                                  (/hello) with a header link
 
 Every registration must be declared in ``pm-plugin.json`` (``provides``).
 Guide: docs/plugins/authoring.md.

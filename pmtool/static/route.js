@@ -12,7 +12,7 @@ import { ALL, enc, needsProject, state, ui } from "/state.js";
 // location.pathname with leading slashes collapsed: a page opened at
 // //?project=x has the path "//", and history.replaceState() rejects a
 // "//..." URL (it reads as another host), so URLs are rebuilt from this.
-function pagePath() {
+export function pagePath() {
   return window.location.pathname.replace(/^\/{2,}/, "/");
 }
 
@@ -20,8 +20,15 @@ function pagePath() {
 // view "inbox" (state.view). Called at module load, before initRoute(). The
 // server serves index.html there because it finds the same call in the
 // module (board_assets.page_routes()).
+// Plugin pages (plugin-pages.js) come and go at run time: dropPageRoute()
+// forgets one, pageView() names the view a path is taken by (or null).
 var PAGES = {};
 export function pageRoute(view, path) { PAGES[view] = path; }
+export function dropPageRoute(view) { delete PAGES[view]; }
+export function pageView(path) {
+  for (var v in PAGES) if (PAGES[v] === path) return v;
+  return null;
+}
 
 export function parseRoute() {
   var path = pagePath();

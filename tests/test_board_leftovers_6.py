@@ -378,3 +378,215 @@ class TestMilestoneMoveInChrome(unittest.TestCase):
                 b.wait("%s[1] === %s" % (ROW_NAMES, json.dumps(first)))
                 b.key("Enter")
                 b.wait("%s[0] === %s" % (ROW_NAMES, json.dumps(first)))
+
+
+# ------------------------------------------- plugin pages and header links
+
+from tests.test_plugin_board import BoardPluginTestCase  # noqa: E402
+from tests.test_plugin_cli import PluginCLITestCase  # noqa: E402
+
+PAGE_JS = 'export function mount(board) { board.page({ path: "/stats-x", title: "X", render: function () {} }); }\n'
+
+
+class TestPageManifest(unittest.TestCase):
+    def test_validates_pages(self):
+        from pmtool.plugins import manifest
+        errors, warnings = [], []
+        manifest._check_provides({"pages": ["/ok", "/also-ok", "nope", "/Up", "/a/b", "/ok"]}, "/nowhere",
+                                 errors, warnings)
+        self.assertEqual(len([e for e in errors if "is not a page path" in e]), 3, errors)
+        self.assertIn("provides.pages has duplicates", errors)
+        self.assertEqual(warnings, [])
+
+    def test_builtin_paths(self):
+        from pmtool.plugins import pages
+        b = pages.builtin_paths()
+        for p in ("/", "/inbox", "/insights", "/settings", "/squads", "/squad", "/triage", "/api", "/x", "/css"):
+            self.assertIn(p, b)
+        self.assertNotIn("/hello", b)
+
+    def test_the_example_declares_its_page(self):
+        from pmtool.plugins import manifest, pages
+        m = manifest.load(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       "examples", "plugins", "hello"))
+        self.assertEqual(m.provides["pages"], ["/hello"])
+        self.assertEqual(pages.clashes(m), [])
+        js = open(os.path.join(m.root, "static", "hello.js")).read()
+        self.assertIn('board.page({ path: "/hello", title: "Hello"', js)
+        self.assertIn('board.navLink({ title: "Hello", href: "/hello" })', js)
+
+
+class TestPluginPagesServed(BoardPluginTestCase):
+    """A mounted plugin's declared page serves the board (index.html) like
+    /insights; a page of a plugin that is off, an undeclared one and one
+    that is the board's own path are not (404 / the board's own)."""
+
+    def make(self, name, pages_, enable=True):
+        root = self.plugin(name, provides={"static": ["p.js"], "pages": pages_},
+                           files={"static/p.js": PAGE_JS})
+        if enable:
+            self.enable(root)
+        return root
+
+    def test_served_and_listed(self):
+        resp, body = self.request("GET", "/stats-x")
+        self.assertEqual(resp.status, 404)
+        self.make("pagey", ["/stats-x", "/inbox"])
+        for path in ("/stats-x", "/stats-x/", "/stats-x?project=alpha"):
+            with self.subTest(path=path):
+                resp, body = self.request("GET", path)
+                self.assertEqual(resp.status, 200, body)
+                self.assertTrue(resp.getheader("Content-Type").startswith("text/html"))
+                self.assertIn(b'<nav class="views"', body)
+        self.assertEqual(self.request("GET", "/stats-y")[0].status, 404)
+        self.assertEqual(self.request("GET", "/stats-x/more")[0].status, 404)
+        rows = self.rows()
+        self.assertEqual(rows["pagey"]["pages"], ["/stats-x"])  # /inbox is the board's
+        self.disable("pagey")
+        self.assertEqual(self.request("GET", "/stats-x")[0].status, 404)
+
+    def test_first_plugin_keeps_a_shared_page(self):
+        self.make("aaa", ["/shared"])
+        self.make("bbb", ["/shared", "/own"])
+        rows = self.rows()
+        self.assertEqual((rows["aaa"]["pages"], rows["bbb"]["pages"]), (["/shared"], ["/own"]))
+
+    def test_safe_mode_serves_none(self):
+        self.make("pagey", ["/stats-x"])
+        self.assertEqual(self.request("GET", "/stats-x")[0].status, 200)
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"PM_NO_PLUGINS": "1"}):
+            self.assertEqual(self.request("GET", "/stats-x")[0].status, 404)
+
+
+class TestDoctorPageClash(PluginCLITestCase):
+    def test_clash(self):
+        from tests.test_plugin_support import make_plugin
+        make_plugin(self.user, "pagey", provides={"static": ["p.js"], "pages": ["/inbox", "/mine"]},
+                    files={"static/p.js": PAGE_JS})
+        make_plugin(self.user, "pagez", provides={"static": ["p.js"], "pages": ["/mine"]},
+                    files={"static/p.js": PAGE_JS})
+        self.pmj("enable", "pagey")
+        self.pmj("enable", "pagez")
+        data = self.pmj("doctor", rc=1)
+        clash = sorted(p["message"] for p in data["problems"] if p["kind"] == "page_clash")
+        self.assertEqual(clash, ["page /inbox is the board's own; it is not served (pick another path)",
+                                 "page /mine is also plugin pagey's; pagey keeps it"], data["problems"])
+        rc, out, _ = self.pm("doctor")
+        self.assertIn("problem: pagey (user): page_clash: page /inbox is the board's own", out)
+
+
+class TestPluginPagesStatic(unittest.TestCase):
+    def test_wiring(self):
+        js = read("plugins.js")
+        self.assertIn("page: function (s)", js)
+        self.assertIn("navLink: function (s)", js)
+        self.assertLessEqual(len(js.splitlines()), 400)
+        pp = read("plugin-pages.js")
+        self.assertIn('document.documentElement.classList.toggle("view-plugin"', pp)
+        self.assertIn('"Go to " + str(p.spec.title)', pp)
+        css = board_files.css()
+        self.assertIn("html.view-plugin main .wrap > :not(.plugin-page):not(#plugins-banner)", css)
+        self.assertIn("html.view-plugin #filter-row", css)
+        route = read("route.js")
+        self.assertIn("export function dropPageRoute(view)", route)
+
+
+from tests.test_board_leftovers_4 import BIG_COUNTS, HEADER_ROWS  # noqa: E402
+
+LINK_SHOWN = "(() => { const a = document.querySelector('header.top a.plugin-nav'); return !!(a && a.offsetParent); })()"
+REFIT = "window.dispatchEvent(new Event('resize')), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))"
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestHelloPageInChrome(unittest.TestCase):
+    """The example plugin's page and header link on a real board."""
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        import tempfile
+        from unittest import mock
+        from pmtool.plugins import kernel as kernel_mod
+        home = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, home, True)
+        env = {k: v for k, v in os.environ.items() if k != "PM_NO_PLUGINS"}
+        env["PM_HOME"] = home
+        patch = mock.patch.dict(os.environ, env, clear=True)
+        patch.start()
+        cls.addClassCleanup(patch.stop)
+        kernel_mod.reset()
+        cls.addClassCleanup(kernel_mod.reset)
+        root = os.path.join(home, "plugins", "hello")
+        shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                     "examples", "plugins", "hello"), root,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+        def prepare(conn):
+            from pmtool.plugins import manifest as manifest_mod, state as state_mod
+            os.environ["PM_DB"] = conn.execute("PRAGMA database_list").fetchone()[2]
+            state_mod.enable(conn, manifest_mod.load(root, "user"))
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare)
+
+    def load(self, w, path, touch=False, scheme="light"):
+        b = self.b
+        b.size(w, 900, touch=touch)
+        b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+        b.open(path + ("&" if "?" in path else "?") + "project=demo")
+        b.wait("!!document.querySelector('header.top a.plugin-nav')", 10)
+        b.js(BIG_COUNTS)
+        b.js(REFIT)
+
+    def test_opened_directly(self):
+        b = self.b
+        for w, scheme in ((1440, "light"), (390, "dark")):
+            with self.subTest(width=w):
+                self.load(w, "/hello", scheme=scheme)
+                b.wait("(() => { const s = document.querySelector('.plugin-page[data-plugin=\"hello\"]');"
+                       " return s && !s.hidden && !!s.offsetParent; })()", 10)
+                self.assertEqual(b.js("document.querySelector('.plugin-page h2').textContent"), "Hello")
+                self.assertTrue(b.js("document.title").endswith("Hello · ServicePM"))
+                self.assertTrue(b.js("document.documentElement.classList.contains('view-plugin')"))
+                for sel in ("#board", "#filter-row", "#sprint-strip", ".new-task-fab"):
+                    self.assertFalse(b.js("(() => { const n = document.querySelector(%s); return !!(n && n.offsetParent); })()"
+                                          % json.dumps(sel)), sel)
+                self.assertIn("greeted", b.js("document.querySelector('.plugin-page-body').textContent"))
+                self.assertEqual(b.js(HEADER_ROWS)["overflow"], False)
+                b.shot("hello-page-%d-%s" % (w, scheme))
+
+    def test_link_follows_the_width_rules(self):
+        b = self.b
+        seen = {}
+        for touch in (False, True):
+            for w in (390, 641, 700, 768, 900, 1023, 1024, 1280, 1440, 1600, 1700, 1920):
+                for path in ("/", "/hello", "/squads"):
+                    with self.subTest(touch=touch, width=w, path=path):
+                        self.load(w, path, touch)
+                        rows = b.js(HEADER_ROWS)
+                        b.js("document.querySelectorAll('header.top a.plugin-nav').forEach(a => a.classList.add('plugin-nav-nofit')), 1")
+                        without = b.js(HEADER_ROWS)
+                        b.js(REFIT)
+                        self.assertEqual(rows, b.js(HEADER_ROWS))
+                        self.assertEqual(rows["rows"], without["rows"])  # never a second row
+                        self.assertFalse(rows["overflow"])
+                        seen[(touch, w, path)] = b.js(LINK_SHOWN)
+        # It shows where there is room (wide windows, the tablet fold) and
+        # not on the crowded 1024-1599 px row.
+        self.assertTrue(seen[(False, 1920, "/")], seen)
+        self.assertFalse(seen[(False, 1024, "/")], seen)
+
+    def test_command_menu_and_back(self):
+        b = self.b
+        self.load(1280, "/")
+        b.js("document.activeElement && document.activeElement.blur(), 1")
+        b.js("document.getElementById('cmdk-open').click(), 1")
+        b.wait("!!document.querySelector('dialog[open]')")
+        b.js("(() => { const i = document.querySelector('dialog[open] input'); i.value = 'go to hello';"
+             " i.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()")
+        b.wait("[...document.querySelectorAll('dialog[open] [role=option]')].some(o => o.textContent.includes('Go to Hello'))")
+        b.key("Enter")
+        b.wait("location.pathname === '/hello'")
+        b.wait("document.activeElement && document.activeElement.textContent === 'Hello'")
+        b.js("document.getElementById('nav-board').click(), 1")
+        b.wait("location.pathname === '/' && !document.documentElement.classList.contains('view-plugin')")
+        self.assertTrue(b.js("!!document.getElementById('board').offsetParent"))

@@ -468,6 +468,10 @@ def _is_page_route(path):
             (path[:-1] if path.endswith("/") else path) in \
             board_assets.page_routes():
         return True  # a feature's page (pageRoute() in its module)
+    if "." not in path and path.count("/") <= 2:
+        from pmtool.plugins import pages as plugin_pages
+        if plugin_pages.is_plugin_page(path):
+            return True  # a mounted plugin's page (provides.pages)
     parts = path.split("/")
     if len(parts) in (3, 4) and parts[1] == "settings" and \
             re.match(r"^[a-z]{1,32}$", parts[2]) and parts[3:] in ([], [""]):
