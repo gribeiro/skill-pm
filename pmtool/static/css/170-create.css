@@ -1,27 +1,27 @@
 /* New task (create.js): the dialog, the Backlog lane's "+" and, on a phone,
    a "New task" button at the bottom right. */
-dialog#create { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-4); }
-dialog#create::backdrop { background: var(--backdrop); }
-.create .field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.create .field > label { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
-.create input[type="text"] { font: inherit; font-size: var(--text-md); color: var(--fg); background: var(--card); border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: var(--space-1-5) var(--space-2); width: 100%; min-height: 32px; }
+/* The dialog, its fields and errors: the shared look in 003-overlays.css. */
+/* contrast: error on error-soft text: the discard confirmation */
+/* contrast: accent-fg on accent text: the primary button */
+dialog#create { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.create { gap: var(--space-4); }
+.create .sheet-head + p { margin-top: calc(-1 * var(--space-2)); }
+.create .field > .muted.small { line-height: var(--leading); }
+.create input[type="text"] { font-size: var(--text-md); padding: var(--space-1-5) var(--space-2); width: 100%; min-height: 32px; }
 .create input.mono { font-family: var(--font-mono); font-size: var(--text-sm); }
-.create input[type="text"]:hover, .create textarea:hover { border-color: var(--border-hover); }
-.create textarea::placeholder { color: var(--muted); opacity: 1; }
 .create select { width: 100%; min-height: 32px; }
 .create [aria-invalid="true"] { border-color: var(--danger); }
 .create code { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.create .controls { align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.field-error { margin: 0; font-size: var(--text-xs); color: var(--danger); overflow-wrap: anywhere; }
-.field-error::before { content: "! "; font-weight: var(--weight-bold); }
-.create-confirm { border: var(--border-width) solid var(--danger); background: var(--danger-soft); color: var(--danger); border-radius: var(--radius); padding: var(--space-2) 10px; }
+.create .controls { align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.create-confirm { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius); padding: var(--space-3); }
 .create-confirm p { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-.create-confirm .row { margin-top: var(--space-1-5); }
-.create-actions { flex-wrap: wrap; margin-top: 0; }
+.create-confirm .row { margin-top: var(--space-2); }
+.create-actions { flex-wrap: wrap; margin-top: 0; padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); }
+.create-actions #create-hint { margin-left: auto; }
 /* The primary button: one per dialog or form, the accent fill. */
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: var(--weight-semibold); }
-button.primary:hover { border-color: var(--fg); }
-.create-actions button { min-height: 32px; }
+button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); border-color: var(--fg); }
+.create-actions button { min-height: 32px; padding-inline: var(--space-3); }
 .lane h2:has(> .lane-add) { justify-content: flex-start; align-items: center; }
 .lane h2:has(> .lane-add) > b + span { margin-left: auto; }
 .lane-add { flex: none; min-width: 24px; min-height: 24px; padding: 0 var(--space-1-5); font-size: var(--text-lg); line-height: 1; font-weight: var(--weight-semibold); color: var(--muted); background: transparent; letter-spacing: 0; writing-mode: horizontal-tb; margin-block: -4px; }
