@@ -29,10 +29,13 @@ def _slug_of(project, task_id):
     return task_id[len(prefix):] if task_id.startswith(prefix) else task_id
 
 
-def add_comment(conn, project, slug, body, author="you"):
+def add_comment(conn, project, slug, body, author="you", via=None):
     """Add a comment to task ``slug``; returns it as a dict ``{id, task_id,
     slug, author, body, created, edited}``. KeyError for an unknown
-    project/task; ValueError for a bad author or an empty/oversized body."""
+    project/task; ValueError for a bad author or an empty/oversized body.
+    ``via``: the event kind logged with it that tells the same step
+    (``"triage_duplicate"``), recorded in the ``comment_add`` event so the
+    Activity feed shows one row for the two."""
     check_choice("author", author, AUTHORS)
     body = clean_body("comment body", body, MAX_BODY)
     t = require_task(conn, project, slug)
@@ -42,8 +45,10 @@ def add_comment(conn, project, slug, body, author="you"):
             "INSERT INTO comments (task_id, author, body, created)"
             " VALUES (?, ?, ?, ?)", (t["id"], author, body, ts))
         cid = cur.lastrowid
-        db._log(conn, project, "comment_add", t["id"],
-                {"comment": cid, "author": author, "preview": preview(body)})
+        data = {"comment": cid, "author": author, "preview": preview(body)}
+        if via:
+            data["via"] = via
+        db._log(conn, project, "comment_add", t["id"], data)
     return get_comment(conn, project, cid)
 
 

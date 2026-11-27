@@ -344,7 +344,8 @@ def duplicate(conn, project, item_id, task_slug, by="pm"):
         if item["detail"]:
             body += "\n\n" + item["detail"]
         comment = comments.add_comment(conn, project, t["slug"],
-                                       body[:MAX_BODY], author=by)
+                                       body[:MAX_BODY], author=by,
+                                       via="triage_duplicate")
     with conn:
         _set(conn, item["id"], status="duplicate", task_id=t["id"],
              snoozed_until=None)

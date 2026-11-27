@@ -19,7 +19,9 @@
 //   - update / status: a board edit's own write (via: "board_edit"), told
 //     by the board_edit row logged with it (like the Inbox's _board_caused);
 //   - task_add: a task a triage accept made (via: "triage_accept"), told by
-//     its triage_accept row.
+//     its triage_accept row;
+//   - comment_add: the item's text a triage duplicate copied onto the task
+//     (via: "triage_duplicate"), told by its triage_duplicate row.
 // What always shows: a merged task, a status change, a comment, a failed
 // run, a sprint close; bookkeeping twins of those don't.
 import { eventKind, feature } from "/core.js";
@@ -89,5 +91,6 @@ export function notBoardEditTwin(d) { return d.via !== "board_edit"; }
 eventKind("update", { feed: notBoardEditTwin });
 eventKind("status", { feed: notBoardEditTwin });
 eventKind("task_add", { feed: function (d) { return d.via !== "triage_accept"; } });
+eventKind("comment_add", { feed: function (d) { return d.via !== "triage_duplicate"; } });
 
 feature({ name: "feed-rows", order: 410 });

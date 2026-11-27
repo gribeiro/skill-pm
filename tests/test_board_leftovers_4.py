@@ -195,6 +195,24 @@ class TestFeedTwins(unittest.TestCase):
                                 ev(2, "task_add", {"priority": "P1", "owner": "pm"}, "other")]), [2])
 
 
+    def test_a_triage_duplicate_is_one_row(self):
+        from pmtool import comments, db, triage
+        conn = db.connect(":memory:")
+        self.addCleanup(conn.close)
+        db.upsert_project(conn, "demo")
+        db.add_task(conn, "demo", "orig", "Original")
+        it = triage.add_item(conn, "demo", "Same bug", "Detail.", source="worker")
+        triage.duplicate(conn, "demo", it["id"], "orig")
+        (c,) = [e for e in db.list_events(conn, "demo", limit=10) if e["kind"] == "comment_add"]
+        self.assertEqual(c["data"]["via"], "triage_duplicate")
+        mine = comments.add_comment(conn, "demo", "orig", "A real comment", author="pm")
+        (c2,) = [e for e in db.list_events(conn, "demo", limit=10)
+                 if e["kind"] == "comment_add" and e["data"]["comment"] == mine["id"]]
+        self.assertNotIn("via", c2["data"])
+        self.assertEqual(shown([ev(1, "comment_add", c["data"], "orig"), ev(2, "comment_add", c2["data"], "orig")]),
+                         [2])
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
