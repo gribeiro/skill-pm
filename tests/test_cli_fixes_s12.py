@@ -106,8 +106,40 @@ class RequestCloseRows(CLICase):
         item = self.inbox_item(rid)
         self.assertTrue(item["title"].startswith("Closed by the PM: "),
                         item["title"])
-        self.assertIn("Request %d closed as planned" % rid,
-                      [e["summary"] for e in item["events"]])
+        self.assertNotIn("The PM replied", item["summary"])
+        for e in item["events"]:
+            self.assertNotIn("The PM replied", e["summary"])
+
+    def test_closed_without_a_reply_says_no_reply(self):
+        for status in ("declined", "answered"):
+            rid = self.planned()
+            self.ok(*self.P, "request", "close", str(rid), "--status",
+                    status)
+            item = self.inbox_item(rid)
+            self.assertNotIn("The PM replied", item["summary"])
+            self.assertNotIn("pm_heard", item)
+            v = self.pj("request", "show", str(rid))
+            self.assertEqual((v["phase"], v["pm_heard"], v["pm_replies"]),
+                             ("closed", None, []))
+            row = [r for r in self.pj("request", "list")["requests"]
+                   if r["id"] == rid][0]
+            self.assertEqual((row["pm_heard"], row["pm_replied"]),
+                             (None, False))
+            # The note stays in the thread (pm request show).
+            self.assertIn("pm (", self.ok(*self.P, "request", "show",
+                                          str(rid)))
+            self.assertEqual(len([s for s in self.shown(
+                self.request_events(rid)) if "closed" in s]), 1)
+
+    def test_a_real_reply_still_reads_replied(self):
+        rid = self.planned()
+        self.ok(*self.P, "request", "reply", str(rid), "Next sprint.")
+        self.ok(*self.P, "request", "close", str(rid), "--status", "planned")
+        v = self.pj("request", "show", str(rid))
+        self.assertEqual(v["pm_heard"], "replied")
+        self.assertEqual([m["body"] for m in v["pm_replies"]],
+                         ["Next sprint."])
+        self.assertIn("The PM replied", self.inbox_item(rid)["summary"])
 
     def test_closing_twice_has_two_rows(self):
         rid = self.add("Quiet", "--no-assistant")

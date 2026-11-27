@@ -885,10 +885,12 @@ def _request_heard(conn, project, items, now):
     if not mine:
         return
     waiting = request_waiting.waiting_ids(conn, project)
+    # A reply of the PM's own: pm request close's note is not one.
+    notes = request_waiting.close_note_ids(conn, project)
     replied = {r[0] for r in conn.execute(
-        "SELECT DISTINCT m.request_id FROM request_messages m JOIN requests"
+        "SELECT m.request_id, m.id FROM request_messages m JOIN requests"
         " r ON r.id = m.request_id WHERE r.project = ? AND m.author = 'pm'",
-        (project,))}
+        (project,)) if r[1] not in notes}
     for i in mine:
         try:
             rid = int(i["key"].split(":", 1)[1])

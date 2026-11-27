@@ -84,7 +84,7 @@ def fmt_view(v):
     if v["failure"]:
         out.append("  assistant failed: " + v["failure"]["message"])
     for m in v["messages"]:
-        if m["kind"] == "text":
+        if m["kind"] in ("text", "close"):
             out.append("  %s (%s): %s" % (m["author"], m["created"],
                                           m["body"]))
         elif m["kind"] == "answers":
