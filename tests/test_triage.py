@@ -473,7 +473,7 @@ class TestStatic(unittest.TestCase):
             self.assertRegex(js, r'eventKind\("%s", \{ board: false, '
                              r'sentence:' % kind)
         for text in ('"Go to Triage"', '"Triage"', 'k === "1"', 'k === "2"',
-                     'k === "3"', 'k === "h"', 'k === "t"', "registerCommand",
+                     'k === "3"', 'k === "h"', 'goKey("t", "Triage", openTriage);', "registerCommand",
                      '$("requests-toggle")', "syncChildren"):
             self.assertIn(text, js)
         forms = board_files.read("triage-forms.js")

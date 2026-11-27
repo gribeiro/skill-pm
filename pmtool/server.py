@@ -672,7 +672,7 @@ def _identified(state, info, dbfile):
     return info.get("pid") == pid and _same_db(info.get("db"), dbfile)
 
 
-def _restart(state, info, dbfile, reason):
+def _restart(state, info, dbfile, reason, repo=None):
     """Stop the stale server ``state`` and start a new one on its port."""
     addr, port, pid = state["host"], state["port"], state["pid"]
     if not _identified(state, info, dbfile):
@@ -689,7 +689,9 @@ def _restart(state, info, dbfile, reason):
     deadline = time.monotonic() + STOP_TIMEOUT
     while _port_in_use(addr, port) and time.monotonic() < deadline:
         time.sleep(0.05)
-    new, why = _spawn(addr, port, dbfile)
+    # A restart after a merge (board_refresh) passes no repo: keep the one
+    # the old server was started with.
+    new, why = _spawn(addr, port, dbfile, repo or state.get("repo"))
     if new is None:
         raise cli.PMError("stopped the stale board server (pid %d) but "
                           "could not start a new one on port %d: %s"
@@ -699,15 +701,20 @@ def _restart(state, info, dbfile, reason):
     return new
 
 
-def _spawn(addr, port, dbfile):
-    """Start a detached server; (state, None) or (None, reason)."""
+def _spawn(addr, port, dbfile, repo=None):
+    """Start a detached server; (state, None) or (None, reason).
+
+    ``repo`` (the CLI's ``--repo``, else its cwd) is passed on as the new
+    server's ``--repo``: a detached server can't see the caller's options,
+    and /api/code looks there first for the project's repository."""
     log = os.path.join(state_dir(), LOG_FILE)
     os.makedirs(os.path.dirname(log), exist_ok=True)
     env = dict(os.environ, PM_DB=dbfile)
     with open(log, "w") as logf:
         proc = subprocess.Popen(
-            [sys.executable, BIN_PM, "serve", "--json", "--port", str(port),
-             "--host", addr],
+            [sys.executable, BIN_PM]
+            + (["--repo", os.path.abspath(repo)] if repo else [])
+            + ["serve", "--json", "--port", str(port), "--host", addr],
             stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
             env=env, start_new_session=True, close_fds=True)
     _CHILDREN[proc.pid] = proc
@@ -721,16 +728,20 @@ def _spawn(addr, port, dbfile):
             return None, ("the server exited with status %d; %s: %s"
                           % (proc.returncode, log, tail or "(empty log)"))
         if _healthy(addr, port):
-            return _state_for(proc.pid, addr, port, dbfile), None
+            st = _state_for(proc.pid, addr, port, dbfile)
+            if repo:
+                st["repo"] = os.path.abspath(repo)
+            return st, None
         time.sleep(0.1)
     _terminate(proc.pid)
     return None, ("the server did not answer within %ds; %s: %s"
                   % (START_TIMEOUT, log, _log_tail(log) or "(empty log)"))
 
 
-def ensure_server(host="127.0.0.1", port=8765):
+def ensure_server(host="127.0.0.1", port=8765, repo=None):
     """(state, reused, restart_reason) for a board server on the CLI's DB,
-    starting one if needed.
+    starting one if needed (with ``repo`` as its ``--repo``, see
+    :func:`_spawn`; a reused server keeps the one it was started with).
 
     A running server whose build differs from the code on disk is stopped
     and replaced on the same port; ``restart_reason`` says why (else None).
@@ -747,7 +758,7 @@ def ensure_server(host="127.0.0.1", port=8765):
     state = running_server()
     if state is not None:
         if _same_db(state.get("db"), dbfile):
-            return _reuse_or_restart(state, dbfile)
+            return _reuse_or_restart(state, dbfile, repo)
         raise cli.PMError(
             "a board server for another database (%s) is recorded in %s; "
             "stop it with `pm serve --stop` first"
@@ -760,10 +771,10 @@ def ensure_server(host="127.0.0.1", port=8765):
             adopted = _adopt(addr, p, dbfile)
             if adopted is not None:
                 _write_state(adopted)
-                return _reuse_or_restart(adopted, dbfile)
+                return _reuse_or_restart(adopted, dbfile, repo)
             tried.append(p)
             continue
-        state, why = _spawn(addr, p, dbfile)
+        state, why = _spawn(addr, p, dbfile, repo)
         if state is not None:
             _write_state(state)
             return state, False, None
@@ -774,12 +785,12 @@ def ensure_server(host="127.0.0.1", port=8765):
                       "already in use" % ", ".join(map(str, tried)))
 
 
-def _reuse_or_restart(state, dbfile):
+def _reuse_or_restart(state, dbfile, repo=None):
     info = _info(state["host"], state["port"])
     reason = stale_reason(info)
     if reason is None:
         return state, True, None
-    return _restart(state, info, dbfile, reason), False, reason
+    return _restart(state, info, dbfile, reason, repo), False, reason
 
 
 def _terminate(pid):
@@ -822,7 +833,7 @@ def stop_server():
 
 def cmd_serve(ctx, args):
     if args.ensure:
-        state, reused, reason = ensure_server(args.host, args.port)
+        state, reused, reason = ensure_server(args.host, args.port, ctx.repo)
         if args.open:
             webbrowser.open(state["url"])
         data = {"url": state["url"], "pid": state["pid"],

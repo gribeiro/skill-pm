@@ -48,6 +48,7 @@
 #board[data-hide~="git"] .card .runs:not(:has(> :not(.code))),
 #board[data-hide~="runs"][data-hide~="git"] .card .runs,
 #board[data-hide~="waits"] .card .meta > .waits,
+#board[data-hide~="comments"] .card .meta > .comment-chip,
 #board[data-hide~="time"] .card .meta > [data-ts] { display: none; }
 
 /* ------------------------------------------------------------ density */

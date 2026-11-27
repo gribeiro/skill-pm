@@ -1,6 +1,6 @@
-"""Quiet event kinds (feed-quiet-prefs).
+"""Quiet event kinds (feed-quiet-prefs, feed-noise-2).
 
-Preference writes, inbox read state and favourites order are logged like
+Preference writes, inbox read state, saved views and favourites are logged like
 every write but are settings noise: feed-quiet.js registers them with
 eventKind(k, { quiet: true }), so the Activity feed shows no row for them
 (the server skips them for the feed's first page) and the poll refetches
@@ -48,13 +48,18 @@ class TestClassification(unittest.TestCase):
     def test_settings_noise_is_declared_quiet(self):
         quiet = declared("quiet: true")
         kinds = literal_kinds()
-        noise = {k for k in kinds if re.match(r"^(pref|inbox)_", k)} | {"favourite_move"}
-        self.assertIn("pref_set", noise)
-        self.assertIn("inbox_seen", noise)
+        # The allowlist: preferences, inbox read state, saved views and
+        # favourites (feed-noise-2), and the manual card order (task_rank,
+        # once task-manual-order logs it).
+        noise = {k for k in kinds if re.match(r"^(pref|inbox|view|favourite)_", k)}
+        noise |= {"task_rank"} & kinds
+        for k in ("pref_set", "inbox_seen", "view_add", "view_update", "view_delete",
+                  "favourite_add", "favourite_move", "favourite_remove"):
+            self.assertIn(k, noise)
         self.assertEqual(noise - quiet, set())
         # Only those, and a manual-order move (manual-order.js applies its
         # rank itself): real activity keeps its feed row.
-        self.assertEqual(quiet - noise, {"task_rank"})
+        self.assertLessEqual(quiet - noise, {"task_rank"})
 
     def test_request_kinds_stay_off_the_board(self):
         off = declared("board: false")

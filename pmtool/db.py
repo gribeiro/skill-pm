@@ -814,7 +814,11 @@ def list_tasks(conn, project=None, status=None, labels=None):
     return out
 
 
-def update_task(conn, project, slug, **fields):
+def update_task(conn, project, slug, on_change=None, **fields):
+    """Change a task's fields and log its status/update event.
+    ``on_change(conn, task_id, changes)``: called inside the same
+    transaction when something changed (``changes``: ``{field: {old,
+    new}}``), e.g. to log a second event that must commit with the edit."""
     unknown = set(fields) - set(TASK_FIELDS)
     if unknown:
         raise ValueError("unknown task field(s): %s"
@@ -870,6 +874,8 @@ def update_task(conn, project, slug, **fields):
             _log(conn, project, "status", tid, data)
         else:
             _log(conn, project, "update", tid, {"changes": changes})
+        if on_change is not None:
+            on_change(conn, tid, changes)
     return get_task(conn, project, slug)
 
 
@@ -932,10 +938,10 @@ def ready_tasks(conn, project, sprint=None, squad=None, labels=None):
     # Priority first; the manual order (v10 rank) breaks ties.
     out.sort(key=lambda t: (_PRI_INDEX.get(t["priority"], 3),
                             t.get("rank", 0)))
-    # A parent with open sub-tasks isn't startable: the sub-tasks are the work.
+    # A parent isn't startable: while sub-tasks are open they are the work,
+    # and once they are all done it is ready to close (pm status), not work.
     return [t for t in out if not waiting_on_integration(conn, project, t)
-            and not (t.get("progress") and t["progress"]["done"]
-                     < t["progress"]["total"])]
+            and not t.get("progress")]
 
 
 def _event_data(raw):

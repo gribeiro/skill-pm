@@ -867,9 +867,17 @@ def cmd_next(ctx, args):
     if waiting:
         text += "\nwaiting on integration: " + ", ".join(
             "%s (%s)" % (k, ", ".join(v)) for k, v in waiting.items())
+    # Parents whose sub-tasks are all done: close them, don't start them.
+    to_close = relations.ready_to_close([
+        t for t in db.list_tasks(ctx.conn, ctx.project)
+        if (name is None or t["sprint"] == name)
+        and _in_squad_filter(t, squad) and db.has_labels(t, labels)])
+    if to_close:
+        text += "\nready to close (all sub-tasks done): " + ", ".join(to_close)
     return {"project": ctx.project, "sprint": _sprint_brief(sprint),
             "squad": squad, "labels": labels, "tasks": tasks,
-            "waiting_on_integration": waiting}, text
+            "waiting_on_integration": waiting,
+            "ready_to_close": to_close}, text
 
 
 def _status_data(ctx, args=None):
@@ -912,13 +920,17 @@ def _needs_rank(t):
             t["project"], t["slug"])
 
 
-def _status_all_data(ctx):
+def _status_all_data(ctx, archived=False):
     conn = ctx.conn
     totals = {s: 0 for s in STATUS_ORDER}
     needs_you, escalations, projects, quiet = [], [], [], []
+    n_archived = 0
     for proj in db.list_projects(conn):
         name = proj["name"]
-        tasks = db.list_tasks(conn, name)
+        # Like pm status: archived done tasks are left out unless asked for.
+        tasks, n_arch = archive.select(conn, db.list_tasks(conn, name),
+                                       "1" if archived else "0")
+        n_archived += n_arch
         counts = {s: 0 for s in STATUS_ORDER}
         for t in tasks:
             counts[t["status"]] += 1
@@ -932,15 +944,19 @@ def _status_all_data(ctx):
             continue
         projects.append({
             "name": name, "counts": counts, "open_total": open_total,
-            "needs_you": len(mine),
-            "ready": [t["slug"] for t in db.ready_tasks(conn, name)]})
+            "needs_you": len(mine), "archived": n_arch,
+            "ready": [t["slug"] for t in db.ready_tasks(conn, name)],
+            "ready_to_close": relations.ready_to_close(tasks)})
     projects.sort(key=lambda p: (-p["needs_you"],
                                  -p["counts"]["in_progress"], p["name"]))
     needs_you.sort(key=_needs_rank)
     escalations.sort(key=_needs_rank)
-    return {"all": True, "order": list(STATUS_ORDER), "totals": totals,
-            "needs_you": needs_you, "escalations": escalations,
-            "projects": projects, "quiet": quiet}
+    out = {"all": True, "order": list(STATUS_ORDER), "totals": totals,
+           "needs_you": needs_you, "escalations": escalations,
+           "projects": projects, "quiet": quiet}
+    if n_archived:
+        out["archived"] = n_archived  # done tasks left out of the counts
+    return out
 
 
 def _fmt_counts(c):
@@ -953,7 +969,7 @@ def _cmd_status_all(ctx, args):
         raise PMError("--all cannot be combined with --project")
     if getattr(args, "sprint", None) is not None:
         raise PMError("--all cannot be combined with --sprint")
-    data = _status_all_data(ctx)
+    data = _status_all_data(ctx, getattr(args, "archived", False))
     nproj = len(data["projects"]) + len(data["quiet"])
     if nproj == 0:
         return data, "all projects: no projects in the DB"
@@ -972,10 +988,17 @@ def _cmd_status_all(ctx, args):
         lines.append("Escalations (waiting on the PM): " + ", ".join(
             "%s/%s" % (t["project"], t["slug"]) for t in data["escalations"]))
     for p in data["projects"]:
-        lines.append("%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
-                                           len(p["ready"])))
+        line = "%s: %s; %d ready" % (p["name"], _fmt_counts(p["counts"]),
+                                     len(p["ready"]))
+        if p["ready_to_close"]:
+            line += "; ready to close: " + ", ".join(p["ready_to_close"])
+        lines.append(line)
     if data["quiet"]:
         lines.append("Quiet: " + ", ".join(data["quiet"]))
+    if data.get("archived") and not getattr(args, "archived", False):
+        n = data["archived"]
+        lines.append("Archived: %d done task%s left out (pm status --all "
+                     "--archived counts them)" % (n, "" if n == 1 else "s"))
     return data, "\n".join(lines)
 
 
@@ -1473,7 +1496,7 @@ def _merge_into_base(ctx, args, t):
               "seconds": r["tests"]["seconds"]} if r["tests"] else None)
     db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
         "branch": branch, "base": base, "merge_sha": r["merge_sha"],
-        "head_before": r["head_before"], "tests": tests,
+        "head_before": r["head_before"], "tests": tests, "repo": root,
         "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
         "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
     push = None
