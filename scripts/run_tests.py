@@ -458,6 +458,12 @@ def report(results, wall, jobs, args, names, flaky=()):
             print(f"        {err}")
             print(f"        {triage_line(test_id, err)}")
         print(f"Logged to {FLAKY_LOG} (scripts/run_tests.py --flaky).")
+        # Machine-readable, one per test (pmtool/flaky.py's convention;
+        # pm merge files them in triage). Inside the banner, which is what
+        # scripts/check.sh prints of a passing run.
+        for test_id, err, _ in entries:
+            print(f"FLAKY: {' '.join(test_id.split())} :: "
+                  f"{' '.join(err.split())}")
         print(bar)
 
     if not names and not args.serial:

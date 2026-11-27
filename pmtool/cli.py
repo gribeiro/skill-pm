@@ -1518,6 +1518,12 @@ def _merge_into_base(ctx, args, t):
     if push and push["pushed"]:
         lines.append("pushed %s to %s" % (base, push["remote"]))
     lines += ["warning: " + w for w in r["warnings"]]
+    from pmtool import flaky
+    flaky.report(ctx, args, data, lines,
+                 r["tests"]["output"] if r["tests"] else "",
+                 "pm merge %s (%s into %s, %s)" % (t["slug"], branch, base,
+                                                   short),
+                 from_task=t["slug"])
     return data, "\n".join(lines)
 
 
@@ -1609,8 +1615,9 @@ def register_git(sub):
     m.add_argument("--into", metavar="squad/NAME",
                    help="merge into a squad's integration branch (in its "
                         "own worktree) instead of the base; never pushed")
-    from pmtool import merge_train
+    from pmtool import flaky, merge_train
     merge_train.add_wait_arg(m)
+    flaky.add_no_triage_arg(m)
     rc = add_command(sub, "recover", cmd_recover,
                      "check in_progress tasks after an interruption")
     rc.add_argument("--apply", action="store_true",
