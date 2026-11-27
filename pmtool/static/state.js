@@ -79,6 +79,8 @@ export function feature(spec) {
 // module's onEvents still sees it, e.g. requests.js refreshes its panel).
 // quiet: true means board: false and no Activity feed row either (settings
 // noise such as preference writes); it stays in the event log and pm log.
+// feed: function (d, ev) returning false keeps that one event out of the
+// Activity feed (not the task sheet), e.g. the second event of a pair.
 // Calls for the same kind merge, so one module can mark another's kind.
 var EVENT_KINDS = {};
 
@@ -95,6 +97,12 @@ export function offBoard(kind) {
 // The kinds registered quiet, sorted (feed.js asks the server to skip them).
 export function quietKinds() {
   return Object.keys(EVENT_KINDS).filter(function (k) { return EVENT_KINDS[k].quiet; }).sort();
+}
+
+// The task route's "&skip=<quiet kinds>" (the sheet lists no quiet events).
+export function quietSkip() {
+  var q = quietKinds();
+  return q.length ? "&skip=" + encodeURIComponent(q.join(",")) : "";
 }
 
 export function eventKindSpec(kind) {

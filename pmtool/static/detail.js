@@ -4,6 +4,7 @@ import {
   enc, feature, findTask, isEscalation, needsYou, showNotice, state, ui, when
 } from "/core.js";
 import { ESCALATION_TITLE, needsReason, reasonKey } from "/needs.js";
+import { quietSkip } from "/state.js";
 import { isAlert, sentence } from "/feed.js";
 import { isRunEvent, showRuns } from "/runs.js";
 import { renderDeps } from "/deps.js";
@@ -100,7 +101,7 @@ export function fetchDetail() {
   var t = id && findTask(id);
   if (!t) return Promise.resolve();
   var limit = eventsLimit;
-  var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit;
+  var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit + quietSkip();
   return api("GET", path).then(function (data) { applyDetail(id, limit, data); }, function (err) {
     if (state.openId !== id) return;
     if (err.status === 404) { taskGone(true); return; }

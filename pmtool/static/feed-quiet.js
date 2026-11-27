@@ -1,5 +1,6 @@
 // PM local board: event kinds that are settings noise or belong to a panel.
-// Quiet kinds (preference writes, inbox read state, favourites order) show
+// Quiet kinds (preference writes, inbox read state, saved views and
+// favourites: views.js and favourites.js refresh their own menus) show
 // no Activity feed row and refetch nothing; they stay in the event log and
 // in `pm log`, and modules that care (display.js) still see them in
 // onEvents. Request kinds keep their feed sentences but don't refetch the
@@ -17,7 +18,12 @@ eventKind("inbox_unread", { quiet: true });
 eventKind("inbox_snooze", { quiet: true });
 eventKind("inbox_clear", { quiet: true });
 eventKind("inbox_seen", { quiet: true });
+eventKind("view_add", { quiet: true });
+eventKind("view_update", { quiet: true });
+eventKind("view_delete", { quiet: true });
+eventKind("favourite_add", { quiet: true });
 eventKind("favourite_move", { quiet: true });
+eventKind("favourite_remove", { quiet: true });
 
 eventKind("request_add", { board: false });
 eventKind("request_update", { board: false });

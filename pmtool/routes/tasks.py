@@ -41,9 +41,10 @@ def list_tasks(req):
     return data
 
 
-@route("GET", "tasks/<project>/<slug>", query="events=", doc="""task (with
+@route("GET", "tasks/<project>/<slug>", query="events=&skip=", doc="""task (with
        ``archived``, as POST answers too) + its
-       newest ``events`` (default 20, max 200; larger is clamped),
+       newest ``events`` (default 20, max 200; larger is clamped; ``skip``:
+       kinds to leave out, comma-separated, as for ``/api/events``),
        ``events_more`` (true if older ones exist), ``runs``
        (``runs.list_runs``, oldest first) and ``run_summary``
        (``runs.summary``)""")
@@ -52,8 +53,9 @@ def get_task(req):
     t = require_task(req.conn, project, slug)
     limit = min(int_param(req.query, "events", TASK_EVENTS_LIMIT, 1),
                 TASK_EVENTS_MAX_LIMIT)
+    skip = [k for k in (req.query.get("skip") or "").split(",") if k][:100]
     events = db.list_events(req.conn, project, task_id=t["id"],
-                            limit=limit + 1)
+                            limit=limit + 1, skip_kinds=skip)
     comments.add_counts(req.conn, [t])
     archive.mark(req.conn, [t])
     return {"task": t, "events": events[:limit],

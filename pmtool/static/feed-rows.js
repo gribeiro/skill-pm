@@ -1,0 +1,82 @@
+// PM local board: which events get their own Activity feed row. Each kind
+// here keeps its sentence (and its board refetch); eventKind(k, { feed })
+// returns false for the events that would repeat a row next to them, so
+// feed.js (inFeed) leaves just those out. The task sheet still lists a
+// task's own events, and `pm log` has all of them.
+//   - relation_add / relation_remove: logged on both tasks of a link; the
+//     feed keeps one: the duplicate's side, or for "related" the side with
+//     the smaller slug (so older events pair up too);
+//   - request_update / request_message: one row per meaningful step (asked,
+//     the assistant asked you, filed tasks or answered or left notes, failed,
+//     the PM replied, closed or reopened), not the run bookkeeping (status
+//     working, pid, session, cost), the reply field next to the PM's own
+//     message, the "result" message next to its status change, or your
+//     answers (the assistant's next step is the row);
+//   - run_transcript: told by the run_start / run_finish next to it;
+//   - squad: a lead's pid/session/running/stopped bookkeeping, told by its
+//     squad_launch / squad_resume / squad_exit / squad_stop;
+//   - project: a settings save that changed nothing.
+import { eventKind, feature } from "/core.js";
+
+function slugOf(ev) {
+  var pre = ev.project + "--", s = String(ev.task_id || "");
+  return s.indexOf(pre) === 0 ? s.slice(pre.length) : s;
+}
+
+export function firstOfPair(d, ev) {
+  if (d.kind === "duplicate") return d.role !== "original";
+  return !d.other || slugOf(ev) < String(d.other);
+}
+
+function tasks(k) { return k + " task" + (k === 1 ? "" : "s"); }
+
+// A request_update's feed sentence, or null when it gets no row.
+export function requestUpdateText(d) {
+  var c = d.changes && typeof d.changes === "object" ? d.changes : {};
+  var st = c.status, r = d.request, t = c.task_slugs;
+  var k = t ? ((t["new"] || []).length - (t.old || []).length) : 0;
+  if (st && st.old === "working") {
+    if (c.pid) return null; // a failed run: its "failed" message is the row
+    if (k > 0) return ["The PM assistant filed " + tasks(k) + " for request " + r];
+    if (st["new"] === "answered") return ["The PM assistant answered request " + r];
+    return ["The PM assistant left notes for the PM on request " + r];
+  }
+  if (st && st["new"] !== "working") {
+    if (st["new"] === "new") return ["Request " + r + " reopened"];
+    return ["Request " + r + " closed" + (st["new"] === "declined" ? "" : " as " + st["new"]) +
+            (k > 0 ? ", " + tasks(k) + " linked" : "")];
+  }
+  if (!st && k > 0) return [tasks(k) + " linked to request " + r];
+  return null;
+}
+
+// "questions", "result", "failed", "answers", "undo" or "" (a plain message).
+export function requestMessageKind(d) {
+  return (String(d.preview || "").match(/"kind": "(\w+)"/) || [])[1] || "";
+}
+
+var LEAD = { lead_pid: 1, lead_session: 1, status: 1 };
+export function squadFeedRow(d) {
+  var c = d.changes && typeof d.changes === "object" ? d.changes : null;
+  if (d.action !== "update" || !c) return true;
+  var keys = Object.keys(c);
+  if (!keys.length || keys.some(function (k) { return !LEAD[k]; })) return true;
+  var st = c.status || {};
+  return !(c.lead_pid || (st.old === "running" && st["new"] === "stopped"));
+}
+
+export function projectFeedRow(d) {
+  return !(d.action === "update" && d.changes && !Object.keys(d.changes).length);
+}
+
+eventKind("relation_add", { feed: firstOfPair });
+eventKind("relation_remove", { feed: firstOfPair });
+eventKind("request_update", { feed: function (d) { return !!requestUpdateText(d); } });
+eventKind("request_message", { feed: function (d) {
+  return !/^(result|answers)$/.test(requestMessageKind(d));
+} });
+eventKind("run_transcript", { feed: function () { return false; } });
+eventKind("squad", { feed: squadFeedRow });
+eventKind("project", { feed: projectFeedRow });
+
+feature({ name: "feed-rows", order: 410 });
