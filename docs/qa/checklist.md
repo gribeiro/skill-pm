@@ -156,6 +156,9 @@ free port.
         characters, provider formats, identifiers, over-masking on repo
         text; `scripts/qa/s13_security_lib.py`,
         `scripts/qa/s13_security_strict.py`);
+      - since Sprint 14, the four modules of the Sprint 14 section below
+        (`test_cli_sprint14.py`, `test_board_s14.py`, `test_hosts_s14.py`,
+        `test_security_s14.py`) and `test_board_scroll_bottom.py`;
       - **write token** (since mask-gaps-s11-b, merged 2e6bb7b): every board
         API write (any method but GET under `/api/`, plugin routes too) needs
         the page's token in `X-PM-Token`, else 403 with
@@ -211,3 +214,44 @@ free port.
       verified, so the next sprint re-runs them.
 - [ ] QA never fixes product code: anything outside `tests/qa/`,
       `docs/qa/` and `scripts/qa/` is a bug task, not a commit.
+
+## 8. Since Sprint 14
+
+- [ ] **Simple view matrix** (`tests/qa/test_board_s14.py`, helpers
+      `scripts/qa/s14_board_lib.py`): Simple view on and off at 390, 768,
+      1024, 1440 and 1920 px in both themes; every entry point (button,
+      M, command menu, Settings > Board); every Display option set before
+      and changed during; saved views and filters; the example plugin
+      `hello` and the QA plugin `qa-panels` on and off; reload (no flash);
+      turning it off gives the board back "exactly as it was"
+      (`full_sig()`); Tab never reaches a hidden control. The server runs
+      on port 8937: never run the module twice at once.
+- [ ] **Planner mode with the fake assistant** (`tests/qa/test_cli_sprint14.py`,
+      `scripts/qa/s14_cli_lib.py`, `scripts/qa/s14_fake_goal.py`):
+      `tests/fake_assistant.py` as `claude` on a temp DB, `pm request add`
+      with a `[goal]`, the PM's SKILL.md steps (ack, `pm sprint add`, tasks,
+      reply, `pm request close --status planned --sprint`), then `pm status
+      --json` (`requests_waiting_on_pm`, `goals_to_plan`), `pm request show
+      --json` (`plan`), the board's request card and Inbox; malformed goal
+      results from the QA fake; Undo before and after a plan; `pm sprint
+      delete` (CLI and API).
+- [ ] **install.sh per flag against a temp HOME** (`tests/qa/test_hosts_s14.py`,
+      `scripts/qa/s14_hosts_lib.py` `InstallBox`): no flag, each of
+      `--claude`, `--codex`, `--antigravity`, every combination, re-runs,
+      `--help`, unknown options, existing folders (backups), dangling
+      links; only with `HOME` a temp folder and a system `PATH`, the real
+      home's install folders compared before and after. Never run it with
+      the real HOME, or with `HOME` empty (triage #65).
+- [ ] **Host markers in masking and plugin trust** (`test_hosts_s14.py`):
+      `PM_AGENT`, `CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID`, each
+      as a real value, `1`, `0`, blank, `false`, empty and unset, alone and
+      combined: masking of `pm task add --detail` at a terminal, `pm plugin
+      add/enable` and `pm hooks add` refused, host variables dropped from
+      child processes. A new host marker needs a row here.
+- [ ] **Security** (`tests/qa/test_security_s14.py`): usage errors of
+      every parser never echo a value; new variants of the last sprint's
+      masking bugs; generated passwords in 9 forms; any new transcript
+      format (Antigravity `transcript.jsonl`) planted and searched
+      everywhere. The masker's documented exemptions (a value starting
+      with `/`, `.` or `~`; a dotted name) are limits by PM decision: skip
+      and count them, don't file them.
