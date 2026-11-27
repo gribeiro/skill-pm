@@ -30,3 +30,16 @@ header.top .bar > label.filter[for="project"] .combo { font-size: var(--text-sm)
 @media (pointer: coarse) and (min-width: 1024px) and (max-width: 1279px) {
   header.top .bar > label.filter:is([for="project"], #squad-wrap) .combo { max-width: 8rem; }
 }
+
+/* The search row from 641 px until one line holds it (about 840 px with a
+   mouse, 900 px on a touch screen, measured with the widest owner chips and
+   "Any label"): two deliberate lines instead of a ragged wrap that left
+   "Any label" and Display alone on the second. Line one: the Views button
+   and the search box, which takes the rest; line two: the chips, Label,
+   the count and Clear, and Display at its end. The DOM order is kept, so
+   the focus order is the visual one. */
+@media (min-width: 641px) and (max-width: 839px), (pointer: coarse) and (min-width: 641px) and (max-width: 899px) {
+  header.top .filter-row::before { content: ""; order: 1; flex: 0 0 100%; height: 0; }
+  header.top .filter-row > :not(.views-ctl, #filter-q, .sr-only) { order: 2; }
+  header.top .filter-row #filter-q { flex: 1 1 12rem; width: auto; }
+}

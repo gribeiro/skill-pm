@@ -583,5 +583,43 @@ class TestDisclosureFocusOrderInChrome(unittest.TestCase):
                " return all.indexOf(document.getElementById('project')) > all.indexOf(document.getElementById('filters-toggle')); })()")
 
 
+# ------------------------------- tablet header 3: the search row at 641-1023
+
+ROW_LINES = """(() => { const r = document.getElementById('filter-row');
+  const kids = [...r.children].filter(n => n.offsetParent && n.getBoundingClientRect().width > 2);
+  const lines = [];
+  kids.forEach(n => { const b = n.getBoundingClientRect(), c = (b.top + b.bottom) / 2;
+    let l = lines.find(x => Math.abs(x.c - c) < 14); if (!l) lines.push(l = { c: c, ids: [] }); l.ids.push(n.id || n.className); });
+  lines.sort((a, b) => a.c - b.c);
+  return { lines: lines.map(l => l.ids), overflow: document.documentElement.scrollWidth > innerWidth }; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSearchRowInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def test_lines(self):
+        b = self.b
+        for touch, w, two in ((False, 641, True), (False, 700, True), (False, 767, True), (False, 839, True),
+                              (False, 840, False), (False, 1023, False),
+                              (True, 641, True), (True, 768, True), (True, 899, True), (True, 900, False),
+                              (True, 1023, False)):
+            with self.subTest(touch=touch, width=w):
+                b.size(w, 800, touch=touch)
+                b.open("/?project=demo")
+                got = b.js(ROW_LINES)
+                self.assertFalse(got["overflow"])
+                if two:
+                    self.assertEqual(got["lines"][0], ["views-ctl", "filter-q"], got)
+                    self.assertEqual(len(got["lines"]), 2, got)
+                    self.assertEqual(got["lines"][1][-1], "display-btn", got)
+                else:
+                    self.assertEqual(len(got["lines"]), 1, got)
+                if w in (641, 767):
+                    b.shot("search-row-%s-%d" % ("touch" if touch else "mouse", w))
+
+
 if __name__ == "__main__":
     unittest.main()
