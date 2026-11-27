@@ -94,6 +94,14 @@ function fillList(force) {
       var acts = el("div", "views-acts"), save = button("views-act", "Save current view…");
       save.dataset.key = "a:save";
       save.addEventListener("click", function () { show("save"); });
+      // Update view: also here, for a search row too narrow for its link
+      // (css/620-leftovers-s13.css hides the links below 1440 px).
+      if (!currentView().builtin && isModified()) {
+        var upd = button("views-act", "Update view");
+        upd.dataset.key = "a:update";
+        upd.addEventListener("click", function () { close(true); doUpdate(); });
+        acts.append(upd);
+      }
       acts.append(save);
       if (saved.length) {
         var man = button("views-act", "Manage views");

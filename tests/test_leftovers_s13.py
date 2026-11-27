@@ -358,3 +358,79 @@ class TestBulkSprintMenuGroupsInChrome(unittest.TestCase):
         self.assertNotIn("group", kinds)
         self.assertEqual(kinds[1:], ["menuitemradio"] * (len(kinds) - 1))
         b.key("Escape")
+
+
+# ------------------- the search row with every filter on (one line from 840)
+
+WORST_VIEW = "Release blockers for the web team"
+SEARCH_ROW = """(() => { const r = document.getElementById('filter-row');
+  const kids = [...r.children].filter(n => n.offsetParent && n.getBoundingClientRect().width > 2);
+  const lines = [];
+  kids.forEach(n => { const b = n.getBoundingClientRect(), c = (b.top + b.bottom) / 2;
+    let l = lines.find(x => Math.abs(x.c - c) < 14); if (!l) lines.push(l = { c: c, ids: [] }); l.ids.push(n.id || n.className.split(' ')[0]); });
+  lines.sort((a, b) => a.c - b.c);
+  const links = [...document.querySelectorAll('.views-update, .views-new')].filter(n => n.offsetParent).length;
+  const right = Math.max(...kids.map(n => n.getBoundingClientRect().right));
+  return { lines: lines.map(l => l.ids), links: links, right: right, mod: document.querySelector('.views-btn').classList.contains('is-mod'),
+           count: document.getElementById('filter-count').textContent, wordsShown: [...document.querySelectorAll('.filter-count-word, .filter-clear-word')].map(n => n.getBoundingClientRect().width > 1),
+           clear: document.getElementById('filter-clear').textContent,
+           overflow: document.documentElement.scrollWidth > innerWidth }; })()"""
+
+
+def prepare_worst_row(conn):
+    from pmtool import views
+    from tests.test_board_fixes_s12 import prepare_long_label
+    prepare_long_label(conn)
+    views.add_view(conn, "demo", WORST_VIEW, {"pri": ["P0"]})
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSearchRowEveryFilterInChrome(unittest.TestCase):
+    """A modified saved view with a long name, the longest label picked and
+    every chip pressed: the search row is one line from 840 px (900 on
+    touch), two from 641, never overflowing. Below 1440 px Update view and
+    Save as new are in the Views menu; below 1280 the count reads "X of Y"
+    and Clear filters "Clear" (whole for screen readers)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare_worst_row)
+
+    def worst(self, w, touch):
+        from tests.test_board_fixes_s12 import LONG_LABEL
+        b = self.b
+        b.size(w, 900, touch=touch)
+        b.open("/?project=demo&view=" + WORST_VIEW)
+        b.wait("!document.getElementById('filter-label-wrap').hidden && !!document.querySelector('.views-btn')")
+        b.js("""(() => { for (const c of document.querySelectorAll('#filter-row .chip')) if (c.getAttribute('aria-pressed') !== 'true') c.click();
+          const s = document.getElementById('filter-label'); s.value = %s; s.dispatchEvent(new Event('change', {bubbles: true})); return 1; })()"""
+             % json.dumps(LONG_LABEL))
+        b.wait("!document.getElementById('filter-count').hidden && document.querySelector('.views-btn').classList.contains('is-mod')")
+        time.sleep(0.15)
+        return b.js(SEARCH_ROW)
+
+    def test_sweep(self):
+        bad = {}
+        for touch, one_from in ((False, 840), (True, 900)):
+            for w in (641, 700, 767, 768, 800, 839, 840, 860, 899, 900, 904, 944, 1000, 1023, 1024,
+                      1100, 1279, 1280, 1360, 1439, 1440):
+                r = self.worst(w, touch)
+                want = 1 if w >= one_from else 2
+                ok = (len(r["lines"]) == want and not r["overflow"] and r["right"] <= w + 1 and r["mod"]
+                      and r["links"] == (2 if w >= 1440 else 0)
+                      and r["count"] == "Showing 0 of 5" and r["clear"] == "Clear filters"
+                      and r["wordsShown"] == [w >= 1280] * 2)
+                if not ok:
+                    bad[(w, touch)] = r
+                if (w, touch) in ((641, False), (840, False), (904, False), (1440, False), (900, True)):
+                    self.b.shot("search-row-worst-%s-%d" % ("touch" if touch else "mouse", w))
+        self.assertEqual(bad, {}, "\n".join("%r: %r" % kv for kv in sorted(bad.items())))
+
+    def test_update_view_in_the_menu(self):
+        b = self.b
+        self.worst(1024, False)
+        b.js("document.getElementById('views-btn').click(), 1")
+        b.wait("!!document.querySelector('#views-pop [data-key=\"a:update\"]')")
+        acts = b.js("[...document.querySelectorAll('#views-pop .views-act')].map(n => n.textContent)")
+        self.assertEqual(acts[:2], ["Update view", "Save current view…"])
+        b.key("Escape")

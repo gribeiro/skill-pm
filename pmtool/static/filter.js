@@ -148,7 +148,14 @@ export function renderFilters() {
   if (state.needsOnly) base = base.filter(needsYou);
   var shown = base.filter(taskMatches).length;
   var text = "Showing " + shown + " of " + base.length;
-  if (count.textContent !== text) { count.textContent = text; sayLater(); }
+  if (count.textContent === text) return;
+  // "Showing " in its own span: a narrow search row shows only "X of Y"
+  // (css/620-leftovers-s13.css), screen readers still hear it.
+  var word = document.createElement("span");
+  word.className = "filter-count-word";
+  word.textContent = "Showing ";
+  count.replaceChildren(word, shown + " of " + base.length);
+  sayLater();
 }
 
 // The Label select: "Any" plus every label on the loaded tasks, and the
