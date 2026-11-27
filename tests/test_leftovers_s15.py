@@ -188,9 +188,10 @@ class TestSimpleViewAnchorsWired(unittest.TestCase):
 
     def test_anchor_for_is_used(self):
         self.assertIn("export function anchorFor(", read("simple-view.js"))
+        self.assertIn("ui.anchorFor = anchorFor;", read("simple-view.js"))
         for f in ("display-ui.js", "views-menu.js", "requests.js"):
             with self.subTest(f=f):
-                self.assertIn("anchorFor(btn)", read(f))
+                self.assertIn("ui.anchorFor ? ui.anchorFor(", read(f))
 
     def test_requests_panel_shows_while_open(self):
         css = read("css/680-simple-view-popovers.css")
@@ -532,6 +533,63 @@ class TestSprintGoneInChrome(unittest.TestCase):
         # Another sprint ends it; a stale link to a missing sprint still falls back.
         b.open("/?project=demo&d=sp:Nowhere")
         self.assertNotEqual(b.js("document.getElementById('sprint').value"), "s:Nowhere")
+
+
+# ------------------------------------------------------------ Undo of a plan whose sprint stays
+
+class TestUndoPlanSprintStays(_tra.CLICase):
+    """The request's next line after Undo of a plan whose sprint stays."""
+
+    def setUp(self):
+        super().setUp()
+        self.ok(*self.P, "sprint", "add", "Sprint 1")
+        self.ok(*self.P, "sprint", "start", "Sprint 1")
+
+    def conn(self):
+        from pmtool import db
+        c = db.connect()
+        self.addCleanup(c.close)
+        return c
+
+    def goal_planned(self, sprint="Offline mode"):
+        rid = self.add("offline", "--no-assistant")
+        self.pj("request", "result", str(rid), "--data",
+                json.dumps({"goal": {"title": "Offline mode", "outline": ["Cache data"]}}))
+        if self.conn().execute("SELECT 1 FROM sprints WHERE name = ?", (sprint,)).fetchone() is None:
+            self.ok(*self.P, "sprint", "add", sprint)
+        self.ok(*self.P, "task", "add", "cache", "Do cache", "--sprint", sprint, "--label", "from-user")
+        self.pj("request", "close", str(rid), "--status", "planned", "--sprint", sprint)
+        return rid
+
+    def next_line(self, rid):
+        return self.pj("request", "show", str(rid))["next"]
+
+    def test_sprint_with_other_tasks(self):
+        from pmtool import assistant, request_goal
+        rid = self.goal_planned()
+        self.ok(*self.P, "task", "add", "extra", "Extra", "--sprint", "Offline mode")
+        self.assertEqual(self.next_line(rid), request_goal.NEXT_PLANNED % "sprint Offline mode")
+        assistant.undo(self.conn(), "demo", rid)
+        self.assertEqual(self.next_line(rid), request_goal.UNDONE_KEPT % "sprint Offline mode")
+        self.assertIn("You undid the plan and its tasks were removed; sprint Offline mode stays",
+                      self.next_line(rid))
+        self.assertNotIn("start when the PM starts", self.next_line(rid))
+
+    def test_existing_sprint(self):
+        from pmtool import assistant, request_goal
+        self.ok(*self.P, "sprint", "add", "Later")
+        rid = self.goal_planned(sprint="Later")
+        assistant.undo(self.conn(), "demo", rid)
+        self.assertEqual(self.next_line(rid), request_goal.UNDONE_KEPT % "sprint Later")
+
+    def test_planned_again_after_undo(self):
+        from pmtool import assistant, request_goal
+        self.ok(*self.P, "sprint", "add", "Later")
+        rid = self.goal_planned(sprint="Later")
+        assistant.undo(self.conn(), "demo", rid)
+        self.ok(*self.P, "task", "add", "cache2", "Cache again", "--sprint", "Later")
+        self.pj("request", "close", str(rid), "--status", "planned", "--sprint", "Later", "--task", "cache2")
+        self.assertEqual(self.next_line(rid), request_goal.NEXT_PLANNED % "sprint Later")
 
 
 if __name__ == "__main__":
