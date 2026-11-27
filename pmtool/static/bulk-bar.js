@@ -12,6 +12,7 @@ import {
   LANES, OWNERS, PRIORITIES, boardEl, cssEscape, el, feature, findTask, state
 } from "/core.js";
 import { registerCommand } from "/cmdk.js";
+import { sprintLabel } from "/sprint-label.js";
 import { announce } from "/keys.js";
 import { cleanLabel, knownLabels, labelsOf } from "/labels.js";
 import { count, selectedText } from "/bulk-model.js";
@@ -335,7 +336,7 @@ function lanesCommands(n) {
                keywords: "selection bulk owner", run: function () { batchEdit(selectedIds(), { owner: o }); } });
   });
   openSprints().forEach(function (s) {
-    out.push({ id: "bulk:sprint:" + s.name, title: "Move " + who + " to sprint " + s.name, group: "Selection",
+    out.push({ id: "bulk:sprint:" + s.name, title: "Move " + who + " to " + sprintLabel(s.name, true), group: "Selection",
                keywords: "selection bulk", run: function () { batchEdit(selectedIds(), { sprint: s.name }); } });
   });
   out.push({ id: "bulk:labels", title: "Labels of " + who + "…", group: "Selection", keywords: "selection bulk tag",
