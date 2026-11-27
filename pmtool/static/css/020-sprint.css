@@ -33,6 +33,10 @@
 .seg.in_progress, .key.in_progress .swatch { background: var(--status-progress); }
 .seg.blocked, .key.blocked .swatch { background: repeating-linear-gradient(135deg, var(--status-blocked) 0 3px, var(--card) 3px 5px); }
 .key.backlog .swatch { background: var(--status-backlog); box-shadow: inset 0 0 0 var(--border-width) var(--border); }
+/* A closed sprint's carried-over tasks (sprint-carried.js): part of the
+   unfilled rest, so a dashed outline, not a fill. */
+/* contrast: border on card ui: the carried-over key */
+.key.carried .swatch { box-sizing: border-box; background: var(--card); border: var(--border-width) dashed var(--border); }
 /* contrast: muted on card text: the legend, stat labels and their notes */
 .sprint-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .sprint-legend li { display: inline-flex; align-items: center; gap: var(--space-1-5); }

@@ -9,10 +9,12 @@
 // board.js calls renderSprint() through `ui` (app.js wires it).
 import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, feature, state, ui } from "/core.js";
 import { duration, statsPayload } from "/runs.js";
+import { carriedOver } from "/sprint-carried.js";
 
-// Bar segments, left to right; backlog is the unfilled rest of the track.
-var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog"];
-var LABEL = {};
+// Bar segments, left to right; backlog (and a closed sprint's carried-over
+// tasks, sprint-carried.js) is the unfilled rest of the track.
+var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog", "carried"];
+var LABEL = { carried: "carried over" };
 LANES.forEach(function (l) { LABEL[l[0]] = l[1].toLowerCase(); });
 
 // Same rounding as stats._pct: Python's round() (half to even).
@@ -127,6 +129,8 @@ export function renderSprint(tasks, hide) {
   strip.hidden = !sc;
   if (!sc) return;
   var c = countTasks(tasks);
+  c.carried = carriedOver(sc.sprint);
+  c.total += c.carried;
   var inSquad = state.squad !== ALL;
 
   setText($("sprint-name"), sc.title);
@@ -155,7 +159,7 @@ function renderBar(c) {
   var segs = [], items = [];
   SEGMENTS.forEach(function (k) {
     var n = c[k];
-    if (k !== "backlog" && n) {
+    if (k !== "backlog" && k !== "carried" && n) {
       var s = el("span", "seg " + k);
       s.style.width = (100 * n / c.total) + "%";
       s.title = n + " " + LABEL[k];

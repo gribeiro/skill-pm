@@ -15,3 +15,6 @@
 - Phones and touch screens: a card's Move button and drag grip, and the
   bulk-edit check box, are 44 px targets (Move was 40 px, the grip 24 x 40,
   the check box 24 px on a phone-width window without touch).
+- The sprint strip of a closed sprint counts the tasks it carried over
+  ("4 done, 14 carried over" of 18, not "4/4 done"), as the burn-up does
+  (`static/sprint-carried.js`).
