@@ -18,3 +18,7 @@
   (`db.update_task(log_extra=)`), and the feed shows only the "You edited
   ... on the board" row (`static/feed-rows.js`), as the Inbox already did.
   `pm log` and the task sheet still list both events.
+- Phones: on a squad page the folded sprint strip shows the sprint name
+  again ("Board polish", not "B.."); "in this squad" is read out but not
+  shown there, and the opened strip still shows it
+  (`css/480-qa-fixes-s9-b.css`).

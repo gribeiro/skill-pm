@@ -1,0 +1,11 @@
+/* The phone's folded sprint strip on a squad page (/squad/<name>): the
+   sprint name, the health badge and "2/7 done in this squad" share one
+   line, and "in this squad" left the name a letter wide ("B.."). Folded,
+   the scope words are only read out (the page heading already names the
+   squad); the open strip still shows them. */
+@media (max-width: 640px) {
+  .sprint-strip.compact #sprint-scope:not(:empty) {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}

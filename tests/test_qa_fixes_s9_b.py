@@ -325,5 +325,63 @@ class TestBoardEditFeedInChrome(unittest.TestCase):
         self.assertIn("You edited", rows[0])
 
 
+class TestSquadStripCss(unittest.TestCase):
+    def test_folded_strip_hides_scope_words_visually(self):
+        from tests import board_files
+        css = board_files.css()
+        i = css.index(".sprint-strip.compact #sprint-scope")
+        self.assertIn("clip: rect(0 0 0 0)", css[i:i + 300])
+
+
+def strip_prepare(conn):
+    from pmtool import sprint_updates
+    sprint_updates.add_sprint_update(conn, "demo", "Board polish", "at-risk",
+                                     "Slipping a bit")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSquadStripInChrome(unittest.TestCase):
+    """qa-bug-squad-strip-sprint-name-390: the folded strip on
+    /squad/web at 390 px shows the sprint name, light and dark."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_3 import Browser
+        cls.b = Browser(cls, prepare=strip_prepare)
+
+    def strip(self, path, theme):
+        b = self.b
+        b.cdp.call("Emulation.setDeviceMetricsOverride", width=390,
+                   height=844, deviceScaleFactor=1, mobile=True)
+        b.cdp.call("Emulation.setEmulatedMedia", features=[
+            {"name": "prefers-color-scheme", "value": theme}])
+        b.open(path)
+        b.wait("document.getElementById('sprint-name').textContent.length"
+               " > 0 && document.getElementById('sprint-strip').classList"
+               ".contains('compact')")
+        time.sleep(0.3)
+        b.shot("strip-%s-390-%s" % (path.split("?")[0].strip("/")
+                                    .replace("/", "-") or "board", theme))
+        return b.js("(() => { const e = document.getElementById("
+                    "'sprint-name'); return [e.clientWidth, e.scrollWidth,"
+                    " document.documentElement.scrollWidth]; })()")
+
+    def test_squad_strip_name_readable(self):
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme):
+                w, sw, page = self.strip("/squad/web?project=demo", theme)
+                self.assertGreaterEqual(w / float(sw), 0.5, (w, sw))
+                self.assertLessEqual(page, 390)
+
+    def test_open_strip_still_says_in_this_squad(self):
+        b = self.b
+        self.strip("/squad/web?project=demo", "light")
+        b.js("document.querySelector('.sprint-toggle').click()")
+        b.wait("!document.getElementById('sprint-strip').classList"
+               ".contains('compact')")
+        self.assertEqual(b.js("document.getElementById('sprint-scope')"
+                              ".getBoundingClientRect().width > 20"), True)
+
+
 if __name__ == "__main__":
     unittest.main()
