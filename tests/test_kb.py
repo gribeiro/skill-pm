@@ -471,9 +471,10 @@ class TestPluginOff(KBTestCase):
         m = json.loads((ROOT / "pmtool/plugins/builtin/kb/pm-plugin.json")
                        .read_text(encoding="utf-8"))
         self.assertTrue(m["default_enabled"])
-        # No CLI provides: a plain pm command builds no plugin kernel.
+        # No CLI provides: a plain pm command builds no plugin kernel (the
+        # board page added board-only ones: kb-board-page).
         self.assertEqual(sorted(k for k, v in m["provides"].items() if v),
-                         ["routes"])
+                         ["css", "pages", "routes", "static"])
 
     def test_off_for_one_project_says_so_and_keeps_the_data(self):
         self.problem()

@@ -156,7 +156,7 @@ Schema v12 (`db.MIGRATIONS[11]`; additive, `IF NOT EXISTS`). The paper's
 | attempt: modification and rationale `a_ij`, `files` | `kb_attempts`: `seq` (1, 2, ... per entry), `change`, `rationale`, `files` |
 | predicted outcome | `kb_attempts.predicted` (free text, written with the attempt) |
 | observed outcome (`fixed`, `missed`, `passed/total`) | `kb_outcomes`: `status` (`worked`, `failed`, `mixed`, `unknown`) and `observed` (the evidence); a correction is a new row with `corrects` = the row it corrects |
-| provenance `p_ij` (domain, benchmark, policy, round) | on every attempt, outcome and history row: `writer` (user/agent), `author` (you, pm, worker, lead, assistant, qa, agent), `host` (terminal, claude-code, codex, antigravity, pm-agent, script), `task`, `run`, `model`, `commit_sha`, `created` |
+| provenance `p_ij` (domain, benchmark, policy, round) | on every attempt, outcome and history row: `writer` (user/agent), `author` (you, pm, worker, lead, assistant, qa, agent), `host` (terminal, claude-code, codex, antigravity, pm-agent, script, board), `task`, `run`, `model`, `commit_sha`, `created` |
 | `aliases` (merged entries) | not done (section 8) |
 | (none) | `kb_links` (entry to task slugs) and `kb_history` (every add, edit, link, unlink, remove and restore of an entry, with `before` and `after`) |
 
@@ -258,10 +258,27 @@ the Settings toggle turns it back on). The pieces:
   built-in with commands wakes the CLI; `tests/test_plugin_builtin.py`
   `TestCliCost`), and a disabled plugin's command would just vanish
   ("invalid choice") instead of saying the knowledge base is off.
-- **The plugin owns the board side**: today two read-only routes
-  (`GET /api/x/kb/<project>` and `.../<slug>`), which exist only while it
-  is mounted; the board page comes in the next task. `--no-plugins` and
+- **The plugin owns the board side**: its routes under `/api/x/kb/`
+  (reads, and the user's writes: add, edit, attempts, outcomes, remove,
+  restore, link, unlink; README_AGENTS.md, JSON API) and its board
+  modules (`static/kb.js` and helpers): the page `/kb`, its header link,
+  the task sheet's Knowledge section. They exist only while it is
+  mounted, and the per-project routes are 404 where it is off; the page,
+  the link, `G` then `K` (registered by the core module
+  `pmtool/static/kb-events.js`, which the plugin turns on and off with its
+  page, so `pm plugin doctor` sees no key clash) and the section follow
+  `GET /api/x/kb`, which says where it is on. `--no-plugins` and
   `PM_NO_PLUGINS` turn the knowledge base off for that run too.
+- **The board page** is for reading first, a wiki for agents that the
+  user can read: the list (search, kind, tag, removed), an entry with its
+  attempt timeline (section 7: the whole entry, failed attempts
+  included, predicted next to observed, self-reported outcomes told apart
+  from those the PM or the user recorded by their provenance), and the
+  user's edits (no edit of an attempt or outcome: a correction is a new
+  outcome). Agent text is rendered as text nodes with a few plain-text
+  conventions (paragraphs, lists, code blocks, `code`, http(s) links,
+  task slugs), never as HTML. What the user writes there has host
+  `board`.
 - `kb.enabled()` is what brief injection (next task) checks: off means
   nothing injected.
 
@@ -324,12 +341,12 @@ never turns them into items and the poll doesn't refetch a task):
 | `kb_purge` | `entry`, `attempts` (how many were deleted) |
 
 Attempt text is not copied into events (the tables hold the record).
-`pmtool/static/kb-events.js` gives each kind an Activity-feed sentence
-with `board: false` (no refetch): `tests/test_server_static.py` needs a
-sentence or a quiet registration for every logged kind, and
-`tests/test_feed_quiet.py` allows quiet only for settings noise
-(`pref_`, `inbox_`, `view_`, `favourite_`). Making most kb kinds quiet, as
-planned, means widening that allowlist in the board task. One thing to watch: the Inbox
+`pmtool/static/kb-events.js` gives `kb_add`, `kb_attempt` and
+`kb_outcome` an Activity-feed sentence with `board: false` (no refetch),
+each row a link to the entry while the page is on the board; `kb_edit`,
+`kb_link`, `kb_unlink`, `kb_remove`, `kb_restore` and `kb_purge` are
+quiet (the PM's decision; `tests/test_feed_quiet.py` allows them as
+their own entries). One thing to watch: the Inbox
 scans the newest 5,000 events of its window (`inbox_feed.SCAN_MAX`), so a
 very busy knowledge base could push older items out of that scan; leaving
 `kb_%` out of the scan's query (as `inbox_%` already is) fixes it.
@@ -383,8 +400,6 @@ projects, but its pieces can:
 
 - Should the PM agent be allowed to remove (or merge) entries, given it
   curates the backlog? Today it can only edit.
-- Should `kb_add` and `kb_outcome` show in the Activity feed, or should
-  every kb kind be quiet?
 - Should reads be logged (which entries a brief injected, which an agent
   opened) so that evaluation item 5 is possible?
 - Should `inbox_feed` leave `kb_%` events out of its scan now, before a
