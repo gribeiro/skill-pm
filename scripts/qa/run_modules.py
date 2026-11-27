@@ -28,7 +28,8 @@ def counts(text):
     out["result"] = tail.group(1) if tail else "NO RESULT"
     for k in ("failures", "errors", "skipped", "expected failures",
               "unexpected successes"):
-        m = re.search(r"\b%s=(\d+)" % k, tail.group(2) or "") if tail else None
+        # anchored: "failures=" must not match inside "expected failures="
+        m = re.search(r"(?:^|, )%s=(\d+)" % k, tail.group(2) or "") if tail else None
         out[k] = int(m.group(1)) if m else 0
     return out
 

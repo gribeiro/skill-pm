@@ -23,7 +23,10 @@ writes with the page token (no 403 in any UI flow), and a sweep of every
 core surface at 390/1024/1440 x both themes (``s12_core_sweep``).
 
 Tests marked ``@unittest.expectedFailure`` are open bugs filed by this QA
-task (qa-s12-board-core); each names its slug. Report:
+task (qa-s12-board-core); each names its slug. Both filed here
+(qa-bug-insights-one-plural-wording, qa-bug-search-row-wraps-with-long-label)
+were fixed in board-fixes-s12 (merged 3040580) and their markers removed by
+qa-s13-board (docs/qa/sprint-13/board.md). Report:
 docs/qa/sprint-12/board-core.md.
 """
 
@@ -426,8 +429,8 @@ class Insights(S12Case):
         self.assertTrue(b.js("!!document.querySelector('#sprint-strip .ins-facts-link[href^=\"/insights\"]')"))
         self.no_page_errors()
 
-    # qa-bug-insights-one-plural-wording (filed by qa-s12-board-core)
-    @unittest.expectedFailure
+    # qa-bug-insights-one-plural-wording (filed by qa-s12-board-core; fixed
+    # in board-fixes-s12, d82fa51, merged 3040580; re-tested by qa-s13-board)
     def test_one_is_singular(self):
         # The seed's metrics project has one duplicate and one QA bug in
         # Sprint 2: the Done KPI says "of 21 tasks, 1 duplicates left out"
@@ -738,8 +741,8 @@ class TabletLeftovers(S12Case):
     def test_search_row_two_deliberate_lines(self):
         # 641-839 px (641-899 on touch): two lines by design, the second
         # with the chips, Label and Display (the shop has labels)
-        # (641-656 px on touch with the shop's long label: three lines, in
-        # the expectedFailure below)
+        # (641-656 px on touch with the shop's long label: in
+        # test_search_row_one_line_from_840_long_label below)
         self.check_row(((641, False, True), (700, False, True), (768, False, True), (820, False, True),
                         (839, False, True), (660, True, True), (768, True, True), (860, True, True),
                         (899, True, True)))
@@ -749,8 +752,9 @@ class TabletLeftovers(S12Case):
         self.check_row(((840, False, False), (904, False, False), (1023, False, False),
                         (900, True, False), (1023, True, False)), project=qa.OTHER_PROJECT)
 
-    # qa-bug-search-row-wraps-with-long-label (filed by qa-s12-board-core)
-    @unittest.expectedFailure
+    # qa-bug-search-row-wraps-with-long-label (filed by qa-s12-board-core;
+    # fixed in board-fixes-s12, 0836344, merged 3040580: the Label select is
+    # capped; re-tested by qa-s13-board)
     def test_search_row_one_line_from_840_long_label(self):
         # The shop has a 29-character label (labels may have 32), so the
         # Label select is 233 px wide: at 840-944 px with a mouse and
@@ -759,8 +763,7 @@ class TabletLeftovers(S12Case):
         # two-line layout was meant to end; direction.md says one line from
         # 840 px (900 on touch). And at 641-656 px on touch the deliberate
         # second line wraps too: Display alone on a third line.
-        # (every case is measured and shot first: under expectedFailure the
-        # first failing subTest would end the test)
+        # (every case is measured and shot first, so a failure lists them all)
         bad = []
         for w, touch, two in ((904, False, False), (840, False, False), (936, False, False), (960, True, False),
                               (900, True, False), (1016, True, False), (641, True, True)):
