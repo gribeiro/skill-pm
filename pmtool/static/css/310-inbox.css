@@ -18,7 +18,6 @@ html.view-inbox #activity-toggle,
 html.view-inbox #sprint-wrap,
 html.view-inbox #squad-wrap,
 html.view-inbox #closed-wrap,
-html.view-inbox .lane-bar,
 html.view-inbox .new-task-fab { display: none !important; }
 
 /* Header button: like Requests (icon, label, count). */
@@ -69,6 +68,7 @@ html.view-inbox .new-task-fab { display: none !important; }
   #inbox-open { min-width: 32px; justify-content: center; }
 }
 @media (max-width: 640px) {
+  html.view-inbox .lane-bar { display: none !important; }
   /* No room in the phone's header row (like Requests, which moves to the
      Ask the PM button): the Inbox is a row of the Filters disclosure, next
      to Settings, and stays in the row on /inbox itself. */
