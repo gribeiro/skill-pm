@@ -10,3 +10,6 @@
   a request mid-reply (a navigation while a poll is in flight):
   `BrokenPipeError`/`ConnectionResetError` are a normal disconnect, logged
   at debug level only, with no 500 attempted. Other errors still print.
+- The detail sheet no longer asks for a transcript for a task without runs
+  (it got a 404, which Chrome logged as a console error each time); it asks
+  once the Runs table shows (`static/transcript-board.js`).

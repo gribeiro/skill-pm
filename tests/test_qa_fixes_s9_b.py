@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import socket
 import struct
 import time
@@ -183,6 +184,72 @@ class TestDroppedConnections(ServerTestCase):
                 s.close()
         err = self.stderr_of(drop)
         self.assertNotIn("Traceback", err)
+
+
+BROWSER = os.environ.get("PM_BROWSER_TESTS") == "1"
+FETCH_LOG = ("(() => { window.__log = []; var f = window.fetch;"
+             " window.fetch = function (u, o) { return f(u, o).then(function (r)"
+             " { window.__log.push([String(u), r.status]); return r; }); }; })()")
+
+
+class TestSheetTranscriptWiring(unittest.TestCase):
+    def test_sheet_skips_tasks_without_runs(self):
+        from tests import board_files
+        js = board_files.read("transcript-board.js")
+        body = js[js.index("function syncSheet"):js.index("function runsSig")]
+        # The Runs table is hidden for a task without runs: no request then.
+        self.assertLess(body.index("wrap.hidden"), body.index("/api/transcript/"))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSheetTranscriptInChrome(unittest.TestCase):
+    """detail-sheet-logs-a-404-console-error-for-every: a task without
+    runs doesn't ask for a transcript; one with runs still does."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_3 import Browser
+        cls.b = Browser(cls)
+        cls.b.size(1280, 900)
+        conn = db.connect(cls.b.db_path)
+        try:
+            from pmtool import runs
+            slugs = sorted(t["slug"] for t in db.list_tasks(conn, "demo"))
+            cls.with_runs = [s for s in slugs
+                             if runs.list_runs(conn, "demo", s)]
+            cls.without = [s for s in slugs if s not in cls.with_runs]
+        finally:
+            conn.close()
+
+    def open_sheet(self, slug):
+        b = self.b
+        b.open("/?project=demo")
+        b.js(FETCH_LOG)
+        b.js("import('/core.js').then(c => c.ui.openDetail(c.state.tasks"
+             ".filter(t => t.slug === %r)[0].id))" % slug)
+        b.wait("document.getElementById('detail').open")
+        b.wait("window.__log.some(e => e[0].indexOf('/api/tasks/demo/%s')"
+               " >= 0)" % slug)
+        time.sleep(0.8)
+        return b.js("window.__log")
+
+    def test_no_runs_no_request(self):
+        self.assertTrue(self.without and self.with_runs)
+        log = self.open_sheet(self.without[0])
+        self.assertEqual([e for e in log if "/api/transcript/" in e[0]], [])
+        self.assertEqual([e for e in log if e[1] >= 400], [])
+        self.assertTrue(self.b.js(
+            "document.getElementById('detail-transcript-wrap').hidden"))
+        self.b.key("Escape")
+
+    def test_task_with_runs_still_asks(self):
+        log = self.open_sheet(self.with_runs[0])
+        tx = [e for e in log if "/api/transcript/" in e[0]]
+        self.assertTrue(tx, log)
+        self.assertEqual({e[1] for e in tx}, {200})
+        self.b.wait("!document.getElementById('detail-transcript-wrap')"
+                    ".hidden")
+        self.b.key("Escape")
 
 
 if __name__ == "__main__":
