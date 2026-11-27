@@ -643,7 +643,8 @@ class TestTaskAutoArchive(Base):
 class TestBoardAutoRefresh(Base):
     # Sprint 10 QA split this test in two (one probe run): the idle reload
     # broke with the Sprint combobox (qa-bug-auto-refresh-idle-blocked-by-
-    # sprint-combo); the banner and the Reload button still work.
+    # sprint-combo); the banner and the Reload button still work. Both
+    # bugs fixed on 973c47a (qa-fixes-s10-a).
     facts = None
 
     def probe(self):
@@ -660,17 +661,20 @@ class TestBoardAutoRefresh(Base):
         self.assertIn("Reload", f["reload_button"] or "")
         self.assertFalse(f["reloaded_while_busy"], "reloaded with a dialog open")
 
-    # Sprint 10 QA: the Reload button sits under the modal sheet (inert);
-    # the click closes the sheet. Sprint 9 passed only because the idle
-    # reload then ran.
-    @unittest.expectedFailure  # qa-bug-reload-button-inert-under-sheet
+    # Sprint 10 QA: the Reload button sat under the modal sheet (inert);
+    # the click closed the sheet. Sprint 9 passed only because the idle
+    # reload then ran. Was expectedFailure for
+    # qa-bug-reload-button-inert-under-sheet; fixed in qa-fixes-s10-a
+    # (merged 973c47a), re-tested by qa-s10-report.
     def test_reload_button_works_with_sheet_open(self):
         f = self.probe()
         self.assertTrue(f["sheet_open_at_click"])
         self.assertTrue(f.get("button_hit"), "the Reload button is under the modal sheet")
         self.assertTrue(f.get("button_reloads"))
 
-    @unittest.expectedFailure  # qa-bug-auto-refresh-idle-blocked-by-sprint-combo
+    # Was expectedFailure for qa-bug-auto-refresh-idle-blocked-by-sprint-
+    # combo; fixed in qa-fixes-s10-a (merged 973c47a), re-tested by
+    # qa-s10-report.
     def test_idle_reload_keeps_url(self):
         f = self.probe()
         self.assertTrue(f["idle_reload"], "page did not reload itself when idle")

@@ -645,16 +645,10 @@ class InboxImportant(S10Case):
         self.assertEqual(badge, data["waiting"])
         self.assertLess(badge, data["unread"] + data["summary"].get("total", 0) + 1)
 
-    @unittest.expectedFailure  # qa-bug-inbox-badge-counts-waiting-only (filed by qa-s10-cli/pages)
-    def test_badge_equals_unread_in_three_sections(self):
-        # The done definition: "the header badge equal to the number of
-        # unread items in the three sections".
-        b = self.fresh("/inbox")
-        b.wait("document.querySelector('.inbox-row')")
-        badge, data = self.badge_and_counts()
-        unread = sum(s["unread"] for s in data["sections"])
-        self.assertGreater(unread, data["waiting"], "seed should have unread items outside Waiting on you")
-        self.assertEqual(badge, unread)
+    # test_badge_equals_unread_in_three_sections (expectedFailure for
+    # qa-bug-inbox-badge-counts-waiting-only) was removed by qa-s10-report:
+    # the PM closed the bug as intended (comment #24: the badge counts only
+    # what waits on you); test_badge_counts_what_waits_on_you checks that.
 
     def test_widths_and_themes(self):
         for w in (390, 1024, 1440):
@@ -876,7 +870,7 @@ class ScrollEmptySpace(S10Case):
                                      "empty band of %d px under the last card of %s: %r"
                                      % (m["ch"] - m["lastCard"] - m["pad"], short, m))
 
-    @unittest.expectedFailure  # qa-bug-phone-swimlane-empty-cells
+    @unittest.expectedFailure  # qa-bug-phone-swimlanes-empty-cells
     def test_phone_swimlanes_no_empty_cells(self):
         b = self.fresh(width=390)
         b.click('.lane-tab[data-status="backlog"]')
