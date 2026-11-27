@@ -113,14 +113,20 @@ AWS_WINDOW = 300
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,15}://"
                       r"[^\s:/?#@\[\]\"'<>]{1,256}:"
                       r"([^\s/?#@\[\]\"'<>]{1,256})@")
-_SECRET_NAME = (r"(?:passw(?:or)?d|pwd|secret|token|api_?key|apikey|"
-                r"access_?key|private_?key|credentials?|auth|sig|signature)")
-URL_QUERY = re.compile(r"(?i)[?&][A-Za-z0-9_.\-]{0,40}" + _SECRET_NAME +
-                       r"[A-Za-z0-9_.\-]{0,40}=([^&\s#\"'<>]{8,512})")
-_ASSIGN_NAME = (r"(?:passw(?:or)?d|pwd|secret|token|api_?key|apikey|"
+# A name made of a secret word (``password``, ``token``...) and other
+# words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
+# ``dbPassword``), but not a longer word that contains one
+# (``tokenizer``, ``secretary``, ``design``, ``monkey``).
+_WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,20}[_.\-]){0,4}[A-Za-z0-9]{0,20}"
+_WORDS_AFTER = r"(?:[_.\-][A-Za-z0-9]{1,20}){0,3}"
+_SECRET_WORD = (r"(?:passw(?:or)?d|pwd|secret|token|api_?key|apikey|"
                 r"access_?key|private_?key|credentials?)")
-ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])[A-Za-z0-9_.\-]{0,40}" +
-                    _ASSIGN_NAME + r"[A-Za-z0-9_.\-]{0,40}"
+URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
+                       r"(?:" + _SECRET_WORD[3:-1] + r"|key|auth|sig|"
+                       r"signature)" + _WORDS_AFTER +
+                       r"=([^&\s#\"'<>]{8,512})")
+ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])" + _WORDS_BEFORE +
+                    _SECRET_WORD + _WORDS_AFTER +
                     r"[\"']?[ \t]{0,4}[:=][ \t]{0,4}[\"']?"
                     r"([^\s\"'`,;&|<>(){}\[\]]{1,256})")
 # Two body lines of a PEM (64 per line) or OpenSSH (70) key, alone.

@@ -175,6 +175,9 @@ class NotOverMasked(unittest.TestCase):
         "token=GH_TOKEN_NAME api_key: none secret: my-app-secret-name",
         "The token is refreshed every hour; the secret is in the vault.",
         "password_min_length: 12, token_ttl=3600",
+        # a longer word that contains a secret word is not its name
+        "?author=johnsmith12345&design=abcdef123456 tokenizer: "
+        "bertBase12345x secretary=Q7abcdefghij9",
         # base64 that is not two lone key lines
         "\n".join(("%064x" % (i * 7919)) for i in range(1, 3)),
         "\n".join(rand("b76/%d" % i, 76, B64) for i in range(2)),
