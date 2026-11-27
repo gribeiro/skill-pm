@@ -240,16 +240,28 @@ class SecretLike(ValueError):
     """An identifier that looks like it holds a secret (refused)."""
 
 
+# An AWS key id inside an identifier, whatever is next to it (team_akia...,
+# xakia..., akia...2: a slug joins words with '_' or nothing). Without a
+# word boundary to go by, the 16 characters after the prefix must hold a
+# digit, so a word such as ASIAPACIFICROLLOUT is not one.
+_AWS_ID_JOINED = re.compile(r"(?:AKIA|ASIA)(?=[0-9A-Z]{0,15}[0-9])"
+                            r"[0-9A-Z]{16}")
+
+
 def identifier_kinds(value):
     """The kinds of secret in an identifier (a slug, label, name, branch,
     glob...): :func:`kinds`, plus an AWS key id that was lowercased (a slug
-    or label is lowercase; uppercasing gives the id back)."""
+    or label is lowercase; uppercasing gives the id back) or joined to
+    other characters (:data:`_AWS_ID_JOINED`)."""
     if not isinstance(value, str) or not value:
         return []
     found = set(kinds(value))
     up = value.upper()
     if up != value:
         found |= {k for k in kinds(up) if k == "AWS key id"}
+    if "AWS key id" not in found and _AWS_ID_JOINED.search(
+            mask_rules.normalised_text(up)):
+        found.add("AWS key id")
     return sorted(found)
 
 

@@ -20,3 +20,6 @@
   single-dash flags (`keytool -storepass`, `-keypass`), `curl -u
   user:password`, `.netrc` lines (`login deploy password ...`) and
   `password<TAB>value`.
+- Identifiers (slugs, labels, project names on `pm project rename`, squad
+  lead session ids...) holding an AWS key id joined to other characters
+  (`team_akia...`, `xakia...`, `akia...2`) are refused, in either case.

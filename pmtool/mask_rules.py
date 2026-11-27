@@ -538,6 +538,12 @@ def normalised(text):
     return Normalised(text, pieces)
 
 
+def normalised_text(text):
+    """``text`` as the second look sees it (:func:`normalised`)."""
+    nz = normalised(text)
+    return text if nz is None else nz.norm
+
+
 def through(text, find):
     """``find(text)`` (``[(start, end, ...)]``) plus what ``find`` sees in
     the normalised text, mapped back to ``text``."""

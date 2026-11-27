@@ -654,6 +654,35 @@ class Identifiers(CLITestCase):
             text_mask.check_session_id("session_id", key)
         self.assertIsNone(text_mask.check_session_id("session_id", " "))
 
+    def test_aws_id_joined(self):
+        # qa-bug-aws-id-joined-in-identifier: an AWS key id joined to other
+        # characters by '_', a letter or a digit, in either case
+        aws = akia("joined")
+        for v in ("team_" + aws.lower(), "x" + aws.lower(), aws.lower() + "2",
+                  "rotate_" + aws, "sess_" + aws.lower(), "Q" + aws + "Q",
+                  "pm/fix_" + aws.lower() + "_now",
+                  "x" + aws.lower()[:9] + "​" + aws.lower()[9:]):
+            with self.subTest(v=v):
+                with self.assertRaises(text_mask.SecretLike):
+                    text_mask.check_identifier("slug", v)
+                with self.assertRaises(ValueError):
+                    text_mask.check_session_id("lead_session", v)
+        new = "team_" + akia("joined-rn").lower()
+        self.refused(new[5:], "project", "rename", "demo", new, "--db-only",
+                     "--force")
+        self.ok(*self.P, "squad", "add", "s2", "--scope", "x/**")
+        self.refused(new[5:], "squad", "update", "s2", "--lead-session",
+                     "sess_" + new[5:])
+        self.refused(new[5:], "task", "add", "x" + new[5:], "x")
+        self.refused(new[5:], "task", "add", "t3", "x", "--label",
+                     "key_" + new[5:])
+        # ordinary identifiers: no digit among the 16, or no 16 in a row
+        for ok in ("asiapacificrolloutplan", "fix_asia_pacific_2026",
+                   "asia-pacific-rollout-2026", "kakiak-asian-2026-q4-12345",
+                   "squad-asia2026", "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"):
+            with self.subTest(ok=ok):
+                self.assertEqual(text_mask.check_identifier("slug", ok), ok)
+
     def test_storage_functions(self):
         conn = db.connect()
         self.addCleanup(conn.close)
