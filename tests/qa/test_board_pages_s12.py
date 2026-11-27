@@ -15,8 +15,13 @@ Run from the repo root:
     python3 -m unittest discover -s tests/qa -t . -p 'test_board_pages_s12.py'
 
 Screenshots go to <tmp>/pm-qa-s12-pages/tests (kept after the run).
-Tests marked expectedFailure are open bugs; each names its slug.
-Report: docs/qa/sprint-12/board-pages.md.
+Tests marked expectedFailure are open bugs; each names its slug. The six
+filed here were fixed in board-fixes-s12 (merged 3040580); qa-s13-board
+removed their ``known_bug`` markers (each test's comment names its fix
+commit) and rewrote the picker test for the PM's decision (grouped under
+milestone headings, no second "Milestone:" line). ``known_bug`` stays for
+the next bug. Report: docs/qa/sprint-12/board-pages.md; re-test:
+docs/qa/sprint-13/board.md.
 """
 
 import contextlib
@@ -375,6 +380,18 @@ PICKER_JS = r"""((id) => { const i = document.getElementById(id); const pop = do
             detail: (o.querySelector('.combo-detail') || {}).textContent || '',
             group: (o.closest('.combo-group') && o.closest('.combo-group').querySelector('.combo-head').textContent.trim()) || ''}))}; })"""
 
+# The list as drawn: pinned rows, and each group with its heading, its
+# accessible name and its rows (label, the .combo-detail second line if any,
+# the status marker, the row's whole text).
+TREE_JS = r"""((id) => { const i = document.getElementById(id); const pop = document.getElementById(i.getAttribute('aria-controls'));
+  const row = o => ({label: (o.querySelector('.combo-label') || o).textContent.trim(),
+    detail: (o.querySelector('.combo-detail') || {}).textContent || '',
+    status: (o.querySelector('.combo-status') || {}).textContent || '', text: o.textContent.trim()});
+  return [...pop.querySelectorAll('.combo-list > *')].map(n => n.classList.contains('combo-group') ?
+    {group: n.querySelector('.combo-head').textContent.trim(),
+     aria: n.getAttribute('aria-label') || (document.getElementById(n.getAttribute('aria-labelledby')) || {}).textContent || '',
+     rows: [...n.querySelectorAll('[role=option]')].map(row)} : {row: n.textContent.trim()}); })"""
+
 MS_OF = {"Foundations": qa.MILESTONE, "Board polish": qa.MILESTONE, "Later": "Q1 platform",
          "Platform 1": "Q1 platform", "Platform 2": "Q1 platform"}
 
@@ -392,40 +409,74 @@ class MilestonesOnTheBoard(Base):
         time.sleep(0.3)
         return H.js(PICKER_JS + "(%s)" % json.dumps(combo))
 
-    def test_pickers_show_each_sprints_milestone(self):
-        seen = {}
-        seen["header"] = self.open_picker("sprint-combo")
-        lib.shot_clip(H, "s12-sprint-picker-1440-light",
-                      "#" + H.attr("#sprint-combo", "aria-controls"), 12)
-        # Typing a milestone's name finds its sprints.
-        H.type("Q1 plat")
-        time.sleep(0.4)
-        found = H.js(PICKER_JS + "('sprint-combo')")["opts"]
-        H.key("Escape")
-        H.open_task("qa-comments")
-        seen["sheet"] = self.open_picker("detail-sprint-combo")
-        H.key("Escape")
-        H.close_dialogs()
-        H.js("document.querySelector('.lane-add').click()")
-        H.wait("document.getElementById('create').open", what="New task")
-        seen["create"] = self.open_picker("create-sprint-combo")
-        H.key("Escape")
+    # Rewritten by qa-s13-board for the PM's decision on
+    # qa-bug-sprint-picker-not-grouped-by-milestone (fixed in 39e2cc1,
+    # merged 3040580): the three Sprint pickers group the sprints under a
+    # heading per milestone, in `pm sprint list`'s milestone order, then "No
+    # milestone"; no second "Milestone: X" line under a sprint. Was
+    # test_pickers_show_each_sprints_milestone (the second line).
+    def test_pickers_group_sprints_under_their_milestone(self):
+        # "Later" out of Q1 platform for the test: a sprint in no milestone.
+        qa.run_pm(H, P, "sprint", "set", "Later", "--milestone", "-")
+        try:
+            H.goto("/", "1440", "light")
+            seen = {}
+            seen["header"] = self.open_picker("sprint-combo")
+            seen["header"]["tree"] = H.js(TREE_JS + "('sprint-combo')")
+            lib.shot_clip(H, "s12-sprint-picker-1440-light",
+                          "#" + H.attr("#sprint-combo", "aria-controls"), 12)
+            # Typing a milestone's name finds its sprints, under its heading.
+            H.type("Q1 plat")
+            time.sleep(0.4)
+            found = H.js(PICKER_JS + "('sprint-combo')")
+            H.key("Escape")
+            H.open_task("qa-comments")
+            seen["sheet"] = self.open_picker("detail-sprint-combo")
+            seen["sheet"]["tree"] = H.js(TREE_JS + "('detail-sprint-combo')")
+            H.key("Escape")
+            H.close_dialogs()
+            H.js("document.querySelector('.lane-add').click()")
+            H.wait("document.getElementById('create').open", what="New task")
+            seen["create"] = self.open_picker("create-sprint-combo")
+            seen["create"]["tree"] = H.js(TREE_JS + "('create-sprint-combo')")
+            H.key("Escape")
+            H.close_dialogs()
+            cli = qa.run_pm(H, P, "sprint", "list")
+        finally:
+            qa.run_pm(H, P, "sprint", "set", "Later", "--milestone", "Q1 platform")
+        ms_of = {s["name"]: s["milestone"] for s in cli["sprints"]}
+        closed_ms = {m["name"] for m in cli["milestones"] if m["status"] == "closed"}
+        heading = {m: m + (" (closed)" if m in closed_ms else "") for m in ms_of.values() if m}
+        order = [heading[m["name"]] for m in cli["milestones"] if m["name"] in heading] + ["No milestone"]
+        self.assertIsNone(ms_of["Later"])
         for where, p in seen.items():
             with self.subTest(picker=where):
-                rows = {o["label"]: o["detail"] for o in p["opts"]}
-                for sprint, ms in MS_OF.items():
-                    if sprint in rows:
-                        self.assertEqual(rows[sprint], "Milestone: " + ms, (sprint, p))
-                self.assertIn("Board polish", rows)
-        self.assertEqual(sorted(o["label"] for o in found if o["label"] in MS_OF),
-                         ["Later", "Platform 1", "Platform 2"], found)
+                tree = p["tree"]
+                groups = [n["group"] for n in tree if "group" in n]
+                self.assertEqual(len(groups), len(set(groups)), "a heading twice: %r" % groups)
+                self.assertEqual(groups, [g for g in order if g in groups], "headings in pm sprint list order")
+                self.assertIn("No milestone", groups)
+                for n in tree:
+                    if "group" not in n:
+                        self.assertIn(n["row"], ("All sprints", "No sprint", ""), "a sprint outside a group: %r" % n)
+                        continue
+                    want_aria = "No milestone" if n["group"] == "No milestone" else "Milestone " + n["group"]
+                    self.assertEqual(n["aria"], want_aria)
+                    for r in n["rows"]:
+                        m = ms_of[r["label"]]
+                        self.assertEqual(n["group"], heading[m] if m else "No milestone", r)
+                        self.assertEqual(r["detail"], "", "a second line under %s" % r["label"])
+                        self.assertNotIn("Milestone", r["text"], r)
+                        self.assertIn(r["status"], ("Active", "Planned", "Closed"), r)
+                self.assertIn("Board polish", [r["label"] for n in tree for r in n.get("rows", [])])
+        self.assertEqual(sorted(o["label"] for o in found["opts"] if o["label"] in MS_OF),
+                         ["Platform 1", "Platform 2"], found)
+        self.assertEqual(found["groups"], ["Q1 platform"], found)
         self.assertNoErrors()
 
-    # Found by this QA: sprint-milestones' done definition says "the sprint
-    # picker groups by milestone"; the pickers group by status (Active,
-    # Planned, Closed) and show the milestone as a second line under each
-    # sprint. qa-bug-sprint-picker-not-grouped-by-milestone.
-    @known_bug("qa-bug-sprint-picker-not-grouped-by-milestone")
+    # Found by this QA: the pickers grouped by status, not by milestone.
+    # qa-bug-sprint-picker-not-grouped-by-milestone; fixed in board-fixes-s12
+    # (39e2cc1, merged 3040580), re-tested by qa-s13-board.
     def test_header_picker_groups_by_milestone(self):
         p = self.open_picker("sprint-combo")
         H.key("Escape")
@@ -601,13 +652,10 @@ class SprintUpdates(Base):
         self.assertNoErrors()
 
     # Found by this QA: Tab past the popover's last control (Post update)
-    # leaves it, but the popover stays open over the page while focus walks
-    # the header behind it: its focusout closes it only when focus moves to
-    # another element, and Tab from the end of the page goes to the
-    # browser's own UI first (no relatedTarget). Shift+Tab out closes it.
-    # qa-bug-sprint-update-popover-stays-open-after-ta
-    # (the slug as pm cut it).
-    @known_bug("qa-bug-sprint-update-popover-stays-open-after-ta")
+    # left it, but the popover stayed open over the page while focus walked
+    # the header behind it. qa-bug-sprint-update-popover-stays-open-after-ta
+    # (the slug as pm cut it); fixed in board-fixes-s12 (50764c8, merged
+    # 3040580), re-tested by qa-s13-board.
     def test_tab_out_closes_the_popover(self):
         self.open_pop()
         H.focus(".su-submit")
@@ -675,11 +723,10 @@ class ModelsRemoveConfirm(Base):
         self.assertEqual(sorted(m["name"] for m in body["models"] if m["name"] in ("local-llama", "gpt-qa")),
                          ["gpt-qa", "local-llama"], "Keep removed nothing")
 
-    # Found by this QA: Escape on the Remove confirm row does nothing (focus
-    # is on Keep); Settings > Milestones' close confirm and editor, the model
-    # form and the sprint updates popover all close on Escape.
-    # qa-bug-model-remove-confirm-no-escape.
-    @known_bug("qa-bug-model-remove-confirm-no-escape")
+    # Found by this QA: Escape on the Remove confirm row did nothing.
+    # qa-bug-model-remove-confirm-no-escape; fixed in board-fixes-s12
+    # (91ab0ad, merged 3040580: Escape is Keep), re-tested by qa-s13-board,
+    # which also checks focus goes back to Remove, as Keep does.
     def test_escape_keeps_the_model(self):
         self.ask("local-llama")
         H.key("Escape")
@@ -689,6 +736,7 @@ class ModelsRemoveConfirm(Base):
         if still:
             H.click('[data-k="no:local-llama"]')
         self.assertFalse(still, BUG + "the confirm row is still open after Escape")
+        self.assertEqual(H.js("document.activeElement.dataset.k"), "remove:local-llama", "focus after Escape")
 
 
 # ====================================================================== Settings button order
@@ -959,12 +1007,11 @@ class SettingsWritesToken(Base):
                 self.assertFalse([w for w in ws[1:] if w["s"] == 403], ws)
         self.assertEqual(facts["errors"], [])
 
-    # Found by this QA: with the server down (a restart that takes longer,
-    # pm serve stopped), Add milestone shows the browser's own "Failed to
-    # fetch" as the Name field's error and marks Name invalid, as if the
-    # name were wrong. qa-bug-settings-write-offline-says-failed-to-fet
-    # (the slug as pm cut it).
-    @known_bug("qa-bug-settings-write-offline-says-failed-to-fet")
+    # Found by this QA: with the server down, Add milestone showed the
+    # browser's own "Failed to fetch" as the Name field's error and marked
+    # Name invalid. qa-bug-settings-write-offline-says-failed-to-fet (the
+    # slug as pm cut it); fixed in board-fixes-s12 (66f7907, merged
+    # 3040580: one plain sentence), re-tested by qa-s13-board.
     def test_write_while_the_server_is_down(self):
         cs = qa.CopyServer(tempfile.mkdtemp(dir=str(H.tmp)), H.db_file)  # its own dir: each copies pmtool
         try:
@@ -980,15 +1027,22 @@ class SettingsWritesToken(Base):
             time.sleep(1.5)
             err = H.text("#ms-add-name-err")
             invalid = H.attr("#ms-add-name", "aria-invalid")
+            form_err = H.js("(() => { const p = document.querySelector('.ms-add .ms-form-err');"
+                            " return p && !p.hidden ? [p.textContent, p.getAttribute('role')] : null; })()")
+            typed = H.js("document.getElementById('ms-add-name').value")
             lib.shot_clip(H, "s12-milestone-add-server-down-1440-light", ".ms-add", 8)
         finally:
             cs.stop()
             H.errors()
             with contextlib.suppress(Exception):
                 H.goto("/", "1440", "light")
-        print("while down:", err, invalid, file=sys.stderr)
+        print("while down:", err, invalid, form_err, file=sys.stderr)
         self.assertFalse("Failed to fetch" in (err or "") or invalid == "true",
                          BUG + "Name says %r, aria-invalid %r" % (err, invalid))
+        # 66f7907: one plain sentence above the buttons, typed text kept.
+        self.assertEqual(form_err, ["Couldn't reach the board server. Your change wasn't saved;"
+                                    " try again when it's back.", "alert"])
+        self.assertEqual(typed, "QA while down")
 
 
 # ====================================================================== plugin pages (board-leftovers-6)
@@ -1082,11 +1136,11 @@ class PluginPages(Base):
 
     # Found by this QA: on a phone, a page opened by its URL (/hello, and
     # the same from /inbox, /insights, /settings; not /squads), then Board in
-    # the header: the board shows without its lane tabs (#lane-bar stays
-    # hidden) until a reload. phone.js afterBoard() hides the bar off the
-    # board and nothing shows it again on this path.
-    # qa-bug-phone-lane-tabs-missing-after-page.
-    @known_bug("qa-bug-phone-lane-tabs-missing-after-page")
+    # the header: the board showed without its lane tabs until a reload.
+    # qa-bug-phone-lane-tabs-missing-after-page; fixed in board-fixes-s12
+    # (2157705 and 338fe85, merged 3040580), re-tested by qa-s13-board
+    # (every page, by URL and by link, Back and Forward:
+    # tests/qa/test_board_s13.py PhoneAfterEveryPage).
     def test_phone_lane_tabs_back_after_a_page_opened_by_url(self):
         bad = {}
         for path in ("/hello", "/inbox", "/insights", "/settings"):
@@ -1103,11 +1157,9 @@ class PluginPages(Base):
         self.assertEqual(bad, {}, BUG + "no lane tabs after Board")
 
     # Found by this QA: the skip link "Skip to In progress" (#skip-board,
-    # href #board) is the first Tab stop on pages that hide the board:
-    # /hello (plugin pages), /insights, /settings/*, /inbox, /triage; it
-    # leads nowhere there (#board is hidden). /squads hides it.
-    # qa-bug-skip-link-on-pages-without-board.
-    @known_bug("qa-bug-skip-link-on-pages-without-board")
+    # href #board) was the first Tab stop on pages that hide the board.
+    # qa-bug-skip-link-on-pages-without-board; fixed in board-fixes-s12
+    # (88f45eb, merged 3040580), re-tested by qa-s13-board.
     def test_skip_link_only_where_the_board_is(self):
         bad = {}
         for path in ("/hello", "/insights", "/settings/milestones", "/inbox", "/triage"):

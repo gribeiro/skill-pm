@@ -27,12 +27,16 @@ and scripts/qa/s12_security_lib.py), so no file holds a complete key. Every
 servers are ``pm serve --port 0`` under that env. The live board (port
 8765) and the real DB are never touched.
 
-Tests of a filed bug are expected failures (``BUGS``); cases the product
-documents as out of reach (or QA judged not a bug) are skipped with the
-reason (``LIMITS``), listed in the report.
+The 7 bugs this module found (59 tests, once expected failures) were
+fixed by mask-gaps-s12 (merge a699f72 on main); QA of Sprint 13
+(qa-s13-security) removed every expectedFailure and saw each test pass as
+a plain test on main 3040580 (``FIXED`` keeps the record: test or case
+id -> bug). Cases the product documents as out of reach (or QA judged not
+a bug) are skipped with the reason (``LIMITS``), listed in the report.
+Sprint 13's adversarial pass on the new rules is tests/qa/test_security_s13.py.
 
 Run: python3 -m unittest discover -s tests/qa -t . -p test_security_s12.py
-Report: docs/qa/sprint-12/security.md.
+Report: docs/qa/sprint-12/security.md (re-test: docs/qa/sprint-13/security.md).
 """
 
 import json
@@ -54,6 +58,8 @@ import s12_security_lib as lib  # noqa: E402
 from pmtool import routes, server as pm_server  # noqa: E402
 
 # ------------------------------------------------------------ bug records
+#
+# All fixed by mask-gaps-s12 (a699f72); the tests below are plain tests.
 
 BUG_PASSWORD_FORMS = "qa-bug-password-forms-not-masked"
 BUG_INVISIBLE = "qa-bug-invisible-marks-split-key"
@@ -63,20 +69,19 @@ BUG_OVERMASK = "qa-bug-overmask-values-after-secret-names"
 BUG_RENAME = "qa-bug-project-rename-skips-secret-check"
 BUG_LEAD_SESSION = "qa-bug-squad-lead-session-unchecked"
 
-XFAILED = {}   # test name -> bug, for the report
+FIX_COMMIT = "a699f72"   # Merge pm/mask-gaps-s12
+FIXED = {}   # test name -> the bug it once failed for (record only)
 
 
-def xfail(bug):
-    """expectedFailure for a filed bug; QA_S12_STRICT=1 runs it as a plain
-    test (to see why it fails, or that it passes once fixed)."""
+def fixed(bug):
+    """Records that a test failed for ``bug`` in Sprint 12 (fixed in
+    FIX_COMMIT); the test runs as a plain test."""
     def wrap(fn):
-        XFAILED[fn.__name__] = bug
-        if os.environ.get("QA_S12_STRICT"):
-            return fn
-        return unittest.expectedFailure(fn)
+        FIXED[fn.__name__] = bug
+        return fn
     return wrap
 
-# text case id -> bug (task text, pmtool.text_mask)
+# text case id -> bug (task text, pmtool.text_mask), all fixed in a699f72
 TEXT_BUGS = {
     "assign-fat-arrow": BUG_PASSWORD_FORMS,
     "assign-fat-arrow-bare": BUG_PASSWORD_FORMS,
@@ -192,7 +197,7 @@ for _cid in CASES:
         if _cid in LIMITS:
             _t = unittest.skip("not a bug: " + LIMITS[_cid])(_t)
         elif _cid in _bugs:
-            _t = xfail(_bugs[_cid])(_t)
+            _t = fixed(_bugs[_cid])(_t)
         setattr(_cls, _name, _t)
 del _cls   # else the loader finds the class a second time under this name
 
@@ -268,7 +273,7 @@ class Identifiers(unittest.TestCase):
         self.refused(["task", "update", "s12-br3", "--branch",
                       "pm/" + lib.insert(k, 10, "⁠")], pr)
 
-    @xfail(BUG_INVISIBLE)
+    @fixed(BUG_INVISIBLE)
     def test_branch_cgj_inside(self):
         IW.pm("task", "add", "s12-br4", "Branch holder 4")
         k, pr = K("ghp", "br-cgj")
@@ -313,7 +318,7 @@ class Identifiers(unittest.TestCase):
         self.refused(["sprint", "add", "Sprint " + fw],
                      [lib.visible(fw)[16:30]] + [fw[16:30]])
 
-    @xfail(BUG_INVISIBLE)
+    @fixed(BUG_INVISIBLE)
     def test_sprint_name_cgj(self):
         k, pr = K("sk-proj", "sp-cgj")
         self.refused(["sprint", "add", "Sprint " + lib.insert(k, 12,
@@ -341,7 +346,7 @@ class Identifiers(unittest.TestCase):
         joined = re.sub(r"\s+", "", notes)
         self.assertFalse([p for p in pr if p in joined], repr(notes))
 
-    @xfail(BUG_LEAD_SESSION)
+    @fixed(BUG_LEAD_SESSION)
     def test_squad_lead_session(self):
         # squads.lead_session is classified OPAQUE ("a Claude session id")
         # but pm squad update --lead-session takes any string from the
@@ -386,7 +391,7 @@ class Identifiers(unittest.TestCase):
         k = K("akia", "proj-new")[0].lower()
         self.refused(["-p", k, "task", "add", "x", "y"], [k[4:]])
 
-    @xfail(BUG_RENAME)
+    @fixed(BUG_RENAME)
     def test_project_rename_to_aws_id(self):
         IW.pm("-p", "s12-other", "task", "add", "o1", "Other")
         k = K("akia", "proj-rename")[0].lower()
@@ -456,7 +461,7 @@ class Identifiers(unittest.TestCase):
                                "pm/fix-password-reset-Q4x2026abc"])
         self.assertEqual(code, 0, err[-400:])
 
-    @xfail(BUG_OVERMASK)
+    @fixed(BUG_OVERMASK)
     def test_sprint_name_with_timestamp_accepted(self):
         code, _, err = IW.run(["sprint", "add",
                                "Sprint token: 2026-11-27T10:00Z"])
@@ -490,7 +495,7 @@ for _cid, _bug in (("assign-cli-flag", BUG_PASSWORD_FORMS),
         self._plant(_c)
     _t.__name__ = "test_" + re.sub(r"[^a-z0-9]+", "_", _cid)
     setattr(StoredThroughCli, _t.__name__,
-            xfail(_bug)(_t) if _bug else _t)
+            fixed(_bug)(_t) if _bug else _t)
 
 
 # ------------------------------------------------------------ board token

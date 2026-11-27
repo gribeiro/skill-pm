@@ -135,8 +135,13 @@ class RequestsWaitingOnPm(S10Case, FakeAssistantMixin):
         self.pm("request", "close", str(rid), "--status", "planned")
         self.assertEqual(self.open_rows(), {})
         v = self.j("request", "show", str(rid))
-        self.assertTrue(v["pm_replies"][-1]["body"].startswith(
-            "Closed as planned"), v["pm_replies"])
+        # Since cli-fixes-s12 (53e8080, qa-bug-inbox-close-says-pm-replied)
+        # the close's note is not a reply: it stays in the thread as kind
+        # "close", out of pm_replies (updated by qa-s13-cli).
+        self.assertEqual(v["pm_replies"], [])
+        notes = [m for m in v["messages"] if m["kind"] == "close"]
+        self.assertTrue(notes[-1]["body"].startswith("Closed as planned"),
+                        v["messages"])
 
     def test_question_answered_stays_open_until_acknowledged(self):
         rid = self.j("request", "add", "Why is the export slow?",
@@ -164,8 +169,12 @@ class RequestsWaitingOnPm(S10Case, FakeAssistantMixin):
         self.assertEqual(self.waiting()["ids"], [rid])
         self.pm("request", "close", str(rid), "--status", "declined")
         self.assertEqual(self.open_rows(), {})
-        self.assertEqual(self.j("request", "show", str(rid))["pm_replies"][
-            -1]["body"], "Closed as declined.")
+        # The close note: kind "close", not a reply since cli-fixes-s12
+        # (53e8080; updated by qa-s13-cli).
+        v = self.j("request", "show", str(rid))
+        self.assertEqual(v["pm_replies"], [])
+        self.assertEqual([m["body"] for m in v["messages"]
+                          if m["kind"] == "close"], ["Closed as declined."])
 
     def test_skill_rereads_requests_waiting_and_unstarted_tasks(self):
         skill = read("skills", "pm", "SKILL.md")
