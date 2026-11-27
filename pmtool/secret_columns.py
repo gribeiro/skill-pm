@@ -105,7 +105,8 @@ COLUMNS = {
         "status": (OPAQUE, "enum"),
         "reply": (TEXT, "requests_store.update_request (writer)"),
         "task_slugs": (IDENT, "slugs (db._clean_slug)"),
-        "session_id": (OPAQUE, "a Claude session id (UUID)"),
+        "session_id": (IDENT, "a session id (requests_store._clean: "
+                              "text_mask.check_session_id)"),
         "pid": (OPAQUE, "number"), "cost_usd": (OPAQUE, "number"),
         "created": _TS, "updated": _TS},
     "sprint_updates": {
@@ -128,7 +129,8 @@ COLUMNS = {
         "goal": (TEXT, "squads.add_squad, update_squad (writer)"),
         "scope": (IDENT, "squads._check_scope"),
         "status": (OPAQUE, "enum"),
-        "lead_session": (OPAQUE, "a Claude session id"),
+        "lead_session": (IDENT, "a session id (squads._check_session: "
+                                "text_mask.check_session_id)"),
         "lead_pid": (OPAQUE, "number"), "max_workers": (OPAQUE, "number"),
         "worker_model": (IDENT, "a registered model name"),
         "created": _TS, "updated": _TS},
@@ -157,7 +159,9 @@ COLUMNS = {
         "suggested_priority": (OPAQUE, "enum"),
         "status": (OPAQUE, "enum"), "task_id": _TASK,
         "reason": (TEXT, "triage.decline (writer)"),
-        "snoozed_until": _TS, "created": _TS, "updated": _TS},
+        "snoozed_until": (OPAQUE, "a timestamp or 'sprint:' + a checked "
+                                  "sprint name (triage.parse_until)"),
+        "created": _TS, "updated": _TS},
     "views": {
         "id": _ID, "project": _PROJECT,
         "name": (IDENT, "views.check_view_name"),

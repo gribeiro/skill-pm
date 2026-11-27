@@ -67,12 +67,7 @@ def _check_pid(pid):
 
 
 def _check_session(s):
-    if s is None or (isinstance(s, str) and not s.strip()):
-        return None
-    if not isinstance(s, str):
-        raise ValueError("lead_session must be a string or None, got %r"
-                         % (s,))
-    return s.strip()
+    return text_mask.check_session_id("lead_session", s)
 
 
 def _validate(fields):

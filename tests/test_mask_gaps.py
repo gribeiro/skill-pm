@@ -63,6 +63,9 @@ def provider_keys():
         "Stripe restricted key": "rk" + "_live_" + rand("rk", 24),
         "Stripe test key": "sk" + "_test_" + rand("sktest", 24),
         "GitLab token": "gl" + "pat-" + rand("glpat", 20),
+        "GitLab deploy token": "gl" + "dt-" + rand("gldt", 20),
+        "GitLab runner token": "gl" + "rt-" + rand("glrt", 20),
+        "Stripe webhook secret": "wh" + "sec_" + rand("whsec", 32),
         "GitHub OAuth": "gh" + "o_" + rand("gho", 36),
         "GitHub server": "gh" + "s_" + rand("ghs", 36),
         "Slack app token": "xa" + "pp-1-" + rand("xapp", 30, UPPER + "-"),
@@ -116,6 +119,15 @@ class Formats(unittest.TestCase):
         url = "DATABASE_URL=postgres://qa_admin:%s@db.example.com:5432/app"
         self.check(url % pw, pw, url % "[masked]")
         self.assertEqual(text_mask.kinds(url % pw), ["URL password"])
+        # an unencoded '/' or '@' in the password (as pasted): all of it
+        for p in (pw[:10] + "/" + pw[10:], pw[:10] + "@" + pw[10:],
+                  pw[:6] + "/" + pw[6:12] + "@" + pw[12:]):
+            with self.subTest(p=p):
+                self.check(url % p, pw[10:], url % "[masked]")
+                self.check(url % p, pw[:6], url % "[masked]")
+        self.check("mongodb+srv://app:%s@cluster.example.net:27017/db"
+                   % (pw[:10] + "@" + pw[10:]), pw[10:],
+                   "mongodb+srv://app:[masked]@cluster.example.net:27017/db")
 
     def test_url_query_token(self):
         tok = rand("query", 32)
@@ -161,11 +173,17 @@ class NotOverMasked(unittest.TestCase):
         "keys look like sk-ant-api03-… or sk-ant-api03-... (see docs)",
         "the Stripe key starts with sk" + "_live_ and is 32+ characters",
         "hf_hub_download, npm_config_cache, SK_FLAGS, glpat- prefix",
+        "webhook secrets start with whsec_; gldt-, glrt- and glptt- tokens",
+        "glrt-runner-for-the-docs-site and whsec_rotation_policy_doc",
         # URLs with no password, or a placeholder one
         "ssh://git@github.com/acme/app.git and https://user@host/path",
         "postgres://user:password@localhost/db",
         "postgres://app:${DB_PASS}@db:5432/app and mysql://root:<pw>@h/x",
         "https://example.com/docs?page=2&sort=desc#tokens",
+        # a port then a path with an '@' (not user:password@host)
+        "http://localhost:8080/@alice and https://mastodon.social/@bob",
+        "https://docs.example.com:443/people/@carol/posts and "
+        "https://a:b@host/path/@dave",
         "GET /api/items?token=<token>&key=abc",
         # assignments whose value is not random
         "password=<yours>; password=$DB_PASSWORD; password: changeme",
@@ -208,6 +226,76 @@ class NotOverMasked(unittest.TestCase):
                 self.assertFalse(mask_rules.random_value(v))
 
 
+PW = "pass" + "word"
+
+
+def _assign_cases():
+    """(text, secret or None): one table for the password forms that
+    must be masked and the ordinary values after a secret-like name that
+    must be kept (qa-bug-password-forms-not-masked and
+    qa-bug-overmask-values-after-secret-names together)."""
+    v = rand("assign-table", 24)
+    sha = rand("sha-table", 40, HEX)
+    uuid = "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"
+    masked = [
+        "DB_" + PW.upper() + "=" + v, "mysql --" + PW + "=" + v + " -h db",
+        "mysql --" + PW + " " + v + " -h db", "DB_PASS=" + v,
+        "MYSQL_PASS=" + v, "smtp_pass: " + v,
+        "<" + PW + ">" + v + "</" + PW + ">",
+        "<add key=\"Db" + PW.capitalize() + "\" value=\"" + v + "\" />",
+        "<input type=\"" + PW + "\" name=\"" + PW + "\" value=\"" + v +
+        "\">",
+        "'" + PW + "' => '" + v + "'", PW + " => " + v,
+        PW + " := \"" + v + "\"", PW + "=`" + v + "`",
+        PW + ":     " + v, PW + ":\t\t" + v,
+        "pass" + "phrase=" + v, "signing_key=" + v, "encryption_key=" + v,
+        "master_key=" + v, "private-key=" + v, "--api-key " + v,
+        "client_" + "secret: " + v, "tok" + "en: " + sha,
+        "api_key: " + uuid, "refresh_tok" + "en=" + sha,
+        "sec" + "ret_key = \"" + v + "\"",
+    ]
+    kept = [
+        "tok" + "en_expires_at: 2026-11-27T10:37:22Z",
+        "tok" + "en_issued_at=2026-11-27T10:00+01:00",
+        "fix tok" + "en-refresh: " + sha[:12], "sec" + "ret_id: " + uuid,
+        "tok" + "en_sha: " + sha, PW + "_hash=" + sha,
+        PW + "_changed: 2026-11-27", "tok" + "en_count=1234567",
+        "max_tok" + "ens: 200000", "PM_DB=/tmp/x CHECK_JOBS=4",
+        PW.upper() + "=${DB_PASS}", "--" + PW + "-file /run/secrets/db",
+        "--" + PW + " --verbose", "bypass=" + v, "compass: " + v,
+        "Tests pass: 12/12 and the first pass: rewrote the parser",
+        "<" + PW + ">${DB_PASS}</" + PW + ">",
+        "<" + PW + "-policy>MinLength12</" + PW + "-policy>",
+        "tok" + "en: " + sha[:12], "sec" + "retName: web-tls-cert-2026",
+        PW + " => see the vault", "Reset the " + PW + " flow.",
+    ]
+    return [(t, v if v in t else (sha if sha in t else uuid))
+            for t in masked] + [(t, None) for t in kept]
+
+
+class AssignmentTable(unittest.TestCase):
+    def test_table(self):
+        for text, secret in _assign_cases():
+            with self.subTest(text=text):
+                out = text_mask.mask_text(text)
+                if secret is None:
+                    self.assertEqual(out, text)
+                    self.assertEqual(text_mask.kinds(text), [])
+                else:
+                    self.assertNotIn(secret, out)
+                    self.assertNotIn(secret[:12], out)
+                    self.assertIn("[masked]", out)
+                    self.assertNotIn(secret, str(tm.mask(text)))
+
+    def test_meta_names(self):
+        self.assertTrue(mask_rules.meta_name("_expires_at"))
+        self.assertTrue(mask_rules.meta_name("-refresh"))
+        self.assertFalse(mask_rules.meta_name(""))
+        self.assertFalse(mask_rules.meta_name("_key"))
+        self.assertFalse(mask_rules.random_value("2026-11-27T10:37:22Z"))
+        self.assertFalse(mask_rules.random_value("3f2a9c1e7b4d"))
+
+
 class Evasion(unittest.TestCase):
     """A key split by invisible characters or escapes is still masked;
     the span masked is the one in the original text."""
@@ -228,6 +316,32 @@ class Evasion(unittest.TestCase):
                     "\u00ad", "\u200e", "\u202e", "\u2066"):
             self.check(self.split(sep))
         self.check(self.split("\u200b\u200b", 6))   # QA's case: after 6
+
+    def test_default_ignorable_and_marks(self):
+        # Default_Ignorable_Code_Point that are not format characters:
+        # combining grapheme joiner, variation selectors, Hangul fillers,
+        # Khmer inherent vowels, Mongolian selector, tags; and combining
+        # marks on a key character (they render on the letter).
+        for sep in ("\u034f", "\ufe0f", "\ufe00", "\u3164", "\uffa0",
+                    "\u115f", "\u1160", "\u17b4", "\u180b", "\u180e",
+                    "\U000e0020", "\U000e0100", "\u0301", "\u20dd",
+                    "\u0301\u0302", "\\u034f"):
+            with self.subTest(sep=repr(sep)):
+                self.check(self.split(sep))
+        every6 = "".join(c + ("\u034f" if i % 6 == 5 else "")
+                         for i, c in enumerate(self.KEY))
+        self.check(every6)
+        # a decomposed accent in ordinary text stays as written
+        for t in ("Cafe\u0301 and nai\u0308ve, re\u0301sume\u0301",
+                  "emoji \u2764\ufe0f and flags \U0001f3f4\U000e0067"
+                  "\U000e0062\U000e007f", "\u3164\u3164 blank name"):
+            self.assertEqual(text_mask.mask_text(t), t)
+            self.assertEqual(text_mask.kinds(t), [])
+        # a visible space still splits a key into two words
+        self.assertTrue(mask_rules.invisible("\u034f"))
+        for c in ("\u00a0", "\u3000", "\u2800", "e", "\u00e9"):
+            self.assertFalse(mask_rules.invisible(c, "a"), repr(c))
+        self.assertFalse(mask_rules.invisible("\u0301", " "))
 
     def test_full_width_and_escapes(self):
         fw = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c
@@ -264,12 +378,16 @@ class Performance(unittest.TestCase):
     """Masking runs on every write and transcript page: linear, also on
     a 300 KB single token (the earlier quadratic regex)."""
 
+    RUNS = 3
+
     def timed(self, fn, text):
+        """The best CPU time (this process only, so a loaded machine or a
+        parallel test run does not count) of a few runs."""
         best = None
-        for _ in range(2):
-            t = time.perf_counter()
+        for _ in range(self.RUNS):
+            t = time.process_time()
             fn(text)
-            d = time.perf_counter() - t
+            d = time.process_time() - t
             best = d if best is None else min(best, d)
         return best
 
@@ -277,7 +395,10 @@ class Performance(unittest.TestCase):
         for name, mk in (("url-safe", lambda n: rand("perf", n, ALNUM + "-_")),
                          ("base64", lambda n: rand("perf", n, B64)),
                          ("key=", lambda n: "password=" * (n // 9)),
+                         ("--flag", lambda n: "--password " * (n // 11)),
+                         ("xml", lambda n: "<password>" * (n // 10)),
                          ("zero-width", lambda n: "a\u200b" * (n // 2)),
+                         ("marks", lambda n: "a\u034f\u0301" * (n // 3)),
                          ("escapes", lambda n: "%41" * (n // 3))):
             small, big = mk(75_000), mk(300_000)
             for mname, mask in MASKERS:
@@ -285,8 +406,10 @@ class Performance(unittest.TestCase):
                     a = self.timed(mask, small)
                     b = self.timed(mask, big)
                     self.assertLess(b, 2.0)
-                    # 4x the input: about 4x the time; quadratic is 16x
-                    self.assertLess(b, max(a, 0.01) * 9)
+                    # 4x the input: about 4x the time; quadratic is 16x.
+                    # The floor keeps timer noise on a fast run from
+                    # failing it.
+                    self.assertLess(b, max(a, 0.02) * 10)
 
 
 class Identifiers(CLITestCase):
@@ -360,6 +483,41 @@ class Identifiers(CLITestCase):
                 "pm/t")
         self.ok(*self.P, "task", "add", "asia-pacific-rollout", "x",
                 "--label", "aws")
+
+    def test_project_rename(self):
+        # qa-bug-project-rename-skips-secret-check: checked like a new
+        # project's name, before the character-set check (which repeats
+        # the name), whatever its case.
+        aws = akia("rename")
+        for new in (aws.lower(), aws, "app-" + aws.lower(),
+                    aws.lower()[:8] + "\u034f" + aws.lower()[8:]):
+            with self.subTest(new=new):
+                self.refused(aws[4:].lower(), "project", "rename", "demo",
+                             new, "--db-only", "--force")
+                self.refused(aws[4:].lower(), "project", "rename", "demo",
+                             new, "--dry-run")
+        conn = sqlite3.connect(self.dbfile)
+        names = [r[0] for r in conn.execute("SELECT name FROM projects")]
+        conn.close()
+        self.assertEqual(names, ["demo"])
+
+    def test_session_ids(self):
+        # qa-bug-squad-lead-session-unchecked: a session id is an
+        # identifier with a shape; a key (or anything else) is refused.
+        key = "sk-" + "ant-api03-" + rand("lead", 80)
+        self.ok(*self.P, "squad", "add", "s", "--scope", "web/**")
+        self.refused(key, "squad", "update", "s", "--lead-session", key)
+        for bad in ("../../etc/x", "a b", "x" * 129, "id\u034f" + key):
+            rc, out, err = self.run_pm(*self.P, "squad", "update", "s",
+                                       "--lead-session", bad)
+            self.assertNotEqual(rc, 0, bad)
+            self.assertIn("must be a session id", err + out)
+            self.assertNotIn(bad, err)
+        for ok in ("s1", "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"):
+            self.ok(*self.P, "squad", "update", "s", "--lead-session", ok)
+        with self.assertRaises(text_mask.SecretLike):
+            text_mask.check_session_id("session_id", key)
+        self.assertIsNone(text_mask.check_session_id("session_id", " "))
 
     def test_storage_functions(self):
         conn = db.connect()
