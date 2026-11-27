@@ -1,0 +1,1 @@
+- `scripts/run_tests.py --serial` (and `CHECK_SERIAL=1 scripts/check.sh`) runs the same `tests/test*.py` modules as the parallel default instead of unittest discovery, which also picked up the QA squad's `tests/qa/` suites; `--qa` (`CHECK_QA=1`) adds those suites in either mode.
