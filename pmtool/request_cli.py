@@ -1,8 +1,9 @@
 """``pm request``: requests from the user to the PM ("Ask the PM").
 
 ``add`` files one (and starts the PM assistant, :mod:`pmtool.assistant`,
-unless ``--no-assistant``); ``list [--open|--waiting]`` and ``show`` read
-them (and notice finished assistant runs); ``reply``, ``ack`` and ``close``
+unless ``--no-assistant``); ``list [--open|--waiting] [--limit N]`` (every
+request unless ``--limit``; ``more`` counts the ones left out) and ``show``
+read them (and notice finished assistant runs); ``reply``, ``ack`` and ``close``
 are the PM's. ``--open`` (``--waiting``) lists every request waiting on the
 PM, whatever its status (:mod:`pmtool.request_waiting`): until the PM
 replies, acknowledges or closes it.
@@ -116,18 +117,35 @@ def cmd_add(ctx, args):
 
 def cmd_list(ctx, args):
     ctx.require_project()
+    if args.open and args.limit is not None:
+        raise ValueError("--limit doesn't go with --open: --open lists "
+                         "every request waiting on the PM")
     if args.open:
         # Every request waiting on the PM, oldest first and with no limit;
         # runs that ended are noticed first (a failure waits too).
         rows = [assistant.row(v) for v in assistant.waiting_views(
             ctx.conn, ctx.project, hint=ctx.repo)]
+        more = 0
     else:
+        # Every request by default (the board's Requests panel says "pm
+        # request list shows them all"); --limit N keeps the newest N and
+        # says how many it left out.
+        if args.limit is not None and args.limit < 1:
+            raise ValueError("--limit must be at least 1")
+        total = len(rs.list_requests(ctx.conn, ctx.project, args.status))
         rows = [assistant.row(v) for v in assistant.list_views(
-            ctx.conn, ctx.project, args.status, hint=ctx.repo)]
+            ctx.conn, ctx.project, args.status, hint=ctx.repo,
+            limit=args.limit)]
+        more = total - len(rows)
     text = "\n".join(fmt_row(r) for r in rows) or (
         "no requests waiting on the PM" if args.open else "no requests")
+    if more:
+        text += ("\n\n%d older request%s not listed: raise --limit (now %d) "
+                 "or drop it to list them all." % (
+                     more, "" if more == 1 else "s", args.limit))
     return {"project": ctx.project, "open": bool(args.open),
-            "waiting": bool(args.open), "requests": rows}, text
+            "waiting": bool(args.open), "requests": rows,
+            "more": more}, text
 
 
 def cmd_show(ctx, args):
@@ -223,6 +241,9 @@ def register(sub):
                    help="every request waiting on the PM, whatever its "
                         "status, oldest first, with why")
     g.add_argument("--status", choices=rs.STATUSES)
+    l.add_argument("--limit", type=int, default=None, metavar="N",
+                   help="only the newest N, N >= 1, and say how many more "
+                        "there are (default: every request)")
     s = cli.add_command(rsub, "show", cmd_show,
                         "a request with its thread, result and tasks")
     s.add_argument("id")

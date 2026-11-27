@@ -338,7 +338,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 |---|---|
 | `pm request ack ID [TEXT]` | acknowledge a request: a short reply (default "The PM has seen this and is on it."), so it stops waiting on the PM |
 | `pm request add TEXT [--no-assistant]` | file a request to the PM in your own words and start the PM assistant on it (`--no-assistant`: just store it) |
-| `pm request list [--open \| --waiting \| --status S]` | requests, newest first, with what the assistant made of them; `--open` (or `--waiting`): every request waiting on the PM, whatever its status, oldest first, with why (`waiting_reason`, `waiting_since`) |
+| `pm request list [--open \| --waiting \| --status S] [--limit N]` | every request, newest first, with what the assistant made of them (`--limit N`: the newest N, and `more` / a closing line says how many it left out); `--open` (or `--waiting`): every request waiting on the PM, whatever its status, oldest first, with why (`waiting_reason`, `waiting_since`) |
 | `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost |
 | `pm request reply ID TEXT` | the PM's reply, shown on the board |
 | `pm request close ID --status planned\|declined\|answered [--task SLUG ...]` | close a request (`--task`: a task it became) |
