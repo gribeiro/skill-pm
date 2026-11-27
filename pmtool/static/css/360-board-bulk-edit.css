@@ -20,7 +20,8 @@
 .card.bulk-dragging { opacity: 0.6; }
 .bulk-pick { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; margin: calc(-1 * var(--space-0)) var(--space-0) calc(-1 * var(--space-0)) calc(-1 * var(--space-1)); cursor: pointer; }
 .bulk-check { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
-@media (pointer: coarse) {
+/* 44 px on touch screens and phones (direction.md section 5, rule 4). */
+@media (pointer: coarse), (max-width: 640px) {
   .bulk-pick { min-width: 44px; min-height: 44px; margin: -10px 0 -10px -10px; }
   .bulk-check { width: 20px; height: 20px; }
 }

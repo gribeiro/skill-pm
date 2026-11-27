@@ -188,7 +188,7 @@ registerCommand(function () {
 registerCommand(function (c) {
   if (state.view === "squads") return [];
   return pick("sprint", c, function (v, text, run) {
-    var title = v === ALL ? "Show all sprints" : v === NO_SPRINT ? "Show tasks in no sprint" : "Show sprint " + text;
+    var title = v === ALL ? "Show all sprints" : v === NO_SPRINT ? "Show tasks in no sprint" : "Show " + (/^sprint\b/i.test(text) ? "" : "sprint ") + text;
     return { id: "sprint:" + v, title: title, group: "Sprint", keywords: "sprint cycle filter",
              run: function () { run(); announce(title.replace(/^Show/, "Showing")); } };
   });

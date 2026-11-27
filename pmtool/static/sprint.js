@@ -10,9 +10,10 @@
 import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, feature, state, ui } from "/core.js";
 import { duration, statsPayload } from "/runs.js";
 
-// Bar segments, left to right; backlog is the unfilled rest of the track.
-var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog"];
-var LABEL = {};
+// Bar segments, left to right; backlog (and a closed sprint's carried-over
+// tasks, carriedOver()) is the unfilled rest of the track.
+var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog", "carried"];
+var LABEL = { carried: "carried over" };
 LANES.forEach(function (l) { LABEL[l[0]] = l[1].toLowerCase(); });
 
 // Same rounding as stats._pct: Python's round() (half to even).
@@ -44,6 +45,26 @@ export function countTasks(tasks) {
     c[k in c ? k : "backlog"]++;
   });
   return c;
+}
+
+// A closed sprint's carried-over tasks, for the count, so the strip and the
+// burn-up (pmtool/burnup.py) agree. At close the unfinished tasks move on
+// (retro.carried), so the board's list for a closed sprint holds only what
+// was done there: the strip said "4/4 done" where the burn-up, which keeps
+// carried tasks in the scope at the close, says "4 of 18". They count in
+// the total (never as done) under their own key, "carried over". Only tasks
+// the board has loaded count, so a squad board counts its squad's (the
+// server filters /api/tasks by squad); duplicates are left out, as the
+// burn-up leaves them out.
+export function carriedOver(sprint) {
+  var r = sprint && sprint.status === "closed" && sprint.retro;
+  var slugs = r && Array.isArray(r.carried) ? r.carried : [];
+  if (!slugs.length) return 0;
+  var want = {};
+  slugs.forEach(function (s) { want[s] = true; });
+  return (state.tasks || []).filter(function (t) {
+    return t.project === state.project && want[t.slug] && t.sprint !== sprint.name && !t.duplicate_of;
+  }).length;
 }
 
 function selectedSprint() {
@@ -130,6 +151,8 @@ export function renderSprint(tasks, hide) {
   strip.hidden = !sc;
   if (!sc) return;
   var c = countTasks(tasks);
+  c.carried = carriedOver(sc.sprint);
+  c.total += c.carried;
   var inSquad = state.squad !== ALL;
 
   setText($("sprint-name"), sc.title);
@@ -158,7 +181,7 @@ function renderBar(c) {
   var segs = [], items = [];
   SEGMENTS.forEach(function (k) {
     var n = c[k];
-    if (k !== "backlog" && n) {
+    if (k !== "backlog" && k !== "carried" && n) {
       var s = el("span", "seg " + k);
       s.style.width = (100 * n / c.total) + "%";
       s.title = n + " " + LABEL[k];
