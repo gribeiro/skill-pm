@@ -291,3 +291,45 @@ class TestSkipLinkInChrome(unittest.TestCase):
         b.js("document.getElementById('nav-squads').click(), 1")
         b.wait("location.pathname === '/squads'")
         b.wait("!" + SKIP + ".usable")
+
+
+# ---------------------------- Settings > Models: Escape on the Remove confirm
+
+def prepare_models(conn):
+    from pmtool import models
+    models.add_model(conn, "local", "openai-compatible", "gpt-x", base_url="http://127.0.0.1:9/v1")
+    models.set_key_state(conn, "local", True, "abcd")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestModelRemoveEscapeInChrome(unittest.TestCase):
+    """Escape on the "Remove local? ... Keep Remove" row is Keep: the row
+    closes, focus is back on Remove, the model stays, and the page stays."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=5, prepare=prepare_models)
+
+    def test_escape(self):
+        b = self.b
+        for w in (1440, 390):
+            with self.subTest(width=w):
+                b.size(w, 900, touch=w < 641)
+                b.open("/settings/models?project=demo")
+                b.wait("!!document.querySelector('[data-k=\"remove:local\"]')")
+                b.js("document.querySelector('[data-k=\"remove:local\"]').focus(), 1")
+                b.key("Enter")
+                b.wait("!!document.querySelector('.model-confirm')")
+                self.assertEqual(b.js("document.activeElement.dataset.k"), "no:local")
+                b.key("Escape")
+                b.wait("!document.querySelector('.model-confirm')")
+                self.assertEqual(b.js("document.activeElement.dataset.k"), "remove:local")
+                self.assertEqual(b.js("location.pathname"), "/settings/models")
+                # From the confirming Remove too.
+                b.key("Enter")
+                b.wait("!!document.querySelector('.model-confirm')")
+                b.js("document.querySelector('[data-k=\"yes:local\"]').focus(), 1")
+                b.key("Escape")
+                b.wait("!document.querySelector('.model-confirm')")
+                self.assertEqual(b.js("document.activeElement.dataset.k"), "remove:local")
+                self.assertTrue(b.js("!!document.querySelector('[data-k=\"edit:local\"]')"))
