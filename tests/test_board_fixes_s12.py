@@ -333,3 +333,49 @@ class TestModelRemoveEscapeInChrome(unittest.TestCase):
                 b.wait("!document.querySelector('.model-confirm')")
                 self.assertEqual(b.js("document.activeElement.dataset.k"), "remove:local")
                 self.assertTrue(b.js("!!document.querySelector('[data-k=\"edit:local\"]')"))
+
+
+# ------------------------------ sprint updates: Tab out closes the popover
+
+POP_STATE = """(() => { const p = document.getElementById('su-pop');
+  return {open: !p.hidden, inside: p.contains(document.activeElement), text: document.getElementById('su-text').value}; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestUpdatePopoverTabOutInChrome(unittest.TestCase):
+    """Tab past Post update leaves the popover (via the browser's own UI):
+    it closes and keeps the draft; Tab inside it keeps it open."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def open_pop(self):
+        b = self.b
+        b.js("document.getElementById('sprint-update-open').click(), 1")
+        b.wait("!document.getElementById('su-pop').hidden")
+
+    def test_tab_out(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("!!document.getElementById('sprint-update-open')")
+        self.open_pop()
+        b.cdp.call("Input.insertText", text="Half a draft")
+        b.js("document.querySelector('.su-submit').focus(), 1")
+        b.key("Tab", shift=True)  # inside: still open
+        self.assertEqual(b.js(POP_STATE), {"open": True, "inside": True, "text": "Half a draft"})
+        b.js("document.querySelector('.su-submit').focus(), 1")
+        seen = []
+        for _ in range(3):
+            b.key("Tab")
+            seen.append(b.js(POP_STATE))
+        # The first Tab may stop on the browser's own UI (the document in
+        # headless Chrome); once focus is on the page, the popover is shut.
+        self.assertEqual([s for s in seen[1:] if s["open"]], [], seen)
+        b.shot("update-pop-tab-out-1440")
+        # The draft stays for the next open.
+        self.open_pop()
+        self.assertEqual(b.js(POP_STATE)["text"], "Half a draft")
+        b.key("Escape")
+        b.wait("document.getElementById('su-pop').hidden")

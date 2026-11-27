@@ -2,3 +2,4 @@
 - Board on a phone: Board after a page opened by its URL (/inbox, /insights, /settings, /triage, a plugin page) shows the lane tabs again; they were only rechecked when the lanes changed, and those pages had already drawn them (qa-bug-phone-lane-tabs-missing-after-page).
 - Board: the "Skip to In progress" link is hidden on pages without the board (plugin pages, Inbox, Insights, Settings, Triage), as on Squads, instead of being the first Tab stop and leading nowhere (qa-bug-skip-link-on-pages-without-board).
 - Settings > Models: Escape on the Remove confirm row is Keep (the row closes, focus back on Remove), as on the other Settings confirms (qa-bug-model-remove-confirm-no-escape).
+- Sprint updates: the popover closes when Tab takes focus out of it past Post update (the draft stays), not only on Shift+Tab (qa-bug-sprint-update-popover-stays-open-after-ta).

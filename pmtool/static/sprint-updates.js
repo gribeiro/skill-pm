@@ -203,6 +203,12 @@ function buildPop() {
     var to = e.relatedTarget;
     if (open && to && !pop.contains(to) && to !== lineBtn) close(false);
   });
+  // Tab from the popover (the end of <body>) goes to the browser's own UI
+  // first (a focusout with no target, ignored so leaving the window keeps
+  // it open), then to the page's top: close when focus lands outside it.
+  document.addEventListener("focusin", function (e) {
+    if (open && !pop.contains(e.target) && e.target !== lineBtn) close(false);
+  });
   document.addEventListener("pointerdown", function (e) {
     if (open && !pop.contains(e.target) && !lineBtn.contains(e.target)) close(false);
   }, true);
