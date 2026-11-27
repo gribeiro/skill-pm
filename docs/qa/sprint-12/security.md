@@ -28,10 +28,12 @@ Run:
 
 | Module | Ran | Pass | Expected failures (filed bugs) | Skipped (not bugs, reasons below) | Failures |
 | --- | --- | --- | --- | --- | --- |
-| test_security_s12.py | see final run below | | | | 0 |
+| test_security_s12.py | 313 | 215 | 59 | 39 | 0 |
 | test_security_s11.py | 150 | 150 | 0 | 0 | 0 |
 
-(Final numbers are in the last section.)
+`QA_S12_STRICT=1` run: the tests that fail are exactly the 59 expected
+failures (each for the reason its bug describes); `pm test` on the worktree
+(scripts/check.sh) passes.
 
 ## Delivered security tasks (Sprint 12): pass/fail
 
@@ -204,3 +206,9 @@ key, unknown view key): nothing is stored; the secret check's own message
 never repeats it (checked).
 
 ## Final run
+
+On main 2f4b40a (worktree = squad/qa + main):
+
+    test_security_s12.py rc=0 OK ran=313 skipped=39 expected_failures=59 (18 s)
+    test_security_s11.py rc=0 OK ran=150 skipped=0 expected_failures=0 (396 s)
+    pm test <worktree>: compile, changelog, logo, tests, smoke ok (PASS)
