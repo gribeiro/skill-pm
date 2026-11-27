@@ -5,13 +5,18 @@ one ``pm`` call (allowed by ``Bash(pm *)``), since Bash runs in the lead's
 cwd and ``cd X && ...`` is denied. PATH (default: cwd) must be inside the
 project's repository: the main checkout or one of its linked worktrees.
 
+Flaky tests the run reports (``FLAKY: <id> :: <error>`` lines, see
+:mod:`pmtool.flaky`) come back as ``flaky: [{test, error}]`` (only when
+there are any) and a warning line each; they are not filed in triage
+(``pm merge`` does that).
+
 Read-only: no event is logged. Exit code 0 when the tests pass, 1 when
 they fail or time out (rc -1), 2 for pm's own errors.
 """
 
 import os
 
-from pmtool import cli, gitops
+from pmtool import cli, flaky, gitops
 from pmtool.gitops import GitError
 
 TAIL_LINES = 40
@@ -72,11 +77,15 @@ def cmd_test(ctx, args):
         "seconds": r["seconds"],
         "output": r["output"],
     }
+    found = flaky.parse(r["output"])
+    if found:
+        data["flaky"] = found
     ctx.exit_code = 0 if rc == 0 else 1
     verdict = "PASS" if rc == 0 else "FAIL (rc %s)" % rc
     lines = ["$ %s" % test_cmd, "in %s" % path, ""]
     lines += _tail(r["output"])
     lines += ["", "(%.1fs)" % r["seconds"], verdict]
+    lines += flaky.text_lines(found)
     return data, "\n".join(lines)
 
 
