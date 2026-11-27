@@ -28,7 +28,7 @@
     <label class="filter" for="squad" id="squad-wrap" hidden><span class="filter-name">Squad</span>
       <select id="squad"></select>
     </label>
-    <label class="filter" for="sprint" id="sprint-wrap" hidden><span class="filter-name">Sprint</span>
+    <label class="filter" for="sprint-combo" id="sprint-wrap" hidden><span class="filter-name" id="sprint-filter-name">Sprint</span>
       <select id="sprint"></select>
     </label>
     <label class="filter closed-filter" for="closed-toggle" id="closed-wrap" hidden><span><span class="closed-show">Show </span>closed<span class="closed-count" id="closed-count"></span></span>
@@ -148,7 +148,7 @@
       <label>Status <select id="detail-status"></select></label>
       <label>Priority <select id="detail-priority"></select></label>
       <label>Owner <select id="detail-owner"></select></label>
-      <label id="detail-sprint-wrap" hidden>Sprint <select id="detail-sprint"></select></label>
+      <label id="detail-sprint-wrap" for="detail-sprint-combo" hidden><span id="detail-sprint-name">Sprint</span> <select id="detail-sprint"></select></label>
     </div>
     <p class="error" id="detail-error" role="alert" hidden></p>
     <section class="labels-edit">
@@ -276,7 +276,7 @@
         <p class="field-error" id="create-owner-err" hidden></p>
       </div>
       <div class="field" id="create-sprint-wrap" hidden>
-        <label for="create-sprint">Sprint</label>
+        <label for="create-sprint-combo" id="create-sprint-name">Sprint</label>
         <select id="create-sprint" aria-describedby="create-sprint-err"></select>
         <p class="field-error" id="create-sprint-err" hidden></p>
       </div>

@@ -1,0 +1,79 @@
+/* Searchable selects (combobox.js; sprint-picker.js for the three Sprint
+   fields). The box looks like the select it replaces and is as wide as its
+   longest choice (a hidden sizer stacked under the input), capped like the
+   header pickers; the list is a menu (003-overlays.css gives [popover] its
+   box) with 32 px rows, 44 px on touch and phones. */
+/* contrast: fg on card text: option rows */
+/* contrast: muted on card text: group headings, status words, the no-match line, disabled rows */
+/* contrast: fg on accent-soft text: the highlighted row and its status word */
+/* contrast: focus on accent-soft ui: the highlighted row's edge bar */
+/* contrast: muted on card ui: the chevron */
+select.combo-native { display: none; }
+
+.combo {
+  --combo-pad-s: 8px; --combo-pad-e: calc(var(--space-2) + 16px);
+  position: relative; display: inline-grid; align-items: center; min-width: 0; max-width: 100%;
+  vertical-align: middle; font-weight: var(--weight-regular); color: var(--fg);
+}
+.combo > * { grid-area: 1 / 1; }
+.combo-input { width: 100%; min-width: 0; padding-inline: var(--combo-pad-s) var(--combo-pad-e); text-overflow: ellipsis; }
+.combo-sizer {
+  display: grid; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap;
+  padding-inline: var(--combo-pad-s) var(--combo-pad-e); border-inline: var(--border-width) solid transparent;
+  font-size: var(--text-sm);
+}
+.combo-sizer > span { grid-area: 1 / 1; }
+.combo-chev {
+  justify-self: end; width: 12px; height: 12px; margin-inline-end: var(--space-2); pointer-events: none;
+  fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+}
+.combo-input[aria-expanded="true"] ~ .combo-chev { rotate: 180deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .combo-chev { transition: rotate var(--dur-base) var(--ease-out); }
+}
+
+/* The header filter: the select's height, padding and caps. */
+label.filter .combo { max-width: 46vw; }
+@media (min-width: 641px) {
+  header.top .bar .combo { --combo-pad-s: var(--space-2); --combo-pad-e: calc(var(--space-1) + 16px); }
+  header.top .bar .combo-input { height: var(--control-h); padding-block: 0; }
+  header.top .bar > label.filter .combo { max-width: 13rem; }
+}
+@media (min-width: 641px) and (max-width: 1279px) {
+  header.top .bar #sprint-wrap .combo { max-width: 136px; }
+}
+@media (pointer: coarse) and (min-width: 641px) and (max-width: 1279px) {
+  header.top .bar #sprint-wrap .combo { max-width: 120px; }
+}
+/* Phones: a row of the Filters disclosure, like the selects there. */
+@media (max-width: 640px) {
+  .filters-open label.filter .combo { flex: 1 1 auto; max-width: 70%; }
+  .filters-open label.filter :is(.combo-input, .combo-sizer) { font-size: var(--text-lg); }
+  .filters-open label.filter .combo-input { min-height: 40px; }
+}
+/* The detail sheet and the New task form: full width, as the selects were. */
+.controls .combo, .field .combo { display: grid; width: 100%; }
+
+/* The list. */
+.combo-pop {
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box; z-index: var(--z-menu);
+  overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1);
+  font-size: var(--text-sm); font-weight: var(--weight-regular);
+}
+.combo-pop[hidden] { display: none; }
+.combo-head { padding-inline: var(--space-2); }
+.combo-opt {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 32px;
+  padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--fg); cursor: pointer;
+}
+.combo-opt[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--focus); }
+.combo-opt[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.combo-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.combo-opt.is-current .combo-label { font-weight: var(--weight-semibold); }
+.combo-opt.is-current .combo-label::after { content: " \2713"; }
+.combo-status { flex: none; font-size: var(--text-2xs); color: var(--muted); }
+.combo-opt[aria-selected="true"] .combo-status { color: var(--fg); }
+.combo-empty { margin: 0; padding: var(--space-2); color: var(--muted); }
+@media (pointer: coarse), (max-width: 640px) {
+  .combo-opt { min-height: 44px; font-size: var(--text-md); }
+}
