@@ -27,7 +27,7 @@ import sys
 import time
 import uuid
 
-from pmtool import cli, db, squads
+from pmtool import cli, db, squads, transcript_mask
 
 DEFAULT_MAX_TURNS = 400
 # How a headless lead must run its workers: a `claude -p` session ends
@@ -542,7 +542,8 @@ def session_totals(path):
 
 
 def _snip(text, n=160):
-    s = " ".join(str(text).split())
+    # Masked before it is cut: a token cut first may no longer look like one.
+    s = " ".join(str(transcript_mask.mask(str(text))).split())
     return s if len(s) <= n else s[:n - 3] + "..."
 
 
@@ -1036,7 +1037,10 @@ def cmd_logs(ctx, args):
         raise ValueError("--lines must be at least 1")
     raw = _tail_lines(log)
     lines = raw if args.raw else summarize(raw)
-    lines = lines[-args.lines:]
+    # Masked as one text before the last N are taken (a key block may
+    # cross that cut, or the start of the tail read).
+    lines = transcript_mask.mask_lines(
+        lines, transcript_mask.model_keys(ctx.conn))[-args.lines:]
     return {"squad": sq["name"], "log": log, "raw": bool(args.raw),
             "lines": lines}, "\n".join(lines) or "(log is empty)"
 
