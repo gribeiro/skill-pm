@@ -144,7 +144,10 @@ function ensureBox() {
 function syncSheet(force) {
   var b = ensureBox(), t = state.openId && findTask(state.openId);
   if (!b) return;
-  if (!t || !$("detail").open) { b.hidden = true; sheet.key = null; return; }
+  // The Runs table is hidden until the task's detail says it has runs: a
+  // task with none has no transcript to ask for (the route would 404).
+  var wrap = $("detail-runs-wrap");
+  if (!t || !$("detail").open || (wrap && wrap.hidden)) { b.hidden = true; sheet.key = null; return; }
   var key = t.project + "/" + t.slug, sig = runsSig();
   if (!force && sheet.key === key && sheet.sig === sig && Date.now() - sheet.at < SHEET_MS) return;
   if (sheet.key !== key) { b.hidden = true; b.lastChild.replaceChildren(); }
@@ -157,7 +160,7 @@ function syncSheet(force) {
     fillSheet(t, d);
   }, function () {
     if (seq !== sheet.seq) return;
-    b.hidden = true; // no runs (404) or the server is away: nothing to show
+    b.hidden = true; // the server is away: nothing to show
   });
 }
 

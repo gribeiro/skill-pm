@@ -37,6 +37,7 @@ import hashlib
 import http.client
 import http.server
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -108,8 +109,23 @@ def _url_host(addr):
     return "[%s]" % addr if ":" in addr else addr
 
 
+# The browser went away mid-request (a navigation while a poll was in
+# flight): a normal disconnect, not an error.
+CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+_log = logging.getLogger("pmtool.server")
+
+
 class BoardServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # A dropped connection gets one debug line, not socketserver's
+        # traceback; anything else is still printed in full.
+        err = sys.exc_info()[1]
+        if isinstance(err, CLIENT_GONE):
+            _log.debug("client %s went away: %r", client_address, err)
+            return
+        super().handle_error(request, client_address)
 
     def __init__(self, host="127.0.0.1", port=8765, db_path=None):
         if host not in LOOPBACK_HOSTS:
@@ -202,6 +218,11 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         try:
             self._check_host()
             func()
+        except CLIENT_GONE as e:
+            # No one is left to read a reply, so don't try a 500.
+            self.close_connection = True
+            _log.debug("%s %s: client went away: %r", self.command,
+                       self.path, e)
         except HTTPError as e:
             if self.command not in ("GET", "HEAD"):
                 # The body may be unread; don't reuse the connection.
