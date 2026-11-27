@@ -3,6 +3,11 @@
 * qa-bug-auto-refresh-idle-blocked-by-sprint-combo: stale.js counts only
   text the user typed as unsaved, never text a script put in a field (the
   Sprint combobox's label, the search from the URL, a restored draft).
+* qa-bug-reload-button-inert-under-sheet: the "new version" note sits in the
+  top-most modal dialog while one is open, so its Reload button works.
+* qa-bug-inbox-limit-not-validated: ``pm inbox --limit`` must be at least 1,
+  and the text output never says "Nothing is waiting on you." while the
+  header counts waiting items.
 
 The node and static checks always run; the Chrome checks need
 PM_BROWSER_TESTS=1 (and Chrome).
@@ -147,6 +152,28 @@ class TestStaticWiring(unittest.TestCase):
             self.assertIn('new CustomEvent("pm-draft-saved", { bubbles: true })', read(name))
 
 
+class TestNoteWiring(unittest.TestCase):
+    def test_note_is_a_popover_that_follows_the_top_modal(self):
+        js = read("stale.js")
+        self.assertIn('note.setAttribute("popover", "manual")', js)
+        self.assertIn("note.showPopover()", js)
+        self.assertIn('d.matches(":modal")', js)
+        self.assertIn('attributeFilter: ["open"]', js)
+        self.assertIn("host.appendChild(note)", js)
+        self.assertNotIn("document.body.appendChild(note)", js)
+        # Its own popover is not an open menu.
+        self.assertIn(":popover-open:not(.refresh-ready)", js)
+        self.assertIn("Reloading now loses the text you typed.", js)
+
+    def test_popover_centring_is_reset(self):
+        css = read("css/240-board-auto-refresh.css")
+        self.assertRegex(css, r"\.refresh-ready \{[^}]*inset: auto; margin: 0;[^}]*left: var\(--space-4\)")
+
+    def test_drafts_kept_in_storage_are_marked(self):
+        self.assertIn('box.dataset.draft = "kept"', read("comments.js"))
+        self.assertIn('text.dataset.draft = "kept"', read("ask.js"))
+
+
 # ------------------------------------------------------------ Chrome
 
 TIMING = "window.pmRefreshTiming = {pollMs: 250, retryMs: 200, idleMs: 700, safeMs: 150};"
@@ -243,6 +270,7 @@ class TestAutoReloadInChrome(ChromeCase):
         self.new_build()
         self.wait_note()
         self.assertEqual(b.js("window.pmBoardRefresh.safeReason()"), "typed")
+        self.assertIn("Reloading now loses the text you typed.", self.note_text())
         b.shot("qa-s10a-note-typed")
         self.assert_not_reloaded()
         b.click(*b.center("#qa-probe"))
@@ -284,6 +312,136 @@ class TestAutoReloadInChrome(ChromeCase):
             self.wait_reloaded()
         except AssertionError:
             self.fail("not reloaded: " + str(b.js("window.pmBoardRefresh.safeReason()")))
+
+
+OPENERS = {
+    "detail": "import('/state.js').then(s => import('/detail.js').then(m => m.openDetail(s.state.tasks[0].id)))",
+    "cmdk": "import('/cmdk.js').then(m => m.openCmdk())",
+    "create": "import('/create.js').then(m => m.openCreate())",
+    "ask": "import('/ask.js').then(m => m.openAsk())",
+    "shortcuts": "import('/keys.js').then(m => m.showHelp())",
+    "transcript": "import('/state.js').then(s => import('/transcript.js').then(m => m.openTranscript(s.state.tasks[0])))",
+}
+
+HIT = """(function () { var b = document.querySelector('.refresh-ready button'), r = b.getBoundingClientRect();
+  return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; })()"""
+
+
+class TestReloadButtonOverModals(ChromeCase):
+    def open_modal(self, name):
+        b = self.b
+        b.js(OPENERS[name])
+        b.wait("(function () { var d = document.getElementById(%r); return d && d.open; })()" % name)
+        b.js("document.getElementById(%r).addEventListener('close', function () {"
+             " sessionStorage.setItem('qa-closed', '1'); })" % name)
+        time.sleep(0.2)
+
+    def check_modal(self, name, keyboard=False):
+        b = self.b
+        self.fresh()
+        self.open_modal(name)
+        focus = b.js("document.activeElement && (document.activeElement.id || document.activeElement.className)")
+        self.new_build()
+        self.wait_note()
+        self.assertEqual(b.js("document.querySelector('.refresh-ready').parentNode.id"), name)
+        self.assertTrue(b.js("document.querySelector('.refresh-ready').matches(':popover-open')"))
+        self.assertTrue(b.js(HIT), "the Reload button is covered")
+        self.assertEqual(b.js("document.activeElement && (document.activeElement.id || document.activeElement.className)"),
+                         focus, "the note took the focus")
+        b.shot("qa-s10a-note-over-" + name)
+        self.assert_not_reloaded(0.8)
+        if keyboard:
+            for _ in range(80):
+                b.key("Tab")
+                if b.js("document.activeElement === document.querySelector('.refresh-ready button')"):
+                    break
+            else:
+                self.fail("Tab never reaches the Reload button in " + name)
+            b.key("Enter")
+        else:
+            b.click(*b.center(".refresh-ready button"))
+        self.wait_reloaded()
+        self.assertIsNone(b.js("sessionStorage.getItem('qa-closed')"), "the click closed the dialog first")
+
+    def test_detail_sheet(self):
+        self.check_modal("detail")
+
+    def test_detail_sheet_by_keyboard(self):
+        self.check_modal("detail", keyboard=True)
+
+    def test_command_menu(self):
+        self.check_modal("cmdk")
+
+    def test_new_task(self):
+        self.check_modal("create")
+
+    def test_new_task_by_keyboard(self):
+        self.check_modal("create", keyboard=True)
+
+    def test_ask_box(self):
+        self.check_modal("ask")
+
+    def test_shortcuts(self):
+        self.check_modal("shortcuts", keyboard=True)
+
+    def test_transcript_viewer(self):
+        self.check_modal("transcript")
+
+    def test_phone_width_light(self):
+        b = self.b
+        b.size(390, 844)
+        b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
+        try:
+            self.fresh()
+            self.open_modal("detail")
+            self.new_build()
+            self.wait_note()
+            self.assertTrue(b.js(HIT))
+            r = b.js("(function () { var r = document.querySelector('.refresh-ready').getBoundingClientRect();"
+                     " return [r.left, r.right, r.height]; })()")
+            self.assertGreaterEqual(r[0], 0)
+            self.assertLessEqual(r[1], 390)
+            b.shot("qa-s10a-note-over-detail-390-light")
+            b.click(*b.center(".refresh-ready button"))
+            self.wait_reloaded()
+        finally:
+            b.size(1440, 900)
+            b.cdp.call("Emulation.setEmulatedMedia", features=[])
+
+    def test_note_follows_dialogs_and_warns_about_typed_text(self):
+        b = self.b
+        self.fresh()
+        self.probe_field()
+        b.click(*b.center("#qa-probe"))
+        self.type("x")
+        b.js("document.activeElement.blur()")
+        self.new_build()
+        self.wait_note()
+        self.assertEqual(b.js("document.querySelector('.refresh-ready').parentNode.tagName"), "BODY")
+        b.js("document.getElementById('qa-probe').remove()")
+        self.open_modal("detail")
+        b.wait("document.querySelector('.refresh-ready').parentNode.id === 'detail'")
+        self.assertTrue(b.js(HIT))
+        self.assertNotIn("loses", self.note_text())
+        # Unsaved notes in the sheet: the note says what a reload loses.
+        b.click(*b.center("#detail-notes"))
+        self.type(" more")
+        b.wait("document.querySelector('.refresh-ready').textContent.indexOf('loses the text you typed') !== -1")
+        b.shot("qa-s10a-note-sheet-typed")
+        # A comment draft is kept across a reload: no warning for it.
+        self.backspace(5)
+        b.js("document.getElementById('comment-new').scrollIntoView()")
+        b.click(*b.center("#comment-new"))
+        self.type("a comment draft")
+        time.sleep(0.4)
+        self.assertNotIn("loses", self.note_text())
+        b.key("Escape")
+        b.wait("!document.getElementById('detail').open")
+        b.wait("document.querySelector('.refresh-ready') === null || "
+               "document.querySelector('.refresh-ready').parentNode.tagName === 'BODY' || window.__mark === undefined")
+        self.wait_reloaded()
+        b.js("import('/state.js').then(s => import('/detail.js').then(m => m.openDetail(s.state.tasks[0].id)))")
+        b.wait("document.getElementById('comment-new').value === 'a comment draft'")
 
 
 if __name__ == "__main__":

@@ -10,12 +10,16 @@
 //   you, Activity and the focused card are kept (sessionStorage) and "Board
 //   updated" is announced. Until it is safe, a small note "A new version of
 //   the board is ready" with a Reload button shows; the page reloads once
-//   it becomes safe.
+//   it becomes safe. The note is a manual popover, moved into the top-most
+//   modal dialog while one is open (the rest of the page is inert): it stays
+//   clickable and Tab-reachable, never takes the focus, and warns when a
+//   reload would lose typed text.
 // * Typed text: only what the user typed (trusted input events) and differs
 //   from what the field held before, never what scripts set (a combobox
 //   label, the search from the URL, a restored draft). It stops counting
 //   when emptied or on "pm-draft-saved" from the field or its form. Not
-//   drafts: comboboxes and data-draft="none" fields.
+//   drafts: comboboxes, data-draft="none"; data-draft="kept": the page keeps
+//   it across a reload itself, so the note doesn't warn about it.
 // * /api/build says `stale` (the files on disk moved on and nothing
 //   restarted the server), or an API route the page asked for answers 404
 //   "not found: /api/..." -> after a grace period (a merge restarts the
@@ -43,6 +47,7 @@
   var safeTimer = null, reloading = false;
   var lastInput = 0, pointerDown = false, dragging = false;
   var edited = new Map(); // field the user typed in -> its text before that
+  var POPOVER = typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
 
   // ---------------------------------------------------------- storage
 
@@ -106,7 +111,7 @@
     if (store(true, KEY) === build) { showNote(); return; } // never twice per build
     if (!safeReason()) { reload(); return; }
     showNote();
-    if (!safeTimer) safeTimer = setInterval(function () { if (!safeReason()) reload(); }, SAFE_MS);
+    if (!safeTimer) safeTimer = setInterval(function () { if (!safeReason()) reload(); else label(); }, SAFE_MS);
   }
 
   // ---------------------------------------------------------- safety
@@ -133,7 +138,7 @@
     for (var i = 0; i < menus.length; i++) if (shown(menus[i])) return true;
     if (document.querySelector('[aria-haspopup]:not([aria-haspopup="dialog"])[aria-expanded="true"],' +
                                ' #filters-toggle[aria-expanded="true"]')) return true;
-    try { if (document.querySelector(":popover-open")) return true; } catch (e) { /* old */ }
+    try { if (document.querySelector(":popover-open:not(.refresh-ready)")) return true; } catch (e) { /* old */ }
     return false;
   }
 
@@ -176,6 +181,7 @@
   function typed() { return typedFields().length > 0; }
   function saved(e) {
     edited.forEach(function (was, f) { if (e.target === f || e.target.contains(f)) edited.delete(f); });
+    label();
   }
 
   // ---------------------------------------------------------- reload
@@ -280,18 +286,54 @@
   // ---------------------------------------------------------- notes
 
   function showNote() {
-    if (note) return;
-    note = document.createElement("div");
-    note.className = "refresh-ready";
-    note.setAttribute("role", "status");
-    var text = document.createElement("span");
-    text.textContent = "A new version of the board is ready.";
-    var btn = document.createElement("button");
-    btn.type = "button"; btn.className = "primary";
-    btn.textContent = "Reload";
-    btn.addEventListener("click", reload);
-    note.append(text, btn);
-    document.body.appendChild(note);
+    if (!note) {
+      note = document.createElement("div");
+      note.className = "refresh-ready";
+      note.setAttribute("role", "status");
+      if (POPOVER) note.setAttribute("popover", "manual");
+      var text = document.createElement("span"), btn = document.createElement("button");
+      btn.type = "button"; btn.className = "primary";
+      btn.textContent = "Reload";
+      btn.addEventListener("click", reload);
+      note.append(text, btn);
+      // Follow the dialogs: into the top-most modal one, back to the body.
+      new MutationObserver(place).observe(document.body,
+        { subtree: true, attributes: true, attributeFilter: ["open"] });
+    }
+    place();
+  }
+
+  function modal(d) { try { return d.matches(":modal"); } catch (e) { return false; } } // none: not inert
+
+  // The modal dialog on top (the one holding the focus, else the last
+  // open), or null: everything outside it is inert.
+  function topModal() {
+    var open = document.querySelectorAll("dialog[open]"), top = null;
+    for (var i = 0; i < open.length; i++) {
+      if (!modal(open[i])) continue;
+      if (open[i].contains(document.activeElement)) return open[i];
+      top = open[i];
+    }
+    return top;
+  }
+
+  function place() {
+    if (!note || reloading) return;
+    var host = topModal() || document.body;
+    if (note.parentNode !== host) {
+      var had = note.contains(document.activeElement);
+      host.appendChild(note); // moving it hides the popover: shown again below
+      if (had) note.lastChild.focus({ preventScroll: true });
+    }
+    if (POPOVER && !note.matches(":popover-open")) try { note.showPopover(); } catch (e) { /* gone */ }
+    label();
+  }
+
+  function label() {
+    if (!note) return;
+    var lost = typedFields().some(function (f) { return !f.closest('[data-draft="kept"]'); });
+    var t = "A new version of the board is ready." + (lost ? " Reloading now loses the text you typed." : "");
+    if (note.firstChild.textContent !== t) note.firstChild.textContent = t;
   }
 
   function showBanner() {
@@ -340,7 +382,7 @@
     return p;
   };
 
-  function active(e) { lastInput = Date.now(); if (e && e.type === "input") edit(e); }
+  function active(e) { lastInput = Date.now(); if (e && e.type === "input") { edit(e); if (note) label(); } }
   ["keydown", "input", "wheel", "pointermove", "touchstart", "scroll"].forEach(function (k) {
     window.addEventListener(k, active, { capture: true, passive: true });
   });

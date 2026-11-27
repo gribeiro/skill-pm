@@ -6,3 +6,11 @@
   the server). A field stops counting once emptied or once the page fires
   `pm-draft-saved` on it (the detail sheet's notes, Settings fields);
   comboboxes and `data-draft="none"` fields (the search) never count.
+- The "A new version of the board is ready" note's Reload button works
+  with the detail sheet or any other modal dialog open: the note is a
+  manual popover moved into the top-most open modal dialog (and back when
+  it closes), so it's clickable and reachable with Tab, never takes the
+  focus, and a click reloads without closing the sheet first. When a field
+  holds typed text a reload would lose, it says "Reloading now loses the
+  text you typed." (comment and Ask drafts, kept in sessionStorage, are
+  marked `data-draft="kept"` and don't count).

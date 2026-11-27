@@ -6,7 +6,9 @@
    layer above it. */
 /* contrast: fg on card text: the "new version" note */
 /* contrast: muted on bg ui: the note's outline (--border-hover) on the page */
-.refresh-ready { position: fixed; z-index: calc(var(--z-toast) + 1); left: var(--space-4); bottom: var(--space-4); max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); background: var(--card); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: var(--text-sm); }
+/* A manual popover (top layer, inside the open modal dialog if any): reset
+   the popover's own centring (inset: 0; margin: auto) first. */
+.refresh-ready { position: fixed; z-index: calc(var(--z-toast) + 1); inset: auto; margin: 0; overflow: visible; left: var(--space-4); bottom: var(--space-4); max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); background: var(--card); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: var(--text-sm); }
 .refresh-ready button { min-height: 28px; flex: none; }
 @media (max-width: 640px) {
   .refresh-ready { right: var(--space-4); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); justify-content: space-between; }

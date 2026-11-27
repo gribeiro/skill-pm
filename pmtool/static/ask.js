@@ -108,6 +108,7 @@ function showCompose(error) {
   text.rows = 5;
   text.placeholder = "For example: add dark mode to the export page";
   text.value = readDraft();
+  text.dataset.draft = "kept"; // stale.js: sessionStorage keeps it across a reload
   text.setAttribute("aria-describedby", "ask-text-err");
   text.addEventListener("input", function () { writeDraft(text.value); $("ask-text-err").hidden = true; text.removeAttribute("aria-invalid"); });
   var f = field("Your request", text, "ask-text"), err = el("p", "field-error");
