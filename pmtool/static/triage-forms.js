@@ -12,6 +12,7 @@
 // survives. POST /api/triage/<project>/<id>/<action>; the board acts as you.
 import { $, PRIORITIES, api, el, enc, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
+import { sprintLabel } from "/sprint-label.js";
 import { closePicker, openPicker, pickerOpen } from "/relation-picker.js";
 import { decided, isOpen, nextSprintOf } from "/triage.js";
 
@@ -183,7 +184,7 @@ function snooze(it, slot, opener) {
   opts.setAttribute("aria-label", "Snooze for");
   var choices = [["1h", "For 1 hour", "for 1 hour"], ["tomorrow", "Until tomorrow, 9:00", "until tomorrow, 9:00"]];
   var sp = nextSprintOf(it.project);
-  if (sp) choices.push(["next-sprint", "Until sprint " + sp + " starts", "until sprint " + sp + " starts"]);
+  if (sp) choices.push(["next-sprint", "Until " + sprintLabel(sp, true) + " starts", "until " + sprintLabel(sp, true) + " starts"]);
   choices.forEach(function (c) {
     var b = el("button", null, c[1]);
     b.type = "button";

@@ -44,7 +44,7 @@ function nothingText(tasks, changes) {
   if (k === "status") return all + " status " + (LANE_LABEL[c.status] || c.status);
   if (k === "labels_add") return all + " label " + c.labels_add.join(", ");
   if (k === "labels_remove") return (tasks.length === 1 ? taskName(tasks[0]) + " has" : "None of the " + count(tasks.length) + " has") + " label " + c.labels_remove.join(", ");
-  if (k === "sprint") return all + (c.sprint ? " sprint " + c.sprint : " no sprint");
+  if (k === "sprint") return all + (c.sprint ? (/^sprint\b/i.test(c.sprint) ? " " : " sprint ") + c.sprint : " no sprint");
   return k ? all + " " + k + " " + c[k] : "Nothing to change";
 }
 

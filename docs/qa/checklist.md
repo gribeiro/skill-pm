@@ -87,8 +87,26 @@ free port.
       keys), the accessibility tree (names and roles over CDP), and
       contrast (`scripts/contrast_check.py`) in both themes.
 - [ ] **Regression:** run every earlier sprint's QA scripts under
-      `tests/qa/` (`python3 -m unittest discover -s tests/qa` when they
-      are unittest modules).
+      `tests/qa/` from the repo root:
+      `python3 -m unittest discover -s tests/qa -t .` (see
+      `tests/qa/README.md`; not part of `scripts/check.sh`). Since Sprint 9:
+      - `tests/qa/test_cli_sprint9.py`: CLI and API of every Sprint 9
+        backend task (temp `PM_DB`, `PM_HOME`, `HOME`, own `pm serve`);
+      - `tests/qa/test_board_core.py`: board core surfaces in headless
+        Chrome (harness `scripts/qa/board_qa.py`; layout sweep:
+        `python3 scripts/qa/board_qa.py sweep --out DIR`);
+      - `tests/qa/test_board_pages.py`: Settings, Models, Plugins, Triage,
+        Squads pages, transcripts, git links, accessibility (harness
+        `scripts/qa/board_pages_qa.py`; screenshots:
+        `python3 scripts/qa/board_pages_qa.py --out DIR`);
+      - helpers: `scripts/qa/s9_sprint_tasks.py "Sprint N"` (delivered
+        tasks of a sprint, one per line, so no task is missed),
+        `scripts/qa/s9_cli_defs.py SLUG...` (done definitions),
+        `scripts/qa/s9_bugs.py` (QA bug tasks and triage items),
+        `scripts/qa/s9_probe.py` (ad-hoc CLI probes in a temp world).
+      The browser modules skip without Chrome. An `expectedFailure` names
+      an open bug: when it turns into an "unexpected success" the bug is
+      fixed; remove the marker and say so in the report.
 - [ ] **Bugs:** each one its own supervisor-level task, labels `qa` and
       `bug`: steps to reproduce, expected and actual, and a screenshot path
       (keep screenshots under `docs/qa/shots/<sprint-slug>/`); `P0` if it
