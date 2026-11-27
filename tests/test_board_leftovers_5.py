@@ -367,5 +367,65 @@ class TestInsightsUsesPrefs(unittest.TestCase):
         self.assertNotRegex(js, r"localStorage|sessionStorage")
 
 
+# ------------------------------------------- 4. Insights: cycle-time axis
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TestCycleTimeAxis(unittest.TestCase):
+    """One very slow task squashed every box (the axis went to the slowest
+    task). The axis now stops at the highest upper fence and the outlier is
+    an arrow with its time."""
+
+    def test_top(self):
+        H = 3600
+        box = {"n": 8, "min": 600, "q1": H, "median": 1.5 * H, "q3": 2 * H, "max": 3 * H}
+        wild = dict(box, max=200 * H)
+        run = ('import { cycleTop } from "./g.mjs";\n'
+               "console.log(JSON.stringify([cycleTop(%s), cycleTop(%s), cycleTop(%s), cycleTop([])]));\n"
+               % (json.dumps([box, box]), json.dumps([box, wild]),
+                  json.dumps([box, {"n": 2, "min": H, "median": 2 * H, "max": 100 * H}])))
+        out = run_node({"g.mjs": read("insights-geom.js"), "run.mjs": run}, "run.mjs")
+        self.assertEqual(out[0], 3 * H)        # nothing far out: the slowest task
+        self.assertEqual(out[1], 3.5 * H)      # q3 + 1.5 * (q3 - q1)
+        self.assertEqual(out[2], 3 * H)        # dots: their median counts, the box's max
+        self.assertEqual(out[3], 60)
+
+    def test_wiring(self):
+        js = read("insights-charts.js")
+        self.assertIn('class: "over-val"', js)
+        self.assertIn(".ins-svg .over-val", board_files.css())
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestCycleTimeOutlierInChrome(unittest.TestCase):
+    """The real cycleFigure() on the board page, with five sprints of which
+    one has a 9-day task among 1-3 hour ones."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def test_arrow(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        H = 3600
+        sprints = [{"name": "S%d" % i, "cycle": {"n": 8, "min": 600, "q1": H, "median": 1.5 * H,
+                                                  "q3": 2 * H + i * 600, "max": 3 * H}} for i in range(5)]
+        sprints[2]["cycle"]["max"] = 9 * 24 * H
+        sprints.append({"name": "S5", "cycle": {"n": 2, "min": H, "median": 2 * H, "max": 5 * 24 * H}})
+        out = b.js("import('/insights-charts.js').then(m => { const svg = m.cycleFigure(%s)(640);"
+                   " svg.id = 'cycle-test'; const box = document.createElement('div');"
+                   " box.className = 'ins-panel'; box.style.cssText = 'position:fixed;top:60px;left:20px;"
+                   "z-index:99;background:var(--card);padding:8px';"
+                   " box.append(svg); document.body.append(box);"
+                   " return [...svg.querySelectorAll('.over-val')].map(t => t.textContent).join(','); })"
+                   % json.dumps(sprints))
+        self.assertEqual(out, "216h,120h")
+        b.shot("insights-cycle-axis")
+        # The boxes use the height (the plot is 14-168 px; with the axis at
+        # 216h the boxes' tops were at 166).
+        tops = b.js("Math.min(...[...document.querySelectorAll('#cycle-test .box')].map(r => +r.getAttribute('y')))")
+        self.assertLess(tops, 110)
+
 if __name__ == "__main__":
     unittest.main()

@@ -100,6 +100,22 @@ export function spreadForm(c) {
   return "box";
 }
 
+// The cycle-time axis' top, so one very slow task doesn't squash every box:
+// the highest of each sprint's upper fence (the middle half's top plus 1.5
+// times its height, for a box; the median, for dots), unless the slowest
+// task is within 1.5 times that, when the axis simply reaches it. Marks
+// above the axis are drawn as arrows with their time (insights-charts.js).
+export function cycleTop(cycles) {
+  var all = 60, core = 60;
+  cycles.forEach(function (c) {
+    if (!c || !c.n) return;
+    all = Math.max(all, c.max || 0);
+    var fence = spreadForm(c) === "box" ? Math.min(c.max, c.q3 + 1.5 * (c.q3 - c.q1)) : c.median;
+    core = Math.max(core, fence || 0);
+  });
+  return all <= core * 1.5 ? all : core;
+}
+
 // "median 29m (24m–41m middle half, 9m–2h 26m all, n=53)".
 export function spreadText(c) {
   if (!c || !c.n) return "no done tasks";

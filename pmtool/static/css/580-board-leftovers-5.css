@@ -1,0 +1,8 @@
+/* Small board fixes (board-leftovers-5). */
+
+/* Insights, cycle time: a task far slower than the rest is an arrow at the
+   top of the axis with its time (insights-charts.js cycleFigure). */
+/* contrast: fg on card text: the time next to an arrow above the axis */
+/* contrast: fg on card ui: the arrow above the axis */
+.ins-svg .over { fill: var(--fg); }
+.ins-svg .over-val { fill: var(--fg); font-size: 10px; }
