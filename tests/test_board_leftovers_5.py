@@ -160,5 +160,18 @@ class TestBusyServerIsNotForgotten(EnsureTestCase):
         self.assertEqual((out["restarted"], out["url"]), (True, first["url"]))
 
 
+# ------------------------------------------- 2b. peek: a finished run's 0s
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TestPeekZeroSeconds(unittest.TestCase):
+    def test_zero_says_nothing(self):
+        run = ('import { latestRun } from "./c.mjs";\n'
+               'const f = (s) => latestRun([{ run: 1, started: "2026-11-27T01:00:00Z",'
+               ' finished: "2026-11-27T01:00:00Z", outcome: "done", seconds: s }], Date.now()).elapsed;\n'
+               'console.log(JSON.stringify([f(0), f(null), f(45)]));\n')
+        out = run_node({"c.mjs": read("peek-content.js"), "run.mjs": run}, "run.mjs")
+        self.assertEqual(out, ["", "", "45s"])
+
+
 if __name__ == "__main__":
     unittest.main()
