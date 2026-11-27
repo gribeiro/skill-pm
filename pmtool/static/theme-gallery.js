@@ -14,7 +14,7 @@
 // never saved); moving off the gallery or Esc goes back. The System /
 // Light / Dark mode buttons sit at the top (settings-board.js passes
 // them in).
-import { el, feature } from "/core.js";
+import { el, errorText, feature } from "/core.js";
 import { announce } from "/keys.js";
 import { chooseTheme, listThemes, onThemeChange, themeName } from "/theme-name.js";
 import { endPreview, onPreview, previewTheme, previewed, themeInUse } from "/theme-preview.js";
@@ -209,7 +209,7 @@ export function themeGallery(modeField) {
   wire();
   listThemes().then(fill, function (err) {
     grid.setAttribute("aria-busy", "false");
-    grid.replaceChildren(el("p", "field-error", "! Couldn't load the themes: " + (err && err.message ? err.message : "the server didn't answer")));
+    grid.replaceChildren(el("p", "field-error", "! " + errorText("Couldn't load the themes: ", err)));
   });
   return field;
 }

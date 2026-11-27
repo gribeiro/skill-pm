@@ -92,7 +92,7 @@ function fillOptions() {
 function buildBoard(box) {
   var mode = segmented("Mode", "set-mode", MODES, "data-theme-choice", modeNow());
   mode.field.append(el("p", "muted small settings-help", "Light or dark, in any theme. Also in the header. Kept on this device; your latest pick is also the mode a new browser starts with."));
-  var theme = ui.themeGallery ? ui.themeGallery(mode.field) : mode.field;
+  var theme = { field: ui.themeGallery ? ui.themeGallery(mode.field) : mode.field };
 
   var density = segmented("Card density", "set-density", DENSITY, "data-density-choice", getDisplay().density);
   densityGroup = density.group;
@@ -113,7 +113,7 @@ function buildBoard(box) {
   optionBox = el("div", "settings-form settings-board-options");
   fillOptions();
   box.append(el("p", "muted settings-intro", "How the board looks for you. Saved with your board preferences, so every browser shows the same; only the theme and the mode are kept per device. Nothing here changes what the PM does."),
-             theme, density.field, simple, closed, rail, optionBox);
+             theme.field, density.field, simple, closed, rail, optionBox);
 }
 
 function renderBoard() {

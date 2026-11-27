@@ -95,7 +95,7 @@ class TestWiring(unittest.TestCase):
         sb = board_files.read("settings-board.js")
         self.assertIn('ui: { themeGallery: themeGallery }', board_files.read("theme-gallery.js"))
         self.assertIn('var mode = segmented("Mode", "set-mode", MODES, "data-theme-choice", modeNow());', sb)
-        self.assertIn("var theme = ui.themeGallery ? ui.themeGallery(mode.field) : mode.field;", sb)
+        self.assertIn("var theme = { field: ui.themeGallery ? ui.themeGallery(mode.field) : mode.field };", sb)
         g = board_files.read("theme-gallery.js")
         for want in ('grid.setAttribute("role", "radiogroup");', 'c.setAttribute("role", "radio");',
                      'e.key === "Enter" || e.key === " "'):
