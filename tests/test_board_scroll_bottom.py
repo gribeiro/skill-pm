@@ -6,7 +6,17 @@ height: 1px, so it kept its rows' height and stretched the page into an
 empty band below the board. The static checks pin the rules that keep the
 page's height to its content; the Chrome checks live in
 tests/qa/test_board_scroll_bottom.py and run here with PM_BROWSER_TESTS=1
-(they start Chrome)."""
+(they start Chrome).
+
+On a phone (qa-bug-phone-board-empty-band, qa-bug-phone-swimlanes-empty-
+cells) the five lanes sit side by side in the board's horizontal scroller,
+so the board was as tall as the tallest lane, hidden or not: the page
+scrolled into an empty band under a shorter lane's last card, and in
+swimlane rows an empty cell stretched to the row's tallest hidden cell.
+phone.js names the lane in view in #board[data-phone-lane] and
+css/510-qa-fixes-s10-b.css gives the other lanes size containment, so only
+the shown lane sets the height. TestPhoneLaneSetsHeightInChrome checks it
+at 390x844 (touch) in both themes."""
 import os
 import pathlib
 import re
@@ -67,12 +77,126 @@ class TestNoTallHiddenBoxes(unittest.TestCase):
         self.assertNotRegex(css, r"(?m)^(html|body|main)\s*\{[^}]*min-height:\s*100(vh|dvh)")
 
 
+PHONE_LANES = ("backlog", "in_progress", "review", "blocked", "done")
+
+
+class TestPhoneOnlyShownLaneSetsHeight(unittest.TestCase):
+    def test_phone_js_names_the_lane_in_view(self):
+        js = (ROOT / "pmtool/static/phone.js").read_text(encoding="utf-8")
+        self.assertIn("boardEl.dataset.phoneLane = status;", js)
+        self.assertIn('boardEl.removeAttribute("data-phone-lane");', js)
+
+    def test_other_lanes_are_size_contained_on_the_phone(self):
+        css = board_files.read("css/510-qa-fixes-s10-b.css")
+        self.assertIn("@media (max-width: 640px) {", css)
+        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css.split("@media (max-width: 640px) {", 1)[1])
+        lanes = [r for r in rules if "> .swimlane" not in r[0]]
+        self.assertEqual(len(lanes), 1)
+        for s in PHONE_LANES:
+            self.assertIn('#board:not([data-layout="list"])[data-phone-lane="%s"] > .lane:not(.%s)' % (s, s),
+                          lanes[0][0])
+        self.assertIn("contain: size", lanes[0][1])
+        self.assertIn("align-self: stretch", lanes[0][1])
+
+
 if os.environ.get("PM_BROWSER_TESTS") == "1":
+    import time
+
     from tests.qa import test_board_scroll_bottom as _qa
 
     setUpModule = _qa.setUpModule
     tearDownModule = _qa.tearDownModule
     TestBoardScrollsToItsContentInChrome = _qa.TestBoardScrollsToItsContent
+
+    PHONE = ("390", 390, 844, True)
+    # The shown lane (or, in swimlane rows, each row's shown cell) against
+    # the board, the other lanes and the window, in document coordinates.
+    PHONE_MEASURE = r"""(() => {
+      const b = document.getElementById('board'), cur = b.dataset.phoneLane || null;
+      const box = n => n.getBoundingClientRect();
+      const shown = n => box(n).left >= -1 && box(n).right <= innerWidth + 1;
+      const lanes = [...b.querySelectorAll(':scope > .lane')];
+      const lane = lanes.filter(shown)[0] || null;
+      const cards = lane ? [...lane.querySelectorAll('.card')] : [];
+      const rows = [...b.querySelectorAll(':scope > .swimlane')].map(r => {
+        const cells = [...r.querySelectorAll(':scope > .lane')];
+        const c = cells.filter(shown)[0];
+        return { key: r.dataset.groupKey, status: c && c.dataset.status, cards: c ? c.querySelectorAll('.card').length : 0,
+                 h: c ? box(c).height : 0, maxOther: Math.max(0, ...cells.filter(x => x !== c).map(x => box(x).height)) };
+      });
+      const tab = document.querySelector('.lane-tab[aria-current="true"]');
+      const se = document.scrollingElement;
+      return { cur: cur, tab: tab && tab.dataset.status, status: lane && lane.dataset.status,
+               laneH: lane ? box(lane).height : null, boardH: box(b).height,
+               maxOther: Math.max(0, ...lanes.filter(l => l !== lane).map(l => box(l).height)),
+               lastCard: cards.length ? Math.max(...cards.map(n => box(n).bottom)) : null,
+               rows: rows, sh: se.scrollHeight, ch: se.clientHeight,
+               pad: parseFloat(getComputedStyle(document.querySelector('main > .wrap')).paddingBottom) };
+    })()"""
+
+    def _phone(project, theme="light", display=None):
+        _qa.open_page("/", project, PHONE, theme=theme, display=display)
+
+    def _pick(status):
+        cdp = _qa.H["cdp"]
+        cdp.evaluate("document.querySelector('.lane-tab[data-status=\"%s\"]').click()" % status)
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            m = cdp.evaluate(PHONE_MEASURE)
+            if m["cur"] == status and (m["status"] == status if not m["rows"]
+                                       else all(r.get("status") == status for r in m["rows"])):
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        cdp.evaluate("window.scrollTo(0, document.scrollingElement.scrollHeight)")
+        time.sleep(0.2)
+        return cdp.evaluate(PHONE_MEASURE)
+
+    class TestPhoneLaneSetsHeightInChrome(unittest.TestCase):
+        def test_board_is_as_tall_as_the_shown_lane(self):
+            for theme in ("light", "dark"):
+                _phone(_qa.LONG, theme)
+                for status in ("in_progress",) + PHONE_LANES:
+                    with self.subTest(theme=theme, lane=status):
+                        m = _pick(status)
+                        self.assertEqual((m["cur"], m["tab"], m["status"]), (status,) * 3, m)
+                        # The board's own bottom padding, no more; no other
+                        # lane is taller than the shown one.
+                        self.assertLessEqual(m["boardH"] - m["laneH"], 12, m)
+                        self.assertLessEqual(m["maxOther"], m["laneH"] + 1, m)
+                        if m["sh"] > m["ch"] and m["lastCard"] is not None:
+                            # Scrolled to the very bottom: the shown lane's
+                            # last card, then the room for Ask the PM.
+                            self.assertLessEqual(m["ch"] - m["lastCard"], m["pad"] + 40, m)
+
+        def test_a_shorter_lane_does_not_leave_an_empty_band(self):
+            # The seed's Review lane is shorter than the others (which
+            # reach the lanes' own max height).
+            _phone(_qa.LONG)
+            m = _pick("review")
+            self.assertLess(m["laneH"], 640, "the seed's Review lane should be the short one: %s" % m)
+            self.assertGreater(m["sh"], m["ch"], m)
+            self.assertLessEqual(m["ch"] - m["lastCard"], m["pad"] + 40, m)
+
+        def test_swiping_moves_the_height_with_the_lane(self):
+            _phone(_qa.LONG)
+            _pick("in_progress")
+            cdp = _qa.H["cdp"]
+            cdp.evaluate("(() => { const b = document.getElementById('board'),"
+                         " l = b.querySelector(':scope > .lane.review');"
+                         " b.scrollLeft += l.getBoundingClientRect().left - b.getBoundingClientRect().left; })()")
+            time.sleep(0.5)
+            m = cdp.evaluate(PHONE_MEASURE)
+            self.assertEqual((m["cur"], m["status"]), ("review", "review"), m)
+            self.assertLessEqual(m["boardH"] - m["laneH"], 12, m)
+
+        def test_list_layout_is_unchanged(self):
+            # Stacked lanes, each as tall as its cards: none contained.
+            _phone(_qa.LONG, display={"layout": "list"})
+            contained = _qa.H["cdp"].evaluate(
+                "[...document.querySelectorAll('#board .lane')].filter(l => getComputedStyle(l).contain !== 'none')"
+                ".map(l => l.dataset.status)")
+            self.assertEqual(contained, [])
 
 
 if __name__ == "__main__":
