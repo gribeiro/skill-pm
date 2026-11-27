@@ -10,7 +10,8 @@
 // sprint's series never changes, so it is fetched once. Nothing is redrawn
 // unless the series or the open/closed choice changed, and the old graph
 // stays up while a refetch is in flight, so polls don't flicker.
-// The section folds to its one-line summary (remembered per browser);
+// The section folds to its one-line summary (the global pref
+// "board.burnup-open", prefs.js: the same in every browser);
 // setBurnupOpen() folds or unfolds it, from the toggle or from the "Show the
 // burn-up graph" option this module adds to Settings > Board while mounted.
 // mount(board) registers renderBurnup() as a board.sprintStrip() hook (run
@@ -19,10 +20,11 @@
 import { $, el, state } from "/core.js";
 import { duration } from "/runs.js";
 import { boardOption } from "/settings-board.js";
+import { getPref, onPref, setPref } from "/prefs.js";
 
 var SVG = "http://www.w3.org/2000/svg";
 var W = 600, H = 100, TOP = 4; // viewBox units; the SVG stretches to fit
-var STORE_KEY = "pm-local-board:burnup";
+var PREF_KEY = "board.burnup-open";
 var KINDS = /^(task_add|update|status|task_delete|board_edit|sprint_.*)$/;
 // Drawn back to front; `dash` is also how the legend tells them apart.
 var SERIES = [
@@ -41,12 +43,7 @@ var failed = null;    // want.key whose first fetch failed
 var open = readOpen();
 var squadNote = false;
 
-function readOpen() {
-  try { return window.localStorage.getItem(STORE_KEY) !== "closed"; } catch (e) { return true; }
-}
-function writeOpen(v) {
-  try { window.localStorage.setItem(STORE_KEY, v ? "open" : "closed"); } catch (e) { /* ignore */ }
-}
+function readOpen() { return getPref(PREF_KEY, true) !== false; }
 
 function svg(tag, attrs) {
   var n = document.createElementNS(SVG, tag);
@@ -232,12 +229,13 @@ function table(d) {
 
 export function burnupOpen() { return open; }
 
-// Unfold (true) or fold the graph, and remember it in this browser.
-export function setBurnupOpen(on) {
+// Unfold (true) or fold the graph, and remember it for every browser
+// (`fromPref`: another browser or tab did).
+export function setBurnupOpen(on, fromPref) {
   on = !!on;
   if (on === open) return;
   open = on;
-  writeOpen(open);
+  if (!fromPref) setPref(PREF_KEY, open);
   drawn = null;
   if (want) draw(); // else the next strip render draws it
 }
@@ -255,13 +253,16 @@ export function bindBurnup() {
 // events. Unmounting hides the section and forgets what was shown.
 export function mount(b) {
   board = b;
+  open = readOpen();
   var unbind = bindBurnup();
+  var unpref = onPref(PREF_KEY, function (v) { setBurnupOpen(v !== false, true); });
   var unoption = boardOption({ id: "burnup", label: "Show the burn-up graph", get: burnupOpen, set: setBurnupOpen,
-                               help: "Unfolds the sprint strip's burn-up graph; off shows only its one-line summary. Also its Burn-up toggle. Kept in this browser." });
+                               help: "Unfolds the sprint strip's burn-up graph; off shows only its one-line summary. Also its Burn-up toggle. Saved for every browser." });
   board.sprintStrip(renderBurnup);
   board.onEvents(onEvents);
   return function unmount() {
     unbind();
+    unpref();
     unoption();
     board = null;
     want = data = dataKey = failed = drawn = null;

@@ -3,11 +3,15 @@
 //   - groupTasks() / groupKeyOf() / groupName(): the swimlane rows;
 //   - boardLayout(): #board's children, the plain lanes when not grouped.
 import { LANES, OWNERS, PRIORITIES, boardEl, el, squadLabel, state, ui } from "/core.js";
-import { currentDisplay, follow, readJson, setAttr, writeJson } from "/display.js";
+import { currentDisplay, follow, setAttr } from "/display.js";
+import { getPref, onPref, setPref } from "/prefs.js";
 import { knownLabels, labelsOf } from "/labels.js";
 import { syncChildren } from "/reconcile.js";
 
-var COLLAPSE_KEY = "pm-local-board:display-collapsed";
+// The collapsed rows: the pref "board.collapsed", {<group>: [row keys]} for
+// the project shown (global under All projects), the same in every browser.
+var COLLAPSE_KEY = "board.collapsed";
+onPref(COLLAPSE_KEY, function (v, p) { if (p === state.project && ui.render) ui.render(); });
 
 // ------------------------------------------------------------ groups
 
@@ -59,15 +63,19 @@ export function groupTasks(tasks) {
 
 // ------------------------------------------------------------ rows
 
-function collapseKey() { return state.project + "\n" + currentDisplay().group; }
+function collapsedNow() {
+  var all = getPref(COLLAPSE_KEY, {}, state.project);
+  return all && typeof all === "object" && !Array.isArray(all) ? all : {};
+}
 function isCollapsed(k) {
-  var c = readJson(COLLAPSE_KEY)[collapseKey()];
+  var c = collapsedNow()[currentDisplay().group];
   return Array.isArray(c) && c.indexOf(k) >= 0;
 }
 export function toggleRow(k) {
-  var all = readJson(COLLAPSE_KEY), list = Array.isArray(all[collapseKey()]) ? all[collapseKey()] : [];
-  all[collapseKey()] = list.indexOf(k) >= 0 ? list.filter(function (x) { return x !== k; }) : list.concat([k]);
-  writeJson(COLLAPSE_KEY, all);
+  var all = collapsedNow(), g = currentDisplay().group, list = Array.isArray(all[g]) ? all[g] : [];
+  all[g] = list.indexOf(k) >= 0 ? list.filter(function (x) { return x !== k; }) : list.concat([k]);
+  if (!all[g].length) delete all[g];
+  setPref(COLLAPSE_KEY, Object.keys(all).length ? all : null, state.project);
   ui.render();
 }
 

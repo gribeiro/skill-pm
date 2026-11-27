@@ -7,7 +7,8 @@
 //     or open detail sheet) had focus when the menu opened;
 //   - an ARIA combobox: focus stays in the box, Up/Down pick a row
 //     (aria-activedescendant), Enter runs it, Esc closes and puts focus back;
-//   - recently used rows come first (localStorage, per browser);
+//   - recently used rows come first (the global pref "board.cmdk-recent",
+//     prefs.js: the same in every browser);
 //   - registerCommand() adds commands, so other features can add theirs.
 // Edits go through detail.js's optimistic edit() (moves through keys.js's
 // moveTask()) and are confirmed by keys.js's announcer. The list is rebuilt
@@ -17,12 +18,13 @@ import {
   byPriorityThenUpdated, cssEscape, el, feature, findTask, state
 } from "/core.js";
 import { edit, openDetail } from "/detail.js";
+import { getPref, setPref } from "/prefs.js";
 import { announce, moveTask, showHelp } from "/keys.js";
 
 var dialog = $("cmdk"), input = $("cmdk-q"), list = $("cmdk-list");
-var RECENT_KEY = "pm-cmdk-recent", RECENT_MAX = 6, TASKS = "Open task";
+var RECENT_KEY = "board.cmdk-recent", RECENT_MAX = 6, TASKS = "Open task";
 var LIMIT = 50, EMPTY_TASKS = 8; // rows for a query; tasks before anything is typed
-var registry = [], memory = [];  // memory: recent keys when localStorage is blocked
+var registry = [];
 var ctx = null;                  // {task, from, fromId} while the menu is open
 var shown = [], active = -1, sayTimer = null; // the option rows, in order
 
@@ -111,16 +113,12 @@ export function collect(c) {
 // ------------------------------------------------------------ recent
 
 function loadRecent() {
-  try {
-    var v = JSON.parse(window.localStorage.getItem(RECENT_KEY) || "[]");
-    return Array.isArray(v) ? v.filter(function (k) { return typeof k === "string"; }).slice(0, RECENT_MAX) : [];
-  } catch (e) { return memory.slice(); }
+  var v = getPref(RECENT_KEY, []);
+  return Array.isArray(v) ? v.filter(function (k) { return typeof k === "string"; }).slice(0, RECENT_MAX) : [];
 }
 
 function remember(key) {
-  var keys = [key].concat(loadRecent().filter(function (k) { return k !== key; })).slice(0, RECENT_MAX);
-  memory = keys;
-  try { window.localStorage.setItem(RECENT_KEY, JSON.stringify(keys)); } catch (e) { /* memory only */ }
+  setPref(RECENT_KEY, [key].concat(loadRecent().filter(function (k) { return k !== key; })).slice(0, RECENT_MAX));
 }
 
 // ------------------------------------------------------------ built-in commands

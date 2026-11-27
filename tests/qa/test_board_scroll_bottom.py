@@ -105,7 +105,7 @@ def setUpModule():
     H["ws"] = shots.WebSocket(chrome.page_ws_url())
     H["cdp"] = shots.CDP(H["ws"])
     H["cdp"].call("Page.enable")
-    H["cdp"].call("Page.navigate", url=srv.url)  # the board's origin, for its localStorage
+    H["cdp"].call("Page.navigate", url=srv.url)
     shots.wait_rendered(H["cdp"])
 
 
@@ -142,10 +142,10 @@ def open_page(path, project, vp, theme="light", display=None):
 
 
 def set_rail(shown):
-    """Settings > Board's Activity rail choice (activity-rail.js keeps it in
-    localStorage); takes effect on the next page load."""
-    H["cdp"].evaluate("localStorage.%s" % ("removeItem('pm-local-board:activity-rail')" if shown
-                                           else "setItem('pm-local-board:activity-rail', 'hidden')"))
+    """Settings > Board's Activity rail switch (a pref, saved to the
+    server); takes effect on the next page load."""
+    H["cdp"].evaluate("import('/activity-rail.js').then(m => m.setActivityRail(%s))" % json.dumps(shown))
+    time.sleep(0.5)  # the pref's PUT
 
 
 def to_bottom():
