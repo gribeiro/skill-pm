@@ -36,6 +36,7 @@ their merge shas and done definitions):
 
 - [ ] Re-run the QA scripts earlier sprints added (under `tests/qa/` or
       wherever this project keeps them).
+- [ ] Here: `scripts/run_tests.py --qa` (or `CHECK_QA=1 scripts/check.sh`) adds `tests/qa/` to the unit tests; without it neither mode runs them.
 
 ## 5. Bugs
 

@@ -1,8 +1,9 @@
 """Read-only git facts for the board: a task's branch, commits and merge.
 
-Backs ``GET /api/code/<project>`` (one small entry per task, for the
+Backs ``GET /api/x/gitlinks/<project>`` (one small entry per task, for the
 cards' "3 commits" / "merged abc1234" chips) and
-``GET /api/code/<project>/<slug>`` (the detail sheet's Code section).
+``GET /api/x/gitlinks/<project>/<slug>`` (the detail sheet's Code
+section), both served by the built-in ``gitlinks`` plugin.
 
 * The repository is found like the CLI finds it: the server's working
   directory (or ``pm --repo PATH serve``; ``pm serve --ensure`` passes its
@@ -376,7 +377,8 @@ def _count(repo, base, base_sha, branch, branch_sha):
 # ---------------------------------------------------------------- route
 
 def api(conn, parts, hint=None):
-    """``/api/code/<project>`` and ``/api/code/<project>/<slug>``."""
+    """``/api/x/gitlinks/<project>`` and ``/api/x/gitlinks/<project>/<slug>``
+    (``parts`` is ``[_, project]`` or ``[_, project, slug]``)."""
     if len(parts) == 2:
         return project_code(conn, parts[1], hint)
     if db.get_project(conn, parts[1]) is None:
