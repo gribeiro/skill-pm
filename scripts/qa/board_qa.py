@@ -1,0 +1,1089 @@
+#!/usr/bin/env python3
+"""QA harness for the board's core surfaces in a real (headless) browser.
+
+Usage:
+    python3 scripts/qa/board_qa.py sweep --out DIR [--widths 390,1024,1440]
+                                         [--themes light,dark] [--md FILE]
+    python3 scripts/qa/board_qa.py serve      # seed + serve, print the URL
+
+``Board`` (used by tests/qa/test_board_core.py) seeds a throwaway DB with
+realistic data (closed, active and planned sprints, tasks in every status,
+labels, sub-tasks, a duplicate and a related link, squads, runs, comments,
+a merge, a second project), serves it with ``pmtool.server.BoardServer`` on
+a free port (plugins mounted, so the burn-up shows) and drives headless
+Chrome over the DevTools protocol, reusing the client in
+``scripts/board_shots.py`` (Chrome, WebSocket, CDP).
+
+Safety: ``PM_DB`` and ``PM_HOME`` point into the temp dir before anything
+touches the store, and ``PM_CLAUDE_BIN`` is a copy of
+``tests/fake_assistant.py`` (or a missing path with ``offline=True``), so no
+real model is ever called. The real DB and the live board on 8765 are never
+opened.
+
+``sweep`` opens every surface at each width x theme, takes a screenshot,
+and runs the layout checks (page overflow, header rows, overlay inside the
+window, clipped text, text contrast). It writes ``results.json`` and the
+PNGs to ``--out`` and, with ``--md``, the markdown matrix.
+
+Standard library only. Not part of scripts/check.sh.
+"""
+
+import argparse
+import base64
+import contextlib
+import http.client
+import json
+import os
+import pathlib
+import shutil
+import stat
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+for p in (str(ROOT), str(ROOT / "scripts")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import board_shots as bs  # noqa: E402  (the CDP client)
+
+PROJECT = "shop"
+OTHER_PROJECT = "blog"
+
+# name -> (width, height, device scale factor, mobile)
+VIEWPORTS = {390: (390, 844, 2, True), 1024: (1024, 768, 1, False),
+             1280: (1280, 800, 1, False), 1440: (1440, 900, 1, False)}
+WIDTHS = (390, 1024, 1440)
+THEMES = ("light", "dark")
+
+MODS = {"alt": 1, "ctrl": 2, "meta": 4, "shift": 8}
+SPECIAL = {  # key -> (code, windowsVirtualKeyCode, text)
+    "Enter": ("Enter", 13, "\r"), "Escape": ("Escape", 27, None),
+    "Tab": ("Tab", 9, None), "Backspace": ("Backspace", 8, None),
+    "ArrowDown": ("ArrowDown", 40, None), "ArrowUp": ("ArrowUp", 38, None),
+    "ArrowLeft": ("ArrowLeft", 37, None),
+    "ArrowRight": ("ArrowRight", 39, None),
+    "Home": ("Home", 36, None), "End": ("End", 35, None),
+    "F10": ("F10", 121, None), "ContextMenu": ("ContextMenu", 93, None),
+    " ": ("Space", 32, " "), "?": ("Slash", 191, "?"), "/": ("Slash", 191, "/"),
+}
+
+
+def chrome_path():
+    return bs.find_chrome()
+
+
+class QAError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- seed data
+
+class Clock:
+    """A fake db.now() while seeding, so events spread over days."""
+
+    def __init__(self, start):
+        self.t = start
+
+    def __call__(self):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.t))
+
+    def step(self, hours):
+        self.t += hours * 3600
+
+
+LONG_TITLE = ("Make the product listing handle very long product names and "
+              "translated descriptions without overflowing on narrow phones")
+LONG_LABEL = "needs-design-review-from-team"  # 29 chars (max 32)
+
+# slug, title, priority, owner, sprint, squad, labels
+SHOP_TASKS = [
+    # Sprint 1 (closed): all done
+    ("s1-product-catalog", "Product catalog API", "P0", "worker", "Sprint 1", "core", ["api"]),
+    ("s1-product-images", "Product image thumbnails", "P1", "worker", "Sprint 1", "web", []),
+    ("s1-seed-data", "Seed data for local development", "P2", "pm", "Sprint 1", None, ["dx"]),
+    ("s1-ci-pipeline", "CI pipeline with lint and tests", "P1", "worker", "Sprint 1", None, ["infra"]),
+    # Sprint 2 (closed): all done
+    ("s2-cart-api", "Cart API", "P0", "worker", "Sprint 2", "core", ["api"]),
+    ("s2-cart-page", "Cart page", "P1", "worker", "Sprint 2", "web", ["ux"]),
+    ("s2-login", "Login with email link", "P1", "worker", "Sprint 2", "core", ["auth"]),
+    # Sprint 3 (active)
+    ("checkout-redesign", "Redesign the checkout", "P0", "pm", "Sprint 3", "web", ["ux", "epic"]),
+    ("checkout-address-form", "Address form with validation", "P1", "worker", "Sprint 3", "web", ["ux"]),
+    ("checkout-summary", "Order summary panel", "P1", "worker", "Sprint 3", "web", []),
+    ("checkout-coupon-field", "Coupon code field", "P2", "pm", "Sprint 3", "web", ["ux"]),
+    ("cart-badge-count", "Show the item count on the cart badge", "P2", "pm", "Sprint 3", "web", ["bug"]),
+    ("cart-count-badge", "Cart icon should show how many items", "P2", "pm", "Sprint 3", "web", ["bug"]),
+    ("search-typo-tolerance", "Search tolerates typos", "P2", "pm", "Sprint 3", "core", ["search", "perf"]),
+    ("payment-retry", "Retry failed card payments", "P0", "worker", "Sprint 3", "core", ["payments"]),
+    ("order-history-page", "Order history page", "P1", "worker", "Sprint 3", "web", []),
+    ("invoice-pdf", "Invoice PDF download", "P1", "you", "Sprint 3", "core", ["payments", "found-by-worker"]),
+    ("shipping-rates-api", "Shipping rates from the carrier API", "P1", "worker", "Sprint 3", "core", []),
+    ("tax-rules-eu", "EU VAT rules", "P0", "you", "Sprint 3", "core", ["payments", "needs design"]),
+    ("refund-flow", "Refund flow for support staff", "P1", "pm", "Sprint 3", "core", []),
+    ("login-rate-limit", "Rate-limit login attempts", "P1", "worker", "Sprint 3", "core", ["auth", "security"]),
+    ("csv-export", "CSV export of orders", "P2", "worker", "Sprint 3", "core", []),
+    ("long-names", LONG_TITLE, "P1", "worker", "Sprint 3", "web",
+     ["bug", "ux", "found-by-worker", "perf", LONG_LABEL]),
+    ("newsletter-signup", "Newsletter signup in the footer", "P2", "pm", "Sprint 3", "web", []),
+    ("stock-alerts", "Email when an item is back in stock", "P2", "pm", "Sprint 3", None, []),
+    # Sprint 4 (planned)
+    ("wishlist", "Wishlist", "P1", "pm", "Sprint 4", "web", []),
+    ("gift-cards", "Gift cards", "P2", "pm", "Sprint 4", "core", ["payments"]),
+    # no sprint
+    ("tech-debt-logging", "Structured logging", "P2", "pm", None, None, ["infra"]),
+]
+
+SHOP_STATUS = {
+    "checkout-redesign": "in_progress", "checkout-address-form": "done",
+    "checkout-summary": "in_progress", "checkout-coupon-field": "backlog",
+    "payment-retry": "in_progress", "order-history-page": "in_progress",
+    "invoice-pdf": "review", "shipping-rates-api": "review",
+    "tax-rules-eu": "blocked", "refund-flow": "blocked",
+    "login-rate-limit": "done", "csv-export": "done",
+    "long-names": "backlog",
+}
+
+
+def seed(conn):
+    """Fill ``conn`` with the QA data set. Returns a dict of facts the tests
+    use (project names, slugs)."""
+    from pmtool import comments, db, relations, runs, squads
+    real_now = db.now
+    clock = Clock(time.time() - 12 * 86400)
+    db.now = clock
+    try:
+        db.upsert_project(conn, PROJECT, goal="An online shop: catalog, cart "
+                          "and checkout", base="main", max_workers=3)
+        for n in ("Sprint 1", "Sprint 2", "Sprint 3", "Sprint 4"):
+            db.add_sprint(conn, PROJECT, n, goal="%s goal: ship the %s" % (
+                n, {"Sprint 1": "catalog", "Sprint 2": "cart",
+                    "Sprint 3": "new checkout", "Sprint 4": "extras"}[n]))
+        squads.add_squad(conn, PROJECT, "web", goal="Storefront",
+                         scope=["web/"])
+        squads.add_squad(conn, PROJECT, "core", goal="APIs and payments",
+                         scope=["api/"], max_workers=2)
+
+        def add(row):
+            slug, title, pri, owner, sprint, squad, labels = row
+            db.add_task(conn, PROJECT, slug, title,
+                        detail="%s. Done when it works end to end and a test "
+                               "covers it." % title,
+                        priority=pri, owner=owner, sprint=sprint, squad=squad,
+                        labels=labels)
+
+        rows = {r[0]: r for r in SHOP_TASKS}
+        for sprint in ("Sprint 1", "Sprint 2"):
+            db.start_sprint(conn, PROJECT, sprint)
+            clock.step(2)
+            for r in SHOP_TASKS:
+                if r[4] == sprint:
+                    add(r)
+                    clock.step(1)
+            for r in SHOP_TASKS:
+                if r[4] == sprint:
+                    db.update_task(conn, PROJECT, r[0], status="in_progress")
+                    clock.step(3)
+                    db.update_task(conn, PROJECT, r[0], status="done")
+                    clock.step(2)
+            clock.step(24)
+            db.close_sprint(conn, PROJECT, sprint)
+            clock.step(4)
+        db.start_sprint(conn, PROJECT, "Sprint 3")
+        clock.step(1)
+        for r in SHOP_TASKS:
+            if r[4] not in ("Sprint 1", "Sprint 2"):
+                add(r)
+                clock.step(2)
+        # deps, sub-tasks, relations
+        db.update_task(conn, PROJECT, "shipping-rates-api",
+                       depends_on=["tax-rules-eu"])
+        for kid in ("checkout-address-form", "checkout-summary",
+                    "checkout-coupon-field"):
+            relations.set_parent(conn, PROJECT, kid, "checkout-redesign")
+        relations.relate(conn, PROJECT, "invoice-pdf", "related", "csv-export")
+        # statuses, spread over the sprint
+        for slug, st in SHOP_STATUS.items():
+            fields = {"status": "in_progress" if st in ("review", "done")
+                      else st}
+            if st in ("in_progress", "review", "done"):
+                fields["branch"] = "pm/" + slug
+            if st == "blocked":
+                fields["notes"] = ("Waiting on a decision from you: which VAT "
+                                   "provider?" if rows[slug][3] == "you"
+                                   else "Escalated: waiting on the PM.")
+            db.update_task(conn, PROJECT, slug, **fields)
+            clock.step(5)
+            if st in ("review", "done"):
+                db.update_task(conn, PROJECT, slug, status=st)
+                clock.step(3)
+        runs.start_run(conn, PROJECT, "payment-retry", model="opus")
+        runs.start_run(conn, PROJECT, "csv-export", model="opus")
+        runs.finish_run(conn, PROJECT, "csv-export", "failed")
+        runs.start_run(conn, PROJECT, "shipping-rates-api", model="opus")
+        runs.finish_run(conn, PROJECT, "shipping-rates-api", "ok")
+        relations.relate(conn, PROJECT, "cart-count-badge", "duplicate",
+                         "cart-badge-count")
+        clock.step(2)
+        db.log_event(conn, PROJECT, "merge", db.get_task(
+            conn, PROJECT, "login-rate-limit")["id"],
+            {"branch": "pm/login-rate-limit", "base": "main",
+             "merge_sha": "4f2c9e1a7b3d", "tests": {"returncode": 0}})
+        comments.add_comment(conn, PROJECT, "invoice-pdf",
+                             "Can you check the PDF layout on A4 and Letter?",
+                             author="pm")
+        comments.add_comment(conn, PROJECT, "tax-rules-eu",
+                             "I need to know which VAT provider to use.",
+                             author="worker")
+        clock.step(1)
+
+        # a second, small project
+        db.upsert_project(conn, OTHER_PROJECT, goal="The shop's blog",
+                          base="main")
+        db.add_sprint(conn, OTHER_PROJECT, "Launch", goal="First posts")
+        db.start_sprint(conn, OTHER_PROJECT, "Launch")
+        for i, (slug, title) in enumerate((
+                ("blog-theme", "Blog theme"), ("rss-feed", "RSS feed"),
+                ("first-post", "Write the first post"))):
+            db.add_task(conn, OTHER_PROJECT, slug, title, sprint="Launch",
+                        priority=("P1", "P2", "P1")[i])
+        db.update_task(conn, OTHER_PROJECT, "blog-theme", status="done")
+    finally:
+        db.now = real_now
+    return {"project": PROJECT, "other": OTHER_PROJECT}
+
+
+# ---------------------------------------------------------------- page JS
+
+# Installed in every document: small helpers the checks call.
+PAGE_JS = r"""
+window.__qaErrors = [];
+window.addEventListener('error', function (e) {
+  window.__qaErrors.push(String(e.message || e) + ' @ ' + (e.filename || '') + ':' + (e.lineno || ''));
+});
+window.addEventListener('unhandledrejection', function (e) {
+  window.__qaErrors.push('unhandled rejection: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason));
+});
+window.__qa = (function () {
+  var cv = document.createElement('canvas'); cv.width = cv.height = 1;
+  var cx = cv.getContext('2d', { willReadFrequently: true });
+  function rgba(c) {
+    if (!c || c === 'transparent') return [0, 0, 0, 0];
+    cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c;
+    cx.fillRect(0, 0, 1, 1);
+    var d = cx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  }
+  function lum(c) {
+    var a = c.slice(0, 3).map(function (v) {
+      v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+  }
+  function blend(top, under) {
+    var a = top[3];
+    return [top[0] * a + under[0] * (1 - a), top[1] * a + under[1] * (1 - a),
+            top[2] * a + under[2] * (1 - a), 1];
+  }
+  function shown(n) {
+    if (!n || !n.getClientRects || !n.getClientRects().length) return false;
+    var s = getComputedStyle(n);
+    if (s.visibility === 'hidden' || s.display === 'none') return false;
+    var r = n.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    // .sr-only / clipped
+    if (s.clip === 'rect(0px, 0px, 0px, 0px)' || s.clipPath === 'inset(50%)') return false;
+    for (var p = n; p && p.nodeType === 1; p = p.parentElement) {
+      if (p.hidden) return false;
+      var ps = getComputedStyle(p);
+      if (ps.opacity === '0') return false;
+      if (p.classList && p.classList.contains('sr-only')) return false;
+    }
+    return true;
+  }
+  function bgOf(n) {
+    var stack = [];
+    for (var p = n; p && p.nodeType === 1; p = p.parentElement) {
+      var s = getComputedStyle(p);
+      if (s.backgroundImage && s.backgroundImage !== 'none') return null;
+      var c = rgba(s.backgroundColor);
+      if (c[3] > 0) { stack.push(c); if (c[3] >= 0.999) break; }
+      if (p.tagName === 'DIALOG' && p.open) { /* top layer */ }
+    }
+    var base = [255, 255, 255, 1];
+    if (!stack.length || stack[stack.length - 1][3] < 0.999) {
+      base = rgba(getComputedStyle(document.documentElement).backgroundColor);
+      if (base[3] < 0.999) base = rgba(getComputedStyle(document.body).backgroundColor);
+      if (base[3] < 0.999) base = matchMedia('(prefers-color-scheme: dark)').matches ? [0, 0, 0, 1] : [255, 255, 255, 1];
+    }
+    var out = base;
+    for (var i = stack.length - 1; i >= 0; i--) out = blend(stack[i], out);
+    return out;
+  }
+  function ownText(n) {
+    var t = '';
+    n.childNodes.forEach(function (c) { if (c.nodeType === 3) t += c.textContent; });
+    return t.trim();
+  }
+  function label(n) {
+    var s = n.tagName.toLowerCase();
+    if (n.id) s += '#' + n.id;
+    if (n.className && typeof n.className === 'string') s += '.' + n.className.trim().split(/\s+/).slice(0, 2).join('.');
+    return s;
+  }
+  function inViewport(r) {
+    return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  }
+  function contrast(rootSel) {
+    var root = rootSel ? document.querySelector(rootSel) : document.body;
+    if (!root) return [];
+    var out = [], seen = 0;
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length && seen < 4000; i++) {
+      var n = all[i];
+      var t = ownText(n);
+      if (!t || /^[×✓—–·▾↑↓+|/]$/.test(t)) continue;
+      if (n.closest('svg, [aria-hidden="true"] .sr-only, option, select, textarea, input')) continue;
+      if (!shown(n)) continue;
+      var r = n.getBoundingClientRect();
+      if (!inViewport(r)) continue;
+      if (n.closest('[disabled], [aria-disabled="true"]')) continue;
+      // under an open modal dialog only the dialog counts
+      var modal = document.querySelector('dialog[open]');
+      if (modal && !modal.contains(n)) continue;
+      seen++;
+      var s = getComputedStyle(n);
+      var fg = rgba(s.color);
+      var op = 1;
+      for (var p = n; p && p.nodeType === 1; p = p.parentElement) op *= parseFloat(getComputedStyle(p).opacity);
+      var bg = bgOf(n);
+      if (!bg) continue;
+      fg = blend([fg[0], fg[1], fg[2], fg[3] * op], bg);
+      var l1 = lum(fg), l2 = lum(bg);
+      var ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      var size = parseFloat(s.fontSize), bold = parseInt(s.fontWeight, 10) >= 700;
+      var need = (size >= 24 || (bold && size >= 18.66)) ? 3 : 4.5;
+      if (ratio + 0.01 < need) out.push({ el: label(n), text: t.slice(0, 40), ratio: Math.round(ratio * 100) / 100, need: need });
+    }
+    return out;
+  }
+  function overflow() {
+    var de = document.documentElement, w = innerWidth;
+    var res = { page: Math.max(de.scrollWidth, document.body.scrollWidth), width: w, offenders: [] };
+    if (res.page <= w + 1) return res;
+    var all = document.body.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) {
+      var n = all[i];
+      if (!shown(n)) continue;
+      var r = n.getBoundingClientRect();
+      if (r.right <= w + 1) continue;
+      // inside a horizontally scrolling box: fine
+      var sc = false;
+      for (var p = n.parentElement; p && p !== document.body; p = p.parentElement) {
+        var ox = getComputedStyle(p).overflowX;
+        if (ox === 'auto' || ox === 'scroll' || ox === 'hidden' || ox === 'clip') { sc = true; break; }
+      }
+      if (!sc) res.offenders.push(label(n) + ' right=' + Math.round(r.right));
+      if (res.offenders.length > 8) break;
+    }
+    return res;
+  }
+  function rows(sel) {
+    var bar = document.querySelector(sel);
+    if (!bar) return null;
+    var tops = [];
+    Array.prototype.forEach.call(bar.children, function (c) {
+      if (!shown(c)) return;
+      var r = c.getBoundingClientRect();
+      if (r.width < 2) return;
+      var mid = (r.top + r.bottom) / 2;
+      if (!tops.some(function (t) { return Math.abs(t - mid) < 12; })) tops.push(mid);
+    });
+    return { rows: tops.length, height: Math.round(bar.getBoundingClientRect().height) };
+  }
+  function outside(sel) {
+    var out = [];
+    document.querySelectorAll(sel).forEach(function (n) {
+      if (!shown(n)) return;
+      var r = n.getBoundingClientRect();
+      if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) {
+        out.push(label(n) + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(','));
+      }
+    });
+    return out;
+  }
+  function clipped(rootSel) {
+    var root = document.querySelector(rootSel || 'body');
+    var out = [];
+    if (!root) return out;
+    root.querySelectorAll('button, a, .chip, .pri, label, h1, h2, h3, .label-chip, .count, span').forEach(function (n) {
+      if (!shown(n) || !ownText(n)) return;
+      var s = getComputedStyle(n);
+      if (s.overflow === 'visible' && s.overflowX === 'visible') return;
+      if (s.textOverflow === 'ellipsis') return; // deliberate truncation
+      if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth > 0) out.push(label(n) + ' "' + ownText(n).slice(0, 30) + '" ' + n.scrollWidth + '>' + n.clientWidth);
+    });
+    return out.slice(0, 10);
+  }
+  function overlaps(sel) {
+    // pairs of visible siblings in `sel` whose boxes intersect
+    var bar = document.querySelector(sel), out = [];
+    if (!bar) return out;
+    var kids = Array.prototype.filter.call(bar.children, shown);
+    for (var i = 0; i < kids.length; i++) for (var j = i + 1; j < kids.length; j++) {
+      var a = kids[i].getBoundingClientRect(), b = kids[j].getBoundingClientRect();
+      var w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      var h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (w > 2 && h > 2) out.push(label(kids[i]) + ' x ' + label(kids[j]));
+    }
+    return out;
+  }
+  function rect(sel) {
+    var n = typeof sel === 'string' ? document.querySelector(sel) : sel;
+    if (!n || !shown(n)) return null;
+    var r = n.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height };
+  }
+  return { contrast: contrast, overflow: overflow, rows: rows, outside: outside, clipped: clipped,
+           overlaps: overlaps, rect: rect, shown: shown, rgba: rgba };
+})();
+"""
+
+
+# ---------------------------------------------------------------- the board
+
+class Board:
+    """A seeded temp DB + BoardServer + headless Chrome. Use as a context
+    manager. ``offline=True`` points PM_CLAUDE_BIN at a missing file (the
+    assistant can't start); otherwise at the fake assistant."""
+
+    def __init__(self, offline=False, shots=None, seed_fn=None):
+        self.offline = offline
+        self.shots = pathlib.Path(shots) if shots else None
+        self.seed_fn = seed_fn or seed
+        self._stack = contextlib.ExitStack()
+        self._env_before = {}
+        self.cdp = None
+        self.width = None
+        self.theme = None
+
+    # ---- lifecycle
+
+    def __enter__(self):
+        try:
+            self.start()
+        except BaseException:
+            self.stop()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        self.stop()
+
+    def _setenv(self, k, v):
+        if k not in self._env_before:
+            self._env_before[k] = os.environ.get(k)
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+    def start(self):
+        chrome_bin = chrome_path()
+        if chrome_bin is None:
+            raise QAError(bs.chrome_missing_message())
+        st = self._stack
+        self.tmp = pathlib.Path(st.enter_context(
+            tempfile.TemporaryDirectory(prefix="pm-board-qa-")))
+        if self.shots is None:
+            self.shots = self.tmp / "shots"
+        self.shots.mkdir(parents=True, exist_ok=True)
+        self.db_path = self.tmp / "board.db"
+        # Never the real store: before pmtool opens anything.
+        self._setenv("PM_DB", str(self.db_path))
+        self._setenv("PM_HOME", str(self.tmp / "home"))
+        self._setenv("PM_NO_PLUGINS", None)
+        (self.tmp / "home").mkdir()
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        if self.offline:
+            self._setenv("PM_CLAUDE_BIN", str(bindir / "no-such-claude"))
+        else:
+            fake = bindir / "claude"
+            shutil.copyfile(ROOT / "tests" / "fake_assistant.py", fake)
+            fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP)
+            self._setenv("PM_CLAUDE_BIN", str(fake))
+        from pmtool import db, server
+        from pmtool.plugins import boot
+        assert os.path.realpath(str(db.db_path())) == os.path.realpath(
+            str(self.db_path)), "PM_DB is not the temp DB"
+        conn = db.connect(self.db_path)
+        try:
+            self.facts = self.seed_fn(conn)
+        finally:
+            conn.close()
+
+        srv = server.BoardServer("127.0.0.1", 0, db_path=self.db_path)
+        srv.quiet = True
+        srv.repo_hint = str(self.tmp)
+        boot.reset()
+        boot.mount_server(srv)
+        st.callback(boot.reset)
+        st.callback(srv.server_close)
+        t = threading.Thread(target=srv.serve_forever, args=(0.05,),
+                             daemon=True)
+        t.start()
+        st.callback(t.join, 5)
+        st.callback(srv.shutdown)
+        self.srv = srv
+        self.url = srv.url
+
+        profile = self.tmp / "chrome-profile"
+        profile.mkdir()
+        chrome = bs.Chrome(chrome_bin, profile)
+        st.callback(chrome.close)
+        chrome.wait_port()
+        ws = bs.WebSocket(chrome.page_ws_url())
+        st.callback(ws.close)
+        self.cdp = bs.CDP(ws)
+        self.cdp.call("Page.enable")
+        self.cdp.call("Runtime.enable")
+        self.cdp.call("Page.addScriptToEvaluateOnNewDocument", source=PAGE_JS)
+        # Headless pages can turn "hidden", which pauses the board's polling.
+        with contextlib.suppress(bs.ShotError):
+            self.cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        with contextlib.suppress(bs.ShotError):
+            self.cdp.call("Page.bringToFront")
+        with contextlib.suppress(bs.ShotError):
+            self.cdp.call("Browser.grantPermissions", origin=self.url.rstrip("/"),
+                          permissions=["clipboardReadWrite",
+                                       "clipboardSanitizedWrite"])
+
+    def stop(self):
+        try:
+            self._stack.close()
+        finally:
+            for k, v in self._env_before.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            self._env_before = {}
+
+    # ---- page
+
+    def viewport(self, width, theme="light", touch=None, height=None):
+        w, h, scale, mobile = VIEWPORTS.get(width, (width, 900, 1, False))
+        if height:
+            h = height
+        touch = mobile if touch is None else touch
+        self.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
+                      deviceScaleFactor=scale, mobile=mobile)
+        self.cdp.call("Emulation.setTouchEmulationEnabled", enabled=bool(touch),
+                      maxTouchPoints=5 if touch else 1)
+        self.cdp.call("Emulation.setEmulatedMedia", features=[
+            {"name": "prefers-color-scheme", "value": theme},
+            {"name": "prefers-reduced-motion", "value": "reduce"}])
+        self.width, self.theme, self.touch = width, theme, bool(touch)
+
+    def open(self, path="/", width=None, theme=None, touch=None, project=PROJECT,
+             clear=False, height=None):
+        if width is not None or theme is not None or touch is not None:
+            self.viewport(width or self.width or 1440, theme or self.theme or
+                          "light", touch, height)
+        if clear:
+            self.cdp.call("Page.navigate", url=self.url)
+            bs.wait_rendered(self.cdp)
+            self.js("localStorage.clear(); sessionStorage.clear(); true")
+        url = bs.page_url(self.url, path, project)
+        with contextlib.suppress(bs.ShotError):
+            self.cdp.call("Page.bringToFront")
+        self.cdp.call("Page.navigate", url=url)
+        bs.wait_rendered(self.cdp)
+        if self.js("document.hidden"):
+            raise QAError("the page is hidden (polling paused)")
+        self.wait("document.querySelector('#live') && "
+                  "document.querySelector('#live').dataset.state !== 'connecting'",
+                  timeout=10, quiet=True)
+        self.settle()
+
+    def reload(self):
+        self.cdp.call("Page.reload", ignoreCache=True)
+        bs.wait_rendered(self.cdp)
+        self.settle()
+
+    def settle(self, t=0.35):
+        time.sleep(t)
+
+    def js(self, expr):
+        try:
+            return self.cdp.evaluate(expr)
+        except bs.ShotError as e:
+            raise QAError("%s\n--- in: %s" % (e, expr[:300]))
+
+    def wait(self, cond, timeout=8.0, quiet=False):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                if self.js("!!(%s)" % cond):
+                    return True
+            except QAError:
+                pass
+            time.sleep(0.1)
+        if quiet:
+            return False
+        raise QAError("timed out waiting for: %s" % cond)
+
+    def active(self):
+        """Description of document.activeElement."""
+        return self.js("""(function(){var a=document.activeElement;if(!a)return null;
+          return {tag:a.tagName, id:a.id, cls:a.className, text:(a.textContent||'').trim().slice(0,60),
+                  dataId:a.dataset?a.dataset.id||null:null, role:a.getAttribute('role')};})()""")
+
+    # ---- input
+
+    def key(self, key, *mods, repeat=False):
+        m = 0
+        for x in mods:
+            m |= MODS[x]
+        if key in SPECIAL:
+            code, vk, text = SPECIAL[key]
+        elif len(key) == 1:
+            ch = key
+            if ch.isalpha():
+                code, vk = "Key" + ch.upper(), ord(ch.upper())
+                if "shift" in mods:
+                    ch = ch.upper()
+            elif ch.isdigit():
+                code, vk = "Digit" + ch, ord(ch)
+            else:
+                code, vk = "", ord(ch)
+            text = ch
+            key = ch
+        else:
+            raise QAError("unknown key %r" % key)
+        if m & (MODS["ctrl"] | MODS["meta"] | MODS["alt"]):
+            text = None
+        down = {"type": "keyDown" if text else "rawKeyDown", "key": key,
+                "code": code, "windowsVirtualKeyCode": vk,
+                "nativeVirtualKeyCode": vk, "modifiers": m,
+                "autoRepeat": repeat}
+        if text:
+            down["text"] = text
+            down["unmodifiedText"] = text.lower()
+        self.cdp.call("Input.dispatchKeyEvent", **down)
+        self.cdp.call("Input.dispatchKeyEvent", type="keyUp", key=key,
+                      code=code, windowsVirtualKeyCode=vk,
+                      nativeVirtualKeyCode=vk, modifiers=m)
+        time.sleep(0.05)
+
+    def keys(self, *seq):
+        for k in seq:
+            if isinstance(k, (tuple, list)):
+                self.key(k[0], *k[1:])
+            else:
+                self.key(k)
+
+    def type(self, text):
+        self.cdp.call("Input.insertText", text=text)
+        time.sleep(0.05)
+
+    def rect(self, sel):
+        return self.js("__qa.rect(%s)" % json.dumps(sel))
+
+    def mouse(self, x, y, button="left", kind="click", mods=0):
+        self.cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y,
+                      modifiers=mods)
+        if kind == "move":
+            return
+        bits = {"left": 1, "right": 2, "middle": 4}[button]
+        self.cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=x,
+                      y=y, button=button, buttons=bits, clickCount=1,
+                      modifiers=mods)
+        self.cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=x,
+                      y=y, button=button, buttons=0, clickCount=1,
+                      modifiers=mods)
+        time.sleep(0.08)
+
+    def click(self, sel, button="left", mods=(), offset=None):
+        r = self.rect(sel)
+        if not r:
+            raise QAError("nothing visible to click: %s" % sel)
+        m = 0
+        for x in mods:
+            m |= MODS[x]
+        x, y = (r["x"], r["y"]) if not offset else (r["left"] + offset[0],
+                                                     r["top"] + offset[1])
+        self.mouse(x, y, button, mods=m)
+
+    def hover(self, sel):
+        r = self.rect(sel)
+        if not r:
+            raise QAError("nothing visible to hover: %s" % sel)
+        self.mouse(r["x"], r["y"], kind="move")
+
+    # ---- board helpers
+
+    @staticmethod
+    def tid(slug, project=PROJECT):
+        return "%s--%s" % (project, slug)
+
+    def card_sel(self, slug, project=PROJECT, part=".card-title"):
+        return '.card[data-id="%s"] %s' % (self.tid(slug, project), part)
+
+    def focus_card(self, slug):
+        """Focus a card's title (keyboard focus; same as arrowing to it)."""
+        ok = self.js("(function(){var n=document.querySelector(%s);if(!n)return false;"
+                     "n.scrollIntoView({block:'center'});n.focus();return document.activeElement===n;})()"
+                     % json.dumps(self.card_sel(slug)))
+        if not ok:
+            raise QAError("can't focus the card of %s" % slug)
+
+    def card_lane(self, slug):
+        return self.js("(function(){var c=document.querySelector('.card[data-id=\"%s\"]');"
+                       "if(!c)return null;var l=c.closest('[data-status]');return l?l.dataset.status:null;})()"
+                       % self.tid(slug))
+
+    def text(self, sel):
+        return self.js("(function(){var n=document.querySelector(%s);return n?n.textContent.trim():null;})()"
+                       % json.dumps(sel))
+
+    def visible(self, sel):
+        return bool(self.js("__qa.shown(document.querySelector(%s))" % json.dumps(sel)))
+
+    def announcer(self):
+        time.sleep(0.15)
+        return self.text("#announcer")
+
+    # ---- store
+
+    def conn(self):
+        from pmtool import db
+        return db.connect(self.db_path)
+
+    def task(self, slug, project=PROJECT):
+        from pmtool import db
+        c = self.conn()
+        try:
+            return db.get_task(c, project, slug)
+        finally:
+            c.close()
+
+    def sql(self, q, args=()):
+        c = self.conn()
+        try:
+            return [dict(r) for r in c.execute(q, args).fetchall()]
+        finally:
+            c.close()
+
+    def update(self, slug, **fields):
+        from pmtool import db
+        c = self.conn()
+        try:
+            return db.update_task(c, PROJECT, slug, **fields)
+        finally:
+            c.close()
+
+    def api(self, method, path, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=10)
+        try:
+            data = json.dumps(body).encode() if body is not None else None
+            headers = {"Content-Type": "application/json",
+                       "Origin": self.url.rstrip("/")} if data else {}
+            conn.request(method, path, body=data, headers=headers)
+            r = conn.getresponse()
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw else None)
+        finally:
+            conn.close()
+
+    # ---- evidence
+
+    def shot(self, name):
+        data = self.cdp.call("Page.captureScreenshot", format="png",
+                             fromSurface=True)["data"]
+        p = self.shots / ("%s.png" % name)
+        p.write_bytes(base64.b64decode(data))
+        return p
+
+    def layout(self, overlay=None, header=True, contrast_root=None):
+        """Layout problems on the page as it is now: a list of strings."""
+        out = []
+        o = self.js("__qa.overflow()")
+        if o["page"] > o["width"] + 1:
+            out.append("page overflows: %dpx wide at %dpx (%s)" % (
+                o["page"], o["width"], "; ".join(o["offenders"][:4])))
+        if header and self.width and self.width >= 1024:
+            r = self.js("__qa.rows('header.top .bar')")
+            if r and r["rows"] > 1:
+                out.append("header wraps onto %d rows" % r["rows"])
+        if header:
+            ov = self.js("__qa.overlaps('header.top .bar')")
+            if ov:
+                out.append("header items overlap: " + "; ".join(ov[:3]))
+        if overlay:
+            off = self.js("__qa.outside(%s)" % json.dumps(overlay))
+            if off:
+                out.append("outside the window: " + "; ".join(off[:3]))
+        cl = self.js("__qa.clipped('header.top')") if header else []
+        if cl:
+            out.append("clipped text in header: " + "; ".join(cl[:3]))
+        errs = self.js("window.__qaErrors || []")
+        if errs:
+            out.append("page errors: " + "; ".join(errs[:3]))
+        bad = self.js("__qa.contrast(%s)" % json.dumps(contrast_root))
+        if bad:
+            out.append("low contrast: " + "; ".join(
+                "%s %r %.2f<%g" % (b["el"], b["text"], b["ratio"], b["need"])
+                for b in bad[:4]) + (" (+%d)" % (len(bad) - 4) if len(bad) > 4 else ""))
+        return out
+
+
+# ---------------------------------------------------------------- sweep
+
+def _esc_all(b):
+    for _ in range(3):
+        b.key("Escape")
+    b.settle(0.2)
+
+
+def _surface_board(b):
+    b.open("/")
+    b.wait("document.querySelector('.card')")
+    if b.width >= 1024:
+        b.wait("!document.getElementById('burnup').hidden", quiet=True)
+    return None
+
+
+def _surface_detail(b):
+    b.open("/")
+    b.click(b.card_sel("checkout-redesign"))
+    b.wait("document.getElementById('detail').open")
+    b.wait("document.querySelector('#detail-rel')", quiet=True)
+    b.settle(0.4)
+    return "#detail"
+
+
+def _surface_cmdk(b):
+    b.open("/")
+    b.focus_card("payment-retry")
+    b.key("k", "ctrl")
+    b.wait("document.getElementById('cmdk').open")
+    b.settle(0.2)
+    return "#cmdk .cmdk"
+
+
+def _surface_quick(b):
+    b.open("/")
+    if b.width < 641:
+        b.click('.lane-tab[data-status="in_progress"]')
+        b.settle(0.5)
+    b.focus_card("order-history-page")
+    b.key("F10", "shift")
+    b.wait("!document.getElementById('quick-menu').hidden")
+    return "#quick-menu"
+
+
+def _surface_ask(b):
+    b.open("/")
+    b.js("document.activeElement && document.activeElement.blur(); true")
+    b.key("c")
+    b.wait("document.getElementById('ask') && document.getElementById('ask').open")
+    b.type("Add dark mode to the order history page")
+    return "#ask .sheet"
+
+
+def _surface_create(b):
+    b.open("/")
+    if b.width < 641:
+        b.click('.lane-tab[data-status="backlog"]')
+        b.settle(0.5)
+    b.click('.lane[data-status="backlog"] .lane-add')
+    b.wait("document.getElementById('create').open")
+    b.type("Add a size guide to product pages")
+    return "#create .sheet"
+
+
+def _surface_display(b):
+    b.open("/")
+    b.js("document.activeElement && document.activeElement.blur(); true")
+    b.key("V", "shift")
+    b.wait("!document.getElementById('display-pop').hidden")
+    return "#display-pop"
+
+
+def _surface_views(b):
+    b.open("/")
+    b.js("document.activeElement && document.activeElement.blur(); true")
+    b.key("v")
+    b.wait("!document.getElementById('views-pop').hidden")
+    return "#views-pop"
+
+
+def _surface_grouped(b):
+    b.open("/")
+    b.js("document.activeElement && document.activeElement.blur(); true")
+    b.key("V", "shift")
+    b.wait("!document.getElementById('display-pop').hidden")
+    b.js("var s=document.getElementById('display-group');s.value='priority';"
+         "s.dispatchEvent(new Event('change',{bubbles:true}));true")
+    b.key("Escape")
+    b.wait("document.querySelector('.swimlane')")
+    b.settle(0.3)
+    return None
+
+
+def _surface_list(b):
+    b.open("/")
+    b.js("document.activeElement && document.activeElement.blur(); true")
+    b.key("b", "ctrl")
+    b.settle(0.5)
+    return None
+
+
+def _surface_inbox(b):
+    b.open("/inbox")
+    b.wait("document.querySelector('.inbox-row')")
+    return None
+
+
+def _surface_bulk(b):
+    b.open("/")
+    if b.width < 641:
+        b.click('.lane-tab[data-status="in_progress"]')
+        b.settle(0.5)
+    b.focus_card("payment-retry")
+    b.key("x")
+    b.focus_card("order-history-page")
+    b.key("x")
+    b.wait("!document.getElementById('bulk-bar').hidden")
+    b.click('#bulk-bar .bulk-act[data-kind="priority"]')
+    b.wait("!document.getElementById('bulk-menu').hidden")
+    return "#bulk-bar, #bulk-menu"
+
+
+def _surface_toast(b):
+    b.open("/")
+    if b.width < 641:
+        b.click('.lane-tab[data-status="backlog"]')
+        b.settle(0.5)
+    b.focus_card("newsletter-signup")
+    b.key("p")
+    b.wait("!document.getElementById('quick-menu').hidden")
+    b.key("1")
+    b.wait("!document.getElementById('undo-toast').hidden")
+    b.settle(0.3)
+    return "#undo-toast"
+
+
+def _surface_closed(b):
+    b.open("/")
+    b.js("var x=document.getElementById('closed-toggle');"
+         "if(x && x.offsetParent){x.click();} else {var s=document.getElementById('closed-note-show'); if(s) s.click();} true")
+    b.settle(0.3)
+    b.js("var s=document.getElementById('sprint');s.value='s:Sprint 1';"
+         "s.dispatchEvent(new Event('change',{bubbles:true}));true")
+    b.settle(0.6)
+    return None
+
+
+SURFACES = [
+    ("board", "Board (lanes, cards, sprint strip, burn-up)", _surface_board),
+    ("closed-sprint", "Board showing a closed sprint (Show closed on)", _surface_closed),
+    ("detail", "Detail sheet of a parent task (relations)", _surface_detail),
+    ("cmdk", "Command menu", _surface_cmdk),
+    ("quick", "Card menu (Shift+F10)", _surface_quick),
+    ("toast", "Undo toast after a quick edit", _surface_toast),
+    ("ask", "Ask the PM box", _surface_ask),
+    ("create", "New task dialog", _surface_create),
+    ("display", "Display options popover", _surface_display),
+    ("grouped", "Board grouped by priority (swimlanes)", _surface_grouped),
+    ("list", "List layout (Ctrl+B)", _surface_list),
+    ("views", "Views menu", _surface_views),
+    ("inbox", "Inbox page", _surface_inbox),
+    ("bulk", "Bulk bar with the Priority menu", _surface_bulk),
+]
+
+
+def sweep(out, widths=WIDTHS, themes=THEMES, only=None, log=print):
+    out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    results = []
+    with Board(shots=out) as b:
+        for w in widths:
+            for th in themes:
+                for name, title, fn in SURFACES:
+                    if only and name not in only:
+                        continue
+                    b.viewport(w, th)
+                    rec = {"surface": name, "title": title, "width": w,
+                           "theme": th, "issues": [], "shot": None}
+                    try:
+                        b.open("/", clear=True)
+                        overlay = fn(b)
+                        rec["issues"] = b.layout(overlay=overlay)
+                        rec["shot"] = str(b.shot("%s-%d-%s" % (name, w, th)))
+                    except Exception as e:  # keep sweeping
+                        rec["issues"].append("error: %s" % e)
+                        with contextlib.suppress(Exception):
+                            rec["shot"] = str(b.shot("%s-%d-%s-error" % (name, w, th)))
+                    results.append(rec)
+                    log("%-14s %4d %-5s %s" % (name, w, th,
+                                                "ok" if not rec["issues"] else
+                                                " | ".join(rec["issues"])))
+                    with contextlib.suppress(Exception):
+                        _esc_all(b)
+    (out / "results.json").write_text(json.dumps(results, indent=2))
+    return results
+
+
+def markdown(results, verdicts=None):
+    """The surface x width x theme table. ``verdicts`` maps
+    (surface, width, theme) -> (PASS|FAIL, note)."""
+    verdicts = verdicts or {}
+    lines = ["| Surface | Width | Theme | Result | Notes |",
+             "|---|---|---|---|---|"]
+    for r in results:
+        key = (r["surface"], r["width"], r["theme"])
+        res, note = verdicts.get(key, ("FAIL" if r["issues"] else "PASS",
+                                       "; ".join(r["issues"])))
+        lines.append("| %s | %d | %s | %s | %s |" % (
+            r["title"], r["width"], r["theme"], res,
+            note.replace("|", "/") or "-"))
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("sweep")
+    s.add_argument("--out", required=True)
+    s.add_argument("--widths", default=",".join(map(str, WIDTHS)))
+    s.add_argument("--themes", default=",".join(THEMES))
+    s.add_argument("--only", default="")
+    s.add_argument("--md")
+    v = sub.add_parser("serve")
+    v.add_argument("--seconds", type=int, default=600)
+    args = ap.parse_args(argv)
+    if chrome_path() is None:
+        print(bs.chrome_missing_message(), file=sys.stderr)
+        return bs.EXIT_NO_CHROME
+    if args.cmd == "sweep":
+        res = sweep(args.out, [int(x) for x in args.widths.split(",")],
+                    args.themes.split(","),
+                    [x for x in args.only.split(",") if x] or None)
+        if args.md:
+            pathlib.Path(args.md).write_text(markdown(res))
+        bad = sum(1 for r in res if r["issues"])
+        print("%d surfaces x widths x themes, %d with issues" % (len(res), bad))
+        return 0
+    with Board() as b:
+        print("serving %s (temp DB %s)" % (b.url, b.db_path), flush=True)
+        time.sleep(args.seconds)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
