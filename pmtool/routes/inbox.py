@@ -36,13 +36,15 @@ def _key(req):
 
 
 @route("GET", "inbox", query="project=&unread=&limit=&before=&snoozed=",
-       doc="""the inbox, newest first: {items: [{key, kind, task, title,
-       summary, time, event_id, importance (needs_you|fyi), needs_you,
-       unread, new, read_at, snoozed, snoozed_until, count, events}],
-       unread, needs_you, new, snoozed, last_seen, last_event_id,
-       latest_event_id, more}; ``unread=1`` only unread items,
-       ``before`` an event id (older items), ``snoozed=1`` the snoozed
-       ones""")
+       doc="""the inbox in sections (waiting, problems, results; newest
+       first in each): {sections: [{id, title, count, unread, items}],
+       summary: {total, days, counts, text, title}, waiting (the badge),
+       items: [{key, section, kind, task, title, summary, time, since,
+       event_id, needs_you, unread, new, read_at, snoozed, snoozed_until,
+       count, events, members?, new_count?}], unread, needs_you, new,
+       snoozed, last_seen, last_event_id, latest_event_id, more};
+       ``unread=1`` only unread items, ``before`` an item's event id (the
+       items after it), ``snoozed=1`` the snoozed ones""")
 def get_inbox(req):
     project = require_project(req.conn, req.query.get("project"), "the inbox")
     limit = int_param(req.query, "limit", inbox_feed.DEFAULT_LIMIT, 1)
@@ -60,8 +62,8 @@ def get_inbox(req):
 
 
 @route("POST", "inbox/read", doc="""{project, key | all: true, read?
-       (default true)}: mark one item (or every visible one) read or
-       unread; {read, keys}""")
+       (default true)}: mark one item (or every visible one outside
+       Waiting on you) read or unread; {read, keys}""")
 def post_read(req):
     project = _fields(req, ("project", "key", "all", "read"))
     read = req.body.get("read", True)
