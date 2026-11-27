@@ -357,8 +357,12 @@ live and Inbox words, the command button and the theme switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px); the /squads summary wraps onto two lines inside the row. A new
 header item must fit 1024 px on `/` with the needs, inbox and triage
-counts showing; measure, do not guess. Inbox, Triage and Requests have the
-same tray-like icons today; worth separating in markup one day.
+counts showing; measure, do not guess. Inbox (a tray with an arrow in),
+Triage (a check and a cross beside two lines) and Requests (a speech
+bubble with three dots) draw their icons from `header-icons.js`: one
+family with the command, gear and theme icons (16 px grid, 1.5 px round
+strokes, no fills), each with its own outline so they stay apart at 16 px
+in one colour; their titles name the page and its keys.
 
 On touch screens wider than a phone (`(pointer: coarse) and (min-width:
 641px)`) every header control is 44 px and the command button shows, so

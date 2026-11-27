@@ -234,7 +234,7 @@ function item(u) {
       var no = el("button", "link su-del-no", "Cancel");
       no.type = "button";
       no.dataset.act = "no";
-      ask.append(el("span", null, "Delete this update?"), yes, no);
+      ask.append(el("span", null, "Delete this update?"), no, yes);
       head.append(ask);
     } else {
       var del = el("button", "link su-del", "Delete");

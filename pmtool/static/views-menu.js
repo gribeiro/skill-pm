@@ -122,7 +122,7 @@ function fillSave() {
   var row = el("div", "views-acts"), ok = button("primary", "Save view"), no = button(null, "Cancel");
   ok.type = "submit";
   no.addEventListener("click", function () { show("list"); });
-  row.append(ok, no);
+  row.append(no, ok); // primary last
   form.append(lab, err, row);
   form.addEventListener("submit", function (e) {
     e.preventDefault();
@@ -174,7 +174,7 @@ function manageRow(v, i, n) {
                             function (x) { announce("Couldn't delete the view: " + x.message); });
     });
     no.addEventListener("click", function () { confirming = null; fillManage(true); focusKey("d:" + v.id); });
-    li.append(el("span", "views-label", "Delete “" + v.name + "”?"), yes, no);
+    li.append(el("span", "views-label", "Delete “" + v.name + "”?"), no, yes);
     return li;
   }
   if (editing === v.id) {

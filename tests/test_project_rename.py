@@ -130,8 +130,12 @@ class RenameTestCase(CLITestCase):
         db.log_event(conn, "demo", "squad_launch", None,
                      {"squad": "core", "cwd": self.repo,
                       "log": os.path.join(sq, "core-1.jsonl")})
-        with open(os.path.join(self.dbdir, "merge-demo.lock"), "w") as f:
-            f.write("")
+        # The old per-project lock, per-branch locks (base and a squad's),
+        # and another project's lock, which stays.
+        for name in ("merge-demo.lock", "merge-demo-main.lock",
+                     "merge-demo-squad%2Fcore.lock", "merge-other-main.lock"):
+            with open(os.path.join(self.dbdir, name), "w") as f:
+                f.write("")
         # Two real git worktrees, as pm workers make them.
         root = os.path.join(self.wt_root, "demo")
         self.wts = {}
@@ -252,10 +256,12 @@ class RenameTest(RenameTestCase):
         arch = os.path.join(self.dbdir, "transcripts", "svc", "api-run1.jsonl")
         with open(arch) as f:
             self.assertEqual(json.loads(f.readline())["project"], "svc")
-        self.assertTrue(os.path.exists(os.path.join(self.dbdir,
-                                                    "merge-svc.lock")))
-        self.assertFalse(os.path.exists(os.path.join(self.dbdir,
-                                                     "merge-demo.lock")))
+        for name in ("merge-svc.lock", "merge-svc-main.lock",
+                     "merge-svc-squad%2Fcore.lock", "merge-other-main.lock"):
+            self.assertTrue(os.path.exists(os.path.join(self.dbdir, name)),
+                            name)
+        self.assertFalse([n for n in os.listdir(self.dbdir)
+                          if n.startswith("merge-demo")])
         # Worktrees moved with git, old root gone.
         out = git(self.repo, "worktree", "list", "--porcelain")
         for slug in ("ui", "docs"):
@@ -364,6 +370,12 @@ class RenameTest(RenameTestCase):
             with mock.patch.object(pr, "_lock_held", return_value=True):
                 _, err = self.pm_fail("project", "rename", "demo", "svc")
             self.assertIn("merge lock", err)
+        # A merge into one squad's branch holds that branch's lock.
+        lock = os.path.join(self.dbdir, "merge-demo-squad%2Fcore.lock")
+        with open(lock, "a+") as f:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            _, err = self.pm_fail("project", "rename", "demo", "svc")
+            self.assertIn("merge lock (%s)" % lock, err)
         self.assertIsNotNone(db.get_project(conn, "demo"))
         self.assertFalse(os.path.exists(os.path.join(self.dbdir, "backups")))
         # A target folder in the way: refused before anything changes.

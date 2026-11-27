@@ -17,6 +17,7 @@
 // when its item changes and no form is open, so nothing typed is lost.
 import { $, ALL, ago, api, el, enc, eventKind, feature, go, state, ui, when } from "/core.js";
 import { registerCommand } from "/cmdk.js";
+import { headerIcon } from "/header-icons.js";
 import { announce, typing } from "/keys.js";
 import { syncChildren } from "/reconcile.js";
 import { formOpen, startAction, closeForm } from "/triage-forms.js";
@@ -38,15 +39,6 @@ function newCount() { return items.filter(function (it) { return it.status === "
 
 // ------------------------------------------------------------ building
 
-function icon() {
-  var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
-  [["width", "16"], ["height", "16"], ["viewBox", "0 0 16 16"], ["aria-hidden", "true"], ["focusable", "false"]]
-    .forEach(function (a) { svg.setAttribute(a[0], a[1]); });
-  p.setAttribute("d", "M2 9.5 3.8 3h8.4L14 9.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14");
-  svg.append(p);
-  return svg;
-}
-
 function build() {
   link = el("a", "toggle triage-open");
   link.id = "triage-open";
@@ -56,7 +48,7 @@ function build() {
   link.hidden = true;
   linkCount = el("span", "count");
   linkCount.hidden = true;
-  link.append(icon(), el("span", "triage-open-text", "Triage"), linkCount);
+  link.append(headerIcon("triage"), el("span", "triage-open-text", "Triage"), linkCount);
   var before = $("requests-toggle") || $("activity-toggle");
   before.before(link);
 

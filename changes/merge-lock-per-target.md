@@ -1,0 +1,4 @@
+- `pm merge` locks per target branch instead of per project (`merge-<project>-<branch>.lock` next to the DB): a squad lead's `pm merge X --into squad/NAME` no longer blocks merges into the base or into other squads. `pm squad integrate NAME` now takes both the squad's and the base's locks (in a fixed order); `--prepare` takes only its task branches' locks, and a merge also locks the task branch it merges.
+- `pm merge` and `pm squad integrate` take `--wait [SECONDS]` (default 600): wait for another merge into the same branch, printing who holds the lock and since when, instead of failing at once.
+- git commands that hit another git process's lock file (`index.lock`, `packed-refs.lock`, a ref lock) are retried for a few seconds, so concurrent merges into different branches don't fail on them.
+- `pm project rename` moves every `merge-<old>*.lock` file of the project.
