@@ -357,6 +357,35 @@ def _assign_cases():
         "sec" + 'ret: "${{ secrets.DB_PASS }}"', PW + ' = """"""',
         PW + ': "<your password here>"', PW + ' = r"%s"' % "changeme",
         PW + ': "unclosed ' + a + '&' + b, PW + ": 'it''s fine'")]
+    # qa-bug-password-name-suffix-and-flag-forms: a number or camelCase
+    # word after the secret word, api.key, single-dash flags, curl -u,
+    # .netrc, name<TAB>value
+    for tmpl in (PW.upper() + "2=%s", "db_" + PW + "1=%s",
+                 PW + "Value=%s", "db" + PW.capitalize() + "Prod=%s",
+                 "sec" + "retString=%s", "tok" + "enValue=%s",
+                 "apiKeyProd=%s", "api.key=%s", "stripe.api.key=%s",
+                 "DB_PASS2=%s", "keytool -storepass %s",
+                 "keytool -keypass %s -alias x",
+                 "keytool -importkeystore -srcstorepass %s",
+                 "psql -" + PW + " %s", "-" + PW + "='%s'",
+                 "curl -u admin:%s https://api.example.com",
+                 "curl --user 'deploy:%s' https://x", "curl --user=ci:%s",
+                 "machine api.example.com login deploy " + PW + " %s",
+                 "machine h\n  login deploy\n  " + PW + " %s\n",
+                 PW + "\t%s", "DB_" + PW.upper() + "\t\t%s",
+                 '"' + PW + '"\t"%s"'):
+        pairs.append((tmpl % v, v))
+    pairs += [(t, None) for t in (
+        "tok" + "enExpiresAt: 2026-11-27T10:37:22Z", "sec" + "retId: " + uuid,
+        "tok" + "enSha: " + sha, PW + "Hash=" + sha, PW.upper() + "S=" + v,
+        "tok" + "enizer\t" + v, "passValue=" + v, "keypassx=" + v,
+        "--" + PW + "-file /run/secrets/db", "docker run -u 1000:1000 img",
+        "docker exec -u root:root c sh", "git push -u origin main:feature",
+        "curl -u $USER:$TOKEN https://x", "the -" + PW + " flag is gone",
+        "ls -la sec" + "ret_dir", "-tok" + "en TOKEN   the API token",
+        "login deploy " + PW + " changeme", "Login with your " + PW + " here",
+        PW + "\t" + PW.upper() + "\ttoken", "tok" + "ens\t4096",
+        PW + "Value: changeme", "sec" + "retName: web-tls-cert-2026")]
     return pairs
 
 

@@ -141,15 +141,21 @@ URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
 _PORT_PATH = re.compile(r"[0-9]{1,5}[/?#]")
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
-# ``dbPassword``), but not a longer word that contains one
+# ``api.key``) or in camelCase (``dbPassword``, ``passwordValue``,
+# ``apiKeyProd``), with a number after the secret word (``PASSWORD2``,
+# ``db_password1``), but not a longer word that contains one
 # (``tokenizer``, ``secretary``, ``design``, ``monkey``, ``bypass``).
-# ``pass`` counts only as a word of its own (``DB_PASS``, ``SMTP_PASS``).
+# ``pass`` counts only as a word of its own (``DB_PASS``, ``SMTP_PASS``,
+# ``PASS2``), and in keytool's ``-storepass``/``-keypass``.
 _WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,20}[_.\-]){0,4}[A-Za-z0-9]{0,20}"
-_WORDS_AFTER = r"(?:[_.\-][A-Za-z0-9]{1,20}){0,3}"
+_WORDS_AFTER = (r"(?:[0-9]{1,4})?(?:[_.\-][A-Za-z0-9]{1,20}|"
+                r"(?-i:[A-Z][a-z0-9]{1,19})){0,3}")
 _SECRET_ALTS = (r"passw(?:or)?d|passphrase|pwd|secret|token|apikey|"
-                r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z0-9])|"
+                r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z])|"
+                r"(?<![A-Za-z0-9])(?:src|dest)?(?:store|key)pass"
+                r"(?![A-Za-z])|"
                 r"(?:api|access|private|secret|signing|encryption|master|"
-                r"client|app|license|deploy)[_\-]?key")
+                r"client|app|license|deploy)[_.\-]?key")
 _SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
 # The name of an assignment, its words after the secret word captured
 # (``after``): ``token_expires_at`` names a time, ``secret_id`` an id.
@@ -188,8 +194,9 @@ URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
 ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
                     _NAME_QUOTE + r"[ \t]{0,32}(?::=|=>|[:=])[ \t]{0,32}" +
                     _ANY_VALUE)
-# --name value (a command-line flag and its value)
-FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--" + _NAME +
+# --name value, -name value (a command-line flag and its value: keytool
+# -storepass v)
+FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--?" + _NAME +
                   r"[ \t]{1,4}" + _FLAG_VALUE)
 # <password>value</password> (Maven settings.xml and other XML)
 XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
@@ -199,6 +206,17 @@ XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
 XML_ATTR = re.compile(r"(?i)\b(?:name|key|id|property)[ \t]{0,4}=[ \t]{0,4}"
                       r"[\"']" + _NAME + r"[\"'][^<>]{0,200}?\bvalue"
                       r"[ \t]{0,4}=[ \t]{0,4}[\"']" + _VALUE + r"[\"']")
+# name<TAB>value (a tab-separated line: config dumps, spreadsheets)
+KV_TAB = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])" + _NAME + _NAME_QUOTE +
+                    r" {0,8}\t[ \t]{0,32}" + _ANY_VALUE)
+# curl -u user:password, --user user:password (also --proxy-user)
+CURL_USER = re.compile(r"(?<![A-Za-z0-9_.\-])(?:-u|--user|--proxy-user)"
+                       r"(?:[ \t]{1,4}|=)[\"']?"
+                       r"[^\s:\"'@]{1,64}:(?P<v>[^\s\"']{1,256})")
+# A ~/.netrc entry: machine h login u password p (on one line or several)
+NETRC = re.compile(r"(?i)\blogin[ \t]{1,8}[^\s]{1,256}\s{1,16}"
+                   r"(?:account[ \t]{1,8}[^\s]{1,256}\s{1,16})?"
+                   r"passw(?:or)?d[ \t]{1,8}(?P<v>[^\s]{1,256})")
 
 # Words after a secret word that make the name describe the secret rather
 # than hold it: token_expires_at, secret_id, token-refresh, password_hash.
@@ -223,11 +241,14 @@ _ISO_TIME = re.compile(r"\d{4}-?\d{2}-?\d{2}(?:[T_ ]\d{2}(?::?\d{2}){0,2}"
                        re.I)
 
 
+# The words of ``after``: split at _ . - and camelCase (``ExpiresAt``).
+_AFTER_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+
+
 def meta_name(after):
     """Do the words after the secret word (``_expires_at``, ``-refresh``)
     say the name is about the secret rather than the secret itself?"""
-    return any(w.lower() in META_WORDS
-               for w in re.split(r"[_.\-]", after) if w)
+    return any(w.lower() in META_WORDS for w in _AFTER_WORD.findall(after))
 
 
 def assigned_secret(after, value):
@@ -339,7 +360,8 @@ def _assigned(rxs, t):
     for rx in rxs:
         for m in rx.finditer(t):
             span = value_span(t, m)
-            if span and assigned_secret(m.group("after"), t[span[0]:span[1]]):
+            if span and assigned_secret(m.groupdict().get("after") or "",
+                                        t[span[0]:span[1]]):
                 out.append(span + ("password",))
     return out
 
@@ -365,8 +387,11 @@ def extra(t):
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
     rxs = ((ASSIGN,) if "=" in t or ":" in t else ()) + \
-        ((FLAG,) if "--" in t else ()) + \
-        ((XML_ELEM, XML_ATTR) if "<" in t else ())
+        ((FLAG,) if "-" in t else ()) + \
+        ((XML_ELEM, XML_ATTR) if "<" in t else ()) + \
+        ((KV_TAB,) if "\t" in t else ()) + \
+        ((CURL_USER,) if "-u" in t else ()) + \
+        ((NETRC,) if "ogin" in t.lower() else ())
     if rxs:
         out += _assigned(rxs, t)
     out += [m.span() + ("private key",) for m in KEY_PAIR.finditer(t)

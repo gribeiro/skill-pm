@@ -14,3 +14,9 @@
   masked whole, and string-literal forms are read as values: triple
   quotes, Python `r""`/`b''`/`f""` prefixes, bash `$'...'`, C# `@"..."`
   and `("...")`. Quoted prose (`password: "see the vault"`) is kept.
+- More password names and flags are recognised: a number or camelCase
+  word after the secret word (`PASSWORD2=`, `passwordValue=`,
+  `apiKeyProd=`, `secretString=`), `api.key=` (Spring properties),
+  single-dash flags (`keytool -storepass`, `-keypass`), `curl -u
+  user:password`, `.netrc` lines (`login deploy password ...`) and
+  `password<TAB>value`.
