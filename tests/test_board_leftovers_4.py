@@ -64,5 +64,68 @@ class TestModelFormInChrome(unittest.TestCase):
         b.shot("model-form-buttons")
 
 
+HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
+  for (const c of bar.children) {
+    if (c.hidden || getComputedStyle(c).display === 'none') continue;
+    const r = c.getBoundingClientRect(); if (r.width < 2) continue;
+    const m = (r.top + r.bottom) / 2; if (!tops.some(t => Math.abs(t - m) < 12)) tops.push(m);
+  }
+  return { rows: tops.length, overflow: document.documentElement.scrollWidth > innerWidth }; })()"""
+
+# Three-digit Needs you and Inbox counts, Triage's new count and a Requests
+# count, all at once (the widest the row gets).
+BIG_COUNTS = """(() => { document.querySelectorAll('#needs .count, #inbox-open .count').forEach(n => { n.textContent = '999'; n.hidden = false; });
+  const t = document.querySelector('.triage-open'); t.hidden = false; t.classList.add('has-new');
+  t.querySelector('.count').textContent = '99'; t.querySelector('.count').hidden = false;
+  const r = document.querySelector('#requests-toggle .count'); if (r) { r.textContent = '3'; r.hidden = false; }
+  return true; })()"""
+
+
+class TestHeaderOneRowStatic(unittest.TestCase):
+    def test_rules(self):
+        css = read("css/490-touch-header.css")
+        self.assertIn("(pointer: coarse) and (min-width: 1440px) and (max-width: 1599px)", css)
+        self.assertIn("(pointer: coarse) and (min-width: 641px) and (max-width: 1279px)", css)
+        self.assertIn("/css/490-touch-header.css", board_files.board_assets.stylesheets())
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestHeaderOneRowInChrome(unittest.TestCase):
+    """One header row at every width from 1024 px, with a mouse and on a
+    touch screen, with the widest counts (the touch header wrapped at
+    1440 px, and at 1024 px with three-digit counts)."""
+
+    @classmethod
+    def setUpClass(cls):
+        def prepare(conn):
+            from pmtool import db
+            db.upsert_project(conn, "a-second-project", goal="g")  # "All projects" in the picker
+        cls.b = Browser(cls, n_tasks=30, prepare=prepare)
+
+    def test_one_row(self):
+        b = self.b
+        for touch in (False, True):
+            for w in (1024, 1280, 1366, 1440, 1600):
+                for path in ("/", "/squads", "/inbox"):
+                    with self.subTest(touch=touch, width=w, path=path):
+                        b.size(w, 900, touch=touch)
+                        b.open(path + "?project=demo")
+                        b.js(BIG_COUNTS)
+                        got = b.js(HEADER_ROWS)
+                        if path == "/" and w in (1024, 1440):
+                            b.shot("header-%s-%d" % ("touch" if touch else "mouse", w))
+                        self.assertEqual(got, {"rows": 1, "overflow": False})
+                        if touch:
+                            small = b.js("[...document.querySelectorAll('header.top .bar :is(button, a, select)')]"
+                                         ".filter(n => n.offsetParent && n.getBoundingClientRect().width > 2"
+                                         " && !n.closest('h1') && n.getBoundingClientRect().height < 43.5).map(n => n.id)")
+                            self.assertEqual(small, [])
+        # The names stay when the words go.
+        b.size(1024, 900, touch=True)
+        b.open("/?project=demo")
+        self.assertIn("Needs you", b.js("document.getElementById('needs').textContent"))
+        self.assertIn("Inbox", b.js("document.getElementById('inbox-open').textContent"))
+
+
 if __name__ == "__main__":
     unittest.main()

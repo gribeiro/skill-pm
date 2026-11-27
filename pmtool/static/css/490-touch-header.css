@@ -1,0 +1,50 @@
+/* The header on touch screens wider than a phone keeps one row at every
+   width (docs/design/direction.md, Header; board-leftovers-4). With 44 px
+   controls it needs one width step more than with a mouse:
+   - 1440-1599 px: as at 1280-1439 px (010-header.css, 310-inbox.css) the
+     Project label, "Show ", the live and Inbox words go, and as below
+     1440 px with a mouse the wordmark and the Requests word go too
+     (290-servicepm-logo.css, 010-header.css). The theme switch stays.
+   - 641-1279 px: Inbox, Triage and Requests are square 44 px icon buttons
+     with their count as a badge on the icon's corner, as on the crowded
+     phone row (320-triage.css), so 1024 px holds three-digit counts.
+   With a mouse too, 641-1279 px: Needs you is the person icon and its
+   count (its name stays "Needs you N"), as on touch screens, so 1024 px
+   holds three-digit Needs you and Inbox counts, Triage's and Requests'.
+   And 1280-1599 px with either pointer: "Show closed" is "closed" (the
+   checkbox makes it read as a control, as at mid widths), so the theme
+   switch stays on the row with three-digit counts and Requests' count.
+   Last resort, from 641 px with either pointer: the row never wraps; the
+   Project, Squad and Sprint pickers give up width instead (down to
+   4.5rem; their names show in full in the open list), so a long project
+   or sprint name cannot push the row onto two lines.
+   Every accessible name stays (the words are only visually hidden). */
+@media (pointer: coarse) and (min-width: 1440px) and (max-width: 1599px) {
+  header.top :is(.brand-name, .requests-label, .inbox-label, #live-text, .filter-name, .closed-show) {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  header.top .bar > label.filter[for="project"] { font-size: 0; gap: 0; }
+  header.top .bar > label.filter[for="project"] select { font-size: var(--text-sm); }
+  header.top h1 a { margin-inline: -14px -6px; }
+  #inbox-open, #requests-toggle { justify-content: center; }
+}
+@media (pointer: coarse) and (min-width: 641px) and (max-width: 1279px) {
+  header.top .bar :is(#inbox-open, .triage-open, #requests-toggle) { position: relative; min-width: var(--control-h); padding: 0; }
+  header.top .bar :is(#inbox-open, .triage-open, #requests-toggle) .count { position: absolute; top: var(--space-1); right: 0; box-shadow: 0 0 0 2px var(--bg); }
+}
+@media (min-width: 641px) and (max-width: 1279px) {
+  header.top .bar #needs { font-size: 0; gap: var(--space-1); }
+  header.top .bar #needs::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon-person) center / 16px no-repeat; mask: var(--icon-person) center / 16px no-repeat; }
+  header.top .bar #needs .count { font-size: var(--text-2xs); }
+}
+@media (min-width: 1280px) and (max-width: 1599px) {
+  header.top .closed-show { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}
+@media (min-width: 641px) {
+  header.top .bar { flex-wrap: nowrap; }
+  header.top .bar > * { flex-shrink: 0; }
+  header.top .bar > .summary { flex-shrink: 1; }
+  header.top .bar > label.filter:not(.closed-filter) { flex-shrink: 1; min-width: 4.5rem; }
+  header.top .bar > label.filter:not(.closed-filter) :is(select, .combo) { min-width: 0; flex-shrink: 1; }
+}
