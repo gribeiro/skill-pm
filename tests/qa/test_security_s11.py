@@ -41,8 +41,11 @@ for _p in (ROOT, os.path.join(ROOT, "scripts", "qa"),
 import s11_secrets_lib as lib  # noqa: E402
 
 # Plant id -> the bug it shows (each an open qa+bug task). Their tests
-# are expected failures until the bug is fixed.
-KNOWN = {
+# are expected failures until the bug is fixed. Empty since qa-s11-report:
+# every bug below was fixed in mask-gaps-s11 (b8f273a) and its test passes
+# on 5fbc9c3; FIXED keeps the record (plant id -> bug, fix commit).
+KNOWN = {}
+FIXED = {
     "branch-name": "qa-bug-secret-in-branch-name",
     "commit-subject": "qa-bug-secret-in-commit-subject",
     "worker-commit": "qa-bug-secret-in-commit-subject",
@@ -74,8 +77,11 @@ KNOWN = {
     "plugin-setting": "qa-bug-secret-in-prefs",
     "model-option-name": "qa-bug-event-data-keys-not-masked",
 }
-# Over-masking samples that are masked anyway (open bugs).
-OVERMASK_KNOWN = {"b64-wrapped-76": "qa-bug-overmask-wrapped-base64"}
+FIX_COMMIT = "b8f273a"  # Merge pm/mask-gaps-s11
+# Over-masking samples that are masked anyway (open bugs). Empty since
+# qa-s11-report: qa-bug-overmask-wrapped-base64 (b64-wrapped-76) fixed in
+# b8f273a.
+OVERMASK_KNOWN = {}
 
 WORLD = None
 
@@ -188,11 +194,28 @@ class Inventory(unittest.TestCase):
     def test_planting_commands_succeeded(self):
         # every planting command that failed is listed (a failed write
         # would make a "no leak" result meaningless)
-        bad = [lbl for lbl, out in WORLD.outputs
-               if lbl.startswith("cli") and "pm: error:" in out and
-               not any(x in lbl for x in ("review", "freeze status",
-                                          "triage show", "prefs list"))]
+        failed = [(lbl, out) for lbl, out in WORLD.outputs
+                  if lbl.startswith("cli") and "pm: error:" in out and
+                  not any(x in lbl for x in ("review", "freeze status",
+                                             "triage show", "prefs list"))]
+        # Since mask-gaps-s11 (b8f273a) an identifier holding a secret
+        # (slug, label, branch, sprint/squad/view/model names, squad scope,
+        # view filters, model fields, option names) is refused, not stored:
+        # those plants pass by refusal. Any other failure still counts.
+        refused = [lbl for lbl, out in failed
+                   if "looks like it contains a secret" in out
+                   and "not saved" in out]
+        # A read of a holder whose add was refused fails too ("pm model
+        # show s11-model" after "pm model add s11-model ..." was refused).
+        def follows_refusal(lbl):
+            if "model show s11-model" not in lbl:
+                return False
+            return any("model add s11-model " in r for r in refused)
+        bad = [lbl for lbl, out in failed
+               if lbl not in refused and not follows_refusal(lbl)]
+        self.maxDiff = None
         self.assertEqual(bad, [])
+        self.assertTrue(refused, "no identifier was refused")
 
 
 class NotKeys(unittest.TestCase):
@@ -371,15 +394,16 @@ class DoctorSecrets(unittest.TestCase):
         cls.w.cleanup()
 
     def test_on_the_planted_world(self):
-        # the main world: the user's rows and the branch name are found
-        # (sprint names, views, squads.scope, models and prefs are not
-        # scanned: see the report)
+        # the main world: the user's rows are found. (The branch name was
+        # found too until mask-gaps-s11, b8f273a: a branch holding a secret
+        # is now refused, so tasks.branch holds none; qa-bug-secret-in-
+        # branch-name.)
         code, out, err = WORLD.facts["doctor"]
         self.assertEqual(code, 1, out + err)
         doc = json.loads(out)
         cols = {(f["table"], f["column"]) for f in doc["findings"]}
         for want in (("comments", "body"), ("tasks", "title"),
-                     ("tasks", "notes"), ("tasks", "branch")):
+                     ("tasks", "notes")):
             self.assertIn(want, cols)
 
     def _probes(self):
@@ -423,7 +447,8 @@ class DoctorSecrets(unittest.TestCase):
         for p in self._probes():
             self.assertNotIn(p, rows)
 
-    @unittest.expectedFailure  # qa-bug-doctor-fix-leaves-secrets-in-db-file
+    # Was an expectedFailure for qa-bug-doctor-fix-leaves-secrets-in-db-file,
+    # fixed in mask-gaps-s11 (b8f273a); marker removed by qa-s11-report.
     def test_fix_leaves_no_bytes_in_the_db_file(self):
         raw = self.bytes_after
         left = [pid for pid, pl in self.w.plants.items()
@@ -481,10 +506,10 @@ class BoardInChrome(unittest.TestCase):
         unknown = {k: v for k, v in self._leaks().items() if k not in KNOWN}
         self.assertEqual(unknown, {})
 
-    # Expected to fail while qa-bug-secret-in-branch-name,
+    # Was an expectedFailure while qa-bug-secret-in-branch-name,
     # qa-bug-secret-in-sprint-name, qa-bug-aws-id-in-slug-or-label (on every
-    # page) and the other KNOWN bugs shown in sheets are open.
-    @unittest.expectedFailure
+    # page) and the other bugs in FIXED were open; all fixed in
+    # mask-gaps-s11 (b8f273a), marker removed by qa-s11-report.
     def test_no_leak_in_the_dom(self):
         self.assertEqual(self._leaks(), {})
 

@@ -118,6 +118,18 @@ free port.
         prefs in two browser profiles, plain-log transcripts, idle
         auto-refresh); probes `scripts/qa/s10_probe_drag.py`,
         `s10_probe_misc.py`, `s10_refresh_debug.py`;
+      - since Sprint 11, `tests/qa/test_cli_sprint11.py` (requests waiting
+        on the PM, flaky tests in `pm merge`, docs/paths checks, logo from
+        tokens, feed noise and Inbox wording in Node, the merge-lock test
+        10x), `tests/qa/test_board_s11.py` (card peek with a held key,
+        closed-sprint leftovers, long names, touch header counts, phone
+        re-test; `python3 scripts/qa/board_qa.py sweep --s11 --out DIR`;
+        probe `scripts/qa/s11_core_probe.py`),
+        `tests/qa/test_board_pages_s11.py` (Settings button order, header
+        words, Requests panel, auto-refresh in every modal, 11 pages x 6;
+        probe `scripts/qa/s11_pages_probe.py`) and
+        `tests/qa/test_security_s11.py` (secret masking, see **Secrets**
+        below);
       - helpers: `scripts/qa/s9_sprint_tasks.py "Sprint N"` (delivered
         tasks of a sprint, one per line, so no task is missed),
         `scripts/qa/s9_cli_defs.py SLUG...` (done definitions),
@@ -126,6 +138,21 @@ free port.
       The browser modules skip without Chrome. An `expectedFailure` names
       an open bug: when it turns into an "unexpected success" the bug is
       fixed; remove the marker and say so in the report.
+- [ ] **Secrets:** run `tests/qa/test_security_s11.py` (`python3 -m
+      unittest discover -s tests/qa -t . -p test_security_s11.py`) or the
+      probe `python3 scripts/qa/s11_secrets_lib.py --md` (the leak table)
+      and `python3 scripts/qa/s11_secrets_browser.py DIR` (Chrome). For any
+      new agent-writable path the sprint added (a field, a route, a log),
+      plant fake keys (built at run time from fragments with
+      `s11_secrets_lib.make`; never write a full key literal in any file or
+      task) through it as an agent (`PM_AGENT` set) and search every
+      location: the board DOM in Chrome (text, attribute values, tooltips,
+      inputs, AX tree), every API response, CLI output with and without
+      `--json`, `pm log` / events, the server log, transcript archives and
+      the raw DB bytes (`pm.db`, `-wal`, `-shm`). Check the user's own text
+      is stored as typed with a warning, ordinary text is not over-masked,
+      and `pm doctor secrets` (and `--fix`) finds old rows without printing
+      them. Each leak is a `qa` + `bug` + `security` task.
 - [ ] **Bugs:** each one its own supervisor-level task, labels `qa` and
       `bug`: steps to reproduce, expected and actual, and a screenshot path
       (keep screenshots under `docs/qa/shots/<sprint-slug>/`); `P0` if it

@@ -264,7 +264,9 @@ class ClosedLeftovers(S11Case):
                 b.shot("squads-header-%d-%s" % (w, th))
                 self.no_page_errors()
 
-    @unittest.expectedFailure  # qa-bug-squads-direct-load-no-inbox
+    # Was an expectedFailure for qa-bug-squads-direct-load-no-inbox, fixed
+    # in f104d0c (board-leftovers-5, 5fbc9c3); marker removed by
+    # qa-s11-report.
     def test_squads_loaded_directly_keeps_inbox_triage_requests(self):
         # Seen while checking the /squads header: opened by its URL (a
         # reload, a bookmark) the header has no Inbox, Triage or Requests;
@@ -683,10 +685,11 @@ class Leftovers4(S11Case):
                 self.assertEqual(got["triage"], got["inbox"], "Triage and Inbox differ at %d touch=%r: %r" % (w, touch, got))
                 b.shot("header-words-%d-%s" % (w, "touch" if touch else "mouse"))
 
-    @unittest.expectedFailure  # qa-bug-header-inbox-word-1280
+    # Was an expectedFailure for qa-bug-header-inbox-word-1280, fixed in
+    # c6a59c8 (qa-fixes-s11-a); marker removed by qa-s11-report.
     def test_triage_and_inbox_words_agree_1280_to_1439(self):
-        # With a mouse at 1280-1439 px the Inbox shows its word (310-inbox.css
-        # hides it only below 1280) while Triage and Requests are icons:
+        # With a mouse at 1280-1439 px the Inbox showed its word (310-inbox.css
+        # hid it only below 1280) while Triage and Requests were icons:
         # the item's inconsistency, one step lower.
         for w in (1280, 1366):
             with self.subTest(width=w):
