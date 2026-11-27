@@ -194,11 +194,23 @@ def mask_text(text, keys=()):
 
 def mask_value(value, keys=()):
     """``value`` (a str, or a dict/list/tuple of them, nested) with every
-    string masked; keys of dicts are kept."""
+    string masked, dict keys included (an event can carry a dict whose
+    keys were written by an agent); a masked key that clashes with
+    another gets a number (``[masked]2``)."""
     if isinstance(value, str):
         return mask_text(value, keys)
     if isinstance(value, dict):
-        return {k: mask_value(v, keys) for k, v in value.items()}
+        out = {}
+        for k, v in value.items():
+            if isinstance(k, str):
+                m = mask_text(k, keys)
+                if m != k:
+                    base, n = m, 2
+                    while m in out or m in value:
+                        m, n = "%s%d" % (base, n), n + 1
+                k = m
+            out[k] = mask_value(v, keys)
+        return out
     if isinstance(value, (list, tuple)):
         return [mask_value(v, keys) for v in value]
     return value

@@ -250,6 +250,16 @@ class Evasion(unittest.TestCase):
                          "caf\u00e9 \u200b[masked] na\u00efve \u2192")
 
 
+class EventDataKeys(unittest.TestCase):
+    def test_dict_keys_are_masked(self):
+        aws = akia("evkey")
+        ghp = "gh" + "p_" + rand("evkey", 36)
+        out = text_mask.mask_value({"changes": {"options": {
+            aws: 1, ghp: 2, "temperature": 0.2}}})
+        self.assertEqual(out, {"changes": {"options": {
+            "[masked]": 1, "[masked]2": 2, "temperature": 0.2}}})
+
+
 class Performance(unittest.TestCase):
     """Masking runs on every write and transcript page: linear, also on
     a 300 KB single token (the earlier quadratic regex)."""

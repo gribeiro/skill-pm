@@ -36,7 +36,8 @@ after all, it appends v8; it never edits v7.
   (`tests/test_secret_columns.py` fails for a column that isn't, so a
   migration that adds one must say how it is covered):
   - **text**: masked when written, as above; event data and pref values
-    are masked whoever writes them (settings are never secrets).
+    are masked whoever writes them (settings are never secrets). JSON is
+    masked value by value, dict keys included.
   - **identifier**: slugs, labels, branch names (`tasks.branch`,
     `projects.base`), sprint, squad, view, model and project names, squad
     scope globs, view definitions, model ids, base URLs, key variables,

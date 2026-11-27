@@ -118,7 +118,7 @@ def scan(conn, keys=()):
                     continue
                 if (table, col) in sc.JSON:
                     data = _load(raw)
-                    parts = list(_strings(data, col in idents)) \
+                    parts = list(_strings(data, True)) \
                         if isinstance(data, (dict, list)) else [raw]
                 else:
                     parts = [raw]
