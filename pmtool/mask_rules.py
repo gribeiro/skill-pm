@@ -9,15 +9,21 @@ QA's Sprint 11 attack on the masking:
 * :func:`extra`: rules that need context: an AWS secret access key (40
   base64 characters named ``aws_secret_access_key`` or next to an AWS key
   id), the password of a URL (``scheme://user:password@host``: only the
-  password, which may hold an unencoded ``/`` or ``@``), a URL query value
-  named like a secret (``?token=...``), a ``password=``/``secret:``/
-  ``"token": "..."`` assignment (also ``--password v``, ``:=``, ``=>``,
-  ``<password>v</password>``, ``key="..." value="v"``) whose value is a
-  secret (:func:`assigned_secret`), and two private-key body lines alone
-  (``sed -n 4,5p key.pem``).
+  password, which may hold an unencoded ``/``, ``@``, ``#``, ``?`` or
+  ``]``; an empty or e-mail user, an IPv6 host), a URL query value named
+  like a secret (``?token=...``), ``curl -u user:password``, a ``.netrc``
+  entry, a ``password=``/``secret:``/``"token": "..."`` assignment (also
+  ``--password v``, ``-storepass v``, ``:=``, ``=>``, ``name<TAB>v``,
+  ``os.environ["NAME"] = v``, ``define('NAME', 'v')``,
+  ``#define NAME "v"``, ``<password>v</password>``, ``key="..."
+  value="v"``, and inside escaped JSON) whose value is a secret
+  (:func:`assigned_secret`; a quoted value runs to its closing quote,
+  :func:`value_span`), and two private-key body lines alone (``sed -n
+  4,5p key.pem``). ``tests/test_mask_grammar.py`` enumerates the forms.
 * :func:`normalised`: the text as the rules see it a second time, with
   invisible characters (:func:`invisible`: format characters, Unicode's
-  default-ignorable code points, combining marks on a key character)
+  default-ignorable code points, control characters other than tab and
+  line breaks, combining marks on a key character)
   removed, compatibility forms folded (NFKC: full-width
   letters), ``\\uXXXX`` escapes and ``%XX`` escapes of key characters
   decoded and backslash-newline line continuations joined; a span found
@@ -36,7 +42,9 @@ import unicodedata
 
 TOKEN_KINDS = (
     ("Stripe key", r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}"),
-    ("Stripe webhook secret", r"\bwhsec_[A-Za-z0-9]{24,}"),
+    # Stripe's are letters and digits; Svix's (Clerk, Resend...) base64,
+    # with + / and = padding
+    ("Stripe webhook secret", r"\bwhsec_[A-Za-z0-9+][A-Za-z0-9+/]{23,}={0,2}"),
     # personal, deploy, runner, pipeline trigger, feed, incoming mail,
     # agent, OAuth app, SCIM, CI job and feature flag tokens; an upper-case
     # letter or digit in the first 20 (a lower-case slug such as
@@ -82,6 +90,16 @@ def placeholder(value):
 
 
 _PATH_SEG = re.compile(r"[a-z0-9_.\-~]*")
+
+
+def is_path(v):
+    """Does ``v`` look like a file path (``/run/x``, ``./x``, ``~/x``,
+    ``C:\\x``, ``a/b/c`` in lower case)?"""
+    if not v or v[0] in "/.~" or v[1:3] == ":\\":
+        return True
+    return "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/"))
+
+
 # Code and config names, not values: settings.SECRET_KEY, GH_TOKEN_2,
 # my-api-token.
 _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"
@@ -98,9 +116,7 @@ def random_value(v):
     upper, digit, other) or letters with digits."""
     if len(v) < 12 or placeholder(v) or "://" in v:
         return False
-    if v[0] in "/.~" or (v[1:3] == ":\\"):
-        return False
-    if "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/")):
+    if is_path(v):
         return False
     if _ISO_TIME.fullmatch(v) or (len(v) < 16 and _HEX.fullmatch(v)):
         return False        # a date or time; an abbreviated git SHA
@@ -122,27 +138,38 @@ AWS_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 _AWS_NEAR = re.compile(r"(?<![A-Za-z0-9/+=])" + _B64_40)
 AWS_WINDOW = 300
 
-# The password runs to the first '@' that is followed by a host (and a
-# port) and then the end of the authority: a pasted password may hold an
-# unencoded '/' or '@' (postgres://app:ab/cd@db/x, mongodb://app:ab@cd@h).
-URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,15}://"
-                      r"[^\s:/?#@\[\]\"'<>]{1,256}:"
-                      r"([^\s?#\[\]\"'<>]{1,256}?)"
-                      r"@(?=[A-Za-z0-9.\-]{1,253}(?::[0-9]{1,5})?"
-                      r"(?![A-Za-z0-9.\-:@]))")
-# http://localhost:8080/@user is a port and a path, not a password.
-_PORT_PATH = re.compile(r"[0-9]{1,5}/")
+# The password runs to the first '@' that is followed by a host (a name,
+# or an IPv6 address in brackets), a port and then the end of the
+# authority: a pasted password may hold an unencoded '/', '@', '#', '?' or
+# ']' (postgres://app:ab/cd@db/x, mongodb://app:ab@cd@h). The user name
+# may be empty (redis://:pw@host) or an e-mail address
+# (smtp://me@example.com:pw@smtp.example.com).
+URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
+                      r"[^\s:/?#\[\]\"'<>]{0,256}:"
+                      r"([^\s\"'<>]{1,256}?)"
+                      r"@(?=(?:[A-Za-z0-9.\-]{1,253}|"
+                      r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])"
+                      r"(?::[0-9]{1,5})?(?![A-Za-z0-9.\-:@\[\]]))")
+# http://localhost:8080/@user is a port and a path, not a password (also
+# http://host:8080?next=a@b, http://host:8080#a@b).
+_PORT_PATH = re.compile(r"[0-9]{1,5}[/?#]")
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
-# ``dbPassword``), but not a longer word that contains one
+# ``api.key``) or in camelCase (``dbPassword``, ``passwordValue``,
+# ``apiKeyProd``), with a number after the secret word (``PASSWORD2``,
+# ``db_password1``), but not a longer word that contains one
 # (``tokenizer``, ``secretary``, ``design``, ``monkey``, ``bypass``).
-# ``pass`` counts only as a word of its own (``DB_PASS``, ``SMTP_PASS``).
+# ``pass`` counts only as a word of its own (``DB_PASS``, ``SMTP_PASS``,
+# ``PASS2``), and in keytool's ``-storepass``/``-keypass``.
 _WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,20}[_.\-]){0,4}[A-Za-z0-9]{0,20}"
-_WORDS_AFTER = r"(?:[_.\-][A-Za-z0-9]{1,20}){0,3}"
+_WORDS_AFTER = (r"(?:[0-9]{1,4})?(?:[_.\-][A-Za-z0-9]{1,20}|"
+                r"(?-i:[A-Z][a-z0-9]{1,19})){0,3}")
 _SECRET_ALTS = (r"passw(?:or)?d|passphrase|pwd|secret|token|apikey|"
-                r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z0-9])|"
+                r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z])|"
+                r"(?<![A-Za-z0-9])(?:src|dest)?(?:store|key)pass"
+                r"(?![A-Za-z])|"
                 r"(?:api|access|private|secret|signing|encryption|master|"
-                r"client|app|license|deploy)[_\-]?key")
+                r"client|app|license|deploy)[_.\-]?key")
 _SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
 # The name of an assignment, its words after the secret word captured
 # (``after``): ``token_expires_at`` names a time, ``secret_id`` an id.
@@ -151,20 +178,47 @@ _SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
 _NAME = (r"(?=[A-Za-z0-9_.\-]{0,110}?(?:pass|pwd|secret|token|key|"
          r"credential))" + _WORDS_BEFORE + _SECRET_WORD +
          r"(?P<after>" + _WORDS_AFTER + r")")
-_VALUE = r"(?P<v>[^\s\"'`,;&|<>(){}\[\]]{1,256})"
+_VALUE_CHARS = r"[^\s\"'`,;&|<>(){}\[\]]"
+_VALUE = r"(?P<v>" + _VALUE_CHARS + r"{1,256})"
+# A quote around a name: also escaped, as JSON inside a JSON string shows
+# it (\"password\": in a log line, AWS SecretString, kubectl's
+# last-applied-configuration), up to three levels (\\\").
+_NAME_QUOTE = r"(?:\\{0,7}[\"'`])?"
+# The opening quote of a value: a quote (escaped as above, or a triple
+# quote), with a string-literal prefix (Python r"", b'', rb"", f"";
+# bash $''; C# @"") and an opening parenthesis (password = ("...")).
+# Where the value ends is found by :func:`_closing`, honouring escapes:
+# a quoted value runs to its closing quote, whatever it holds.
+_OPEN = (r"(?P<open>(?:\([ \t]{0,4})?"
+         r"(?:[rbuf]{1,2}(?=[\"'])|\$(?=')|@(?=\"))?"
+         r"(?P<bs>\\{0,7})(?P<q>\"\"\"|'''|[\"'`]))")
+# A value after a separator: quoted (``open``; its end found in code) or
+# not (``v``, which may be empty after a quote: the value is then read to
+# its closing quote, or not at all).
+_ANY_VALUE = _OPEN + r"?(?P<v>" + _VALUE_CHARS + r"{0,256})"
+_FLAG_VALUE = r"(?:" + _OPEN + r"|(?!-))(?P<v>" + _VALUE_CHARS + r"{0,256})"
+QUOTED_MAX = 256    # characters of a quoted value looked at
 URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
                        r"(?:" + _SECRET_ALTS + r"|key|auth|sig|"
                        r"signature)" + _WORDS_AFTER +
                        r"=([^&\s#\"'<>]{8,512})")
+# A quoted value just ahead (with a prefix): a comma or a blank separates
+# a name from it only then (define('NAME', 'v'), #define NAME "v",
+# WITH PASSWORD 'v'), not from an unquoted word.
+_QUOTED_AHEAD = (r"(?=(?:\([ \t]{0,4})?(?:[rbuf]{1,2}|\$|@)?\\{0,7}"
+                 r"[\"'])")
 # name=value, name: value, name := value, 'name' => 'value', name=`value`
-# (aligned with up to 32 spaces), --name=value; starts only where a name
-# can start (or at the dashes of a flag).
+# (aligned with up to 32 spaces), --name=value, a subscript
+# (os.environ["NAME"] = v, [NAME]=v), a quoted value after a comma or a
+# blank; starts only where a name can start (or at the dashes of a flag).
 ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
-                    r"[\"'`]?[ \t]{0,32}(?::=|=>|[:=])[ \t]{0,32}[\"'`]?" +
-                    _VALUE)
-# --name value (a command-line flag and its value)
-FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--" + _NAME +
-                  r"[ \t]{1,4}[\"']?(?!-)" + _VALUE)
+                    _NAME_QUOTE + r"\]?(?:[ \t]{0,32}(?::=|=>|[:=])"
+                    r"[ \t]{0,32}|[ \t]{0,4},[ \t]{0,4}" + _QUOTED_AHEAD +
+                    r"|[ \t]{1,4}" + _QUOTED_AHEAD + r")" + _ANY_VALUE)
+# --name value, -name value (a command-line flag and its value: keytool
+# -storepass v)
+FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--?" + _NAME +
+                  r"[ \t]{1,4}" + _FLAG_VALUE)
 # <password>value</password> (Maven settings.xml and other XML)
 XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
                       r"[ \t]{0,8}</(?P=tag)[ \t]{0,4}>")
@@ -173,6 +227,17 @@ XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
 XML_ATTR = re.compile(r"(?i)\b(?:name|key|id|property)[ \t]{0,4}=[ \t]{0,4}"
                       r"[\"']" + _NAME + r"[\"'][^<>]{0,200}?\bvalue"
                       r"[ \t]{0,4}=[ \t]{0,4}[\"']" + _VALUE + r"[\"']")
+# name<TAB>value (a tab-separated line: config dumps, spreadsheets)
+KV_TAB = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])" + _NAME + _NAME_QUOTE +
+                    r" {0,8}\t[ \t]{0,32}" + _ANY_VALUE)
+# curl -u user:password, --user user:password (also --proxy-user)
+CURL_USER = re.compile(r"(?<![A-Za-z0-9_.\-])(?:-u|--user|--proxy-user)"
+                       r"(?:[ \t]{1,4}|=)[\"']?"
+                       r"[^\s:\"'@]{1,64}:(?P<v>[^\s\"']{1,256})")
+# A ~/.netrc entry: machine h login u password p (on one line or several)
+NETRC = re.compile(r"(?i)\blogin[ \t]{1,8}[^\s]{1,256}\s{1,16}"
+                   r"(?:account[ \t]{1,8}[^\s]{1,256}\s{1,16})?"
+                   r"passw(?:or)?d[ \t]{1,8}(?P<v>[^\s]{1,256})")
 
 # Words after a secret word that make the name describe the secret rather
 # than hold it: token_expires_at, secret_id, token-refresh, password_hash.
@@ -197,11 +262,19 @@ _ISO_TIME = re.compile(r"\d{4}-?\d{2}-?\d{2}(?:[T_ ]\d{2}(?::?\d{2}){0,2}"
                        re.I)
 
 
+def is_time(v):
+    """Is ``v`` an ISO 8601 date or time (``2026-11-27T10:37:22Z``)?"""
+    return _ISO_TIME.fullmatch(v) is not None
+
+
+# The words of ``after``: split at _ . - and camelCase (``ExpiresAt``).
+_AFTER_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+
+
 def meta_name(after):
     """Do the words after the secret word (``_expires_at``, ``-refresh``)
     say the name is about the secret rather than the secret itself?"""
-    return any(w.lower() in META_WORDS
-               for w in re.split(r"[_.\-]", after) if w)
+    return any(w.lower() in META_WORDS for w in _AFTER_WORD.findall(after))
 
 
 def assigned_secret(after, value):
@@ -252,9 +325,78 @@ def _key_pair(t, m):
     return True
 
 
+def _closing(t, i, q, n):
+    """Where the value opened by quote ``q`` (after ``n`` backslashes, an
+    escaped quote) at ``i`` ends: the start of its closing quote (with
+    its backslashes), or -1 when it is not closed on this line within
+    :data:`QUOTED_MAX` characters. Escapes are honoured: inside ``"..."``
+    a quote after an odd number of backslashes is part of the value; one
+    level of escaping more (``\\"...\\"``) doubles that (``\\\\\\"`` is
+    a quote inside, ``\\"`` the end)."""
+    end = min(len(t), i + QUOTED_MAX + n + len(q))
+    nl = t.find("\n", i, end)
+    if nl != -1:
+        end = nl
+    period = 2 * (n + 1)
+    j = i
+    while True:
+        k = t.find(q, j, end)
+        if k == -1:
+            return -1
+        r = 0
+        while r < 16 and k - r - 1 >= i and t[k - r - 1] == "\\":
+            r += 1
+        if r >= n and (r - n) % period == 0:
+            return k - n
+        j = k + 1
+
+
+# A quoted value holding blanks is a password only when none of its words
+# is a plain word (``"Q7x9 k2Lm..."``, not ``"see the vault"``).
+_PLAIN_WORD = re.compile(r"[A-Za-z]+[.,:;!?]?")
+
+
+def _quoted_ok(v):
+    if not any(c.isspace() for c in v):
+        return True
+    words = v.split()
+    return (0 < len(words) <= 4 and
+            not any(_PLAIN_WORD.fullmatch(w) for w in words))
+
+
+def value_span(t, m):
+    """The span of the value of an assignment match ``m`` (groups ``v``
+    and, when the value is quoted, ``open``/``bs``/``q``): a quoted value
+    runs to its closing quote (:func:`_closing`); one that isn't closed is
+    read as an unquoted one. None: no value."""
+    gd = m.groupdict()
+    if gd.get("q"):
+        i = m.end("open")
+        k = _closing(t, i, gd["q"], len(gd.get("bs") or ""))
+        if k == i:
+            return None               # "" (empty)
+        if k > i:
+            return (i, k) if _quoted_ok(t[i:k]) else None
+    s, e = m.span("v")
+    return (s, e) if e > s else None
+
+
 def _assigned(rxs, t):
-    return [m.span("v") + ("password",) for rx in rxs for m in rx.finditer(t)
-            if assigned_secret(m.group("after"), m.group("v"))]
+    out = []
+    for rx in rxs:
+        for m in rx.finditer(t):
+            s = m.start()
+            if s and invisible(t[s - 1], t[s - 2:s - 1]):
+                continue    # inside a word (by​pass): the second
+                #             look reads it whole
+            span = value_span(t, m)
+            # judged as it reads: an invisible character inside a date or
+            # a dotted name doesn't make it random
+            if span and assigned_secret(
+                    m.groupdict().get("after") or "",
+                    normalised_text(t[span[0]:span[1]])):
+                out.append(span + ("password",))
+    return out
 
 
 def extra(t):
@@ -277,9 +419,13 @@ def extra(t):
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
-    rxs = ((ASSIGN,) if "=" in t or ":" in t else ()) + \
-        ((FLAG,) if "--" in t else ()) + \
-        ((XML_ELEM, XML_ATTR) if "<" in t else ())
+    rxs = ((ASSIGN,) if "=" in t or ":" in t or '"' in t or "'" in t
+           else ()) + \
+        ((FLAG,) if "-" in t else ()) + \
+        ((XML_ELEM, XML_ATTR) if "<" in t else ()) + \
+        ((KV_TAB,) if "\t" in t else ()) + \
+        ((CURL_USER,) if "-u" in t else ()) + \
+        ((NETRC,) if "ogin" in t.lower() else ())
     if rxs:
         out += _assigned(rxs, t)
     out += [m.span() + ("private key",) for m in KEY_PAIR.finditer(t)
@@ -289,10 +435,17 @@ def extra(t):
 
 # ------------------------------------------------------------ normalising
 
-# Characters (or escapes) the second look rewrites: anything non-ASCII,
-# a backslash-newline, a \uXXXX escape, a %XX escape.
-_SPECIAL = re.compile(r"[^\x00-\x7f]+|\\\r?\n|\\u[0-9a-fA-F]{4}|"
-                      r"%[0-9A-Fa-f]{2}")
+# Characters (or escapes) the second look rewrites: anything non-ASCII, an
+# ASCII control character other than the five that show as a blank or a
+# line break (tab, LF, VT, FF, CR), a backslash-newline, a \uXXXX escape,
+# a %XX escape.
+_SPECIAL = re.compile(r"[^\t\n\x0b\x0c\r\x20-\x7e]+|\\\r?\n|"
+                      r"\\u[0-9a-fA-F]{4}|%[0-9A-Fa-f]{2}")
+_ASCII_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+# Control characters (Cc) that show as a blank or a line break: they split
+# a key the way a space does (and \x1c-\x1f, \x85 are str.split() blanks
+# but show as nothing, so they are dropped).
+_SHOWN_CONTROLS = frozenset("\t\n\x0b\x0c\r")
 _KEY_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
                  "0123456789+/=_-.")
 
@@ -315,15 +468,19 @@ _MARKS = ("Mn", "Me")
 
 
 def invisible(c, prev=""):
-    """Is ``c`` dropped by the second look: a default-ignorable code point
-    or any format character (Cf), or a combining mark (Mn, Me) on a key
-    character or another such mark (``prev``: the character before it as
-    kept)? A mark on a letter of a key is read past (``a\\u0301`` reads
-    as ``a``); elsewhere (``é`` decomposed) it is kept."""
+    """Is ``c`` dropped by the second look: a default-ignorable code point,
+    any format character (Cf), a control character (Cc: C0, DEL and C1)
+    other than tab, LF, VT, FF and CR, or a combining mark (Mn, Me) on a
+    key character or another such mark (``prev``: the character before it
+    as kept)? A terminal and the board show these as nothing, so a key
+    split by one reads whole. A mark on a letter of a key is read past
+    (``a\\u0301`` reads as ``a``); elsewhere (``é`` decomposed) it is
+    kept."""
     if c in _IGNORABLE:
         return True
     cat = unicodedata.category(c)
-    return cat == "Cf" or (cat in _MARKS and prev in _KEY_CHARS)
+    return (cat == "Cf" or (cat == "Cc" and c not in _SHOWN_CONTROLS) or
+            (cat in _MARKS and prev in _KEY_CHARS))
 
 
 def _rewrite(piece, prev=""):
@@ -399,8 +556,10 @@ class Normalised:
 
 def normalised(text):
     """A :class:`Normalised` of ``text``, or None when the second look
-    would see the same text (plain ASCII with no escapes)."""
-    if text.isascii() and "\\" not in text and "%" not in text:
+    would see the same text (plain ASCII with no escapes and no control
+    characters)."""
+    if text.isascii() and "\\" not in text and "%" not in text and \
+            not _ASCII_CONTROL.search(text):
         return None
     pieces = []
     for m in _SPECIAL.finditer(text):
@@ -411,6 +570,12 @@ def normalised(text):
     if not pieces:
         return None
     return Normalised(text, pieces)
+
+
+def normalised_text(text):
+    """``text`` as the second look sees it (:func:`normalised`)."""
+    nz = normalised(text)
+    return text if nz is None else nz.norm
 
 
 def through(text, find):
