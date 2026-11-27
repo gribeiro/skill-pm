@@ -29,7 +29,8 @@ Run from the repo root:
     python3 -m unittest discover -s tests/qa -t . -p test_board_s13.py
 
 Screenshots go to <tmp>/pm-qa-s13-board/tests (kept after the run).
-Tests marked expectedFailure are open bugs; each names its slug.
+Tests marked expectedFailure are open bugs; each names its slug (none left
+since qa-s14-tidy: board-fixes-s13 fixed the three filed here).
 Report: docs/qa/sprint-13/board.md.
 """
 
@@ -107,7 +108,10 @@ PAGES = (
     ("/squads", "#nav-squads", "view-squads"),
     ("/squad/web", None, ""),
     ("/triage", "#triage-open", "view-triage"),
-    ("/hello", "filters:a.plugin-nav", "view-plugin"),
+    # On a phone the plugin's link is a row of the Filters disclosure, not
+    # the header's a.plugin-nav (board-fixes-s13, css/640-plugin-nav-phone.css;
+    # updated by qa-s14-tidy).
+    ("/hello", "filters:a.plugin-nav-row", "view-plugin"),
 )
 
 
@@ -301,8 +305,9 @@ class PhoneHeaderFits(Base):
     # Activity button is cut at the edge, the live dot is off screen and the
     # page (and every dialog: New task, the task sheet) is 25 px wider than
     # the screen. demo (with Triage items) is fine: Hello is hidden
-    # (plugin-nav-nofit). qa-bug-phone-header-overflows-with-plugin-link.
-    @unittest.expectedFailure
+    # (plugin-nav-nofit). qa-bug-phone-header-overflows-with-plugin-link;
+    # fixed in board-fixes-s13 (merge 7f4ccb3: on a phone the link is a
+    # Filters row, never in the header); marker removed by qa-s14-tidy.
     def test_header_fits_at_390(self):
         bad = {}
         for proj in (lib.FLEET, lib.DUPS):
@@ -623,8 +628,9 @@ class GroupedPickers(Base):
     # first ~9 rows can be seen; Arrow keys move the highlight out of sight;
     # lower sprints can only be found by typing.
     # qa-bug-sprint-picker-list-wont-scroll (pre-existing since the
-    # combobox, 2597623; grouping makes the list longer).
-    @unittest.expectedFailure
+    # combobox, 2597623; grouping makes the list longer). Fixed in
+    # board-fixes-s13 (merge 7f4ccb3, combo-scroll.js); marker removed by
+    # qa-s14-tidy.
     def test_list_scrolls_to_the_highlighted_row_and_by_wheel(self):
         self.board()
         self.open_header()
@@ -727,8 +733,8 @@ class GroupedPickers(Base):
     # and the heading is uppercased by CSS (text-transform), so Chrome's
     # accessible name is "NO MILESTONE", unlike every other group's. The
     # same for the status groups (ACTIVE, PLANNED, CLOSED) of a project with
-    # no milestones. qa-bug-no-milestone-group-name-uppercase.
-    @unittest.expectedFailure
+    # no milestones. qa-bug-no-milestone-group-name-uppercase; fixed in
+    # board-fixes-s13 (merge 7f4ccb3); marker removed by qa-s14-tidy.
     def test_no_milestone_group_name(self):
         self.board()
         self.open_header()
