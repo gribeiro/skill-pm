@@ -121,7 +121,7 @@ header.top .bar .settings-open[aria-current="page"] { background: var(--accent-s
    the Project label likewise (the picker is first and shows a project's
    name); "Show closed" shows only "closed" (the checkbox makes it read as a
    control); the theme switch goes (Settings > Board and the command menu
-   have it). Below about 1000 px it still wraps. */
+   have it). Below about 1000 px it still wraps. Touch screens: below. */
 @media (min-width: 641px) and (max-width: 1279px) {
   .bar { column-gap: 8px; }
   #live-text, .filter-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -140,6 +140,34 @@ header.top .bar .settings-open[aria-current="page"] { background: var(--accent-s
   header.top .bar .toggle { padding: 0 var(--space-1-5); }
   header.top .bar :is(#inbox-open, .triage-open) { padding: 0 var(--space-1); gap: var(--space-1); }
   header.top .bar .toggle .count { padding: 0 var(--space-1); }
+}
+/* Touch screens (pointer: coarse) wider than a phone: every header control
+   is 44 px (--control-h) and the command button shows (120-cmdk.css), so
+   the row gives way one width step earlier than with a mouse. From 1280 to
+   1439 px the words go as at mid widths (the live and Inbox words,
+   310-inbox.css; the Project label; "Show ") but the theme switch stays.
+   Below 1280 px, on top of the mid-width rules, the gaps go to 6 px, the
+   pickers are capped a little tighter and Needs you is the person icon and
+   its count (the words are sized to 0, as on a crowded phone row, so its
+   name stays "Needs you N"). The views and Triage get 44 px targets (the
+   views group is 48 px tall, like the theme switch). One row at 1024 and
+   1280 px with three-digit counts. */
+@media (pointer: coarse) and (min-width: 641px) {
+  header.top .views a { min-height: var(--control-h); }
+  header.top .bar .triage-open { min-width: var(--control-h); }
+}
+@media (pointer: coarse) and (min-width: 1280px) and (max-width: 1439px) {
+  #live-text, .filter-name, .closed-show { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .bar > label.filter[for="project"] { font-size: 0; gap: 0; }
+  .bar > label.filter[for="project"] select { font-size: var(--text-sm); }
+}
+@media (pointer: coarse) and (min-width: 641px) and (max-width: 1279px) {
+  .bar { column-gap: var(--space-1-5); }
+  header.top .bar > label.filter:not(.closed-filter) select { max-width: 8rem; }
+  header.top .bar #sprint { max-width: 120px; }
+  header.top .bar #needs { font-size: 0; gap: var(--space-1); }
+  header.top .bar #needs::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon-person) center / 16px no-repeat; mask: var(--icon-person) center / 16px no-repeat; }
+  header.top .bar #needs .count { font-size: var(--text-2xs); }
 }
 @media (max-width: 640px) {
   header.top:not(.filters-open) .theme-switch { display: none; }
