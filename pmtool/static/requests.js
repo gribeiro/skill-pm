@@ -15,6 +15,9 @@ import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
 
 var RUNNING_MS = 2500;
 var btn, count, panel, list, rows = [], phases = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
+// The requests past the newest 50 that the server leaves out of the list
+// (GET /api/requests's `older`): their count still counts on the button.
+var older = { count: 0, need_you: 0 };
 
 function key(r) { return r.project + "/" + r.id; }
 
@@ -92,11 +95,15 @@ export function load() {
   var my = ++seq, names = projects();
   Promise.all(names.map(function (p) {
     return api("GET", "/api/requests?project=" + enc(p)).then(function (d) {
-      return (d.requests || []).map(function (r) { r.project = p; return r; });
-    }, function () { return []; });
-  })).then(function (lists) {
+      return { rows: (d.requests || []).map(function (r) { r.project = p; return r; }),
+               older: d.older || { count: 0, need_you: 0 } };
+    }, function () { return { rows: [], older: { count: 0, need_you: 0 } }; });
+  })).then(function (got) {
     if (my !== seq) return;
     loadedFor = state.project;
+    older = { count: 0, need_you: 0 };
+    got.forEach(function (g) { older.count += g.older.count; older.need_you += g.older.need_you; });
+    var lists = got.map(function (g) { return g.rows; });
     var next = [].concat.apply([], lists).sort(function (a, b) {
       return String(b.created).localeCompare(String(a.created)) || b.id - a.id;
     });
@@ -131,7 +138,7 @@ function paint() {
 
 function paintButton() {
   btn.hidden = !state.ready || !state.projects.length;
-  var n = rows.filter(attention).length, working = rows.some(function (r) { return r.phase === "running"; });
+  var n = rows.filter(attention).length + older.need_you, working = rows.some(function (r) { return r.phase === "running"; });
   count.hidden = !n;
   count.textContent = n ? String(n) : "";
   btn.classList.toggle("is-working", working);
@@ -173,6 +180,11 @@ function paintList() {
     li.append(b);
     list.append(li);
   });
+  if (older.count) {
+    list.append(el("li", "requests-empty requests-older", older.count + " older request" + (older.count === 1 ? "" : "s") +
+      " not listed" + (older.need_you ? " (" + older.need_you + " need" + (older.need_you === 1 ? "s" : "") + " you)" : "") +
+      ". pm request list shows them all."));
+  }
   if (had) {
     var again = list.querySelector('[data-key="' + had + '"]');
     if (again) again.focus({ preventScroll: true });

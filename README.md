@@ -551,7 +551,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/triage/<project>/<id>`, `POST /api/triage/<project>` | one item / file one as `you` (`{title, detail, from?, labels?, priority?}`, 201) |
 | `POST /api/triage/<project>/<id>/accept` | `{title?, detail?, slug?, priority?, sprint?, labels?, parent?}`: make a backlog task from it; `{item, task}`. Bad values: 400 with `field` |
 | `POST /api/triage/<project>/<id>/decline` / `.../duplicate` / `.../snooze` / `.../reopen` | `{reason}` / `{task}` (`{item, task, comment}`) / `{until}` / `{}`; decided as `you` |
-| `GET /api/requests?project=` | the project's requests (newest 50): `{project, requests: [{id, body, status, phase, label, cost_usd, tasks, understood, instructions, failure, ...}], settings}` |
+| `GET /api/requests?project=` | the project's requests (newest 50): `{project, requests: [{id, body, status, phase, label, cost_usd, tasks, understood, instructions, failure, ...}], settings, older: {count, need_you}}` (`older`: the requests past the 50, and how many of them wait on you or failed) |
 | `POST /api/requests` | `{project, body, assistant?}`: file a request and start the PM assistant; 201 and its view |
 | `GET /api/requests/<project>/<id>` | one request's view: `phase` (`running`, `waiting`, `done`, `failed`, `sent`, `closed`), `label`, `activity`, `questions`, `result`, `tasks`, `failure`, `next`, `cost_usd`, `turns` |
 | `POST /api/requests/<project>/<id>/answers` / `.../retry` / `.../undo` | answer the pending questions (`{answers: [{selected: [label], other}]}`, resumes the session) / start a failed request's assistant again / drop its filed tasks still untouched in Backlog (`{undo: {removed, kept}, view}`) |

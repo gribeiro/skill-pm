@@ -89,5 +89,42 @@ class TestCarriedOverCountsReopenedDuplicates(unittest.TestCase):
         self.assertEqual(out, [1, 1])
 
 
+# --------------------------------------------------- 7. Requests count past 50
+
+class TestRequestsCountPastTheList(unittest.TestCase):
+    """GET /api/requests lists the newest 50; the button counted only those,
+    while the Inbox counts every failed request. The response now says how
+    many older requests it left out and how many of them need you, and
+    requests.js adds them to the count."""
+
+    def test_route_counts_older_requests(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from pmtool import assistant, db, requests_store
+        from pmtool.routes import requests as route
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = mock.patch.dict(os.environ, {"PM_HOME": tmp, "PM_DB": os.path.join(tmp, "pm.db")})
+        env.start()
+        self.addCleanup(env.stop)
+        conn = db.connect(os.path.join(tmp, "pm.db"))
+        self.addCleanup(conn.close)
+        db.upsert_project(conn, "demo")
+        for i in range(55):
+            r = requests_store.add_request(conn, "demo", "Please look at the export number %d" % i)
+            if i < 4:  # the oldest four failed: past the newest 50
+                assistant._fail(conn, "demo", r["id"], "exit", "it stopped")
+        req = SimpleNamespace(conn=conn, query={"project": "demo"}, params={},
+                              server=SimpleNamespace(repo_hint=None, db_path=os.path.join(tmp, "pm.db")))
+        out = route.list_requests(req)
+        self.assertEqual(len(out["requests"]), 50)
+        self.assertEqual(out["older"], {"count": 5, "need_you": 4})
+
+    def test_button_adds_them(self):
+        js = read("requests.js")
+        self.assertIn("var n = rows.filter(attention).length + older.need_you,", js)
+        self.assertIn('" not listed"', js)
+
+
 if __name__ == "__main__":
     unittest.main()

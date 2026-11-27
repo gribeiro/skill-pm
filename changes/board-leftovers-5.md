@@ -1,3 +1,4 @@
 section: Fixed
 - Squads page: opened by its URL (address bar, reload, bookmark), its header now shows Inbox, Triage and Requests. The first poll rendered before the board was marked ready, and /squads gets no other render from quiet polls (`static/poll.js`).
 - Sprint strip: a closed sprint's "carried over" count now includes a carried task that is a reopened duplicate, as the strip's own count and the burn-up do; only duplicates that are done stay out (`static/sprint.js`).
+- Requests button: its count now covers every request, not only the newest 50 the list shows, as the Inbox's does. `GET /api/requests` gains `older: {count, need_you}` (the requests past the 50 and how many of them wait on your answer or failed), and the panel ends with "N older requests not listed (K need you). pm request list shows them all." (`routes/requests.py`, `static/requests.js`).
