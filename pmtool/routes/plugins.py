@@ -22,8 +22,9 @@ def _loopback_only(req):
 
 
 @route("GET", "plugins", doc="""installed plugins (name, version, origin,
-       enabled, status, error) and the board modules and stylesheets of
-       the mounted ones""")
+       enabled, status, error), the board modules and stylesheets of
+       the mounted ones, and reserved_keys: {keys: [{key, where}],
+       go_keys: [{key, what}]}, the board's own keys""")
 def plugins(req):
     return _board().payload()
 

@@ -506,6 +506,9 @@ STATE_FILE = "serve.json"
 LOG_FILE = "serve.log"
 PORT_TRIES = 21           # the requested port plus the next 20
 PROBE_TIMEOUT = 1.0       # seconds per health check
+# A second, longer check before a recorded server that is still a live
+# `pm serve` is taken for dead: on a loaded machine it can miss the first.
+BUSY_PROBE_TIMEOUT = 10.0
 START_TIMEOUT = 10.0      # seconds to wait for a new server to answer
 STOP_TIMEOUT = 5.0        # seconds to wait after SIGTERM
 
@@ -641,8 +644,8 @@ def stale_reason(info, current=None):
     return None
 
 
-def _healthy(host, port):
-    res = _probe(host, port, "/api/projects")
+def _healthy(host, port, timeout=None):
+    res = _probe(host, port, "/api/projects", timeout)
     return res is not None and res[0] == 200
 
 
@@ -701,7 +704,11 @@ def running_server():
         return None
     pid, host, port = state.get("pid"), state.get("host"), state.get("port")
     if (isinstance(port, int) and isinstance(host, str) and _pid_alive(pid)
-            and _healthy(host, port)):
+            and (_healthy(host, port) or (
+                # Busy, not gone: forgetting it would start a second server
+                # on another port (pm serve --ensure fell back to 8765+).
+                _is_serve_process(pid)
+                and _healthy(host, port, BUSY_PROBE_TIMEOUT)))):
         return state
     _remove_state()
     return None

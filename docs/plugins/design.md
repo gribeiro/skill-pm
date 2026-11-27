@@ -145,6 +145,7 @@ Discovery reads directories and JSON only; it never imports plugin code.
 | `css` | stylesheets, paths relative to `<plugin>/static/` | declarative |
 | `model_runners` | runner names (`^[a-z0-9._-]{1,32}$`, as `models._RUNNER_RE`) | `api.model_runner(...)` |
 | `test_runners` | runner names (same pattern) | `api.test_runner(...)` |
+| `keys` | board keys the modules register: `"y"` (`board.shortcut`) or `"g y"` (`board.goKey`) | declarative; `pm plugin doctor` checks them against the board's own keys (`pmtool/plugins/keys.py`) |
 
 `provides` is a contract, enforced both ways: registering something not
 declared raises `PluginError` inside `setup` (so the plugin fails to mount,
@@ -833,7 +834,9 @@ Settings > Plugins) and the board carries on. `board` has:
 | `board.api(method, path, body)` | `fetch` of `/api/x/<name>/<path>` with the board's JSON handling (`path` is not encoded; use `board.enc` on segments) |
 | `board.onEvents(fn)` | `fn(events)` with each poll's new events |
 | `board.command(spec)` | a command-menu row: `{id?, title, keywords?, hint?, when?(ctx), run(ctx)}` (`ctx.task` is the selected task), listed under "Plugin: NAME" |
-| `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit, no modifier, not while typing or with a dialog open; the board's own keys win. Listed under "Plugins" in the shortcuts dialog |
+| `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit, no modifier, not while typing or with a dialog open; the board's own keys win (a reserved key logs a warning and the dialog says where it doesn't work). Listed under "Plugins" in the shortcuts dialog |
+| `board.goKey(spec)` | `{key, title, run()}`: G then that letter, in the G hint; throws when the letter is taken |
+| `board.reservedKeys()` | `{keys: [{key, where}], go_keys: [{key, what}]}`, from the shortcuts dialog's files (`pmtool/plugins/keys.py`; also `GET /api/plugins`'s `reserved_keys`) |
 | `board.detailSection(spec)` | `{title, render(box, task)}`: a section of the task sheet, before Recent events; `render` runs when the sheet opens or its task changes; returning `false` hides it |
 | `board.cardChip(fn)` | `fn(task)` returns `null`, a text, or `{text, title, className?, label?, row?}`: a chip in the card's meta row. `className` replaces the default `plugin-chip` class (style it in the plugin's CSS), `label` is appended to the card's description (what screen readers say after the title), `row: true` puts the chip in the card's run row instead, after the run chips. A chip function that throws is dropped until the plugin reloads |
 | `board.sprintStrip(fn)` | `fn(sprint, inSquad)` after each render of the sprint strip (`sprint.js` calls `ui.renderSprintPlugins`, if `plugins.js` is loaded): `sprint` is the strip's sprint row, or `null` when it shows no single sprint; `inSquad` is true when the board is filtered to a squad. A hook registered later is called at once with the last arguments |

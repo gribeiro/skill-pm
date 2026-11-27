@@ -10,6 +10,7 @@
     "commands": ["hello"],
     "hooks": ["event:task_add"],
     "routes": [{"method": "GET", "path": "greeted"}],
-    "static": ["hello.js"]
+    "static": ["hello.js"],
+    "keys": ["y", "g y"]
   }
 }

@@ -106,7 +106,13 @@ class Chrome:
         # Port 0: Chrome picks a free port and writes it to DevToolsActivePort,
         # which avoids racing another process for a port we picked.
         self.proc = subprocess.Popen(
-            [binary, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+            # An explicit window: headless Chrome's own default (about 756
+            # px wide) is inside the board's 641-1023 px fold, where the
+            # header pickers move into the Filters disclosure, so a check
+            # that never sized the page clicked pickers that weren't there.
+            # Checks still set the size they test (Emulation).
+            [binary, "--headless=new", "--window-size=1280,800",
+             "--disable-gpu", "--hide-scrollbars",
              "--no-first-run", "--no-default-browser-check",
              "--disable-extensions", "--disable-background-networking",
              "--disable-sync", "--mute-audio",

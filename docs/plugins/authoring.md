@@ -16,7 +16,7 @@ pm does not sandbox them (see [Trust](#trust)).
 examples/plugins/hello/
   pm-plugin.json     the manifest: what the plugin is and what it provides
   plugin.py          setup(api): the command, the event hook, the route
-  static/hello.js    the board module: a card chip, a command-menu entry
+  static/hello.js    the board module: a card chip, a command-menu entry, keys
 ```
 
 Copy it somewhere outside pm's own directories and rename it: the
@@ -32,6 +32,7 @@ What `hello` does:
 | `GET /api/x/hello/greeted` | `plugin.py`, `api.route` | the greeted tasks as JSON (`?project=` filters) |
 | card chip | `static/hello.js`, `board.cardChip` | a "hello" chip on greeted tasks' cards |
 | command-menu entry | `static/hello.js`, `board.command` | "Say hello" shows the count |
+| keys | `static/hello.js`, `board.shortcut` and `board.goKey`; `provides.keys` | <kbd>Y</kbd> and <kbd>G</kbd> then <kbd>Y</kbd> say hello too |
 
 ## 2. Install, enable, check
 
@@ -78,7 +79,8 @@ Hello, Ada! 1 new task(s) greeted in servicepm.
     "commands": ["hello"],
     "hooks": ["event:task_add"],
     "routes": [{"method": "GET", "path": "greeted"}],
-    "static": ["hello.js"]
+    "static": ["hello.js"],
+    "keys": ["y", "g y"]
   }
 }
 ```
@@ -97,6 +99,11 @@ that trip people up:
 - `entry` is needed only if the plugin has Python. A plugin can be board
   files alone.
 - Unknown fields are ignored with a warning in `pm plugin doctor`.
+- `keys` lists the board keys your modules register: `"y"` for
+  `board.shortcut({key: "y"})`, `"g y"` for `board.goKey({key: "y"})`.
+  Nothing enforces it at run time; `pm plugin doctor` checks these (and
+  the literal keys it finds in your modules) against the board's own, see
+  [Keys](#keys).
 
 ## 4. The Python side
 
@@ -162,7 +169,9 @@ API"), and at the top of `pmtool/static/plugins.js`. In short:
 | `board.api(method, path, body)` | a promise of the JSON of `/api/x/<name>/<path>` (rejects with the server's error message); writes carry the page token for you |
 | `board.onEvents(fn)` | `fn(events)` with each poll's new events |
 | `board.command(spec)` | a command-menu row `{title, run(ctx), keywords?, hint?, when?(ctx)}`; `ctx.task` is the selected task |
-| `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit; the board's own keys win |
+| `board.shortcut(spec)` | `{key, title, run(e)}`: one lower-case letter or digit; the board's own keys win (see [Keys](#keys)) |
+| `board.goKey(spec)` | `{key, title, run()}`: <kbd>G</kbd> then that letter, listed in the G hint; throws if the board (or another plugin) has the letter |
+| `board.reservedKeys()` | `{keys: [{key, where}], go_keys: [{key, what}]}`: the board's own keys (also in `GET /api/plugins` as `reserved_keys`) |
 | `board.cardChip(fn)` | `fn(task)` returns `null`, a text or `{text, title, className?, label?, row?}`; applied on each board render |
 | `board.detailSection(spec)` | `{title, render(box, task)}`: a section of the task sheet |
 | `board.sprintStrip(fn)` | `fn(sprint, inSquad)` after each render of the sprint strip |
@@ -177,6 +186,20 @@ return an `unmount` unless it holds other resources (timers, listeners on
 `innerHTML` (task titles and notes are user text). The board's CSP
 (`default-src 'self'`) allows only same-origin scripts, styles and
 requests, so a module can't load code or call services elsewhere.
+
+### Keys
+
+The board's own keys come first: a plugin's `board.shortcut` runs only
+when the board leaves the key alone, so a key the board uses on a focused
+card (for example <kbd>I</kbd>, pin the peek) or on a page (<kbd>H</kbd>,
+snooze in the Inbox) doesn't reach the plugin there. The list is derived
+from the shortcuts dialog (`pmtool/static/shortcuts/*.html`,
+`pmtool/plugins/keys.py`): `board.reservedKeys()` and `GET /api/plugins`'s
+`reserved_keys` give each plain key with the dialog sections it works in,
+and the letters taken after <kbd>G</kbd>. A plugin shortcut on one of them
+logs a console warning and says where it doesn't work in the shortcuts
+dialog; `pm plugin doctor` reports it as a `key_clash` problem.
+`board.goKey` refuses a taken letter.
 
 Two built-in plugins are complete examples of board modules:
 `pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph) and
@@ -249,7 +272,8 @@ A broken plugin is reported and skipped; pm and the board carry on.
 - **`pm plugin doctor`** mounts everything enabled and reports load
   errors (import errors, exceptions in `setup`, undeclared registrations),
   `changed` and `incompatible` plugins, missing or out-of-range
-  dependencies, and command conflicts. It exits 1 when it finds a problem;
+  dependencies, command conflicts and board keys the board uses itself
+  (`key_clash`). It exits 1 when it finds a problem;
   `--log` always shows the tail of the log.
 - **`pm plugin list`** shows each plugin's status (`mounted`, `failed`,
   `blocked`, `changed`, `invalid`, ...) and **`pm plugin info NAME`** its

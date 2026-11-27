@@ -54,8 +54,8 @@ export function countTasks(tasks) {
 // carried tasks in the scope at the close, says "4 of 18". They count in
 // the total (never as done) under their own key, "carried over". Only tasks
 // the board has loaded count, so a squad board counts its squad's (the
-// server filters /api/tasks by squad); duplicates are left out, as the
-// burn-up leaves them out.
+// server filters /api/tasks by squad); duplicates that are done are left
+// out, as the burn-up leaves them out.
 export function carriedOver(sprint) {
   var r = sprint && sprint.status === "closed" && sprint.retro;
   var slugs = r && Array.isArray(r.carried) ? r.carried : [];
@@ -63,7 +63,10 @@ export function carriedOver(sprint) {
   var want = {};
   slugs.forEach(function (s) { want[s] = true; });
   return (state.tasks || []).filter(function (t) {
-    return t.project === state.project && want[t.slug] && t.sprint !== sprint.name && !t.duplicate_of;
+    // Like countTasks() and the burn-up: only a duplicate that is done is out
+    // of scope; a reopened one counts again.
+    return t.project === state.project && want[t.slug] && t.sprint !== sprint.name &&
+      !(t.duplicate_of && t.status === "done");
   }).length;
 }
 
