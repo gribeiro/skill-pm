@@ -27,7 +27,8 @@ positives cost more than in transcripts: private-key blocks and key
 material with no BEGIN line, provider keys (``sk-``, ``ghp_``,
 ``github_pat_``, AWS key ids, Slack, Google), JWTs, the credentials of
 ``Authorization``/``x-api-key``-style headers and ``Bearer`` (16+
-characters with a digit), runs of 16+ characters of the models'
+characters with a digit, not a date; for a header not code or a path),
+runs of 16+ characters of the models'
 stored keys, and the shared rules of :mod:`pmtool.mask_rules` (more
 provider keys, AWS secret keys, URL passwords and ``?token=`` values,
 ``password=``-style assignments whose value looks random, two lone
@@ -39,7 +40,8 @@ that describes a secret (``secret_id: <uuid>``); only after a name that
 holds one (``token: <40 hex>``).
 
 Identifiers (slugs, labels, names, branches, globs, model fields) are
-not masked but refused (:func:`check_identifier`); every DB column is
+not masked but refused (:func:`check_identifier`; an AWS key id is
+found in them joined to other characters too); every DB column is
 classified in :mod:`pmtool.secret_columns`.
 
 ``pm doctor secrets [--fix]`` (:mod:`pmtool.doctor_cli`) finds what was
