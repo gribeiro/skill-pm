@@ -107,7 +107,7 @@ linked to anything.
 - `mark_read(conn, project, key, read=True)`, `snooze(conn, project, key, until)` (`None` un-snoozes), `clear_item`
 - `get_item(conn, project, key)`, `inbox_state(conn, project)` -> `{project, last_seen, last_event_id, items: {key: {...}}}`
 - `set_last_seen(conn, project, event_id=None)` (default: the newest event)
-- The items are computed by `pmtool/inbox_feed.py` (`build`, `inbox`; `set_read` moves `read_at` on when a read item got a newer event; `snooze(..., until_change=True)` stores `9999-12-31T23:59:59Z`, and any newer event of the item's task brings it back). Keys in use: `task:<slug>`, `request:<id>`, `push`, `squad:<name>`, `event:<id>`.
+- The items are computed by `pmtool/inbox_feed.py` (`build`, `inbox`; `set_read` moves `read_at` on when a read item got a newer event; `snooze(..., until_change=True)` stores `9999-12-31T23:59:59Z`, and any newer event of the item's task brings it back). Keys in use: `task:<slug>`, `request:<id>`, `push`, `squad:<name>`, `event:<id>`, and the sprint roll-ups of merged tasks `sprint:<name>:merged` (whitespace in the name as `_`), `nosprint:merged`, `sprints:earlier:merged` (a merged task still read under its `task:<slug>` key counts as read in its roll-up; marking a roll-up unread clears those too).
 - Events: `inbox_read`, `inbox_unread`, `inbox_snooze`, `inbox_clear`, `inbox_seen`. These are logged too, so ignore `inbox_*` kinds when counting what's new.
 
 ### `prefs`: `pmtool/prefs.py`

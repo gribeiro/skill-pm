@@ -396,6 +396,28 @@ def _board_caused(events):
 
 # ---------------------------------------------------------------- items
 
+WAITING, PROBLEMS, RESULTS = "waiting", "problems", "results"
+SECTIONS = ((WAITING, "Waiting on you"), (PROBLEMS, "Failures and QA bugs"),
+            (RESULTS, "Results"))
+SUMMARY_DAYS = 7
+KEEP_CLOSED = 2          # closed sprints with their own roll-up
+NO_SPRINT, EARLIER = "nosprint:merged", "sprints:earlier:merged"
+QUIET = re.compile(r"^(inbox|pref|view|favourite)_")
+PROBLEM_KINDS = ("run_failed", "qa_bug", "plugin_veto")
+WHY = {"review": "Ready for your review", "blocked": "Blocked",
+       "sent_to_you": "Sent to you"}
+# Folded into the summary line: (kind, singular, plural).
+OTHER = (("comment_pm", "comment from the PM", "comments from the PM"),
+         ("comment_worker", "comment from a worker", "comments from workers"),
+         ("sent_back", "task sent back after review",
+          "tasks sent back after review"),
+         ("sprint_started", "sprint started", "sprints started"),
+         ("project_renamed", "project rename", "project renames"),
+         ("resolved", "problem resolved", "problems resolved"),
+         ("routine", "task with routine updates",
+          "tasks with routine updates"))
+
+
 def _now():
     return db.now()
 
@@ -405,104 +427,440 @@ def _request_titles(conn, project):
         rows = requests_store.list_requests(conn, project)
     except (KeyError, ValueError):
         return {}
-    return {str(r["id"]): clip(r.get("body") or "", TITLE_MAX) for r in rows}
+    return {str(r["id"]): (clip(r.get("body") or "", TITLE_MAX), r["status"])
+            for r in rows}
 
 
-def build(conn, project, days=WINDOW_DAYS, now=None):
-    """Every item of ``project`` (snoozed ones too), newest first."""
-    require_project(conn, project)
-    now = now or _now()
+def rollup_key(sprint):
+    """``sprint:<name>:merged`` (whitespace in the name becomes ``_``)."""
+    if not sprint:
+        return NO_SPRINT
+    return "sprint:%s:merged" % re.sub(r"\s+", "_", str(sprint))[:60]
+
+
+def _ago_ts(now, days):
+    t = datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=timezone.utc) - timedelta(days=days)
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _into_state(e, t):
+    """Which way ``e`` put task ``t`` in front of you, or None."""
+    d = e["data"] if isinstance(e.get("data"), dict) else {}
+    if e["kind"] == "status" and d.get("to") in ("review", "blocked"):
+        return d["to"]
+    ch = d.get("changes") if isinstance(d.get("changes"), dict) else {}
+    owner = ch.get("owner")
+    if e["kind"] in ("status", "update") and isinstance(owner, dict) \
+            and owner.get("new") == "you":
+        return "sent_to_you"
+    if e["kind"] == "task_add" and d.get("owner") == "you":
+        return "sent_to_you"
+    return None
+
+
+def _why(t):
+    if t["status"] == "review":
+        return "review"
+    if t["owner"] == "you":
+        return "sent_to_you"
+    return "blocked"
+
+
+def _scan(conn, project, days, now):
+    """One pass over the window's events: the raw facts every section is
+    built from."""
     tasks = {t["id"]: t for t in db.list_tasks(conn, project)}
     ctx = {"qa_squad": qa.settings(conn, project).get("squad")
            or qa.DEFAULT_SQUAD}
-    st = store.inbox_state(conn, project)
-    saved, last_id = st["items"], st["last_event_id"] or 0
     events = _events(conn, project, days)
     skip = _board_caused(events)
-    groups, changed = {}, {}
+    f = {"tasks": tasks, "events": events, "changed": {}, "rows": {},
+         "into": {}, "last_run": {}, "merges": {}, "after": {},
+         "squads": {}, "pushes": [], "push_ok": 0, "requests": {},
+         "req_last": {}, "closes": {}, "other": [], "vetoes": [], "fixed": [],
+         "routine": set()}
+    since = _ago_ts(now, SUMMARY_DAYS)
     for e in events:
+        d = e["data"] if isinstance(e["data"], dict) else {}
+        k, tid = e["kind"], e.get("task_id")
+        t = tasks.get(tid) if tid else None
+        local = d.get("source") == LOCAL
+        if t is not None and not local and k != "board_edit":
+            f["changed"]["task:" + t["slug"]] = e["ts"]
+        if t is not None and _into_state(e, t) and e["id"] not in skip:
+            f["into"][tid] = e
+        if k == "request_message" and d.get("author") == "you":
+            f["req_last"][str(d.get("request"))] = e["id"]
+        if t is not None and k in ("merge", "run_start"):
+            f["after"].setdefault(tid, {})[k] = e["id"]
+        if k == "push":
+            f["push_ok"] = e["id"]
+        if k in ("squad_launch", "squad_resume", "squad_integrate") or (
+                k in SQUAD_VERB and d.get("stop_reason") not in STOP_REASONS):
+            name = str(d.get("squad") or "")
+            if f["squads"].get(name, ("",))[0] == "needs":
+                f["fixed"].append(f["squads"][name][1])
+            f["squads"][name] = ("ok", e)
         if e["id"] in skip:
             continue
-        t = tasks.get(e.get("task_id")) if e.get("task_id") else None
-        if t is not None and (e["data"] or {}).get("source") != LOCAL \
-                and e["kind"] != "board_edit":
-            changed["task:" + t["slug"]] = e["ts"]
         c = classify(e, t, ctx)
         if c is None:
+            if t is not None and not local and not QUIET.match(k) \
+                    and k != "board_edit" and e["ts"] >= since:
+                f["routine"].add(tid)
             continue
         key, kind, label, needs, extra = c
-        groups.setdefault(key, []).append((e, t, kind, label, needs, extra))
-    paused = db.push_paused(conn, project)
-    requests = None
-    items = []
-    for key, rows in groups.items():
-        e, t, kind, label, needs, extra = rows[-1]
-        if t is not None:
-            title = "%s: %s" % (label, clip(t["title"], TITLE_MAX))
-            # Waits on you while the task does, if any of its events
-            # asked for you (a PM comment after "sent to you" keeps it).
-            needs = db.needs_you(t) and any(r[4] for r in rows)
-            summary = sentence(e, t["title"])
-        elif key.startswith("request:"):
-            if requests is None:
-                requests = _request_titles(conn, project)
-            body = requests.get(key.split(":", 1)[1])
-            title = "%s: %s" % (label, body) if body else label
-            summary = sentence(e, None)
-        elif kind in ("sprint_closed", "sprint_started"):
-            title = "%s: %s" % (label, plain(e["data"].get("sprint")))
-            summary = sentence(e, None)
+        row = (e, t, kind, label, needs, extra)
+        if kind == "comment":
+            if e["ts"] >= since:
+                f["other"].append(("comment_" + d.get("author"), e))
+        elif kind in ("sent_back", "sprint_started", "project_renamed"):
+            if e["ts"] >= since:
+                f["other"].append((kind, e))
+        elif kind in ("merged", "qa_report"):
+            f["merges"][tid] = row
+        elif kind == "run_failed":
+            f["last_run"][tid] = row
+        elif kind == "sprint_closed":
+            f["closes"][str(d.get("sprint"))] = row
+        elif kind == "squad_resume":
+            f["squads"][str(d.get("squad") or "")] = ("needs", row)
         elif kind == "push_failed":
-            title = "Push failed: auto-push is paused" if paused and \
-                paused["id"] == e["id"] else "Push failed"
-            needs = bool(paused and paused["id"] == e["id"])
-            summary = sentence(e, None)
-        else:
-            title = label
-            summary = sentence(e, None)
-        summary += extra
-        s = saved.get(key) or {}
-        read_at, until = s.get("read_at"), s.get("snoozed_until")
-        change = max(changed.get(key, e["ts"]), e["ts"])
-        snoozed = bool(until and until > now
-                       and change <= (s.get("updated") or ""))
-        items.append({
-            "key": key, "kind": kind, "task": t["slug"] if t else None,
-            "title": title, "summary": summary, "time": e["ts"],
+            f["pushes"].append(row)
+        elif kind == "request":
+            f["requests"].setdefault(key, []).append(row)
+        elif kind == "plugin_veto" and t is None:
+            f["vetoes"].append(row)
+        if t is not None and kind not in ("merged", "qa_report", "comment",
+                                          "sent_back"):
+            f["rows"].setdefault(tid, []).append(row)
+    for e in events:  # a run that finished fine after a failure
+        if e["kind"] == "run_finish" and e.get("task_id") in f["last_run"] \
+                and (e["data"] or {}).get("outcome") not in (
+                    "failed", "abandoned") \
+                and e["id"] > f["last_run"][e["task_id"]][0]["id"]:
+            del f["last_run"][e["task_id"]]
+    return f, ctx
+
+
+def _item(key, section, kind, title, summary, e, saved, last_id, now,
+          changed=None, task=None, count=1, events=(), since=None):
+    s = saved.get(key) or {}
+    read_at, until = s.get("read_at"), s.get("snoozed_until")
+    change = max(changed or e["ts"], e["ts"])
+    snoozed = bool(until and until > now
+                   and change <= (s.get("updated") or ""))
+    return {"key": key, "section": section, "kind": kind,
+            "task": task["slug"] if task else None, "title": title,
+            "summary": summary, "time": since or e["ts"],
             "event_id": e["id"],
-            "importance": NEEDS_YOU if needs else FYI,
-            "needs_you": bool(needs),
-            "unread": not read_at or e["ts"] > read_at,
-            "new": e["id"] > last_id,
-            "read_at": read_at, "snoozed": snoozed,
-            "snoozed_until": until if snoozed else None,
-            "count": len(rows),
+            "importance": NEEDS_YOU if section == WAITING else FYI,
+            "needs_you": section == WAITING,
+            "unread": not read_at or (since or e["ts"]) > read_at,
+            "new": e["id"] > last_id, "read_at": read_at,
+            "snoozed": snoozed, "snoozed_until": until if snoozed else None,
+            "count": count, "since": e["ts"] if section == WAITING else None,
             "events": [{"id": r[0]["id"], "kind": r[2], "time": r[0]["ts"],
                         "summary": sentence(r[0], r[1]["title"] if r[1]
                                             else None) + r[5]}
-                       for r in reversed(rows[-SHOWN_EVENTS:])],
-        })
-    items.sort(key=lambda i: -i["event_id"])
-    return items, st
+                       for r in list(reversed(list(events)))[:SHOWN_EVENTS]]}
+
+
+def _waiting(conn, project, f, saved, last_id, now, requests):
+    out = []
+    for tid, t in f["tasks"].items():
+        if not db.needs_you(t):
+            continue
+        why = _why(t)
+        e = f["into"].get(tid)
+        if e is None:  # it came in before the window: since the last edit
+            e = {"id": 0, "ts": t["updated"], "kind": "status", "data": {}}
+            summary = "Status %s, owner %s" % (_lane(t["status"]),
+                                               plain(t["owner"]))
+        else:
+            summary = sentence(e, t["title"])
+        if why == "blocked" and t.get("notes"):
+            summary = "Blocked: " + clip(t["notes"], TEXT_MAX)
+        elif why == "review" and t.get("branch"):
+            summary = "Branch %s, owner %s" % (plain(t["branch"]),
+                                               plain(t["owner"]))
+        title = "%s: %s" % (WHY[why], clip(t["title"], TITLE_MAX))
+        key = "task:" + t["slug"]
+        out.append(_item(key, WAITING, why, title, summary, e, saved,
+                         last_id, now, f["changed"].get(key), t,
+                         events=f["rows"].get(tid, ())))
+    for key, rows in f["requests"].items():
+        e, _, kind, label, needs, extra = rows[-1]
+        rid = key.split(":", 1)[1]
+        body, status = requests.get(rid, ("", None))
+        if not needs or f["req_last"].get(rid, 0) > e["id"] \
+                or status in ("answered", "planned", "declined"):
+            continue
+        out.append(_item(key, WAITING, kind,
+                         "%s: %s" % (label, body) if body else label,
+                         sentence(e, None), e, saved, last_id, now,
+                         count=len(rows), events=rows))
+    paused = db.push_paused(conn, project)
+    if paused:
+        out.append(_item("push", WAITING, "push_failed",
+                         "Push failed: auto-push is paused",
+                         sentence(paused, None), paused, saved, last_id,
+                         now))
+    return out
+
+
+def _problems(f, saved, last_id, now, taken):
+    out, resolved = [], list(f["fixed"])
+    since = _ago_ts(now, SUMMARY_DAYS)
+    for tid, rows in f["rows"].items():
+        t = f["tasks"][tid]
+        after = f["after"].get(tid, {})
+        live, fixed = [], {}
+        for r in rows:
+            e, kind = r[0], r[2]
+            if kind not in PROBLEM_KINDS:
+                continue
+            if kind == "run_failed" and f["last_run"].get(tid) not in (
+                    None, r):
+                continue  # an earlier failure of a run still failing
+            if kind == "run_failed":
+                gone = f["last_run"].get(tid) is not r \
+                    or after.get("merge", 0) > e["id"]
+            elif kind == "qa_bug":
+                gone = t["status"] == "done"
+            else:
+                act = (e["data"] or {}).get("action")
+                gone = after.get("merge" if act == "merge" else "run_start",
+                                 0) > e["id"]
+            gone = gone or t["status"] == "done"
+            if gone:
+                fixed[kind] = r  # one resolved problem per task and kind
+            else:
+                live.append(r)
+        resolved += fixed.values()
+        key = "task:" + t["slug"]
+        if not live or key in taken:
+            continue
+        e, _, kind, label, _, extra = live[-1]
+        text = sentence(e, t["title"]) + extra
+        if kind == "qa_bug":  # the title already says what it is
+            text = "%s, %s, owner %s" % (plain(t["priority"]),
+                                         _lane(t["status"]),
+                                         plain(t["owner"]))
+        out.append(_item(key, PROBLEMS, kind,
+                         "%s: %s" % (label, clip(t["title"], TITLE_MAX)),
+                         text, e, saved, last_id,
+                         now, f["changed"].get(key), t, len(live), live))
+    for name, (state, r) in f["squads"].items():
+        if state == "needs":
+            e, _, kind, label, _, _ = r
+            key = "squad:" + name if _SAFE_KEY.match(name) \
+                else "event:%d" % e["id"]
+            out.append(_item(key, PROBLEMS, kind, label, sentence(e, None),
+                             e, saved, last_id, now))
+    for r in f["vetoes"]:
+        e = r[0]
+        sq = str((e["data"] or {}).get("squad") or "")
+        state = f["squads"].get(sq)
+        if state and state[0] == "ok" and state[1]["id"] > e["id"]:
+            resolved.append(r)
+            continue
+        out.append(_item("event:%d" % e["id"], PROBLEMS, "plugin_veto",
+                         r[3], sentence(e, None), e, saved, last_id, now))
+    if f["pushes"] and "push" not in taken:
+        e = f["pushes"][-1][0]
+        if f["push_ok"] > e["id"]:
+            resolved.append(f["pushes"][-1])
+        else:
+            out.append(_item("push", PROBLEMS, "push_failed", "Push failed",
+                             sentence(e, None), e, saved, last_id, now,
+                             count=len(f["pushes"])))
+    return out, sum(1 for r in resolved if r[0]["ts"] >= since)
+
+
+def _warned(e):
+    d = e["data"] if isinstance(e.get("data"), dict) else {}
+    tests = d.get("tests")
+    return bool(_len(d.get("warnings"))) or (
+        isinstance(tests, dict) and tests.get("returncode") not in (0, None))
+
+
+def _rollups(conn, project, f, saved, last_id, now):
+    """One roll-up per sprint with merged tasks (closed sprints beyond the
+    newest :data:`KEEP_CLOSED` share one "Earlier sprints" row)."""
+    groups, qa_items = {}, []
+    status = {s["name"]: s["status"] for s in db.list_sprints(conn, project)}
+    for tid, row in f["merges"].items():
+        e, t, kind, label, _, extra = row
+        if kind == "qa_report":
+            key = "task:" + t["slug"]
+            qa_items.append(_item(key, RESULTS, kind, "%s: %s" % (
+                label, clip(t["title"], TITLE_MAX)),
+                sentence(e, t["title"]), e, saved, last_id, now,
+                f["changed"].get(key), t))
+            continue
+        groups.setdefault(t.get("sprint") or None, []).append(row)
+    closed = sorted((n for n in groups if n and status.get(n) == "closed"),
+                    key=lambda n: (f["closes"][n][0]["id"]
+                                   if n in f["closes"] else 0), reverse=True)
+    earlier = closed[KEEP_CLOSED:]
+    out = []
+    for name in [n for n in groups if n not in earlier]:
+        out.append(_rollup(rollup_key(name), name, groups[name],
+                           f["closes"].get(name), saved, last_id, now))
+    if earlier:
+        rows = [r for n in earlier for r in groups[n]]
+        it = _rollup(EARLIER, None, rows, None, saved, last_id, now,
+                     title="Earlier sprints")
+        it["summary"] = ", ".join(reversed(earlier))
+        it["unread"], it["new_count"] = False, 0  # aged out: never unread
+        out.append(it)
+    return out + qa_items
+
+
+def _rollup(key, name, rows, close, saved, last_id, now, title=None):
+    """A roll-up of merged tasks; a member is unread while its merge is
+    newer than both the roll-up's read time and its own ``task:<slug>``
+    one (the key it had before roll-ups)."""
+    rows = sorted(rows, key=lambda r: -r[0]["id"])
+    st = saved.get(key) or {}
+    members = []
+    for e, t, *_ in rows:
+        own = (saved.get("task:" + t["slug"]) or {}).get("read_at") or ""
+        read = max(st.get("read_at") or "", own)
+        members.append({"task": t["slug"], "title": t["title"],
+                        "time": e["ts"], "event_id": e["id"],
+                        "summary": sentence(e, t["title"]),
+                        "warnings": _warned(e), "unread": e["ts"] > read})
+    n, warn = len(members), sum(1 for m in members if m["warnings"])
+    fresh = sum(1 for m in members if m["unread"])
+    head = "%s: %s merged" % (title or name or "No sprint", _n(n, "task"))
+    if warn:
+        head += ", %d with warnings" % warn
+    summary = ", ".join(m["title"] for m in members[:2])
+    if n > 2:
+        summary += " and %d more" % (n - 2)
+    if close is not None:
+        summary = sentence(close[0], None) + close[5]
+    it = _item(key, RESULTS, "rollup", head, summary, rows[0][0], saved,
+               last_id, now, count=n)
+    it.update({"sprint": name, "members": members, "events": [],
+               "unread": bool(fresh),
+               "new": any(m["event_id"] > last_id for m in members),
+               "new_count": fresh if st.get("read_at") else 0,
+               "warnings": warn})
+    return it
+
+
+def _results(conn, project, f, saved, last_id, now, requests, taken):
+    out = _rollups(conn, project, f, saved, last_id, now)
+    out = [i for i in out if i["key"] not in taken]
+    for key, rows in f["requests"].items():
+        if key in taken:
+            continue
+        e, _, kind, label, needs, extra = rows[-1]
+        body = requests.get(key.split(":", 1)[1], ("", None))[0]
+        out.append(_item(key, RESULTS, kind,
+                         "%s: %s" % (label, body) if body else label,
+                         sentence(e, None), e, saved, last_id, now,
+                         count=len(rows), events=rows))
+    return out
+
+
+def summary_line(other, resolved, days=SUMMARY_DAYS):
+    """The summary line: ``{total, days, counts: {kind: n}, text}``."""
+    counts = {}
+    for kind, _ in other:
+        counts[kind] = counts.get(kind, 0) + 1
+    if resolved:
+        counts["resolved"] = resolved
+    parts = ["%d %s" % (counts[k], one if counts[k] == 1 else many)
+             for k, one, many in OTHER if counts.get(k)]
+    total = sum(counts.values())
+    if not parts:
+        text = "No other updates in the last %d days." % days
+    else:
+        text = (", ".join(parts[:-1]) + " and " + parts[-1]
+                if len(parts) > 1 else parts[0])
+        text = text[0].upper() + text[1:] + " in the last %d days." % days
+    return {"total": total, "days": days, "counts": counts, "text": text,
+            "title": _n(total, "other update")}
+
+
+def _build(conn, project, days=WINDOW_DAYS, now=None):
+    require_project(conn, project)
+    now = now or _now()
+    st = store.inbox_state(conn, project)
+    saved, last_id = st["items"], st["last_event_id"] or 0
+    f, _ = _scan(conn, project, days, now)
+    requests = _request_titles(conn, project) if f["requests"] else {}
+    waiting = _waiting(conn, project, f, saved, last_id, now, requests)
+    taken = {i["key"] for i in waiting}
+    problems, resolved = _problems(f, saved, last_id, now, taken)
+    taken |= {i["key"] for i in problems}
+    results = _results(conn, project, f, saved, last_id, now, requests,
+                       taken)
+    items = []
+    for part in (waiting, problems, results):
+        items += sorted(part, key=lambda i: (i["time"], i["event_id"]),
+                        reverse=True)
+    # Tasks whose only news was routine (moves, runs, pushes...): counted
+    # once each, and not when they already show above.
+    shown = {i["task"] for i in items if i["task"]}
+    shown |= {m["task"] for i in items for m in i.get("members") or ()}
+    routine = [("routine", None) for tid in f["routine"]
+               if f["tasks"][tid]["slug"] not in shown]
+    return {"items": items, "state": st,
+            "summary": summary_line(f["other"] + routine, resolved)}
+
+
+def build(conn, project, days=WINDOW_DAYS, now=None):
+    """``(items, state)``: every item of ``project`` (snoozed ones too), in
+    section order (:data:`SECTIONS`), newest first inside a section."""
+    b = _build(conn, project, days, now)
+    return b["items"], b["state"]
 
 
 def inbox(conn, project, unread=False, limit=DEFAULT_LIMIT, before=None,
           snoozed=False, now=None):
-    """``{project, items, unread, needs_you, new, snoozed, last_seen,
-    last_event_id, latest_event_id, more}``: the visible items (not
-    snoozed; with ``snoozed`` only the snoozed ones), newest first, at most
-    ``limit``, those older than event id ``before`` if given; ``unread``
-    keeps unread ones. The counts are over every visible item."""
-    items, st = build(conn, project, now=now)
+    """``{project, sections: [{id, title, count, unread, items}], summary:
+    {total, days, counts, text, title}, waiting, items, unread, needs_you,
+    new, snoozed, last_seen, last_event_id, latest_event_id, more}``.
+
+    ``items``: the visible items (not snoozed; with ``snoozed`` only the
+    snoozed ones), in section order, at most ``limit``, those after the
+    item with event id ``before`` if given (the next page); ``unread`` keeps unread ones; ``sections``
+    groups the same items (a section with none is left out). ``waiting``:
+    the items waiting on you (section 1), the number the header badge
+    shows; ``needs_you`` is the same number. ``unread`` / ``new`` count the
+    three sections' visible items (a roll-up counts as one); the summary
+    line counts in neither."""
+    b = _build(conn, project, now=now)
+    items, st = b["items"], b["state"]
     visible = [i for i in items if i["snoozed"] == bool(snoozed)]
     shown = [i for i in visible if not unread or i["unread"]]
-    if before is not None:
-        shown = [i for i in shown if i["event_id"] < before]
+    if before is not None:  # the items after the one with that event id
+        at = [n for n, i in enumerate(shown) if i["event_id"] == before]
+        shown = shown[at[0] + 1:] if at else [
+            i for i in shown if i["event_id"] < before]
     live = [i for i in items if not i["snoozed"]]
-    return {"project": project, "items": shown[:limit],
+    page = shown[:limit]
+    sections = []
+    for sid, title in SECTIONS:
+        rows = [i for i in page if i["section"] == sid]
+        if rows:
+            sections.append({
+                "id": sid, "title": title, "items": rows,
+                "count": sum(1 for i in visible if i["section"] == sid),
+                "unread": sum(1 for i in visible
+                              if i["section"] == sid and i["unread"])})
+    waiting = sum(1 for i in live if i["section"] == WAITING)
+    return {"project": project, "sections": sections,
+            "summary": b["summary"], "waiting": waiting, "items": page,
             "more": len(shown) > limit,
             "unread": sum(1 for i in live if i["unread"]),
-            "needs_you": sum(1 for i in live if i["unread"] and i["needs_you"]),
+            "needs_you": waiting,
             "new": sum(1 for i in live if i["new"]),
             "snoozed": sum(1 for i in items if i["snoozed"]),
             "last_seen": st["last_seen"],
@@ -527,6 +885,12 @@ def set_read(conn, project, key, read=True, item=None):
     the read time on (``inbox.mark_read`` alone would keep the old one)."""
     item = item or find(conn, project, key)
     if not read:
+        # A roll-up is read while its members are (their task:<slug> keys
+        # count too): unread clears those as well.
+        for m in item.get("members") or ():
+            if not m["unread"]:
+                store.mark_read(conn, project, "task:" + m["task"],
+                                read=False)
         return store.mark_read(conn, project, key, read=False)
     if not item["unread"]:
         return store.get_item(conn, project, key)
@@ -537,11 +901,14 @@ def set_read(conn, project, key, read=True, item=None):
 
 
 def read_all(conn, project, read=True):
-    """Mark every visible (unsnoozed) item read, or with ``read=False``
-    every read one unread. Returns the keys changed."""
+    """Mark every visible (unsnoozed) item of the Failures and Results
+    sections read, or with ``read=False`` every read one unread. What waits
+    on you stays: it needs an action, not a read. Returns the keys
+    changed."""
     out = []
     for i in build(conn, project)[0]:
-        if i["snoozed"] or i["unread"] == (not read):
+        if i["section"] == WAITING or i["snoozed"] \
+                or i["unread"] == (not read) or i["key"] == EARLIER:
             continue
         set_read(conn, project, i["key"], read, item=i)
         out.append(i["key"])

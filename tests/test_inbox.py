@@ -37,108 +37,152 @@ class FeedTestCase(unittest.TestCase):
         return db.task_id(P, slug)
 
 
-class ItemsTest(FeedTestCase):
+def merge(conn, slug, **data):
+    d = {"into": "main", "merge_sha": "abcdef123",
+         "tests": {"returncode": 0}}
+    d.update(data)
+    return db.log_event(conn, P, "merge", db.task_id(P, slug), d)
+
+
+class SectionsTest(FeedTestCase):
+    """Which section each kind lands in, and what is left out."""
+
+    def sec(self, key, **kw):
+        return self.items(**kw)[key]["section"]
+
     def test_plain_task_add_is_not_an_item(self):
         self.assertEqual(self.items(), {})
 
-    def test_merge_groups_per_task_newest_first(self):
-        comments.add_comment(self.conn, P, "login", "Split in two.",
-                             author="pm")
-        db.log_event(self.conn, P, "merge", self.tid("login"),
-                     {"into": "main", "merge_sha": "abcdef123",
-                      "tests": {"returncode": 0}})
-        i = self.items()["task:login"]
-        self.assertEqual((i["kind"], i["title"], i["task"], i["count"]),
-                         ("merged", "Merged: Fix login", "login", 2))
-        self.assertEqual(i["summary"],
-                         "Merged Fix login into main (abcdef1), tests passed")
-        self.assertEqual([e["kind"] for e in i["events"]],
-                         ["merged", "comment"])
-        self.assertEqual((i["importance"], i["unread"], i["new"]),
-                         ("fyi", True, True))
-
-    def test_review_and_owner_you_need_you(self):
+    def test_waiting_on_you(self):
         db.update_task(self.conn, P, "login", status="review")
         db.update_task(self.conn, P, "docs", owner="you")
         it = self.items()
-        self.assertEqual(it["task:login"]["title"],
-                         "Ready for your review: Fix login")
-        self.assertEqual(it["task:login"]["summary"],
-                         "Moved Fix login backlog → review")
-        self.assertTrue(it["task:login"]["needs_you"])
-        self.assertEqual(it["task:docs"]["kind"], "sent_to_you")
-        self.assertEqual(it["task:docs"]["summary"],
-                         "Updated Write docs: owner pm → you")
-        # Once the task no longer needs you, the item is for your information.
+        i = it["task:login"]
+        self.assertEqual((i["section"], i["kind"], i["title"], i["summary"]),
+                         ("waiting", "review", "Ready for your review: "
+                          "Fix login", "Moved Fix login backlog → review"))
+        self.assertEqual(i["since"], i["time"])
+        self.assertEqual((it["task:docs"]["kind"], it["task:docs"]["title"]),
+                         ("sent_to_you", "Sent to you: Write docs"))
+        # It goes away by itself once the task no longer needs you, read
+        # or not.
         db.update_task(self.conn, P, "docs", owner="worker")
-        self.assertEqual(self.items()["task:docs"]["importance"], "fyi")
+        self.assertNotIn("task:docs", self.items())
+        self.assertEqual(inbox_feed.inbox(self.conn, P)["waiting"], 1)
 
-    def test_blocked_escalation_is_fyi(self):
+    def test_one_item_per_task_with_why(self):
+        db.update_task(self.conn, P, "login", status="review")
+        comments.add_comment(self.conn, P, "login", "Look", author="pm")
         db.update_task(self.conn, P, "login", status="blocked",
                        owner="worker", notes="Which provider?")
-        self.assertTrue(self.items()["task:login"]["needs_you"])
+        i = self.items()["task:login"]
+        self.assertEqual((i["section"], i["title"], i["summary"]),
+                         ("waiting", "Blocked: Fix login",
+                          "Blocked: Which provider?"))
         db.update_task(self.conn, P, "docs", status="blocked", owner="pm")
-        self.assertFalse(self.items()["task:docs"]["needs_you"])
+        self.assertNotIn("task:docs", self.items())  # waits on the PM
 
-    def test_board_edits_and_your_comments_are_not_items(self):
-        before = db.get_task(self.conn, P, "login")
-        db.update_task(self.conn, P, "login", owner="you")
-        db.log_event(self.conn, P, "board_edit", before["id"],
-                     {"source": "local-board", "fields": {"owner": "you"}})
-        comments.add_comment(self.conn, P, "docs", "Mine.", author="you")
-        db.add_task(self.conn, P, "qa-x", "Board bug", labels=["qa", "bug"],
-                    source="local-board")
-        self.assertEqual(self.items(), {})
-
-    def test_failed_run_sent_back_qa_bug_veto(self):
+    def test_problems_and_their_resolution(self):
         runs.start_run(self.conn, P, "login", model="opus")
         runs.finish_run(self.conn, P, "login", "failed",
                         verdict="tests fail")
-        db.update_task(self.conn, P, "docs", status="review")
-        db.update_task(self.conn, P, "docs", status="in_progress")
         db.add_task(self.conn, P, "qa-bug", "Logo overlaps",
                     labels=["qa", "bug"])
-        it = self.items()
-        self.assertEqual(it["task:login"]["title"], "Run failed: Fix login")
-        self.assertTrue(it["task:login"]["summary"].startswith(
-            "Run 1 on Fix login finished: failed — tests fail"))
-        self.assertEqual(it["task:docs"]["kind"], "sent_back")
-        self.assertEqual(it["task:qa-bug"]["title"],
-                         "QA bug filed: Logo overlaps")
-        db.log_event(self.conn, P, "plugin_veto", self.tid("login"),
-                     {"plugin": "guard", "action": "merge",
-                      "reason": "no ticket"})
-        self.assertEqual(self.items()["task:login"]["summary"],
-                         "Plugin guard refused the merge of Fix login: "
-                         "no ticket")
-
-    def test_project_level_items(self):
-        db.add_sprint(self.conn, P, "S1")
-        db.start_sprint(self.conn, P, "S1")
-        db.update_task(self.conn, P, "login", sprint="S1", status="done")
-        db.close_sprint(self.conn, P, "S1")
-        db.log_event(self.conn, P, "push_failed", None,
-                     {"branch": "main", "remote": "origin",
-                      "error": "denied"})
         db.log_event(self.conn, P, "squad_exit", None,
                      {"squad": "web", "stop_reason": "budget"})
         db.log_event(self.conn, P, "squad_exit", None,
                      {"squad": "core", "stop_reason": "end_turn"})
+        it = self.items()
+        self.assertEqual(it["task:login"]["title"], "Run failed: Fix login")
+        self.assertEqual(it["task:qa-bug"]["title"],
+                         "QA bug filed: Logo overlaps")
+        self.assertEqual(it["task:qa-bug"]["summary"],
+                         "P1, backlog, owner pm")
+        self.assertEqual(it["squad:web"]["title"], "Squad web needs a resume")
+        self.assertNotIn("squad:core", it)
+        for k in ("task:login", "task:qa-bug", "squad:web"):
+            self.assertEqual(it[k]["section"], "problems")
+        # Resolved: a run that went fine, the bug fixed, the squad resumed.
+        runs.start_run(self.conn, P, "login", model="opus")
+        runs.finish_run(self.conn, P, "login", "ok")
+        db.update_task(self.conn, P, "qa-bug", status="done")
+        db.log_event(self.conn, P, "squad_resume", None, {"squad": "web"})
+        it = self.items()
+        for k in ("task:login", "task:qa-bug", "squad:web"):
+            self.assertNotIn(k, it)
+        out = inbox_feed.inbox(self.conn, P)
+        self.assertEqual(out["summary"]["counts"]["resolved"], 3)
+        self.assertIn("3 problems resolved", out["summary"]["text"])
+
+    def test_failed_run_then_merged_is_resolved(self):
+        runs.start_run(self.conn, P, "login", model="opus")
+        runs.finish_run(self.conn, P, "login", "abandoned")
+        self.assertEqual(self.items()["task:login"]["kind"], "run_failed")
+        merge(self.conn, "login")
+        it = self.items()
+        self.assertNotIn("task:login", it)
+        self.assertEqual(it["nosprint:merged"]["members"][0]["task"],
+                         "login")
+
+    def test_plugin_veto_until_the_merge(self):
+        db.log_event(self.conn, P, "plugin_veto", self.tid("login"),
+                     {"plugin": "guard", "action": "merge",
+                      "reason": "no ticket"})
+        i = self.items()["task:login"]
+        self.assertEqual((i["section"], i["summary"]),
+                         ("problems", "Plugin guard refused the merge of "
+                          "Fix login: no ticket"))
+        merge(self.conn, "login")
+        self.assertNotIn("task:login", self.items())
+
+    def test_push_paused_then_failed_then_resolved(self):
+        db.log_event(self.conn, P, "push_failed", None,
+                     {"branch": "main", "remote": "origin",
+                      "error": "denied"})
+        i = self.items()["push"]
+        self.assertEqual((i["section"], i["title"]),
+                         ("waiting", "Push failed: auto-push is paused"))
+        db.log_event(self.conn, P, "push_resumed", None, {})
+        i = self.items()["push"]
+        self.assertEqual((i["section"], i["title"]),
+                         ("problems", "Push failed"))
+        db.log_event(self.conn, P, "push", None, {"branch": "main"})
+        self.assertNotIn("push", self.items())
+
+    def test_results_and_summary_kinds(self):
+        db.add_sprint(self.conn, P, "S1")
+        db.start_sprint(self.conn, P, "S1")
+        db.update_task(self.conn, P, "login", sprint="S1", status="done")
+        merge(self.conn, "login")
+        db.close_sprint(self.conn, P, "S1")
+        db.add_task(self.conn, P, "qa-run", "QA the board", labels=["qa"])
+        merge(self.conn, "qa-run")
+        comments.add_comment(self.conn, P, "docs", "Split it.", author="pm")
+        comments.add_comment(self.conn, P, "docs", "Done.", author="worker")
+        db.update_task(self.conn, P, "docs", status="review")
+        db.update_task(self.conn, P, "docs", status="in_progress")
         db.log_event(self.conn, P, "project_rename", None,
                      {"from": "old", "to": P})
         it = self.items()
-        closed = [i for i in it.values() if i["kind"] == "sprint_closed"][0]
-        self.assertEqual(closed["title"], "Sprint closed: S1")
-        self.assertTrue(closed["summary"].startswith("S1 closed: 1 done"))
-        self.assertEqual(it["push"]["title"],
-                         "Push failed: auto-push is paused")
-        self.assertTrue(it["push"]["needs_you"])
-        self.assertEqual(it["squad:web"]["title"], "Squad web needs a resume")
-        self.assertNotIn("squad:core", it)
-        self.assertIn("Project renamed from old to demo",
-                      [i["summary"] for i in it.values()])
-        db.log_event(self.conn, P, "push_resumed", None, {})
-        self.assertFalse(self.items()["push"]["needs_you"])
+        r = it["sprint:S1:merged"]
+        self.assertEqual((r["section"], r["kind"], r["title"], r["count"]),
+                         ("results", "rollup", "S1: 1 task merged", 1))
+        self.assertTrue(r["summary"].startswith("S1 closed: 1 done"))
+        self.assertEqual(it["task:qa-run"]["title"],
+                         "QA report ready: QA the board")
+        self.assertEqual(it["task:qa-run"]["section"], "results")
+        # Sprint started, comments, sent back and the rename are no items.
+        self.assertEqual(sorted(it), ["sprint:S1:merged", "task:qa-run"])
+        s = inbox_feed.inbox(self.conn, P)["summary"]
+        for k, n in (("comment_pm", 1), ("comment_worker", 1),
+                     ("sent_back", 1), ("project_renamed", 1),
+                     ("sprint_started", 1)):
+            self.assertEqual(s["counts"][k], n, k)
+        self.assertTrue(s["text"].startswith(
+            "1 comment from the PM, 1 comment from a worker, 1 task sent "
+            "back after review, 1 sprint started, 1 project rename and "))
+        self.assertTrue(s["text"].endswith(" in the last 7 days."))
+        self.assertEqual(s["title"], "%d other updates" % s["total"])
 
     def test_requests(self):
         r = requests_store.add_request(self.conn, P, "Add dark screenshots")
@@ -147,18 +191,22 @@ class ItemsTest(FeedTestCase):
             "header": "Where", "question": "Which section?",
             "options": [{"label": "A", "description": "a"},
                         {"label": "B", "description": "b"}]}]})
-        i = self.items()["request:%d" % r["id"]]
-        self.assertEqual(i["title"],
-                         "The assistant asked you: Add dark screenshots")
+        key = "request:%d" % r["id"]
+        i = self.items()[key]
+        self.assertEqual((i["section"], i["title"]),
+                         ("waiting", "The assistant asked you: Add dark "
+                          "screenshots"))
         self.assertEqual(i["summary"],
                          "The PM assistant asked you about request %d"
                          % r["id"])
-        self.assertTrue(i["needs_you"])
+        requests_store.add_message(self.conn, P, r["id"], "Section A")
+        self.assertEqual(self.items()[key]["section"], "results")
         requests_store.update_request(self.conn, P, r["id"],
                                       status="declined")
-        i = self.items()["request:%d" % r["id"]]
-        self.assertEqual((i["title"], i["needs_you"]),
-                         ("Closed by the PM: Add dark screenshots", False))
+        i = self.items()[key]
+        self.assertEqual((i["title"], i["section"]),
+                         ("Closed by the PM: Add dark screenshots",
+                          "results"))
 
     def test_deleted_task_drops_its_item(self):
         db.update_task(self.conn, P, "login", status="review")
@@ -166,36 +214,145 @@ class ItemsTest(FeedTestCase):
         self.assertEqual(self.items(), {})
 
 
+class RollupTest(FeedTestCase):
+    def setUp(self):
+        super().setUp()
+        for name in ("S1", "S2", "S3", "S4"):
+            db.add_sprint(self.conn, P, name)
+        for slug, sprint in (("a1", "S1"), ("b1", "S2"), ("b2", "S2"),
+                             ("c1", "S3"), ("d1", "S4"), ("d2", "S4"),
+                             ("d3", "S4")):
+            db.add_task(self.conn, P, slug, "Task " + slug, sprint=sprint)
+        db.add_task(self.conn, P, "loose", "No sprint task")
+
+    def test_one_rollup_per_sprint(self):
+        for slug in ("d1", "d2", "loose"):
+            merge(self.conn, slug)
+        merge(self.conn, "d3", warnings=["slow"])
+        it = self.items()
+        r = it["sprint:S4:merged"]
+        self.assertEqual((r["title"], r["count"], r["unread"]),
+                         ("S4: 3 tasks merged, 1 with warnings", 3, True))
+        self.assertEqual([m["task"] for m in r["members"]],
+                         ["d3", "d2", "d1"])
+        self.assertEqual([m["warnings"] for m in r["members"]],
+                         [True, False, False])
+        self.assertEqual(it["nosprint:merged"]["title"],
+                         "No sprint: 1 task merged")
+        # Merged tasks live only in their roll-up.
+        self.assertFalse([k for k in it if k.startswith("task:")])
+        out = inbox_feed.inbox(self.conn, P)
+        self.assertEqual((out["unread"], out["waiting"]), (2, 0))
+        self.assertEqual([s["id"] for s in out["sections"]], ["results"])
+
+    def test_sprint_names_with_spaces(self):
+        db.add_sprint(self.conn, P, "Sprint 9")
+        db.update_task(self.conn, P, "a1", sprint="Sprint 9")
+        merge(self.conn, "a1")
+        self.assertEqual(inbox_feed.rollup_key("Sprint 9"),
+                         "sprint:Sprint_9:merged")
+        inbox_feed.set_read(self.conn, P, "sprint:Sprint_9:merged")
+        self.assertFalse(self.items()["sprint:Sprint_9:merged"]["unread"])
+
+    def test_new_merge_makes_a_read_rollup_unread(self):
+        merge(self.conn, "d1")
+        inbox_feed.set_read(self.conn, P, "sprint:S4:merged")
+        r = self.items()["sprint:S4:merged"]
+        self.assertEqual((r["unread"], r["new_count"]), (False, 0))
+        with mock.patch.object(db, "now", return_value="2099-01-01T00:00:00Z"):
+            merge(self.conn, "d2")
+            merge(self.conn, "d3")
+        r = self.items(now="2099-01-01T00:00:01Z")["sprint:S4:merged"]
+        self.assertEqual((r["unread"], r["new_count"], r["count"]),
+                         (True, 2, 3))
+        self.assertEqual([m["unread"] for m in r["members"]],
+                         [True, True, False])
+        # Unread clears the members too; read again reads them all.
+        inbox_feed.set_read(self.conn, P, "sprint:S4:merged", read=False)
+        r = self.items(now="2099-01-01T00:00:01Z")["sprint:S4:merged"]
+        self.assertTrue(all(m["unread"] for m in r["members"]))
+        with mock.patch.object(db, "now", return_value="2099-01-01T00:00:05Z"):
+            inbox_feed.set_read(self.conn, P, "sprint:S4:merged")
+        self.assertFalse(self.items(now="2099-01-01T00:00:06Z")
+                         ["sprint:S4:merged"]["unread"])
+
+    def test_old_task_keys_still_count_as_read(self):
+        merge(self.conn, "d1")
+        merge(self.conn, "d2")
+        # Read before roll-ups existed, under the task's own key.
+        from pmtool import inbox as store
+        with mock.patch.object(db, "now", return_value="2099-01-01T00:00:00Z"):
+            store.mark_read(self.conn, P, "task:d1")
+            store.mark_read(self.conn, P, "task:d2")
+        self.assertFalse(self.items(now="2099-01-01T00:00:01Z")
+                         ["sprint:S4:merged"]["unread"])
+
+    def test_snooze_until_a_new_merge(self):
+        merge(self.conn, "d1")
+        inbox_feed.snooze(self.conn, P, "sprint:S4:merged",
+                          until_change=True)
+        self.assertTrue(self.items()["sprint:S4:merged"]["snoozed"])
+        with mock.patch.object(db, "now", return_value="2099-01-01T00:00:00Z"):
+            merge(self.conn, "d2")
+        self.assertFalse(self.items(now="2099-01-01T00:00:01Z")
+                         ["sprint:S4:merged"]["snoozed"])
+
+    def test_closed_sprints_age_out(self):
+        for slug, sprint in (("a1", "S1"), ("b1", "S2"), ("b2", "S2"),
+                             ("c1", "S3"), ("d1", "S4")):
+            merge(self.conn, slug)
+        for name in ("S1", "S2", "S3"):
+            db.start_sprint(self.conn, P, name)
+            for t in db.list_tasks(self.conn, P):
+                if t["sprint"] == name:
+                    db.update_task(self.conn, P, t["slug"], status="done")
+            db.close_sprint(self.conn, P, name)
+        it = self.items()
+        self.assertIn("sprint:S2:merged", it)
+        self.assertIn("sprint:S3:merged", it)
+        self.assertIn("sprint:S4:merged", it)
+        self.assertNotIn("sprint:S1:merged", it)
+        e = it[inbox_feed.EARLIER]
+        self.assertEqual((e["title"], e["summary"], e["unread"]),
+                         ("Earlier sprints: 1 task merged", "S1", False))
+        self.assertNotIn(inbox_feed.EARLIER, inbox_feed.read_all(self.conn, P))
+
+
 class StateTest(FeedTestCase):
     def setUp(self):
         super().setUp()
         db.update_task(self.conn, P, "login", status="review")
-        db.update_task(self.conn, P, "docs", owner="you")
+        db.add_task(self.conn, P, "bug", "A bug", labels=["qa", "bug"])
 
     def test_read_until_a_newer_event(self):
-        inbox_feed.set_read(self.conn, P, "task:login")
-        i = self.items()["task:login"]
-        self.assertFalse(i["unread"])
+        inbox_feed.set_read(self.conn, P, "task:bug")
+        self.assertFalse(self.items()["task:bug"]["unread"])
         with mock.patch.object(db, "now", return_value="2099-01-01T00:00:00Z"):
-            comments.add_comment(self.conn, P, "login", "Hi", author="pm")
-        self.assertTrue(self.items()["task:login"]["unread"])
+            runs.start_run(self.conn, P, "bug", model="opus")
+            runs.finish_run(self.conn, P, "bug", "failed")
+        self.assertTrue(self.items()["task:bug"]["unread"])
         with mock.patch.object(db, "now", return_value="2099-01-01T00:00:05Z"):
-            inbox_feed.set_read(self.conn, P, "task:login")
+            inbox_feed.set_read(self.conn, P, "task:bug")
         self.assertFalse(self.items(now="2099-01-01T00:00:06Z")
-                         ["task:login"]["unread"])
-        inbox_feed.set_read(self.conn, P, "task:login", read=False)
-        self.assertTrue(self.items()["task:login"]["unread"])
+                         ["task:bug"]["unread"])
+        inbox_feed.set_read(self.conn, P, "task:bug", read=False)
+        self.assertTrue(self.items()["task:bug"]["unread"])
 
-    def test_read_all_and_counts(self):
+    def test_counts_and_read_all_keep_what_waits(self):
+        comments.add_comment(self.conn, P, "bug", "Hi", author="pm")
         out = inbox_feed.inbox(self.conn, P)
-        self.assertEqual((out["unread"], out["needs_you"], out["new"]),
-                         (2, 2, 2))
-        self.assertEqual(sorted(inbox_feed.read_all(self.conn, P)),
-                         ["task:docs", "task:login"])
+        self.assertEqual((out["waiting"], out["needs_you"], out["unread"],
+                          out["new"]), (1, 1, 2, 2))
+        self.assertEqual([(s["id"], s["count"]) for s in out["sections"]],
+                         [("waiting", 1), ("problems", 1)])
+        # The comment is only in the summary line.
+        self.assertEqual(out["summary"]["counts"]["comment_pm"], 1)
+        self.assertEqual(inbox_feed.read_all(self.conn, P), ["task:bug"])
         out = inbox_feed.inbox(self.conn, P)
-        self.assertEqual((out["unread"], len(out["items"])), (0, 2))
-        self.assertEqual(inbox_feed.inbox(self.conn, P, unread=True)["items"],
-                         [])
+        self.assertEqual((out["unread"], out["waiting"], len(out["items"])),
+                         (1, 1, 2))
+        self.assertEqual([i["key"] for i in inbox_feed.inbox(
+            self.conn, P, unread=True)["items"]], ["task:login"])
         inbox_feed.read_all(self.conn, P, read=False)
         self.assertEqual(inbox_feed.inbox(self.conn, P)["unread"], 2)
 
@@ -209,11 +366,10 @@ class StateTest(FeedTestCase):
         inbox_feed.snooze(self.conn, P, "task:login",
                           until="2099-01-01T00:00:00Z")
         out = inbox_feed.inbox(self.conn, P)
-        self.assertEqual([i["key"] for i in out["items"]], ["task:docs"])
-        self.assertEqual(out["snoozed"], 1)
+        self.assertEqual([i["key"] for i in out["items"]], ["task:bug"])
+        self.assertEqual((out["snoozed"], out["waiting"]), (1, 0))
         self.assertEqual([i["key"] for i in inbox_feed.inbox(
             self.conn, P, snoozed=True)["items"]], ["task:login"])
-        # Back at its time.
         self.assertFalse(self.items(now="2099-01-01T00:00:01Z")
                          ["task:login"]["snoozed"])
         inbox_feed.snooze(self.conn, P, "task:login", until=None)
@@ -222,7 +378,6 @@ class StateTest(FeedTestCase):
     def test_snooze_until_change(self):
         inbox_feed.snooze(self.conn, P, "task:login", until_change=True)
         self.assertTrue(self.items()["task:login"]["snoozed"])
-        # Any new event on the task (even one that isn't an item) brings it back.
         with mock.patch.object(db, "now", return_value="2099-01-01T00:00:00Z"):
             db.log_event(self.conn, P, "note", self.tid("login"),
                          {"text": "x"})
@@ -239,9 +394,10 @@ class StateTest(FeedTestCase):
     def test_paging(self):
         out = inbox_feed.inbox(self.conn, P, limit=1)
         self.assertEqual((len(out["items"]), out["more"]), (1, True))
+        self.assertEqual(out["items"][0]["key"], "task:login")  # section 1
         rest = inbox_feed.inbox(self.conn, P,
                                 before=out["items"][0]["event_id"])
-        self.assertEqual([i["key"] for i in rest["items"]], ["task:login"])
+        self.assertEqual([i["key"] for i in rest["items"]], ["task:bug"])
 
 
 class InboxAPITest(ServerTestCase):
@@ -250,15 +406,20 @@ class InboxAPITest(ServerTestCase):
         conn = db.connect()
         db.update_task(conn, "alpha", "api", status="review")
         comments.add_comment(conn, "alpha", "ui", "Look at this", author="pm")
+        db.add_task(conn, "alpha", "bug", "A bug", labels=["qa", "bug"])
         conn.close()
 
     def test_get(self):
         d = self.get("/api/inbox?project=alpha")
-        self.assertEqual(set(d) >= {"items", "unread", "needs_you",
-                                    "last_seen"}, True)
-        self.assertEqual((d["unread"], d["needs_you"]), (2, 1))
+        self.assertTrue(set(d) >= {"items", "sections", "summary", "waiting",
+                                   "unread", "needs_you", "last_seen"})
+        self.assertEqual((d["waiting"], d["unread"]), (1, 2))
         self.assertEqual([i["key"] for i in d["items"]],
-                         ["task:ui", "task:api"])
+                         ["task:api", "task:bug"])
+        self.assertEqual([(s["id"], s["title"]) for s in d["sections"]],
+                         [("waiting", "Waiting on you"),
+                          ("problems", "Failures and QA bugs")])
+        self.assertEqual(d["summary"]["counts"].get("comment_pm"), 1)
         self.assertEqual(self.get("/api/inbox?project=alpha&limit=1")
                          ["more"], True)
         self.error("GET", "/api/inbox", 400)
@@ -268,25 +429,24 @@ class InboxAPITest(ServerTestCase):
 
     def test_read_snooze_seen(self):
         r = self.post("/api/inbox/read", {"project": "alpha",
-                                          "key": "task:api"})
-        self.assertEqual(r, {"read": True, "keys": ["task:api"]})
+                                          "key": "task:bug"})
+        self.assertEqual(r, {"read": True, "keys": ["task:bug"]})
         d = self.get("/api/inbox?project=alpha&unread=1")
-        self.assertEqual([i["key"] for i in d["items"]], ["task:ui"])
-        r = self.post("/api/inbox/read", {"project": "alpha", "all": True})
-        self.assertEqual(r["keys"], ["task:ui"])
-        self.post("/api/inbox/read", {"project": "alpha", "key": "task:ui",
+        self.assertEqual([i["key"] for i in d["items"]], ["task:api"])
+        self.post("/api/inbox/read", {"project": "alpha", "key": "task:bug",
                                       "read": False})
-        self.assertEqual(self.get("/api/inbox?project=alpha")["unread"], 1)
+        r = self.post("/api/inbox/read", {"project": "alpha", "all": True})
+        self.assertEqual(r["keys"], ["task:bug"])  # not what waits on you
         s = self.post("/api/inbox/snooze", {"project": "alpha",
-                                            "key": "task:ui",
+                                            "key": "task:api",
                                             "until_change": True})
         self.assertEqual(s["state"]["snoozed_until"], inbox_feed.UNTIL_CHANGE)
         d = self.get("/api/inbox?project=alpha")
-        self.assertEqual(([i["key"] for i in d["items"]], d["snoozed"]),
-                         (["task:api"], 1))
-        self.post("/api/inbox/snooze", {"project": "alpha", "key": "task:ui",
+        self.assertEqual(([i["key"] for i in d["items"]], d["snoozed"],
+                          d["waiting"]), (["task:bug"], 1, 0))
+        self.post("/api/inbox/snooze", {"project": "alpha", "key": "task:api",
                                         "until": None})
-        self.post("/api/inbox/snooze", {"project": "alpha", "key": "task:ui",
+        self.post("/api/inbox/snooze", {"project": "alpha", "key": "task:api",
                                         "until": "2099-01-01T00:00:00Z"})
         seen = self.post("/api/inbox/seen", {"project": "alpha"})
         self.assertGreater(seen["last_event_id"], 0)
@@ -332,28 +492,47 @@ class InboxCLITest(CLITestCase):
         self.ok(*self.A, "task", "add", "login", "Fix login")
         self.ok(*self.A, "task", "update", "login", "--owner", "you")
         self.ok(*self.A, "comment", "add", "login", "Which provider?")
+        self.ok(*self.A, "task", "add", "bug", "A bug", "--label", "qa",
+                "--label", "bug")
 
     def test_list_read_snooze(self):
         out = self.ok(*self.A, "inbox")
-        self.assertIn("1 unread, 1 need you", out)
-        self.assertIn("Needs you:", out)
+        self.assertIn("1 waiting on you, 2 unread", out)
+        self.assertIn("Waiting on you (1):", out)
+        self.assertIn("Failures and QA bugs (1):", out)
         self.assertIn("key: task:login", out)
+        self.assertRegex(out, r"\n\d+ other updates?: ")
         d = self.j(*self.A, "inbox", "--unread")
-        self.assertEqual([i["key"] for i in d["items"]], ["task:login"])
-        self.ok(*self.A, "inbox", "read", "task:login")
-        self.assertEqual(self.j(*self.A, "inbox", "--unread")["items"], [])
+        self.assertEqual([i["key"] for i in d["items"]],
+                         ["task:login", "task:bug"])
+        self.assertEqual(d["waiting"], 1)
+        self.assertEqual(d["sections"][0]["items"][0]["section"], "waiting")
+        self.ok(*self.A, "inbox", "read", "--all")
+        self.assertEqual([i["key"] for i in self.j(
+            *self.A, "inbox", "--unread")["items"]], ["task:login"])
         self.ok(*self.A, "inbox", "read", "--all", "--unread")
-        self.assertEqual(self.j(*self.A, "inbox")["unread"], 1)
+        self.assertEqual(self.j(*self.A, "inbox")["unread"], 2)
         out = self.ok(*self.A, "inbox", "snooze", "task:login", "--until",
                       "2h")
         self.assertIn("snoozed until 20", out)
-        self.assertEqual(self.j(*self.A, "inbox")["items"], [])
+        out = self.ok(*self.A, "inbox")
+        self.assertIn("Nothing is waiting on you.", out)
         self.assertIn("(snoozed until", self.ok(*self.A, "inbox",
                                                 "--snoozed"))
         self.ok(*self.A, "inbox", "snooze", "task:login", "--clear")
         self.ok(*self.A, "inbox", "snooze", "task:login", "--until-change")
         self.assertEqual(self.j(*self.A, "inbox")["snoozed"], 1)
         self.assertIn("inbox seen", self.ok(*self.A, "inbox", "seen"))
+
+    def test_rollup_members(self):
+        self.ok(*self.A, "task", "add", "m1", "Merged one")
+        conn = db.connect()
+        merge(conn, "m1")
+        conn.close()
+        out = self.ok(*self.A, "inbox", "--tasks")
+        self.assertIn("No sprint: 1 task merged", out)
+        self.assertIn("      m1 Merged one", out)
+        self.assertNotIn("m1 Merged one", self.ok(*self.A, "inbox"))
 
     def test_errors(self):
         self.pm_fail(*self.A, "inbox", "read")
@@ -385,16 +564,41 @@ class InboxBoardTest(unittest.TestCase):
             self.assertIn(text, page)
         css = board_files.css()
         self.assertIn("html.view-inbox main .wrap > :not(#inbox-view)", css)
-        self.assertIn(".inbox-item[data-unread=\"true\"] .inbox-dot", css)
+        self.assertIn('.inbox-item[data-unread="true"] > .inbox-line '
+                      '.inbox-dot', css)
         view = board_files.read("inbox-view.js")
-        self.assertNotIn("innerHTML", view)
-        self.assertIn('"Unread: "', view)  # not colour alone
+        rows = board_files.read("inbox-rows.js")
+        for src in (view, rows):
+            self.assertNotIn("innerHTML", src)
+        self.assertIn('"Unread: "', rows)  # not colour alone
         for key in ('"Until it changes"', '"Until tomorrow morning"',
                     '"For 1 hour"'):
             self.assertIn(key, view)
         js = board_files.read("inbox.js")
         self.assertIn('pageRoute("inbox", "/inbox");', js)
         self.assertRegex(js, r'registerCommand\(\{ id: "go:inbox"')
+
+    def test_sections_rollups_and_summary_on_the_page(self):
+        f = board_files.features()
+        self.assertEqual(f["inbox-rows"][0], "inbox-rows.js")
+        view = board_files.read("inbox-view.js")
+        for text in ('"Waiting on you"', '"Failures and QA bugs"',
+                     '"Results"', '"Nothing is waiting on you."'):
+            self.assertIn(text, view)
+        rows = board_files.read("inbox-rows.js")
+        self.assertIn('" other update"', rows)
+        self.assertIn('"Open the Activity feed"', rows)
+        self.assertIn('setAttribute("aria-expanded"', rows)
+        self.assertIn('" new"', rows)
+        js = board_files.read("inbox.js")
+        # The badge and the tab title count only what waits on you.
+        self.assertIn("var n = data.waiting;", js)
+        self.assertIn('(data.waiting ? "(" + data.waiting + ") " : "")', js)
+        self.assertIn('i.section !== "waiting"', js)  # mark all read
+        css = board_files.css()
+        self.assertIn('.inbox-row[aria-expanded="true"] .inbox-chev', css)
+        self.assertRegex(css, r"prefers-reduced-motion: reduce\) \{ "
+                         r"\.inbox-chev \{ transition: none")
 
     def test_sentences_match_the_feed(self):
         # The Python sentences reuse the Activity feed's wording.
