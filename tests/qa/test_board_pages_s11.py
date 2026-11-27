@@ -496,8 +496,17 @@ class FeedNoise(Base):
             r = requests_store.add_request(c, P, "Add a size guide")
         qa.run_pm(H, P, "request", "close", str(r["id"]), "--status", "planned")
         qa.run_pm(H, P, "request", "reply", str(r["id"]), "Planned as qa-size-guide.")
+        # A task sent to you and moved between sprints whose names say
+        # "Sprint" in one write: the Inbox item's sentence is that event's.
         with contextlib.closing(H.conn()) as c:
-            db.update_task(c, P, "qa-comments", sprint="Later")
+            for name in ("Sprint 41", "Sprint 42"):
+                if not c.execute("SELECT 1 FROM sprints WHERE project = ? AND name = ?",
+                                 (P, name)).fetchone():
+                    db.add_sprint(c, P, name)
+            if not db.get_task(c, P, "qa-sprint-move"):
+                db.add_task(c, P, "qa-sprint-move", "Move me between sprints",
+                            owner="worker", sprint="Sprint 41")
+            db.update_task(c, P, "qa-sprint-move", owner="you", sprint="Sprint 42")
             c.commit()
         H.goto("/inbox", "1440", "light")
         H.wait("!!document.querySelector('.inbox-row')", what="inbox")
@@ -511,24 +520,25 @@ class FeedNoise(Base):
         feed = [t.strip() for t in H.js(
             "[...document.querySelectorAll('#activity .feed-row .feed-text')].map(n => n.textContent)")]
         req = [i for i in inbox if "Add a size guide" in i["title"]]
-        moved = [i for i in inbox if "Comment thread on the detail sheet" in i["title"]]
+        moved = [i for i in inbox if "Move me between sprints" in i["title"]]
         print("inbox:", req, moved, "feed:", feed[:6], file=sys.stderr)
         self.assertTrue(req, inbox)
-        self.assertIn(req[0]["summary"].strip(), feed)
-        self.assertEqual(req[0]["summary"].strip(), "The PM replied to request %d" % r["id"])
+        # The request item adds whether the PM picked it up (". The PM
+        # replied", the-pm-can-miss-board-requests): the sentence before it
+        # is the feed's.
+        want = "The PM replied to request %d" % r["id"]
+        self.assertTrue(req[0]["summary"].startswith(want), req)
+        self.assertIn(want, feed)
         self.assertTrue(moved, inbox)
-        self.assertIn("Board polish → Later", moved[0]["summary"])
-        self.assertNotIn("sprint Board polish", moved[0]["summary"])
-        self.assertTrue(any(moved[0]["summary"].strip() == t for t in feed),
-                        (moved[0]["summary"], feed[:6]))
-        with contextlib.closing(H.conn()) as c:
-            db.update_task(c, P, "qa-comments", sprint=qa.SPRINT)
-            c.commit()
+        self.assertIn("Sprint 41 → Sprint 42", moved[0]["summary"])
+        self.assertNotIn("sprint Sprint 41", moved[0]["summary"])
+        self.assertIn(moved[0]["summary"].strip(), feed)
 
     def test_sheet_has_no_run_transcript_rows(self):
-        kinds = [r[0] for r in H.conn().execute(
-            "SELECT kind FROM events e JOIN tasks t ON t.id = e.task_id WHERE t.slug = ?",
-            ("qa-transcript-outside",)).fetchall()]
+        with contextlib.closing(H.conn()) as c:
+            kinds = [r[0] for r in c.execute(
+                "SELECT kind FROM events e JOIN tasks t ON t.id = e.task_id WHERE t.slug = ?",
+                ("qa-transcript-outside",)).fetchall()]
         self.assertIn("run_transcript", kinds)
         for slug in ("qa-transcript-outside", "qa-transcript-kept"):
             H.goto("/", "1440", "light")
