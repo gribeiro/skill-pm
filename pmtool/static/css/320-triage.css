@@ -119,6 +119,11 @@ html.view-triage .new-task-fab { display: none !important; }
 @media (max-width: 640px) {
   header.top:not(.filters-open) .triage-open:not([aria-current="page"]):not(.has-new) { display: none; }
   .triage-open { min-width: 40px; min-height: 40px; }
+  /* In the phone row (it has new items, or this is /triage): a square
+     icon button with the count as a badge on the icon's corner, so the
+     row still fits 390 px (090-phone.css). The name stays "Triage N". */
+  header.top:not(.filters-open) .triage-open { position: relative; min-width: var(--control-h); padding: 0; }
+  header.top:not(.filters-open) .triage-open .count { position: absolute; top: var(--space-1); right: 0; box-shadow: 0 0 0 2px var(--bg); }
   .filters-open .triage-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: var(--text-md); }
   .filters-open .triage-open-text { position: static; width: auto; height: auto; margin: 0; clip: auto; }
   .triage-view { padding-top: var(--space-3); }
@@ -127,7 +132,7 @@ html.view-triage .new-task-fab { display: none !important; }
   .triage-pane { padding: var(--space-3) var(--space-4) var(--space-4); }
   .triage-pick { padding-inline: var(--space-3); }
   .triage-row button.triage-task { padding-inline: var(--space-3); }
-  .triage-field input, .triage-field select, .triage-field textarea { font-size: 16px; min-height: 40px; }
+  .triage-field input, .triage-field select, .triage-field textarea { font-size: var(--text-lg); min-height: 40px; }
   .triage-actions button, .triage-snooze button, .triage-form-actions button, .triage-filters .chip { min-height: 44px; }
 }
 @media (pointer: coarse) {

@@ -6,7 +6,7 @@
    only (keyboards have Cmd/Ctrl+K); on a phone it is a "Command menu" row in
    the Filters disclosure, like the theme switch. 24 px targets; 44 px rows
    on phones and touch screens. */
-.cmdk-open { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 24px; min-height: 24px; padding: var(--space-1) 7px; flex: none; }
+.cmdk-open { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 24px; min-height: 24px; padding: var(--space-1) var(--space-1-5); flex: none; }
 .cmdk-open svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .cmdk-open-text { display: none; }
 @media (min-width: 641px) and (max-width: 1279px) and (pointer: fine) { .cmdk-open { display: none; } }
@@ -40,8 +40,8 @@ dialog#cmdk { width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 32
 }
 @media (max-width: 640px) {
   header.top:not(.filters-open) .cmdk-open { display: none; }
-  .filters-open .cmdk-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: 14px; }
+  .filters-open .cmdk-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: var(--text-md); }
   .cmdk-open-text { display: inline; }
-  dialog#cmdk { width: calc(100vw - 16px); max-width: none; margin-top: 8px; }
+  dialog#cmdk { width: calc(100vw - 16px); max-width: none; margin-top: var(--space-2); }
   .cmdk { max-height: calc(100dvh - 24px); }
 }

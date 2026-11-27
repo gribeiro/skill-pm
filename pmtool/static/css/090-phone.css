@@ -37,6 +37,18 @@
      count still fit 390 px. */
   .bar > .spacer { display: none; }
   .live { flex: none; padding: 0 2px; margin-left: auto; }
+  /* A crowded row: the Triage link stays in it while it has new items (its
+     signal; 320-triage.css makes it a square icon with a corner badge).
+     Then the gaps tighten, the Filters count is a corner badge too, and
+     Needs you shows a person icon and its count: the words are sized to 0,
+     so its name is still "Needs you N". Should it still not fit (a
+     four-digit count), the row wraps rather than overflow the page. */
+  header.top:has(.triage-open.has-new:not([hidden])) .bar { flex-wrap: wrap; column-gap: var(--space-1); row-gap: var(--space-1); }
+  header.top:has(.triage-open.has-new:not([hidden])) .filters-toggle { position: relative; padding: 0; }
+  header.top:has(.triage-open.has-new:not([hidden])) .filters-toggle .count { position: absolute; top: var(--space-1); right: 0; box-shadow: 0 0 0 2px var(--bg); }
+  header.top:has(.triage-open.has-new:not([hidden])) #needs { font-size: 0; gap: var(--space-1); padding-inline: var(--space-1-5); }
+  header.top:has(.triage-open.has-new:not([hidden])) #needs::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon-person) center / 16px no-repeat; mask: var(--icon-person) center / 16px no-repeat; }
+  header.top:has(.triage-open.has-new:not([hidden])) #needs .count { font-size: var(--text-2xs); }
   /* /squads: its summary line goes under the row (there is no lane bar). */
   .bar:has(> .summary:not([hidden])) { flex-wrap: wrap; }
   .bar .summary { order: 9; flex: 1 1 100%; }
