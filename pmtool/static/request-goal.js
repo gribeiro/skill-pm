@@ -111,7 +111,7 @@ export function goalSections(v, project, taskItem, onOpen) {
 // before(): what to close first.
 export function planLine(r, before) {
   var p = r.plan;
-  if (!p && !(r.goal && r.phase !== "closed" && r.status !== "declined")) return null;
+  if (!p && !(r.goal && r.phase !== "closed" && r.status !== "declined" && r.label !== "Withdrawn")) return null;
   var d = el("div", "goal-row");
   if (!p) {
     d.append(el("span", null, "Goal: " + r.goal.title));

@@ -39,6 +39,8 @@ NEXT = ("The PM plans it on its next check: a new sprint with its tasks, "
         "queued after the active sprint unless you said it's urgent. It "
         "replies here, and the sprint and its tasks show here once they're "
         "filed.")
+WITHDRAWN_NEXT = ("You withdrew it; the PM sees that on its next check and "
+                  "plans nothing for it.")
 NEXT_PLANNED = ("Its tasks start when the PM starts %s; open the sprint to "
                 "follow them.")
 
@@ -213,8 +215,10 @@ def label(phase, req, goal, plan, msgs):
     return None
 
 
-def next_text(goal, plan):
+def next_text(goal, plan, undo=None):
     from pmtool.sprint_label import sprint_label
+    if (undo or {}).get("withdrawn"):
+        return WITHDRAWN_NEXT
     if plan:
         return NEXT_PLANNED % sprint_label(plan["sprint"], lower=True)
     return NEXT if goal else None

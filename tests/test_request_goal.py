@@ -286,6 +286,7 @@ class GoalCLI(CLICase):
                          ("new", "Withdrawn"))
         self.assertEqual(v["pm_waiting"]["reason"],
                          "the user withdrew the goal, not acknowledged")
+        self.assertEqual(v["next"], request_goal.WITHDRAWN_NEXT)
         self.assertEqual(self.pj("status")["goals_to_plan"], [])
 
     def test_undo_after_the_plan(self):
