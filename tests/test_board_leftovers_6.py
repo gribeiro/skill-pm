@@ -135,3 +135,75 @@ class TestRequestCloseIsOneRow(unittest.TestCase):
     def test_a_real_reply_still_shows(self):
         rows = run_feed([ev(1, "request_message", {"request": 4, "author": "pm", "message": 1, "preview": "Planned."})])
         self.assertEqual([(r_[1], r_[2]) for r_ in rows], [(True, "The PM replied to request 4")])
+
+
+# ------------------------- below 768 px: the folded page links before the pickers
+
+from tests.test_board_leftovers_3 import BROWSER  # noqa: E402
+from tests.test_board_leftovers_4 import Browser  # noqa: E402
+
+# Tab from the Filters button until focus leaves the header: what it reaches.
+TAB_NAMES = """(() => { const a = document.activeElement; if (!a || !a.closest('header.top')) return null;
+  const l = a.closest('label.filter'); return l ? (l.id || l.htmlFor) : (a.id || a.className); })()"""
+
+
+class TestLinksLeadStatic(unittest.TestCase):
+    def test_source(self):
+        js = read("filters-order.js")
+        self.assertIn('LINKS_QUERY = "(max-width: 767px)"', js)
+        self.assertIn('attributeFilter: ["class"]', js)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestFoldedLinksTabOrderInChrome(unittest.TestCase):
+    """Below 768 px the open Filters band shows the folded page links
+    (Inbox, Settings, ...) before the pickers; Tab now reaches them in that
+    order too. Closed, every link is back in its place in the row."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def order(self, w, touch=False):
+        b = self.b
+        b.size(w, 900, touch=touch)
+        b.open("/?project=demo")
+        b.wait("!document.getElementById('filters-toggle').hidden")
+        before = b.js("[...document.querySelector('header.top .bar').children].map(n => n.id || n.className)")
+        b.js("document.getElementById('filters-toggle').focus(), 1")
+        b.key("Enter")
+        b.wait("document.getElementById('filters-toggle').getAttribute('aria-expanded') === 'true'")
+        got = []
+        for _ in range(25):
+            b.key("Tab")
+            n = b.js(TAB_NAMES)
+            if n is None:
+                break
+            got.append(n)
+        # Visual order of what was reached: by top, then left.
+        seen = b.js("""(() => { const out = []; for (const n of document.querySelectorAll('header.top .bar > *')) {
+          const r = n.getBoundingClientRect(); if (r.width < 2 || getComputedStyle(n).display === 'none') continue;
+          out.push([Math.round(r.top / 8), r.left, n.id || n.htmlFor || n.className]); }
+          return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]); })()""")
+        b.js("document.getElementById('filters-toggle').focus(), 1")
+        b.key("Enter")
+        b.wait("document.getElementById('filters-toggle').getAttribute('aria-expanded') === 'false'")
+        after = b.js("[...document.querySelector('header.top .bar').children].map(n => n.id || n.className)")
+        return got, seen, before, after
+
+    def test_links_before_pickers(self):
+        for w, touch in ((700, False), (700, True), (390, False)):
+            with self.subTest(width=w, touch=touch):
+                got, seen, before, after = self.order(w, touch)
+                self.assertIn("inbox-open", got, got)
+                project = [i for i, n in enumerate(got) if n == "project"]
+                self.assertTrue(project, got)
+                self.assertLess(got.index("inbox-open"), project[0], got)
+                self.assertLess(seen.index("inbox-open"), seen.index("project"), seen)
+                self.assertEqual(before, after)
+                self.b.shot("tab-order-%d%s" % (w, "-touch" if touch else ""))
+
+    def test_wider_keeps_the_row_order(self):
+        got, seen, before, after = self.order(900)
+        self.assertEqual(before, after)
+        self.assertEqual(got[0], "project")  # the pickers follow Filters
