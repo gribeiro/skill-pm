@@ -62,6 +62,9 @@ class AgentDetectionTest(unittest.TestCase):
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(plugin_trust, "terminals",
                                   lambda: [("stdin", True), ("stdout", True)]):
+            # Run from inside a Claude Code session, CLAUDECODE is set too
+            # and would be reported first.
+            os.environ.pop("CLAUDECODE", None)
             why = plugin_trust.trust_problem()
         self.assertIsNotNone(why)
         self.assertIn("ANTIGRAVITY_AGENT is set", why)
