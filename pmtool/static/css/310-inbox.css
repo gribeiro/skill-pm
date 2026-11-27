@@ -16,7 +16,9 @@
 /* contrast: accent on accent-soft text: the project chip, the Inbox button on /inbox */
 /* contrast: accent on card ui: the selected row's edge, the unread dot */
 /* contrast: accent on bg text: Show snoozed */
-/* contrast: fg on bg text: the Inbox button */
+/* contrast: fg on bg text: the Inbox button, "Nothing is waiting on you." */
+/* contrast: muted on card text: a merged task's time, the summary sentence */
+/* contrast: warn on card text: a merged task's "warnings" */
 
 /* While /inbox shows, the board's own parts are hidden whatever their
    modules set; the header keeps the project picker and the views. */
@@ -48,30 +50,47 @@ header.top .bar .inbox-open:hover { background: var(--lane); border-color: trans
 .inbox-sec h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); }
 .inbox-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
 .inbox-list:has(> li) { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
-.inbox-item { position: relative; display: flex; align-items: stretch; min-width: 0; background: transparent; }
+.inbox-item { position: relative; min-width: 0; background: transparent; }
+.inbox-line { position: relative; display: flex; align-items: stretch; min-width: 0; }
 .inbox-item + .inbox-item { border-top: var(--border-width) solid var(--line); }
 .inbox-item:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
 .inbox-item:last-child { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
-.inbox-item:hover { background: var(--surface-hover); }
-.inbox-item.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
+.inbox-line:hover, .inbox-member:hover { background: var(--surface-hover); }
+.inbox-item.is-selected > .inbox-line, .inbox-member.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
 .inbox-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-3); text-align: left; background: none; border: 0; border-radius: inherit; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); min-height: 44px; color: var(--fg); font-size: var(--text-md); }
 .inbox-row:hover { background: none; }
 /* Inset: the row's own ring stays inside the panel's corners. */
 .inbox-row:focus-visible { outline-offset: -2px; }
 .inbox-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; border: 1.5px solid transparent; }
-.inbox-item[data-unread="true"] .inbox-dot { background: var(--accent); }
+.inbox-item[data-unread="true"] > .inbox-line .inbox-dot, .inbox-member[data-unread="true"] .inbox-dot { background: var(--accent); }
 .inbox-text { display: flex; flex-direction: column; gap: var(--space-0); min-width: 0; }
 .inbox-title { overflow-wrap: anywhere; line-height: var(--leading-tight); }
-.inbox-item[data-unread="true"] .inbox-title { font-weight: var(--weight-semibold); }
+.inbox-item[data-unread="true"] > .inbox-line .inbox-title { font-weight: var(--weight-semibold); }
 .inbox-summary { font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
 .inbox-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0) var(--space-3); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .inbox-new { font-weight: var(--weight-semibold); color: var(--accent); }
 .inbox-acts { flex: none; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; }
 .inbox-act { min-height: 28px; font-size: var(--text-xs); transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
 /* The actions show on the selected row, on hover and on focus; always on touch. */
-.inbox-item:not(.is-selected):not(:hover):not(:focus-within) .inbox-act { opacity: 0; }
+.inbox-item:not(.is-selected) > .inbox-line:not(:hover):not(:focus-within) .inbox-act { opacity: 0; }
 /* The Snooze menu: placement only (the look is 003-overlays.css). */
 .inbox-menu { position: absolute; z-index: var(--z-menu); right: var(--space-2); top: calc(100% - 4px); display: flex; flex-direction: column; min-width: 200px; }
+/* A roll-up and the summary line are disclosure buttons: the chevron turns
+   when open (no motion when reduced motion is asked for). */
+.inbox-chev { flex: none; width: 7px; height: 7px; margin: 6px 0 0 calc(-1 * var(--space-1)); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease-out); }
+.inbox-row[aria-expanded="true"] .inbox-chev { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .inbox-chev { transition: none; } }
+.inbox-members { list-style: none; margin: 0; padding: 0 0 var(--space-1); border-top: var(--border-width) solid var(--line); }
+.inbox-member .inbox-row { padding-inline-start: calc(var(--space-4) + var(--space-10)); min-height: 36px; font-size: var(--text-sm); }
+.inbox-member .inbox-text { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) var(--space-3); }
+.inbox-warn { font-weight: var(--weight-semibold); color: var(--warn); }
+.inbox-calm { margin: var(--space-5) 0 0; font-size: var(--text-md); color: var(--fg); }
+.inbox-other-list { margin-top: var(--space-5); }
+.inbox-other .inbox-title { color: var(--muted); }
+.inbox-other-text { padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + var(--space-6) + var(--space-3)); font-size: var(--text-sm); color: var(--muted); }
+.inbox-other-text p { margin: 0 0 var(--space-1-5); }
+.inbox-activity { min-height: 32px; color: var(--accent); font-size: var(--text-sm); padding: 0; }
+
 /* Empty (and the load error): the empty-state body, centred in the column. */
 .inbox-empty { margin: var(--space-10) auto; padding: 0 var(--space-4); max-width: 560px; text-align: center; text-wrap: pretty; }
 .inbox-snoozed-toggle { margin-top: var(--space-4); min-height: 32px; color: var(--accent); font-size: var(--text-sm); }
@@ -98,14 +117,15 @@ header.top .bar .inbox-open:hover { background: var(--lane); border-color: trans
   .filters-open #inbox-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: var(--text-md); }
   .filters-open .inbox-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
   .inbox-view { padding-top: var(--space-3); }
-  .inbox-item { flex-direction: column; }
+  .inbox-line { flex-direction: column; }
   .inbox-row { padding-inline: var(--space-3); }
   .inbox-acts { padding: 0 var(--space-3) var(--space-2) 32px; }
-  .inbox-act, .inbox-all, .inbox-menu button, .inbox-snoozed-toggle { min-height: 44px; }
+  .inbox-act, .inbox-all, .inbox-menu button, .inbox-snoozed-toggle, .inbox-activity, .inbox-member .inbox-row { min-height: 44px; }
+  .inbox-member .inbox-row { padding-inline-start: calc(var(--space-3) + var(--space-5)); }
   .inbox-menu { left: var(--space-2); right: var(--space-2); }
 }
 @media (pointer: coarse) {
   #inbox-open { min-width: 44px; min-height: 44px; }
   .inbox-item .inbox-act { opacity: 1 !important; }
-  .inbox-act { min-height: 44px; }
+  .inbox-act, .inbox-activity, .inbox-member .inbox-row { min-height: 44px; }
 }
