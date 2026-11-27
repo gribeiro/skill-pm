@@ -8,6 +8,8 @@
 // theme-pref.js also saves each pick as the pref "board.theme", which a
 // browser that has no pick of its own follows: before the first paint from
 // prefs.js's local copy ("pm-prefs"), later through window.pmTheme.
+// From that copy it also sets the hidden Activity rail's class before the
+// first paint (activity-rail.js keeps it in step after that).
 (function () {
   "use strict";
   var KEY = "pm-theme";
@@ -27,13 +29,18 @@
     } catch (e) { return memory; }
   }
 
-  // The shared default from prefs.js's local copy.
-  function cachedShared() {
+  // prefs.js's local copy of the global prefs, or null.
+  function cachedGlobal() {
     try {
       var c = JSON.parse(window.localStorage.getItem(PREFS_KEY) || "null");
-      var v = c && c.layers && c.layers[""] ? c.layers[""][PREF] : null;
-      return CHOICES.indexOf(v) >= 0 ? v : null;
+      return c && c.layers && c.layers[""] && typeof c.layers[""] === "object" ? c.layers[""] : null;
     } catch (e) { return null; }
+  }
+
+  // The shared default from that copy.
+  function cachedShared() {
+    var g = cachedGlobal(), v = g ? g[PREF] : null;
+    return CHOICES.indexOf(v) >= 0 ? v : null;
   }
 
   function load() { return own() || shared || cachedShared() || "system"; }
@@ -82,6 +89,14 @@
   }
 
   apply(load());
+
+  // The Activity rail's choice too (activity-rail.js owns it; the pref
+  // "board.activity-rail"): the board's modules can arrive after the first
+  // paint on a loaded machine, so a hidden rail would show for a moment.
+  // Applied here from the same local copy of the prefs.
+  var RAIL = "board.activity-rail", g = cachedGlobal();
+  if (g && g[RAIL] === false) root.classList.add("activity-rail-hidden");
+
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 })();

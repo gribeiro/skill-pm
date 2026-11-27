@@ -726,8 +726,8 @@ class FeedNoiseAndInboxWording(S10Case, ServerMixin, FakeAssistantMixin):
     # Found by qa-s11-cli: feed.js changeList() words a sprint change as
     # "Sprint 1 → Sprint 2" (names that already say "sprint"), the Inbox's
     # Python copy (inbox_feed.change_list) as "sprint Sprint 1 → Sprint 2".
-    # qa-bug-inbox-sprint-change-wording (P2).
-    @unittest.expectedFailure
+    # qa-bug-inbox-sprint-change-wording (P2): was an expectedFailure, fixed
+    # in 12df0f7 (qa-fixes-s11-a, 50a0db3); marker removed by qa-s11-report.
     def test_a_sprint_change_reads_the_same_in_the_inbox(self):
         self.init_project()
         self.pm("sprint", "add", "Sprint 1")

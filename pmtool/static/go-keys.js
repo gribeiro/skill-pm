@@ -20,6 +20,13 @@ export function goKey(key, label, run) {
   keys.sort(function (a, b) { return a.label.localeCompare(b.label); });
 }
 
+// For plugins (plugins.js's board.goKey): whether a letter is taken, and
+// removing a registration again.
+export function goKeyTaken(key) { return keys.some(function (k) { return k.key === key; }); }
+export function dropGoKey(key, run) {
+  keys = keys.filter(function (k) { return !(k.key === key && k.run === run); });
+}
+
 export function goPending() { return pending; }
 
 function dialogOpen() { return !!document.querySelector("dialog[open]"); }

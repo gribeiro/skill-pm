@@ -5,7 +5,7 @@ The burn-up (pmtool/burnup.py) keeps a closed sprint's carried-over tasks
 in the scope at the close; the strip counted only the board's tasks still
 in the sprint, i.e. what was done there, so a sprint that finished 2 of 16
 said "2/2 done". sprint.js's carriedOver() counts retro.carried (tasks the board
-has loaded, so a squad board counts its squad's; duplicates left out) into
+has loaded, so a squad board counts its squad's; duplicates that are done left out) into
 the strip's total, never as done, with a "carried over" legend key.
 
 What still differs, by design or elsewhere: duplicates (the burn-up and
@@ -39,7 +39,7 @@ const closed = { name: "S1", status: "closed", retro: { carried: ["a", "b", "c",
 S.tasks = [
   { project: "p", slug: "a", sprint: "S2" },
   { project: "p", slug: "b", sprint: "" },
-  { project: "p", slug: "c", sprint: "S2", duplicate_of: "a" },
+  { project: "p", slug: "c", sprint: "S2", duplicate_of: "a", status: "done" },
   { project: "p", slug: "d", sprint: "S1" },
   { project: "q", slug: "a", sprint: "S2" },
   { project: "p", slug: "x", sprint: "S2" }];
@@ -71,7 +71,7 @@ class TestCarriedOver(unittest.TestCase):
         cls.out = json.loads(res.stdout)
 
     def test_counts_loaded_carried_tasks_of_this_project(self):
-        # a and b (moved on, or out of every sprint); not the duplicate c,
+        # a and b (moved on, or out of every sprint); not the done duplicate c,
         # not d (still in the sprint: counted by the lanes already), not a
         # task of another project, not one the board hasn't loaded.
         self.assertEqual(self.out["closed"], 2)

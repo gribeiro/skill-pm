@@ -16,7 +16,7 @@ Events: ``view_add``, ``view_update`` ``{view, changes}``, ``view_delete``,
 are logged on the task). Standard library only.
 """
 
-from pmtool import db
+from pmtool import db, text_mask
 from pmtool.storage import (MAX_JSON, check_choice, check_id, clean_name,
                             dump_json, load_json, require_project,
                             require_task)
@@ -55,7 +55,7 @@ def check_view_name(name):
     if name.casefold() in {n.casefold() for n in BUILTIN_NAMES}:
         raise ValueError("%r is the name of a built-in view; pick another"
                          % (name,))
-    return name
+    return text_mask.check_identifier("view name", name)
 
 
 def _clean_display(v):
@@ -126,7 +126,9 @@ def clean_definition(definition):
                                  "characters" % (k, _MAX_TEXT))
             out[k] = v
     dump_json("view definition", out, MAX_JSON)
-    return out
+    # A filter is not free text: a secret in it is refused, not masked
+    # (pmtool/secret_columns.py).
+    return text_mask.check_identifier("view definition", out)
 
 
 def _view(row):

@@ -100,6 +100,22 @@ export function spreadForm(c) {
   return "box";
 }
 
+// The cycle-time axis' top, so one very slow task doesn't squash every box:
+// the highest of each sprint's upper fence (the middle half's top plus 1.5
+// times its height, for a box; the median, for dots), unless the slowest
+// task is within 1.5 times that, when the axis simply reaches it. Marks
+// above the axis are drawn as arrows with their time (insights-charts.js).
+export function cycleTop(cycles) {
+  var all = 60, core = 60;
+  cycles.forEach(function (c) {
+    if (!c || !c.n) return;
+    all = Math.max(all, c.max || 0);
+    var fence = spreadForm(c) === "box" ? Math.min(c.max, c.q3 + 1.5 * (c.q3 - c.q1)) : c.median;
+    core = Math.max(core, fence || 0);
+  });
+  return all <= core * 1.5 ? all : core;
+}
+
 // "median 29m (24m–41m middle half, 9m–2h 26m all, n=53)".
 export function spreadText(c) {
   if (!c || !c.n) return "no done tasks";
@@ -173,8 +189,15 @@ export function slowFinding(slowest) {
   return text + ".";
 }
 
+// The groups pmtool/insights.py makes for tasks without one (NO_GROUP): never
+// named as the kind of task with the most rework. "(supervisor)" is a real
+// squad and stays.
+var NO_GROUP = ["(no label)", "(none)", "(no run)"];
+
 export function groupFinding(groups, by) {
-  var q = groups.filter(function (g) { return g.done >= CHART_MIN && g.rework_rate !== null; });
+  var big = groups.filter(function (g) { return g.done >= CHART_MIN && g.rework_rate !== null; });
+  var q = big.filter(function (g) { return NO_GROUP.indexOf(g.key) < 0; });
+  if (!q.length && big.length) return "Only tasks without a " + by + " have " + CHART_MIN + " or more done tasks.";
   if (!q.length) return "No " + by + " has " + CHART_MIN + " or more done tasks.";
   var worst = q.reduce(function (b, g) { return g.rework_rate > b.rework_rate ? g : b; }, q[0]);
   if (!worst.rework_rate) return "No rework in any " + by + " with " + CHART_MIN + "+ done tasks.";

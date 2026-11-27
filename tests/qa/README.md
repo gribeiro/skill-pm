@@ -19,23 +19,43 @@ python3 -m unittest discover -s tests/qa -t . -k test_logo              # by nam
 python3 -m unittest discover -s tests/qa -t . -p test_board_s10.py -k ManualOrderDrag  # one class
 ```
 
-Each module on its own (times from Sprint 10 QA, on a shared machine):
+Each module on its own (times from Sprint 10 and 11 QA, on a shared
+machine):
 
 | Module | Command (`-p`) | Needs | Time |
 | --- | --- | --- | --- |
-| `test_cli_sprint9.py` | `-p test_cli_sprint9.py` | git, python3 | ~9 min |
-| `test_cli_sprint10.py` | `-p test_cli_sprint10.py` | git, python3, node (runs board JS on API data) | ~9 min |
+| `test_cli_sprint9.py` | `-p test_cli_sprint9.py` | git, python3 | ~3-9 min |
+| `test_cli_sprint10.py` | `-p test_cli_sprint10.py` | git, python3, node (runs board JS on API data) | ~4-9 min |
+| `test_cli_sprint11.py` | `-p test_cli_sprint11.py` | git, python3, node | ~3.5 min |
 | `test_board_core.py` | `-p test_board_core.py` | Chrome | ~3 min |
 | `test_board_s10.py` | `-p test_board_s10.py` | Chrome | ~5 min |
-| `test_board_pages.py` | `-p test_board_pages.py` | Chrome | ~6.5 min |
-| `test_board_pages_s10.py` | `-p 'test_board_pages_s10.py'` | Chrome | ~5 min |
+| `test_board_s11.py` | `-p test_board_s11.py` | Chrome | ~8 min |
+| `test_board_pages.py` | `-p test_board_pages.py` | Chrome | ~3.5-6.5 min |
+| `test_board_pages_s10.py` | `-p 'test_board_pages_s10.py'` | Chrome | ~3-5 min |
+| `test_board_pages_s11.py` | `-p 'test_board_pages_s11.py'` | Chrome | ~8 min |
+| `test_security_s11.py` | `-p test_security_s11.py` | git, python3; Chrome for `BoardInChrome` (skips without) | ~7 min |
+
+One test or class of a module: add `-k NAME` (repeatable), e.g.
+`-p test_security_s11.py -k PlantedKeys -k DoctorSecrets` (no Chrome
+class), `-p test_board_s11.py -k test_triage_and_inbox_words_agree`.
 
 - `-t .` matters: the modules are imported as `tests.qa.*`.
 - The browser modules (`test_board_core.py`, `test_board_pages.py`,
-  `test_board_s10.py`, `test_board_pages_s10.py`) need Google Chrome or
-  Chromium (found the way `scripts/board_shots.py` finds it) and **skip**
-  without it. The CLI modules need only git and python3 (plus node for a
-  few `test_cli_sprint10.py` checks).
+  `test_board_s10.py`, `test_board_pages_s10.py`, `test_board_s11.py`,
+  `test_board_pages_s11.py`, and `test_security_s11.py`'s
+  `BoardInChrome`) need Google Chrome or Chromium (found the way
+  `scripts/board_shots.py` finds it) and **skip** without it. The CLI
+  modules need only git and python3 (plus node for a few
+  `test_cli_sprint10.py` / `test_cli_sprint11.py` checks).
+- `test_security_s11.py` builds its whole planted world once in
+  `setUpModule` (~330 CLI commands, every API route, the raw DB bytes), so
+  even one `-k` test takes a few minutes.
+- **Fake secrets**: the security tests plant fake keys built at run time
+  from fragments (`scripts/qa/s11_secrets_lib.py`, `make(variant, tag)`,
+  unique per plant), and search for substrings ("probes") of them. **No
+  file in the repo may contain a full key literal** (not in tests, scripts,
+  reports, screenshots' names or task text): build any new one from
+  fragments the same way. Screenshots show only fake keys.
 - Run the browser modules one at a time: run alongside other heavy suites
   they can hit "page did not finish rendering in 20s".
 - These are **not part of the default `scripts/check.sh`** / `pm test`:
@@ -57,6 +77,10 @@ Each module on its own (times from Sprint 10 QA, on a shared machine):
 | `test_cli_sprint10.py` | Sprint 10 CLI and API: lead-foreground-workers, squad-no-budget, merge-lock-per-target, cli-leftovers-3, board-prefs-server (API), settings-gaps (QA route), inbox-important-only (API/CLI), feed-noise-2 (runs the board's feed.js / sprint.js in Node on real API data), the Sprint 9 relation bugs, dropped connections in `pm serve`, the serial test plan. Builds on `S9Case` from `test_cli_sprint9.py`. Report: `docs/qa/sprint-10/cli.md`. |
 | `test_board_s10.py` | Sprint 10 board core in headless Chrome: real drag and drop for manual order (`Board.drag`), keyboard and phone Move menu, the Sprint combobox (36 sprints), the Inbox sections and roll-ups, one feed row per edit, scrolling to the bottom (phone expectedFailures), header icons, board-leftovers-3 items. Report: `docs/qa/sprint-10/board-core.md`. |
 | `test_board_pages_s10.py` | Sprint 10 pages in headless Chrome: Settings > Board and the QA switch (vs the CLI twin), prefs in two browser profiles (separate `--user-data-dir`) with a localStorage spy and the Sprint 9 key migration, plain-log transcripts (finished, live, mixed), the idle auto-refresh, the matrix and accessibility of the new surfaces. Report: `docs/qa/sprint-10/board-pages.md`. |
+| `test_cli_sprint11.py` | Sprint 11 CLI and API: requests waiting on the PM, merge-shows-flaky (triage item per flaky test), plugins-doc-freeze (every path in docs/plugins/design.md), stale /api/burnup and /api/code references, logo-from-tokens (on a temp copy), plugin test order, docs/squads-spike.md, feed noise and the Inbox wording (feed.js in Node), first-QA-fix-batch leftovers, inbox follow-ups, the merge-lock test 10x, re-tests of `inbox --limit` and the serial plan. Builds on `S9Case`/`S10Case`. Report: `docs/qa/sprint-11/cli.md`. |
+| `test_board_s11.py` | Sprint 11 board core in headless Chrome: the card peek (keyboard, Space held), closed-sprint leftovers (/squads header, All projects, long names), board-leftovers-3 and first-fix-batch items, no BrokenPipe tracebacks, touch header with 2- and 3-digit counts, tag ellipsis, board-leftovers-4 items, phone re-test (every tab and layout), ResizeObserver notice. Report: `docs/qa/sprint-11/board-core.md`. |
+| `test_board_pages_s11.py` | Sprint 11 pages in headless Chrome: Settings button order (every row), the Ask box Tab trap, header words at 1024-1600 mouse/touch, touch header, Inbox follow-ups, feed noise, the Requests panel, auto-refresh re-tests (idle pages, typed text, the note in every modal), 11 pages x 3 widths x 2 themes, accessibility of the new pages. Report: `docs/qa/sprint-11/board-pages.md`. |
+| `test_security_s11.py` | Sprint 11 secret masking, adversarial: one test per planted fake key (about 120 agent-writable paths x key variants: task fields, comments, triage, sprint updates, runs, escalations, request assistant, labels/slugs/branches/sprint/view/model/squad/template/prefs fields, commit subjects, transcripts across block, page and live-tail boundaries), searched in every CLI output (text and `--json`), every API route, the server log, the raw `pm.db`/`-wal` bytes, every table and event, archives and files; the user's own text (stored as typed, warned, events masked); over-masking samples; `pm doctor secrets` (and `--fix`); the board in Chrome (DOM, attributes, inputs, AX tree). Report: `docs/qa/sprint-11/security.md`. |
 
 ## Harness and helper scripts (`scripts/qa/`)
 
@@ -75,6 +99,18 @@ Each module on its own (times from Sprint 10 QA, on a shared machine):
 | `s10_probe_misc.py` | `python3 scripts/qa/s10_probe_misc.py OUTDIR WHAT...` with WHAT in `detail-sprint`, `bulk-confirm`, `multi-drag`, `phone-bottom`: one-off probes with screenshots. |
 | `s10_refresh_debug.py` | `python3 scripts/qa/s10_refresh_debug.py [SHOT_DIR]` (`--sheet` for the Reload-under-the-sheet case): the auto-refresh diagnostic (prints `pmBoardRefresh.safeReason()` and what blocks an idle reload). |
 | `s10_copy_shots.py` | `python3 scripts/qa/s10_copy_shots.py [SRC_DIR]`: copies the representative pages screenshots into `docs/qa/shots/sprint-10/pages/`. |
+
+| `board_qa.py` (Sprint 11 additions) | `Board.key_down` / `key_up` / `hold(key, seconds, during)` (a held key with repeats, for the peek); `seed_s11` (long project, sprint and squad names); `add_counts(conn, waiting, triage, requests)` (real data for the header counts); `sweep --s11` (18 surfaces). |
+| `board_pages_qa.py` (Sprint 11 additions) | `Harness(fake_assistant=True)` (else `PM_CLAUDE_BIN` points at a missing binary), `Harness.view_size(width, height, theme, touch)`, `seed_s11` (QA bugs, a closed-sprint merge, a milestone), `button_rows(h)` (every Settings button row, DOM and on-screen order), `S11_PAGES`, `--s11`. |
+| `s11_secrets_lib.py` | The security harness: `World` (temp `PM_DB`/`PM_HOME`/`HOME`, `PM_SECRETS=file`, `bin/pm` in subprocesses, own `pm serve --port 0`), `make(variant, tag)` (fake keys from fragments), `build()` (plants every path), `leaks(world, plant)` (searches every location). `python3 scripts/qa/s11_secrets_lib.py --md` builds a world and prints the leak table (path x variant x where found). |
+| `s11_secrets_fake_claude.py` | Stand-in for `claude` behind `PM_CLAUDE_BIN`: makes the `pm request ask/result` and `pm task add` calls a real assistant makes, with keys in every field, and a failing run. |
+| `s11_secrets_browser.py` | `python3 scripts/qa/s11_secrets_browser.py DIR`: plants the same keys into `board_pages_qa.Harness` and reads 11 pages, every planted task's sheet and every transcript viewer (DOM text, attributes, inputs, AX tree), with screenshots. |
+| `s11_cli_docpaths.py` | `python3 scripts/qa/s11_cli_docpaths.py docs/plugins/design.md`: every repo path a doc names, and whether it exists. |
+| `s11_cli_tasks.py` | `python3 scripts/qa/s11_cli_tasks.py [SLUG...]`: detail, notes and comments of tasks (read-only `pm task show`). |
+| `s11_core_probe.py` | `python3 scripts/qa/s11_core_probe.py OUTDIR WHAT...` (peek, closed, header, allproj, combo, settings, triage, squadsbtn, phone): board-core probes with screenshots. |
+| `s11_core_copy_shots.py` | Copies the board-core bug and representative shots into `docs/qa/shots/sprint-11/core/`. |
+| `s11_pages_probe.py` | `python3 scripts/qa/s11_pages_probe.py OUTDIR WHAT...` (`tabs:PATH[:N]`, `tabto:PATH:SEL[:THEME]`, `js:PATH:EXPR`, `shot:PATH:W[:THEME[:touch]]`). |
+| `s11_pages_copy_shots.py` | Copies the pages shots into `docs/qa/shots/sprint-11/pages/`. |
 
 The `s9_*` helpers take a sprint or slugs as arguments and work for later
 sprints too (`python3 scripts/qa/s9_sprint_tasks.py "Sprint 10"`).

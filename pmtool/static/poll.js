@@ -240,8 +240,11 @@ function step() {
   if (!state.ready) {
     // A browser that has no copy of the last project waits a moment for it.
     var first = readStore() === null && !state.urlProject && ui.prefsReady ? ui.prefsReady(1500) : Promise.resolve();
+    // refresh() rendered before `ready`: render again, as features that show
+    // only on a ready board (Inbox, Triage, Requests) would otherwise wait for
+    // a later render, which /squads doesn't get from quiet polls.
     return first.then(loadProjects).then(function () { return refresh(); })
-      .then(function () { state.ready = true; return false; });
+      .then(function () { state.ready = true; ui.render(); return false; });
   }
   if (state.latestId === null) return refresh().then(function () { return false; });
   var gen = state.gen;

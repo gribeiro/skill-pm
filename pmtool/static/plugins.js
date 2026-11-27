@@ -8,7 +8,12 @@
 //   board.onEvents(fn)                fn(events) on each poll's new events
 //   board.command(spec)               a command-menu row: {id?, title,
 //                                     keywords?, hint?, when?(ctx), run(ctx)}
-//   board.shortcut(spec)              {key: "a".."z"/"0".."9", title, run(e)}
+//   board.shortcut(spec)              {key: "a".."z"/"0".."9", title, run(e)};
+//                                     the board's own keys win (reservedKeys)
+//   board.goKey(spec)                 {key, title, run()}: G then key; a
+//                                     letter the board has is refused
+//   board.reservedKeys()              {keys: [{key, where}], go_keys: [{key,
+//                                     what}]}: the board's own keys
 //   board.detailSection(spec)         {title, render(box, task)} in the sheet
 //   board.cardChip(fn)                fn(task) -> null | text | {text, title,
 //                                     className?, label?, row?}
@@ -28,6 +33,7 @@ import { $, api, boardEl, el, enc, feature, findTask, state } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { placeChips } from "/plugins-chips.js";
 import { typing } from "/keys.js";
+import { dropGoKey, goKey, goKeyTaken } from "/go-keys.js";
 
 var REFRESH_MS = 30000;
 var KEY_RE = /^[a-z0-9]$/;
@@ -37,6 +43,7 @@ var failures = {};      // name -> "what: message" (the banner)
 var listeners = [];
 var inflight = null, again = false, banner = null, keyList = null;
 var lastSprint = null;  // the arguments of the last sprint strip render
+var reserved = { keys: [], go_keys: [] }; // GET /api/plugins's reserved_keys
 
 // The last GET /api/plugins, for Settings > Plugins (plugins-settings.js).
 export var pluginList = { rows: [], safeMode: false, error: null, loadedAt: 0 };
@@ -101,9 +108,15 @@ function add(entry, kind, spec, ok, need) {
     if (r.box) r.box.remove();
     if (kind === "shortcut") renderKeys();
     if (kind === "chip") decorate();
+    if (kind === "go") dropGoKey(spec.key, spec.go);
     notify();
   };
   regs.push(r);
+  if (kind === "go") goKey(spec.key, String(spec.title), spec.go);
+  if (kind === "shortcut") {
+    var where = boardKeyWhere(spec.key);
+    if (where && window.console) console.warn("plugin " + entry.name + ": key " + spec.key + " is the board's own in " + where);
+  }
   if (kind === "shortcut") renderKeys();
   if (kind === "chip") decorate();
   if (kind === "detail") syncSheet(true);
@@ -113,6 +126,12 @@ function add(entry, kind, spec, ok, need) {
 }
 
 function fn(x) { return typeof x === "function"; }
+
+// Where the board uses plain key `k` itself ("On a card, Needs you list"), or "".
+function boardKeyWhere(k) {
+  var r = (reserved.keys || []).filter(function (x) { return x.key === k; })[0];
+  return r ? r.where.join(", ") : "";
+}
 
 function boardFor(entry) {
   var name = entry.name;
@@ -127,6 +146,13 @@ function boardFor(entry) {
       return add(entry, "shortcut", s, s && KEY_RE.test(s.key || "") && s.title && fn(s.run),
                  "{key: one of a-z 0-9, title, run}");
     },
+    goKey: function (s) {
+      var ok = s && KEY_RE.test(s.key || "") && s.title && fn(s.run);
+      if (ok && goKeyTaken(s.key)) throw new Error("board.goKey(): G then " + s.key.toUpperCase() + " is taken");
+      var go = function () { guard(name, "goKey " + s.key, function () { s.run(); }); };
+      return add(entry, "go", ok ? Object.assign({}, s, { go: go }) : s, ok, "{key: one of a-z 0-9, title, run}");
+    },
+    reservedKeys: function () { return JSON.parse(JSON.stringify(reserved)); },
     detailSection: function (s) { return add(entry, "detail", s, s && s.title && fn(s.render), "{title, render}"); },
     cardChip: function (f) { return add(entry, "chip", f, fn(f), "a function"); },
     sprintStrip: function (f) { return add(entry, "sprint", f, fn(f), "a function"); },
@@ -187,6 +213,7 @@ function apply(data) {
   pluginList.safeMode = !!(data && data.safe_mode);
   pluginList.error = null;
   pluginList.loadedAt = Date.now();
+  if (data && data.reserved_keys) reserved = data.reserved_keys;
   var want = {};
   rows.forEach(function (p) { if (p.status === "mounted") want[p.name] = p; });
   Object.keys(loaded).forEach(function (n) { if (!want[n] || key(want[n]) !== loaded[n].key) unload(n); });
@@ -326,7 +353,9 @@ function renderKeys() {
   rows.forEach(function (r) {
     var dt = el("dt");
     dt.append(el("kbd", null, r.spec.key.toUpperCase()));
-    dl.append(dt, el("dd", null, String(r.spec.title) + " (plugin " + r.plugin + ")"));
+    var where = boardKeyWhere(r.spec.key);
+    dl.append(dt, el("dd", null, String(r.spec.title) + " (plugin " + r.plugin +
+                     (where ? "; not in: " + where + ", where the board uses it" : "") + ")"));
   });
   keyList.replaceChildren(el("h3", null, "Plugins"), dl);
 }

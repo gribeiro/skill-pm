@@ -32,7 +32,7 @@ function cyclePanel(d) {
     id: "cycle", title: "Cycle time per sprint", finding: cycleFinding(s),
     figure: fewSprints(s) ? null : cycleFigure(s),
     numbers: sprintNumbers(s, function (x) { return spreadText(x.cycle); }),
-    note: "First move to in progress to the last move to done, done tasks only. Box: middle half (from 4 tasks); line: median; whiskers: fastest and slowest; dots: each task when there are fewer than 4.",
+    note: "First move to in progress to the last move to done, done tasks only. Box: middle half (from 4 tasks); line: median; whiskers: fastest and slowest; dots: each task when there are fewer than 4. A task far slower than the rest is an arrow at the top with its time, so it doesn't squash the boxes.",
     table: { caption: "Cycle time per sprint", head: ["Sprint", "n", "Median", "Middle half", "Fastest", "Slowest"],
              rows: s.map(function (x) {
                var c = x.cycle;

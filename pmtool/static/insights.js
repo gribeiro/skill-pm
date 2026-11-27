@@ -8,7 +8,9 @@
 //     G then N, and a "Go to Insights" command-menu entry;
 //   - picks the sprints: the last 3, the last 6 or all closed sprints (closed
 //     ones whatever the board's Show closed choice: an open sprint's numbers
-//     are still moving), kept while the page is open;
+//     are still moving); the range and the Breakdown's grouping are the
+//     global pref board.insights ({range, by}, prefs.js), so they are kept
+//     across reloads and follow you to another browser;
 //   - loads once per project and range, and again only when a poll brings a
 //     sprint_close event (no polling of its own); polls re-render nothing
 //     unless the data changed, so focus and open tables survive them;
@@ -22,7 +24,8 @@ import { registerCommand } from "/cmdk.js";
 import { goKey } from "/go-keys.js";
 import { announce } from "/keys.js";
 import { hideTip } from "/insights-charts.js";
-import { breakdownPanel, kpis, panels } from "/insights-view.js";
+import { GROUPS, breakdownPanel, kpis, panels } from "/insights-view.js";
+import { getPref, onPref, setPref } from "/prefs.js";
 
 pageRoute("insights", "/insights");
 
@@ -30,8 +33,16 @@ var RANGES = [["3", "Last 3"], ["6", "Last 6"], ["all", "All"]];
 var view, head, sub, rangeBar, kpiBox, grid, status, notes, link, factsLink, phoneLink;
 var data = null, dataKey = null, inflight = null, failed = null;
 var wasOn = false, drawn = null, observer = null;
-// The range and grouping last picked, for this page load.
-var prefs = { range: "all", by: "label" };
+// The range and grouping last picked (the pref board.insights).
+var PREF = "board.insights";
+function fromPref(v) {
+  v = v && typeof v === "object" ? v : {};
+  var range = RANGES.some(function (r) { return r[0] === v.range; }) ? v.range : "all";
+  var by = GROUPS.some(function (g) { return g[0] === v.by; }) ? v.by : "label";
+  return { range: range, by: by };
+}
+var prefs = fromPref(getPref(PREF, null));
+function savePrefs() { setPref(PREF, { range: prefs.range, by: prefs.by }); }
 
 // ------------------------------------------------------------ the page frame
 
@@ -104,16 +115,18 @@ function chartIcon() {
   return svg;
 }
 
-function setRange(r) {
+function setRange(r, saved) {
   if (r === prefs.range) return;
   prefs.range = r;
+  if (!saved) savePrefs();
   Array.prototype.forEach.call(rangeBar.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.range === r)); });
-  load();
+  if (state.view === "insights") load();
 }
 
 function setBy(by) {
   if (by === prefs.by || !data) return;
   prefs.by = by;
+  savePrefs();
   var old = grid.querySelector('[data-chart="breakdown"]');
   var fresh = breakdownPanel(data, by, setBy);
   old.replaceWith(fresh);
@@ -241,6 +254,14 @@ export function openInsights() {
 }
 
 goKey("n", "Insights", openInsights);
+
+// Picked in another tab or browser: follow it (focus stays where it is).
+onPref(PREF, function (v) {
+  var next = fromPref(v);
+  if (next.by !== prefs.by) { prefs.by = next.by; drawn = null; }
+  if (next.range !== prefs.range && rangeBar) setRange(next.range, true);
+  else if (state.view === "insights" && view) paint();
+});
 
 registerCommand({ id: "go:insights", title: "Go to Insights", group: "Go to", hint: "G N",
   keywords: "insights stats charts cycle time rework throughput models cost analytics",

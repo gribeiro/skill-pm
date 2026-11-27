@@ -67,7 +67,9 @@ export function latestRun(runs, now) {
     state: open ? "running" : (OUTCOME[r.outcome] || String(r.outcome || "finished")),
     failed: !open && r.outcome === "failed",
     model: r.model || "", verdict: r.verdict || "",
-    elapsed: open ? since((now - Date.parse(r.started)) / 1000) : duration(r.seconds)
+    // A finished run recorded as 0 seconds (finished in the second it
+    // started, or no time kept) says nothing rather than "took 0s".
+    elapsed: open ? since((now - Date.parse(r.started)) / 1000) : (r.seconds > 0 ? duration(r.seconds) : "")
   };
 }
 
