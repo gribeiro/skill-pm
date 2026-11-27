@@ -27,10 +27,18 @@ positives cost more than in transcripts: private-key blocks and key
 material with no BEGIN line, provider keys (``sk-``, ``ghp_``,
 ``github_pat_``, AWS key ids, Slack, Google), JWTs, the credentials of
 ``Authorization``/``x-api-key``-style headers and ``Bearer`` (16+
-characters with a digit), and runs of 16+ characters of the models'
-stored keys. Not the transcripts' generic ``KEY=VALUE``/JSON/YAML rules: a
-task that documents ``PM_DB=/tmp/x`` or ``CHECK_JOBS=4`` keeps it. Git
-SHAs, UUIDs and file hashes are never matched.
+characters with a digit), runs of 16+ characters of the models'
+stored keys, and the shared rules of :mod:`pmtool.mask_rules` (more
+provider keys, AWS secret keys, URL passwords and ``?token=`` values,
+``password=``-style assignments whose value looks random, two lone
+private-key lines; also seen through invisible characters and escapes).
+Not the transcripts' generic ``KEY=VALUE``/JSON/YAML rules: a task that
+documents ``PM_DB=/tmp/x`` or ``CHECK_JOBS=4`` keeps it. Git SHAs, UUIDs
+and file hashes are never matched.
+
+Identifiers (slugs, labels, names, branches, globs, model fields) are
+not masked but refused (:func:`check_identifier`); every DB column is
+classified in :mod:`pmtool.secret_columns`.
 
 ``pm doctor secrets [--fix]`` (:mod:`pmtool.doctor_cli`) finds what was
 stored before this. Standard library only.
@@ -41,6 +49,7 @@ import os
 import re
 import sys
 
+from pmtool import mask_rules
 from pmtool import transcript_mask as tm
 
 MASK = tm.MASK
@@ -91,6 +100,21 @@ WRITERS = {
     "pmtool.milestones.reopen_milestone": "no free text",
     "pmtool.milestones.remove_milestone": "no free text",
     "pmtool.milestones.set_sprint_milestone": "no free text",
+    # Identifiers: a secret is refused (check_identifier), for every
+    # writer; see pmtool/secret_columns.py for every column.
+    "pmtool.views.add_view": "name, definition refused (identifiers)",
+    "pmtool.views.update_view": "name, definition refused (identifiers)",
+    "pmtool.views.delete_view": "no free text",
+    "pmtool.views.add_favourite": "no free text (a slug or view id)",
+    "pmtool.views.remove_favourite": "no free text",
+    "pmtool.prefs.set_pref": "key refused (identifier); value always "
+                             "masked",
+    "pmtool.prefs.unset_pref": "no free text",
+    "pmtool.models.add_model": "name, model id, base URL, key variable, "
+                               "runner, options refused (identifiers)",
+    "pmtool.models.update_model": "the same fields refused (identifiers)",
+    "pmtool.models.set_key_state": "no free text (a 4-character hint)",
+    "pmtool.models.delete_model": "no free text",
 }
 MODULES = sorted({k.rsplit(".", 1)[0] for k in WRITERS})
 
@@ -127,6 +151,11 @@ def findings(text, keys=()):
     overlap). ``keys``: the models' stored keys (:func:`model_keys`)."""
     if not text or not isinstance(text, str):
         return []
+    keys = [k for k in keys if k and len(k) >= KEY_RUN]
+    return sorted(mask_rules.through(text, lambda t: _findings(t, keys)))
+
+
+def _findings(text, keys):
     out = []
     for kind, rx in _TOKEN_RES:
         out += [m.span() + (kind,) for m in rx.finditer(text)]
@@ -136,11 +165,11 @@ def findings(text, keys=()):
             for m in _HEADER.finditer(text) if _credential(m.group(1))]
     out += [m.span(1) + ("bearer token",) for m in _BEARER.finditer(text)
             if _credential(m.group(1))]
-    keys = [k for k in keys if k and len(k) >= KEY_RUN]
+    out += mask_rules.extra(text)
     if keys:
         out += [s + ("stored model key",)
                 for s in tm._key_spans(text, keys, KEY_RUN)]
-    return sorted(out)
+    return out
 
 
 def kinds(text, keys=()):
@@ -184,6 +213,54 @@ def model_keys(conn):
         return tm.model_keys(conn)
     except Exception:  # noqa: BLE001 - masking must not fail a write
         return ()
+
+
+# ------------------------------------------------------------ identifiers
+
+IDENT_REFUSAL = ("this %s looks like it contains a secret (%s), so it was "
+                 "not saved: choose one without it")
+
+
+class SecretLike(ValueError):
+    """An identifier that looks like it holds a secret (refused)."""
+
+
+def identifier_kinds(value):
+    """The kinds of secret in an identifier (a slug, label, name, branch,
+    glob...): :func:`kinds`, plus an AWS key id that was lowercased (a slug
+    or label is lowercase; uppercasing gives the id back)."""
+    if not isinstance(value, str) or not value:
+        return []
+    found = set(kinds(value))
+    up = value.upper()
+    if up != value:
+        found |= {k for k in kinds(up) if k == "AWS key id"}
+    return sorted(found)
+
+
+def check_identifier(what, value):
+    """``value`` if it holds no secret, else :class:`SecretLike` (for
+    every writer: an identifier is not silently changed). ``value`` may be
+    a str, or a dict/list of them (keys checked too). The message never
+    shows the value."""
+    found = set()
+    for s in _all_strings(value):
+        found.update(identifier_kinds(s))
+    if found:
+        raise SecretLike(IDENT_REFUSAL % (what, ", ".join(sorted(found))))
+    return value
+
+
+def _all_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _all_strings(k)
+            yield from _all_strings(v)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        for v in value:
+            yield from _all_strings(v)
 
 
 # ---------------------------------------------------------------- writing

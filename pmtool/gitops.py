@@ -668,7 +668,8 @@ def review(repo, base, branch, test_cmd=None, test_target="merge",
                             "--not", base))
         base_commits = reach - len(ahead)
     log_out = run_git(repo, "log", "--oneline", branch, *excl)
-    log = [l for l in log_out.splitlines()
+    from pmtool import text_mask  # commit subjects: masked when read
+    log = [text_mask.mask_text(l) for l in log_out.splitlines()
            if l and not any(c.startswith(l.split()[0]) for c in sync)]
     since = _own_since(repo, branch, refs)
     if since is not None:

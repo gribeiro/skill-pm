@@ -8,18 +8,21 @@ the board) and, with ``--fix``, mask them in place.
     pm doctor secrets --fix      # back the DB up, then mask every finding
     pm doctor secrets --json
 
-It scans the whole DB (every project): the text columns of tasks,
-comments, sprint updates, triage items, requests and their messages,
-sprints, squads, milestones and projects, and every event's data, with
-the patterns of :mod:`pmtool.text_mask` (private keys and key material,
-provider keys, JWTs, authorization headers and bearer tokens, the models'
-stored keys).
-JSON columns (event data, the assistant's messages) are scanned value by
-value.
+It scans the whole DB (every project): every column
+:mod:`pmtool.secret_columns` classes as text (task text, comments, sprint
+updates, triage items, requests and their messages, sprint, squad and
+milestone goals, projects, prefs, every event's data) or as an identifier
+(slugs, labels, branch names, sprint/squad/view names, squad scopes, view
+definitions, model fields...), with the patterns of
+:mod:`pmtool.text_mask` (private keys and key material, provider keys,
+AWS secret keys, URL passwords, password assignments, JWTs, authorization
+headers and bearer tokens, the models' stored keys; for identifiers also
+a lowercased AWS key id). JSON columns are scanned value by value.
 
 ``--fix`` first copies the DB (SQLite backup API) to
 ``<db>.secrets-backup-<UTC time>`` next to it, then replaces each secret
-with ``[masked]`` and logs a ``secrets_masked`` event per project
+in a text column with ``[masked]`` (an identifier is not changed: other
+rows refer to it; the report says to rename it) and logs a ``secrets_masked`` event per project
 ``{rows, kinds}``. The backup still holds the secrets: delete it once
 you have checked the result. Exit code 1 when secrets were found and not
 fixed. Standard library only.
@@ -29,22 +32,26 @@ import json
 import sqlite3
 import time
 
-from pmtool import cli, db, text_mask
+from pmtool import cli, db, secret_columns as sc, text_mask
 
-# table -> (text columns, JSON columns); columns a DB lacks are skipped.
-TABLES = (
-    ("tasks", ("title", "detail", "notes", "branch"), ()),
-    ("comments", ("body",), ()),
-    ("sprint_updates", ("body",), ()),
-    ("triage", ("title", "detail", "reason"), ()),
-    ("requests", ("body", "reply"), ()),
-    ("request_messages", (), ("body",)),
-    ("sprints", ("goal",), ()),
-    ("squads", ("goal",), ()),
-    ("milestones", ("name", "goal"), ()),
-    ("projects", ("goal", "conventions", "test_cmd"), ()),
-    ("events", (), ("data",)),
-)
+
+def _tables():
+    """``[(table, text columns, JSON columns, identifier columns)]``."""
+    out = []
+    for table, cols in sorted(sc.COLUMNS.items()):
+        text = [c for c, (k, _) in cols.items() if k == sc.TEXT]
+        ident = tuple(c for c, (k, _) in cols.items() if k == sc.IDENT)
+        if text or ident:
+            out.append((table,
+                        tuple(c for c in text if (table, c) not in sc.JSON),
+                        tuple(c for c in text if (table, c) in sc.JSON),
+                        ident))
+    return out
+
+
+# table -> (text columns, JSON columns, identifier columns); columns a DB
+# lacks are skipped.
+TABLES = _tables()
 EVENT = "secrets_masked"
 
 
@@ -52,15 +59,18 @@ def _columns(conn, table):
     return {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}
 
 
-def _strings(value):
+def _strings(value, keys=False):
+    """The strings in a JSON value (with ``keys``: dict keys too)."""
     if isinstance(value, str):
         yield value
     elif isinstance(value, dict):
-        for v in value.values():
-            yield from _strings(v)
+        for k, v in value.items():
+            if keys:
+                yield k
+            yield from _strings(v, keys)
     elif isinstance(value, list):
         for v in value:
-            yield from _strings(v)
+            yield from _strings(v, keys)
 
 
 def _load(raw):
@@ -75,6 +85,12 @@ def _project_of(conn, table, row):
         return row["project"]
     if table == "projects":
         return row["name"]
+    if table == "models":
+        return None
+    if table in ("task_deps", "task_relations"):
+        r = conn.execute("SELECT project FROM tasks WHERE id = ?",
+                         (row["task_id"],)).fetchone()
+        return r[0] if r else None
     if table == "comments":
         r = conn.execute("SELECT project FROM tasks WHERE id = ?",
                          (row["task_id"],)).fetchone()
@@ -88,30 +104,36 @@ def scan(conn, keys=()):
     """Every stored secret: ``[{table, row, project, column, kinds}]``
     (``row`` is the rowid; the value itself is never returned)."""
     out = []
-    for table, texts, jsons in TABLES:
+    for table, texts, jsons, idents in TABLES:
         have = _columns(conn, table)
-        texts = [c for c in texts if c in have]
-        jsons = [c for c in jsons if c in have]
-        if not texts and not jsons:
+        cols = [c for c in texts + jsons + idents if c in have]
+        if not cols:
             continue
         rows = conn.execute("SELECT rowid AS _rowid, * FROM %s" % table)
         for row in rows:
-            for col in texts + jsons:
+            for col in cols:
                 raw = row[col]
                 if not isinstance(raw, str) or not raw:
                     continue
-                if col in jsons:
+                if (table, col) in sc.JSON:
                     data = _load(raw)
-                    parts = list(_strings(data)) if isinstance(
-                        data, (dict, list)) else [raw]
+                    parts = list(_strings(data, col in idents)) \
+                        if isinstance(data, (dict, list)) else [raw]
                 else:
                     parts = [raw]
-                found = sorted({k for p in parts
-                                for k in text_mask.kinds(p, keys)})
+                if col in idents:
+                    found = sorted({k for p in parts
+                                    for k in text_mask.identifier_kinds(p)})
+                else:
+                    found = sorted({k for p in parts
+                                    for k in text_mask.kinds(p, keys)})
                 if found:
-                    out.append({"table": table, "row": row["_rowid"],
-                                "project": _project_of(conn, table, row),
-                                "column": col, "kinds": found})
+                    f = {"table": table, "row": row["_rowid"],
+                         "project": _project_of(conn, table, row),
+                         "column": col, "kinds": found}
+                    if col in idents:
+                        f["identifier"] = True
+                    out.append(f)
     return out
 
 
@@ -140,11 +162,13 @@ def backup(conn, path):
 def fix(conn, findings, keys=()):
     """Mask every finding in place, one transaction; logs one
     ``secrets_masked`` event per project. Returns the rows changed."""
-    jsons = {t: set(j) for t, _, j in TABLES}
+    jsons = {t: set(j) for t, _, j, _ in TABLES}
     changed = 0
     per_project = {}
     with conn:
         for f in findings:
+            if f.get("identifier"):
+                continue        # renamed by hand: other rows refer to it
             t, col = f["table"], f["column"]
             raw = conn.execute("SELECT %s FROM %s WHERE rowid = ?"
                                % (col, t), (f["row"],)).fetchone()[0]
@@ -159,7 +183,8 @@ def fix(conn, findings, keys=()):
                                      key=lambda kv: str(kv[0])):
             if project is None:
                 continue
-            n = sum(1 for f in findings if f["project"] == project)
+            n = sum(1 for f in findings if f["project"] == project and
+                    not f.get("identifier"))
             db._log(conn, project, EVENT, None,
                     {"rows": n, "kinds": sorted(kinds),
                      "source": "pm doctor secrets"})
@@ -170,7 +195,10 @@ def _fmt(f):
     where = "%s #%s" % (f["table"], f["row"])
     if f["project"]:
         where += " (%s)" % f["project"]
-    return "  %s %s: %s" % (where, f["column"], ", ".join(f["kinds"]))
+    line = "  %s %s: %s" % (where, f["column"], ", ".join(f["kinds"]))
+    if f.get("identifier"):
+        line += " (an identifier: rename it; --fix leaves it)"
+    return line
 
 
 def cmd_secrets(ctx, args):
@@ -181,8 +209,9 @@ def cmd_secrets(ctx, args):
     for f in found:
         for k in f["kinds"]:
             kinds[k] = kinds.get(k, 0) + 1
+    idents = sum(1 for f in found if f.get("identifier"))
     out = {"count": len(found), "kinds": kinds, "findings": found,
-           "fixed": 0, "backup": None}
+           "identifiers": idents, "fixed": 0, "backup": None}
     if not found:
         return out, "no secrets found in %s" % db.db_path()
     lines = ["%d place%s in %s look%s like %s a secret (values not shown):"
@@ -200,6 +229,12 @@ def cmd_secrets(ctx, args):
         lines.append("masked %d; backup (it still holds the secrets: "
                      "delete it once you have checked): %s"
                      % (out["fixed"], out["backup"]))
+        if idents:
+            lines.append("%d identifier%s left as %s: rename %s by hand"
+                         % (idents, "" if idents == 1 else "s",
+                            "it is" if idents == 1 else "they are",
+                            "it" if idents == 1 else "them"))
+            ctx.exit_code = 1
     else:
         lines.append("run `pm doctor secrets --fix` to mask them (the DB "
                      "is backed up first)")
