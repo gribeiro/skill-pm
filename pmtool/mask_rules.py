@@ -89,15 +89,18 @@ _WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
 
 def random_value(v):
     """Does ``v`` look like a generated secret rather than a word, path,
-    number, URL or placeholder? 12+ characters, not a placeholder, not a
-    path, and either three character classes (lower, upper, digit, other)
-    or letters with digits."""
+    number, URL, date or placeholder? 12+ characters, not a placeholder,
+    not a path, not an ISO date or time, not a hex string under 16 (an
+    abbreviated git SHA), and either three character classes (lower,
+    upper, digit, other) or letters with digits."""
     if len(v) < 12 or placeholder(v) or "://" in v:
         return False
     if v[0] in "/.~" or (v[1:3] == ":\\"):
         return False
     if "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/")):
         return False
+    if _ISO_TIME.fullmatch(v) or (len(v) < 16 and _HEX.fullmatch(v)):
+        return False        # a date or time; an abbreviated git SHA
     if _DOTTED.fullmatch(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
         return False
     low = any(c.islower() for c in v)
@@ -129,19 +132,89 @@ _PORT_PATH = re.compile(r"[0-9]{1,5}/")
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
 # ``dbPassword``), but not a longer word that contains one
-# (``tokenizer``, ``secretary``, ``design``, ``monkey``).
+# (``tokenizer``, ``secretary``, ``design``, ``monkey``, ``bypass``).
+# ``pass`` counts only as a word of its own (``DB_PASS``, ``SMTP_PASS``).
 _WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,20}[_.\-]){0,4}[A-Za-z0-9]{0,20}"
 _WORDS_AFTER = r"(?:[_.\-][A-Za-z0-9]{1,20}){0,3}"
-_SECRET_WORD = (r"(?:passw(?:or)?d|pwd|secret|token|api_?key|apikey|"
-                r"access_?key|private_?key|credentials?)")
+_SECRET_ALTS = (r"passw(?:or)?d|passphrase|pwd|secret|token|apikey|"
+                r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z0-9])|"
+                r"(?:api|access|private|secret|signing|encryption|master|"
+                r"client|app|license|deploy)[_\-]?key")
+_SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
+# The name of an assignment, its words after the secret word captured
+# (``after``): ``token_expires_at`` names a time, ``secret_id`` an id.
+# A name starts only where one of the secret words' stems follows within
+# its length: a cheap look first, so ordinary words fail fast.
+_NAME = (r"(?=[A-Za-z0-9_.\-]{0,110}?(?:pass|pwd|secret|token|key|"
+         r"credential))" + _WORDS_BEFORE + _SECRET_WORD +
+         r"(?P<after>" + _WORDS_AFTER + r")")
+_VALUE = r"(?P<v>[^\s\"'`,;&|<>(){}\[\]]{1,256})"
 URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
-                       r"(?:" + _SECRET_WORD[3:-1] + r"|key|auth|sig|"
+                       r"(?:" + _SECRET_ALTS + r"|key|auth|sig|"
                        r"signature)" + _WORDS_AFTER +
                        r"=([^&\s#\"'<>]{8,512})")
-ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])" + _WORDS_BEFORE +
-                    _SECRET_WORD + _WORDS_AFTER +
-                    r"[\"']?[ \t]{0,4}[:=][ \t]{0,4}[\"']?"
-                    r"([^\s\"'`,;&|<>(){}\[\]]{1,256})")
+# name=value, name: value, name := value, 'name' => 'value', name=`value`
+# (aligned with up to 32 spaces), --name=value; starts only where a name
+# can start (or at the dashes of a flag).
+ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
+                    r"[\"'`]?[ \t]{0,32}(?::=|=>|[:=])[ \t]{0,32}[\"'`]?" +
+                    _VALUE)
+# --name value (a command-line flag and its value)
+FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--" + _NAME +
+                  r"[ \t]{1,4}[\"']?(?!-)" + _VALUE)
+# <password>value</password> (Maven settings.xml and other XML)
+XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
+                      r"[ \t]{0,8}</(?P=tag)[ \t]{0,4}>")
+# <add key="DbPassword" value="..."/>, <input name="password" value="...">,
+# <property name="db.password" value="..."/>
+XML_ATTR = re.compile(r"(?i)\b(?:name|key|id|property)[ \t]{0,4}=[ \t]{0,4}"
+                      r"[\"']" + _NAME + r"[\"'][^<>]{0,200}?\bvalue"
+                      r"[ \t]{0,4}=[ \t]{0,4}[\"']" + _VALUE + r"[\"']")
+
+# Words after a secret word that make the name describe the secret rather
+# than hold it: token_expires_at, secret_id, token-refresh, password_hash.
+META_WORDS = frozenset((
+    "id", "ids", "at", "on", "ts", "time", "date", "timestamp", "expires",
+    "expiry", "exp", "expiration", "issued", "ttl", "age", "lifetime",
+    "count", "len", "length", "size", "max", "min", "limit", "name",
+    "names", "type", "kind", "url", "uri", "endpoint", "host", "file",
+    "path", "dir", "env", "var", "ref", "refresh", "rotation", "rotated",
+    "reset", "sha", "hash", "digest", "fingerprint", "checksum", "prefix",
+    "suffix", "hint", "format", "policy", "version", "rev", "commit",
+    "header", "field", "param", "scope", "scopes", "issuer", "label",
+    "changed", "created", "updated", "last", "mode", "rule", "rules",
+    "flow", "store", "backend", "provider", "source", "status", "state",
+    "error", "fix", "test", "tests", "doc", "docs", "uuid", "index"))
+_HEX = re.compile(r"[0-9a-fA-F]+")
+_UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+# ISO 8601 dates and times: 2026-11-27, 2026-11-27T10:37:22Z,
+# 2026-11-27T10:00+01:00, 20261127T103722Z
+_ISO_TIME = re.compile(r"\d{4}-?\d{2}-?\d{2}(?:[T_ ]\d{2}(?::?\d{2}){0,2}"
+                       r"(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?",
+                       re.I)
+
+
+def meta_name(after):
+    """Do the words after the secret word (``_expires_at``, ``-refresh``)
+    say the name is about the secret rather than the secret itself?"""
+    return any(w.lower() in META_WORDS
+               for w in re.split(r"[_.\-]", after) if w)
+
+
+def assigned_secret(after, value):
+    """Is ``value``, assigned to a secret-like name whose words after the
+    secret word are ``after``, a secret? A random-looking value
+    (:func:`random_value`), unless it is a hex string (a SHA, a hash) or a
+    UUID and the name describes the secret (:func:`meta_name`):
+    ``password: Q7x...`` and ``api_key: <uuid>`` are, ``secret_id: <uuid>``
+    and ``fix token-refresh: <sha>`` are not."""
+    if not random_value(value):
+        return False
+    if _HEX.fullmatch(value) or _UUID.fullmatch(value):
+        return not meta_name(after)
+    return True
+
+
 # Two body lines of a PEM (64 per line) or OpenSSH (70) key, alone.
 _KEY_LINE = r"[ \t]*(?:[A-Za-z0-9+/]{70}|[A-Za-z0-9+/]{64})[ \t]*"
 KEY_PAIR = re.compile(r"(?m)^" + _KEY_LINE + r"\r?\n" + _KEY_LINE + r"$")
@@ -176,6 +249,11 @@ def _key_pair(t, m):
     return True
 
 
+def _assigned(rxs, t):
+    return [m.span("v") + ("password",) for rx in rxs for m in rx.finditer(t)
+            if assigned_secret(m.group("after"), m.group("v"))]
+
+
 def extra(t):
     """``[(start, end, kind)]`` found by the context rules (unsorted)."""
     out = []
@@ -196,9 +274,11 @@ def extra(t):
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
-    if "=" in t or ":" in t:
-        out += [m.span(1) + ("password",) for m in ASSIGN.finditer(t)
-                if random_value(m.group(1))]
+    rxs = ((ASSIGN,) if "=" in t or ":" in t else ()) + \
+        ((FLAG,) if "--" in t else ()) + \
+        ((XML_ELEM, XML_ATTR) if "<" in t else ())
+    if rxs:
+        out += _assigned(rxs, t)
     out += [m.span() + ("private key",) for m in KEY_PAIR.finditer(t)
             if _key_pair(t, m)]
     return out

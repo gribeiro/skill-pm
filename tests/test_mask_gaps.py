@@ -226,6 +226,76 @@ class NotOverMasked(unittest.TestCase):
                 self.assertFalse(mask_rules.random_value(v))
 
 
+PW = "pass" + "word"
+
+
+def _assign_cases():
+    """(text, secret or None): one table for the password forms that
+    must be masked and the ordinary values after a secret-like name that
+    must be kept (qa-bug-password-forms-not-masked and
+    qa-bug-overmask-values-after-secret-names together)."""
+    v = rand("assign-table", 24)
+    sha = rand("sha-table", 40, HEX)
+    uuid = "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"
+    masked = [
+        "DB_" + PW.upper() + "=" + v, "mysql --" + PW + "=" + v + " -h db",
+        "mysql --" + PW + " " + v + " -h db", "DB_PASS=" + v,
+        "MYSQL_PASS=" + v, "smtp_pass: " + v,
+        "<" + PW + ">" + v + "</" + PW + ">",
+        "<add key=\"Db" + PW.capitalize() + "\" value=\"" + v + "\" />",
+        "<input type=\"" + PW + "\" name=\"" + PW + "\" value=\"" + v +
+        "\">",
+        "'" + PW + "' => '" + v + "'", PW + " => " + v,
+        PW + " := \"" + v + "\"", PW + "=`" + v + "`",
+        PW + ":     " + v, PW + ":\t\t" + v,
+        "pass" + "phrase=" + v, "signing_key=" + v, "encryption_key=" + v,
+        "master_key=" + v, "private-key=" + v, "--api-key " + v,
+        "client_" + "secret: " + v, "tok" + "en: " + sha,
+        "api_key: " + uuid, "refresh_tok" + "en=" + sha,
+        "sec" + "ret_key = \"" + v + "\"",
+    ]
+    kept = [
+        "tok" + "en_expires_at: 2026-11-27T10:37:22Z",
+        "tok" + "en_issued_at=2026-11-27T10:00+01:00",
+        "fix tok" + "en-refresh: " + sha[:12], "sec" + "ret_id: " + uuid,
+        "tok" + "en_sha: " + sha, PW + "_hash=" + sha,
+        PW + "_changed: 2026-11-27", "tok" + "en_count=1234567",
+        "max_tok" + "ens: 200000", "PM_DB=/tmp/x CHECK_JOBS=4",
+        PW.upper() + "=${DB_PASS}", "--" + PW + "-file /run/secrets/db",
+        "--" + PW + " --verbose", "bypass=" + v, "compass: " + v,
+        "Tests pass: 12/12 and the first pass: rewrote the parser",
+        "<" + PW + ">${DB_PASS}</" + PW + ">",
+        "<" + PW + "-policy>MinLength12</" + PW + "-policy>",
+        "tok" + "en: " + sha[:12], "sec" + "retName: web-tls-cert-2026",
+        PW + " => see the vault", "Reset the " + PW + " flow.",
+    ]
+    return [(t, v if v in t else (sha if sha in t else uuid))
+            for t in masked] + [(t, None) for t in kept]
+
+
+class AssignmentTable(unittest.TestCase):
+    def test_table(self):
+        for text, secret in _assign_cases():
+            with self.subTest(text=text):
+                out = text_mask.mask_text(text)
+                if secret is None:
+                    self.assertEqual(out, text)
+                    self.assertEqual(text_mask.kinds(text), [])
+                else:
+                    self.assertNotIn(secret, out)
+                    self.assertNotIn(secret[:12], out)
+                    self.assertIn("[masked]", out)
+                    self.assertNotIn(secret, str(tm.mask(text)))
+
+    def test_meta_names(self):
+        self.assertTrue(mask_rules.meta_name("_expires_at"))
+        self.assertTrue(mask_rules.meta_name("-refresh"))
+        self.assertFalse(mask_rules.meta_name(""))
+        self.assertFalse(mask_rules.meta_name("_key"))
+        self.assertFalse(mask_rules.random_value("2026-11-27T10:37:22Z"))
+        self.assertFalse(mask_rules.random_value("3f2a9c1e7b4d"))
+
+
 class Evasion(unittest.TestCase):
     """A key split by invisible characters or escapes is still masked;
     the span masked is the one in the original text."""
