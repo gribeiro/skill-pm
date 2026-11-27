@@ -11,6 +11,8 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
+from pmtool import text_mask
+
 STATUSES = ("backlog", "in_progress", "review", "blocked", "done")
 PRIORITIES = ("P0", "P1", "P2")
 OWNERS = ("pm", "worker", "you")
@@ -499,6 +501,9 @@ _on_log = None
 
 
 def _log(conn, project, kind, task_id=None, data=None):
+    # Secrets are masked in every event's data, whoever wrote it
+    # (pmtool/text_mask.py): events are history and reach the Activity feed.
+    data = text_mask.event_data(conn, data)
     cur = conn.execute(
         "INSERT INTO events (ts, project, task_id, kind, data)"
         " VALUES (?, ?, ?, ?, ?)",
@@ -666,13 +671,17 @@ def check_worker_model(value, conn=None):
     return value
 
 
-def upsert_project(conn, name, source=None, **fields):
+def upsert_project(conn, name, source=None, writer=None, **fields):
     """Create or update a project. ``source`` (e.g. ``"local-board"``),
-    when given, is recorded in the ``project`` event."""
+    when given, is recorded in the ``project`` event. ``writer``: who
+    wrote the text fields (see :mod:`pmtool.text_mask`; None: an agent,
+    masked)."""
     unknown = set(fields) - set(PROJECT_FIELDS)
     if unknown:
         raise ValueError("unknown project field(s): %s"
                          % ", ".join(sorted(unknown)))
+    text_mask.prepare_fields(conn, writer, fields,
+                             ("goal", "conventions", "test_cmd"))
     if not name or not str(name).strip():
         raise ValueError("project name must not be empty")
     for k in BOOL_PROJECT_FIELDS:
@@ -735,12 +744,15 @@ def rename_project(conn, old, new, paths=()):
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
              owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
-             source=None, via=None):
+             source=None, via=None, writer=None):
     """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
     is recorded in the ``task_add`` event; so is ``via``, the event kind
     logged with it that tells the same step (``"triage_accept"``), so the
-    Activity feed shows one row for the two."""
+    Activity feed shows one row for the two. ``writer``: who wrote the
+    title and detail (:mod:`pmtool.text_mask`; None: an agent, masked)."""
     slug = _clean_slug(slug)
+    title = text_mask.prepare(conn, writer, title)
+    detail = text_mask.prepare(conn, writer, detail)
     labels = clean_labels(labels)
     _check_enum("priority", priority)
     _check_enum("owner", owner)
@@ -819,17 +831,21 @@ def list_tasks(conn, project=None, status=None, labels=None):
 
 
 def update_task(conn, project, slug, on_change=None, log_extra=None,
-                **fields):
+                writer=None, **fields):
     """Change a task's fields and log its status/update event.
     ``on_change(conn, task_id, changes)``: called inside the same
     transaction when something changed (``changes``: ``{field: {old,
     new}}``), e.g. to log a second event that must commit with the edit.
     ``log_extra``: keys added to the status/update event's data (e.g.
-    ``via: "board_edit"`` when a board edit logs its own event next)."""
+    ``via: "board_edit"`` when a board edit logs its own event next).
+    ``writer``: who wrote the title, detail and notes
+    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
     unknown = set(fields) - set(TASK_FIELDS)
     if unknown:
         raise ValueError("unknown task field(s): %s"
                          % ", ".join(sorted(unknown)))
+    text_mask.prepare_fields(conn, writer, fields,
+                             ("title", "detail", "notes"))
     for k in ("status", "priority", "owner"):
         if k in fields:
             _check_enum(k, fields[k])
@@ -1049,8 +1065,11 @@ def sprint_scope(conn, project, sprint=None):
     return _require_sprint(conn, project, sprint)["name"]
 
 
-def add_sprint(conn, project, name, goal="", position=None):
+def add_sprint(conn, project, name, goal="", position=None, writer=None):
+    """Add a planned sprint. ``writer``: who wrote the goal
+    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
     name = _clean_sprint_name(name)
+    goal = text_mask.prepare(conn, writer, goal)
     if get_project(conn, project) is None:
         raise ValueError("unknown project %r" % (project,))
     if get_sprint(conn, project, name) is not None:

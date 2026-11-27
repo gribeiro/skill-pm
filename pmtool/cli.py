@@ -31,7 +31,8 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import archive, db, gitops, ranking, relations, triage
+from pmtool import (archive, db, gitops, ranking, relations, text_mask,
+                    triage)
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -319,7 +320,11 @@ def cmd_project_set(ctx, args):
         v = getattr(args, k, None)
         if v is not None:
             fields[k] = v
-    row = _project_out(db.upsert_project(ctx.conn, ctx.project, **fields))
+    writer = text_mask.cli_writer()
+    row = _project_out(db.upsert_project(ctx.conn, ctx.project,
+                                         writer=writer, **fields))
+    text_mask.cli_warn(writer, *[v for v in fields.values()
+                                 if isinstance(v, str)])
     from pmtool import qa
     if (args.qa, args.qa_squad, args.qa_scope) != (None, None, None):
         row["qa"] = qa.configure(ctx.conn, ctx.project, enabled=args.qa,
@@ -419,10 +424,13 @@ def cmd_task_add(ctx, args):
         f = task_templates.apply(task_templates.get(args.template, ctx.repo),
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
+    writer = text_mask.cli_writer()
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
                     owner=f["owner"], depends_on=deps, sprint=sprint,
-                    squad=_squad_opt(args.squad), labels=f["labels"])
+                    squad=_squad_opt(args.squad), labels=f["labels"],
+                    writer=writer)
+    text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
                                  args.parent)
@@ -499,8 +507,12 @@ def cmd_task_move(ctx, args):
         fields["notes"] = args.note
     elif args.append_note is not None:
         fields["notes"] = _appended(t["notes"], args.append_note)
-    t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
-    _note(ctx, t, args.note if args.note is not None else args.append_note)
+    writer = text_mask.cli_writer()
+    t = db.update_task(ctx.conn, ctx.project, t["slug"], writer=writer,
+                       **fields)
+    note = args.note if args.note is not None else args.append_note
+    _note(ctx, t, note)
+    text_mask.cli_warn(writer, note)
     return t, "moved " + fmt_task(t, status=True)
 
 
@@ -540,7 +552,11 @@ def cmd_task_update(ctx, args):
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
                                  _squad_opt(args.parent))
     if fields:
-        t = db.update_task(ctx.conn, ctx.project, t["slug"], **fields)
+        writer = text_mask.cli_writer()
+        t = db.update_task(ctx.conn, ctx.project, t["slug"], writer=writer,
+                           **fields)
+        text_mask.cli_warn(writer, args.title, args.detail, args.notes,
+                           args.append_notes)
     text = "updated " + fmt_task(t, status=True, sprint=True)
     if place:  # the manual order (pmtool/ranking.py)
         t = ranking.move(ctx.conn, ctx.project, [t["slug"]],
@@ -688,7 +704,10 @@ def _pick_sprint(ctx, name):
 def cmd_sprint_add(ctx, args):
     if db.get_project(ctx.conn, ctx.project) is None:
         db.upsert_project(ctx.conn, ctx.project)
-    s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "")
+    writer = text_mask.cli_writer()
+    s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "",
+                      writer=writer)
+    text_mask.cli_warn(writer, args.goal)
     # "added Sprint 9", not "added sprint Sprint 9"; "added sprint S2".
     from pmtool.sprint_label import sprint_label
     return s, "added " + _fmt_sprint_head(s, sprint_label(s["name"], lower=True))

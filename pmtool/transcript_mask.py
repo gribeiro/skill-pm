@@ -10,6 +10,9 @@ process (the board's transcript API, ``pm run transcript``, the archive,
   Google API keys (``AIza...``), JWTs (``eyJ...``.``...``) and private
   key blocks (PEM of any key type, OpenSSH, PGP), from the BEGIN line to
   the END line or the end of the text;
+* key material with no BEGIN line: base64-only lines that end with an END
+  line, or three or more of them shaped like a key body (see
+  :data:`KEY_BLOCK`);
 * the credentials of ``Bearer ...``, ``Authorization:``, ``x-api-key:`` and
   similar headers;
 * the value of ``KEY=VALUE`` (env style, no spaces around ``=``),
@@ -54,16 +57,58 @@ _PEM_NAME = r"[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
 PEM_BEGIN = re.compile(r"-----BEGIN " + _PEM_NAME)
 PEM_END = re.compile(r"-----END " + _PEM_NAME)
 
-_TOKENS = re.compile(
-    r"\bsk-[A-Za-z0-9][A-Za-z0-9_\-]{15,}"
-    r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"
-    r"|\bgithub_pat_[A-Za-z0-9_]{20,}"
-    r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
-    r"|\bxox[abposr]-[A-Za-z0-9-]{10,}"
-    r"|\bAIza[0-9A-Za-z_\-]{35}"
-    r"|\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)?"
-    r"|-----BEGIN " + _PEM_NAME + r".*?(?:-----END " + _PEM_NAME + r"|\Z)",
-    re.S)
+# (kind, pattern) of the token rules; :mod:`pmtool.text_mask` names the
+# kind of what it finds.
+TOKEN_KINDS = (
+    ("API key", r"\bsk-[A-Za-z0-9][A-Za-z0-9_\-]{15,}"),
+    ("GitHub token", r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"
+                     r"|\bgithub_pat_[A-Za-z0-9_]{20,}"),
+    ("AWS key id", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+    ("Google API key", r"\bAIza[0-9A-Za-z_\-]{35}"),
+    ("JWT", r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
+            r"(?:\.[A-Za-z0-9_\-]*)?"),
+    ("private key", r"-----BEGIN " + _PEM_NAME + r".*?(?:-----END " +
+                    _PEM_NAME + r"|\Z)"),
+)
+_TOKENS = re.compile("|".join(p for _, p in TOKEN_KINDS), re.S)
+
+# Key material with no BEGIN line in the same text (``tail -5 key.pem``):
+# three or more runs of nothing but base64, 40-100 characters each and
+# two of them 60+ long (PEM, OpenSSH and PGP bodies are 64-70 per line),
+# one per line or joined by spaces, with upper and lower case, digits and
+# ``+`` or ``/`` (see :func:`key_block`); or base64-only lines that end
+# with an END line.
+_B64_WORD = r"[A-Za-z0-9+/]{40,100}={0,2}"
+_B64_TAIL = r"[ \t]*[A-Za-z0-9+/]{1,100}={0,2}[ \t]*"
+KEY_BLOCK = re.compile(
+    r"(?m)(?<!\S)(?:" + _B64_WORD + r"\s+){2,}"
+    r"(?:[A-Za-z0-9+/]{16,100}={0,2}|[A-Za-z0-9+/]{1,15}={1,2})(?!\S)"
+    r"|^(?:[ \t]*[A-Za-z0-9+/]{16,100}={0,2}[ \t]*\r?\n)*"
+    r"(?:" + _B64_TAIL + r"\r?\n)?[ \t]*-----END " + _PEM_NAME)
+_LONG_B64 = re.compile(r"(?<!\S)[A-Za-z0-9+/]{60,}")
+
+
+def key_block(m):
+    """Is the :data:`KEY_BLOCK` match ``m`` key material?"""
+    s = m.group(0)
+    if "-----END " in s:
+        return True
+    # The body of a certificate or public key, between its own BEGIN and
+    # END lines, is not a secret.
+    t = m.string
+    after = t[m.end():m.end() + 80].lstrip("\r\n \t")
+    if after.startswith("-----END ") and not PEM_END.match(after):
+        return False
+    head = t[max(0, m.start() - 200):m.start()].rstrip("\r\n \t")
+    begin = head.rfind("-----BEGIN ")
+    if begin != -1 and "\n" not in head[begin:] and \
+            not PEM_BEGIN.match(head, begin):
+        return False
+    return bool(len(_LONG_B64.findall(s)) >= 2 and re.search(r"[A-Z]", s)
+                and re.search(r"[a-z]", s) and re.search(r"[0-9]", s)
+                and re.search(r"[+/]", s))
+
 
 # A header name, then ':' or '=', then its value (a scheme word such as
 # Basic plus a credential, or one token).
@@ -111,6 +156,7 @@ def _found(t, keys):
     """Spans of ``t`` to mask (unsorted, may overlap)."""
     out = _key_spans(t, keys) if keys else []
     out += [m.span() for m in _TOKENS.finditer(t)]
+    out += [m.span() for m in KEY_BLOCK.finditer(t) if key_block(m)]
     out += [m.span(3) for m in _HEADER.finditer(t) if not _safe(m.group(3))]
     out += [m.span(2) for m in _BEARER.finditer(t)]
     out += [(m.start(2), m.end(3)) for m in _ENV.finditer(t)

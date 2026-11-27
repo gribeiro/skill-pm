@@ -8,7 +8,7 @@ show each review verdict (``pm run finish --verdict``) as the PM's entry
 without storing it twice.
 """
 
-from pmtool import comments, db, runs
+from pmtool import comments, db, runs, text_mask
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project, require_task
 
@@ -75,7 +75,7 @@ def add_comment(req):
     project, slug = req.params["project"], req.params["slug"]
     require_task(req.conn, project, slug)
     c = comments.add_comment(req.conn, project, slug, _body(req),
-                             author="you")
+                             author="you", writer=text_mask.USER)
     return 201, c, {}
 
 
@@ -85,7 +85,7 @@ def add_comment(req):
 def edit_comment(req):
     c = _own(req)
     return comments.edit_comment(req.conn, req.params["project"], c["id"],
-                                 _body(req))
+                                 _body(req), writer=text_mask.USER)
 
 
 @route("DELETE", "comments/<project>/<slug>/<id>", doc="""delete your own
