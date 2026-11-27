@@ -13,8 +13,8 @@
 | Module | First run on 41ed064 | After this pass |
 | --- | --- | --- |
 | `test_cli_sprint9.py` | 61 tests, OK, 170 s | unchanged (no edits needed) |
-| `test_cli_sprint10.py` | 46 tests, OK, 223 s (no expectedFailure left: all three Sprint 10 markers were removed by qa-s10-report) | S10_RESULT |
-| `test_cli_sprint11.py` (new) | - | S11_RESULT |
+| `test_cli_sprint10.py` | 46 tests, OK, 223 s (no expectedFailure left: all three Sprint 10 markers were removed by qa-s10-report) | 46 tests, OK, 369 s (with the badge assertions added; under load) |
+| `test_cli_sprint11.py` (new) | 35 tests: 1 test-side failure (the old-route scan found this report quoting the routes; QA's own files now left out) | 35 tests, OK (expected failures=1: qa-bug-inbox-sprint-change-wording), 201 s |
 
 - How: every check runs the worktree's `bin/pm` in a subprocess with a
   throwaway `PM_DB`, `PM_HOME` and `HOME` and throwaway git repos (the
