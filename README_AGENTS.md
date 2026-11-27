@@ -18,6 +18,7 @@ This file is for agents (the PM, squad leads, workers, the request assistant) an
   - [Renaming a project](#renaming-a-project)
   - [Sprints](#sprints)
   - [Milestones](#milestones)
+  - [Knowledge base](#knowledge-base)
   - [QA](#qa)
   - [Triage](#triage)
   - [Runs and stats](#runs-and-stats)
@@ -255,6 +256,30 @@ A milestone (the idea of Linear's project milestones) names a goal that takes se
 | `pm milestone update NAME [--name NEW] [--goal G] [--target DATE\|-]` | rename it or change its goal or target (`-` clears it) |
 
 Progress counts the tasks in the milestone's sprints as `pm stats` does (a task closed as a duplicate is left out, reported as `duplicates`) and its sprints closed of total, e.g. "Launch (open): 2 of 4 sprints closed, 31 of 58 tasks done (53%); target 2026-12-15, in 18 days". `pm status` shows that line for the milestone of the sprint in scope (else the active sprint), and `--json` has it as `milestone` (`null` when there is none); `pm sprint list --json` gives each sprint `milestone` (a name or `null`) and adds `milestones`. A milestone's JSON is `{id, project, name, goal, target, status, position, created, updated, closed}`, plus `sprints`, `sprint_counts`, `tasks` (`{done, total, duplicates}`), `ratio`, `days_left` and `overdue` where progress is shown. See [Storage](#storage).
+
+### Knowledge base
+
+`pm kb` is the project's knowledge base: shared knowledge for agents, readable by the user. A **problem** entry is something that keeps coming back, with its diagnosis and the ordered record of every attempt to fix it (the change, why, what it should do, what it did, who did it where), failed attempts included; a **page** is a plain wiki page (how the project works, a convention). It is the built-in plugin `kb`, on by default: `pm plugin disable kb --this-project` turns it off for one project (its entries are kept), and then every `pm kb` command fails with "the knowledge base is off: ..." (exit 2), as it does under `--no-plugins`. The design, and the paper it follows, are in [`docs/kb/design.md`](docs/kb/design.md).
+
+| command | does |
+|---|---|
+| `pm kb add SLUG TITLE [--kind problem\|page] [--summary S] [--body B] [--tag T]... [--link TASK]...` | add an entry; `--summary` is a problem's diagnosis, `--body` a page's text |
+| `pm kb attempt ENTRY --change C [--rationale R] [--predicted P] [--file PATH]... [--outcome STATUS [--observed O]]` | append an attempt (numbered 1, 2, ...); write `--predicted` before checking |
+| `pm kb edit ENTRY [--title T] [--summary S] [--body B] [--kind K] [--tag T]... [--untag T]...` | change an entry (never its attempts); recorded with before and after |
+| `pm kb export [ENTRY...] [--history] [--out FILE]` | entries as Markdown (all live entries if none given) |
+| `pm kb link ENTRY TASK` / `pm kb unlink ENTRY TASK` | link an entry to a task of the project, or remove the link |
+| `pm kb list [--kind K] [--tag T] [--task SLUG] [--removed]` | entries, most recently updated first, with attempt counts by outcome |
+| `pm kb outcome ENTRY ATTEMPT STATUS [--observed O] [--correct]` | record what an attempt did: `worked`, `failed`, `mixed` or `unknown`, once; `--correct` adds a correction and keeps the first |
+| `pm kb remove ENTRY [--purge]` / `pm kb restore ENTRY` | you only: hide an entry (undo with `restore`); `--purge` deletes a removed entry and its history for good |
+| `pm kb search WORD... [--kind K] [--limit N]` | plain-text search (every word must match) over titles, slugs, tags, summaries, pages and attempts, best first |
+| `pm kb show ENTRY [--history]` | an entry with every attempt and outcome, as Markdown; `--history` adds every add, edit, link and removal |
+
+- **Append-only.** Nothing changes an attempt's change, rationale, prediction or files once written, and an outcome is recorded once; `pm kb outcome ... --correct` adds a new outcome that names the one it corrects, and both are shown. Agents add and edit entries without approval; removing, restoring and purging are yours (an agent gets "removing an entry is the user's action").
+- **Provenance**, on every attempt, outcome and change: `writer` (`user` or `agent`, decided as for all `pm` writes), `author` (`--author`: `pm`, `worker`, `lead`, `assistant`, `qa`, `agent`; `you` for the user only), `host` (`terminal`, `claude-code`, `codex`, `antigravity`, `pm-agent`, `script`, from the environment), `task`, `run` and `model` (`--task`, `--run`, `--model`, defaulting to `PM_WORKER_TASK`, `PM_WORKER_RUN`, `PM_WORKER_MODEL` in a worker run; the task and run must exist) and `commit` (`--commit SHA\|REF`). Every writing command takes these options.
+- **Text.** `--summary`, `--body`, `--change`, `--rationale`, `--predicted` and `--observed` read a file with `@PATH` (`@-`: standard input). What agents write is masked for secrets; what you type is stored as typed, with a warning. Slugs, tags, files and task links that look like a secret are refused.
+- **For agents.** Search before changing something that failed before (`pm kb search`); add an attempt to the entry whose diagnosis explains the problem, or a new entry when none does; write the prediction before you check; record the outcome with its evidence (the test command and result) even when it failed; don't repeat a failed attempt without new evidence.
+- **JSON.** An entry in `list` is `{slug, kind, title, summary, tags, tasks, attempts, counts, latest, removed, created, updated}` (`attempts`: how many; `counts`: `{worked, failed, mixed, unknown, pending}` by current outcome; `latest`: `{seq, status}` of the last attempt or `null`); `list` returns `{project, entries}`. `show` and `add`/`edit`/`remove`/`restore` return the entry with `body`, `created_by` (a provenance), `attempts` as a list and, with `--history`, `history` (`[{id, action, before, after, provenance, created}]`; `edit` adds `changed`). An attempt (`attempt`, `outcome`, and each of `show`'s `attempts`) is `{seq, change, rationale, predicted, files, provenance, created, outcome, outcomes}` (`attempt` and `outcome` add `entry`), where `outcome` is the current one or `null` and `outcomes` all of them, oldest first, each `{id, status, observed, corrects, provenance, created}`. A provenance is `{writer, author, host, task, run, model, commit}`. `search` returns `{project, query, results}`: list entries plus `score`, `matched` (field names) and `snippet`. `link`/`unlink` return `{entry, task, linked}`, `remove --purge` `{entry, purged, attempts}`, `export` `{project, markdown, path}`.
+- **Events**: `kb_add`, `kb_edit` (with `before` and `after`), `kb_attempt`, `kb_outcome`, `kb_link`, `kb_unlink`, `kb_remove`, `kb_restore`, `kb_purge`, project-wide (no task id), each with `entry`, `author` and `writer`.
 
 ### QA
 
@@ -609,7 +634,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/build` | `{build, disk, stale}`: the code this server started with, the code on disk now, and whether they differ (see [Live updates](#live-updates-and-a-stale-server)) |
 | `GET /api/plugins` | the installed [plugins](#plugins) (name, version, origin, enabled, status, error), the board modules and stylesheets of the mounted ones, and `reserved_keys` (`{keys, go_keys}`: the board's own keys) |
 | `PUT /api/plugins/<name>` | `{enabled: bool}`: turn an installed plugin on or off (Settings > Plugins; loopback clients only; adding one is `pm plugin add`) |
-| `GET /api/x/<plugin>/...` / `POST ...` / `PUT ...` | a mounted plugin's own routes, up to 6 segments after its name (the built-in `gitlinks` and `burnup` routes have rows of their own); writes from loopback clients only |
+| `GET /api/x/<plugin>/...` / `POST ...` / `PUT ...` | a mounted plugin's own routes, up to 6 segments after its name (the built-in `gitlinks`, `kb` and `burnup` routes have rows of their own); writes from loopback clients only |
 | `GET /api/x/gitlinks/<project>` | (built-in plugin `gitlinks`) the cards' git chips: `tasks` maps a slug to `{merged, into}` or `{commits, branch}`; `available` and `reason` say whether the repository was found |
 | `GET /api/x/gitlinks/<project>/<slug>` | (built-in plugin `gitlinks`) a task's `branch`, `state` (`branch`, `merged`, `none`), `ahead`/`behind`, `commits`, `diff`, `merge` and `diff_command` (read-only git) |
 | `POST /api/tasks/batch` | `{project, slugs, changes}` (at most 200 slugs; `changes`: `status`, `priority`, `owner`, `sprint`, `labels_add`, `labels_remove`): each task as the single edit, not all-or-nothing; `{batch, updated, refused: [{slug, error}]}`; its `board_edit` events share the `batch` id |
@@ -619,6 +644,8 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/comments/<project>/<slug>` | `{body}`: comment as `you` (the board can't pick another author); 201 and the comment. Empty or over 16 KiB: 400 |
 | `PUT /api/comments/<project>/<slug>/<id>` / `DELETE ...` | edit (`{body}`) / delete one of your own comments; the PM's or a worker's: 403 |
 | `GET /api/comments/<project>?author=&since=` | every comment of the project (`since`: an event id), with `latest_event_id` |
+| `GET /api/x/kb/<project>?q=&kind=&tag=&task=&removed=&limit=` | (built-in plugin `kb`) the knowledge base's entries as `pm kb list --json` gives them (`{project, entries}`), or with `q=` as `pm kb search --json` (`{project, query, results}`); off for the project or unknown: 404 |
+| `GET /api/x/kb/<project>/<slug>?history=&markdown=` | (built-in plugin `kb`) one entry as `pm kb show --json` gives it (`history=1` adds `history`, `markdown=1` adds `markdown`) |
 | `GET /api/x/burnup?project=&sprint=` | (built-in plugin `burnup`) the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `GET /api/views/<project>` / `POST ...` | the project's saved views (`{project, views, builtin}`) / save one: `{name, definition, position?}`, 201 and the view; a taken or built-in name: 400 with `field` |
 | `PUT /api/views/<project>/<id>` / `DELETE ...` / `PUT /api/views/<project>/order` | change a view's `name`, `definition` or `position` / delete it / `{ids}`: reorder |
@@ -785,7 +812,7 @@ A per-project option, off by default (the `/pm` skill turns it on for goals of m
 
 ## Storage
 
-All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own.
+All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own. Migration v12 added the [knowledge base](#knowledge-base)'s tables (`kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history`; [`docs/kb/design.md`](docs/kb/design.md)).
 
 ## Development
 
@@ -811,5 +838,6 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
 - `docs/storage.md`: the v7 tables and the module and functions each board feature uses (current, unlike the records above).
+- `docs/kb/design.md`: the knowledge base (`pm kb`): what the Self-Improvement Memory paper found, the data model, provenance and masking, what is not done and how to evaluate it (current).
 - `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points), `authoring.md` (how to write one) and `core-wiring.md` (the plugin board's core wiring).
 - `docs/design/`: the board's visual direction: `direction.md` (what the design is and why, the token system, component rules) and `shots/` (before and after screenshots).

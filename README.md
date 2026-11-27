@@ -24,6 +24,7 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
 - **QA at sprint end:** with `pm project set --qa`, a permanent QA squad tests what each sprint delivered and files the bugs it finds.
+- **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: recurring problems with every attempt, why it was tried, what it should do and what it did (failures too), plus plain wiki pages you can read and edit.
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.
 - **Secret masking:** API keys, tokens and passwords that agents write are masked before they are stored.
 - **Antigravity support:** the same skill and board work in Antigravity as in Claude Code.
@@ -88,6 +89,7 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [`skills/pm/SKILL.md`](skills/pm/SKILL.md): how the PM behaves (the source of truth).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to add a feature without touching shared files.
 - [`docs/storage.md`](docs/storage.md): the database tables and the functions each board feature uses.
+- [`docs/kb/design.md`](docs/kb/design.md): the knowledge base's design and the paper behind it.
 - [`docs/plugins/`](docs/plugins/): the plugin system: `design.md`, `authoring.md` (how to write one) and `core-wiring.md`.
 - [`docs/design/direction.md`](docs/design/direction.md): the board's visual direction.
 - [`docs/qa/checklist.md`](docs/qa/checklist.md): what QA checks at the end of a sprint.
