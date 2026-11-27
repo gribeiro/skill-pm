@@ -13,25 +13,27 @@
 .card .move { margin-left: auto; font-family: var(--font-body); font-size: var(--text-xs); line-height: 1.2; padding: 3px var(--space-2); min-height: 26px; color: var(--muted); background: none; }
 .card .move:hover, .card .move[aria-expanded="true"] { color: var(--fg); border-color: var(--border-hover); background: var(--lane); }
 .card:focus-within .move { color: var(--fg); }
-/* Menus (Move, the quick pickers, the card menu): elevation 3. */
+/* Menus (Move, the quick pickers, the card menu, Display): the box, rows
+   and heading are the shared menu look in 003-overlays.css; this places
+   them. */
 /* contrast: muted on card ui: --border-hover, hovered controls, menu and toast outline */
-.move-menu { position: fixed; z-index: var(--z-menu); min-width: 160px; display: flex; flex-direction: column; padding: var(--space-1); background: var(--card); color: var(--fg); border: var(--border-width) solid var(--muted); border-radius: var(--radius); box-shadow: var(--shadow-3); }
-.move-head { font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); padding: var(--space-1) var(--space-2) var(--space-0); }
-.move-item { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: var(--radius-sm); min-height: 32px; }
-.move-item:hover, .move-item:focus { background: var(--accent-soft); outline: none; }
-.move-item:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.move-menu { position: fixed; z-index: var(--z-menu); min-width: 176px; display: flex; flex-direction: column; gap: 1px; }
+.move-item { font-size: var(--text-sm); }
 @media (max-width: 640px), (pointer: coarse) {
   .card .move { min-height: 40px; min-width: 56px; font-size: 13px; }
   .move-item { min-height: 44px; font-size: 14px; }
 }
-dialog#shortcuts { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-4); }
-dialog#shortcuts::backdrop { background: var(--backdrop); }
-.shortcuts { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1-5); }
-.shortcuts .sheet-head { margin-bottom: var(--space-1); }
-.shortcuts h3 { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); margin: var(--space-2) 0 var(--space-0); }
-.keys { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: var(--space-1-5) 14px; margin: 0; font-size: var(--text-sm); }
+/* Keyboard shortcuts: a centred dialog (003-overlays.css), sections in the
+   panel title style, keys in a column. */
+/* contrast: fg on lane text: keys (kbd) */
+/* contrast: border on lane ui: the key's lower edge */
+dialog#shortcuts { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.shortcuts { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.shortcuts .sheet-head { margin-bottom: 0; }
+.shortcuts h3 { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); margin: var(--space-2) 0 0; padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); }
+.keys { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); align-items: baseline; }
 .keys dt { white-space: nowrap; }
 .keys dd { margin: 0; }
-kbd { font-family: var(--font-mono); font-size: var(--text-xs); padding: 1px var(--space-1-5); border: var(--border-width) solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); background: var(--lane); }
-@media (max-width: 480px) { .keys { grid-template-columns: 1fr; gap: 2px; } .keys dd { margin-bottom: 6px; } }
+kbd { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.4; padding: 0 var(--space-1-5); color: var(--fg); border: var(--border-width) solid var(--line); border-bottom-color: var(--border); border-radius: var(--radius-sm); background: var(--lane); white-space: nowrap; }
+@media (max-width: 480px) { .keys { grid-template-columns: 1fr; gap: var(--space-0); } .keys dd { margin-bottom: var(--space-2); color: var(--muted); } }
 
