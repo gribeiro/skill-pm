@@ -4,6 +4,7 @@ The Chrome checks need PM_BROWSER_TESTS=1 (and Chrome); each sets its
 window size first."""
 
 import json
+import os
 import time
 import unittest
 
@@ -12,12 +13,21 @@ from tests.test_board_leftovers_3 import BROWSER, prepare as demo_extras
 from tests.test_board_leftovers_4 import Browser
 
 read = board_files.read
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SHOWN = "(s => { const n = document.querySelector(s); return !!n && n.getClientRects().length > 0; })(%s)"
 RECT = "(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })(%s)"
 
 
 # ------------------------------------------------------------ Simple view and hidden controls
+
+class TestSimpleViewDecisionsDocumented(unittest.TestCase):
+    def test_direction_md(self):
+        with open(os.path.join(ROOT, "docs", "design", "direction.md"), encoding="utf-8") as f:
+            text = " ".join(f.read().split())
+        self.assertIn("a needs-you card keeps its `--you` left edge", text)
+        self.assertIn("the card's project tag stays hidden", text)
+
 
 class TestSimpleViewAnchorsWired(unittest.TestCase):
     """The popovers whose buttons Simple view hides anchor to (and give focus
@@ -127,6 +137,24 @@ class TestSimpleViewHiddenControlsInChrome(unittest.TestCase):
 
     def on(self):
         return self.b.js("document.documentElement.hasAttribute('data-simple')")
+
+    def test_needs_you_edge_stays_project_tag_hidden(self):
+        """The PM's two Simple view decisions (docs/design/direction.md)."""
+        b = self.b
+        edge = ("(() => { const c = document.querySelector('#board .card.you');"
+                " return c && [getComputedStyle(c).borderLeftWidth, getComputedStyle(c).borderLeftColor,"
+                " getComputedStyle(document.documentElement).getPropertyValue('--you')]; })()")
+        w, color, _ = b.wait(edge)
+        self.assertEqual(w, "3px")
+        b.js("import('/simple-view.js').then(m => m.setSimpleView(false, true))")
+        b.wait("!document.documentElement.hasAttribute('data-simple')")
+        self.assertEqual(b.js(edge)[1], color)  # the same purple as with Simple view off
+        b.js("(() => { const s = document.getElementById('project'); s.value = ''; s.dispatchEvent(new Event('change')); return 1; })()")
+        b.wait("!!document.querySelector('#board .card .proj')")
+        self.assertTrue(self.shown("#board .card .proj"))
+        b.js("import('/simple-view.js').then(m => m.setSimpleView(true, true))")
+        b.wait("document.documentElement.hasAttribute('data-simple')")
+        self.assertFalse(b.js("[...document.querySelectorAll('#board .card .proj')].some(n => n.getClientRects().length)"))
 
 
 if __name__ == "__main__":

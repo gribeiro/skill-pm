@@ -451,7 +451,10 @@ keeps what the table's "Simple view on" rows say; the search row keeps the
 search box, the count and Clear (an active filter stays in sight) and the
 button; main's column keeps the crumb, the sprint strip's head line and the
 lanes, not the needs-you strip, burn-up, sprint updates or the Activity
-rail. Every rule hides by default (`display: none`) and lists what stays, so
+rail. Two choices the PM made: a needs-you card keeps its `--you` left
+edge (the one signal Simple view keeps besides the priority), and under All
+projects the card's project tag stays hidden (the Project picker says which
+projects are shown). Every rule hides by default (`display: none`) and lists what stays, so
 a chip, panel or header button added later is hidden with no change. Its
 button, "Simple view" (`aria-pressed`, key M), is at the end of the search
 row from 1024 px and on a phone (in the Filters disclosure, as a row like
