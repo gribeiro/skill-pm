@@ -340,6 +340,37 @@ class TestInboxWordsAgreeWithTheFeed(unittest.TestCase):
         self.assertEqual(kinds - sampled, set())
 
 
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSprintChangeRendersEveryFeature(unittest.TestCase):
+    """Changing the Sprint picker (or Needs you) runs every feature's render
+    hook, not only the board's: cards selected right after it stay
+    selected at the next full render (bulk-edit.js keyed its selection to
+    the sprint it last rendered)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=30)
+
+    def test_selection_survives_the_next_render(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        picked = b.js("""(() => { const s = document.getElementById('sprint');
+          const o = [...s.options].find(o => o.value === '');  // All sprints
+          s.value = o.value; s.dispatchEvent(new Event('change')); return o.value; })()""")
+        self.assertEqual(picked, "")
+        ids = b.js("""(async () => { const be = await import('/bulk-edit.js');
+          const ids = [...document.querySelectorAll('#board .card')].slice(0, 2).map(n => n.dataset.id);
+          ids.forEach(id => be.toggleCard(id)); return ids; })()""")
+        self.assertEqual(len(ids), 2)
+        b.wait("document.querySelectorAll('#board .card.bulk-selected').length === 2")
+        b.js("import('/core.js').then(c => c.ui.render())")
+        time.sleep(0.2)
+        self.assertEqual(b.js("import('/bulk-edit.js').then(be => be.selectedIds().length)"), 2)
+        self.assertEqual(b.js("document.querySelectorAll('#board .card.bulk-selected').length"), 2)
+        b.js("import('/bulk-edit.js').then(be => be.clearSelection(true))")
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;

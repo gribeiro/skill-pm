@@ -8,3 +8,4 @@
 - Activity feed: `pm gc --apply` (clearing merged tasks' worktrees and branches) gets no row; `pm log` keeps it.
 - Task sheet: its event list leaves out run_transcript events, as it does run_start and run_finish (the Runs table and the Transcript section tell them) (`static/runs.js` isRunEvent).
 - Inbox: a request's events read as in the Activity feed ("The PM assistant filed 2 tasks for request 4", "Request 4 closed as planned", "The PM replied to request 4") instead of the Inbox's own older wording; `inbox_feed.request_update_text()` is feed-rows.js's requestUpdateText() in Python, and a test runs both sides (node) on a sample of every kind the Inbox words and fails when they differ.
+- Board: changing the Sprint picker or Needs you runs every feature's render hook, not only the board's, so cards selected right after it (and an open bulk confirm) are no longer cleared at the next full render (`static/board.js`).
