@@ -14,3 +14,11 @@
   holds typed text a reload would lose, it says "Reloading now loses the
   text you typed." (comment and Ask drafts, kept in sessionStorage, are
   marked `data-draft="kept"` and don't count).
+- `pm inbox --limit` must be at least 1 (0 or a negative number exits 2
+  with "pm: error: --limit must be at least 1", like `GET /api/inbox`'s
+  clamp; `-1` used to drop the last item). The text output agrees with its
+  header line: "Nothing is waiting on you." only when nothing waits; with
+  `--unread` when what waits is read it says "N items wait on you, already
+  read: run pm inbox without --unread to see them."; with `--unread` a
+  section's count is its unread count ("Waiting on you (1 unread):"); and
+  a cut page ends with "More items than shown: raise --limit (now N)."

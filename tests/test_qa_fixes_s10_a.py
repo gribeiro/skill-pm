@@ -444,5 +444,63 @@ class TestReloadButtonOverModals(ChromeCase):
         b.wait("document.getElementById('comment-new').value === 'a comment draft'")
 
 
+# ------------------------------------------------------------ pm inbox
+
+from tests.test_cli import CLITestCase  # noqa: E402
+
+
+class TestInboxLimitAndWaitingLine(CLITestCase):
+    A = ("-p", "demo")
+
+    def setUp(self):
+        super().setUp()
+        for slug in ("r1", "r2"):
+            self.ok(*self.A, "task", "add", slug, slug.upper())
+            self.ok(*self.A, "task", "move", slug, "review")
+
+    def fail_with(self, *argv):
+        rc, out, err = self.run_pm(*argv)
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(err, "pm: error: --limit must be at least 1\n")
+        return out
+
+    def test_limit_must_be_at_least_one(self):
+        for n in ("0", "-1"):
+            self.assertEqual(self.fail_with(*self.A, "inbox", "--limit", n), "")
+            out = self.fail_with("--json", *self.A, "inbox", "--limit", n)
+            self.assertEqual(json.loads(out), {"error": "--limit must be at least 1"})
+        d = self.j(*self.A, "inbox", "--limit", "1")
+        self.assertEqual(([i["key"] for i in d["items"]], d["more"]), (["task:r2"], True))
+
+    def test_more_than_the_limit_says_so(self):
+        out = self.ok(*self.A, "inbox", "--limit", "1")
+        self.assertIn("Waiting on you (2):", out)
+        self.assertIn("More items than shown: raise --limit (now 1).", out)
+        self.assertNotIn("More items", self.ok(*self.A, "inbox"))
+
+    def test_waiting_line_agrees_with_the_header(self):
+        out = self.ok(*self.A, "inbox")
+        self.assertIn("2 waiting on you, 2 unread", out)
+        self.assertNotIn("Nothing is waiting", out)
+        self.ok(*self.A, "inbox", "read", "task:r1")
+        out = self.ok(*self.A, "inbox", "--unread")
+        self.assertIn("2 waiting on you, 1 unread", out)
+        self.assertIn("Waiting on you (1 unread):", out)
+        self.ok(*self.A, "inbox", "read", "task:r2")
+        out = self.ok(*self.A, "inbox", "--unread")
+        self.assertIn("2 waiting on you, 0 unread", out)
+        self.assertIn("2 items wait on you, already read: run pm inbox without --unread to see them.", out)
+        self.assertNotIn("Nothing is waiting", out)
+        # Snoozed away: nothing waits, and the header says 0.
+        for slug in ("r1", "r2"):
+            self.ok(*self.A, "inbox", "snooze", "task:" + slug, "--until-change")
+        out = self.ok(*self.A, "inbox")
+        self.assertIn("0 waiting on you, 0 unread, 2 snoozed", out)
+        self.assertIn("Nothing is waiting on you.", out)
+        out = self.ok(*self.A, "inbox", "--snoozed")
+        self.assertNotIn("Nothing is waiting", out)
+        self.assertNotIn("already read", out)
+
+
 if __name__ == "__main__":
     unittest.main()
