@@ -1,0 +1,15 @@
+{
+  "manifest": 1,
+  "name": "burnup",
+  "version": "1.0.0",
+  "description": "The sprint strip's burn-up graph: scope, started and completed over time.",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "default_enabled": true,
+  "provides": {
+    "routes": [{"method": "GET", "path": ""}],
+    "static": ["burnup.js"],
+    "css": ["burnup.css"]
+  }
+}

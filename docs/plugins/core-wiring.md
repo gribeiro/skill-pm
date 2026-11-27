@@ -5,21 +5,19 @@ The plugin board feature (task `plugins-board`) is new files only:
 `pmtool/static/plugins.js`, `pmtool/static/plugins-settings.js`,
 `pmtool/static/css/250-plugins.css`. The route table, `/modules.js` and the
 stylesheet list pick those up by themselves. Two things couldn't be done
-from new files; the second is applied on main, the first is still pending:
+from new files; both are now applied:
 
 1. Serving a plugin's board modules and stylesheets at
    `/x/<plugin>/<file>`. A route's answer is always JSON
    (`BoardHandler._api` calls `_send_json`), and the browser refuses to run
    a module script that isn't served with a JavaScript type, so the files
-   need a hook in the static file path of `server.py` (patch 1). Until it
-   lands, everything else works (plugin API routes, `GET /api/plugins`, the
-   Settings > Plugins toggles, unmounting), and the board's loader gets a
-   404 for each plugin module: `plugins.js` catches it, shows the "plugin
-   NAME failed" banner, and the board keeps working.
+   need a hook in the static file path of `server.py` (patch 1, **applied**
+   by `plugins-builtin`, whose built-in `burnup` and `gitlinks` plugins are
+   board modules served this way).
 2. Keeping the plugin enable records out of reach of the generic prefs
    writers (`PUT /api/prefs`, `pm prefs set|unset`; patch 2, **applied**).
 
-## Patch 1: serve `/x/<plugin>/...` (required, pending)
+## Patch 1: serve `/x/<plugin>/...` (applied)
 
 File `pmtool/server.py`, method `BoardHandler._static`. Anchor: the first
 line of the method body, `if path == "/" + board_assets.GENERATED:`.
@@ -52,15 +50,13 @@ The import is local so that `import pmtool.server` never imports plugin
 code; `pmtool.plugins.board` imports only `pmtool.plugins.api` at module
 level.
 
-Test: `tests/test_plugin_board.py` installs exactly these lines with
-`mock.patch.object(server.BoardHandler, "_static", _static_with_hook)`
-(see `_static_with_hook` at the top of that file) and covers served files,
-types, HEAD, and the refused paths (`TestPluginStatic`);
-`tests/test_plugin_example.py` reuses the same setup for the example
-plugin. When the patch lands, drop the monkeypatch from
-`BoardPluginTestCase.setUp`; the tests should pass unchanged.
-`TestCoreWiringDoc` checks that this document still shows the lines the
-test installs.
+Tests: `tests/test_plugin_board.py` runs a real `BoardServer` (no
+monkeypatch) and covers served files, types, HEAD, and the refused paths
+(`TestPluginStatic`); `tests/test_plugin_example.py` reuses the same setup
+for the example plugin and `tests/test_plugin_builtin.py` for the built-in
+`burnup` and `gitlinks` modules. `TestCoreWiringDoc` checks that this
+document shows these lines and that they are the first lines of
+`server.BoardHandler._static`.
 
 ## Patch 2: reserve the `plugins.` pref namespace (applied)
 
