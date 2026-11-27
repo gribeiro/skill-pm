@@ -1,11 +1,13 @@
 # QA Sprint 9: CLI and backend done definitions (qa-s9-cli)
 
-- Main tested: `MAIN_SHA` (worktree `pm/qa-s9-cli` with main merged in;
-  first pass on `0e5eaaf`).
-- `pm test` (scripts/check.sh) on that tree: CHECK_RESULT
+- Main tested: `6800a9c` (worktree `pm/qa-s9-cli` with main merged in;
+  first pass on `0e5eaaf`, all results identical). Main moved on to
+  `1ee2c26` while this report was written; that wasn't re-run.
+- `pm test` (scripts/check.sh) on that tree: PASS (compile, changelog,
+  tests, smoke; 211.6 s on a machine running other suites; 141.7 s on
+  `0e5eaaf`).
 - QA tests: `python3 -m unittest discover -s tests/qa -t .` from the repo
-  root runs `tests/qa/test_cli_sprint9.py` (and the board QA modules other
-  workers own): QA_RESULT
+  root: 61 tests, OK (expected failures=1), 386 s.
 - How: every check runs the worktree's `bin/pm` in a subprocess with a
   throwaway `PM_DB`, `PM_HOME`, `HOME` (so worktrees land in the temp dir)
   and `PM_SECRETS=file`, in throwaway git repos; `PM_AGENT`/`CLAUDECODE`
@@ -29,7 +31,7 @@
 | Task | Result | Command / steps (test in tests/qa/test_cli_sprint9.py) | Notes |
 | --- | --- | --- | --- |
 | storage-foundations | pass | `StorageFoundations`: fresh temp DB has comments, sprint_updates, views, favourites, inbox_state, prefs, requests, request_messages, models (+ has_key, key_hint, no key column), projects.archive_after_days = 14, models seeded haiku/opus/sonnet; `pm comment add` over 16 KiB and `--author robot` fail with exit 2; `pm task drop --yes` cascades comments; `PUT/GET /api/prefs` work, `plugins.*` refused, an over-size value is a 400 | tests/test_storage.py exists and passes in check.sh. No export/import command any more (see above). |
-| tests-faster | pass (caveat) | `TestsFaster`: `scripts/run_tests.py --help` has `--jobs` and `--serial`, check.sh calls it, README documents parallel/serial (`CHECK_JOBS`, `CHECK_SERIAL`); full `scripts/run_tests.py` run: RUN_TESTS_RESULT | The 3x claim can't be re-measured fairly: the suite has grown since and several QA workers were running suites at the same time. check.sh took 141.7 s on this loaded machine. |
+| tests-faster | pass (caveat) | `TestsFaster`: `scripts/run_tests.py --help` has `--jobs` and `--serial`, check.sh calls it, README documents parallel/serial (`CHECK_JOBS`, `CHECK_SERIAL`); a full `python3 scripts/run_tests.py` on `0e5eaaf`: 1398 tests, OK (skipped=1), 10 jobs, 431.5 s, of which 241.7 s is test_check_script (it runs check.sh itself) | The 3x claim can't be re-measured fairly: the suite has grown (about 750 tests then, 1398 now) and several QA workers were running suites at the same time. check.sh took 141.7 s and 211.6 s here. |
 | conflict-free-lists | pass | `ConflictFreeLists`: changes/ fragments + scripts/changelog.py run by check.sh, pmtool/routes/, split static/css/, CONTRIBUTING.md "Adding a feature without touching shared files", tests/test_parallel_features.py; every `pmtool/*_cli.py` is in the computed `cli.PLUGINS` | Screenshot diff and demo-branch test are covered by the delivered tests in check.sh. |
 | merge-train | pass | `MergeTrain`: `pm merge a b c d` (one conflicting pair) merges in priority order, drops one conflicting branch, runs tests once, one `merge_batch` event; a branch adding broken.txt is bisected out and the rest land; dirty checkout, no slugs and an unknown slug are refused (exit 2, main unchanged); `pm merge --prepare a b` leaves tasks in progress | Held-task refusal covered by tests/test_merge_train.py. `pm merge --ready` with nothing ready exits 1 with an empty result (by design). |
 | plugins-design | pass | `PluginDocs.test_design_doc`: docs/plugins/design.md has manifest (`pm-plugin.json` JSON example), a minimal `def setup(api)` plugin, mount/unmount, trust, `PM_NO_PLUGINS`, "Open questions" | |
