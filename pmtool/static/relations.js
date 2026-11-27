@@ -366,6 +366,7 @@ function other(ev, d) { return nameOf(ev.project, d.other); }
 eventKind("parent_set", { task: true, sentence: function (d, T, ev) {
   if (d.parent) return ["Made ", T, " a sub-task of " + nameOf(ev.project, d.parent)];
   if (d.reason === "parent dropped") return [T, " is no longer a sub-task: its parent " + d.old + " was deleted"];
+  if (d.reason === "parent marked duplicate") return [T, " is no longer a sub-task: its parent " + nameOf(ev.project, d.old) + " was marked a duplicate of " + nameOf(ev.project, d.other)];
   return [T, " is no longer a sub-task of " + nameOf(ev.project, d.old)];
 } });
 eventKind("relation_add", { task: true, sentence: function (d, T, ev) {

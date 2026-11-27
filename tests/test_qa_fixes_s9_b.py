@@ -47,5 +47,72 @@ class TestReverseDuplicateMessage(RelCase):
                       str(cm.exception))
 
 
+class TestDuplicateParent(RelCase):
+    """marking-a-parent-with-open-sub-tasks-a-duplicate"""
+
+    def setUp(self):
+        super().setUp()
+        for c in ("c1", "c2", "c3"):
+            relations.set_parent(self.conn, "p", c, "par")
+        db.update_task(self.conn, "p", "c3", status="done")
+
+    def test_refused_without_force_naming_open_children(self):
+        with self.assertRaises(ValueError) as cm:
+            relations.relate(self.conn, "p", "par", "duplicate", "orig")
+        msg = str(cm.exception)
+        self.assertIn("par has 2 open sub-tasks (c1, c2)", msg)
+        self.assertIn("--force", msg)
+        self.assertNotIn("c3", msg)
+        self.assertEqual(self.t("par")["status"], "backlog")
+        self.assertEqual(self.t("c1")["parent"], "par")
+        self.assertIsNone(self.t("par")["duplicate_of"])
+
+    def test_force_makes_open_children_top_level(self):
+        t = relations.relate(self.conn, "p", "par", "duplicate", "orig",
+                             force=True, source="local-board")
+        self.assertEqual((t["status"], t["duplicate_of"]), ("done", "orig"))
+        for c in ("c1", "c2"):
+            self.assertIsNone(self.t(c)["parent"])
+            self.assertEqual(self.events(c, "parent_set")[0], {
+                "parent": None, "old": "par",
+                "reason": "parent marked duplicate", "other": "orig",
+                "source": "local-board"})
+        # A done sub-task stays where it was, as history.
+        self.assertEqual(self.t("c3")["parent"], "par")
+        self.assertEqual([c["slug"] for c in t["children"]], ["c3"])
+
+    def test_blockers_list_it(self):
+        self.assertEqual(
+            relations.duplicate_blockers(self.conn, "p", self.t("par")),
+            ["par has 2 open sub-tasks (c1, c2), which would become "
+             "top-level tasks"])
+
+
+class TestDuplicateParentRoute(ServerTestCase):
+    def test_409_then_force(self):
+        self.post("/api/relations/alpha/ui/parent", {"parent": "api"})
+        orig = "orig"
+        rc, _, err = self.pm("-p", "alpha", "task", "add", orig, "Original")
+        self.assertEqual(rc, 0, err)
+        resp, data = self.request("POST", "/api/relations/alpha/api",
+                                  body={"kind": "duplicate", "other": orig})
+        self.assertEqual(resp.status, 409, data)
+        self.assertEqual(json.loads(data)["blockers"], [
+            "api has 1 open sub-task (ui), which would become a top-level "
+            "task"])
+        t = self.post("/api/relations/alpha/api", {
+            "kind": "duplicate", "other": orig, "force": True})
+        self.assertEqual(t["status"], "done")
+        self.assertIsNone(self.get("/api/tasks/alpha/ui")["task"]["parent"])
+
+
+class TestDuplicateParentFeed(unittest.TestCase):
+    def test_feed_sentence(self):
+        from tests import board_files
+        js = board_files.read("relations.js")
+        self.assertIn('d.reason === "parent marked duplicate"', js)
+        self.assertIn(" was marked a duplicate of ", js)
+
+
 if __name__ == "__main__":
     unittest.main()
