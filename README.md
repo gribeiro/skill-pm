@@ -106,8 +106,6 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 | `pm comment edit ID [TEXT]` / `pm comment delete ID` | replace a comment's text / delete it |
 | `pm task add SLUG TITLE` | add a task |
 | `pm task lint SLUG ...` / `pm task lint --all-open` | check tasks have a done definition and no unfilled `[[...]]` template blanks; exit 1 when one hasn't (see [Task templates](#task-templates)) |
-| `pm task list [--status S]` | list tasks |
-| `pm task show SLUG [--events N]` | a task, its recent events (default 20), runs and `comments` |
 | `pm task list [--status S] [--archived\|--all]` | list tasks (archived ones left out and counted; `--archived` only them, `--all` everything) |
 | `pm task show SLUG [--events N]` | a task, its recent events (default 20), runs and `comments`; says when it is archived |
 | `pm task unrelate A B [--kind K]` | remove the duplicate or related links between two tasks |
