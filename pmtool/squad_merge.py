@@ -129,7 +129,19 @@ def merge_into_squad(ctx, args, t):
 # ---------------------------------------------------------------- integrate
 
 def cmd_integrate(ctx, args):
-    """``pm squad integrate NAME``: review squad/NAME, merge it into base."""
+    """``pm squad integrate NAME``: review squad/NAME, merge it into base.
+
+    Holds the merge locks of both squad/NAME and the base (taken in
+    :func:`merge_train.merge_lock`'s fixed order), so it waits for, or
+    excludes, a ``pm merge --into squad/NAME`` and merges into the base."""
+    wait, leftover = merge_train.parse_wait(getattr(args, "wait", None))
+    if leftover is not None:  # `pm squad integrate --wait NAME`
+        if args.squad is not None:
+            raise ValueError("--wait must be a number of seconds, got %r"
+                             % leftover)
+        args.squad = leftover
+    if args.squad is None:
+        raise PMError("pm squad integrate needs a squad NAME")
     ctx.require_project()
     sq = _require_squad(ctx, args.squad)
     sbranch = squad_branch(sq["name"])
@@ -147,6 +159,15 @@ def cmd_integrate(ctx, args):
     boot.before_merge(ctx, None, args, kind="integrate", branch=sbranch,
                       target=base, squad=sq["name"])
 
+    with merge_train.merge_lock(ctx.project, [sbranch, base], wait=wait):
+        data, lines = _integrate_locked(ctx, args, sq, sbranch, root, base,
+                                        proj, test_cmd)
+    from pmtool import board_refresh
+    board_refresh.after_merge(args, data, lines)
+    return data, "\n".join(lines)
+
+
+def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
     # Merge check only: the tests run once, on the real merge below
     # (merge_branch tests it aside and only then moves the base).
     rv = gitops.review(root, base, sbranch)
@@ -189,9 +210,7 @@ def cmd_integrate(ctx, args):
         lines.append("pushed %s to %s" % (base, push["remote"]))
     lines += rlines
     lines += ["warning: " + w for w in r["warnings"]]
-    from pmtool import board_refresh
-    board_refresh.after_merge(args, data, lines)
-    return data, "\n".join(lines)
+    return data, lines
 
 
 def _conflict_message(ctx, root, sq, sbranch, base, conflicts):
@@ -251,7 +270,8 @@ def register(ssub):
     p = cli.add_command(ssub, "integrate", cmd_integrate,
                         "review a squad's integration branch and merge it "
                         "into the base")
-    p.add_argument("squad", metavar="NAME")
+    p.add_argument("squad", metavar="NAME", nargs="?")
+    merge_train.add_wait_arg(p)
     p.add_argument("--no-tests", action="store_true",
                    help="skip the project's test command")
     p.add_argument("--no-push", action="store_true",
