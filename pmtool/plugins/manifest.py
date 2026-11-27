@@ -38,11 +38,14 @@ FIELDS = ("manifest", "name", "version", "description", "pm", "api",
           "entry", "requires", "replaces", "default_enabled", "provides",
           "settings")
 PROVIDES = ("commands", "hooks", "routes", "static", "css",
-            "model_runners", "test_runners", "keys")
+            "model_runners", "test_runners", "keys", "pages")
 # provides.keys: the board keys a plugin's modules use, "y" or "g y" (G
 # then Y), checked against the board's own by pm plugin doctor
 # (pmtool/plugins/keys.py).
 BOARD_KEY_RE = re.compile(r"^(g )?[a-z0-9]$")
+# provides.pages: the board pages a plugin's modules add with board.page()
+# ("/hello"); the server serves index.html there (pmtool/plugins/pages.py).
+PAGE_RE = re.compile(r"^/[a-z][a-z0-9-]{0,31}$")
 # provides keys that are registered from Python (so need an entry).
 PYTHON_PROVIDES = ("commands", "hooks", "routes", "model_runners",
                    "test_runners")
@@ -358,6 +361,13 @@ def _check_provides(prov, root, errors, warnings):
                           "digit, or \"g \" and one" % (k,))
     if len(set(map(repr, keys))) != len(keys):
         errors.append("provides.keys has duplicates")
+    pages = _check_list(prov, "pages", errors)
+    for pg in pages:
+        if not isinstance(pg, str) or not PAGE_RE.match(pg):
+            errors.append("provides.pages: %r is not a page path like "
+                          "\"/hello\" (one lower-case segment)" % (pg,))
+    if len(set(map(repr, pages))) != len(pages):
+        errors.append("provides.pages has duplicates")
 
 
 def normalize_route(path):

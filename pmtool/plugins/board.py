@@ -121,8 +121,9 @@ def payload():
     if k is None:  # safe mode: no plugin runs, nothing to reserve keys for
         from pmtool.plugins import boot
         return {"plugins": [], "safe_mode": boot.disabled()}
-    from pmtool.plugins import keys
+    from pmtool.plugins import keys, pages
     fresh, st = _fresh(k)
+    served = pages.served(k)
     rows = []
     for name, p in sorted(fresh.plugins.items()):
         live = k.plugins.get(name)
@@ -134,8 +135,9 @@ def payload():
                "description": p.manifest.description if p.manifest else None,
                "enabled": _is_enabled(p, st), "status": status,
                "error": error, "can_enable": why is None,
-               "enable_note": why, "modules": [], "css": []}
+               "enable_note": why, "modules": [], "css": [], "pages": []}
         if status == "mounted":
+            row["pages"] = [pg for pg, n in served.items() if n == name]
             row["modules"] = [r.url for r in k.registrations("static", name)]
             row["css"] = [r.url for r in k.registrations("css", name)]
         rows.append(row)

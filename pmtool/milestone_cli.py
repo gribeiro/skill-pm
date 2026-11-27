@@ -10,6 +10,7 @@ progress rules: :mod:`pmtool.milestones`).
     pm milestone close NAME [--force]
     pm milestone reopen NAME
     pm milestone remove NAME
+    pm milestone move NAME (--before OTHER | --after OTHER | --top | --bottom)
     pm sprint add NAME --milestone M
     pm sprint set NAME --milestone M|-
 
@@ -126,6 +127,22 @@ def cmd_remove(ctx, args):
     if m["sprints"]:
         text += "; %s now in no milestone" % ", ".join(m["sprints"])
     return m, text
+
+
+def cmd_move(ctx, args):
+    ctx.require_project()
+    m = ms.move_milestone(ctx.conn, ctx.project, args.name,
+                          before=args.before, after=args.after,
+                          top=args.top, bottom=args.bottom)
+    rows = ms.list_milestones(ctx.conn, ctx.project)
+    data = dict(m, milestones=[r["name"] for r in rows])
+    if not m["moved"]:
+        return data, "milestone %s: already there" % m["name"]
+    where = ("to the top" if args.top else "to the bottom" if args.bottom
+             else "before %s" % args.before if args.before
+             else "after %s" % args.after)
+    return data, "moved milestone %s %s; order: %s" % (
+        m["name"], where, ", ".join(r["name"] for r in rows))
 
 
 # ---------------------------------------------------------------- sprint
@@ -271,6 +288,19 @@ def register(subparsers):
                          "delete a milestone; its sprints stay, in no "
                          "milestone")
     rm.add_argument("name")
+    mv = cli.add_command(sub, "move", cmd_move,
+                         "change a milestone's place in the list (open "
+                         "milestones stay first)")
+    mv.add_argument("name")
+    where = mv.add_mutually_exclusive_group(required=True)
+    where.add_argument("--before", metavar="OTHER",
+                       help="place it just before milestone OTHER")
+    where.add_argument("--after", metavar="OTHER",
+                       help="place it just after milestone OTHER")
+    where.add_argument("--top", action="store_true",
+                       help="place it first")
+    where.add_argument("--bottom", action="store_true",
+                       help="place it last")
 
     ssub = cli.subcommands(subparsers, "sprint")
     st = cli.add_command(ssub, "set", cmd_sprint_set,

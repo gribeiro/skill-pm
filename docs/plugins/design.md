@@ -146,6 +146,7 @@ Discovery reads directories and JSON only; it never imports plugin code.
 | `model_runners` | runner names (`^[a-z0-9._-]{1,32}$`, as `models._RUNNER_RE`) | `api.model_runner(...)` |
 | `test_runners` | runner names (same pattern) | `api.test_runner(...)` |
 | `keys` | board keys the modules register: `"y"` (`board.shortcut`) or `"g y"` (`board.goKey`) | declarative; `pm plugin doctor` checks them against the board's own keys (`pmtool/plugins/keys.py`) |
+| `pages` | board pages the modules add with `board.page()`: `"/hello"` (one lower-case path segment) | the server serves the board (`index.html`) there while the plugin is mounted; a path the board has itself is not served and `pm plugin doctor` reports a `page_clash` (`pmtool/plugins/pages.py`) |
 
 `provides` is a contract, enforced both ways: registering something not
 declared raises `PluginError` inside `setup` (so the plugin fails to mount,
@@ -843,7 +844,12 @@ Settings > Plugins) and the board carries on. `board` has:
 | `board.onRender(fn)` | `fn()` after each board render, before the card chips are applied |
 | `board.refresh()` | re-apply the card chips now (when the plugin's own data changed between renders) |
 | `board.settingsSection(spec)` | `{title, build(box), render?(box)}`: a block under the list in Settings > Plugins; `build` once, `render` after every poll |
+| `board.page(spec)` | `{path, title, render(box)}`: a board page at `path`, one of the plugin's `provides.pages` the server serves (`GET /api/plugins` lists them as `pages`); throws otherwise. While it shows, the board hides its strip, lanes and filter row (one rule, `css/600-plugin-pages.css`); `render(box)` runs each time the page opens, into an emptied box under an `h2` of `title`. "Go to TITLE" joins the command menu (`static/plugin-pages.js`) |
+| `board.navLink(spec)` | `{title, href}`: a link in the header's views; it shows only where the header row has room for it (measured: no other item narrower or on another row, no overflow, 16 px to spare), else the command menu's "Go to TITLE" is the way there |
 | `board.el`, `board.enc`, `board.state`, `board.findTask` | the `core.js` helpers |
+
+`board.page` and `board.navLink` (with `provides.pages`) were added by
+`board-leftovers-6`: with them a page like Insights could be a plugin.
 
 `board.sprintStrip`, `board.onRender`, `board.refresh` and the
 `className`/`label`/`row` fields of a card chip were added by

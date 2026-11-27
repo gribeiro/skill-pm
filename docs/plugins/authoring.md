@@ -16,7 +16,8 @@ pm does not sandbox them (see [Trust](#trust)).
 examples/plugins/hello/
   pm-plugin.json     the manifest: what the plugin is and what it provides
   plugin.py          setup(api): the command, the event hook, the route
-  static/hello.js    the board module: a card chip, a command-menu entry, keys
+  static/hello.js    the board module: a card chip, a command-menu entry, keys,
+                     a page (/hello) and its header link
 ```
 
 Copy it somewhere outside pm's own directories and rename it: the
@@ -33,6 +34,7 @@ What `hello` does:
 | card chip | `static/hello.js`, `board.cardChip` | a "hello" chip on greeted tasks' cards |
 | command-menu entry | `static/hello.js`, `board.command` | "Say hello" shows the count |
 | keys | `static/hello.js`, `board.shortcut` and `board.goKey`; `provides.keys` | <kbd>Y</kbd> and <kbd>G</kbd> then <kbd>Y</kbd> say hello too |
+| page and header link | `static/hello.js`, `board.page` and `board.navLink`; `provides.pages` | `/hello` lists the greeted tasks; a "Hello" link in the header where it has room, "Go to Hello" in the command menu |
 
 ## 2. Install, enable, check
 
@@ -71,7 +73,7 @@ Hello, Ada! 1 new task(s) greeted in servicepm.
   "manifest": 1,
   "name": "hello",
   "version": "1.0.0",
-  "description": "Example plugin: a command, an event hook, an API route and a board module.",
+  "description": "Example plugin: a command, an event hook, an API route and a board module with a page.",
   "pm": ">=0.2.0",
   "api": 1,
   "entry": "plugin.py",
@@ -80,7 +82,8 @@ Hello, Ada! 1 new task(s) greeted in servicepm.
     "hooks": ["event:task_add"],
     "routes": [{"method": "GET", "path": "greeted"}],
     "static": ["hello.js"],
-    "keys": ["y", "g y"]
+    "keys": ["y", "g y"],
+    "pages": ["/hello"]
   }
 }
 ```
@@ -104,6 +107,10 @@ that trip people up:
   Nothing enforces it at run time; `pm plugin doctor` checks these (and
   the literal keys it finds in your modules) against the board's own, see
   [Keys](#keys).
+- `pages` lists the board pages your modules add with `board.page()`:
+  `"/hello"`, one lower-case path segment. The board server serves the
+  board at a mounted plugin's pages; see
+  [Pages and header links](#pages-and-header-links).
 
 ## 4. The Python side
 
@@ -177,6 +184,8 @@ API"), and at the top of `pmtool/static/plugins.js`. In short:
 | `board.sprintStrip(fn)` | `fn(sprint, inSquad)` after each render of the sprint strip |
 | `board.onRender(fn)`, `board.refresh()` | `fn()` after each board render / re-apply the card chips now |
 | `board.settingsSection(spec)` | `{title, build(box), render?(box)}` under Settings > Plugins |
+| `board.page(spec)` | `{path, title, render(box)}`: a page of its own at one of `provides.pages` (see [Pages and header links](#pages-and-header-links)) |
+| `board.navLink(spec)` | `{title, href}`: a link in the header's views, shown only where the header has room |
 | `board.name`, `board.el`, `board.enc`, `board.state`, `board.findTask` | the plugin's name and the board's DOM and state helpers |
 
 Every registration returns an `off()` function, and all of them are
@@ -200,6 +209,49 @@ and the letters taken after <kbd>G</kbd>. A plugin shortcut on one of them
 logs a console warning and says where it doesn't work in the shortcuts
 dialog; `pm plugin doctor` reports it as a `key_clash` problem.
 `board.goKey` refuses a taken letter.
+
+### Pages and header links
+
+A plugin can have pages of its own, as `/inbox` and `/insights` are the
+board's:
+
+```js
+board.page({ path: "/hello", title: "Hello", render: function (box) {
+  box.append(board.el("p", null, "Hi there"));
+} });
+board.navLink({ title: "Hello", href: "/hello" });
+```
+
+- **Declare the path** in `provides.pages` (`["/hello"]`). The board
+  server serves the board (`index.html`) at the pages of mounted plugins,
+  so the page opens from the address bar, a reload or a bookmark; opened
+  that way it says "Loading…" until your module mounts, and that the page
+  is not available if it never does. `board.page()` throws for a path
+  that isn't declared.
+- **Don't shadow the board.** A path the board has itself (`/`,
+  `/squads`, `/squad`, `/settings`, `/triage`, `/inbox`, `/insights`,
+  `/api`, `/x`, `/css`, ...: `pmtool/plugins/pages.py` `builtin_paths()`)
+  is not served, isn't listed in `GET /api/plugins`'s `pages` and is
+  refused by `board.page()`; `pm plugin doctor` reports it as a
+  `page_clash` problem, and also a page two plugins declare (the first to
+  mount keeps it).
+- **What the page gets.** While it shows, the board hides its own parts
+  (the sprint strip, the lanes, the search and filter row, the board
+  pickers and Needs you: one rule for every plugin page,
+  `html.view-plugin` in `css/600-plugin-pages.css`); the header keeps the
+  project picker and the views. `render(box)` runs each time the page
+  opens, into an emptied box under an `h2` of your `title`, which takes
+  focus; the tab title becomes "TITLE · ServicePM". Polls don't re-run it:
+  update the box yourself from `board.onEvents`. "Go to TITLE" joins the
+  command menu.
+- **The header link** (`board.navLink`) joins the views after Board,
+  Squads and Insights and follows the header's width rules
+  (`docs/design/direction.md`, Header): it never pushes the header onto a
+  second row. After every render and resize the board shows it only if
+  every other header item keeps its size and row, nothing overflows and
+  16 px stay free (the current page's link is tried first); otherwise it
+  is hidden and "Go to TITLE" in the command menu is the way there. On a
+  crowded row (1024-1599 px on the board) expect it to be hidden.
 
 Two built-in plugins are complete examples of board modules:
 `pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph) and
@@ -272,8 +324,9 @@ A broken plugin is reported and skipped; pm and the board carry on.
 - **`pm plugin doctor`** mounts everything enabled and reports load
   errors (import errors, exceptions in `setup`, undeclared registrations),
   `changed` and `incompatible` plugins, missing or out-of-range
-  dependencies, command conflicts and board keys the board uses itself
-  (`key_clash`). It exits 1 when it finds a problem;
+  dependencies, command conflicts, board keys the board uses itself
+  (`key_clash`) and pages that are the board's own or another plugin's
+  (`page_clash`). It exits 1 when it finds a problem;
   `--log` always shows the tail of the log.
 - **`pm plugin list`** shows each plugin's status (`mounted`, `failed`,
   `blocked`, `changed`, `invalid`, ...) and **`pm plugin info NAME`** its

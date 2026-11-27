@@ -178,6 +178,7 @@ A milestone (the idea of Linear's project milestones) names a goal that takes se
 | `pm milestone add NAME [--goal G] [--target YYYY-MM-DD]` | add an open milestone |
 | `pm milestone close NAME [--force]` | close it; refused while one of its sprints is open, unless `--force` |
 | `pm milestone list [--open]` | milestones with their progress, open first |
+| `pm milestone move NAME --before OTHER\|--after OTHER\|--top\|--bottom` | change its place in the list (Settings > Milestones has Move up and Move down); open milestones stay first |
 | `pm milestone remove NAME` | delete it; its sprints stay, in no milestone |
 | `pm milestone reopen NAME` | reopen a closed milestone |
 | `pm milestone show NAME` | its goal, target, sprints (each with done/total) and progress |
@@ -294,7 +295,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
 | `pm serve --ensure` | start the board detached (or reuse the running one) and print its URL |
-| `pm serve --status` | say whether the `--ensure` server is running, and whether it is `stale` |
+| `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.

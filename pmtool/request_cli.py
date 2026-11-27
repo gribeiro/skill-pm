@@ -165,7 +165,7 @@ def cmd_close(ctx, args):
         # stops waiting on the PM and the user sees it was heard.
         rs.add_message(ctx.conn, ctx.project, rid, "Closed as %s%s." % (
             args.status, " (tasks: %s)" % ", ".join(slugs) if slugs else ""),
-            author="pm")
+            author="pm", via="close")
     rs.update_request(ctx.conn, ctx.project, rid, status=args.status,
                       task_slugs=slugs)
     v = _view(ctx, rid)

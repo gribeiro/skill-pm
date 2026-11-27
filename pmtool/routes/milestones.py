@@ -142,6 +142,37 @@ def reopen_milestone(req):
     return ms.progress(req.conn, project, m["name"])
 
 
+@route("POST", "milestones/<project>/<id>/move", doc="""{before: id} |
+       {after: id} | {top: true} | {bottom: true}: change a milestone's
+       place in the list (open ones stay first), as ``pm milestone move``;
+       {project, moved, milestones} (every milestone with its progress)""")
+def move_milestone(req):
+    project, m = _milestone(req)
+    _fields(req.body, ("before", "after", "top", "bottom"))
+    kw = {}
+    for k in ("before", "after"):
+        if req.body.get(k) is not None:
+            v = req.body[k]
+            other = ms.get_by_id(req.conn, project, v) \
+                if isinstance(v, int) and not isinstance(v, bool) else None
+            if other is None:
+                raise HTTPError(404 if isinstance(v, int) else 400,
+                                "%s must be the id of another milestone of "
+                                "%s" % (k, project), field=k)
+            kw[k] = other["name"]
+    for k in ("top", "bottom"):
+        if k in req.body:
+            if not isinstance(req.body[k], bool):
+                raise HTTPError(400, "%s must be true or false" % k, field=k)
+            kw[k] = req.body[k]
+    try:
+        out = ms.move_milestone(req.conn, project, m["name"], **kw)
+    except ValueError as e:
+        raise HTTPError(400, str(e)) from None
+    return {"project": project, "moved": out["moved"],
+            "milestones": ms.progress(req.conn, project)}
+
+
 @route("POST", "sprint-milestone/<project>", doc="""{sprint, milestone}:
        put a sprint in a milestone (its name), or in none ("" or null), as
        ``pm sprint set NAME --milestone M``; {sprint, milestone,

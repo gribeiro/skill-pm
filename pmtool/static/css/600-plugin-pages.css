@@ -1,0 +1,34 @@
+/* Plugin pages and header links (plugin-pages.js; docs/plugins/authoring.md,
+   "Pages and header links"). One rule for every plugin page: while one
+   shows (html.view-plugin), the board's own parts are hidden whatever their
+   modules set: the sprint strip, the lanes and everything else in main's
+   column but the plugin pages and the plugin banner, the search and filter
+   row, the header's board pickers and Needs you, the phone lane tabs and
+   the new-task button. The header keeps the project picker and the views.
+   A plugin link in the header's views is hidden (plugin-nav-nofit) where
+   the row has no room for it (measured by plugin-pages.js); the command
+   menu always leads there. Structural rules on the board's tokens only. */
+/* contrast: fg on bg text: a plugin page's title */
+/* contrast: muted on bg text: Loading and the not-available note */
+
+html.view-plugin main .wrap > :not(.plugin-page):not(#plugins-banner),
+html.view-plugin #filter-row,
+html.view-plugin #needs,
+html.view-plugin #sprint-wrap,
+html.view-plugin #squad-wrap,
+html.view-plugin #closed-wrap,
+html.view-plugin .new-task-fab { display: none !important; }
+
+.plugin-page { padding-block: var(--space-6) var(--space-12); min-width: 0; overflow-wrap: anywhere; }
+.plugin-page[hidden] { display: none; }
+.plugin-page-title { margin: 0 0 var(--space-4); font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; max-width: 100%; color: var(--fg); }
+.plugin-page-title:focus { outline: none; }
+.plugin-page-title:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.plugin-page-body { min-width: 0; }
+
+header.top .views a.plugin-nav { white-space: nowrap; }
+header.top .views a.plugin-nav.plugin-nav-nofit { display: none; }
+@media (max-width: 640px) {
+  html.view-plugin .lane-bar { display: none !important; }
+  .plugin-page { padding-top: var(--space-3); }
+}

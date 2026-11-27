@@ -153,11 +153,13 @@ def update_request(conn, project, request_id, writer=None, **fields):
 
 
 def add_message(conn, project, request_id, body, author="you",
-                writer=None):
+                writer=None, via=None):
     """Append a message to a request's thread; returns the message. Also
     bumps the request's ``updated``. ``writer``: who wrote the body
     (:mod:`pmtool.text_mask`; None: an agent, masked; a JSON body is
-    masked value by value)."""
+    masked value by value). ``via``: what wrote it besides a reply, kept
+    in the event's data (``"close"``: ``pm request close``'s note, which
+    the Activity feed and the Inbox leave to the close's own event)."""
     check_choice("message author", author, MESSAGE_AUTHORS)
     body = text_mask.prepare_json(conn, writer,
                                   clean_body("message body", body, MAX_BODY))
@@ -170,9 +172,11 @@ def add_message(conn, project, request_id, body, author="you",
         mid = cur.lastrowid
         conn.execute("UPDATE requests SET updated = ? WHERE id = ?",
                      (ts, current["id"]))
-        db._log(conn, project, "request_message", None,
-                {"request": current["id"], "message": mid,
-                 "author": author, "preview": preview(body)})
+        data = {"request": current["id"], "message": mid,
+                "author": author, "preview": preview(body)}
+        if via:
+            data["via"] = str(via)
+        db._log(conn, project, "request_message", None, data)
     return dict(conn.execute("SELECT * FROM request_messages WHERE id = ?",
                              (mid,)).fetchone())
 

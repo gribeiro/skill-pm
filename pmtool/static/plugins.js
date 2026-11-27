@@ -23,6 +23,8 @@
 //   board.refresh()                   re-apply the card chips now
 //   board.settingsSection(spec)       {title, build(box), render?(box)} in
 //                                     Settings > Plugins
+//   board.page(spec), board.navLink(spec)  {path, title, render(box)} / {title,
+//                                     href}: a page, a header link (plugin-pages.js)
 //   board.el, board.enc, board.state, board.findTask   core.js helpers
 // Every registration returns an off() and is dropped when the plugin is
 // unloaded (disabled, failed, or gone from the list). A module that fails to
@@ -34,6 +36,7 @@ import { registerCommand } from "/cmdk.js";
 import { placeChips } from "/plugins-chips.js";
 import { typing } from "/keys.js";
 import { dropGoKey, goKey, goKeyTaken } from "/go-keys.js";
+import { addNavLink, addPage } from "/plugin-pages.js";
 
 var REFRESH_MS = 30000;
 var KEY_RE = /^[a-z0-9]$/;
@@ -127,6 +130,15 @@ function add(entry, kind, spec, ok, need) {
 
 function fn(x) { return typeof x === "function"; }
 
+// A registration with its own DOM: mount() throws on bad input, returns an undo.
+function own(entry, kind, spec, mount) {
+  if (loaded[entry.name] !== entry) return function () {};
+  var undo = mount(), r = { plugin: entry.name, kind: kind, spec: spec };
+  r.off = function () { var i = regs.indexOf(r); if (i >= 0) { regs.splice(i, 1); undo(); notify(); } };
+  regs.push(r);
+  return r.off;
+}
+
 // Where the board uses plain key `k` itself ("On a card, Needs you list"), or "".
 function boardKeyWhere(k) {
   var r = (reserved.keys || []).filter(function (x) { return x.key === k; })[0];
@@ -159,18 +171,23 @@ function boardFor(entry) {
     onRender: function (f) { return add(entry, "render", f, fn(f), "a function"); },
     refresh: function () { if (loaded[name] === entry) decorate(); },
     settingsSection: function (s) { return add(entry, "settings", s, s && s.title && fn(s.build), "{title, build}"); },
+    page: function (s) {
+      if (!s || !s.title || !fn(s.render)) throw new Error("board.page() needs {path, title, render}");
+      return own(entry, "page", s, function () { return addPage(name, s, entry.pages, function (w, f) { return guard(name, w, f); }); });
+    },
+    navLink: function (s) { return own(entry, "nav", s, function () { return addNavLink(name, s || {}); }); },
     el: el, enc: enc, state: state, findTask: findTask
   };
 }
 
 // ------------------------------------------------------------ loading
 
-function key(p) { return [p.version, (p.modules || []).join(","), (p.css || []).join(",")].join("|"); }
+function key(p) { return [p.version, (p.modules || []).join(","), (p.css || []).join(","), (p.pages || []).join(",")].join("|"); }
 
 function withVersion(url, p) { return url + "?v=" + enc(p.version || ""); }
 
 function load(p) {
-  var entry = { name: p.name, key: key(p), links: [], unmounts: [] };
+  var entry = { name: p.name, key: key(p), links: [], unmounts: [], pages: p.pages || [] };
   loaded[p.name] = entry;
   delete failures[p.name];
   (p.css || []).forEach(function (url) {

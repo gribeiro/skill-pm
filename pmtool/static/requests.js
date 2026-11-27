@@ -207,6 +207,7 @@ eventKind("request_update", { sentence: function (d) {
 eventKind("request_message", { sentence: function (d) {
   var k = requestMessageKind(d);
   if (SAID[k]) return [SAID[k] + d.request];
+  if (d.via === "close") return ["The PM closed request " + d.request]; // pm request close's note
   return [(d.author === "pm" ? "The PM replied to request " : "New message on request ") + d.request];
 } });
 
