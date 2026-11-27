@@ -164,11 +164,22 @@ class BoardCore(BoardCase):
         while time.time() < deadline and b.task("checkout-summary")["priority"] != "P0":
             time.sleep(0.1)
         self.assertEqual(b.task("checkout-summary")["priority"], "P0")
-        # Arrow keys move the active row; recent command first when empty
+        # Recent command first when empty (on a task where it still applies:
+        # the menu hides "Set priority to P0" for a P0 task)
+        b.update("payment-retry", priority="P1")
+        b.wait("(function(){var n=document.querySelector('.card[data-id=\"%s\"] .pri');"
+               "return n && /P1/.test(n.textContent)})()" % b.tid("payment-retry"), timeout=10)
+        b.focus_card("payment-retry")
         b.key("k", "ctrl")
         b.wait("document.getElementById('cmdk').open")
         rows = b.js("Array.from(document.querySelectorAll('#cmdk-list [role=option]')).map(n=>n.textContent)")
         self.assertIn("Set priority to P0", rows[0])
+        b.key("Escape")
+        b.wait("!document.getElementById('cmdk').open")
+        b.focus_card("checkout-summary")
+        # Arrow keys move the active row
+        b.key("k", "ctrl")
+        b.wait("document.getElementById('cmdk').open")
         before = b.js("document.getElementById('cmdk-q').getAttribute('aria-activedescendant')")
         b.key("ArrowDown")
         after = b.js("document.getElementById('cmdk-q').getAttribute('aria-activedescendant')")
