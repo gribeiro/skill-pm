@@ -310,5 +310,58 @@ class TestSimpleViewHiddenControlsInChrome(unittest.TestCase):
         self.assertFalse(b.js("[...document.querySelectorAll('#board .card .proj')].some(n => n.getClientRects().length)"))
 
 
+# ------------------------------------------------------------ PM_REQUEST is not inherited
+
+class TestPmRequestNotInherited(unittest.TestCase):
+    """PM_REQUEST tags the tasks a request's assistant files; a squad lead or
+    pm worker started from a session that has it must not carry it."""
+
+    def test_in_the_drop_list(self):
+        from pmtool import request_goal, squad_runtime
+        self.assertIn(request_goal.ENV, squad_runtime.ENV_DROP)
+
+    def test_lead_env_drops_it(self):
+        from pmtool import squad_runtime
+        env, overrides, dropped = squad_runtime.lead_env({"PM_REQUEST": "demo:3", "PATH": "/bin"})
+        self.assertNotIn("PM_REQUEST", env)
+        self.assertIn("PM_REQUEST", dropped)
+        self.assertEqual(env["PATH"], "/bin")
+
+    def test_the_assistant_env_starts_without_it(self):
+        from unittest import mock
+        from pmtool import assistant
+        with mock.patch.dict(os.environ, {"PM_REQUEST": "demo:3"}):
+            self.assertNotIn("PM_REQUEST", assistant.env_for("/tmp/x.db"))
+
+
+from tests import test_worker_runtime as _twr  # noqa: E402  (module imports: their tests don't run twice)
+from tests import test_request_assistant as _tra  # noqa: E402
+
+
+class TestWorkerLaunchDropsPmRequest(_twr.WorkerCase):
+    def test_dry_run(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"PM_REQUEST": "demo:3"}):
+            d = json.loads(self.ok(*self.P, "--json", "worker", "launch", "t1", "--brief", self.brief, "--dry-run"))
+        self.assertIn("PM_REQUEST", d["env_dropped"])
+        self.assertNotIn("PM_REQUEST", d["env_set"])
+
+
+class TestAssistantSetsItsOwnPmRequest(_tra.CLICase):
+    """The assistant started from a session that has another request's
+    PM_REQUEST tags the task it files with its own request."""
+
+    def test_its_own_request(self):
+        from unittest import mock
+        from pmtool import db
+        with mock.patch.dict(os.environ, {"PM_REQUEST": "demo:999"}):
+            rid = self.add("Offline please [goalhidden]")
+            self.settle("demo", rid)
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        adds = [e for e in db.list_events(conn, "demo", limit=50)
+                if e["kind"] == "task_add" and e["data"].get("slug") == "offline-cache-r%d" % rid]
+        self.assertEqual([e["data"].get("source") for e in adds], ["request:%d" % rid])
+
 if __name__ == "__main__":
     unittest.main()
