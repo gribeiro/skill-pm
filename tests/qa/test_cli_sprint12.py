@@ -1047,8 +1047,7 @@ class RequestsCountPast50(S10Case, ApiMixin):
     # not listed ... pm request list shows them all.", but pm request list
     # (text and --json) also stops at the newest 50 (assistant.LIST_LIMIT),
     # with no note that it left any out. qa-bug-request-list-stops-at-50
-    # (P2).
-    @unittest.expectedFailure
+    # (P2); fixed in cli-fixes-s12 (53e8080), passes since (qa-s13-cli).
     def test_pm_request_list_shows_them_all(self):
         self.init_project()
         for i in range(52):
@@ -1249,8 +1248,8 @@ class InboxWordsLikeTheFeed(S10Case, ApiMixin, FakeAssistantMixin):
     # still ends "The PM replied" (pm_heard = "replied": the close's note
     # counts as a reply), e.g. "Request 1 closed. The PM replied", though
     # the PM wrote no reply; board-leftovers-6 item 5 named this symptom.
-    # qa-bug-inbox-close-says-pm-replied (P2).
-    @unittest.expectedFailure
+    # qa-bug-inbox-close-says-pm-replied (P2); fixed in cli-fixes-s12
+    # (53e8080), passes since (qa-s13-cli).
     def test_inbox_item_of_a_closed_request_says_no_reply(self):
         self.close_rows("declined")
         self.assertNotIn("The PM replied", self.item["summary"])
@@ -1260,8 +1259,9 @@ class InboxWordsLikeTheFeed(S10Case, ApiMixin, FakeAssistantMixin):
     # so update_request logs no request_update; its only event is the
     # thread note, which board-leftovers-6 now leaves out of the feed. The
     # Activity feed then has no row at all for the PM's close (before, it
-    # had "The PM replied"). qa-bug-request-close-no-feed-row (P2).
-    @unittest.expectedFailure
+    # had "The PM replied"). qa-bug-request-close-no-feed-row (P2); fixed
+    # in cli-fixes-s12 (53e8080): the close's request_update carries
+    # via "close". Passes since (qa-s13-cli).
     def test_request_close_with_the_same_status_has_a_row(self):
         shown, why = self.close_rows("planned")
         self.assertEqual(len([s for s in shown if "closed" in s]), 1, why)
@@ -1429,8 +1429,8 @@ class ReadmeMilestones(unittest.TestCase):
 
     # Found by qa-s12-cli: README's Settings > Milestones paragraph still
     # says "Milestones can't be reordered yet." and its API table has no
-    # .../move route. qa-bug-readme-milestones-reorder (P2).
-    @unittest.expectedFailure
+    # .../move route. qa-bug-readme-milestones-reorder (P2); fixed in
+    # cli-fixes-s12 (53e8080), passes since (qa-s13-cli).
     def test_readme_says_milestones_can_be_reordered(self):
         readme = read("README.md")
         self.assertNotIn("Milestones can't be reordered yet", readme)
