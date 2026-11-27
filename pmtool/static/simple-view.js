@@ -143,3 +143,5 @@ function bindSimpleView() {
 
 feature({ name: "simple-view", order: 660, bind: bindSimpleView, render: follow, renderOrder: 660,
           ui: { simpleViewOn: simpleViewOn, setSimpleView: setSimpleView } });
+// For Display, Views and Requests (no import, so no module cycle).
+ui.anchorFor = anchorFor;

@@ -10,10 +10,9 @@
 //     view", "Update view".
 // The popup lives outside the board, so polls don't touch it; while it
 // shows the list it follows changes from elsewhere and keeps focus.
-import { $, el, errorText, feature, state } from "/core.js";
+import { $, el, errorText, feature, state, ui } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce, typing } from "/keys.js";
-import { anchorFor } from "/simple-view.js";
 import {
   allViews, applyView, canSave, currentView, deleteView, isModified, moveView, nameProblem,
   onViewsChange, renameView, saveAs, savedViews, updateCurrent
@@ -255,9 +254,13 @@ function show(m) {
   place();
 }
 
+// The button, or the Simple view button while Simple view hides it
+// (simple-view.js's anchorFor(btn)).
+function anchor() { return ui.anchorFor ? ui.anchorFor(btn) : btn; }
+
 function place() {
   if (!open) return;
-  var at = anchorFor(btn), r = at ? at.getBoundingClientRect() : null, pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
+  var at = anchor(), r = at ? at.getBoundingClientRect() : null, pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
   var left = r ? Math.min(r.left, window.innerWidth - w - pad) : pad, top = r ? r.bottom + 4 : 64;
   if (top + h > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - h - pad);
   pop.style.left = Math.max(pad, left) + "px";
@@ -278,7 +281,7 @@ function close(refocus) {
   pop.hidden = true;
   pop.replaceChildren();
   btn.setAttribute("aria-expanded", "false");
-  var to = refocus && anchorFor(btn);
+  var to = refocus && anchor();
   if (to) to.focus({ preventScroll: true });
 }
 

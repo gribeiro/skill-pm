@@ -11,7 +11,6 @@ import { $, ALL, ago, api, el, enc, eventKind, feature, state, ui } from "/core.
 import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
 import { headerIcon } from "/header-icons.js";
-import { anchorFor } from "/simple-view.js";
 import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
 
 var RUNNING_MS = 2500;
@@ -69,8 +68,10 @@ function build() {
   });
 }
 
-// Back to the button, or to the Simple view button while Simple view hides it.
-function refocus() { var to = anchorFor(btn); if (to) to.focus(); }
+// Back to the button, or to the Simple view button while Simple view hides
+// it (simple-view.js's anchorFor(btn), through ui: no import cycle).
+function anchor(b) { return ui.anchorFor ? ui.anchorFor(b) : b; }
+function refocus() { var to = anchor(btn); if (to) to.focus(); }
 
 function toggle(open) {
   open = open === undefined ? panel.hidden : open;

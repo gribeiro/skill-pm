@@ -6,14 +6,13 @@
 //   - command-menu entries for the common switches (registerCommand).
 // The popover lives outside the board, so polls don't touch it; its controls
 // follow the options when they change elsewhere (a command, another tab).
-import { $, el, feature, state } from "/core.js";
+import { $, el, feature, state, ui } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import {
   DEFAULTS, FIELDS, GROUPS, NATURAL_DIR, ORDERS, changeDisplay, getDisplay,
   onDisplayChange, resetDisplay
 } from "/display.js";
 import { announce, typing } from "/keys.js";
-import { anchorFor } from "/simple-view.js";
 
 var GROUP_LABEL = { none: "No grouping", priority: "Priority", owner: "Owner", sprint: "Sprint",
                     squad: "Squad", label: "Label" };
@@ -138,10 +137,14 @@ function sync() {
   btn.setAttribute("aria-label", changed ? "Display options, changed" : "Display options");
 }
 
+// The button, or the Simple view button while Simple view hides it
+// (simple-view.js's anchorFor(btn)).
+function anchor() { return ui.anchorFor ? ui.anchorFor(btn) : btn; }
+
 // Under the button, inside the window (a sheet across the width on a phone).
 function place() {
   if (!open) return;
-  var at = anchorFor(btn), r = at ? at.getBoundingClientRect() : null, pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
+  var at = anchor(), r = at ? at.getBoundingClientRect() : null, pad = 8, w = pop.offsetWidth, h = pop.offsetHeight;
   var left = r ? Math.min(r.left, window.innerWidth - w - pad) : pad, top = r ? r.bottom + 4 : 64;
   if (top + h > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - h - pad);
   pop.style.left = Math.max(pad, left) + "px";
@@ -165,7 +168,7 @@ function close(refocus) {
   open = false;
   pop.hidden = true;
   btn.setAttribute("aria-expanded", "false");
-  var to = refocus && anchorFor(btn);
+  var to = refocus && anchor();
   if (to) to.focus({ preventScroll: true });
 }
 
