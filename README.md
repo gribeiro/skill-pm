@@ -468,18 +468,18 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
 | `GET /api/squads/<project>/<name>` | one such row |
 | `GET /api/info` | `{pid, db, url, build}` of this server |
-| `GET /api/code/<project>` | the cards' git chips: `tasks` maps a slug to `{merged, into}` or `{commits, branch}`; `available` and `reason` say whether the repository was found |
-| `GET /api/code/<project>/<slug>` | a task's `branch`, `state` (`branch`, `merged`, `none`), `ahead`/`behind`, `commits`, `diff`, `merge` and `diff_command` (read-only git) |
+| `GET /api/x/gitlinks/<project>` | (built-in plugin `gitlinks`) the cards' git chips: `tasks` maps a slug to `{merged, into}` or `{commits, branch}`; `available` and `reason` say whether the repository was found |
+| `GET /api/x/gitlinks/<project>/<slug>` | (built-in plugin `gitlinks`) a task's `branch`, `state` (`branch`, `merged`, `none`), `ahead`/`behind`, `commits`, `diff`, `merge` and `diff_command` (read-only git) |
 | `POST /api/tasks/<project>/<slug>` | edit `status`, `priority`, `owner`, `notes`, `sprint` (`""` = no sprint; unknown or closed: 400) or `labels` (a list) |
 | `GET /api/comments/<project>/<slug>` | a task's thread: `comments` (oldest first) and `runs` (with each review `verdict`) |
 | `POST /api/comments/<project>/<slug>` | `{body}`: comment as `you` (the board can't pick another author); 201 and the comment. Empty or over 16 KiB: 400 |
 | `PUT /api/comments/<project>/<slug>/<id>` / `DELETE ...` | edit (`{body}`) / delete one of your own comments; the PM's or a worker's: 403 |
 | `GET /api/comments/<project>?author=&since=` | every comment of the project (`since`: an event id), with `latest_event_id` |
+| `GET /api/x/burnup?project=&sprint=` | (built-in plugin `burnup`) the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `GET /api/views/<project>` / `POST ...` | the project's saved views (`{project, views, builtin}`) / save one: `{name, definition, position?}`, 201 and the view; a taken or built-in name: 400 with `field` |
 | `PUT /api/views/<project>/<id>` / `DELETE ...` / `PUT /api/views/<project>/order` | change a view's `name`, `definition` or `position` / delete it / `{ids}`: reorder |
 | `GET /api/favourites/<project>` / `POST ...` | the project's favourites by position (tasks with `title` and `status`, views with `name`) / star `{kind: task\|view, ref, position?}` (201) |
 | `DELETE /api/favourites/<project>/<kind>/<ref>` / `PUT /api/favourites/<project>/order` | un-star / `{items: [{kind, ref}]}`: reorder; each returns `{project, favourites}` |
-| `GET /api/burnup?project=&sprint=` | the `pm stats --burnup --json` payload for one sprint (default: the active one); `all` or no active sprint: 400 |
 | `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `items` (each with `key`, `kind`, `task`, `title`, `summary`, `importance`, `unread`, `snoozed_until`...), `unread`, `needs_you`, `last_seen`, `more`; `/inbox` serves the page |
 | `POST /api/inbox/read` / `.../snooze` / `.../seen` | `{project, key \| all: true, read?}` mark read or unread / `{project, key, until \| until_change: true}` snooze (`until: null` un-snoozes) / `{project}` record "seen"; an unknown key: 404 |
 | `POST /api/tasks` | add a task as `pm task add` does: `{project, title, slug?, detail?, priority?, owner?, sprint?, parent?}`; 201 and the task, logged as `task_add` with source `local-board`. Bad values: 400, a taken slug: 409, both with `field` |
