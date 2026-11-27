@@ -126,7 +126,8 @@ class EnsureRepoTest(EnsureTestCase):
 
     def code(self, url, project):
         port = int(url.rstrip("/").rsplit(":", 1)[1])
-        status, data = server._probe("127.0.0.1", port, "/api/x/gitlinks/%s/feat" % project)
+        status, data = server._probe("127.0.0.1", port, "/api/x/gitlinks/%s/feat" % project,
+                                     timeout=30)
         self.assertEqual(status, 200, data)
         return data
 

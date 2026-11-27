@@ -13,6 +13,8 @@ state dir is their temp dir, so no test can see the user's board.
 import json
 import os
 import re
+import subprocess
+import sys
 from unittest import mock
 
 from pmtool import board_assets, board_refresh, cli, server
@@ -56,8 +58,15 @@ class TestIsolation(MergeTestCase):
 
     def test_server_of_another_db_is_left_alone(self):
         self.task("a", ["a.txt"], squad=None)
+        # An alive pid that isn't this test process: cleanup's stop_server()
+        # signals the recorded pid if it looks like a `pm serve`, and this
+        # process must never be the one it signals.
+        other = subprocess.Popen([sys.executable, "-c",
+                                  "import time; time.sleep(60)"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
         with open(os.path.join(self.tmp, "serve.json"), "w") as f:
-            json.dump({"pid": os.getpid(), "host": "127.0.0.1", "port": 1,
+            json.dump({"pid": other.pid, "host": "127.0.0.1", "port": 1,
                        "url": "http://127.0.0.1:1/",
                        "db": "/elsewhere/pm.db"}, f)
         with mock.patch.object(server, "_healthy", return_value=True), \

@@ -136,7 +136,11 @@ const local = Object.assign({}, seed.local || {});
 const server = { global: Object.assign({}, (seed.server || {}).global),
                  projects: Object.assign({}, (seed.server || {}).projects) };
 const calls = [];
-let failPut = null, holdGet = null;
+let failPut = null, holdGet = null, releaseGet = null;
+// GETs wait for releaseGet(): the scenario reads the first-paint values
+// before the server answers however slow the machine is (a timer here
+// could fire while prefs.js is still loading, and the answer come first).
+const holdGets = () => { holdGet = new Promise((r) => { releaseGet = r; }); };
 const storageHandlers = [];
 globalThis.document = { hidden: false, addEventListener() {} };
 globalThis.window = {
@@ -171,13 +175,14 @@ SCENARIOS = {
     # The cache gives the value before the server answers; the same answer
     # changes nothing, a different one tells the listeners.
     "cache": r"""
-holdGet = wait(50);
+holdGets();
 const P = await import("./prefs.js");
 out.first = P.getPref("board.show-closed", false);
 out.rail = P.getPref("board.activity-rail", true);
 const heard = [];
 P.onPref("board.show-closed", (v) => heard.push(["closed", v]));
 P.onPref("board.activity-rail", (v) => heard.push(["rail", v]));
+releaseGet();
 await P.prefsReady();
 await wait(10);
 out.heard = heard;
@@ -239,11 +244,12 @@ out.tab = P.getPref("board.activity-rail", true);
 """,
     # The old localStorage values move into prefs once.
     "migrate": r"""
-holdGet = wait(30);
+holdGets();
 const P = await import("./prefs.js");
 out.firstPaint = [P.getPref("board.show-closed", false), P.getPref("board.activity-rail", true),
                   P.getPref("board.burnup-open", true), P.getPref("board.last-project", null),
                   P.getPref("board.collapsed", null, "alpha")];
+releaseGet();
 await P.prefsReady();
 await wait(600);
 out.puts = puts().map((b) => [b.scope, b.project || "", b.key, b.value]).sort();

@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import struct
+import threading
 import time
 import unittest
 from unittest import mock
@@ -131,7 +132,13 @@ class TestDroppedConnections(ServerTestCase):
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf):
             fn()
-            time.sleep(0.3)  # the handler thread finishes after the client
+            # The handler thread can finish after the client: wait for it
+            # (a fixed pause was too short on a loaded machine).
+            deadline = time.monotonic() + 30
+            while any("process_request_thread" in t.name and t.is_alive()
+                      for t in threading.enumerate()):
+                self.assertLess(time.monotonic(), deadline, "handler stuck")
+                time.sleep(0.01)
         return buf.getvalue()
 
     def raw_get(self):
