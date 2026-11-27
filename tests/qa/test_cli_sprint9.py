@@ -409,23 +409,25 @@ from pmtool.plugins import Veto
 
 
 def setup(api):
-    def gate(hctx, req):
-        if str(req.get("slug") or "").startswith("veto"):
-            return Veto("QA gate refuses " + str(req.get("slug")))
-        return None
+    def gate(prefix):
+        def check(hctx, req):
+            if str(req.get("slug") or "").startswith(prefix):
+                return Veto("QA gate refuses " + str(req.get("slug")))
+            return None
+        return check
 
     def boom(hctx, event):
         raise RuntimeError("boom in QA hook")
 
-    api.before_merge(gate)
-    api.before_run_start(gate)
+    api.before_merge(gate("veto-merge"))
+    api.before_run_start(gate("veto-run"))
     api.on_event("comment_add", boom)
 '''
 
 
 class PluginCase(S9Case):
     def make_plugin(self, name, manifest, code):
-        d = os.path.join(self.tmp, "src-" + name)
+        d = os.path.join(self.tmp, "plugin-src", name)  # dir == name
         os.makedirs(d)
         with open(os.path.join(d, "pm-plugin.json"), "w") as f:
             json.dump(manifest, f)
@@ -489,7 +491,7 @@ class PluginsKernel(PluginCase):
 
     def test_missing_dependency_and_invalid_manifest(self):
         needy = self.make_plugin("needy", dict(
-            GATE_MANIFEST, name="needy", requires=["not-there"],
+            GATE_MANIFEST, name="needy", requires={"not-there": ">=1.0.0"},
             provides={}), "def setup(api):\n    pass\n")
         self.pm("plugin", "add", needy)
         err = self.fails("plugin", "enable", "needy")
@@ -579,15 +581,15 @@ class PluginsHooks(PluginCase):
                                                   GATE_CODE), "--enable")
 
     def test_run_start_veto_and_force_does_not_bypass(self):
-        self.pm("task", "add", "veto-me", "Refused")
-        err = self.fails("run", "start", "veto-me")
+        self.pm("task", "add", "veto-run-me", "Refused")
+        err = self.fails("run", "start", "veto-run-me")
         self.assertIn("refused by plugin gate", err)
-        self.fails("run", "start", "veto-me", "--force")
+        self.fails("run", "start", "veto-run-me", "--force")
         kinds = [e["kind"] for e in self.j("log", "--limit", "50")["events"]]
         self.assertIn("plugin_veto", kinds)
         # The escape hatch: no plugins, no veto, and it says so on stderr.
         code, out, err = self.run_pm("--no-plugins", "run", "start",
-                                     "veto-me")
+                                     "veto-run-me")
         self.assertEqual(code, 0, out + err)
         self.assertRegex(err, r"(?i)plugin")
         self.pm("task", "add", "fine", "Allowed")
@@ -683,14 +685,18 @@ class PluginsOnTheBoard(PluginCase, ServerMixin):
         code, _ = self.http("GET", "/x/hello/hello.js")
         self.assertEqual(code, 200)
         self.assertTrue(rows["burnup"]["modules"])
-        code, _ = self.http("GET", "/api/x/burnup?project=demo")
-        self.assertEqual(code, 200)
+        self.pm("sprint", "add", "S1")
+        self.pm("sprint", "start", "S1")
+        code, raw = self.http("GET", "/api/x/burnup?project=demo&sprint=S1")
+        self.assertEqual(code, 200, raw[:300])
 
     def test_disabled_builtin_route_404(self):
         self.pm("plugin", "disable", "burnup")
         self.pm("task", "add", "a", "A")
         self.serve()
-        code, _ = self.http("GET", "/api/x/burnup?project=demo")
+        self.pm("sprint", "add", "S1")
+        self.pm("sprint", "start", "S1")
+        code, _ = self.http("GET", "/api/x/burnup?project=demo&sprint=S1")
         self.assertEqual(code, 404)
         rows = {r["name"]: r for r in self.api("GET", "/api/plugins")[
             "plugins"]}
@@ -710,8 +716,10 @@ class TestFailShadow(unittest.TestCase):
     def test_guard_exists_and_passes(self):
         guard = os.path.join(ROOT, "tests", "test_testcase_shadow.py")
         self.assertTrue(os.path.isfile(guard))
-        p = subprocess.run([sys.executable, "-m", "unittest",
-                            "tests.test_testcase_shadow"], cwd=ROOT,
+        # Same layout as scripts/run_tests.py: tests/ is the top level.
+        p = subprocess.run([sys.executable, "-m", "unittest", "discover",
+                            "-s", "tests", "-t", "tests", "-p",
+                            "test_testcase_shadow.py"], cwd=ROOT,
                            capture_output=True, text=True, timeout=120)
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
 
@@ -806,8 +814,11 @@ class TaskRelations(S9Case):
         self.assertEqual(self.j("task", "show", "p")["progress"],
                          {"done": 0, "total": 2})
         self.pm("task", "move", "c1", "done")
-        out = self.pm("task", "move", "c2", "done")
-        self.assertRegex(out, r"(?i)\bp\b.*(all|2 of 2|close)")
+        self.pm("task", "move", "c2", "done")
+        # pm suggests closing the parent and doesn't close it itself.
+        self.assertIn("Ready to close (all sub-tasks done): p",
+                      self.pm("status"))
+        self.assertEqual(self.j("status")["ready_to_close"], ["p"])
         self.assertEqual(self.j("task", "show", "p")["status"], "backlog")
         # No cycles, one level.
         self.fails("task", "update", "p", "--parent", "c1")
@@ -832,6 +843,16 @@ class TaskRelations(S9Case):
         self.fails("task", "relate", "x", "related", "x")
         self.fails("task", "relate", "x", "sibling", "orig")
         self.fails("task", "relate", "nope", "related", "x")
+
+    # Bug qa-bug-relate-reverse-duplicate-message (P2): the refusal is
+    # right but the message tells you to mark d2 a duplicate of d2.
+    @unittest.expectedFailure
+    def test_reverse_duplicate_message(self):
+        self.pm("task", "add", "d1", "D1")
+        self.pm("task", "add", "d2", "D2")
+        self.pm("task", "relate", "d1", "duplicate", "d2")
+        err = self.fails("task", "relate", "d2", "duplicate", "d1")
+        self.assertNotIn("mark d2 a duplicate of d2", err)
 
 
 # ========================================================== task-templates
@@ -933,11 +954,16 @@ class SprintUpdates(S9Case):
 
 class _Stub(http.server.BaseHTTPRequestHandler):
     seen = []
+    status = 200
 
     def do_GET(self):
-        _Stub.seen.append((self.path, self.headers.get("Authorization")))
-        body = json.dumps({"data": [{"id": "stub-1"}]}).encode()
-        self.send_response(200)
+        auth = self.headers.get("Authorization")
+        _Stub.seen.append((self.path, auth))
+        if _Stub.status == 200:
+            body = json.dumps({"data": [{"id": "stub-1"}]}).encode()
+        else:  # a hostile/buggy provider echoing the credentials back
+            body = json.dumps({"error": "bad key %s" % auth}).encode()
+        self.send_response(_Stub.status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -954,7 +980,27 @@ class ModelRegistry(S9Case, ServerMixin):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         _Stub.seen = []
+        _Stub.status = 200
         return "http://127.0.0.1:%d/v1" % srv.server_address[1]
+
+    def test_env_var_wins_and_errors_never_echo_the_key(self):
+        base = self.stub()
+        self.pm("model", "add", "stub", "--provider", "openai-compatible",
+                "--model-id", "stub-1", "--base-url", base, "--api-key-env",
+                "QA_S9_KEY")
+        self.pm("model", "set-key", "stub", stdin=PLANTED_KEY)
+        self.pm("model", "test", "stub", env={"QA_S9_KEY": "sk-from-env-9"})
+        self.assertEqual(_Stub.seen[-1][1], "Bearer sk-from-env-9")
+        self.pm("model", "test", "stub", env={"QA_S9_KEY": None})
+        self.assertEqual(_Stub.seen[-1][1], "Bearer " + PLANTED_KEY)
+        _Stub.status = 401
+        code, out, err = self.run_pm("model", "test", "stub",
+                                     env={"QA_S9_KEY": None})
+        self.assertEqual(code, 1, out + err)
+        self.assertNotIn(PLANTED_KEY, out + err)
+        code, out, err = self.run_pm("--json", "model", "test", "stub",
+                                     env={"QA_S9_KEY": None})
+        self.assertNotIn(PLANTED_KEY, out + err)
 
     def test_crud_key_and_stub_test(self):
         outputs = []
@@ -1049,6 +1095,8 @@ key = os.environ.get("PM_WORKER_API_KEY", "")
 print("fake runner in", wt)
 print("key length", len(key))
 print("argv", sys.argv[1:])
+if os.environ.get("FAKE_PRINT_KEY"):
+    print("leaking", key)
 with open(os.path.join(wt, "fake-output.txt"), "w") as f:
     f.write("done\n")
 if os.environ.get("FAKE_SLEEP"):
@@ -1124,6 +1172,17 @@ class WorkerRunner(S9Case):
         runs = self.j("task", "show", "w3")["runs"]
         self.assertEqual(runs[-1]["outcome"], "abandoned")
 
+    def test_logs_redact_a_key_the_runner_prints(self):
+        self.pm("task", "add", "w5", "Leaky runner")
+        self.pm("worker", "launch", "w5", "--model", "fake", "--brief",
+                self.brief, env={"FAKE_PRINT_KEY": "1"})
+        self.wait_exit("w5")
+        logs = self.pm("worker", "logs", "w5")
+        self.assertIn("leaking", logs)
+        self.assertNotIn(PLANTED_KEY, logs)
+        self.assertNotIn(PLANTED_KEY, self.pm("worker", "logs", "w5",
+                                              "--raw"))
+
     def test_errors(self):
         self.fails("worker", "launch", "nope", "--model", "fake",
                    "--brief", self.brief)
@@ -1178,7 +1237,9 @@ class QaOnSprintClose(S9Case):
         self.pm("task", "move", "f", "done")
         d = self.j("sprint", "close", "S1")
         self.assertFalse((d.get("qa") or {}).get("created"))
-        self.fails("project", "set", "--qa", "--no-qa")
+        code, out, err = self.run_pm("project", "set", "--qa-scope")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("pm: error:", err)
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "qa",
                                                     "checklist.md")))
         self.assertIn("pm project set --qa", read("README.md"))
@@ -1188,7 +1249,11 @@ class QaOnSprintClose(S9Case):
 
 class RenameToServicePM(unittest.TestCase):
     def test_visible_name(self):
-        self.assertTrue(read("README.md").startswith("# ServicePM"))
+        # The heading is the logo, its alt text the product name.
+        first = read("README.md").splitlines()[0]
+        self.assertTrue(first.startswith("<h1>"), first)
+        self.assertIn('alt="ServicePM"', first)
+        self.assertIn("ServicePM (`pm`)", read("README.md"))
         self.assertIn("<title>ServicePM", read("pmtool", "static",
                                                 "index.html"))
         self.assertRegex(read("pmtool", "secrets_store.py"),
@@ -1235,6 +1300,19 @@ class ProjectRename(S9Case):
         self.assertEqual(self.j("project", "show")["name"], "renamed")
         self.assertEqual(self.j("task", "show", "other", "-p", "keep")[
             "project"], "keep")
+
+    def test_worktrees_move_branches_stay(self):
+        self.pm("task", "add", "a", "A")
+        old = os.path.join(self.userhome, "projects", ".pm-worktrees", "demo",
+                           "a")
+        self.git(self.repo, "worktree", "add", "-q", old, "-b", "pm/a")
+        self.pm("project", "rename", "demo", "renamed")
+        new = os.path.join(self.userhome, "projects", ".pm-worktrees",
+                           "renamed", "a")
+        self.assertTrue(os.path.isdir(new))
+        self.assertFalse(os.path.exists(old))
+        self.assertIn(new, self.git(self.repo, "worktree", "list"))
+        self.assertIn("pm/a", self.git(self.repo, "branch", "--list", "pm/a"))
 
     def test_refusals(self):
         self.pm("task", "add", "a", "A")
