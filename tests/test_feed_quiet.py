@@ -53,6 +53,14 @@ class TestClassification(unittest.TestCase):
         # once task-manual-order logs it).
         noise = {k for k in kinds if re.match(r"^(pref|inbox|view|favourite)_", k)}
         noise |= {"task_rank"} & kinds
+        # The knowledge base's read log (kb-briefs): which entries a brief
+        # gave an agent and which entries an agent opened. Logged for the
+        # knowledge base's evaluation (docs/kb/design.md section 10), not
+        # activity anyone acts on, and one per worker launch or `pm kb
+        # show`, so a feed row each would bury real activity.
+        noise |= {"kb_brief", "kb_read"} & kinds
+        for k in ("kb_brief", "kb_read"):
+            self.assertIn(k, noise)
         for k in ("pref_set", "inbox_seen", "view_add", "view_update", "view_delete",
                   "favourite_add", "favourite_move", "favourite_remove"):
             self.assertIn(k, noise)
