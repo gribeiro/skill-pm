@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from tests.test_board_lanes import read
+from tests.prefs_stub import PREFS_STUB
 
 
 class TestCmdkMarkup(unittest.TestCase):
@@ -98,9 +99,11 @@ class TestCmdkScript(unittest.TestCase):
         self.assertIn("new MutationObserver(function () { if (ctx) refresh(); }).observe(boardEl", self.js)
         self.assertIn("var keep = shown[active] && shown[active].key", self.js)
 
-    def test_recent_storage_is_guarded(self):
-        self.assertEqual(self.js.count("window.localStorage"), 2)
-        self.assertEqual(self.js.count("try {"), 2)
+    def test_recent_rows_are_a_pref(self):
+        # The same in every browser (prefs.js), not localStorage.
+        self.assertNotIn("localStorage", self.js)
+        self.assertIn('RECENT_KEY = "board.cmdk-recent"', self.js)
+        self.assertIn("setPref(RECENT_KEY,", self.js)
 
 
 NODE = shutil.which("node")
@@ -177,8 +180,9 @@ class TestCmdkFunctions(unittest.TestCase):
         cls.addClassCleanup(shutil.rmtree, tmp)
         src = read("cmdk.js").replace('from "/core.js"', 'from "./core.mjs"') \
                              .replace('from "/detail.js"', 'from "./detail.mjs"') \
-                             .replace('from "/keys.js"', 'from "./keys.mjs"')
-        files = (("cmdk.mjs", src), ("core.mjs", STUB), ("detail.mjs", DETAIL_STUB),
+                             .replace('from "/keys.js"', 'from "./keys.mjs"') \
+                             .replace('from "/prefs.js"', 'from "./prefs.mjs"')
+        files = (("cmdk.mjs", src), ("core.mjs", STUB), ("detail.mjs", DETAIL_STUB), ("prefs.mjs", PREFS_STUB),
                  ("keys.mjs", KEYS_STUB), ("setup.mjs", SETUP), ("run.mjs", RUN))
         for name, text in files:
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:

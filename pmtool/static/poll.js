@@ -23,17 +23,14 @@ var TASK_KINDS = ["task_add", "update", "status", "task_delete", "board_edit", "
                   "merge_prepare"];
 var lastFull = 0;
 var PROJECTS_EVERY = 15; // refetch the project list every N quiet polls
-var STORE_KEY = "pm-local-board:project";
+// The project the board opens on: last-project.js keeps it as a pref, so
+// every browser opens on it (ui.lastProject / ui.rememberProject).
 var pollTimer = null;
 var polling = false;
 var renamed = {}; // old project name -> current name (GET /api/projects)
 
-function readStore() {
-  try { return window.localStorage.getItem(STORE_KEY); } catch (e) { return null; }
-}
-function writeStore(v) {
-  try { window.localStorage.setItem(STORE_KEY, v); } catch (e) { /* ignore */ }
-}
+function readStore() { return ui.lastProject ? ui.lastProject() : null; }
+function writeStore(v) { if (ui.rememberProject) ui.rememberProject(v); }
 
 // ------------------------------------------------------------ fetching
 
@@ -237,7 +234,9 @@ function tick() {
 // One poll. Resolves true when more events are waiting.
 function step() {
   if (!state.ready) {
-    return loadProjects().then(function () { return refresh(); })
+    // A browser that has no copy of the last project waits a moment for it.
+    var first = readStore() === null && !state.urlProject && ui.prefsReady ? ui.prefsReady(1500) : Promise.resolve();
+    return first.then(loadProjects).then(function () { return refresh(); })
       .then(function () { state.ready = true; return false; });
   }
   if (state.latestId === null) return refresh().then(function () { return false; });

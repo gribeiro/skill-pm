@@ -14,7 +14,8 @@
 // views-menu.js has the Views menu; favourites.js the stars.
 import { ALL, LANES, NO_SPRINT, OWNERS, PRIORITIES, SPRINT_PREFIX, api, enc, eventKind, feature,
   parseRoute, showNotice, state, ui } from "/core.js";
-import { fallbackSprint } from "/closed.js";
+import { SHOW_CLOSED, fallbackSprint } from "/closed.js";
+import { getPref, readLocal, writeLocal } from "/prefs.js";
 import { DEFAULTS, FIELDS, getDisplay, holdDisplay, normalize, releaseDisplay,
   storedDisplay } from "/display.js";
 import { addTaskFilter, cleanPath, filters, setFilterState } from "/filter.js";
@@ -31,7 +32,7 @@ export var BUILTINS = [
     definition: { sprint: "", status: ["done"], display: { order: "updated", dir: "desc" } } }
 ];
 var ALL_VIEW = BUILTINS[0];
-var CACHE_KEY = "pm-local-board:views", CLOSED_KEY = "pm-local-board:show-closed";
+var CACHE_KEY = "pm-local-board:views"; // first-paint copy of each project's saved views
 
 var saved = [], savedFor = null, loading = null;
 var base = ALL_VIEW.id;              // the view the live state started from
@@ -62,12 +63,13 @@ function emit() { listeners.forEach(function (fn) { fn(); }); }
 export function canSave() { return state.project !== ALL; }
 
 function cacheAll() {
-  try { return JSON.parse(window.localStorage.getItem(CACHE_KEY) || "{}") || {}; } catch (e) { return {}; }
+  var c = readLocal(CACHE_KEY);
+  return c && typeof c === "object" ? c : {};
 }
 function remember(p, list) {
   var c = cacheAll();
   c[p] = list;
-  try { window.localStorage.setItem(CACHE_KEY, JSON.stringify(c)); } catch (e) { /* memory only */ }
+  writeLocal(CACHE_KEY, c);
 }
 
 export function loadViews(p) {
@@ -90,9 +92,8 @@ export function loadViews(p) {
 
 // ------------------------------------------------------------ live state
 
-function storedClosed() {
-  try { return window.localStorage.getItem(CLOSED_KEY) === "1"; } catch (e) { return state.showClosed; }
-}
+// The user's own "Show closed" (a view may be showing another).
+function storedClosed() { return getPref(SHOW_CLOSED, false) === true; }
 function defaultSprint() { return state.sprints.length ? fallbackSprint() : ALL; }
 function pick(list, allowed) { return allowed.filter(function (x) { return (list || []).indexOf(x) >= 0; }); }
 
@@ -367,7 +368,7 @@ function urlProject() {
 function bindViews() {
   // Start on the URL's (or the last) project's list before the first render.
   var p = urlProject();
-  try { p = p || window.localStorage.getItem("pm-local-board:project"); } catch (e) { p = null; }
+  p = p || getPref("board.last-project", null);
   if (p) loadViews(p);
   var inner = ui.withFilters;
   ui.withFilters = function (search) { return withView(inner ? inner(search) : search); };

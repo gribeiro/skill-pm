@@ -16,6 +16,7 @@ from unittest import mock
 
 from pmtool import db, prefs, qa, squads
 from tests import board_files
+from tests.prefs_stub import PREFS_STUB
 from tests.test_server import ServerTestCase
 
 BURNUP_JS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -112,7 +113,7 @@ class TestWiring(unittest.TestCase):
         with open(BURNUP_JS, encoding="utf-8") as f:
             burnup = f.read()
         self.assertIn('import { boardOption } from "/settings-board.js";', burnup)
-        self.assertIn("export function setBurnupOpen(on)", burnup)
+        self.assertIn("export function setBurnupOpen(on, fromPref)", burnup)
 
     def test_qa_switch_uses_its_route(self):
         js = board_files.read("settings-qa.js")
@@ -173,6 +174,7 @@ if (process.env.BLOCKED) Object.defineProperty(window, "localStorage", { get() {
 export function el(tag, cls, text) { const n = new Node(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
 export const $ = (id) => byId[id];
 export const state = { showClosed: false, gen: 1, project: "alpha" };
+export const ui = {};
 export const calls = [];
 export const features = [];
 export function feature(f) { features.push(f); }
@@ -189,6 +191,7 @@ STUBS = {
                    " export function getDisplay() { return { density: d }; }"
                    " export function changeDisplay(p) { calls.push(['display', p]); d = p.density; }"),
     "runs.js": "export function duration() { return ''; }",
+    "prefs.js": PREFS_STUB,
 }
 
 RUN_BOARD = r"""
@@ -220,10 +223,10 @@ out.closedAfterRender = $("set-show-closed").checked;
 // Activity rail: setActivityRail; storage and the html class follow.
 $("set-activity-rail").checked = false;
 $("set-activity-rail").fire("change");
-out.railOff = { shown: R.activityRailShown(), cls: C.html.className, stored: C.store["pm-local-board:activity-rail"] };
+out.railOff = { shown: R.activityRailShown(), cls: C.html.className, stored: globalThis.__prefs["board.activity-rail"] };
 R.setActivityRail(true);
 board.render(box);
-out.railOn = { shown: R.activityRailShown(), cls: C.html.className, stored: C.store["pm-local-board:activity-rail"] || null,
+out.railOn = { shown: R.activityRailShown(), cls: C.html.className, stored: globalThis.__prefs["board.activity-rail"],
                box: $("set-activity-rail").checked };
 // The burnup plugin: mount() adds its option, its setter folds the graph.
 for (const id of ["burnup", "burnup-toggle", "burnup-body", "burnup-summary"]) C.el("div").id = id;
@@ -234,11 +237,16 @@ out.option = !!$("set-burnup");
 out.burnupStart = [U.burnupOpen(), $("set-burnup").checked];
 $("set-burnup").checked = false;
 $("set-burnup").fire("change");
-out.burnupOff = [U.burnupOpen(), C.store["pm-local-board:burnup"]];
+out.burnupOff = [U.burnupOpen(), globalThis.__prefs["board.burnup-open"]];
 U.renderBurnup({ name: "S1", started: "x", status: "active" }, false);
 out.toggleExpanded = $("burnup-toggle").getAttribute("aria-expanded");
 U.setBurnupOpen(true);
-out.burnupOn = [U.burnupOpen(), C.store["pm-local-board:burnup"], $("burnup-toggle").getAttribute("aria-expanded")];
+out.burnupOn = [U.burnupOpen(), globalThis.__prefs["board.burnup-open"], $("burnup-toggle").getAttribute("aria-expanded")];
+// Another browser folds it: the graph and the Settings switch follow, nothing is saved back.
+globalThis.__firePref("board.burnup-open", false);
+board.render(box);
+out.burnupRemote = [U.burnupOpen(), $("set-burnup").checked];
+U.setBurnupOpen(true);
 $("burnup-toggle").fire("click");
 board.render(box);
 out.afterToggle = [U.burnupOpen(), $("set-burnup").checked];
@@ -254,6 +262,10 @@ const R = await import("./activity-rail.js");
 const out = { start: R.activityRailShown(), cls: C.html.className };
 R.setActivityRail(false);
 out.off = [R.activityRailShown(), C.html.className];
+// Another browser shows it again.
+for (const f of C.features) if (f.bind) f.bind();
+globalThis.__firePref("board.activity-rail", true);
+out.remote = [R.activityRailShown(), C.html.className];
 console.log(JSON.stringify(out));
 """
 
@@ -264,7 +276,7 @@ def run_node(script, env=None, stored=None):
         files = dict(STUBS)
         core = FAKE_DOM
         if stored:
-            core = core.replace("const store = {};", "const store = %s;" % json.dumps(stored))
+            core = "globalThis.__prefs = %s;\n" % json.dumps(stored) + core
         files["core.js"] = core
         for name in ("settings-board.js", "activity-rail.js"):
             files[name] = board_files.read(name)
@@ -304,20 +316,20 @@ class TestSetters(unittest.TestCase):
     def test_activity_rail(self):
         o = self.out
         self.assertEqual((o["railStart"], o["htmlStart"]), (True, ""))
-        self.assertEqual(o["railOff"], {"shown": False, "cls": "activity-rail-hidden", "stored": "hidden"})
-        self.assertEqual(o["railOn"], {"shown": True, "cls": "", "stored": None, "box": True})
-        hidden = run_node(RUN_RAIL, stored={"pm-local-board:activity-rail": "hidden"})
+        self.assertEqual(o["railOff"], {"shown": False, "cls": "activity-rail-hidden", "stored": False})
+        self.assertEqual(o["railOn"], {"shown": True, "cls": "", "stored": True, "box": True})
+        hidden = run_node(RUN_RAIL, stored={"board.activity-rail": False})
         self.assertEqual((hidden["start"], hidden["cls"]), (False, "activity-rail-hidden"))
-        blocked = run_node(RUN_RAIL, env={"BLOCKED": "1"})
-        self.assertEqual(blocked, {"start": True, "cls": "", "off": [False, "activity-rail-hidden"]})
+        self.assertEqual(hidden["remote"], [True, ""])
 
     def test_burnup_fold(self):
         o = self.out
         self.assertTrue(o["option"])
         self.assertEqual(o["burnupStart"], [True, True])
-        self.assertEqual(o["burnupOff"], [False, "closed"])
+        self.assertEqual(o["burnupOff"], [False, False])
         self.assertEqual(o["toggleExpanded"], "false")
-        self.assertEqual(o["burnupOn"], [True, "open", "true"])
+        self.assertEqual(o["burnupOn"], [True, True, "true"])
+        self.assertEqual(o["burnupRemote"], [False, False])
         self.assertEqual(o["afterToggle"], [False, False])
         self.assertFalse(o["optionAfterUnmount"])
 

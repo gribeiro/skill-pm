@@ -60,7 +60,7 @@ PATH_CHROMES = ("google-chrome", "google-chrome-stable", "chromium",
 VIEWPORTS = (("desk", 1440, 900, 1, False),
              ("phone", 390, 844, 2, True))
 THEMES = ("light", "dark")
-STORE_KEY = "pm-local-board:project"  # app.js remembers the project here
+LAST_PROJECT = "board.last-project"  # the pref the board opens on (static/prefs.js)
 DEMO_PROJECT = "demo"
 
 EXIT_NO_CHROME = 2
@@ -545,8 +545,11 @@ def take_shots(cdp, base, paths, out, project=None, log=print):
     if project:
         cdp.call("Page.navigate", url=base)
         wait_rendered(cdp)
-        cdp.evaluate("localStorage.setItem(%s, %s)"
-                     % (json.dumps(STORE_KEY), json.dumps(project)))
+        cdp.evaluate("fetch('/api/prefs', {method: 'PUT', headers: "
+                     "{'Content-Type': 'application/json'}, body: "
+                     "JSON.stringify({scope: 'global', key: %s, value: %s})})"
+                     ".then(r => r.ok)"
+                     % (json.dumps(LAST_PROJECT), json.dumps(project)))
     written = []
     for path in paths:
         url = page_url(base, path, project)

@@ -4,7 +4,7 @@
 //   - the options are one JSON object (the shape below), stored with the
 //     prefs API under the key "board.display": the project's pref, or under
 //     "All projects" the global one (which a project without its own also
-//     uses). localStorage keeps a copy, so the first render already uses it;
+//     uses). A local copy (prefs.js's readLocal) makes the first render use it;
 //   - card fields, density and the list layout are attributes on #board read
 //     by css/230-display.css: cards are built the same way, so the chips of
 //     other modules keep working. The defaults set no attribute, so #board's
@@ -30,6 +30,7 @@
 import { $, api, boardEl, byPriorityThenUpdated, enc, feature, showNotice, state, ui } from "/core.js";
 // The swimlane rows live in display-groups.js; importers keep using this module.
 export { boardLayout, groupKeyOf, groupName, groupTasks, toggleRow } from "/display-groups.js";
+import { readLocal, writeLocal } from "/prefs.js";
 
 export var PREF_KEY = "board.display";
 export var LAYOUTS = ["board", "list"];
@@ -65,17 +66,11 @@ export function sameDisplay(a, b) { return JSON.stringify(normalize(a)) === JSON
 
 // ------------------------------------------------------------ cache
 
-var memory = {}; // when localStorage is blocked
-export function readJson(key) {
-  try {
-    var o = JSON.parse(window.localStorage.getItem(key) || "null");
-    return o && typeof o === "object" ? o : {};
-  } catch (e) { return memory[key] || {}; }
+function readJson(key) {
+  var o = readLocal(key);
+  return o && typeof o === "object" ? o : {};
 }
-export function writeJson(key, o) {
-  memory[key] = o;
-  try { window.localStorage.setItem(key, JSON.stringify(o)); } catch (e) { /* in memory */ }
-}
+function writeJson(key, o) { writeLocal(key, o); }
 function cached(p) {
   var c = readJson(CACHE_KEY);
   return c.projects && Object.prototype.hasOwnProperty.call(c.projects, p) ? c.projects[p] : null;
