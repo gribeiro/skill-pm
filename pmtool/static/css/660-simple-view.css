@@ -10,7 +10,9 @@
                   card is moved and picked, not information)
      header row   the mark, the views, the Project, Squad and Sprint
                   pickers, Filters, Settings, the live dot, the current
-                  page's own button and the Simple view button; Needs you
+                  page's own button, the Simple view button and, from
+                  641 px, the Ask the PM button that stands in for
+                  Requests (css/690-simple-ask.css shows it); Needs you
                   and Show closed stay while they are on (an active filter
                   stays in sight)
      search row   the search box, the "X of Y" count, Clear filters and
