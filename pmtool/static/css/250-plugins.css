@@ -1,37 +1,53 @@
 /* Plugins (plugins.js, plugins-settings.js): the failure banner, plugin
    card chips and detail sections, and Settings > Plugins. Structural rules
    on the board's tokens only. A plugin's own stylesheet loads after this
-   one and should scope its rules under [data-plugin="<name>"]. */
-/* contrast: fg on error-soft text: the plugin failure banner */
-/* contrast: muted on card text: plugin versions, origins and chips */
+   one and should scope its rules under [data-plugin="<name>"].
+   The banner is a strip (docs/design/direction.md section 4, Strips and
+   banners): --danger-soft fill, --danger text, no extra rule. Chips are tag
+   pills; a plugin's status is a status badge; rows in Settings > Plugins
+   match the model rows (210-settings.css). */
+/* contrast: error on error-soft text: the plugin failure banner */
+/* contrast: muted on lane text: plugin chips */
+/* contrast: muted on card text: plugin versions, origins and facts */
 /* contrast: error on card text: a plugin's last error */
-/* contrast: live on card text: the Running status */
+/* contrast: accent on accent-soft text: the Running status */
+/* contrast: blocked on error-soft text: a failed, blocked or changed status */
+/* contrast: fg on lane text: other statuses (disabled, off) */
 
-.plugins-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; padding: 6px 10px; background: var(--error-soft); color: var(--fg); border: 1px solid var(--error); border-radius: var(--radius); font-size: 13px; }
+.plugins-banner { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-2) 0; padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); background: var(--danger-soft); color: var(--danger); border: 0; border-radius: var(--radius); font-size: var(--text-sm); }
 .plugins-banner[hidden] { display: none; }
 .plugins-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.plugins-banner .icon { min-width: 24px; min-height: 24px; }
+.plugins-banner .icon { min-width: 24px; min-height: 24px; color: inherit; background: transparent; border-color: transparent; }
+.plugins-banner .icon:hover { background: color-mix(in srgb, currentColor 12%, transparent); border-color: transparent; }
 
-.plugin-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.plugin-chip { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugin-chips { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
+.plugin-chip { display: inline-flex; align-items: center; padding: 1px var(--space-1-5); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 16px; color: var(--muted); background: var(--lane); border: 0; border-radius: var(--radius-pill); max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .plugin-detail-body { min-width: 0; overflow-wrap: anywhere; }
 
-.plugins-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.plugin-row { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.plugins-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.plugin-row { border: var(--border-width) solid var(--line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .plugin-row.is-off .plugin-name { color: var(--muted); }
-.plugin-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
-.plugin-name { margin: 0; font-size: 15px; font-family: var(--font-mono); overflow-wrap: anywhere; }
-.plugin-version { color: var(--muted); font-size: 12px; }
-.plugin-status { font-size: 12px; font-weight: 600; border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; }
-.plugin-status-mounted { color: var(--live); border-color: var(--live); }
+.plugin-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.plugin-name { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.plugin-version { color: var(--muted); font-size: var(--text-xs); font-family: var(--font-mono); }
+.plugin-status { display: inline-flex; align-items: center; padding: 1px var(--space-1-5); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 16px; color: var(--fg); background: var(--lane); border: 0; border-radius: var(--radius-sm); }
+.plugin-status-mounted { color: var(--accent); background: var(--accent-soft); }
 .plugin-status-failed, .plugin-status-blocked, .plugin-status-changed, .plugin-status-invalid,
-.plugin-status-incompatible { color: var(--error); border-color: var(--error); }
+.plugin-status-incompatible { color: var(--blocked); background: var(--danger-soft); }
 .plugin-desc { margin: 0; }
-.plugin-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; }
+.plugin-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-0) var(--space-3); margin: 0; font-size: var(--text-sm); }
 .plugin-facts dt { color: var(--muted); }
-.plugin-facts dd { margin: 0; }
+.plugin-facts dd { margin: 0; overflow-wrap: anywhere; }
 .plugin-error { margin: 0; overflow-wrap: anywhere; }
-.plugin-switch { gap: 2px; }
-.plugins-extra { display: flex; flex-direction: column; gap: 16px; margin-top: 20px; }
-.plugin-settings-title { margin: 0 0 6px; font-size: 15px; }
+.plugin-switch { gap: var(--space-0); }
+.plugins-extra { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-5); }
+.plugin-settings-title { margin: 0 0 var(--space-1-5); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+@media (max-width: 640px) {
+  .plugin-row { padding: var(--space-3); }
+  .plugin-facts { grid-template-columns: minmax(0, 1fr); }
+  .plugin-facts dd { margin-bottom: var(--space-1-5); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .plugins-banner .icon { min-width: 44px; min-height: 44px; }
+}

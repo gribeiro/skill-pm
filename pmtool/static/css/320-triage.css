@@ -1,15 +1,31 @@
 /* Triage (triage.js, triage-forms.js): the header link and the /triage
    page. Structural rules on the board's tokens only, so a restyle of
-   app.css applies here too. */
+   app.css applies here too.
+   The header link is quiet like Requests (010-header.css). The filters
+   are one segmented group of quiet chips (the current one --accent-soft).
+   The item list is one panel with rows divided by --line rules; the
+   current item, which the pane shows, takes --accent-soft and a 3 px
+   --accent inset bar (like the current section in Settings). The pane is a
+   panel (docs/design/direction.md section 4) with an --text-xl title;
+   field labels are sentence case, 12 px semibold --muted, over 32 px
+   controls (40 / 44 px on phones and touch screens). */
 /* contrast: fg on card text: item titles, the pane and its forms */
 /* contrast: muted on card text: item meta and form help */
 /* contrast: muted on bg text: the page's intro line and empty state */
 /* contrast: accent on card text: "Found during" task links */
-/* contrast: accent-fg on accent text: the current filter, Accept */
-/* contrast: fg on accent-soft text: the selected item */
+/* contrast: accent-fg on accent text: Accept */
+/* contrast: accent on accent-soft text: the current filter, a "Found during" link on the current item */
+/* contrast: fg on accent-soft text: the current item */
+/* contrast: muted on accent-soft text: the current item's meta */
+/* contrast: p0 on accent-soft text: a P0 badge on the current item */
+/* contrast: p1 on accent-soft text: a P1 badge on the current item */
+/* contrast: p2 on accent-soft text: a P2 badge on the current item */
+/* contrast: p1 on lane text: a P1 badge on a hovered item */
+/* contrast: fg on lane text: an item on its hover fill */
 /* contrast: you on you-soft text: the header count */
 /* contrast: error on card text: form errors */
-/* contrast: border on card ui: item and field outlines */
+/* contrast: border on card ui: field outlines */
+/* contrast: fg on bg text: the header link */
 
 /* While /triage shows, the board's own parts are hidden whatever their
    modules set; the header keeps the project picker and the views. */
@@ -22,68 +38,80 @@ html.view-triage #squad-wrap,
 html.view-triage #closed-wrap,
 html.view-triage .new-task-fab { display: none !important; }
 
-/* Header link: icon and count (the name is in aria-label). */
-.triage-open { flex: none; justify-content: center; min-width: 32px; min-height: 24px; padding: 4px 7px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); text-decoration: none; font-size: 13px; }
-.triage-open:hover { border-color: var(--muted); }
+/* Header link: icon and count (the name is in aria-label); quiet. */
+.triage-open { flex: none; justify-content: center; min-width: 32px; min-height: 24px; padding: var(--space-1) var(--space-1-5); color: var(--fg); background: transparent; border: var(--border-width) solid transparent; border-radius: var(--radius); text-decoration: none; font-size: var(--text-sm); }
+.triage-open:hover { background: var(--lane); border-color: transparent; }
 .triage-open svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; flex: none; }
-.triage-open[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); }
+.triage-open[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .triage-open-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.triage-view { padding-block: 16px 48px; max-width: 1180px; }
-.triage-head h2 { margin: 0; font-size: 20px; width: fit-content; }
+/* The page */
+.triage-view { padding-block: var(--space-6) var(--space-12); max-width: 1180px; }
+.triage-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; }
 .triage-head h2:focus { outline: none; }
-.triage-head h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.triage-head p { margin: 2px 0 12px; max-width: 72ch; }
-.triage-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.triage-filters .chip { min-height: 28px; }
-.triage-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; align-items: start; }
+.triage-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.triage-head p { margin: var(--space-1) 0 var(--space-4); max-width: 72ch; }
+.triage-filters { display: inline-flex; flex-wrap: wrap; gap: var(--space-0); max-width: 100%; margin-bottom: var(--space-3); padding: 1px; border: var(--border-width) solid var(--line); border-radius: var(--radius); }
+.triage-filters .chip { min-height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.triage-filters .chip[aria-pressed="true"] { border-color: transparent; }
+.triage-n { font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.triage-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-4); align-items: start; }
 .triage-col { min-width: 0; }
-.triage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.triage-row { display: flex; flex-direction: column; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; min-width: 0; }
-.triage-row:has(.triage-pick[aria-current="true"]) { border-color: var(--accent); }
-.triage-pick { display: grid; gap: 2px; width: 100%; text-align: left; font: inherit; color: var(--fg); background: transparent; border: 0; border-radius: var(--radius); padding: 6px 8px; min-height: 44px; cursor: pointer; }
-.triage-pick[aria-current="true"] { background: var(--accent-soft); }
-.triage-pick:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
-.triage-title { font-weight: 600; overflow-wrap: anywhere; }
-.triage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--muted); }
-.triage-pick[aria-current="true"] .triage-meta { color: var(--fg); }
-.triage-row button.triage-task, .triage-facts button.triage-task { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; max-width: 100%; padding: 0 8px 4px; font-size: 12px; text-align: left; color: var(--accent); text-decoration: none; }
+.triage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.triage-list:has(> li) { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+.triage-row { display: flex; flex-direction: column; gap: 0; min-width: 0; padding: var(--space-0) 0; }
+.triage-row + .triage-row { border-top: var(--border-width) solid var(--line); }
+.triage-row:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
+.triage-row:last-child { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
+.triage-row:hover { background: var(--surface-hover); }
+.triage-row:has(.triage-pick[aria-current="true"]) { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.triage-pick { display: grid; gap: var(--space-1); width: 100%; text-align: left; font: inherit; color: var(--fg); background: transparent; border: 0; border-radius: var(--radius); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); min-height: 44px; cursor: pointer; }
+.triage-pick[aria-current="true"] { background: transparent; }
+.triage-pick:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.triage-title { font-weight: var(--weight-semibold); line-height: var(--leading-tight); overflow-wrap: anywhere; }
+.triage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: var(--text-xs); color: var(--muted); }
+.triage-age { font-variant-numeric: tabular-nums; }
+.triage-row button.triage-task, .triage-facts button.triage-task { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; max-width: 100%; padding: 0 var(--space-3) var(--space-1-5) var(--space-4); font-size: var(--text-xs); text-align: left; color: var(--accent); text-decoration: none; }
 .triage-task-pre { color: var(--muted); }
-.triage-task-name { text-decoration: underline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.triage-empty { margin: 8px 0; }
+.triage-task-name { text-decoration: underline; text-underline-offset: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Empty: the empty-state body, centred in the list's column. */
+.triage-empty { margin: var(--space-8) auto; padding: 0 var(--space-4); max-width: 560px; text-align: center; text-wrap: pretty; }
 
-.triage-pane { position: sticky; top: 72px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px 18px; min-width: 0; }
-.triage-pane-title { margin: 0 0 8px; font-size: 17px; overflow-wrap: anywhere; }
+.triage-pane { position: sticky; top: 72px; background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); padding: var(--space-4) var(--space-5) var(--space-5); min-width: 0; }
+.triage-pane-title { margin: 0 0 var(--space-3); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .triage-pane-title:focus { outline: none; }
-.triage-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 10px; font-size: 13px; }
+.triage-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-3); font-size: var(--text-sm); }
 .triage-facts dt { color: var(--muted); }
 .triage-facts dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
-.triage-facts button.triage-task { padding: 0; font-size: 13px; }
-.triage-detail { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; max-height: 40vh; overflow: auto; }
-.triage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.triage-actions button { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; }
-.triage-actions kbd { font-size: 11px; }
+.triage-facts button.triage-task { padding: 0; font-size: var(--text-sm); }
+.triage-detail { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--space-4); padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); max-height: 40vh; overflow: auto; }
+.triage-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.triage-actions button { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; }
+.triage-actions kbd { font-size: var(--text-2xs); }
 .triage-actions .primary kbd { background: transparent; color: inherit; border-color: currentColor; }
 
-.triage-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
-.triage-form h4 { margin: 0; font-size: 14px; }
-.triage-form-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.triage-form { margin-top: var(--space-4); padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); display: flex; flex-direction: column; gap: var(--space-3); }
+.triage-form h4 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.triage-form-row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .triage-form-row .triage-field { flex: 1 1 160px; }
-.triage-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.triage-field label { font-weight: 600; font-size: 13px; }
+.triage-field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.triage-field label { font-weight: var(--weight-semibold); font-size: var(--text-xs); color: var(--muted); }
 .triage-field p { margin: 0; }
-.triage-field input, .triage-field select, .triage-field textarea { font: inherit; font-size: 14px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; min-height: 32px; width: 100%; }
-.triage-field textarea { resize: vertical; }
+.triage-field input, .triage-field select, .triage-field textarea { font: inherit; font-size: var(--text-sm); color: var(--fg); background: var(--card); border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: var(--space-1-5) var(--space-2); min-height: 32px; width: 100%; }
+.triage-field textarea { resize: vertical; line-height: var(--leading); }
 .triage-field input[type="date"] { max-width: 220px; }
-.triage-field [aria-invalid="true"] { border-color: var(--error); }
-.triage-snooze { display: flex; flex-wrap: wrap; gap: 8px; }
+.triage-field [aria-invalid="true"] { border-color: var(--danger); }
+.triage-snooze { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .triage-snooze button { min-height: 32px; }
-.triage-form-actions { display: flex; gap: 8px; }
+.triage-form-actions { display: flex; gap: var(--space-2); }
 .triage-form-actions button { min-height: 32px; }
-.triage-error { margin: 0; color: var(--error); }
+.triage-error { margin: 0; color: var(--danger); }
 .triage-form[aria-busy="true"] { opacity: .7; }
-.triage-pane .rel-picker { margin-top: 12px; }
+.triage-pane .rel-picker { margin-top: var(--space-3); }
 
+@media (min-width: 641px) {
+  header.top .bar .triage-open { min-height: var(--control-h); padding: 0 var(--space-1-5); }
+}
 @media (max-width: 860px) {
   .triage-layout { grid-template-columns: minmax(0, 1fr); }
   .triage-pane { position: static; }
@@ -91,9 +119,15 @@ html.view-triage .new-task-fab { display: none !important; }
 @media (max-width: 640px) {
   header.top:not(.filters-open) .triage-open:not([aria-current="page"]):not(.has-new) { display: none; }
   .triage-open { min-width: 40px; min-height: 40px; }
-  .filters-open .triage-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: 14px; }
+  .filters-open .triage-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: var(--text-md); }
   .filters-open .triage-open-text { position: static; width: auto; height: auto; margin: 0; clip: auto; }
-  .triage-field input, .triage-field select, .triage-field textarea { font-size: 16px; }
+  .triage-view { padding-top: var(--space-3); }
+  /* No room for the group's box: the chips wrap freely (like the views). */
+  .triage-filters { padding: 0; border: 0; gap: var(--space-1); }
+  .triage-pane { padding: var(--space-3) var(--space-4) var(--space-4); }
+  .triage-pick { padding-inline: var(--space-3); }
+  .triage-row button.triage-task { padding-inline: var(--space-3); }
+  .triage-field input, .triage-field select, .triage-field textarea { font-size: 16px; min-height: 40px; }
   .triage-actions button, .triage-snooze button, .triage-form-actions button, .triage-filters .chip { min-height: 44px; }
 }
 @media (pointer: coarse) {
