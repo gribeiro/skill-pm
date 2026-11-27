@@ -10,12 +10,15 @@
 // sprint's series never changes, so it is fetched once. Nothing is redrawn
 // unless the series or the open/closed choice changed, and the old graph
 // stays up while a refetch is in flight, so polls don't flicker.
-// The section folds to its one-line summary (remembered per browser).
+// The section folds to its one-line summary (remembered per browser);
+// setBurnupOpen() folds or unfolds it, from the toggle or from the "Show the
+// burn-up graph" option this module adds to Settings > Board while mounted.
 // mount(board) registers renderBurnup() as a board.sprintStrip() hook (run
 // after each render of the sprint strip) and onEvents() as board.onEvents();
 // unmounting hides the section (the plugin was disabled or is gone).
 import { $, el, state } from "/core.js";
 import { duration } from "/runs.js";
+import { boardOption } from "/settings-board.js";
 
 var SVG = "http://www.w3.org/2000/svg";
 var W = 600, H = 100, TOP = 4; // viewBox units; the SVG stretches to fit
@@ -223,11 +226,19 @@ function table(d) {
   return t;
 }
 
-function onToggle() {
-  open = !open;
+export function burnupOpen() { return open; }
+
+// Unfold (true) or fold the graph, and remember it in this browser.
+export function setBurnupOpen(on) {
+  on = !!on;
+  if (on === open) return;
+  open = on;
   writeOpen(open);
-  draw();
+  drawn = null;
+  if (want) draw(); // else the next strip render draws it
 }
+
+function onToggle() { setBurnupOpen(!open); }
 
 // The fold toggle; returns a function that removes its listener.
 export function bindBurnup() {
@@ -241,10 +252,13 @@ export function bindBurnup() {
 export function mount(b) {
   board = b;
   var unbind = bindBurnup();
+  var unoption = boardOption({ id: "burnup", label: "Show the burn-up graph", get: burnupOpen, set: setBurnupOpen,
+                               help: "Unfolds the sprint strip's burn-up graph; off shows only its one-line summary. Also its Burn-up toggle. Kept in this browser." });
   board.sprintStrip(renderBurnup);
   board.onEvents(onEvents);
   return function unmount() {
     unbind();
+    unoption();
     board = null;
     want = data = dataKey = failed = drawn = null;
     again = false;

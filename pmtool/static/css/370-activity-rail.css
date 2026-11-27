@@ -1,0 +1,19 @@
+/* Activity rail hidden (activity-rail.js, Settings > Board): from 1280 px the
+   feed is the drawer it is below that width, opened by the header's Activity
+   button, so the lanes take the rail's width. Undoes 100-feed.css's wide
+   rules only; the drawer's own look comes from there. */
+@media (min-width: 1280px) {
+  html.activity-rail-hidden .board-layout:has(> .activity:not([hidden])) { display: block; }
+  html.activity-rail-hidden .activity { display: none; }
+  html.activity-rail-hidden .activity.open { display: flex; position: fixed; z-index: var(--z-drawer); top: 0; right: 0; bottom: 0; width: min(360px, 100vw); max-height: none; border: 0; border-left: var(--border-width) solid var(--line); border-radius: 0; box-shadow: var(--sheet-shadow); }
+  html.activity-rail-hidden .activity-head { min-height: 40px; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); }
+  html.activity-rail-hidden #activity-toggle:not([hidden]),
+  html.activity-rail-hidden #activity-close { display: inline-flex; }
+}
+/* With a mouse from 1280 to 1599 px the header row was fitted without the
+   Activity button; it gives up the theme switch for it, as at mid widths
+   (010-header.css: Settings > Board and the command menu have it). Touch
+   headers already make room for it. */
+@media (min-width: 1280px) and (max-width: 1599px) and (not (pointer: coarse)) {
+  html.activity-rail-hidden header.top .theme-switch { display: none; }
+}
