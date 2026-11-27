@@ -2,10 +2,17 @@
 (task qa-fixes-s9-b): relation messages and rules, the transcript tail
 for a task without runs, one Activity row per board quick edit, and the
 board server staying quiet when a browser drops a connection."""
+import contextlib
+import http.client
+import io
 import json
+import socket
+import struct
+import time
 import unittest
+from unittest import mock
 
-from pmtool import db, relations
+from pmtool import db, relations, server
 from tests.test_server import ServerTestCase
 
 
@@ -112,6 +119,70 @@ class TestDuplicateParentFeed(unittest.TestCase):
         js = board_files.read("relations.js")
         self.assertIn('d.reason === "parent marked duplicate"', js)
         self.assertIn(" was marked a duplicate of ", js)
+
+
+class TestDroppedConnections(ServerTestCase):
+    """board-server-prints-full-tracebacks-when-a-brows: a browser that
+    drops a request is a normal disconnect, not a traceback; real errors
+    still print one."""
+
+    def stderr_of(self, fn):
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            fn()
+            time.sleep(0.3)  # the handler thread finishes after the client
+        return buf.getvalue()
+
+    def raw_get(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(conn.close)
+        try:
+            conn.request("GET", "/api/projects", headers={"Host": self.host})
+            conn.getresponse().read()
+        except (http.client.HTTPException, OSError):
+            pass
+
+    def test_broken_pipe_while_writing_the_reply(self):
+        with mock.patch.object(server.BoardHandler, "_send", side_effect=
+                               BrokenPipeError(32, "Broken pipe")):
+            err = self.stderr_of(self.raw_get)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("BrokenPipeError", err)
+        self.get("/api/projects")  # still serving
+
+    def test_reset_while_reading_the_request(self):
+        with mock.patch.object(server.BoardHandler, "handle_one_request",
+                               side_effect=ConnectionResetError(
+                                   54, "Connection reset by peer")):
+            err = self.stderr_of(self.raw_get)
+        self.assertEqual(err, "")
+
+    def test_real_errors_still_print(self):
+        with mock.patch.object(server.BoardHandler, "handle_one_request",
+                               side_effect=RuntimeError("boom")):
+            err = self.stderr_of(self.raw_get)
+        self.assertIn("Traceback", err)
+        self.assertIn("RuntimeError: boom", err)
+
+    def test_real_drop_mid_reply(self):
+        conn = db.connect(self.dbfile)
+        for i in range(200):
+            db.add_task(conn, "alpha", "big%d" % i, "T" * 200,
+                        detail="x" * 2000)
+        conn.close()
+
+        def drop():
+            for _ in range(4):
+                s = socket.create_connection(("127.0.0.1", self.port))
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
+                s.sendall(("GET /api/tasks?project=alpha HTTP/1.1\r\n"
+                           "Host: %s\r\n\r\n" % self.host).encode())
+                time.sleep(0.05)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                             struct.pack("ii", 1, 0))
+                s.close()
+        err = self.stderr_of(drop)
+        self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":
