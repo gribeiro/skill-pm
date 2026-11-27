@@ -44,7 +44,7 @@ $ pm plugin enable hello                    # pins its digest; it runs from now 
 $ pm plugin doctor                          # mounts it and reports problems
 $ pm task add try-it "Try the plugin"
 $ pm hello Ada
-Hello, Ada! 1 new task(s) greeted in claude-pm.
+Hello, Ada! 1 new task(s) greeted in servicepm.
 ```
 
 - `pm plugin add PATH --enable` does both steps; `--link` symlinks the
@@ -199,9 +199,13 @@ into the temp user dir, enables it with `pmtool.plugins.state.enable`,
 runs `cli.main([...])` in process, checks the hook after a `pm task add`,
 calls the route on a real server, and runs the install steps with the real
 `bin/pm`. For that last part, set `PM_PLUGIN_TRUST=1` and remove
-`CLAUDECODE` from the environment: `PM_PLUGIN_TRUST=1` replaces the
-terminal check of `pm plugin add|enable` (for tests and your own scripts)
-but never overrides `CLAUDECODE`.
+`CLAUDECODE` and `PM_AGENT` from the environment: `PM_PLUGIN_TRUST=1`
+replaces the terminal check of `pm plugin add|enable` (for tests and your
+own scripts, and only when `PM_DB` is not your real database) but never
+overrides `CLAUDECODE` or `PM_AGENT` (`pmtool/plugin_trust.py`).
+`tests/test_plugin_example_freeze.py` does the same for the `freeze`
+example (`examples/plugins/freeze/`, a vetoing `before_merge` hook with
+project settings; design section 11).
 
 Copy a plugin before importing it in tests (as `pm plugin add` does):
 importing it in place writes `__pycache__` into your source tree.
@@ -211,8 +215,8 @@ importing it in place writes `__pycache__` into your source tree.
 - Nothing runs until you add **and** enable it. A plugin directory in a
   repository (`<repo>/.pm/plugins/<name>/`) only shows up as `available`;
   cloning or checking out code never runs a plugin.
-- `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` is set
-  or stdin is not a terminal, so an agent with `Bash(pm *)` can't install
+- `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` or
+  `PM_AGENT` is set or stdin or stdout is not a terminal, so an agent with `Bash(pm *)` can't install
   or enable code on your behalf. There is no flag to skip it; run the
   command yourself (in Claude Code, prefix it with `!`). `disable`,
   `remove`, `list`, `info` and `doctor` always work.
