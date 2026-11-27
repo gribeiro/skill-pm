@@ -315,5 +315,24 @@ class TestReadmeSettingsSections(unittest.TestCase):
             self.assertIn("- **%s:**" % t, part)
 
 
+# ------------------------------------------- 5. Insights: "(no label)" worst
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TestMostReworkNamesARealGroup(unittest.TestCase):
+    def test_no_group_is_never_named(self):
+        def g(key, rate, n=4):
+            return {"key": key, "done": n, "rework_rate": rate, "rework_tasks": int(rate * n)}
+        groups = [g("(no label)", 0.75), g("ui", 0.5), g("api", 0.25)]
+        run = ('import { groupFinding } from "./g.mjs";\n'
+               "const G = %s;\n"
+               'console.log(JSON.stringify([groupFinding(G, "label"), groupFinding([G[0]], "label"),'
+               ' groupFinding([{key: "(supervisor)", done: 4, rework_rate: 0.5, rework_tasks: 2}], "squad")]));\n'
+               % json.dumps(groups))
+        out = run_node({"g.mjs": read("insights-geom.js"), "run.mjs": run}, "run.mjs")
+        self.assertEqual(out[0], "Most rework: ui, 50% (2 of 4 done tasks).")
+        self.assertEqual(out[1], "Only tasks without a label have 3 or more done tasks.")
+        self.assertTrue(out[2].startswith("Most rework: (supervisor)"), out[2])
+
+
 if __name__ == "__main__":
     unittest.main()

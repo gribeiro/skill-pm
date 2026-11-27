@@ -173,8 +173,15 @@ export function slowFinding(slowest) {
   return text + ".";
 }
 
+// The groups pmtool/insights.py makes for tasks without one (NO_GROUP): never
+// named as the kind of task with the most rework. "(supervisor)" is a real
+// squad and stays.
+var NO_GROUP = ["(no label)", "(none)", "(no run)"];
+
 export function groupFinding(groups, by) {
-  var q = groups.filter(function (g) { return g.done >= CHART_MIN && g.rework_rate !== null; });
+  var big = groups.filter(function (g) { return g.done >= CHART_MIN && g.rework_rate !== null; });
+  var q = big.filter(function (g) { return NO_GROUP.indexOf(g.key) < 0; });
+  if (!q.length && big.length) return "Only tasks without a " + by + " have " + CHART_MIN + " or more done tasks.";
   if (!q.length) return "No " + by + " has " + CHART_MIN + " or more done tasks.";
   var worst = q.reduce(function (b, g) { return g.rework_rate > b.rework_rate ? g : b; }, q[0]);
   if (!worst.rework_rate) return "No rework in any " + by + " with " + CHART_MIN + "+ done tasks.";
