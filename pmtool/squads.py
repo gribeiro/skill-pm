@@ -282,39 +282,68 @@ def _row_for(name, goal, status, tasks, ready, squad=None):
                             if t["status"] == "in_progress"]}
 
 
-def lead_running(sq, ttl=0):
-    """True if squad ``sq``'s lead process is alive (as ``pm squad ps``
-    checks it: the recorded pid exists and runs claude).
+def lead_check(sq, ttl=0, st=None):
+    """``(alive, known)`` for squad ``sq``'s lead process, as ``pm squad
+    ps`` checks it (:func:`squad_runtime.lead_check`: its exit record, the
+    recorded pid, its command line).
+
+    When the check can't be made (``ps`` failed or timed out on a loaded
+    machine), ``known`` is False and ``alive`` is the last known state:
+    the last answer for that pid, else whether the squad is marked
+    running. Such an answer is not cached, so the next call checks again.
 
     With ``ttl`` > 0, an answer for the same pid checked less than ``ttl``
     seconds ago (by :data:`clock`) is reused instead of running ``ps``
     again; ``ttl=0`` (the default, used by every CLI command) always
-    checks afresh, and every fresh check refreshes the cache.
+    checks afresh, and every fresh check refreshes the cache. ``st`` is
+    the squad's runtime state file, if already read.
     """
     pid = sq.get("lead_pid")
     if not pid:
-        return False
+        return False, True
     now = clock()
     hit = _LIVE_CACHE.get(pid)
     if ttl > 0 and hit is not None and 0 <= now - hit[0] < ttl:
-        return hit[1]
+        return hit[1], True
     from pmtool import squad_runtime  # squad_runtime imports cli
-    alive = bool(squad_runtime.lead_alive(pid))
+    alive = squad_runtime.lead_check(pid,
+                                     squad_runtime.lead_exit_file(sq, st))
+    if alive is None:
+        return (hit[1] if hit is not None
+                else sq.get("status") == "running"), False
+    alive = bool(alive)
     if len(_LIVE_CACHE) >= _LIVE_CACHE_MAX:
         _LIVE_CACHE.clear()
     _LIVE_CACHE[pid] = (now, alive)
-    return alive
+    return alive, True
+
+
+def lead_running(sq, ttl=0):
+    """True if squad ``sq``'s lead process is alive (see
+    :func:`lead_check`; a check that couldn't be made keeps the last known
+    state)."""
+    return lead_check(sq, ttl=ttl)[0]
 
 
 def clear_liveness_cache():
     _LIVE_CACHE.clear()
 
 
-def resume_cmd(sq):
+def resume_cmd(sq, in_progress=()):
     """``pm squad resume NAME``, or ``pm squad launch NAME`` when the squad
-    has no lead session to resume."""
-    return "pm squad %s %s" % ("resume" if sq.get("lead_session")
-                               else "launch", sq["name"])
+    has no lead session to resume. With ``in_progress`` slugs (tasks left
+    in progress by a lead that stopped), the resume carries a
+    ``--message`` telling the lead to look for its cut-off workers'
+    uncommitted work and restart them there."""
+    if not sq.get("lead_session"):
+        return "pm squad launch %s" % sq["name"]
+    cmd = "pm squad resume %s" % sq["name"]
+    if in_progress:
+        import shlex
+        from pmtool import squad_runtime
+        cmd += " --message " + shlex.quote(
+            squad_runtime.cut_off_message(sq["name"], list(in_progress)))
+    return cmd
 
 
 def resume_info(sq, ready, in_progress, alive=None, stop_reason=None):
@@ -334,11 +363,15 @@ def resume_info(sq, ready, in_progress, alive=None, stop_reason=None):
     if not alive and ready:
         why.append("%d ready: %s" % (len(ready), ", ".join(ready)))
     if not alive and in_progress:
-        why.append("%d in progress with no live lead: %s"
-                   % (len(in_progress), ", ".join(in_progress)))
+        why.append("%d in progress with no live lead: %s (%s probably cut "
+                   "off when the lead stopped: check for uncommitted work)"
+                   % (len(in_progress), ", ".join(in_progress),
+                      "its worker was" if len(in_progress) == 1
+                      else "their workers were"))
     return {"needs_resume": bool(why),
             "resume_reason": "; ".join(why) or None,
-            "resume_cmd": resume_cmd(sq) if why else None}
+            "resume_cmd": resume_cmd(sq, in_progress if not alive else ())
+            if why else None}
 
 
 def _stop_reason(project, sq):
