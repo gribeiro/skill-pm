@@ -10,7 +10,7 @@ import fnmatch
 import json
 import time
 
-from pmtool import db, relations
+from pmtool import db, relations, text_mask
 
 SQUAD_STATUSES = ("idle", "running", "stopped")
 SQUAD_FIELDS = ("goal", "scope", "status", "lead_session", "lead_pid",
@@ -121,8 +121,11 @@ def _require(conn, project, name):
 # ---------------------------------------------------------------- CRUD
 
 def add_squad(conn, project, name, goal="", scope=(), max_workers=3,
-              worker_model="opus"):
+              worker_model="opus", writer=None):
+    """Add a squad. ``writer``: who wrote the goal
+    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
     name = _clean_name(name)
+    goal = text_mask.prepare(conn, writer, goal)
     fields = _validate({"goal": goal, "scope": list(scope)
                         if isinstance(scope, tuple) else scope,
                         "max_workers": max_workers,
@@ -158,11 +161,14 @@ def list_squads(conn, project):
         (project,)).fetchall()]
 
 
-def update_squad(conn, project, name, **fields):
+def update_squad(conn, project, name, writer=None, **fields):
+    """Change a squad's fields. ``writer``: who wrote the goal
+    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
     unknown = set(fields) - set(SQUAD_FIELDS)
     if unknown:
         raise ValueError("unknown squad field(s): %s"
                          % ", ".join(sorted(unknown)))
+    text_mask.prepare_fields(conn, writer, fields, ("goal",))
     if isinstance(fields.get("scope"), tuple):
         fields["scope"] = list(fields["scope"])
     fields = _validate(fields)

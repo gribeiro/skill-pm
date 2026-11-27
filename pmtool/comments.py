@@ -11,7 +11,7 @@ preview}``, ``comment_edit`` ``{comment, preview}``, ``comment_delete``
 ``{comment, author}``. Standard library only.
 """
 
-from pmtool import db
+from pmtool import db, text_mask
 from pmtool.storage import (MAX_BODY, check_choice, check_id, clean_body,
                             preview, require_project, require_task)
 
@@ -29,15 +29,18 @@ def _slug_of(project, task_id):
     return task_id[len(prefix):] if task_id.startswith(prefix) else task_id
 
 
-def add_comment(conn, project, slug, body, author="you", via=None):
+def add_comment(conn, project, slug, body, author="you", via=None,
+                writer=None):
     """Add a comment to task ``slug``; returns it as a dict ``{id, task_id,
     slug, author, body, created, edited}``. KeyError for an unknown
     project/task; ValueError for a bad author or an empty/oversized body.
     ``via``: the event kind logged with it that tells the same step
     (``"triage_duplicate"``), recorded in the ``comment_add`` event so the
-    Activity feed shows one row for the two."""
+    Activity feed shows one row for the two. ``writer``: who wrote the
+    body (:mod:`pmtool.text_mask`; None: an agent, masked)."""
     check_choice("author", author, AUTHORS)
-    body = clean_body("comment body", body, MAX_BODY)
+    body = text_mask.prepare(conn, writer,
+                             clean_body("comment body", body, MAX_BODY))
     t = require_task(conn, project, slug)
     ts = db.now()
     with conn:
@@ -84,11 +87,13 @@ def comment_counts(conn, project):
     return {r[0]: r[1] for r in rows}
 
 
-def edit_comment(conn, project, comment_id, body):
+def edit_comment(conn, project, comment_id, body, writer=None):
     """Replace a comment's body and set ``edited``; returns the comment.
-    Unchanged text is a no-op (no event)."""
+    Unchanged text is a no-op (no event). ``writer``: as
+    :func:`add_comment`."""
     current = get_comment(conn, project, comment_id)
-    body = clean_body("comment body", body, MAX_BODY)
+    body = text_mask.prepare(conn, writer,
+                             clean_body("comment body", body, MAX_BODY))
     if body == current["body"]:
         return current
     with conn:

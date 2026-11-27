@@ -3,7 +3,7 @@ Writes get the server's standard guards (the Origin check and a JSON
 object body); the board acts as ``you`` (items it files have source
 ``you``, decisions are recorded with ``by: "you"``)."""
 
-from pmtool import cli, triage
+from pmtool import cli, text_mask, triage
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project
 
@@ -83,7 +83,8 @@ def add_item(req):
     item = _call("title", triage.add_item, req.conn, project,
                  _text(b, "title", True) or "", _text(b, "detail") or "",
                  source="you", from_task=frm, labels=_labels(b),
-                 priority=_text(b, "priority") or None)
+                 priority=_text(b, "priority") or None,
+                 writer=text_mask.USER)
     return 201, item, {}
 
 
@@ -123,7 +124,7 @@ def accept(req):
             raise HTTPError(400, cli._err_text(e), field="sprint") from None
     try:
         return triage.accept(conn, project, req.params["id"], labels=labels,
-                             by=BY, **fields)
+                             by=BY, writer=text_mask.USER, **fields)
     except ValueError as e:
         msg = cli._err_text(e)
         field = ("slug" if "slug" in msg or "already exists" in msg else
@@ -138,7 +139,8 @@ def accept(req):
 def decline(req):
     project = _item_action(req)
     return _call("reason", triage.decline, req.conn, project,
-                 req.params["id"], _text(req.body, "reason") or "", by=BY)
+                 req.params["id"], _text(req.body, "reason") or "", by=BY,
+                 writer=text_mask.USER)
 
 
 @route("POST", "triage/<project>/<id>/duplicate", doc="""{task}: mark the
@@ -152,7 +154,7 @@ def duplicate(req):
     except KeyError as e:
         raise HTTPError(400, cli._err_text(e), field="task") from None
     return _call("task", triage.duplicate, req.conn, project,
-                 req.params["id"], slug, by=BY)
+                 req.params["id"], slug, by=BY, writer=text_mask.USER)
 
 
 @route("POST", "triage/<project>/<id>/snooze", doc="""{until}: a UTC time,

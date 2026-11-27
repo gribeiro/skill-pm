@@ -2,7 +2,7 @@
 
 import urllib.parse
 
-from pmtool import archive, cli, comments, db, relations, runs
+from pmtool import archive, cli, comments, db, relations, runs, text_mask
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import int_param, require_task
 from pmtool.routes.squads import squad_tasks
@@ -118,7 +118,8 @@ def apply_edit(conn, project, slug, body, extra=None):
     try:
         after = db.update_task(conn, project, slug,
                                on_change=board_edit,
-                               log_extra={"via": "board_edit"}, **body)
+                               log_extra={"via": "board_edit"},
+                               writer=text_mask.USER, **body)
     except KeyError as e:
         # The task exists (checked above), so this is a bad value such as
         # an unknown sprint: the request is at fault.
@@ -205,7 +206,7 @@ def _create(req):
         t = db.add_task(conn, project, slug, f["title"], detail=f["detail"],
                         priority=f["priority"], owner=f["owner"],
                         labels=f["labels"], sprint=sprint,
-                        source="local-board")
+                        source="local-board", writer=text_mask.USER)
     except ValueError as e:
         # A race with another writer (the slug was just taken).
         if "already exists" in str(e):

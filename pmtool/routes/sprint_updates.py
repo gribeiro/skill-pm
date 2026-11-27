@@ -9,7 +9,7 @@ as ``you`` and can delete only updates by ``you`` (403 otherwise); a body is
 1..16 KiB of text (``storage.MAX_BODY``, 400 otherwise).
 """
 
-from pmtool import db, sprint_updates
+from pmtool import db, sprint_updates, text_mask
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project
 
@@ -62,7 +62,8 @@ def add_update(req):
         raise HTTPError(400, "Write the update first.", field="body")
     try:
         u = sprint_updates.add_sprint_update(req.conn, project, name, health,
-                                             body, author="you")
+                                             body, author="you",
+                                             writer=text_mask.USER)
     except ValueError as e:
         raise HTTPError(400, str(e), field="body") from None
     return 201, u, {}

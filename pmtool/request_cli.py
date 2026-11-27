@@ -15,6 +15,7 @@ import json
 import sys
 
 from pmtool import assistant, cli, db, request_waiting, requests_store as rs
+from pmtool import text_mask
 
 CLOSE_STATUSES = ("planned", "declined", "answered")
 ACK_TEXT = "The PM has seen this and is on it."
@@ -106,8 +107,10 @@ def fmt_view(v):
 def cmd_add(ctx, args):
     if db.get_project(ctx.conn, ctx.project) is None:
         db.upsert_project(ctx.conn, ctx.project)
+    writer = text_mask.cli_writer()
     v = assistant.submit(ctx.conn, ctx.project, args.text, hint=ctx.repo,
-                         assistant=not args.no_assistant)
+                         assistant=not args.no_assistant, writer=writer)
+    text_mask.cli_warn(writer, args.text)
     return v, "filed request #%d: %s" % (v["request"]["id"], v["label"])
 
 

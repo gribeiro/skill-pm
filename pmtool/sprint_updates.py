@@ -9,7 +9,7 @@ Events: ``sprint_update`` ``{update, sprint, health, author, preview}``
 and ``sprint_update_delete`` ``{update, sprint}``. Standard library only.
 """
 
-from pmtool import db
+from pmtool import db, text_mask
 from pmtool.storage import (MAX_BODY, check_choice, check_id, clean_body,
                             preview, require_project)
 
@@ -17,13 +17,17 @@ HEALTHS = ("on-track", "at-risk", "off-track")
 AUTHORS = db.OWNERS  # ("pm", "worker", "you")
 
 
-def add_sprint_update(conn, project, sprint, health, body="", author="pm"):
+def add_sprint_update(conn, project, sprint, health, body="", author="pm",
+                      writer=None):
     """Post an update on ``sprint`` (a name; KeyError if unknown, closed
     sprints allowed) and return it as ``{id, project, sprint, health, body,
-    author, created}``. ValueError for a bad health/author or body."""
+    author, created}``. ValueError for a bad health/author or body.
+    ``writer``: who wrote the body (:mod:`pmtool.text_mask`; None: an
+    agent, masked)."""
     check_choice("health", health, HEALTHS)
     check_choice("author", author, AUTHORS)
-    body = clean_body("update body", body or "", MAX_BODY, allow_empty=True)
+    body = text_mask.prepare(conn, writer, clean_body(
+        "update body", body or "", MAX_BODY, allow_empty=True))
     require_project(conn, project)
     s = db._require_sprint(conn, project, sprint)
     ts = db.now()

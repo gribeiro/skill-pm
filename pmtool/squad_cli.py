@@ -6,7 +6,8 @@ Registered through ``cli.PLUGINS``; the DB side lives in
 
 import os
 
-from pmtool import cli, db, squad_merge, squad_runtime, squads
+from pmtool import (cli, db, squad_merge, squad_runtime, squads,
+                    text_mask)
 
 
 def fmt_squad(sq):
@@ -80,7 +81,10 @@ def cmd_squad_add(ctx, args):
         kw["max_workers"] = args.max_workers
     if args.worker_model is not None:
         kw["worker_model"] = args.worker_model
-    sq = squads.add_squad(ctx.conn, ctx.project, args.name, **kw)
+    writer = text_mask.cli_writer()
+    sq = squads.add_squad(ctx.conn, ctx.project, args.name, writer=writer,
+                          **kw)
+    text_mask.cli_warn(writer, args.goal)
     return sq, "added squad " + fmt_squad(sq)
 
 
@@ -130,7 +134,10 @@ def cmd_squad_update(ctx, args):
         fields["lead_pid"] = None
     if not fields:
         raise ValueError("nothing to update; pass at least one field option")
-    sq = squads.update_squad(ctx.conn, ctx.project, args.name, **fields)
+    writer = text_mask.cli_writer()
+    sq = squads.update_squad(ctx.conn, ctx.project, args.name, writer=writer,
+                             **fields)
+    text_mask.cli_warn(writer, fields.get("goal"))
     return sq, "updated squad " + fmt_squad(sq)
 
 

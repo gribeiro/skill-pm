@@ -22,7 +22,7 @@ Standard library only.
 import sys
 from datetime import datetime, timezone
 
-from pmtool import cli, sprint_updates
+from pmtool import cli, sprint_updates, text_mask
 
 HEALTH_LABEL = {"on-track": "On track", "at-risk": "At risk",
                 "off-track": "Off track"}
@@ -58,9 +58,12 @@ def fmt_update(u, indent="  "):
 def cmd_update(ctx, args):
     ctx.require_project()
     s = cli._pick_sprint(ctx, args.name)
+    body = _text(args.text)
+    writer = text_mask.cli_writer(args.author)
     u = sprint_updates.add_sprint_update(ctx.conn, ctx.project, s["name"],
-                                         args.health, _text(args.text),
-                                         author=args.author)
+                                         args.health, body,
+                                         author=args.author, writer=writer)
+    text_mask.cli_warn(writer, body)
     return u, "posted update #%d on %s: %s" % (
         u["id"], u["sprint"], HEALTH_LABEL[u["health"]])
 

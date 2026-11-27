@@ -37,7 +37,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from pmtool import comments, db
+from pmtool import comments, db, text_mask
 from pmtool.sprint_label import sprint_label
 from pmtool.storage import (MAX_BODY, check_choice, check_id, clean_body,
                             preview)
@@ -225,12 +225,15 @@ def new_count(conn, project):
 # ---------------------------------------------------------------- writing
 
 def add_item(conn, project, title, detail, source="pm", from_task=None,
-             labels=(), priority=None):
+             labels=(), priority=None, writer=None):
     """File a finding; returns the item. ``from_task``: the slug of the
-    task it was found during (must exist). ValueError for bad input."""
+    task it was found during (must exist). ValueError for bad input.
+    ``writer``: who wrote the title and detail (:mod:`pmtool.text_mask`;
+    None: an agent, masked)."""
     _require_project(conn, project)
-    title = clean_title(title)
-    detail = clean_body("detail", detail, MAX_BODY)
+    title = text_mask.prepare(conn, writer, clean_title(title))
+    detail = text_mask.prepare(conn, writer,
+                               clean_body("detail", detail, MAX_BODY))
     check_choice("source", source, SOURCES)
     labels = db.clean_labels(labels)
     priority = _check_priority(priority)
@@ -262,14 +265,17 @@ def _free_slug(conn, project, base):
 
 
 def accept(conn, project, item_id, slug=None, title=None, detail=None,
-           priority=None, sprint=None, labels=None, parent=None, by="pm"):
+           priority=None, sprint=None, labels=None, parent=None, by="pm",
+           writer=None):
     """Make a backlog task from the item; returns ``{item, task}``.
 
     ``title``/``detail`` default to the item's; ``priority`` to its
     suggested priority, else P2; ``sprint`` to none (unscheduled);
     ``labels`` (None: the item's) always get ``triaged``; ``parent`` makes
     it a sub-task. ``slug`` defaults to one made from the title (with a
-    number added if taken); a given slug that is taken is a ValueError."""
+    number added if taken); a given slug that is taken is a ValueError.
+    ``writer``: who wrote ``title``/``detail`` (:mod:`pmtool.text_mask`;
+    None: an agent, masked)."""
     check_choice("by", by, DECIDERS)
     item = _require_item(conn, project, item_id)
     _require_open(item, "accept")
@@ -296,7 +302,7 @@ def accept(conn, project, item_id, slug=None, title=None, detail=None,
     t = db.add_task(conn, project, slug, title, detail=detail,
                     priority=priority, sprint=sprint or None, labels=labels,
                     source="local-board" if by == "you" else None,
-                    via="triage_accept")
+                    via="triage_accept", writer=writer)
     if parent:
         t = relations.set_parent(conn, project, t["slug"], parent)
     note = "From triage #%d" % item["id"]
@@ -313,11 +319,12 @@ def accept(conn, project, item_id, slug=None, title=None, detail=None,
             "task": db.get_task(conn, project, t["slug"])}
 
 
-def decline(conn, project, item_id, reason, by="pm"):
-    """Decline the item; ``reason`` is required. Returns the item."""
+def decline(conn, project, item_id, reason, by="pm", writer=None):
+    """Decline the item; ``reason`` is required. Returns the item.
+    ``writer``: who wrote the reason (:mod:`pmtool.text_mask`)."""
     check_choice("by", by, DECIDERS)
-    reason = clean_body("reason", reason if reason is not None else "",
-                        MAX_REASON)
+    reason = text_mask.prepare(conn, writer, clean_body(
+        "reason", reason if reason is not None else "", MAX_REASON))
     item = _require_item(conn, project, item_id)
     _require_open(item, "decline")
     with conn:
@@ -328,7 +335,7 @@ def decline(conn, project, item_id, reason, by="pm"):
     return get_item(conn, project, item["id"])
 
 
-def duplicate(conn, project, item_id, task_slug, by="pm"):
+def duplicate(conn, project, item_id, task_slug, by="pm", writer=None):
     """Mark the item a duplicate of task ``task_slug``. While that task is
     open (not done), the item's detail is added to it as a comment by
     ``by``. Returns ``{item, task, comment}`` (comment None if not added)."""
@@ -345,7 +352,8 @@ def duplicate(conn, project, item_id, task_slug, by="pm"):
             body += "\n\n" + item["detail"]
         comment = comments.add_comment(conn, project, t["slug"],
                                        body[:MAX_BODY], author=by,
-                                       via="triage_duplicate")
+                                       via="triage_duplicate",
+                                       writer=writer)
     with conn:
         _set(conn, item["id"], status="duplicate", task_id=t["id"],
              snoozed_until=None)

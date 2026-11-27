@@ -1,6 +1,6 @@
 """``/api/requests``: Ask the PM (``pmtool.assistant``)."""
 
-from pmtool import assistant, db
+from pmtool import assistant, db, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -44,7 +44,7 @@ def add_request(req):
         raise HTTPError(400, "Write what you'd like the PM to do.",
                         field="body")
     v = assistant.submit(req.conn, p, text, assistant=body.get(
-        "assistant", True) is not False, **_ctx(req))
+        "assistant", True) is not False, writer=text_mask.USER, **_ctx(req))
     return 201, v, {}
 
 

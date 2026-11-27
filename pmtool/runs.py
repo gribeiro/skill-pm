@@ -12,7 +12,7 @@ in the ``run_start`` data counts too. Standard library only.
 
 from datetime import datetime, timezone
 
-from pmtool import db
+from pmtool import db, text_mask
 
 START = "run_start"
 FINISH = "run_finish"
@@ -124,6 +124,7 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
     ``pid``, ``transcript``, ...); it can't replace ``run``, ``model`` or
     ``note``."""
     t = _task(conn, project, slug)
+    note = text_mask.prepare(conn, text_mask.AGENT, note)  # agents only
     runs = list_runs(conn, project, t["slug"])
     abandoned = None
     open_run = _open_run(runs)
@@ -151,6 +152,7 @@ def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
         raise ValueError("invalid outcome %r; expected one of: %s"
                          % (outcome, ", ".join(OUTCOMES)))
     t = _task(conn, project, slug)
+    verdict = text_mask.prepare(conn, text_mask.AGENT, verdict)  # agents
     open_run = _open_run(list_runs(conn, project, t["slug"]))
     if open_run is None:
         raise ValueError("task %r has no open run; start one with "

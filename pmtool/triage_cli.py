@@ -4,7 +4,7 @@ add``; the PM (or the user, on the board's Triage page) accepts each into
 a task, declines it with a reason, marks it a duplicate of a task, or
 snoozes it. Decisions made here are recorded as the PM's."""
 
-from pmtool import cli, db, triage
+from pmtool import cli, db, text_mask, triage
 
 BY = "pm"
 
@@ -18,12 +18,14 @@ def _id(text):
 
 def cmd_add(ctx, args):
     ctx.require_project()
+    writer = text_mask.cli_writer(args.source)
     d = triage.add_item(ctx.conn, ctx.project, args.title, args.detail,
                         source=args.source,
                         from_task=cli._slug(args.from_task)
                         if args.from_task else None,
                         labels=cli._label_args(args.label),
-                        priority=args.priority)
+                        priority=args.priority, writer=writer)
+    text_mask.cli_warn(writer, args.title, args.detail)
     return d, "filed to triage: " + triage.fmt_item(d)
 
 
