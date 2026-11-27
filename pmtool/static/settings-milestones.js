@@ -2,7 +2,8 @@
 // header (milestones.js has the data and the sprint strip's line).
 //   - a small form adds one (name, optional target date and goal);
 //   - one row per milestone, open ones first: its progress (the same words
-//     and bar as the strip), target, goal and sprints, with Edit (rename,
+//     and bar as the strip), target, goal and sprints (milestone-sprints.js:
+//     add a sprint, take one out), with Edit (rename,
 //     target, goal: inline), Close and Reopen. Closing one whose sprints
 //     are not all closed asks first and says which are open.
 // Writes go to /api/milestones/<project>[/<id>[/close|/reopen]] as you
@@ -13,6 +14,7 @@ import { api, el, enc, feature, state } from "/core.js";
 import { announce } from "/keys.js";
 import { settingsProject, settingsSection } from "/settings.js";
 import { bar, load, milestones, onMilestones, progressText, store, targetWords } from "/milestones.js";
+import { sprintsPart, sprintsSig } from "/milestone-sprints.js";
 
 var box = null, addForm = null, list = null, empty = null, pickNote = null;
 var items = {};   // id -> {li, view, sig, editor, confirm}
@@ -120,7 +122,7 @@ function buildAdd() {
 
 function sig(m) {
   return JSON.stringify([m.name, m.status, m.goal, m.target, m.days_left, m.tasks, m.sprint_counts,
-                         (m.sprints || []).map(function (s) { return s.name + ":" + s.status; })]);
+                         (m.sprints || []).map(function (s) { return s.name + ":" + s.status; }), sprintsSig()]);
 }
 
 function action(text, name, fn, cls) {
@@ -149,10 +151,8 @@ function drawView(it, m) {
     g.append(el("b", null, "Goal: "), document.createTextNode(m.goal));
     parts.push(g);
   }
-  var sp = m.sprints || [];
-  parts.push(el("p", "ms-row-sprints muted small", sp.length
-    ? "Sprints: " + sp.map(function (s) { return s.name + " (" + s.status + ")"; }).join(", ")
-    : "No sprints yet. Add one with pm sprint add NAME --milestone \"" + m.name + "\"."));
+  var p = settingsProject();
+  parts.push(sprintsPart(m, p ? p.name : m.project, function () { return it.li; }));
   var acts = el("div", "ms-actions");
   acts.append(action("Edit", "edit", function () { openEditor(m.id); }));
   if (m.status === "open") acts.append(action("Close", "close", function () { closeIt(m.id, false); }));
@@ -320,7 +320,7 @@ function redraw() {
 
 function build(b) {
   box = b;
-  var intro = el("p", "muted settings-intro", "A milestone names a goal that takes several sprints and shows how far along it is. Put a sprint in one with ");
+  var intro = el("p", "muted settings-intro", "A milestone names a goal that takes several sprints and shows how far along it is. Put a sprint in one here with Add a sprint, or with ");
   intro.append(el("code", "mono", "pm sprint add NAME --milestone M"), " or ", el("code", "mono", "pm sprint set NAME --milestone M"), ".");
   box.append(intro);
   pickNote = el("p", "muted", "Pick a project in the header to see its milestones.");

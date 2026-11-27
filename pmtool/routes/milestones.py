@@ -140,3 +140,35 @@ def reopen_milestone(req):
     _fields(req.body, ())
     ms.reopen_milestone(req.conn, project, m["name"])
     return ms.progress(req.conn, project, m["name"])
+
+
+@route("POST", "sprint-milestone/<project>", doc="""{sprint, milestone}:
+       put a sprint in a milestone (its name), or in none ("" or null), as
+       ``pm sprint set NAME --milestone M``; {sprint, milestone,
+       milestones} (every milestone with its progress)""")
+def set_sprint_milestone(req):
+    project = _project(req)
+    body = req.body
+    unknown = sorted(set(body) - {"sprint", "milestone"})
+    if unknown:
+        raise HTTPError(400, "unknown field(s): %s (allowed: sprint, "
+                        "milestone)" % ", ".join(k for k in unknown
+                                                 if len(k) <= 32))
+    sprint, name = body.get("sprint"), body.get("milestone")
+    if not isinstance(sprint, str) or not sprint.strip():
+        raise HTTPError(400, "sprint must be a sprint's name", field="sprint")
+    if name is not None and not isinstance(name, str):
+        raise HTTPError(400, "milestone must be a name, \"\" or null",
+                        field="milestone")
+    try:
+        s = ms.set_sprint_milestone(req.conn, project, sprint, name)
+    except KeyError as e:
+        msg = str(e.args[0]) if e.args else "not found"
+        raise HTTPError(404, msg, field="sprint" if msg.startswith("no sprint")
+                        else "milestone") from None
+    except ValueError as e:
+        raise HTTPError(400, str(e), field="milestone") from None
+    m = ms.get_by_id(req.conn, project, s.get("milestone_id")) \
+        if s.get("milestone_id") is not None else None
+    return {"sprint": s["name"], "milestone": m["name"] if m else None,
+            "milestones": ms.progress(req.conn, project)}

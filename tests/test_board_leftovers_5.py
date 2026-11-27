@@ -427,5 +427,74 @@ class TestCycleTimeOutlierInChrome(unittest.TestCase):
         tops = b.js("Math.min(...[...document.querySelectorAll('#cycle-test .box')].map(r => +r.getAttribute('y')))")
         self.assertLess(tops, 110)
 
+# ------------------------------- 7. milestones: put a sprint in one, on the board
+
+class TestSprintMilestoneRoute(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from pmtool import db, milestones
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        db.upsert_project(self.conn, "demo")
+        db.add_sprint(self.conn, "demo", "First steps")
+        db.add_sprint(self.conn, "demo", "Second steps")
+        milestones.add_milestone(self.conn, "demo", "Launch")
+        milestones.add_milestone(self.conn, "demo", "Polish")
+        self.req = lambda body: SimpleNamespace(conn=self.conn, params={"project": "demo"}, query={}, body=body)
+
+    def call(self, body):
+        from pmtool.routes import milestones as route
+        return route.set_sprint_milestone(self.req(body))
+
+    def test_put_move_and_take_out(self):
+        from pmtool.routes import HTTPError
+        out = self.call({"sprint": "First steps", "milestone": "Launch"})
+        self.assertEqual((out["sprint"], out["milestone"]), ("First steps", "Launch"))
+        by = {m["name"]: [s["name"] for s in m["sprints"]] for m in out["milestones"]}
+        self.assertEqual(by, {"Launch": ["First steps"], "Polish": []})
+        out = self.call({"sprint": "First steps", "milestone": "Polish"})
+        by = {m["name"]: [s["name"] for s in m["sprints"]] for m in out["milestones"]}
+        self.assertEqual(by, {"Launch": [], "Polish": ["First steps"]})
+        out = self.call({"sprint": "First steps", "milestone": ""})
+        self.assertIsNone(out["milestone"])
+        kinds = [e["kind"] for e in __import__("pmtool.db", fromlist=["db"]).list_events(self.conn, "demo", limit=20)]
+        self.assertEqual(kinds.count("sprint_milestone"), 3)
+        with self.assertRaises(HTTPError) as c:
+            self.call({"sprint": "Nope", "milestone": "Launch"})
+        self.assertEqual((c.exception.status, c.exception.field), (404, "sprint"))
+        with self.assertRaises(HTTPError) as c:
+            self.call({"sprint": "First steps", "milestone": "Nope"})
+        self.assertEqual((c.exception.status, c.exception.field), (404, "milestone"))
+        with self.assertRaises(HTTPError) as c:
+            self.call({"sprint": "First steps", "milestone": "Launch", "extra": 1})
+        self.assertEqual(c.exception.status, 400)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestMilestoneSprintsInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        def prepare(conn):
+            from pmtool import milestones
+            milestones.add_milestone(conn, "demo", "Launch")
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare)
+
+    def test_add_then_remove(self):
+        b = self.b
+        for w in (1440, 390):
+            b.size(w, 900)
+            b.open("/settings/milestones?project=demo")
+            b.wait("!!document.querySelector('.ms-add-sprint select')", 8)
+            b.js("(() => { const s = document.querySelector('.ms-add-sprint select');"
+                 " s.value = [...s.options].find(o => o.value === 'Board polish').value; })()")
+            b.js("document.querySelector('.ms-add-sprint button').click()")
+            b.wait("[...document.querySelectorAll('.ms-sprint')].some(n => n.textContent.indexOf('Board polish') === 0)", 8)
+            self.assertTrue(b.js("document.activeElement && document.activeElement.closest('.ms-row') !== null"))
+            self.assertLessEqual(b.js("document.documentElement.scrollWidth"), w)
+            b.shot("milestone-sprints-%d" % w)
+            b.js("document.querySelector('.ms-sprint-remove').click()")
+            b.wait("!document.querySelector('.ms-sprint')", 8)
+
+
 if __name__ == "__main__":
     unittest.main()
