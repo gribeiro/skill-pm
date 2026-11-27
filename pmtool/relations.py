@@ -215,6 +215,10 @@ def relate(conn, project, slug, kind, other, force=False, repo=None,
         if a["duplicate_of"]:
             raise ValueError("%s is already a duplicate of %s; unrelate "
                              "them first" % (a["slug"], a["duplicate_of"]))
+        if b["duplicate_of"] == a["slug"]:
+            raise ValueError("%s is already a duplicate of %s, so %s can't "
+                             "be a duplicate of %s (that would be a cycle)"
+                             % (b["slug"], a["slug"], a["slug"], b["slug"]))
         if b["duplicate_of"]:
             raise ValueError("%s is itself a duplicate of %s; mark %s a "
                              "duplicate of %s instead"
