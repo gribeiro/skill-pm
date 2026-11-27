@@ -42,7 +42,7 @@ def setUpModule():
 def tearDownModule():
     global H
     if H is not None:
-        for note in H.notes:
+        for note in H.notes + [("native dialog", d) for d in H.cdp.dialogs]:
             print("note:", note, file=sys.stderr)
         H.__exit__(None, None, None)
         H = None
@@ -681,6 +681,24 @@ class TestSquadPages(Base):
         squads = {r["squad"] for i in ids for r in q("SELECT squad FROM tasks WHERE id = ?", i)}
         self.assertEqual(squads, {"web"})
         self.assertNoErrors()
+
+    def sprint_name_shown(self, path):
+        H.goto(path, "390", "light")
+        H.wait("!!document.getElementById('sprint-name') &&"
+               " document.getElementById('sprint-name').textContent.length > 0", what="strip")
+        r = H.js("(() => { const e = document.getElementById('sprint-name');"
+                 " return [e.clientWidth, e.scrollWidth, e.textContent]; })()")
+        H.shot("strip-%s-390-light" % path.strip("/").replace("/", "-") or "board")
+        return r
+
+    def test_board_strip_sprint_name_readable_390(self):
+        w, sw, text = self.sprint_name_shown("/")
+        self.assertGreaterEqual(w / float(sw), 0.5, (w, sw, text))
+
+    @unittest.expectedFailure  # qa-bug-squad-strip-sprint-name-390
+    def test_squad_strip_sprint_name_readable_390(self):
+        w, sw, text = self.sprint_name_shown("/squad/web")
+        self.assertGreaterEqual(w / float(sw), 0.5, (w, sw, text))
 
     def test_unknown_squad_page(self):
         H.goto("/squad/nope", "1440", "light")

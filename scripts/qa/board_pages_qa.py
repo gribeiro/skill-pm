@@ -77,16 +77,22 @@ class Session(bs.CDP):
     """board_shots' CDP client that also keeps page errors and console
     errors instead of dropping events."""
 
+    TIMEOUT = 45.0
+
     def __init__(self, ws):
         super().__init__(ws)
         self.errors = []
+        self.dialogs = []
 
     def call(self, method, **params):
         self.next_id += 1
         mid = self.next_id
         self.ws.send_text(json.dumps({"id": mid, "method": method,
                                       "params": params}))
+        end = time.monotonic() + self.TIMEOUT
         while True:
+            if time.monotonic() > end:
+                raise bs.ShotError("%s: no reply in %ds" % (method, self.TIMEOUT))
             msg = json.loads(self.ws.recv_text())
             if msg.get("id") != mid:
                 self._event(msg)
@@ -97,7 +103,17 @@ class Session(bs.CDP):
 
     def _event(self, msg):
         m, p = msg.get("method"), msg.get("params", {})
-        if m == "Runtime.exceptionThrown":
+        if m == "Page.javascriptDialogOpening":
+            # A native alert/confirm/beforeunload blocks input until it is
+            # answered: record it and dismiss it (reply ignored).
+            self.dialogs.append((p.get("type"), p.get("message", "")[:200]))
+            self.errors.append(("dialog", "%s: %s" % (p.get("type"),
+                                                      p.get("message", "")[:200])))
+            self.next_id += 1
+            self.ws.send_text(json.dumps({
+                "id": self.next_id, "method": "Page.handleJavaScriptDialog",
+                "params": {"accept": p.get("type") == "beforeunload"}}))
+        elif m == "Runtime.exceptionThrown":
             d = p.get("exceptionDetails", {})
             exc = d.get("exception", {}).get("description") or d.get("text")
             self.errors.append(("exception", str(exc)[:300]))
