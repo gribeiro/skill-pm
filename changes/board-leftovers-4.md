@@ -10,3 +10,4 @@
 - Inbox: a request's events read as in the Activity feed ("The PM assistant filed 2 tasks for request 4", "Request 4 closed as planned", "The PM replied to request 4") instead of the Inbox's own older wording; `inbox_feed.request_update_text()` is feed-rows.js's requestUpdateText() in Python, and a test runs both sides (node) on a sample of every kind the Inbox words and fails when they differ.
 - Board: changing the Sprint picker or Needs you runs every feature's render hook, not only the board's, so cards selected right after it (and an open bulk confirm) are no longer cleared at the next full render (`static/board.js`).
 - Phone: the undo toast sits above the floating "Ask the PM" button instead of over it (`static/css/492-phone-toast.css`).
+- Phone: the bulk confirm row puts its question on its own line and Cancel, then the primary Move, together at the right of the next one (`static/css/493-phone-bulk-confirm.css`).

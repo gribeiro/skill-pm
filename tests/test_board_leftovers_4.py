@@ -386,9 +386,10 @@ def phone(b):
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
-class TestPhoneToastInChrome(unittest.TestCase):
+class TestPhoneBottomInChrome(unittest.TestCase):
     """On a phone the undo toast, shown without the selection bar, sits
-    above the floating Ask the PM button, not over it."""
+    above the floating Ask the PM button, not over it; the bulk confirm
+    row reads Cancel, then Move, on one line."""
 
     @classmethod
     def setUpClass(cls):
@@ -414,6 +415,29 @@ class TestPhoneToastInChrome(unittest.TestCase):
         g = json.loads(b.js(RECTS % '["undo-toast", "new-task-fab"]'))
         self.assertIsNone(g["new-task-fab"])
         self.assertGreater(g["undo-toast"][1], 844 - 40, g)
+
+
+    def test_bulk_confirm_cancel_then_move(self):
+        b = self.b
+        phone(b)
+        b.open("/?project=demo")
+        b.js("""(async () => { const be = await import('/bulk-edit.js'), bw = await import('/bulk-write.js');
+          be.clearSelection(true);
+          [...document.querySelectorAll('#board .card')].slice(0, 13).forEach(n => be.toggleCard(n.dataset.id));
+          bw.batchEdit(be.selectedIds(), {status: 'review'}); })()""")
+        b.wait("!document.querySelector('.bulk-confirm').hidden")
+        time.sleep(0.3)
+        r = b.js("JSON.stringify([...document.querySelectorAll('.bulk-confirm button')].map(n => {"
+                 " const r = n.getBoundingClientRect(); return [n.className, r.top, r.left, r.height,"
+                 " parseFloat(getComputedStyle(n).lineHeight) || 20]; }))")
+        (no, no_top, no_left, no_h, _), (ok, ok_top, ok_left, ok_h, _) = json.loads(r)
+        self.assertEqual((no, ok), ("bulk-no", "bulk-ok"))
+        self.assertAlmostEqual(no_top, ok_top, delta=1)   # one row
+        self.assertLess(no_left, ok_left)                 # Cancel, then Move
+        self.assertLessEqual(max(no_h, ok_h), 48)         # neither wraps
+        b.shot("phone-bulk-confirm")
+        b.js("document.querySelector('.bulk-confirm .bulk-no').click()")
+        b.js("import('/bulk-edit.js').then(be => be.clearSelection(true))")
 
 
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
