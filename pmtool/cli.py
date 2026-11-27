@@ -848,9 +848,17 @@ def cmd_next(ctx, args):
     if waiting:
         text += "\nwaiting on integration: " + ", ".join(
             "%s (%s)" % (k, ", ".join(v)) for k, v in waiting.items())
+    # Parents whose sub-tasks are all done: close them, don't start them.
+    to_close = relations.ready_to_close([
+        t for t in db.list_tasks(ctx.conn, ctx.project)
+        if (name is None or t["sprint"] == name)
+        and _in_squad_filter(t, squad) and db.has_labels(t, labels)])
+    if to_close:
+        text += "\nready to close (all sub-tasks done): " + ", ".join(to_close)
     return {"project": ctx.project, "sprint": _sprint_brief(sprint),
             "squad": squad, "labels": labels, "tasks": tasks,
-            "waiting_on_integration": waiting}, text
+            "waiting_on_integration": waiting,
+            "ready_to_close": to_close}, text
 
 
 def _status_data(ctx, args=None):

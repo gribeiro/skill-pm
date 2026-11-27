@@ -1,0 +1,1 @@
+- `pm next` no longer offers a parent task whose sub-tasks are all done; it lists it as ready to close instead.

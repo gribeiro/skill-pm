@@ -913,10 +913,10 @@ def ready_tasks(conn, project, sprint=None, squad=None, labels=None):
     out = [_task_dict(conn, r) for r in conn.execute(sql, args).fetchall()]
     if labels:
         out = [t for t in out if has_labels(t, labels)]
-    # A parent with open sub-tasks isn't startable: the sub-tasks are the work.
+    # A parent isn't startable: while sub-tasks are open they are the work,
+    # and once they are all done it is ready to close (pm status), not work.
     return [t for t in out if not waiting_on_integration(conn, project, t)
-            and not (t.get("progress") and t["progress"]["done"]
-                     < t["progress"]["total"])]
+            and not t.get("progress")]
 
 
 def _event_data(raw):
