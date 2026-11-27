@@ -229,6 +229,38 @@ class TestFeedTwins(unittest.TestCase):
         self.assertTrue(rows[0][2].startswith("Cleaned up worktrees: 1 removed"), rows[0][2])  # pm log's words
 
 
+class TestSheetLeavesRunEventsOut(unittest.TestCase):
+    def test_source(self):
+        self.assertIn('ev.kind === "run_transcript"', read("runs.js"))
+        self.assertIn("return !isRunEvent(ev); });", read("detail.js"))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSheetLeavesRunEventsOutInChrome(unittest.TestCase):
+    """The task sheet's event list has no run_transcript rows (the Runs table
+    and the Transcript section tell them), as it had no run_start/finish."""
+
+    @classmethod
+    def setUpClass(cls):
+        def prepare(conn):
+            from pmtool import db
+            t = db.list_tasks(conn, "demo")[0]
+            cls.slug = t["slug"]
+            db.log_event(conn, "demo", "note", t["id"], {"text": "A note"})
+            db.log_event(conn, "demo", "run_transcript", t["id"], {"run": 1, "transcript": "/x.jsonl"})
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare)
+
+    def test_no_transcript_rows(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.js("import('/detail.js').then(m => m.openDetail('demo--%s'))" % self.slug)
+        b.wait("document.querySelectorAll('#detail-events li').length > 0 && "
+               "/A note/.test(document.getElementById('detail-events').textContent)")
+        text = b.js("document.getElementById('detail-events').textContent")
+        self.assertNotIn("ranscript", text)
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
