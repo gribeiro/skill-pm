@@ -147,6 +147,7 @@ def prepare(conn):
     comments.add_comment(conn, "demo", SLUGS["t05"], "First thought.")
     comments.add_comment(conn, "demo", SLUGS["t05"], "Second thought.")
     comments.add_comment(conn, "demo", SLUGS["t06"], "Only one here.")
+    comments.add_comment(conn, "demo", SLUGS["t08"], "A comment on task eight.")
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
@@ -272,6 +273,24 @@ class TestBoardChecksInChrome(unittest.TestCase):
         b.js("document.getElementById('display-f-comments').click()")
         b.wait("document.getElementById('board').getAttribute('data-hide') === 'comments'")
         self.assertEqual(b.js("getComputedStyle(document.querySelector('#board %s')).display" % sel), "none")
+        b.key("Escape")
+
+    def test_a_chained_task_never_shows_the_previous_thread(self):
+        b = self.b
+        t08, t11 = SLUGS["t08"], SLUGS["t11"]
+        b.js("import('/core.js').then(c => c.ui.openDetail(c.state.tasks.filter(t => t.slug === %r)[0].id))" % t08)
+        b.wait("document.getElementById('detail-thread').textContent.indexOf('A comment on task eight.') >= 0")
+        # Hold back t11's answers, so the sheet stays in its loading state.
+        b.js("(() => { var f = window.fetch; window.fetch = function (u, o) {"
+             " if (String(u).indexOf(%r) >= 0) return new Promise(r => setTimeout(r, 1500)).then(() => f(u, o));"
+             " return f(u, o); }; })()" % t11)
+        b.js("document.querySelector('#detail-blocks button, #detail-blocks a').click()")  # t11
+        b.wait("document.getElementById('detail-title').textContent.length > 0")
+        time.sleep(0.2)
+        thread = b.js("document.getElementById('detail-thread').textContent")
+        self.assertNotIn("A comment on task eight.", thread)
+        self.assertIn("Loading", thread)
+        b.wait("document.getElementById('detail-thread').textContent.indexOf('Loading') < 0", timeout=6)
         b.key("Escape")
 
 

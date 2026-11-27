@@ -9,3 +9,5 @@
 - Saved views: back and forward re-apply the history entry's view (its
   display options, sprint and the rest), not only its filters.
 - Display options: a "Comments" card field hides the comment-count chip.
+- Task sheet: opening another task from a dependency link no longer shows the
+  previous task's Activity thread while the new one loads.
