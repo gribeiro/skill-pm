@@ -40,6 +40,13 @@ var ACTIONS = [["open", "Open"], ["status", "Change status"], ["priority", "Chan
 var EXTRA = [];
 export function cardAction(spec) { EXTRA.push(spec); }
 
+// Several selected cards (bulk-edit.js): quickGroup({ pick(id), apply(ids,
+// kind, value) }). pick(id) is null to edit card `id` alone, else
+// {anchor, ids}: S/P/A open the same picker under the anchor's card and
+// apply() gets the pick for all of ids.
+var GROUP = null;
+export function quickGroup(spec) { GROUP = spec; }
+
 function name(t) { return t.title || t.slug || "Untitled task"; }
 function value(t, k) { return k === "status" ? t.status || "backlog" : t[k]; }
 function text(k, v) { return k === "status" ? LANE_LABEL[v] || v : v; }
@@ -68,7 +75,17 @@ function item(role, label, hint) {
 
 // The popup's content for task `t`; its signature says when a render
 // changed what it would show.
-function sig(t) { return open.kind + ":" + (FIELDS[open.kind] ? value(t, open.kind) : ""); }
+function sig(t) { return open.kind + ":" + (FIELDS[open.kind] ? groupValue(t, open.kind) : ""); }
+
+// A picker over several tasks checks a value only when they all have it.
+function groupTasks() {
+  return (open.ids || []).map(findTask).filter(Boolean);
+}
+function groupValue(t, k) {
+  if (!open.ids) return value(t, k);
+  var vs = groupTasks().map(function (x) { return value(x, k); });
+  return vs.every(function (v) { return v === vs[0]; }) ? vs[0] : "";
+}
 
 function fill(t) {
   var k = open.kind, f = FIELDS[k], list, head = null;
@@ -82,9 +99,13 @@ function fill(t) {
       return b;
     });
   } else {
-    var cur = value(t, k);
+    var cur = groupValue(t, k), n = open.ids ? groupTasks().length : 0;
     menu.setAttribute("aria-label", f.label + " of " + name(t));
     head = el("div", "move-head", f.label);
+    if (n) { // "Priority of 5 tasks"
+      head.textContent = f.label + " of " + n + (n === 1 ? " task" : " tasks");
+      menu.setAttribute("aria-label", head.textContent);
+    }
     head.setAttribute("aria-hidden", "true");
     list = f.values.map(function (v, i) {
       var b = item("menuitemradio", text(k, v), String(i + 1));
@@ -122,7 +143,7 @@ function focusItem(pick) {
 
 // Open the card menu ("card") or a picker ("status", "priority", "owner")
 // for task `id`, at `point` (a right-click) or under the card's title.
-export function openQuick(id, kind, point) {
+export function openQuick(id, kind, point, ids) {
   var t = findTask(id), c = cardEl(id);
   if (!t || !c) return;
   if (!point) c.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -132,7 +153,7 @@ export function openQuick(id, kind, point) {
     var tr = (titleEl(id) || c).getBoundingClientRect();
     off = { x: tr.left - r.left, y1: tr.top - r.top, y2: tr.bottom - r.top };
   }
-  open = { id: id, title: name(t), kind: kind, off: off, at: Date.now() };
+  open = { id: id, title: name(t), kind: kind, off: off, at: Date.now(), ids: FIELDS[kind] && ids ? ids : null };
   fill(t);
   menu.hidden = false;
   place();
@@ -144,6 +165,8 @@ function switchTo(kind) {
   var t = findTask(open.id);
   if (!t) return close(true);
   open.kind = kind;
+  var g = GROUP && GROUP.pick(open.id);
+  open.ids = g ? g.ids : null;
   fill(t);
   place();
   focusItem();
@@ -184,12 +207,13 @@ function copySlug(id) {
 }
 
 function choose(b) {
-  var id = open.id, kind = open.kind, act = b.dataset.act;
+  var id = open.id, kind = open.kind, act = b.dataset.act, ids = open.ids;
   if (FIELDS[act]) { switchTo(act); return; }
   close(true);
   if (act === "open") openDetail(id);
   else if (act === "copy") copySlug(id);
   else if (EXTRA.some(function (x) { return x.act === act && (x.run(id), true); })) return;
+  else if (FIELDS[kind] && ids) GROUP.apply(ids, kind, b.dataset.value);
   else if (FIELDS[kind]) {
     var f = {};
     f[kind] = b.dataset.value;
@@ -234,9 +258,11 @@ function onKey(e) {
   var field = !e.shiftKey && !e.repeat && BY_KEY[k.toLowerCase()];
   if (!menuKey && !field) return;
   var id = target(!menuKey);
-  if (!id || !findTask(id)) return;
+  if (id && !findTask(id)) id = null;
+  var g = field && GROUP ? GROUP.pick(id) : null;
+  if (!id && !g) return;
   e.preventDefault();
-  openQuick(id, menuKey ? "card" : field, null);
+  openQuick(g ? g.anchor : id, menuKey ? "card" : field, null, g ? g.ids : null);
 }
 
 // Right-click on a card. Keyboard-made contextmenu events (Shift+F10, the
