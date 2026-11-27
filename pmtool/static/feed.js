@@ -49,6 +49,11 @@ function changeList(changes) {
     if (k === "status") {
       return pair ? "status " + lane(v.old) + " → " + lane(v["new"]) : "status → " + lane(v);
     }
+    // "Sprint 3 → Sprint 4", not "sprint Sprint 3 → Sprint 4" (names that
+    // say "sprint" already; static/sprint-label.js has the same test).
+    if (k === "sprint" && pair && /^sprint\b/i.test(String(v.old || v["new"] || ""))) {
+      return (v.old ? plain(v.old) : "no sprint") + " → " + (v["new"] ? plain(v["new"]) : "no sprint");
+    }
     return pair ? k + " " + plain(v.old) + " → " + plain(v["new"]) : k + " → " + plain(v);
   }).join(", ");
 }

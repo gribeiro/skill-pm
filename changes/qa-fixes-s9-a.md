@@ -18,3 +18,5 @@
 - The sprint strip of a closed sprint counts the tasks it carried over
   ("4 done, 14 carried over" of 18, not "4/4 done"), as the burn-up does
   (`static/sprint-carried.js`).
+- The Activity feed's change list says "Sprint 3 → Sprint 4" instead of
+  "sprint Sprint 3 → Sprint 4" (`static/feed.js`).

@@ -53,7 +53,9 @@ class TestBoardSources(unittest.TestCase):
                  "triage-forms.js": '"Until " + sprintLabel(sp, true) + " starts"',
                  "cmdk.js": '(/^sprint\\b/i.test(text) ? "" : "sprint ") + text',
                  "bulk-model.js": '(/^sprint\\b/i.test(sp) ? sp : "sprint " + sp)',
-                 "bulk-write.js": '(/^sprint\\b/i.test(c.sprint) ? " " : " sprint ") + c.sprint'}
+                 "bulk-write.js": '(/^sprint\\b/i.test(c.sprint) ? " " : " sprint ") + c.sprint',
+                 # the Activity feed's change list (test_feed_board_edit runs it)
+                 "feed.js": 'k === "sprint" && pair && /^sprint\\b/i.test('}
         for name, code in sites.items():
             with self.subTest(module=name):
                 js = board_files.read(name)
