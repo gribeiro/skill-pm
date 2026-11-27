@@ -34,6 +34,8 @@ PM (an instruction was recorded, the assistant failed, or it was filed with
 ``--no-assistant``); ``planned`` = tasks were filed; ``answered`` = answered
 from the board; ``declined`` = withdrawn (Undo removed everything) or
 declined by the PM. ``phase`` (:func:`view`) is what the board shows.
+Whatever the status, a request waits on the PM until the PM replies
+(:mod:`pmtool.request_waiting`): ``pm_waiting`` in the view says why.
 
 Run bookkeeping (session, pid, log, the message id each run started after)
 lives in ``<state>/requests/<project>/<id>.json``. Each run's ``claude``
@@ -60,6 +62,7 @@ import time
 import uuid
 
 from pmtool import db, gitlinks, prefs, requests_store as rs
+from pmtool import request_waiting
 from pmtool import squad_runtime as sr
 from pmtool import worker_runtime as wr
 
@@ -104,7 +107,8 @@ NEXT = {
              "and plans them into a sprint; no work starts before that.",
     "instructions": "The PM reads this as an instruction from you on its "
                     "next check and replies here.",
-    "answer": "Nothing else happens. Ask something else if you need more.",
+    "answer": "The PM sees it on its next check too. Ask something else "
+              "if you need more.",
     "failed": SAVED + " Or retry the assistant.",
     "sent": "The PM reads it on its next check and replies here.",
     "waiting": "Answer the questions to continue; nothing reaches the PM "
@@ -930,10 +934,16 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
     else:
         nxt = ""
     undo_m = _latest(msgs, "undo")
+    n_tasks = sum(1 for t in tasks if t["exists"])
+    waiting = None
+    if phase not in ("running", "waiting") and \
+            request_waiting.is_waiting(req, msgs):
+        waiting = {"reason": request_waiting.reason(msgs, res, n_tasks,
+                                                    failure, FAIL_SHORT),
+                   "since": request_waiting.since(req, msgs)}
     return {
         "request": req, "phase": phase,
-        "label": _label(phase, res, req, sum(1 for t in tasks if t["exists"]),
-                        failure, act),
+        "label": _label(phase, res, req, n_tasks, failure, act),
         "activity": act, "questions": questions, "result": res,
         "tasks": tasks, "failure": failure, "next": nxt,
         "undo": undo_m["data"] if undo_m else None,
@@ -942,6 +952,9 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
         "rounds_used": used, "rounds_left": max(0, MAX_ROUNDS - used),
         "pm_replies": [{"body": m["body"], "created": m["created"]}
                        for m in pm_msgs],
+        "pm_waiting": waiting,
+        "pm_heard": request_waiting.heard(req, msgs, waiting) if phase
+        not in ("running", "waiting") else None,
         "messages": msgs,
         "run": None if not run else {
             "kind": run.get("kind"), "started": run.get("started"),
@@ -963,13 +976,42 @@ def row(v):
             "instructions": res.get("instructions", []),
             "answer": res.get("answer", ""),
             "failure": (v["failure"] or {}).get("message"),
-            "pm_replied": bool(v["pm_replies"])}
+            "pm_replied": bool(v["pm_replies"]),
+            "pm_heard": v["pm_heard"],
+            "waiting_on_pm": v["pm_waiting"] is not None,
+            "waiting_reason": (v["pm_waiting"] or {}).get("reason"),
+            "waiting_since": (v["pm_waiting"] or {}).get("since")}
 
 
 def list_views(conn, project, status=None, hint=None, db_path=None,
                limit=LIST_LIMIT):
     reqs = rs.list_requests(conn, project, status)[:limit]
     return [view(conn, project, r["id"], hint, db_path) for r in reqs]
+
+
+def waiting_views(conn, project, hint=None, db_path=None):
+    """Every request waiting on the PM (oldest first, no limit), as views.
+    Requests the assistant owns are read first, so a run that just ended
+    is noticed (and may start waiting)."""
+    for r in rs.list_requests(conn, project, "working"):
+        reconcile(conn, project, r["id"], hint, db_path)
+    out = []
+    for rid in sorted(request_waiting.waiting_ids(conn, project)):
+        v = view(conn, project, rid, hint, db_path)
+        if v["pm_waiting"] is not None:
+            out.append(v)
+    return out
+
+
+def waiting_summary(conn, project, hint=None, db_path=None):
+    """``{count, ids, requests: [{id, reason, since, body}]}`` for
+    ``pm status`` and ``pm orient``."""
+    vs = waiting_views(conn, project, hint, db_path)
+    return {"count": len(vs), "ids": [v["request"]["id"] for v in vs],
+            "requests": [{"id": v["request"]["id"],
+                          "reason": v["pm_waiting"]["reason"],
+                          "since": v["pm_waiting"]["since"],
+                          "body": v["request"]["body"][:200]} for v in vs]}
 
 
 def submit(conn, project, body, hint=None, db_path=None, assistant=True):

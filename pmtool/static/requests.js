@@ -18,6 +18,11 @@ var btn, count, panel, list, rows = [], phases = {}, fresh = {}, timer = null, s
 
 function key(r) { return r.project + "/" + r.id; }
 
+// Whether the PM has picked the request up (pm_heard; the same words as
+// ask-view.js's HEARD).
+var HEARD = { waiting: "The PM hasn't picked this up yet", replied: "The PM replied" };
+function heardText(r) { return HEARD[r.pm_heard] || ""; }
+
 function build() {
   btn = el("button", "toggle requests-toggle");
   btn.type = "button";
@@ -156,7 +161,8 @@ function paintList() {
     b.dataset.key = key(r);
     b.dataset.tone = r.phase;
     var meta = "#" + r.id + (state.project === ALL ? " · " + r.project : "") + " · " + ago(r.created) +
-               (r.cost_usd ? " · $" + Number(r.cost_usd).toFixed(2) : "");
+               (r.cost_usd ? " · $" + Number(r.cost_usd).toFixed(2) : "") +
+               (heardText(r) ? " · " + heardText(r) : "");
     b.append(el("span", "req-state", r.label), el("span", "req-body", r.body), el("span", "req-meta", meta));
     if (attention(r)) b.classList.add("needs");
     b.addEventListener("click", function () {
