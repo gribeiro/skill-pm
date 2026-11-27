@@ -4,8 +4,9 @@ the board's /insights page (``GET /api/insights``).
 Read-only, no schema of its own: everything is replayed from the event log
 and the task rows, with the rules ``pm stats`` uses (:mod:`pmtool.stats`):
 
-* a task done as a duplicate (``duplicate_of``) is not delivered work: it is
-  counted under ``duplicates`` only, never in done, cycle time or rework;
+* a task done as a duplicate (:func:`pmtool.db.done_duplicate`) is not
+  delivered work: it is counted under ``duplicates`` only, never in done,
+  cycle time or rework; a reopened duplicate counts like any task;
 * archived tasks count like any other (archiving only hides them);
 * cycle time runs from the first move into ``in_progress`` to the last move
   into ``done`` (:func:`pmtool.db.cycle_seconds`);
@@ -181,7 +182,7 @@ def task_rows(conn, project, tasks, per_task, templates):
             "squad": t.get("squad"), "labels": labels,
             "created": t["created"],
             "template": _template_of(labels, templates),
-            "duplicate": bool(t.get("duplicate_of")),
+            "duplicate": db.done_duplicate(t),
             "cycle_seconds": db.cycle_seconds(t, status_evs),
             "phases": phases(t, evs),
             "runs": len(rs), "rework": max(0, len(rs) - 1),

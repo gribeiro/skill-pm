@@ -46,7 +46,7 @@ class TestPhoneWiring(unittest.TestCase):
     def test_app_js_binds_the_phone_module(self):
         app = read("app.js")
         self.assertNotIn("phone.js", app)
-        self.assertRegex(read("phone.js"), r'(?m)^feature\(\{ name: "phone", order: 90, bind: bindPhone \}\);$')
+        self.assertRegex(read("phone.js"), r'(?m)^feature\(\{ name: "phone", order: 90, renderOrder: 980, bind: bindPhone, render: afterRender \}\);$')
 
     def test_breakpoint_matches_the_css(self):
         js = read("phone.js")

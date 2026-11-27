@@ -218,7 +218,14 @@ def parse_message(m):
 
 
 def _messages(conn, project, rid):
-    return [parse_message(m) for m in rs.list_messages(conn, project, rid)]
+    """A request's messages, parsed; ``pm request close``'s notes have
+    kind ``close`` (they are not replies)."""
+    notes = request_waiting.close_note_ids(conn, project, rid)
+    out = [parse_message(m) for m in rs.list_messages(conn, project, rid)]
+    for m in out:
+        if m["id"] in notes:
+            m["kind"] = "close"
+    return out
 
 
 def _say(conn, project, rid, author, data, writer=None):
@@ -961,7 +968,7 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
         "can_retry": phase == "failed" or (phase == "sent" and not run),
         "rounds_used": used, "rounds_left": max(0, MAX_ROUNDS - used),
         "pm_replies": [{"body": m["body"], "created": m["created"]}
-                       for m in pm_msgs],
+                       for m in pm_msgs if request_waiting.is_reply(m)],
         "pm_waiting": waiting,
         "pm_heard": request_waiting.heard(req, msgs, waiting) if phase
         not in ("running", "waiting") else None,

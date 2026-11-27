@@ -1,0 +1,24 @@
+/* Board fixes from QA's pass over Sprint 12 (board-fixes-s12). */
+
+/* The search row's Label select is as wide as its longest label (up to 32
+   characters): capped so the row keeps its layout (direction.md: one line
+   from 840 px, 900 px on touch screens; two deliberate lines below). A
+   longer name ends in an ellipsis; the select's title (filter.js) and its
+   list show the whole name. The cap leaves room at the narrowest one-line
+   width (search box at 24vw, the widest owner chips, Display). */
+@media (min-width: 641px) {
+  header.top .filter-row label.filter { min-width: 0; }
+  header.top .filter-row #filter-label { max-width: 8.5rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (min-width: 1024px) {
+  header.top .filter-row #filter-label { max-width: 13rem; }
+}
+
+/* The phone row's Triage button with new items (320-triage.css): its count
+   badge sat over the icon's top right ("99" hid half of it). The icon moves
+   to the button's left and the badge to its top right corner, so they only
+   touch; the button keeps its 44 px square target. */
+@media (max-width: 640px) {
+  header.top:not(.filters-open) .triage-open.has-new { justify-content: flex-start; padding-inline-start: var(--space-1); }
+  header.top:not(.filters-open) .triage-open.has-new .count { top: calc(-1 * var(--space-1)); }
+}

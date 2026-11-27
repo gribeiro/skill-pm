@@ -42,11 +42,19 @@ export function firstOfPair(d, ev) {
 
 function tasks(k) { return k + " task" + (k === 1 ? "" : "s"); }
 
+function closedText(r, status, k) {
+  return ["Request " + r + " closed" + (!status || status === "declined" ? "" : " as " + status) +
+          (k > 0 ? ", " + tasks(k) + " linked" : "")];
+}
+
 // A request_update's feed sentence, or null when it gets no row.
 export function requestUpdateText(d) {
   var c = d.changes && typeof d.changes === "object" ? d.changes : {};
   var st = c.status, r = d.request, t = c.task_slugs;
   var k = t ? ((t["new"] || []).length - (t.old || []).length) : 0;
+  // pm request close (via: "close"): always its row, even when the status
+  // stayed the same (status: the one it closed as).
+  if (d.via === "close") return closedText(r, d.status || (st && st["new"]), k);
   if (st && st.old === "working") {
     if (c.pid) return null; // a failed run: its "failed" message is the row
     if (k > 0) return ["The PM assistant filed " + tasks(k) + " for request " + r];
@@ -55,8 +63,7 @@ export function requestUpdateText(d) {
   }
   if (st && st["new"] !== "working") {
     if (st["new"] === "new") return ["Request " + r + " reopened"];
-    return ["Request " + r + " closed" + (st["new"] === "declined" ? "" : " as " + st["new"]) +
-            (k > 0 ? ", " + tasks(k) + " linked" : "")];
+    return closedText(r, st["new"], k);
   }
   if (!st && k > 0) return [tasks(k) + " linked to request " + r];
   return null;

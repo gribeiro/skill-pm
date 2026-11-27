@@ -539,9 +539,11 @@ class TestBoardWiring(unittest.TestCase):
         self.assertIn("Overdue: target was ", js)
         picker = board_files.read("sprint-picker.js")
         self.assertIn("export function sprintMilestone(fn)", picker)
-        self.assertIn('out.detail = "Milestone: " + ms', picker)
+        # Grouped by milestone (board-fixes-s12), not a second line.
+        self.assertIn("export function groupByMilestone(rows)", picker)
+        self.assertIn("arrange: groupByMilestone", picker)
         combo = board_files.read("combobox.js")
-        self.assertIn('el("span", "combo-detail", r.detail)', combo)
+        self.assertIn("return o.arrange ? o.arrange(rows) : rows;", combo)
         st = board_files.read("settings-milestones.js")
         self.assertRegex(st, r'settingsSection\(\{ id: "milestones", title: '
                          r'"Milestones", order: 15')

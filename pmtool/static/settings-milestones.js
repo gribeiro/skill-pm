@@ -59,7 +59,27 @@ function dateInput() {
   return i;
 }
 
+// An error without an answer (api.js: err.network) is about the form, not
+// a field: it shows above the buttons; the rest go to their field (Name
+// when the server named none).
+function formError(f) {
+  var form = f.name.wrap.closest("form"), p = form && form.querySelector(".ms-form-err");
+  if (form && !p) {
+    p = el("p", "field-error ms-form-err");
+    p.setAttribute("role", "alert");
+    p.hidden = true;
+    form.querySelector(".ms-actions").before(p);
+  }
+  return p;
+}
+
 function showErrors(f, err) {
+  var p = formError(f);
+  if (err.network) {
+    clearErrors(f);
+    if (p) { p.textContent = err.message; p.hidden = false; }
+    return;
+  }
   var key = err.field && f[err.field] ? err.field : "name";
   Object.keys(f).forEach(function (k) {
     if (!f[k].err) return;
@@ -73,6 +93,8 @@ function showErrors(f, err) {
 }
 
 function clearErrors(f) {
+  var p = f.name.wrap.closest("form") && f.name.wrap.closest("form").querySelector(".ms-form-err");
+  if (p) { p.hidden = true; p.textContent = ""; }
   Object.keys(f).forEach(function (k) {
     if (!f[k].err) return;
     f[k].err.hidden = true;
