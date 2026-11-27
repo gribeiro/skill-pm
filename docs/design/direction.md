@@ -418,6 +418,13 @@ itself (`css/540-insights.css`):
 | 641-767 | mark, views (with Insights), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
 | 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, theme switch; Requests is on the Ask the PM button |
 
+The search row under it (the board only) is one line from 840 px (900 px
+on touch screens). From 641 to 839 px (641-899 on touch) it is two lines
+by design, not a wrap: the Views button and the search box, which takes
+the rest; then the chips, Label, the count and Clear, and Display at the
+end (`css/580-board-leftovers-5.css`; confirmed by the PM in Sprint 12).
+On a phone it lives in the Filters disclosure.
+
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
 the live dot; page links live in the Filters disclosure, except Triage
 while it has new items (its signal). Then the row is "crowded": Triage and
