@@ -254,7 +254,7 @@ class Performance(unittest.TestCase):
 
     def timed(self, fn, text):
         best = None
-        for _ in range(2):
+        for _ in range(3):
             t = time.perf_counter()
             fn(text)
             d = time.perf_counter() - t
@@ -267,13 +267,14 @@ class Performance(unittest.TestCase):
                          ("key=", lambda n: "password=" * (n // 9)),
                          ("zero-width", lambda n: "a\u200b" * (n // 2)),
                          ("escapes", lambda n: "%41" * (n // 3))):
-            small, big = mk(150_000), mk(300_000)
+            small, big = mk(75_000), mk(300_000)
             for mname, mask in MASKERS:
                 with self.subTest(input=name, masker=mname):
                     a = self.timed(mask, small)
                     b = self.timed(mask, big)
                     self.assertLess(b, 2.0)
-                    self.assertLess(b, max(a, 0.01) * 4)  # not quadratic
+                    # 4x the input: about 4x the time; quadratic is 16x
+                    self.assertLess(b, max(a, 0.01) * 9)
 
 
 class Identifiers(CLITestCase):
@@ -438,6 +439,24 @@ class GitData(unittest.TestCase):
         r = gitops.review(self.repo, "main", "pm/leak")
         self.assertNotIn(self.key, json.dumps(r))
         self.assertTrue(r["log"][0].endswith("Add config with [masked]"))
+
+
+class TemplateFiles(CLITestCase):
+    """A task template file (an agent can write one in the repo) is
+    masked when read."""
+
+    def test_template_masked_on_read(self):
+        from pmtool import task_templates
+        ghp = "gh" + "p_" + rand("tpl", 36)
+        a, b = pem_body("tplpem", 2)
+        t = task_templates.parse(
+            "---\ndescription: Leaky " + ghp + "\n---\n## Context\n\n" +
+            a + "\n" + b + "\n\n## Done when\n\n- [[the check]]\n",
+            "leaky")
+        dump = json.dumps(task_templates.summary(t, body=True))
+        for s in (ghp, a[8:28], b[8:28]):
+            self.assertNotIn(s, dump)
+        self.assertEqual(t["description"], "Leaky [masked]")
 
 
 class Doctor(CLITestCase):

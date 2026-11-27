@@ -17,9 +17,10 @@ one of:
   secret fits in (or, for ``key_hint``, the 4 characters the secret
   store shows by design).
 
-:data:`EXTERNAL` lists data read from outside the DB (git) that is shown
-on the board or in ``pm`` output: masked when it is read, since git
-history can't be rewritten.
+:data:`EXTERNAL` lists data read from outside the DB (git, template
+files) that is shown on the board or in ``pm`` output: masked when it is
+read, since git history can't be rewritten and files are written
+outside pm.
 
 ``tests/test_secret_columns.py`` fails for a column that is not here, so
 a migration that adds one has to say how it is covered. ``pm doctor
@@ -180,6 +181,8 @@ EXTERNAL = {
         "pmtool.gitlinks._commits",
     "merge commit subjects (git links)": "pmtool.gitlinks._fill",
     "branch commit list (pm review)": "pmtool.gitops.review",
+    "task template files (.pm/templates, ~/.claude/pm/templates)":
+        "pmtool.task_templates.parse",
 }
 
 

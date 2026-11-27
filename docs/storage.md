@@ -49,7 +49,9 @@ after all, it appends v8; it never edits v7.
   - **opaque**: ids, enums, timestamps, numbers, flags, `models.key_hint`.
   - **external** (`secret_columns.EXTERNAL`): commit subjects read from
     git (the git links' Code section, `pm review`'s commit list) are
-    masked when read: git history can't be rewritten.
+    masked when read: git history can't be rewritten; so are task
+    template files (description, title prefix, body), which an agent can
+    write in the repo.
 - Both maskers share the rules in `pmtool/mask_rules.py`: prefixed
   provider keys (Anthropic `sk-ant-`, OpenAI `sk-`/`sk-proj-`, GitHub
   `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`, GitLab `glpat-`,
@@ -83,8 +85,7 @@ after all, it appends v8; it never edits v7.
   (a Cyrillic `А` in `AKIA`), cut into pieces shorter than a rule needs,
   or in a format with no fixed prefix and no telling name (a bare random
   password); a lowercased AWS key id in free text (only identifiers
-  catch it); file names in a branch's diff; templates and other files in
-  the repo, read as written. `pm doctor secrets` finds what got in
+  catch it); file names in a branch's diff; other files in the repo. `pm doctor secrets` finds what got in
   before (it scans text and identifier columns; `--fix` masks text and
   leaves identifiers, which it tells you to rename).
 - Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ` (`db.now()`).

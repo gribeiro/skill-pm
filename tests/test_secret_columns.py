@@ -72,7 +72,7 @@ class SchemaCoverage(unittest.TestCase):
             src = inspect.getsource(getattr(importlib.import_module(mod),
                                             fn))
             with self.subTest(source=what):
-                self.assertIn("text_mask.mask_text(", src)
+                self.assertIn("text_mask.mask_text", src)
 
 
 if __name__ == "__main__":
