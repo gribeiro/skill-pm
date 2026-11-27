@@ -247,6 +247,32 @@ class Evasion(unittest.TestCase):
             self.check(self.split(sep))
         self.check(self.split("\u200b\u200b", 6))   # QA's case: after 6
 
+    def test_default_ignorable_and_marks(self):
+        # Default_Ignorable_Code_Point that are not format characters:
+        # combining grapheme joiner, variation selectors, Hangul fillers,
+        # Khmer inherent vowels, Mongolian selector, tags; and combining
+        # marks on a key character (they render on the letter).
+        for sep in ("\u034f", "\ufe0f", "\ufe00", "\u3164", "\uffa0",
+                    "\u115f", "\u1160", "\u17b4", "\u180b", "\u180e",
+                    "\U000e0020", "\U000e0100", "\u0301", "\u20dd",
+                    "\u0301\u0302", "\\u034f"):
+            with self.subTest(sep=repr(sep)):
+                self.check(self.split(sep))
+        every6 = "".join(c + ("\u034f" if i % 6 == 5 else "")
+                         for i, c in enumerate(self.KEY))
+        self.check(every6)
+        # a decomposed accent in ordinary text stays as written
+        for t in ("Cafe\u0301 and nai\u0308ve, re\u0301sume\u0301",
+                  "emoji \u2764\ufe0f and flags \U0001f3f4\U000e0067"
+                  "\U000e0062\U000e007f", "\u3164\u3164 blank name"):
+            self.assertEqual(text_mask.mask_text(t), t)
+            self.assertEqual(text_mask.kinds(t), [])
+        # a visible space still splits a key into two words
+        self.assertTrue(mask_rules.invisible("\u034f"))
+        for c in ("\u00a0", "\u3000", "\u2800", "e", "\u00e9"):
+            self.assertFalse(mask_rules.invisible(c, "a"), repr(c))
+        self.assertFalse(mask_rules.invisible("\u0301", " "))
+
     def test_full_width_and_escapes(self):
         fw = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c
                      for c in self.KEY[:10]) + self.KEY[10:]

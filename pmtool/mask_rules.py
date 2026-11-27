@@ -213,13 +213,42 @@ _SPECIAL = re.compile(r"[^\x00-\x7f]+|\\\r?\n|\\u[0-9a-fA-F]{4}|"
 _KEY_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
                  "0123456789+/=_-.")
 
+# Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt):
+# what a renderer shows as nothing, whatever the font. The Cf ones are
+# also caught by category; the rest are the combining grapheme joiner,
+# Hangul fillers, Khmer inherent vowels, Mongolian and other variation
+# selectors, musical-symbol format marks, tags and the unassigned rest of
+# those blocks.
+_IGNORABLE_RANGES = (
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C),
+    (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
+    (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F),
+    (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+_IGNORABLE = frozenset(chr(c) for lo, hi in _IGNORABLE_RANGES
+                       for c in range(lo, hi + 1))
+_MARKS = ("Mn", "Me")
 
-def _rewrite(piece):
+
+def invisible(c, prev=""):
+    """Is ``c`` dropped by the second look: a default-ignorable code point
+    or any format character (Cf), or a combining mark (Mn, Me) on a key
+    character or another such mark (``prev``: the character before it as
+    kept)? A mark on a letter of a key is read past (``a\\u0301`` reads
+    as ``a``); elsewhere (``é`` decomposed) it is kept."""
+    if c in _IGNORABLE:
+        return True
+    cat = unicodedata.category(c)
+    return cat == "Cf" or (cat in _MARKS and prev in _KEY_CHARS)
+
+
+def _rewrite(piece, prev=""):
     if piece[0] == "\\":
         if piece[1] in "\r\n":
             return ""
         c = chr(int(piece[2:], 16))
-        if unicodedata.category(c) == "Cf":
+        if invisible(c, prev):
             return ""
         return c if c in _KEY_CHARS else piece
     if piece[0] == "%":
@@ -227,9 +256,11 @@ def _rewrite(piece):
         return c if c in _KEY_CHARS else piece
     out = []
     for c in piece:
-        if unicodedata.category(c) == "Cf":
+        if invisible(c, prev):
             continue
-        out.append(unicodedata.normalize("NFKC", c))
+        n = unicodedata.normalize("NFKC", c)
+        prev = n[-1:] or prev
+        out.append(n)
     return "".join(out)
 
 
@@ -290,7 +321,8 @@ def normalised(text):
         return None
     pieces = []
     for m in _SPECIAL.finditer(text):
-        rep = _rewrite(m.group(0))
+        prev = text[m.start() - 1] if m.start() else ""
+        rep = _rewrite(m.group(0), prev)
         if rep != m.group(0):
             pieces.append((m.start(), m.end(), rep))
     if not pieces:
