@@ -124,16 +124,21 @@ AWS_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 _AWS_NEAR = re.compile(r"(?<![A-Za-z0-9/+=])" + _B64_40)
 AWS_WINDOW = 300
 
-# The password runs to the first '@' that is followed by a host (and a
-# port) and then the end of the authority: a pasted password may hold an
-# unencoded '/' or '@' (postgres://app:ab/cd@db/x, mongodb://app:ab@cd@h).
-URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,15}://"
-                      r"[^\s:/?#@\[\]\"'<>]{1,256}:"
-                      r"([^\s?#\[\]\"'<>]{1,256}?)"
-                      r"@(?=[A-Za-z0-9.\-]{1,253}(?::[0-9]{1,5})?"
-                      r"(?![A-Za-z0-9.\-:@]))")
-# http://localhost:8080/@user is a port and a path, not a password.
-_PORT_PATH = re.compile(r"[0-9]{1,5}/")
+# The password runs to the first '@' that is followed by a host (a name,
+# or an IPv6 address in brackets), a port and then the end of the
+# authority: a pasted password may hold an unencoded '/', '@', '#', '?' or
+# ']' (postgres://app:ab/cd@db/x, mongodb://app:ab@cd@h). The user name
+# may be empty (redis://:pw@host) or an e-mail address
+# (smtp://me@example.com:pw@smtp.example.com).
+URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
+                      r"[^\s:/?#\[\]\"'<>]{0,256}:"
+                      r"([^\s\"'<>]{1,256}?)"
+                      r"@(?=(?:[A-Za-z0-9.\-]{1,253}|"
+                      r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])"
+                      r"(?::[0-9]{1,5})?(?![A-Za-z0-9.\-:@\[\]]))")
+# http://localhost:8080/@user is a port and a path, not a password (also
+# http://host:8080?next=a@b, http://host:8080#a@b).
+_PORT_PATH = re.compile(r"[0-9]{1,5}[/?#]")
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
 # ``dbPassword``), but not a longer word that contains one

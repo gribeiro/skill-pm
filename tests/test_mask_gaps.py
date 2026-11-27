@@ -129,6 +129,36 @@ class Formats(unittest.TestCase):
                    % (pw[:10] + "@" + pw[10:]), pw[10:],
                    "mongodb+srv://app:[masked]@cluster.example.net:27017/db")
 
+    def test_url_password_hash_empty_user_ipv6(self):
+        # qa-bug-url-password-hash-empty-user-ipv6
+        pw = rand("dburl2", 20)
+        for ch in "#?]:[":
+            p = pw[:10] + ch + pw[10:]
+            with self.subTest(ch=ch):
+                self.check("postgres://app:%s@db.example.com/app" % p,
+                           pw[10:], "postgres://app:[masked]@db.example.com"
+                                    "/app")
+        for url, want in (
+                ("redis://:%s@cache.example.com:6379/0",
+                 "redis://:[masked]@cache.example.com:6379/0"),
+                ("rediss://:%s@cache.example.com:6380",
+                 "rediss://:[masked]@cache.example.com:6380"),
+                ("smtp://alerts@example.com:%s@smtp.example.com:587",
+                 "smtp://alerts@example.com:[masked]@smtp.example.com:587"),
+                ("postgres://app:%s@[2001:db8::10]:5432/app",
+                 "postgres://app:[masked]@[2001:db8::10]:5432/app"),
+                ("redis://app:%s@[::1]:6379", "redis://app:[masked]@[::1]:6379"),
+                ("redis://app:%s@[fe80::1%%25en0]/", None),
+                ("postgresqlasyncpg://app:%s@db.example.com/app", None)):
+            with self.subTest(url=url):
+                self.check(url % pw, pw, want)
+        # no password: kept
+        for t in ("http://localhost:8080?next=bob@example.com",
+                  "http://localhost:8080#me@example.com",
+                  "http://[::1]:8080/@alice and https://user@[2001:db8::1]/x",
+                  "ssh://git@github.com:22/org/repo.git@v1"):
+            self.assertEqual(text_mask.mask_text(t), t)
+
     def test_url_query_token(self):
         tok = rand("query", 32)
         self.check("https://api.example.com/v1/items?tok" + "en=" + tok +
