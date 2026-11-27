@@ -10,7 +10,7 @@ after a failed push, as ``pm project set --auto-push`` does. Errors carry
 ``field``: 400 bad value, 404 unknown project.
 """
 
-from pmtool import db
+from pmtool import db, text_mask
 from pmtool.routes import HTTPError, route
 
 TEXT_FIELDS = ("goal", "base", "test_cmd", "conventions")
@@ -79,6 +79,7 @@ def set_project(req):
     out = old
     if changed:
         out = _out(db.upsert_project(conn, name, source=SOURCE,
+                                     writer=text_mask.USER,
                                      **{k: fields[k] for k in changed}))
     if fields.get("auto_push"):
         paused = db.push_paused(conn, name)

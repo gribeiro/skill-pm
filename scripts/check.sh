@@ -49,6 +49,10 @@ step_changelog() {
   python3 scripts/changelog.py check
 }
 
+step_logo() {
+  python3 scripts/logo.py --check
+}
+
 step_tests() {
   # In parallel, one test class per process (scripts/run_tests.py).
   local args=()
@@ -79,5 +83,6 @@ PY
 
 run_step compile step_compile
 run_step changelog step_changelog
+run_step logo step_logo
 run_step tests step_tests
 run_step smoke step_smoke

@@ -24,7 +24,7 @@ import argparse
 import re
 import sys
 
-from pmtool import cli, comments, db
+from pmtool import cli, comments, db, text_mask
 
 _TIME_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
@@ -70,8 +70,11 @@ def fmt_comment(c, slug=False):
 
 def cmd_add(ctx, args):
     ctx.require_project()
+    body = _text(args.text)
+    writer = text_mask.cli_writer(args.author)
     c = comments.add_comment(ctx.conn, ctx.project, cli._slug(args.slug),
-                             _text(args.text), author=args.author)
+                             body, author=args.author, writer=writer)
+    text_mask.cli_warn(writer, body)
     return c, "commented on %s (#%d, as %s)" % (c["slug"], c["id"],
                                                 c["author"])
 
@@ -102,8 +105,12 @@ def cmd_list(ctx, args):
 
 def cmd_edit(ctx, args):
     ctx.require_project()
-    c = comments.edit_comment(ctx.conn, ctx.project, _id(args.id),
-                              _text(args.text))
+    body = _text(args.text)
+    old = comments.get_comment(ctx.conn, ctx.project, _id(args.id))
+    writer = text_mask.cli_writer(old["author"])
+    c = comments.edit_comment(ctx.conn, ctx.project, old["id"], body,
+                              writer=writer)
+    text_mask.cli_warn(writer, body)
     return c, "edited comment #%d on %s" % (c["id"], c["slug"])
 
 

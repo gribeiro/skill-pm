@@ -1,0 +1,278 @@
+"""Mask secrets in the text agents write to the task store (task titles,
+details and notes, comments, sprint updates, triage items, requests and
+their messages, run notes and verdicts, sprint and squad goals, project
+settings) before it is stored, and in every event's data.
+
+Why at write time: a secret an agent pasted (it read a ``.env`` or a key
+file while working) never reaches the DB, the events, the board, the Inbox
+or ``pm`` output, and no reader has to remember to mask. What was masked
+can't be recovered, which is the point.
+
+Who is masked (the ``writer`` argument of every function in
+:data:`WRITERS`):
+
+* :data:`AGENT` (the default, also for ``None``): always masked. The
+  request assistant, workers, squads, QA and the PM write this way, as
+  does any caller that doesn't say otherwise.
+* :data:`USER`: text the user typed on the board (or ``pm`` run by hand in
+  a terminal, see :func:`cli_writer`) is stored as typed: masking it
+  silently would be surprising. The board warns before saving instead
+  (``POST /api/secret-check``, ``secret-warning.js``) and the CLI prints a
+  warning (:func:`warning`). Event data is masked for both: events are
+  history, copied to the Activity feed and kept.
+
+Which patterns (:func:`findings`) are tuned for task text, where false
+positives cost more than in transcripts: private-key blocks and key
+material with no BEGIN line, provider keys (``sk-``, ``ghp_``,
+``github_pat_``, AWS key ids, Slack, Google), JWTs, the credentials of
+``Authorization``/``x-api-key``-style headers and ``Bearer`` (16+
+characters with a digit), and runs of 16+ characters of the models'
+stored keys. Not the transcripts' generic ``KEY=VALUE``/JSON/YAML rules: a
+task that documents ``PM_DB=/tmp/x`` or ``CHECK_JOBS=4`` keeps it. Git
+SHAs, UUIDs and file hashes are never matched.
+
+``pm doctor secrets [--fix]`` (:mod:`pmtool.doctor_cli`) finds what was
+stored before this. Standard library only.
+"""
+
+import json
+import os
+import re
+import sys
+
+from pmtool import transcript_mask as tm
+
+MASK = tm.MASK
+AGENT = "agent"
+USER = "user"
+KEY_RUN = 16  # characters of a stored model key that count as the key
+
+# Every public function of these modules that writes rows or events, and
+# how it masks (tests/test_text_mask.py fails when a new writer is added
+# without an entry). "events" means only event data, which db._log masks.
+WRITERS = {
+    "pmtool.db.add_task": "title, detail (writer)",
+    "pmtool.db.update_task": "title, detail, notes (writer)",
+    "pmtool.db.add_sprint": "goal (writer)",
+    "pmtool.db.upsert_project": "goal, conventions, test_cmd (writer)",
+    "pmtool.db.log_event": "event data (always)",
+    "pmtool.db.migrate": "no free text",
+    "pmtool.db.rename_project": "no free text",
+    "pmtool.db.delete_task": "no free text",
+    "pmtool.db.start_sprint": "no free text",
+    "pmtool.db.close_sprint": "no free text (the retro is made of slugs)",
+    "pmtool.comments.add_comment": "body (writer)",
+    "pmtool.comments.edit_comment": "body (writer)",
+    "pmtool.comments.delete_comment": "no free text",
+    "pmtool.sprint_updates.add_sprint_update": "body (writer)",
+    "pmtool.sprint_updates.delete_sprint_update": "no free text",
+    "pmtool.triage.add_item": "title, detail (writer)",
+    "pmtool.triage.accept": "title, detail (writer, via db.add_task)",
+    "pmtool.triage.decline": "reason (writer)",
+    "pmtool.triage.duplicate": "comment (writer, via add_comment)",
+    "pmtool.triage.snooze": "no free text (a parsed time)",
+    "pmtool.triage.reopen": "no free text",
+    "pmtool.triage.forget": "no free text",
+    "pmtool.requests_store.add_request": "body (writer)",
+    "pmtool.requests_store.update_request": "reply (writer)",
+    "pmtool.requests_store.add_message": "body (writer; JSON bodies by "
+                                         "value)",
+    "pmtool.requests_store.delete_request": "no free text",
+    "pmtool.runs.start_run": "note (always: agents only)",
+    "pmtool.runs.finish_run": "verdict (always: agents only)",
+    "pmtool.squads.add_squad": "goal (writer)",
+    "pmtool.squads.update_squad": "goal (writer)",
+    "pmtool.squads.remove_squad": "no free text",
+    "pmtool.squads.assign": "no free text",
+}
+MODULES = sorted({k.rsplit(".", 1)[0] for k in WRITERS})
+
+
+def check_writer(writer):
+    """``writer`` as :data:`AGENT` or :data:`USER` (None: AGENT)."""
+    if writer is None:
+        return AGENT
+    if writer not in (AGENT, USER):
+        raise ValueError("writer must be %r or %r, got %r"
+                         % (AGENT, USER, writer))
+    return writer
+
+
+# ---------------------------------------------------------------- finding
+
+_HEADER = re.compile(
+    r"(?i)\b(?:authorization|proxy-authorization|x-api-key|api-key|"
+    r"x-auth-token|x-goog-api-key)\"?\s*[:=]\s*\"?"
+    r"(?:(?:bearer|basic|token|digest)\s+)?([^\s\"',;]+)")
+_BEARER = re.compile(r"(?i)\bbearer\s+([A-Za-z0-9._~+/=\-]{16,})")
+_DIGIT = re.compile(r"[0-9]")
+_ALPHA = re.compile(r"[A-Za-z]")
+_TOKEN_RES = [(k, re.compile(p, re.S)) for k, p in tm.TOKEN_KINDS]
+
+
+def _credential(v):
+    return (len(v) >= 16 and _DIGIT.search(v) is not None
+            and _ALPHA.search(v) is not None and not tm._safe(v))
+
+
+def findings(text, keys=()):
+    """``[(start, end, kind)]`` of the secrets in ``text``, sorted (may
+    overlap). ``keys``: the models' stored keys (:func:`model_keys`)."""
+    if not text or not isinstance(text, str):
+        return []
+    out = []
+    for kind, rx in _TOKEN_RES:
+        out += [m.span() + (kind,) for m in rx.finditer(text)]
+    out += [m.span() + ("private key",) for m in tm.KEY_BLOCK.finditer(text)
+            if tm.key_block(m)]
+    out += [m.span(1) + ("authorization header",)
+            for m in _HEADER.finditer(text) if _credential(m.group(1))]
+    out += [m.span(1) + ("bearer token",) for m in _BEARER.finditer(text)
+            if _credential(m.group(1))]
+    keys = [k for k in keys if k and len(k) >= KEY_RUN]
+    if keys:
+        out += [s + ("stored model key",)
+                for s in tm._key_spans(text, keys, KEY_RUN)]
+    return sorted(out)
+
+
+def kinds(text, keys=()):
+    """The kinds of secret in ``text`` (sorted, no repeats)."""
+    return sorted({f[2] for f in findings(text, keys)})
+
+
+def mask_text(text, keys=()):
+    """``text`` with its secrets (:func:`findings`) replaced by
+    ``[masked]``; the same object when there are none."""
+    found = findings(text, keys)
+    if not found:
+        return text
+    merged = []
+    for s, e, _ in found:
+        if merged and s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return str(tm.apply(text, [tuple(x) for x in merged]))
+
+
+def mask_value(value, keys=()):
+    """``value`` (a str, or a dict/list/tuple of them, nested) with every
+    string masked; keys of dicts are kept."""
+    if isinstance(value, str):
+        return mask_text(value, keys)
+    if isinstance(value, dict):
+        return {k: mask_value(v, keys) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [mask_value(v, keys) for v in value]
+    return value
+
+
+def model_keys(conn):
+    """The models' keys that can be read without a prompt (see
+    :func:`pmtool.transcript_mask.model_keys`); () if that fails."""
+    if conn is None:
+        return ()
+    try:
+        return tm.model_keys(conn)
+    except Exception:  # noqa: BLE001 - masking must not fail a write
+        return ()
+
+
+# ---------------------------------------------------------------- writing
+
+def prepare(conn, writer, value):
+    """``value`` as it is stored for ``writer``: masked for an agent, as
+    given for the user. Strings, None and nested dicts/lists."""
+    if check_writer(writer) == USER or value is None:
+        return value
+    return mask_value(value, model_keys(conn))
+
+
+def prepare_fields(conn, writer, fields, names):
+    """``fields`` (a dict, changed in place and returned) with the ones in
+    ``names`` prepared for ``writer``."""
+    if check_writer(writer) == USER:
+        return fields
+    keys = None
+    for k in names:
+        v = fields.get(k)
+        if isinstance(v, str) and v:
+            if keys is None:
+                keys = model_keys(conn)
+            fields[k] = mask_text(v, keys)
+    return fields
+
+
+def prepare_json(conn, writer, body):
+    """A message body for ``writer``: a JSON object or list is masked
+    value by value and dumped again (so it stays valid JSON); other text
+    is masked as text."""
+    if check_writer(writer) == USER or not body:
+        return body
+    keys = model_keys(conn)
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    if isinstance(data, (dict, list)):
+        masked = mask_value(data, keys)
+        return body if masked == data else json.dumps(masked,
+                                                      ensure_ascii=False)
+    return mask_text(body, keys)
+
+
+def event_data(conn, data):
+    """An event's data as stored: every string masked (whoever wrote it)."""
+    if not data:
+        return data
+    return mask_value(data, model_keys(conn))
+
+
+# ---------------------------------------------------------------- the CLI
+
+AGENT_AUTHORS = ("pm", "worker", "assistant", "qa")
+
+
+def agent_env():
+    """Is an agent running this process (``PM_AGENT`` or ``CLAUDECODE``
+    set)?"""
+    return bool(os.environ.get("PM_AGENT") or os.environ.get("CLAUDECODE"))
+
+
+def cli_writer(author=None, stdin=None):
+    """Who is writing through ``pm``: :data:`USER` only for a person at a
+    terminal (stdin is a TTY, no ``PM_AGENT``/``CLAUDECODE``) writing as
+    themselves (no author, or ``you``); :data:`AGENT` otherwise (an
+    agent's tool calls have no TTY)."""
+    if author in AGENT_AUTHORS or agent_env():
+        return AGENT
+    stdin = sys.stdin if stdin is None else stdin
+    try:
+        tty = bool(stdin) and stdin.isatty()
+    except (AttributeError, ValueError):
+        tty = False
+    return USER if tty else AGENT
+
+
+WARNING = ("This looks like it contains a secret (%s). It is saved as you "
+           "typed it; remove it unless you mean to keep it here.")
+
+
+def warning(*texts):
+    """The warning for user text that looks like it holds a secret, or
+    None."""
+    found = sorted({k for t in texts if isinstance(t, str) for k in kinds(t)})
+    if not found:
+        return None
+    return WARNING % ", ".join(found)
+
+
+def cli_warn(writer, *texts):
+    """Print :func:`warning` to stderr for user text (agent text was
+    masked, nothing to warn about)."""
+    if check_writer(writer) != USER:
+        return
+    msg = warning(*texts)
+    if msg:
+        print("warning: " + msg, file=sys.stderr)

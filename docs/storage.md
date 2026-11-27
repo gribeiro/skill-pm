@@ -25,6 +25,13 @@ after all, it appends v8; it never edits v7.
 - Limits (`pmtool/storage.py`): bodies 16 KiB of text (a request's reply
   32 KiB), JSON values 16 KiB, names 64 characters. Text is stripped;
   control characters other than newline and tab are refused.
+- Free text is masked for secrets before it is stored
+  (`pmtool/text_mask.py`): every function that writes text a person or an
+  agent typed takes `writer=` (`text_mask.AGENT`, the default for None:
+  masked; `text_mask.USER`: stored as typed, for what the user typed on
+  the board), and `db._log` masks every event's data. A new writing
+  function in these modules needs an entry in `text_mask.WRITERS` saying
+  how it masks (`tests/test_text_mask.py` checks).
 - Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ` (`db.now()`).
 - `pm task drop` (`db.delete_task`) removes the task's comments, task
   favourites and inbox rows; its `task_delete` event counts them

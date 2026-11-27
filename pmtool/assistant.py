@@ -64,7 +64,7 @@ import uuid
 from pmtool import db, gitlinks, prefs, requests_store as rs
 from pmtool import request_waiting
 from pmtool import squad_runtime as sr
-from pmtool import transcript_mask
+from pmtool import text_mask, transcript_mask
 from pmtool import worker_runtime as wr
 
 DEFAULT_MAX_TURNS = 40
@@ -221,11 +221,14 @@ def _messages(conn, project, rid):
     return [parse_message(m) for m in rs.list_messages(conn, project, rid)]
 
 
-def _say(conn, project, rid, author, data):
-    # "kind" first, so the event's preview shows it.
+def _say(conn, project, rid, author, data, writer=None):
+    # "kind" first, so the event's preview shows it. The assistant's (and
+    # pm's) messages are masked by add_message (pmtool/text_mask.py); only
+    # what the user typed on the board passes writer=USER.
     data = dict({"kind": data["kind"]}, **data)
     return rs.add_message(conn, project, rid,
-                          json.dumps(data, ensure_ascii=False), author)
+                          json.dumps(data, ensure_ascii=False), author,
+                          writer=writer)
 
 
 def _text(field, v, n, required=True, oneline=True):
@@ -739,7 +742,8 @@ def answer(conn, project, rid, answers, hint=None, db_path=None):
         qs = v["questions"]
         clean = clean_answers(qs["questions"], answers)
         _say(conn, project, rid, "you",
-             {"kind": "answers", "round": qs["round"], "answers": clean})
+             {"kind": "answers", "round": qs["round"], "answers": clean},
+             writer=text_mask.USER)
         _settle(_last_run(read_state(project, rid)))
         _resume(conn, project, rid, "answers",
                 answers_message(qs["round"], clean,
@@ -1020,10 +1024,12 @@ def waiting_summary(conn, project, hint=None, db_path=None):
                           "body": v["request"]["body"][:200]} for v in vs]}
 
 
-def submit(conn, project, body, hint=None, db_path=None, assistant=True):
+def submit(conn, project, body, hint=None, db_path=None, assistant=True,
+           writer=None):
     """File a request and (unless turned off) start the assistant on it;
-    returns its view."""
-    req = rs.add_request(conn, project, body)
+    returns its view. ``writer``: who wrote ``body``
+    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    req = rs.add_request(conn, project, body, writer=writer)
     if assistant and settings(conn, project)["enabled"]:
         start(conn, project, req["id"], hint, db_path)
     return view(conn, project, req["id"], hint, db_path,

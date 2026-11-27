@@ -21,7 +21,7 @@ Events: ``request_add`` ``{request, preview}``, ``request_update``
 ``request_delete``. Standard library only.
 """
 
-from pmtool import db
+from pmtool import db, text_mask
 from pmtool.storage import (MAX_BODY, MAX_REPLY, check_choice, check_id,
                             clean_body, dump_json, load_json, preview,
                             require_project)
@@ -78,10 +78,12 @@ def _clean(fields):
     return out
 
 
-def add_request(conn, project, body):
+def add_request(conn, project, body, writer=None):
     """File a request (status ``new``); returns it. KeyError for an unknown
-    project; ValueError for an empty or oversized body."""
-    body = clean_body("request body", body, MAX_BODY)
+    project; ValueError for an empty or oversized body. ``writer``: who
+    wrote the body (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    body = text_mask.prepare(conn, writer,
+                             clean_body("request body", body, MAX_BODY))
     require_project(conn, project)
     ts = db.now()
     with conn:
@@ -122,15 +124,16 @@ def list_requests(conn, project, status=None):
     return [_dict(r) for r in rows]
 
 
-def update_request(conn, project, request_id, **fields):
+def update_request(conn, project, request_id, writer=None, **fields):
     """Set any of ``FIELDS`` (status, reply, task_slugs, session_id, pid,
-    cost_usd); returns the request. No change: no event."""
+    cost_usd); returns the request. No change: no event. ``writer``: who
+    wrote the reply (:mod:`pmtool.text_mask`; None: an agent, masked)."""
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise ValueError("unknown request field(s): %s"
                          % ", ".join(sorted(unknown)))
     current = get_request(conn, project, request_id)
-    cols = _clean(fields)
+    cols = text_mask.prepare_fields(conn, writer, _clean(fields), ("reply",))
     changes = {k: {"old": current[k], "new": v}
                for k, v in cols.items() if current[k] != v}
     if not changes:
@@ -149,11 +152,15 @@ def update_request(conn, project, request_id, **fields):
     return get_request(conn, project, current["id"])
 
 
-def add_message(conn, project, request_id, body, author="you"):
+def add_message(conn, project, request_id, body, author="you",
+                writer=None):
     """Append a message to a request's thread; returns the message. Also
-    bumps the request's ``updated``."""
+    bumps the request's ``updated``. ``writer``: who wrote the body
+    (:mod:`pmtool.text_mask`; None: an agent, masked; a JSON body is
+    masked value by value)."""
     check_choice("message author", author, MESSAGE_AUTHORS)
-    body = clean_body("message body", body, MAX_BODY)
+    body = text_mask.prepare_json(conn, writer,
+                                  clean_body("message body", body, MAX_BODY))
     current = get_request(conn, project, request_id)
     ts = db.now()
     with conn:
