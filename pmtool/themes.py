@@ -60,7 +60,7 @@ RADIUS_TOKENS = {
     "radius-lg": (0, 16), "radius-xl": (0, 24), "radius-pill": (0, 999),
 }
 SIZE_TOKENS = {
-    "text-3xs": (10, 11), "text-2xs": (11, 12), "text-xs": (11, 13),
+    "text-3xs": (10, 11), "text-2xs": (11, 12), "text-xs": (12, 13),
     "text-sm": (12, 14), "text-md": (13, 15), "text-lg": (16, 17),
     "text-xl": (17, 19), "text-2xl": (19, 22),
 }

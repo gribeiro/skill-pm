@@ -135,7 +135,7 @@ and so may `--p2` and `--muted`, and `--p1` and `--warn`.
 | `--radius-pill` | 999 px (filter chips, counts, status pills, FAB) | 0-999 px |
 | `--text-3xs` | 10 px (chart axis counts) | 10-11 px |
 | `--text-2xs` | 11 px | 11-12 px |
-| `--text-xs` | 12 px | 11-13 px |
+| `--text-xs` | 12 px (meta text: never under 12) | 12-13 px |
 | `--text-sm` | 13 px | 12-14 px |
 | `--text-md` | 14 px | 13-15 px |
 | `--text-lg` | 16 px (inputs on phones: never under 16, or iOS zooms) | 16-17 px |
