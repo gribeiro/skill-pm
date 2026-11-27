@@ -4,7 +4,8 @@
 //   combobox(anchor, opts)        an input after `anchor`; opts:
 //     id, labelledBy              the input's id and the id of its name
 //     options()                   [{value, label, text, search, status,
-//                                   group, pinned, disabled}] in list order
+//                                   group, pinned, disabled, detail}] in
+//                                   list order (detail: a secondary line)
 //     value()                     the current value; onPick(value)
 //     emptyText, countText(n)     "No ... matches" and the live count
 //   selectCombobox(select, opts)  the same, kept in step with a <select>
@@ -126,7 +127,7 @@ export function combobox(anchor, o) {
     var res = matchRows(opts(), dirty ? input.value : "");
     rows = res.rows;
     if (!rows.some(function (r) { return r.value === active && !r.disabled; })) active = dirty ? res.first : null;
-    var s = JSON.stringify(rows.map(function (r) { return [r.value, r.label, r.status, r.group, !!r.disabled]; })) +
+    var s = JSON.stringify(rows.map(function (r) { return [r.value, r.label, r.status, r.group, !!r.disabled, r.detail || ""]; })) +
             (dirty && !res.matches ? "|none" : "") + "|" + o.value();
     if (s !== sig) {
       sig = s;
@@ -154,7 +155,11 @@ export function combobox(anchor, o) {
         row.setAttribute("role", "option");
         if (r.disabled) row.setAttribute("aria-disabled", "true");
         if (r.value === cur) row.classList.add("is-current");
-        row.append(el("span", "combo-label", r.label));
+        if (r.detail) {
+          var two = el("span", "combo-text");
+          two.append(el("span", "combo-label", r.label), el("span", "combo-detail", r.detail));
+          row.append(two);
+        } else row.append(el("span", "combo-label", r.label));
         if (r.status) row.append(" ", el("span", "combo-status", r.status));
         holder.append(row);
       });

@@ -8,11 +8,17 @@
 // The rows are the select's options in its order (active, planned, then
 // closed sprints, as the server sends them) under a heading per status,
 // each with its status as text; "All sprints" and "No sprint" are pinned:
-// typing filters only the sprints, by name.
+// typing filters only the sprints, by name. A sprint in a milestone shows
+// it as a second line (milestones.js sets sprintMilestone()), and typing
+// the milestone's name finds its sprints.
 import { $, ALL, NO_SPRINT, SPRINT_PREFIX, el, feature } from "/core.js";
 import { selectCombobox } from "/combobox.js";
 
 export var STATUS_TEXT = { active: "Active", planned: "Planned", closed: "Closed" };
+
+// fn(sprint name) -> the name of its milestone, or null.
+var milestoneOf = null;
+export function sprintMilestone(fn) { milestoneOf = fn; }
 
 // One option of a Sprint select, from its value and text: the sprint's
 // name (the value, less `prefix`), its status (the text's " (active)" or
@@ -22,7 +28,10 @@ export function describeSprint(value, text, prefix, pinned) {
   var name = prefix && value.indexOf(prefix) === 0 ? value.slice(prefix.length) : value;
   var m = text.indexOf(name) === 0 ? /^ \((\w+)\)$/.exec(text.slice(name.length)) : null;
   var status = m ? m[1] : "planned", word = STATUS_TEXT[status] || status;
-  return { label: name, search: name, status: word, group: word };
+  var out = { label: name, search: name, status: word, group: word };
+  var ms = milestoneOf ? milestoneOf(name) : null;
+  if (ms) { out.detail = "Milestone: " + ms; out.search = name + "\n" + ms; }
+  return out;
 }
 
 export function countText(n) {
