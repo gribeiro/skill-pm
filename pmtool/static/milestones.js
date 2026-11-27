@@ -8,7 +8,8 @@
 //   - the Sprint pickers show a sprint's milestone as a second line
 //     (sprintMilestone() in sprint-picker.js), and typing a
 //     milestone's name finds its sprints;
-//   - Activity sentences for the milestone_* and sprint_milestone kinds.
+//   - Activity sentences for the milestone_* and sprint_milestone kinds;
+//   - storeAll() takes a move's answer (every milestone, in the new order).
 // Data: GET /api/milestones/<project> (progress counted by the server, so
 // a squad board still shows the whole milestone), again after a poll that
 // brought events. The line is rebuilt only when its text changes.
@@ -42,6 +43,13 @@ export function store(m) {
   if (!m || m.project !== state.project) return;
   var at = rows.findIndex(function (r) { return r.id === m.id; });
   if (at >= 0) rows[at] = m; else rows.push(m);
+  changed();
+}
+
+// A write's response that lists every milestone (a move) in place of them.
+export function storeAll(project, list) {
+  if (project !== state.project || !Array.isArray(list)) return;
+  rows = list;
   changed();
 }
 
@@ -188,6 +196,10 @@ eventKind("milestone_reopen", { board: false, sentence: function (d) { return ["
 eventKind("milestone_remove", { board: false, sentence: function (d) {
   var n = (d.sprints || []).length;
   return ["Removed milestone " + d.milestone + (n ? "; its " + plural(n, "sprint", "sprints") + " stay, in no milestone" : "")];
+} });
+eventKind("milestone_move", { board: false, sentence: function (d) {
+  var where = d.before ? "before " + d.before : d.after ? "after " + d.after : d.top ? "to the top" : "to the bottom";
+  return ["Moved milestone " + d.milestone + " " + where];
 } });
 eventKind("sprint_milestone", { board: false, sentence: function (d) {
   if (!d.milestone) return ["Took " + d.sprint + " out of milestone " + (d.from || "")];

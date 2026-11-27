@@ -178,6 +178,7 @@ A milestone (the idea of Linear's project milestones) names a goal that takes se
 | `pm milestone add NAME [--goal G] [--target YYYY-MM-DD]` | add an open milestone |
 | `pm milestone close NAME [--force]` | close it; refused while one of its sprints is open, unless `--force` |
 | `pm milestone list [--open]` | milestones with their progress, open first |
+| `pm milestone move NAME --before OTHER\|--after OTHER\|--top\|--bottom` | change its place in the list (Settings > Milestones has Move up and Move down); open milestones stay first |
 | `pm milestone remove NAME` | delete it; its sprints stay, in no milestone |
 | `pm milestone reopen NAME` | reopen a closed milestone |
 | `pm milestone show NAME` | its goal, target, sprints (each with done/total) and progress |

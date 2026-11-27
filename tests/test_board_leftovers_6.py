@@ -4,6 +4,7 @@ Chrome checks need PM_BROWSER_TESTS=1 (and Chrome), and every one sets its
 window size first."""
 import json
 import os
+import time
 import unittest
 
 from tests import board_files
@@ -207,3 +208,173 @@ class TestFoldedLinksTabOrderInChrome(unittest.TestCase):
         got, seen, before, after = self.order(900)
         self.assertEqual(before, after)
         self.assertEqual(got[0], "project")  # the pickers follow Filters
+
+
+# --------------------------------------------------- milestones: reordering
+
+from tests.test_cli import CLITestCase  # noqa: E402
+from tests.test_server import ServerTestCase  # noqa: E402
+
+
+def names(conn, project="p"):
+    from pmtool import milestones as ms
+    return [m["name"] for m in ms.list_milestones(conn, project)]
+
+
+class TestMoveMilestone(unittest.TestCase):
+    """move_milestone(): the existing `position` column, no migration."""
+
+    def setUp(self):
+        from pmtool import db, milestones as ms
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        db.upsert_project(self.conn, "p")
+        for n in ("A", "B", "C", "D"):
+            ms.add_milestone(self.conn, "p", n, writer="user")
+
+    def test_before_after_top_bottom(self):
+        from pmtool import db, milestones as ms
+        m = ms.move_milestone(self.conn, "p", "C", before="A")
+        self.assertTrue(m["moved"])
+        self.assertEqual(names(self.conn), ["C", "A", "B", "D"])
+        ms.move_milestone(self.conn, "p", "C", after="d")  # names as everywhere: case-insensitive
+        self.assertEqual(names(self.conn), ["A", "B", "D", "C"])
+        ms.move_milestone(self.conn, "p", "D", top=True)
+        self.assertEqual(names(self.conn), ["D", "A", "B", "C"])
+        ms.move_milestone(self.conn, "p", "D", bottom=True)
+        self.assertEqual(names(self.conn), ["A", "B", "C", "D"])
+        self.assertEqual([m["position"] for m in ms.list_milestones(self.conn, "p")], [1, 2, 3, 4])
+        ev = [e for e in db.list_events(self.conn, "p", limit=20) if e["kind"] == "milestone_move"]
+        self.assertEqual(ev[0]["data"], {"milestone": "D", "bottom": True, "position": 4})
+        self.assertEqual(ev[-1]["data"], {"milestone": "C", "before": "A", "position": 1})
+
+    def test_already_there_writes_nothing(self):
+        from pmtool import db, milestones as ms
+        n = len(db.list_events(self.conn, "p", limit=50))
+        self.assertFalse(ms.move_milestone(self.conn, "p", "B", after="A")["moved"])
+        self.assertFalse(ms.move_milestone(self.conn, "p", "A", top=True)["moved"])
+        self.assertEqual(len(db.list_events(self.conn, "p", limit=50)), n)
+
+    def test_refusals(self):
+        from pmtool import milestones as ms
+        with self.assertRaises(ValueError):
+            ms.move_milestone(self.conn, "p", "A")
+        with self.assertRaises(ValueError):
+            ms.move_milestone(self.conn, "p", "A", before="B", top=True)
+        with self.assertRaises(ValueError):
+            ms.move_milestone(self.conn, "p", "A", before="A")
+        with self.assertRaises(KeyError):
+            ms.move_milestone(self.conn, "p", "A", before="Nope")
+        with self.assertRaises(KeyError):
+            ms.move_milestone(self.conn, "p", "Nope", top=True)
+
+    def test_open_ones_stay_first(self):
+        from pmtool import milestones as ms
+        ms.close_milestone(self.conn, "p", "A")
+        self.assertEqual(names(self.conn), ["B", "C", "D", "A"])
+        ms.move_milestone(self.conn, "p", "A", top=True)
+        self.assertEqual(names(self.conn), ["B", "C", "D", "A"])  # still after the open ones
+        ms.move_milestone(self.conn, "p", "D", before="B")
+        self.assertEqual(names(self.conn), ["D", "B", "C", "A"])
+
+    def test_registered_for_masking(self):
+        from pmtool import secret_columns, text_mask
+        self.assertIn("pmtool.milestones.move_milestone", text_mask.WRITERS)
+        self.assertIn("move_milestone", str(secret_columns.COLUMNS["milestones"]["position"]))
+
+
+class TestMilestoneMoveCLI(CLITestCase):
+    def test_move(self):
+        G = ("-p", "demo")
+        for n in ("Launch", "Beta", "GA"):
+            self.ok(*G, "milestone", "add", n)
+        out = self.ok(*G, "milestone", "move", "GA", "--before", "Launch")
+        self.assertEqual(out.strip(), "moved milestone GA before Launch; order: GA, Launch, Beta")
+        data = self.j(*G, "milestone", "move", "GA", "--bottom")
+        self.assertEqual((data["moved"], data["milestones"]), (True, ["Launch", "Beta", "GA"]))
+        out = self.ok(*G, "milestone", "move", "GA", "--bottom")
+        self.assertEqual(out.strip(), "milestone GA: already there")
+        self.pm_fail(*G, "milestone", "move", "GA")  # where to: required
+        self.pm_fail(*G, "milestone", "move", "GA", "--before", "Nope")
+
+
+class TestMilestoneMoveAPI(ServerTestCase):
+    def setUp(self):
+        super().setUp()
+        from pmtool import db, milestones as ms
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        db.upsert_project(conn, "alpha")
+        self.ids = [ms.add_milestone(conn, "alpha", n, writer="user")["id"] for n in ("A", "B", "C")]
+
+    def test_move(self):
+        a, b, c = self.ids
+        out = self.post("/api/milestones/alpha/%d/move" % c, {"before": a})
+        self.assertTrue(out["moved"])
+        self.assertEqual([m["name"] for m in out["milestones"]], ["C", "A", "B"])
+        out = self.post("/api/milestones/alpha/%d/move" % c, {"after": b})
+        self.assertEqual([m["name"] for m in out["milestones"]], ["A", "B", "C"])
+        out = self.post("/api/milestones/alpha/%d/move" % c, {"bottom": True})
+        self.assertFalse(out["moved"])
+        for body, status in (({}, 400), ({"before": "A"}, 400), ({"before": 999}, 404),
+                             ({"top": "yes"}, 400), ({"where": 1}, 400), ({"before": a, "top": True}, 400)):
+            with self.subTest(body=body):
+                resp, data = self.request("POST", "/api/milestones/alpha/%d/move" % c, body=body)
+                self.assertEqual(resp.status, status, data)
+                self.assertIn("error", json.loads(data))
+
+
+def prepare_milestones(conn):
+    from pmtool import milestones as ms
+    for n in ("Launch", "Beta", "GA"):
+        ms.add_milestone(conn, "demo", n, writer="user")
+
+
+ROW_NAMES = "[...document.querySelectorAll('.ms-list .ms-row-name')].map(n => n.textContent)"
+FOCUSED = """(() => { const a = document.activeElement, li = a && a.closest('.ms-row');
+  return li ? [li.querySelector('.ms-row-name').textContent, a.dataset.action] : null; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestMilestoneMoveInChrome(unittest.TestCase):
+    """Settings > Milestones: Move up and Move down, by keyboard; focus
+    stays with the milestone and survives the next poll."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=5, prepare=prepare_milestones)
+
+    def test_keyboard(self):
+        b = self.b
+        for w in (1440, 390):
+            with self.subTest(width=w):
+                b.size(w, 900)
+                b.open("/settings/milestones?project=demo")
+                b.wait("document.querySelectorAll('.ms-list .ms-row').length === 3")
+                start = b.js(ROW_NAMES)
+                first = start[0]
+                # The first row has no Move up, the last no Move down.
+                acts = b.js("[...document.querySelectorAll('.ms-list .ms-row')].map(li =>"
+                            " [...li.querySelectorAll('.ms-row-view [data-action]')].map(x => x.dataset.action).join(' '))")
+                self.assertNotIn("up", acts[0].split())
+                self.assertIn("down", acts[0].split())
+                self.assertNotIn("down", acts[2].split())
+                b.js("document.querySelector('.ms-list .ms-row [data-action=\"down\"]').focus(), 1")
+                b.key("Enter")
+                b.wait("%s[0] !== %s" % (ROW_NAMES, json.dumps(first)))
+                self.assertEqual(b.js(ROW_NAMES), [start[1], first, start[2]])
+                self.assertEqual(b.js(FOCUSED), [first, "down"])
+                b.key("Enter")  # again: now last, so focus moves to its Move up
+                b.wait("%s[2] === %s" % (ROW_NAMES, json.dumps(first)))
+                self.assertEqual(b.js(FOCUSED), [first, "up"])
+                if w == 1440:
+                    b.shot("milestones-moved-%d" % w)
+                b.js("window.dispatchEvent(new Event('focus')), 1")
+                time.sleep(2.5)  # a poll or two
+                self.assertEqual(b.js(FOCUSED), [first, "up"])
+                self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
+                # Back where it was, for the next width.
+                b.key("Enter")
+                b.wait("%s[1] === %s" % (ROW_NAMES, json.dumps(first)))
+                b.key("Enter")
+                b.wait("%s[0] === %s" % (ROW_NAMES, json.dumps(first)))
