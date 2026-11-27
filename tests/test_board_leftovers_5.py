@@ -423,7 +423,7 @@ class TestCycleTimeOutlierInChrome(unittest.TestCase):
                    " box.append(svg); document.body.append(box);"
                    " return [...svg.querySelectorAll('.over-val')].map(t => t.textContent).join(','); })"
                    % json.dumps(sprints))
-        self.assertEqual(out, "216h,120h")
+        self.assertEqual(out, "9d,5d")  # durShort says days from 48 h (board-leftovers-6)
         b.shot("insights-cycle-axis")
         # The boxes use the height (the plot is 14-168 px; with the axis at
         # 216h the boxes' tops were at 166).
