@@ -79,3 +79,59 @@ class TestStatusShortCheckOnly(EnsureTestCase):
             data, text = server.cmd_serve(mock.Mock(json=False), mock.Mock(
                 ensure=False, stop=False, status=True))
         self.assertIn("is not answering (busy or hung)", text)
+
+
+# ------------- pm request close on a waiting request: one feed row, not two
+
+from tests.test_board_leftovers_4 import NODE as NODE4, ev, run_feed  # noqa: E402
+
+
+@unittest.skipUnless(NODE4, "node is not installed")
+class TestRequestCloseIsOneRow(unittest.TestCase):
+    """pm request close on a request still waiting on the PM writes a PM
+    message "Closed as planned." so the request stops waiting; the feed
+    showed it as "The PM replied to request N" next to "Request N closed
+    as planned", and the Inbox item said "The PM replied". The message is
+    marked via: "close" and left to the close's own row."""
+
+    def close_events(self):
+        from pmtool import cli, db, requests_store
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        os.environ["PM_DB"] = os.path.join(tmp, "pm.db")
+        self.addCleanup(os.environ.pop, "PM_DB", None)
+        conn = db.connect(os.environ["PM_DB"])
+        self.addCleanup(conn.close)
+        db.upsert_project(conn, "demo")
+        r = requests_store.add_request(conn, "demo", "Add a size guide")
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["--project", "demo", "request", "close", str(r["id"]),
+                                       "--status", "planned"]), 0)
+        evs = [e for e in db.list_events(conn, "demo", limit=20) if e["kind"].startswith("request_")]
+        return r, sorted(evs, key=lambda e: e["id"]), conn
+
+    def test_one_row_and_the_inbox_agrees(self):
+        from pmtool import inbox_feed
+        r, evs, conn = self.close_events()
+        msg = [e for e in evs if e["kind"] == "request_message"]
+        self.assertEqual(len(msg), 1)
+        self.assertEqual((msg[0]["data"]["author"], msg[0]["data"]["via"]), ("pm", "close"))
+        rows = run_feed([ev(i + 1, e["kind"], e["data"]) for i, e in enumerate(evs)])
+        shown = [r_[2] for r_ in rows if r_[1]]
+        self.assertEqual(shown, ["You asked the PM: Add a size guide", "Request %d closed as planned" % r["id"]])
+        self.assertNotIn("The PM replied to request %d" % r["id"], [r_[2] for r_ in rows])
+        # Words agree when shown anywhere (the Inbox's twin).
+        for i, e in enumerate(evs):
+            if e["kind"] == "request_add":  # not a kind the Inbox words
+                continue
+            feed = [x[2] for x in rows if x[0] == i + 1][0]
+            self.assertEqual(inbox_feed.sentence(e, None), feed)
+        # The Inbox makes no "The PM replied" item of it.
+        self.assertIsNone(inbox_feed.classify(msg[0], None, {}))
+
+    def test_a_real_reply_still_shows(self):
+        rows = run_feed([ev(1, "request_message", {"request": 4, "author": "pm", "message": 1, "preview": "Planned."})])
+        self.assertEqual([(r_[1], r_[2]) for r_ in rows], [(True, "The PM replied to request 4")])

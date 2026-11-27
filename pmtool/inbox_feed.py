@@ -288,6 +288,8 @@ def sentence(ev, title):
         text = REQUEST_MESSAGE.get(_message_kind(d))
         if text:
             return text + str(d.get("request"))
+        if d.get("via") == "close":  # pm request close's note
+            return "The PM closed request " + str(d.get("request"))
         return ("The PM replied to request " if d.get("author") == "pm"
                 else "New message on request ") + str(d.get("request"))
     return k
@@ -388,7 +390,8 @@ def classify(ev, task, ctx):
         return "request:%s" % d.get("request"), "request", label, False, ""
     if k == "request_message":
         author, mk = d.get("author"), _message_kind(d)
-        if author == "you":
+        if author == "you" or d.get("via") == "close":
+            # pm request close's note: its request_update is the item.
             return None
         if author == "assistant" and mk in ("questions", "failed", "result"):
             label = {"questions": "The assistant asked you",

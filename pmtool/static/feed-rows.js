@@ -84,8 +84,10 @@ export function projectFeedRow(d) {
 eventKind("relation_add", { feed: firstOfPair });
 eventKind("relation_remove", { feed: firstOfPair });
 eventKind("request_update", { feed: function (d) { return !!requestUpdateText(d); } });
+// pm request close on a waiting request also writes a PM message ("Closed as
+// planned.", via: "close"): its request_update row says it already.
 eventKind("request_message", { feed: function (d) {
-  return !/^(result|answers)$/.test(requestMessageKind(d));
+  return d.via !== "close" && !/^(result|answers)$/.test(requestMessageKind(d));
 } });
 eventKind("run_transcript", { feed: function () { return false; } });
 eventKind("squad", { feed: squadFeedRow });

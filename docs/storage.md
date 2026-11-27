@@ -245,7 +245,7 @@ Use `model_registry`, not the backends, so `has_key`/`key_hint` stay in step:
 
 - `add_request(conn, project, body)`, `update_request(conn, project, request_id, **fields)` (`FIELDS`), `delete_request`
 - `get_request(conn, project, request_id, messages=False)`, `list_requests(conn, project, status=None)` (newest first)
-- `add_message(conn, project, request_id, body, author="you")`, `list_messages(conn, project, request_id)`
+- `add_message(conn, project, request_id, body, author="you", writer=None, via=None)` (`via="close"`: `pm request close`'s note, left out of the Activity feed and the Inbox), `list_messages(conn, project, request_id)`
 - Events: `request_add`, `request_update`, `request_message`, `request_delete`.
 - Waiting on the PM, computed from these rows (`pmtool/request_waiting.py`): `waiting_ids(conn, project)` (`{id: since}`: status not `working`/`declined` and no `pm` message newer than every other message), `is_waiting(req, msgs)`.
 
