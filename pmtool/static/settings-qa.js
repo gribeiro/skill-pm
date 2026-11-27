@@ -5,7 +5,7 @@
 // one, turning it off keeps the squad. The squad's name and scope are shown
 // read-only (they change with `pm project set --qa-squad/--qa-scope`). A
 // poll that brings a qa.* pref or squad event refetches the setting.
-import { api, el, enc, feature, state } from "/core.js";
+import { api, el, enc, errorText, feature, state } from "/core.js";
 import { projectRow } from "/settings-project.js";
 import { settingsProject } from "/settings.js";
 
@@ -28,7 +28,7 @@ function fetchFor(name) {
   }, function (err) {
     delete cfg[name];
     var p = settingsProject();
-    if (p && p.name === name) setState("", "Couldn't read the QA setting: " + err.message);
+    if (p && p.name === name) setState("", errorText("Couldn't read the QA setting: ", err));
   });
 }
 

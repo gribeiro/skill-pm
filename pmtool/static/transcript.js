@@ -13,7 +13,7 @@
 //   - only the last WINDOW matching rows are in the DOM ("Show earlier"),
 //     so a 5,000-item transcript stays quick.
 // Transcript text is untrusted: rows are built with el()/textContent only.
-import { api, el, enc, feature } from "/core.js";
+import { api, el, enc, errorText, feature } from "/core.js";
 import { announce, typing } from "/keys.js";
 import { duration } from "/runs.js";
 import { addItems, copyText, countsText, model, passes, row, toggle } from "/transcript-items.js";
@@ -150,7 +150,7 @@ function page(first) {
     else if (cur.wasOpen) { cur.wasOpen = false; render(); announce("The run finished"); }
   }, function (err) {
     if (!cur || g !== cur.gen) return;
-    if (first) say("Couldn't load the transcript: " + err.message, true);
+    if (first) say(errorText("Couldn't load the transcript: ", err), true);
     if (cur.data && cur.data.run && cur.data.run.open) schedule(SLOW);
   });
 }

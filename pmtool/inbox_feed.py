@@ -45,6 +45,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from pmtool import db, inbox as store, qa, request_waiting, requests_store
+from pmtool.sprint_label import sprint_label
 from pmtool.storage import require_project
 
 WINDOW_DAYS = 30
@@ -181,6 +182,15 @@ def request_update_text(d):
     k = (len(t.get("new") or []) - len(t.get("old") or [])) \
         if isinstance(t, dict) else 0
     st = st if isinstance(st, dict) else None
+    if d.get("via") == "close" and d.get("sprint"):
+        # pm request close --sprint: a goal planned into a sprint.
+        n = len(d.get("tasks") or [])
+        return "Request %s planned as %s%s" % (
+            r, sprint_label(str(d["sprint"]), lower=True),
+            ": %s" % _tasks(n) if n else "")
+    if d.get("via") == "result" and d.get("goal"):
+        # A goal result: handed to the PM to plan (request_goal).
+        return "Request %s handed to the PM to plan as a sprint" % r
     if d.get("via") == "close":
         # pm request close: always its row, even when the status stayed
         # the same (``status``: the one it closed as).
@@ -193,6 +203,11 @@ def request_update_text(d):
         if st.get("new") == "answered":
             return "The PM assistant answered request %s" % r
         return "The PM assistant left notes for the PM on request %s" % r
+    if d.get("via") == "result":
+        # pm request result on a request no assistant was working on (the
+        # --no-assistant path): nobody closed it, a result was filed.
+        return "Result filed for request %s%s" % (
+            r, ": %s" % _tasks(k) if k > 0 else "")
     if st and st.get("new") != "working":
         if st.get("new") == "new":
             return "Request %s reopened" % r
@@ -393,11 +408,17 @@ def classify(ev, task, ctx):
                  "declined": "Closed by the PM"}.get(st)
         if d.get("via") == "close":  # pm request close, whatever status
             label = "Closed by the PM"
+        extra = ""
+        if d.get("via") == "close" and d.get("sprint"):
+            label, extra = "Planned as a sprint", _plan_tasks(d.get("tasks"))
+        elif d.get("via") == "result" and d.get("goal"):
+            label = "Handed to the PM to plan"
         if label is None and st is None and "reply" in c:
             label = "The PM replied"
         if label is None:
             return None
-        return "request:%s" % d.get("request"), "request", label, False, ""
+        return "request:%s" % d.get("request"), "request", label, False, \
+            extra
     if k == "request_message":
         author, mk = d.get("author"), _message_kind(d)
         if author == "you" or d.get("via") == "close":
@@ -413,6 +434,17 @@ def classify(ev, task, ctx):
             return ("request:%s" % d.get("request"), "request",
                     "The PM replied", False, "")
     return None
+
+
+def _plan_tasks(slugs, most=5):
+    """``. Tasks: a, b and 3 more``: a planned goal's tasks, after its
+    sentence in the Inbox."""
+    slugs = [plain(x) for x in slugs or [] if isinstance(x, str)]
+    if not slugs:
+        return ""
+    more = len(slugs) - most
+    return ". Tasks: " + ", ".join(slugs[:most]) + (
+        " and %d more" % more if more > 0 else "")
 
 
 def _events(conn, project, days):
@@ -820,7 +852,7 @@ def _results(conn, project, f, saved, last_id, now, requests, taken):
         body = requests.get(key.split(":", 1)[1], ("", None))[0]
         out.append(_item(key, RESULTS, kind,
                          "%s: %s" % (label, body) if body else label,
-                         sentence(e, None), e, saved, last_id, now,
+                         sentence(e, None) + extra, e, saved, last_id, now,
                          count=len(rows), events=rows))
     return out
 

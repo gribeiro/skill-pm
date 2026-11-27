@@ -124,13 +124,18 @@ def list_requests(conn, project, status=None):
 
 
 def update_request(conn, project, request_id, writer=None, via=None,
-                   **fields):
+                   extra=None, **fields):
     """Set any of ``FIELDS`` (status, reply, task_slugs, session_id, pid,
     cost_usd); returns the request. No change: no event. ``writer``: who
     wrote the reply (:mod:`pmtool.text_mask`; None: an agent, masked).
     ``via``: what made the change, kept in the event's data with the
     resulting ``status`` (``"close"``: ``pm request close``, whose event is
-    logged even when nothing changed, so the close always has its row)."""
+    logged even when nothing changed, so the close always has its row;
+    ``"result"``: ``pm request result``, worded as a filed result, not a
+    close, when no assistant was working on it). ``extra``: more keys for
+    the event's data (``goal``: the title of a goal handed to the PM;
+    ``sprint`` and ``tasks``: the sprint a goal was planned into), masked
+    with the rest by ``db._log``; given, the event is logged too."""
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise ValueError("unknown request field(s): %s"
@@ -139,7 +144,7 @@ def update_request(conn, project, request_id, writer=None, via=None,
     cols = text_mask.prepare_fields(conn, writer, _clean(fields), ("reply",))
     changes = {k: {"old": current[k], "new": v}
                for k, v in cols.items() if current[k] != v}
-    if not changes and not via:
+    if not changes and not via and not extra:
         return current
     if "reply" in changes:
         changes["reply"] = {"preview": preview(cols["reply"])}
@@ -149,6 +154,10 @@ def update_request(conn, project, request_id, writer=None, via=None,
     if via:
         data["via"] = str(via)
         data["status"] = cols.get("status", current["status"])
+    for k, v in (extra or {}).items():
+        if k in data:
+            raise ValueError("extra may not set %r" % k)
+        data[k] = v
     with conn:
         conn.execute("UPDATE requests SET %s WHERE id = ?"
                      % ", ".join(["updated = ?"] + ["%s = ?" % k

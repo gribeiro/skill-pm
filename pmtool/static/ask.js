@@ -13,7 +13,7 @@
 // Closing the box doesn't stop anything: the run goes on server-side and
 // reopening the request shows where it is. The typed draft and the picked
 // answers are kept (per tab) until sent.
-import { $, ALL, api, el, enc, feature, findTask, showNotice, state, ui } from "/core.js";
+import { $, ALL, api, el, enc, errorText, feature, findTask, showNotice, state, ui } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { openCreate } from "/create.js";
 import { openDetail } from "/detail.js";
@@ -167,7 +167,7 @@ function sendRequest() {
   }, function (err) {
     busy = false;
     if (my !== seq || !dialog.open) return;
-    showCompose("Couldn't send it: " + err.message);
+    showCompose(errorText("Couldn't send it: ", err));
   });
 }
 
@@ -196,7 +196,7 @@ function fetchView() {
     if (my !== seq || cur !== at) return;
     var line = $("ask-status");
     if (line) line.querySelector(".ask-status-text").textContent = "Can't reach the board server; trying again…";
-    else body.replaceChildren(el("p", "error", "Couldn't load request #" + at.id + ": " + err.message));
+    else body.replaceChildren(el("p", "error", errorText("Couldn't load request #" + at.id + ": ", err)));
     timer = setTimeout(fetchView, RETRY_MS);
   });
 }
@@ -204,7 +204,7 @@ function fetchView() {
 function signature(v) {
   return JSON.stringify([v.phase, v.phase === "running" ? "" : v.label, v.questions && v.questions.round,
     v.tasks.map(function (t) { return [t.slug, t.exists, t.status, t.undoable]; }),
-    v.failure && v.failure.reason, v.undo, v.pm_replies.length, v.phase === "running" ? 0 : v.cost_usd]);
+    v.failure && v.failure.reason, v.undo, v.pm_replies.length, v.phase === "running" ? 0 : v.cost_usd, v.plan]);
 }
 
 function render(v) {
@@ -223,7 +223,7 @@ function render(v) {
     parts.push(el("p", "muted small", "You can close this box: the assistant keeps working, and Requests shows when it's done."));
   } else if (v.phase === "waiting") {
     parts.push(questions(v));
-  } else if (v.phase === "done") {
+  } else if (v.phase === "done" || (v.phase === "closed" && (v.goal || v.plan))) {
     parts.push(resultView(v, openTask));
   } else if (v.phase === "failed") {
     parts.push(failureView(v));

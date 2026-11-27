@@ -6,7 +6,7 @@
 // milestone moves). Writes POST /api/sprint-milestone/<project>, then the
 // milestones reload (two rows can change) and the next poll brings the
 // sprint_milestone event to the Activity feed.
-import { api, el, enc, feature, state } from "/core.js";
+import { api, el, enc, errorText, feature, state } from "/core.js";
 import { announce } from "/keys.js";
 import { load, milestones } from "/milestones.js";
 
@@ -28,7 +28,7 @@ function assign(project, sprint, milestone, said, focusAfter) {
   }).then(function () {
     var f = focusAfter && focusAfter();
     if (f) f.focus({ preventScroll: true });
-  }, function (err) { announce("Not changed: " + err.message); });
+  }, function (err) { announce(errorText("Not changed: ", err)); });
 }
 
 // The sprints part of milestone `m`'s row; `row()` finds the row again

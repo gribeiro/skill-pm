@@ -17,7 +17,7 @@
 //     merges every project's inbox.
 // Writes are optimistic: the row changes at once, then the server's answer
 // (and the inbox_* event other browsers see) settles it.
-import { $, ALL, api, el, enc, feature, go, routeUrl, showNotice, state, ui } from "/core.js";
+import { $, ALL, api, el, enc, errorText, feature, go, routeUrl, showNotice, state, ui } from "/core.js";
 import { pageRoute } from "/route.js";
 import { registerCommand } from "/cmdk.js";
 import { headerIcon } from "/header-icons.js";
@@ -108,7 +108,7 @@ function changed() {
 
 function post(path, body) {
   return api("POST", path, body).catch(function (err) {
-    showNotice("Couldn't update the inbox: " + err.message);
+    showNotice(errorText("Couldn't update the inbox: ", err));
     throw err;
   }).then(function (r) { scheduleLoad(); return r; }, function () { scheduleLoad(); });
 }

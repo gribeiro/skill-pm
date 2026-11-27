@@ -10,7 +10,7 @@
 // Data: GET /api/sprint-updates/<project> once per project, again when a
 // sprint event arrives. The popover lives outside the strip, so polls never
 // touch the form; the strip's line is rebuilt only when its text changes.
-import { $, SPRINT_PREFIX, ago, api, el, enc, eventKind, feature, state, when } from "/core.js";
+import { $, SPRINT_PREFIX, ago, api, el, enc, errorText, eventKind, feature, state, when } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
 
@@ -284,7 +284,7 @@ function remove(id) {
     paint();
     F.hist.focus({ preventScroll: true });
     announce("Update deleted");
-  }).catch(function (err) { confirmId = null; paintList(); announce("Could not delete the update: " + err.message); });
+  }).catch(function (err) { confirmId = null; paintList(); announce(errorText("Could not delete the update: ", err)); });
 }
 
 function showErr(msg) {

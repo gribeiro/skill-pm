@@ -47,7 +47,18 @@ answers arrive later in a new message in this same session.
 
 ### To act
 
-Do whatever applies, then record the result (below):
+Do whatever applies, then record the result (below). First decide
+whether it is an ordinary request or a big goal:
+
+- **A big goal** is several pieces of work that depend on each other, more
+  than one worker can finish and test in one task (for example "add
+  offline mode", "let users share boards with a team"). You don't plan
+  it: the PM does, as a new sprint. File NO tasks for it: record it as a
+  `goal` in the result (below) and leave `tasks` empty. A result with
+  both `tasks` and a `goal` is refused. Asking first follows the same
+  rules (the same {{MAX_ROUNDS}} rounds at most).
+- Anything else is an ordinary request: one or a few tasks, an
+  instruction or an answer, as follows. When in doubt, it is ordinary.
 
 - **Work to build or change** becomes one or more backlog tasks. One task
   per piece of work a single worker can finish and test; usually one.
@@ -77,8 +88,19 @@ Then record the result, the same way:
 
 `understood`: one or two plain sentences saying what you understood, to
 the user ("You want ..."). `tasks`: the slugs you filed with
-`pm task add` in this request. At least one of `tasks`, `instructions`
-or `answer` must be non-empty. If the command prints an error, fix it and
+`pm task add` in this request. At least one of `tasks`, `instructions`,
+`answer` or `goal` must be non-empty.
+
+For a big goal, record it instead of tasks:
+
+    pm -p {{PROJECT}} request result {{ID}} --data '{"understood": "You want the board to work offline.", "tasks": [], "goal": {"title": "Offline mode for the board", "outcome": "The board opens and takes edits with no network, and syncs them later.", "outline": ["Cache the board\u0027s data in the browser", "Queue edits made offline", "Sync and resolve conflicts"], "constraints": ["No new dependencies"]}, "assumptions": ["Read-only would not be enough."]}'
+
+`goal.title`: a short name for it (it becomes the sprint's goal; up to
+120 characters, required). `outcome`: what is true when it's done.
+`outline`: the pieces of work you see, one line each, in order (it may be
+empty; the PM decides the real tasks). `constraints`: limits the user
+gave. `instructions` may add a note for the PM (say if the user called it
+urgent). If the command prints an error, fix it and
 run it again. Once it succeeds, stop.
 
 ## Never

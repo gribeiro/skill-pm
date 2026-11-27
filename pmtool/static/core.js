@@ -12,6 +12,6 @@ export {
   isEscalation, needsProject, needsYou, sprintMatch, squadLabel, squadRow, state,
   ui, when
 } from "/state.js";
-export { api, clearNotice, setLive, showNotice } from "/api.js";
+export { api, clearNotice, errorText, setLive, showNotice } from "/api.js";
 export { applyRoute, go, initRoute, parseRoute, routeUrl, syncUrl } from "/route.js";
 export { bindVisibility, refresh, schedule, switchProject } from "/poll.js";

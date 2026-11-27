@@ -40,7 +40,8 @@ class TrustTestCase(PluginTestCase):
     def setUp(self):
         super().setUp()
         env = {k: v for k, v in os.environ.items()
-               if k not in ("CLAUDECODE", plugin_trust.AGENT_ENV,
+               if k not in (*plugin_trust.HOST_AGENT_ENVS,
+                            plugin_trust.AGENT_ENV,
                             plugin_trust.TRUST_ENV)}
         env.update({"GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_CONFIG_NOSYSTEM": "1"})
