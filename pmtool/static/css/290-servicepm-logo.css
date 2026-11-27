@@ -26,3 +26,15 @@ h1 a { display: inline-flex; align-items: center; gap: var(--space-2); vertical-
   header.top.filters-open h1 { position: static; order: 8; flex: 1 1 100%; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
   header.top.filters-open h1 a { min-height: 44px; gap: var(--space-3); padding-inline: var(--space-2); font-size: var(--text-md); border-radius: var(--radius); }
 }
+/* Touch screens: the home link is a 44 px target like every other header
+   control (direction.md, Header); the mark stays 24 px in its centre.
+   Where the mark is alone (641-1439 px) the extra 20 px reach into the
+   bar's 16 px inset and the gap after the link (negative margins), so the
+   row keeps its width: at 1024 px with three-digit counts it has no 20 px
+   to spare, and the link's box still ends where the views begin. */
+@media (pointer: coarse) {
+  header.top h1 a { min-width: 44px; min-height: 44px; justify-content: center; }
+}
+@media (pointer: coarse) and (min-width: 641px) and (max-width: 1439px) {
+  header.top h1 a { margin-inline: -14px -6px; }
+}

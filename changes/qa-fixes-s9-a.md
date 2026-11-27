@@ -9,3 +9,6 @@
 - Phones: the ServicePM mark and name head the Filters disclosure, a row
   that links home, so the product is named one tap away; the header row
   itself is unchanged (`css/290-servicepm-logo.css`).
+- Touch screens: the header's home (logo) link is a 44 px target like the
+  other header controls, without widening the one-row header
+  (`css/290-servicepm-logo.css`).
