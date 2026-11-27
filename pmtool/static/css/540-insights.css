@@ -160,7 +160,14 @@ html.view-insights .new-task-fab { display: none !important; }
      Filters disclosure (with Inbox and Settings), and stays in the row on
      /insights itself. */
   header.top:not(.filters-open) #nav-insights:not([aria-current="page"]) { display: none; }
+  .filters-open #nav-insights { display: none; }
+  header.top.filters-open .bar > #insights-open { display: inline-flex; order: 9; flex: 1 1 100%; align-items: center; justify-content: flex-start; gap: var(--space-3); min-height: 44px; padding-inline: var(--space-2); font-size: var(--text-md); color: var(--fg); text-decoration: none; border-radius: var(--radius); }
+  header.top.filters-open .bar > #insights-open:active { background: var(--surface-hover); }
+  header.top.filters-open .bar > #insights-open[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+  #insights-open svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; flex: none; }
 }
+/* The phone's Filters row only. */
+#insights-open { display: none; }
 @media (pointer: coarse) {
   .ins-range button, .ins-by button, .ins-table-toggle, .ins-facts-link { min-height: 44px; }
 }

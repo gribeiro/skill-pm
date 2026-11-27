@@ -27,7 +27,7 @@ import { breakdownPanel, kpis, panels } from "/insights-view.js";
 pageRoute("insights", "/insights");
 
 var RANGES = [["3", "Last 3"], ["6", "Last 6"], ["all", "All"]];
-var view, head, sub, rangeBar, kpiBox, grid, status, notes, link, factsLink;
+var view, head, sub, rangeBar, kpiBox, grid, status, notes, link, factsLink, phoneLink;
 var data = null, dataKey = null, inflight = null, failed = null;
 var wasOn = false, drawn = null, observer = null;
 // The range and grouping last picked, for this page load.
@@ -75,6 +75,14 @@ function build() {
   link.setAttribute("aria-current", "false");
   var nav = document.querySelector("header.top nav.views");
   if (nav) nav.append(link);
+  // On a phone, a row of the Filters disclosure (with Inbox and Settings).
+  phoneLink = el("a", "insights-open");
+  phoneLink.id = "insights-open";
+  phoneLink.href = "/insights";
+  phoneLink.dataset.route = "";
+  phoneLink.append(chartIcon(), el("span", null, "Insights"));
+  var gear = $("settings-open"), bar = document.querySelector("header.top .bar");
+  if (gear) gear.before(phoneLink); else if (bar) bar.append(phoneLink);
   // The header has room for the link only on wide screens (540-insights.css);
   // the sprint strip's stats always lead here too.
   factsLink = el("a", "ins-facts-link", "Compare sprints in Insights");
@@ -82,6 +90,17 @@ function build() {
   factsLink.dataset.route = "";
   var facts = document.querySelector("#sprint-strip .sprint-facts");
   if (facts) facts.append(factsLink);
+}
+
+// Three bars on a baseline, in the header icons' style (16 px, 1.5 px strokes).
+function chartIcon() {
+  var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  [["width", "16"], ["height", "16"], ["viewBox", "0 0 16 16"], ["aria-hidden", "true"], ["focusable", "false"],
+   ["class", "header-icon"]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
+  var p = document.createElementNS(NS, "path");
+  p.setAttribute("d", "M2 14h12M4 11.5v-3M8 11.5v-8M12 11.5v-5");
+  svg.append(p);
+  return svg;
 }
 
 function setRange(r) {
@@ -192,9 +211,9 @@ function render() {
   view.hidden = !on;
   var cur = on ? "page" : "false";
   if (link) {
-    if (link.getAttribute("aria-current") !== cur) link.setAttribute("aria-current", cur);
+    [link, phoneLink].forEach(function (a) { if (a.getAttribute("aria-current") !== cur) a.setAttribute("aria-current", cur); });
     var href = routeUrl("insights");
-    [link, factsLink].forEach(function (a) { if (a.getAttribute("href") !== href) a.setAttribute("href", href); });
+    [link, factsLink, phoneLink].forEach(function (a) { if (a.getAttribute("href") !== href) a.setAttribute("href", href); });
   }
   if (on && !wasOn) {
     drawn = null;
