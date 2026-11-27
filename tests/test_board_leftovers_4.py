@@ -314,6 +314,13 @@ SAMPLES = [
     req_message(31, "assistant", "failed"),
     req_message(32, "pm", text="Picked up."),
     req_message(33, "you", text="More detail."),
+    # Sprint changes: names that say "sprint" already lose the key, others keep it.
+    ev(34, "update", {"changes": {"owner": {"old": "pm", "new": "you"},
+                                  "sprint": {"old": "Sprint 1", "new": "Sprint 2"}}}, "a"),
+    ev(35, "status", {"from": "backlog", "to": "in_progress",
+                      "changes": {"sprint": {"old": None, "new": "Sprint 2"}}}, "a"),
+    ev(36, "update", {"changes": {"sprint": {"old": "Sprint 2", "new": None}}}, "a"),
+    ev(37, "update", {"changes": {"sprint": {"old": "S2", "new": "S3"}}}, "a"),
 ]
 for _e in SAMPLES:
     _e["title"] = "Fix the login page" if _e["task_id"] else None
