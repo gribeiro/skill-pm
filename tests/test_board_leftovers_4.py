@@ -64,6 +64,38 @@ class TestModelFormInChrome(unittest.TestCase):
         b.shot("model-form-buttons")
 
 
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestAskTabInChrome(unittest.TestCase):
+    """Tab from Send in Ask the PM: focus never reaches the page behind. The
+    one stop outside the dialog is the browser's own UI (its address bar in
+    a windowed Chrome; the document itself in headless Chrome), as for
+    every modal <dialog>; the next Tab is back in the dialog."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def test_tab_cycles_in_the_dialog(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.js("import('/ask.js').then(m => m.openAsk({}))")
+        b.wait("document.getElementById('ask').open && !!document.getElementById('ask-send')")
+        b.js("document.getElementById('ask-send').focus()")
+        where = ("(() => { const a = document.activeElement;"
+                 " return a === document.body ? 'browser' : a.closest('#ask') ? 'dialog' : 'page:' + a.id; })()")
+        seen = []
+        for _ in range(8):
+            b.key("Tab")
+            seen.append(b.js(where))
+        self.assertEqual([w for w in seen if w.startswith("page")], [], seen)
+        self.assertLessEqual(seen.count("browser"), 2, seen)
+        for i, w in enumerate(seen[:-1]):
+            if w == "browser":
+                self.assertEqual(seen[i + 1], "dialog", seen)
+        b.key("Escape")
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
