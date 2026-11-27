@@ -1033,8 +1033,11 @@ class RequestPlannerCard(Base):
             self.fail("no Open sprint for the goal: %r" % H.js("[...document.querySelectorAll('.inbox-sprint')].map(b => b.getAttribute('aria-label'))"))
         sel = s12.mark(H, find)
         self.assertEqual(H.text(sel), "Open sprint")
-        H.js("(%s).closest('li').scrollIntoView({block: 'center'})" % find)
-        s12.shot_clip(H, "s14-planner-inbox-1440-light", sel, 160)
+        row = s12.mark(H, "(%s).closest('li')" % find)
+        H.js("document.querySelector(%s).scrollIntoView({block: 'center'})" % json.dumps(row))
+        H.focus(sel)  # the row's actions show on hover or focus
+        time.sleep(0.3)
+        s12.shot_clip(H, "s14-planner-inbox-1440-light", row, 6)
         H.click(sel)
         H.wait("location.pathname === '/' && document.getElementById('sprint').value === %s" % json.dumps("s:" + GOAL_SPRINT),
                what="board on the sprint")
