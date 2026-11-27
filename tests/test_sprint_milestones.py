@@ -495,7 +495,8 @@ class TestRenameAndMasking(CLITestCase):
                    "reopen_milestone", "remove_milestone",
                    "set_sprint_milestone"):
             self.assertIn("pmtool.milestones." + fn, text_mask.WRITERS)
-        self.assertIn(("milestones", ("name", "goal"), ()), doctor_cli.TABLES)
+        texts = {t: x for t, x, _, _ in doctor_cli.TABLES}
+        self.assertEqual(texts["milestones"], ("name", "goal"))
         conn = db.connect()
         self.addCleanup(conn.close)
         db.upsert_project(conn, "demo")

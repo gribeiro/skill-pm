@@ -256,7 +256,7 @@ class Performance(unittest.TestCase):
 
     def timed(self, fn, text):
         best = None
-        for _ in range(3):
+        for _ in range(2):
             t = time.perf_counter()
             fn(text)
             d = time.perf_counter() - t
