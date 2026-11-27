@@ -31,7 +31,7 @@ def task_stats(conn, project, task, status_events):
             outcomes[r["outcome"]] += 1
     return {"slug": task["slug"], "title": task["title"],
             "status": task["status"], "sprint": task.get("sprint"),
-            "duplicate": bool(task.get("duplicate_of")),
+            "duplicate": db.done_duplicate(task),
             "cycle_seconds": cycle_seconds(task, status_events),
             "runs": s["runs"], "rework": s["rework"], "open_run": s["open"],
             "finished_runs": sum(1 for r in rs if r["finished"] is not None),
@@ -48,8 +48,9 @@ def aggregate(tasks):
 
     ``rework_rate`` = done tasks with rework / done tasks; ``success_rate``
     = ok runs / finished runs. Both None when the denominator is 0.
-    Tasks done as duplicates are counted apart (``duplicates``), not in
-    ``done``, ``total`` or the cycle time: they aren't delivered work."""
+    Tasks done as duplicates (:func:`pmtool.db.done_duplicate`) are
+    counted apart (``duplicates``), not in ``done``, ``total`` or the cycle
+    time: they aren't delivered work. A reopened duplicate counts."""
     dups = sum(1 for t in tasks if t.get("duplicate"))
     tasks = [t for t in tasks if not t.get("duplicate")]
     done = [t for t in tasks if t["status"] == "done"]

@@ -94,13 +94,35 @@ def reason(msgs, res, n_tasks, failure, fail_short):
     return ", ".join(bits or ["new from the user"]) + ", not acknowledged"
 
 
-def heard(req, msgs, waiting):
+def close_note_ids(conn, project, request_id=None):
+    """Ids of the messages ``pm request close`` wrote (its "Closed as
+    planned." note, logged with ``via: "close"``): they stop a request
+    waiting, but they are not a reply from the PM."""
+    q = ("SELECT json_extract(data, '$.message') FROM events WHERE "
+         "project = ? AND kind = 'request_message' AND "
+         "json_extract(data, '$.via') = 'close'")
+    args = [project]
+    if request_id is not None:
+        q += " AND json_extract(data, '$.request') = ?"
+        args.append(int(request_id))
+    return {r[0] for r in conn.execute(q, args) if r[0] is not None}
+
+
+def is_reply(m, close_notes=()):
+    """Whether message ``m`` is a reply the PM wrote (not a close note:
+    ``m["kind"] == "close"`` or its id in ``close_notes``)."""
+    return (m["author"] == "pm" and m.get("kind") != "close"
+            and m["id"] not in close_notes)
+
+
+def heard(req, msgs, waiting, close_notes=()):
     """What the board shows the user: ``waiting`` (the PM hasn't picked it
-    up yet), ``replied`` (it has), or None (the assistant or the user has
-    it, or it was withdrawn)."""
+    up yet), ``replied`` (it has, with a reply of its own), or None (the
+    assistant or the user has it, it was withdrawn, or the PM closed it
+    without a reply: the label says it was closed)."""
     if waiting:
         return "waiting"
-    if any(m["author"] == "pm" for m in msgs):
+    if any(is_reply(m, close_notes) for m in msgs):
         return "replied"
     return None
 

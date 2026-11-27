@@ -261,8 +261,7 @@ def burnup(conn, project, sprint=None, now=None):
     # reopened (not done, still a duplicate_of) counts again, as in the
     # sprint strip (static/sprint.js).
     tasks = db.list_tasks(conn, project)
-    dups = {t["id"] for t in tasks
-            if t.get("duplicate_of") and t["status"] == "done"}
+    dups = {t["id"] for t in tasks if db.done_duplicate(t)}
     events = [e for e in events if e["task_id"] not in dups]
     points, step = series(name, start, end, events,
                           [t for t in tasks if t["id"] not in dups], skip,
