@@ -6,8 +6,10 @@ what code runs. :func:`trust_problem` is the one check, used by ``pm
 plugin add|enable`` (``plugin_cli.trust_check``) and the hooks-bridge's
 ``pm hooks add``. It returns why not, or None:
 
-1. A host agent marker in :data:`HOST_AGENT_ENVS` identifies a Claude
-   Code, Antigravity or Codex session.
+1. A host agent marker in :data:`HOST_AGENT_ENVS` (``CLAUDECODE``,
+   ``ANTIGRAVITY_AGENT``, ``CODEX_THREAD_ID``) identifies a Claude Code,
+   Antigravity or Codex session. :data:`AGENT_ENVS` is those plus
+   ``PM_AGENT``; :func:`pmtool.text_mask.agent_env` reads the same tuple.
 2. ``PM_AGENT`` (:data:`AGENT_ENV`) is set: pm started this process tree
    for an agent (``squad_runtime.lead_env`` sets it for squad leads,
    ``pm worker`` runs and the request assistant, and their children
@@ -44,6 +46,9 @@ except ImportError:  # not POSIX
 
 AGENT_ENV = "PM_AGENT"
 HOST_AGENT_ENVS = ("CLAUDECODE", "ANTIGRAVITY_AGENT", "CODEX_THREAD_ID")
+# Every variable that says an agent runs this process: the one source of
+# truth for plugin trust and for secret masking (text_mask.agent_env).
+AGENT_ENVS = (AGENT_ENV,) + HOST_AGENT_ENVS
 TRUST_ENV = "PM_PLUGIN_TRUST"
 
 
