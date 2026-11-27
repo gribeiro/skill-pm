@@ -16,8 +16,10 @@ Relations (table ``task_relations``) sit next to the dependencies in
   ``done`` with the note "Duplicate of <slug>" and keeps its detail; it
   counts as a duplicate, not as delivered work (``pm stats``, the sprint
   retro, the burn-up, the QA brief). :func:`duplicate_blockers` lists why
-  it would be unsafe (unmerged commits, an unfinished run); git is only
-  read, never changed.
+  it would be unsafe (open sub-tasks, unmerged commits, an unfinished
+  run); git is only read, never changed. Forced, a parent's open
+  sub-tasks become top level (``parent_set`` with reason ``parent marked
+  duplicate``) rather than staying under a done duplicate.
 * ``related``: symmetric, stored once with ``task_id < other_id``.
 
 Every task dict (``db._task_dict``) gains ``parent`` (slug or None),
@@ -154,6 +156,12 @@ def duplicate_blockers(conn, project, task, repo=None):
     main checkout; without it the branch isn't checked). Git is only read."""
     from pmtool import gitops, runs
     out = []
+    kids = _open_children(task)
+    if kids:
+        out.append("%s has %d open sub-task%s (%s), which would become %s"
+                   % (task["slug"], len(kids), "" if len(kids) == 1 else "s",
+                      ", ".join(kids), "a top-level task" if len(kids) == 1
+                      else "top-level tasks"))
     if runs.summary(conn, project, task["slug"])["open"]:
         out.append("%s has an unfinished worker run" % task["slug"])
     if repo:
@@ -169,6 +177,19 @@ def duplicate_blockers(conn, project, task, repo=None):
         except (gitops.GitError, OSError, ValueError):
             pass
     return out
+
+
+def open_children(conn, project, slug):
+    """Slugs of the open sub-tasks of task ``slug`` ([] if none or no such
+    task)."""
+    t = db.get_task(conn, project, db.slugify(slug or ""))
+    return _open_children(t) if t else []
+
+
+def _open_children(task):
+    """Slugs of ``task``'s sub-tasks that aren't done."""
+    return [c["slug"] for c in task.get("children") or []
+            if c["status"] != "done"]
 
 
 def _pair(kind, a, b, source):
@@ -198,7 +219,8 @@ def relate(conn, project, slug, kind, other, force=False, repo=None,
     ``duplicate``: ``slug`` is a duplicate of ``other``; it moves to done
     with the note "Duplicate of <other>" (its detail is kept). Refused
     (ValueError) when :func:`duplicate_blockers` finds a reason, unless
-    ``force``. An existing relation is a no-op."""
+    ``force``; with ``force``, its open sub-tasks become top-level tasks
+    (done ones stay as history). An existing relation is a no-op."""
     if kind not in KINDS:
         raise ValueError("invalid relation %r; expected one of: %s"
                          % (kind, ", ".join(KINDS)))
@@ -215,6 +237,10 @@ def relate(conn, project, slug, kind, other, force=False, repo=None,
         if a["duplicate_of"]:
             raise ValueError("%s is already a duplicate of %s; unrelate "
                              "them first" % (a["slug"], a["duplicate_of"]))
+        if b["duplicate_of"] == a["slug"]:
+            raise ValueError("%s is already a duplicate of %s, so %s can't "
+                             "be a duplicate of %s (that would be a cycle)"
+                             % (b["slug"], a["slug"], a["slug"], b["slug"]))
         if b["duplicate_of"]:
             raise ValueError("%s is itself a duplicate of %s; mark %s a "
                              "duplicate of %s instead"
@@ -233,6 +259,8 @@ def relate(conn, project, slug, kind, other, force=False, repo=None,
                      (tid, oid, kind, db.now()))
         for on, data in _pair(kind, a, b, source):
             db._log(conn, project, "relation_add", on, data)
+        if kind == "duplicate":
+            _detach_open_children(conn, project, a, b, source)
     if kind == "duplicate":
         note = "Duplicate of %s" % b["slug"]
         notes = a["notes"] + "\n" + note if a["notes"] else note
@@ -241,6 +269,25 @@ def relate(conn, project, slug, kind, other, force=False, repo=None,
             fields["status"] = "done"
         db.update_task(conn, project, a["slug"], **fields)
     return db.get_task(conn, project, a["slug"])
+
+
+def _detach_open_children(conn, project, a, b, source):
+    """Inside :func:`relate`'s transaction: ``a`` was marked a duplicate
+    of ``b``, so its open sub-tasks become top level (a ``parent_set``
+    event each, reason ``parent marked duplicate``, ``other``: ``b``).
+    Done sub-tasks stay under ``a`` as history."""
+    kids = set(_open_children(a))
+    for c in a.get("children") or []:
+        if c["slug"] not in kids:
+            continue
+        cid = db.task_id(project, c["slug"])
+        conn.execute("UPDATE tasks SET parent = NULL, updated = ? WHERE"
+                     " id = ?", (db.now(), cid))
+        data = {"parent": None, "old": a["slug"],
+                "reason": "parent marked duplicate", "other": b["slug"]}
+        if source:
+            data["source"] = source
+        db._log(conn, project, "parent_set", cid, data)
 
 
 def unrelate(conn, project, slug, other, kind=None, source=None):

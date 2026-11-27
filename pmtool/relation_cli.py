@@ -19,11 +19,18 @@ def cmd_relate(ctx, args):
     a, b = cli._slug(args.slug), cli._slug(args.other)
     repo = _repo(ctx) if args.kind == "duplicate" and not args.force \
         else None
+    before = relations.open_children(ctx.conn, ctx.project, a)
     t = relations.relate(ctx.conn, ctx.project, a, args.kind, b,
                          force=args.force, repo=repo)
     if args.kind == "duplicate":
         text = "marked %s a duplicate of %s (moved to done; detail kept)" \
             % (t["slug"], b)
+        moved = [c for c in before
+                 if c not in relations.open_children(ctx.conn, ctx.project,
+                                                     t["slug"])]
+        if moved:
+            text += "\n%s %s now top level" % (
+                ", ".join(moved), "is" if len(moved) == 1 else "are")
     else:
         text = "related %s and %s" % (t["slug"], b)
     return t, text
@@ -55,7 +62,8 @@ def register(subparsers):
     r.add_argument("other", metavar="B")
     r.add_argument("--force", action="store_true",
                    help="mark a duplicate even if its branch has unmerged "
-                        "commits or a run is unfinished")
+                        "commits, a run is unfinished or it has open "
+                        "sub-tasks (they become top-level tasks)")
     u = cli.add_command(tsub, "unrelate", cmd_unrelate,
                         "remove the links between two tasks")
     u.add_argument("slug", metavar="A")
