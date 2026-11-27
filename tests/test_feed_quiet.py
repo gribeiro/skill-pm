@@ -57,8 +57,9 @@ class TestClassification(unittest.TestCase):
                   "favourite_add", "favourite_move", "favourite_remove"):
             self.assertIn(k, noise)
         self.assertEqual(noise - quiet, set())
-        # Only those: real activity keeps its feed row.
-        self.assertEqual(quiet - noise, set())
+        # Only those, and a manual-order move (manual-order.js applies its
+        # rank itself): real activity keeps its feed row.
+        self.assertEqual(quiet - noise, {"task_rank"})
 
     def test_request_kinds_stay_off_the_board(self):
         off = declared("board: false")

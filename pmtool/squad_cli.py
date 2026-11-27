@@ -50,7 +50,8 @@ def fmt_rollup_row(r):
         line += "; in progress: " + ", ".join(r["in_progress"])
     if r.get("needs_resume"):
         line += "; resume: " + r["resume_cmd"]
-        if r.get("stop_reason") in ("max_turns", "budget", "error"):
+        if r.get("stop_reason") in ("max_turns", "budget", "error",
+                                    "ended_early"):
             line += " (%s)" % squad_runtime.STOP_TEXT[r["stop_reason"]]
     return line
 
