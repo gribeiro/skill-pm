@@ -40,7 +40,8 @@ class PluginCLITestCase(PluginTestCase):
         # Claude Code) and PM_AGENT (inside a pm-started agent) would still
         # refuse.
         env = {k: v for k, v in os.environ.items()
-               if k not in ("CLAUDECODE", plugin_trust.AGENT_ENV)}
+               if k not in (*plugin_trust.HOST_AGENT_ENVS,
+                            plugin_trust.AGENT_ENV)}
         env[plugin_cli.TRUST_ENV] = "1"
         p = mock.patch.dict(os.environ, env, clear=True)
         p.start()

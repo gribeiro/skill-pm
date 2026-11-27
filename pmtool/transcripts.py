@@ -2,7 +2,7 @@
 
 A run records the path of its agent's transcript (``pm run start --transcript``
 or ``pm run attach``, a ``run_transcript`` event, see :mod:`pmtool.runs`).
-Three shapes of JSONL are read, line by line:
+Four shapes of JSONL are read, line by line:
 
 * Claude Code session transcripts (``~/.claude/projects/.../*.jsonl``, and
   the Agent tool's ``output_file``, a symlink to one): lines with ``type``
@@ -11,6 +11,11 @@ Three shapes of JSONL are read, line by line:
   and ``timestamp``;
 * ``claude -p --output-format stream-json`` logs (squad leads, ``pm worker
   launch``): the same messages plus ``system`` and ``result`` lines;
+* Antigravity session transcripts
+  (``~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl``):
+  lines with ``step_index`` and uppercase ``type`` (``USER_INPUT``,
+  ``SYSTEM_MESSAGE``, ``PLANNER_RESPONSE`` with ``thinking``/``content``/
+  ``tool_calls``, and ``GENERIC`` tool results);
 * the compacted copy written by :func:`archive_run` (a ``pm-transcript``
   header, then ``pm-item`` lines).
 
@@ -91,14 +96,22 @@ def _db_dir(conn=None):
 
 def allowed_roots(conn=None):
     """Folders a transcript may live in (resolved): the DB's folder, the
-    squad logs' folder, Claude Code's ``~/.claude/projects`` and the
-    system temp folders, plus any in ``PM_TRANSCRIPT_ROOTS``
+    squad logs' folder, Claude Code's ``~/.claude/projects``, Antigravity's
+    ``~/.gemini/antigravity*/brain`` (plus ``$ANTIGRAVITY_APP_DATA_DIR/brain``)
+    and the system temp folders, plus any in ``PM_TRANSCRIPT_ROOTS``
     (``os.pathsep``-separated)."""
     from pmtool import squad_runtime
+    home = os.path.expanduser("~")
     cands = [_db_dir(conn), _db_dir(),
              squad_runtime.state_dir(),
-             os.path.join(os.path.expanduser("~"), ".claude", "projects"),
+             os.path.join(home, ".claude", "projects"),
+             os.path.join(home, ".gemini", "antigravity", "brain"),
+             os.path.join(home, ".gemini", "antigravity-cli", "brain"),
+             os.path.join(home, ".gemini", "antigravity-ide", "brain"),
              tempfile.gettempdir(), "/tmp", "/private/tmp", "/var/tmp"]
+    agy_dir = os.environ.get("ANTIGRAVITY_APP_DATA_DIR") or ""
+    if agy_dir.strip():
+        cands.append(os.path.join(agy_dir, "brain"))
     extra = os.environ.get("PM_TRANSCRIPT_ROOTS") or ""
     cands += [p for p in extra.split(os.pathsep) if p.strip()]
     out = []
@@ -189,9 +202,10 @@ def _short_path(s, cwd):
     return s
 
 
-SUMMARY_KEYS = ("command", "file_path", "notebook_path", "path", "pattern",
-                "url", "query", "description", "skill", "prompt", "message",
-                "subject")
+SUMMARY_KEYS = ("command", "CommandLine", "file_path", "notebook_path",
+                "path", "Path", "pattern", "url", "query", "Query",
+                "description", "toolSummary", "skill", "prompt", "Prompt",
+                "message", "Message", "subject", "focus")
 
 
 def tool_summary(name, inp, cwd=None, keys=()):
@@ -350,6 +364,8 @@ class Normaliser:
             return self._system(obj)
         if t == "result":
             return self._result(obj)
+        if "step_index" in obj and isinstance(t, str) and t.isupper():
+            return self._antigravity(obj, t)
         if t in IGNORED or (isinstance(t, str) and (
                 "sessionId" in obj or "session_id" in obj)):
             return []   # Claude Code's bookkeeping
@@ -492,6 +508,54 @@ class Normaliser:
                            TEXT_CAP, obj.get("timestamp"),
                            tool={"name": "Result", "summary": ", ".join(bits)}
                            if bits else None)]
+
+    def _antigravity(self, obj, t):
+        """Parse an Antigravity ``transcript.jsonl`` step."""
+        ts = obj.get("created_at")
+        if t == "USER_INPUT":
+            text = _content_text(obj.get("content"))
+            return [self._item("text", "user", text, TEXT_CAP, ts)] \
+                if text.strip() else []
+        if t == "SYSTEM_MESSAGE":
+            text = _content_text(obj.get("content"))
+            return [self._item("system", "system", text, SYSTEM_CAP, ts)] \
+                if text.strip() else []
+        if t == "PLANNER_RESPONSE":
+            out = []
+            thinking = obj.get("thinking")
+            if isinstance(thinking, str) and thinking.strip():
+                out.append(self._item("text", "thinking", thinking,
+                                      TEXT_CAP, ts))
+            resp = obj.get("content")
+            if not (isinstance(resp, str) and resp.strip()):
+                resp = obj.get("response")
+            if isinstance(resp, str) and resp.strip():
+                out.append(self._item("text", "assistant", resp, TEXT_CAP, ts))
+            for tc in obj.get("tool_calls") or ():
+                if not isinstance(tc, dict):
+                    continue
+                args = tc.get("args")
+                if isinstance(args, dict):
+                    clean = {}
+                    for k, v in args.items():
+                        if isinstance(v, str) and len(v) >= 2 and \
+                                v[0] == '"' and v[-1] == '"':
+                            try:
+                                v = json.loads(v)
+                            except ValueError:
+                                pass
+                        clean[k] = v
+                    args = clean
+                out.append(self._tool_use(
+                    {"name": tc.get("name"), "id": tc.get("id"),
+                     "input": args}, ts, False, None))
+            return out
+        text = _content_text(obj.get("content"))
+        if not text.strip():
+            return []
+        err = str(obj.get("status") or "").upper() in ("ERROR", "FAILED")
+        return [self._item("error" if err else "tool_result", "tool",
+                           text, RESULT_CAP, ts)]
 
 
 def _counts_add(counts, it):
