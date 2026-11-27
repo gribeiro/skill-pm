@@ -2,22 +2,15 @@
    id: greenbar
    name: Greenbar
    author: ServicePM
-   licence: ServicePM (original); IBM Plex Mono: OFL-1.1
-   credit: IBM Plex Mono by IBM (SIL OFL 1.1), Latin subset from Fontsource, https://fontsource.org/fonts/ibm-plex-mono
+   licence: ServicePM (original); Inconsolata: OFL-1.1
+   credit: Inconsolata by Raph Levien and the Inconsolata Project Authors (SIL OFL 1.1), Latin subset from Fontsource, https://fontsource.org/fonts/inconsolata
    description: Monospace everything and square corners: green phosphor on a
      black screen in dark, line-printer ink on green-bar paper in light.
 */
 @font-face {
-  font-family: "Greenbar Plex Mono";
-  src: url("/themes/fonts/greenbar-plex-mono-400.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Greenbar Plex Mono";
-  src: url("/themes/fonts/greenbar-plex-mono-600.woff2") format("woff2");
-  font-weight: 500 700;
+  font-family: "Greenbar Inconsolata";
+  src: url("/themes/fonts/greenbar-inconsolata.woff2") format("woff2");
+  font-weight: 200 900;
   font-style: normal;
   font-display: swap;
 }
@@ -50,17 +43,15 @@
   --progress-soft: light-dark(#dbe8f2, #10283a);
   --amber-soft: light-dark(#f2e6c6, #33270c);
 
-  /* Type: monospace throughout, one size smaller to fit the wider letters. */
-  --font-body: "Greenbar Plex Mono", "IBM Plex Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
-  --font-mono: "Greenbar Plex Mono", "IBM Plex Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
-  --font-heading: "Greenbar Plex Mono", "IBM Plex Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
-  --text-sm: 12px;
-  --text-md: 13px;
+  /* Type: monospace throughout, in a narrow terminal face so the rows fit. */
+  --font-body: "Greenbar Inconsolata", Inconsolata, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --font-mono: "Greenbar Inconsolata", Inconsolata, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --font-heading: "Greenbar Inconsolata", Inconsolata, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
   --tracking-tight: 0em;
   --tracking-caps: 0.1em;
   --weight-medium: 400;
   --weight-semibold: 600;
-  --weight-bold: 600;
+  --weight-bold: 700;
 
   /* Shape: square. */
   --radius-xs: 0;
