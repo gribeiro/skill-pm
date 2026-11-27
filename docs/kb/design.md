@@ -382,9 +382,9 @@ written.
 
 | Where | How it is matched | Notes |
 |---|---|---|
-| `pm worker launch` | the task, its run | appended to the brief file under `## Knowledge base (pm kb brief)`; skipped when the PM's brief already has that heading; a dry run logs nothing; `kb_chars` in `--json` |
+| `pm worker launch` | the task, its run | appended to the brief file under `## Knowledge base (pm kb brief)`; skipped when the PM's brief already has that heading; built after the launch's checks (runner found, plugin vetoes), so a dry run or a refused launch logs no `kb_brief`; `kb_chars` in `--json` |
 | Squad leads (`pm squad launch`/`resume`) | the squad's open tasks and goal | appended to `--append-system-prompt` after `LEAD_RULES` |
-| QA task (`pm sprint close` with QA on, `pm qa plan`) | the delivered tasks | appended to the task's detail when it is created |
+| QA task (`pm sprint close` with QA on, `pm qa plan`) | the delivered tasks | appended to the task's detail when it is created, so its heading says "a snapshot from DATE, when SPRINT closed" and tells QA to run `pm kb brief --task SLUG --for qa` for the current state |
 | Request assistant | the request's text | between `{{KB_START}}` and `{{KB_END}}` in `templates/assistant_prompt.md` |
 | Workers the PM starts with its host's agent tool | the task | `skills/pm/SKILL.md` step 3: paste `pm kb brief --task SLUG --json`'s `text` after `pm run start` |
 
