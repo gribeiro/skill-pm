@@ -15,7 +15,6 @@ import { badge, escalationBadge, needsReason, reasonKey, renderNeedsStrip } from
 import { notifyBoard, syncChildren } from "/reconcile.js";
 import { runChips, runKey, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
-import { codeChip, codeKey, codeLabel, syncCode } from "/code.js";
 import { boardLayout, laneOrder } from "/display.js";
 
 var DONE_SHOWN = 10, DONE_KEY = "pm-local-board:done-expanded", MORE_ID = "done-more";
@@ -115,7 +114,6 @@ export function render() {
   ui.renderSprint(state.tasks.filter(sprintMatch), squadsView || missing || noProjects);
   if (squadsView) { renderSquads(); return; }
   syncRuns();
-  syncCode();
 
   var moreFocused = !!document.activeElement && document.activeElement.id === MORE_ID;
 
@@ -234,7 +232,6 @@ function cardNode(t, deps, cache) {
     reasonKey(t), isEscalation(t), runKey(t), waits, state.project === ALL,
     state.sprint === ALL && !!state.sprints.length, state.squad === ALL && hasSquads()
   ]);
-  key += "|" + codeKey(t); // the git chip (code.js)
   var c = cards[t.id];
   if (!c || c.key !== key) c = { key: key, node: card(t, waits) };
   cache[t.id] = c;
@@ -304,8 +301,6 @@ function card(t, waits) {
   if (t.notes) c.append(el("p", "note", t.notes));
   var runs = runChips(t);
   if (runs) c.append(runs);
-  var code = codeChip(t);
-  if (code) { if (!runs) c.append(runs = el("div", "runs")); runs.append(code); }
 
   var meta = el("div", "meta");
   if (state.project === ALL && t.project) meta.append(el("span", "proj", t.project));
@@ -331,7 +326,6 @@ function card(t, waits) {
   var desc = el("span", null, (t.priority ? t.priority + ", " : "") + (LANE_LABEL[t.status] || t.status) +
                 ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : esc ? ", " + esc.title.toLowerCase() : ""));
   desc.append(runLabel(t));
-  desc.append(codeLabel(t));
   desc.id = "card-d" + n;
   desc.hidden = true;
   c.append(meta, desc);

@@ -1,27 +1,29 @@
 /* "Needs you" strip above the lanes, ranked like `pm status` */
-.needs-strip { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--you); border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; box-shadow: var(--shadow); }
-.needs-strip-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--you); margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
-.needs-strip-title .count { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0; background: var(--you-soft); border-radius: 10px; padding: 0 6px; }
-.needs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
-.needs-row { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; text-align: left; background: none; border-color: transparent; padding: 4px 8px; }
+.needs-strip { background: var(--card); border: var(--border-width) solid var(--line); border-left: 3px solid var(--needs-you); border-radius: var(--radius-lg); padding: 10px var(--space-3); margin: 0 0 var(--space-3); box-shadow: var(--shadow-1); }
+.needs-strip-title { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--needs-you); margin: 0 0 var(--space-1-5); display: flex; align-items: center; gap: var(--space-2); }
+.needs-strip-title .count { font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0; background: var(--needs-you-soft); border-radius: var(--radius-pill); padding: 0 var(--space-1-5); }
+.needs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-0); max-height: 260px; overflow-y: auto; }
+.needs-row { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) 10px; text-align: left; background: none; border-color: transparent; padding: var(--space-1) var(--space-2); }
 .needs-row:hover { background: var(--lane); border-color: var(--line); }
 .needs-row.saving { opacity: 0.65; }
 /* Inset: the list scrolls (overflow clips an outer ring). */
 .needs-row:focus-visible { outline-offset: -2px; }
-.needs-row-title { flex: 1 1 16em; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.needs-row-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.needs-row-title { flex: 1 1 16em; min-width: 0; font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.needs-row-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) 10px; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); }
 .needs-row-meta .needs-badge { font-family: var(--font-body); }
 .needs-row-meta .proj { color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
 .needs-age { font-variant-numeric: tabular-nums; }
 /* needs.js: "Show all N" / "Show fewer" under the first rows. */
-.needs-more { width: 100%; min-height: 28px; margin-top: 4px; color: var(--you); font-weight: 600; background: transparent; border-style: dashed; }
-.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); min-width: 0; }
+.needs-more { width: 100%; min-height: 28px; margin-top: var(--space-1); color: var(--needs-you); font-weight: var(--weight-semibold); background: transparent; border-style: dashed; }
+/* Card meta row. Its font-size stays a literal 12px (= --text-xs): a test
+   holds it at 12 px or more. */
+.meta { display: flex; flex-wrap: wrap; gap: var(--space-1) 10px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); min-width: 0; }
 .meta span { overflow-wrap: anywhere; }
 .meta .proj { color: var(--accent); background: var(--accent-soft); padding: 0 5px; border-radius: 3px; }
-.meta .owner-you { color: var(--you); font-weight: 600; }
-.meta .waits.blocked { color: var(--blocked); font-weight: 600; }
+.meta .owner-you { color: var(--you); font-weight: var(--weight-semibold); }
+.meta .waits.blocked { color: var(--blocked); font-weight: var(--weight-semibold); }
 
-.empty { max-width: 560px; margin: 48px auto; text-align: center; color: var(--muted); }
-.empty h2 { color: var(--fg); font-size: 18px; margin: 0 0 8px; }
-.empty code { font-family: var(--font-mono); background: var(--lane); padding: 2px 6px; border-radius: 4px; color: var(--fg); }
+.empty { max-width: 560px; margin: var(--space-12) auto; text-align: center; color: var(--muted); }
+.empty h2 { color: var(--fg); font-size: var(--text-xl); margin: 0 0 var(--space-2); }
+.empty code { font-family: var(--font-mono); background: var(--lane); padding: var(--space-0) var(--space-1-5); border-radius: var(--radius-sm); color: var(--fg); }
 

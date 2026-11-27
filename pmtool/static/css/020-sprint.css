@@ -1,31 +1,35 @@
 /* Sprint strip (sprint.js): name, dates, goal, progress bar, stats, retro */
-.sprint-strip { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
-.sprint-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.sprint-head h2 { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
-.sprint-status { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; }
+.sprint-strip { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: var(--space-2); }
+.sprint-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) 10px; }
+.sprint-head h2 { font-size: var(--text-lg); margin: 0; overflow-wrap: anywhere; }
+.sprint-status { font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); border: var(--border-width) solid var(--border); border-radius: var(--radius-pill); padding: 0 var(--space-2); }
 .sprint-status[data-status="active"] { color: var(--accent); border-color: currentColor; }
-.sprint-dates { font-size: 12px; color: var(--muted); }
-.sprint-count { margin-left: auto; font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
-#sprint-done { font-weight: 600; }
-.sprint-count .muted { font-family: var(--font-body); font-size: 12px; }
-.sprint-goal { margin: 0; font-size: 13px; color: var(--muted); max-width: 80ch; overflow-wrap: anywhere; }
-.sprint-goal b { color: var(--fg); font-weight: 600; }
-.sprint-bar { display: flex; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.sprint-dates { font-size: var(--text-xs); color: var(--muted); }
+.sprint-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+#sprint-done { font-weight: var(--weight-semibold); }
+.sprint-count .muted { font-family: var(--font-body); font-size: var(--text-xs); }
+.sprint-goal { margin: 0; font-size: var(--text-sm); color: var(--muted); max-width: 80ch; overflow-wrap: anywhere; }
+.sprint-goal b { color: var(--fg); font-weight: var(--weight-semibold); }
+.sprint-bar { display: flex; height: 10px; border-radius: var(--radius-pill); background: var(--status-backlog); overflow: hidden; }
 .sprint-bar .seg { height: 100%; min-width: 3px; }
 .sprint-bar .seg + .seg { border-left: 2px solid var(--card); }
-.seg.done, .key.done .swatch { background: var(--accent); }
-.seg.review, .key.review .swatch { background: var(--you); }
-.seg.in_progress, .key.in_progress .swatch { background: var(--focus); }
-.seg.blocked, .key.blocked .swatch { background: repeating-linear-gradient(135deg, var(--blocked) 0 3px, var(--card) 3px 5px); }
-.key.backlog .swatch { background: var(--line); }
-.sprint-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); }
+/* contrast: focus on card ui: --status-progress, sprint bar segment and key */
+/* contrast: you on card ui: --status-review, sprint bar segment and key */
+/* contrast: accent on card ui: --status-done, sprint bar segment and key */
+/* contrast: blocked on card ui: --status-blocked, sprint bar stripes */
+.seg.done, .key.done .swatch { background: var(--status-done); }
+.seg.review, .key.review .swatch { background: var(--status-review); }
+.seg.in_progress, .key.in_progress .swatch { background: var(--status-progress); }
+.seg.blocked, .key.blocked .swatch { background: repeating-linear-gradient(135deg, var(--status-blocked) 0 3px, var(--card) 3px 5px); }
+.key.backlog .swatch { background: var(--status-backlog); }
+.sprint-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-0) 14px; font-size: var(--text-xs); color: var(--muted); }
 .sprint-legend li { display: inline-flex; align-items: center; gap: 5px; }
-.sprint-legend b { font-family: var(--font-mono); color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sprint-legend b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .sprint-legend .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
-.sprint-facts { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+.sprint-facts { display: flex; flex-wrap: wrap; gap: var(--space-1-5) 28px; }
 .sprint-facts:not(:has(> :not([hidden]))) { display: none; }
-.sprint-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; border-top: 1px solid var(--line); padding-top: 8px; flex: 1 1 auto; }
-.sprint-stats h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0; }
-.sprint-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); }
-.sprint-stat-list b { font-family: var(--font-mono); color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sprint-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) 10px; border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); flex: 1 1 auto; }
+.sprint-stats h3 { font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); margin: 0; }
+.sprint-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-0) 14px; font-size: var(--text-xs); color: var(--muted); }
+.sprint-stat-list b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 

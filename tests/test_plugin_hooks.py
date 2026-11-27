@@ -528,7 +528,8 @@ class BridgeTest(HooksTestCase):
         root = os.path.join(REAL_BUILTIN_DIR, "hooks-bridge")
         k = self.kernel(builtin_dir=REAL_BUILTIN_DIR)
         st = state_mod.State({"hooks-bridge": self.record(root, "builtin")})
-        self.assertEqual(k.load(st), ["hooks-bridge"])
+        # The default-enabled built-ins (burnup, gitlinks) mount too.
+        self.assertIn("hooks-bridge", k.load(st))
         self.bridge = k.registrations("event")[0].func.__self__
         return k
 
@@ -541,7 +542,7 @@ class BridgeTest(HooksTestCase):
 
     def test_not_enabled_by_default(self):
         k = self.kernel(builtin_dir=REAL_BUILTIN_DIR)
-        self.assertEqual(k.load(state_mod.State()), [])
+        self.assertNotIn("hooks-bridge", k.load(state_mod.State()))
         self.assertEqual(k.plugins["hooks-bridge"].state, "available")
 
     def test_post_event_command_gets_json_stdin(self):

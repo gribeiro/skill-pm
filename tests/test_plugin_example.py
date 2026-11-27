@@ -157,7 +157,8 @@ class TestHelloEndToEnd(PluginTestCase):
     """The authoring guide's steps with the real ``bin/pm``."""
 
     def run_pm(self, *argv, rc=0):
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("CLAUDECODE", "PM_AGENT")}
         env.update({"PM_DB": self.dbfile, "PM_HOME": self.home,
                     "PM_PLUGIN_TRUST": "1"})
         env.pop("PM_NO_PLUGINS", None)
