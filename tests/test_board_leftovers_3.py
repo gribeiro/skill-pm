@@ -10,7 +10,9 @@ import threading
 import time
 import unittest
 
+from pmtool import db
 from tests import board_files
+from tests.test_cli import CLITestCase
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 read = board_files.read
@@ -47,6 +49,37 @@ class TestParentKeyWiring(unittest.TestCase):
         self.assertEqual(board_files.features()["parent-key"][:2], ("parent-key.js", 401))
         self.assertIn("<dt><kbd>U</kbd></dt><dd>Open the task it is part of (its parent)</dd>",
                       board_files.served("index.html"))
+
+
+class TestStatusAllLeavesArchivedOut(CLITestCase):
+    """pm status --all counts like pm status: archived done tasks left out."""
+
+    def setUp(self):
+        super().setUp()
+        self.ok("-p", "demo", "project", "set", "--goal", "g")
+        for slug in ("old", "new", "open"):
+            self.ok("-p", "demo", "task", "add", slug, slug.title())
+        self.ok("-p", "demo", "task", "move", "old", "done")
+        self.ok("-p", "demo", "task", "move", "new", "done")
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        tid = db.task_id("demo", "old")
+        with conn:
+            conn.execute("UPDATE events SET ts = '2025-01-01T00:00:00Z' WHERE task_id = ? AND kind = 'status'", (tid,))
+            conn.execute("UPDATE tasks SET updated = '2025-01-01T00:00:00Z' WHERE id = ?", (tid,))
+
+    def test_counts(self):
+        d = self.j("status", "--all")
+        self.assertEqual(d["totals"]["done"], 1)
+        (p,) = d["projects"]
+        self.assertEqual((p["counts"]["done"], p["archived"]), (1, 1))
+        self.assertEqual(d["archived"], 1)
+        text = self.ok("status", "--all")
+        self.assertIn("demo: 0 blocked, 0 review, 0 in progress, 1 backlog, 1 done;", text)
+        self.assertIn("Archived: 1 done task left out (pm status --all --archived counts them)", text)
+        d = self.j("status", "--all", "--archived")
+        self.assertEqual(d["totals"]["done"], 2)
+        self.assertNotIn("Archived:", self.ok("status", "--all", "--archived"))
 
 
 def load_shots():
@@ -353,6 +386,78 @@ class TestBoardChecksInChrome(unittest.TestCase):
              % SLUGS["t01"])
         b.wait("document.getElementById('rel-picker-list').textContent.indexOf(%r) >= 0" % title)
         b.key("Escape")
+
+
+def prepare_archive(conn):
+    """12 tasks done long ago (archived after the default 14 days)."""
+    from pmtool import db
+    old = "2025-01-01T00:00:00Z"
+    for i in range(12):
+        slug = "old-%02d" % i
+        db.add_task(conn, "demo", slug, "Old finished work %d" % i, sprint="Board polish")
+        db.update_task(conn, "demo", slug, status="done")
+        tid = db.get_task(conn, "demo", slug)["id"]
+        with conn:
+            conn.execute("UPDATE events SET ts = ? WHERE task_id = ?", (old, tid))
+            conn.execute("UPDATE tasks SET updated = ?, created = ? WHERE id = ?", (old, old, tid))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestArchivedInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, prepare=prepare_archive)
+
+    def setUp(self):
+        self.b.open("/?project=demo")
+        self.b.js("sessionStorage.clear(); localStorage.removeItem('pm-local-board:show-closed')")
+
+    def done_lane(self):
+        return "#board > .lane.done"
+
+    def test_show_archived_shows_them_all(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.wait("!!document.getElementById('archive-show')")
+        self.assertEqual(b.js("document.getElementById('archive-show').getAttribute('aria-label')"),
+                         "Show 12 archived tasks")
+        b.js("document.getElementById('archive-show').click()")
+        b.wait("document.getElementById('archive-show').textContent === 'Hide'")
+        titles = b.js("[...document.querySelectorAll('%s .card .card-title')].map(x => x.textContent)"
+                      % self.done_lane())
+        self.assertEqual(sum(1 for t in titles if t.startswith("Old finished work")), 12)
+        b.shot("archived-shown")
+        b.js("document.getElementById('archive-show').click()")
+        b.wait("document.getElementById('archive-show').textContent === 'Show'")
+
+    def test_note_never_ends_a_line_with_its_separator(self):
+        b = self.b
+        for w in (1024, 1280, 1440, 1920):
+            b.size(w, 900)
+            b.open("/?project=demo")
+            b.js("(s => { s.value = ''; s.dispatchEvent(new Event('change')); })(document.getElementById('sprint'))")
+            b.wait("!!document.getElementById('archive-note')")
+            geo = b.js("""(() => {
+              var n = document.getElementById('archive-note'), p = n.querySelectorAll('.archive-part'),
+                  s = n.querySelector('.archive-sep'), r = x => x.getBoundingClientRect();
+              return { both: !p[0].hidden && !p[1].hidden, sepShown: getComputedStyle(s).display !== 'none',
+                       a: r(p[0]).top, sep: r(s).top, c: r(p[1]).top, w: r(n).width };
+            })()""")
+            self.assertTrue(geo["both"], geo)
+            if geo["sepShown"]:
+                self.assertEqual(geo["a"], geo["c"], (w, geo))
+            # Nothing sticks out of the lane.
+            self.assertTrue(b.js("(n => n.scrollWidth <= n.clientWidth)(document.getElementById('archive-note'))"), w)
+            b.js("document.getElementById('archive-note').scrollIntoView({block: 'center'})")
+            b.shot("archive-note-%d" % w)
+        # A wide lane (the list layout): one line, with the separator.
+        b.js("import('/display.js').then(m => m.setDisplay({layout: 'list'}))")
+        b.wait("document.getElementById('board').dataset.layout === 'list'")
+        self.assertEqual(b.js("getComputedStyle(document.querySelector('#archive-note .archive-sep')).display"), "inline")
+        self.assertEqual(b.js("[...document.querySelectorAll('#archive-note .archive-part')]"
+                              ".map(x => x.getBoundingClientRect().top).filter((v, i, a) => a.indexOf(v) === i).length"), 1)
+        b.js("import('/display.js').then(m => m.resetDisplay())")
 
 
 if __name__ == "__main__":

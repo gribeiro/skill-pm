@@ -14,3 +14,9 @@
 - Cards: U on a focused sub-task opens its parent, and the card menu has
   "Open parent: <title>" (`static/parent-key.js`); the "Part of" line itself
   stays out of the Tab order so each card keeps one tab stop.
+- Archived tasks: "Show" in the Done lane also expands the lane, since
+  archived tasks sort last and sat behind its "Show N more" cap; in lanes
+  under 340 px the lane's note puts each part on its own line instead of
+  ending a line with its separator; and `pm status --all` leaves archived
+  done tasks out of its counts like `pm status` (a new "Archived: N done
+  tasks left out" line; `--archived` counts them).
