@@ -35,6 +35,12 @@ button.feed-row:focus-visible { outline-offset: -2px; }
      8 px padding), or at the bottom of the page the taller rail would lift
      the lanes' headers under the top bar. */
   .activity, .activity.open { display: flex; position: sticky; z-index: auto; top: calc(var(--top-h, 64px) + 12px); width: auto; max-height: calc(100dvh - var(--top-h, 64px) - 56px); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+  /* The rail doesn't set the row's height (contain: size): the lanes do,
+     and the rail stretches to them, or to the window's free space below the
+     row's top (--rail-room, rail-room.js), whichever is taller. Sized by its
+     feed, it made a short board's page scroll on past the lanes into an
+     empty band. */
+  .board-layout:has(> .activity:not([hidden])) > .activity { align-self: stretch; contain: size; min-height: min(var(--rail-room, 0px), calc(100dvh - var(--top-h, 64px) - 56px)); }
   .activity-head { min-height: 0; padding: var(--space-3) var(--space-4) var(--space-2); }
   #activity-toggle, #activity-close { display: none; }
 }

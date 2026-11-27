@@ -97,7 +97,10 @@ class TestBurnupStatic(ServerTestCase):
         # Inline SVG from DOM calls, with a text alternative and a table.
         self.assertIn(b"createElementNS(SVG", js)
         self.assertIn(b'"aria-labelledby": "burnup-summary"', js)
-        self.assertIn(b'el("table", "sr-only")', js)
+        # The table sits in an .sr-only box: an .sr-only table keeps its
+        # rows' height and stretched the page (board-main-scroll-empty-space).
+        self.assertIn(b'var box = el("div", "sr-only"), t = el("table");', js)
+        self.assertNotIn(b'el("table", "sr-only")', js)
         # The fold choice is remembered, guarded for blocked storage.
         self.assertIn(b"localStorage.getItem(STORE_KEY)", js)
         self.assertIn(b"catch (e)", js)
