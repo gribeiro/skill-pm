@@ -21,6 +21,9 @@ WANT = [
     # bug: qa-bug-header-inbox-word-1280
     ("header-words-1280-mouse.png", "header-words-1280-mouse.png"),
     ("header-words-1440-mouse.png", "header-words-1440-mouse.png"),
+    # bug: qa-bug-squads-direct-load-no-inbox
+    ("squads-direct-1440-light.png", "squads-direct-1440-light.png"),
+    ("squads-via-tab-1440-light.png", "squads-via-tab-1440-light.png"),
     # board-peek
     ("peek-1440-light.png", "peek-1440-light.png"),
     ("peek-1024-dark.png", "peek-1024-dark.png"),

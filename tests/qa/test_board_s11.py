@@ -264,6 +264,27 @@ class ClosedLeftovers(S11Case):
                 b.shot("squads-header-%d-%s" % (w, th))
                 self.no_page_errors()
 
+    @unittest.expectedFailure  # qa-bug-squads-direct-load-no-inbox
+    def test_squads_loaded_directly_keeps_inbox_triage_requests(self):
+        # Seen while checking the /squads header: opened by its URL (a
+        # reload, a bookmark) the header has no Inbox, Triage or Requests;
+        # reached from the Board tab it has them. (Already so in Sprint 9's
+        # docs/qa/shots/sprint-9/pages/squads-1440-light.png.)
+        for w, th in [(1440, "light"), (1024, "dark")]:
+            with self.subTest(width=w, theme=th):
+                b = self.fresh(width=w, theme=th)
+                b.click("#nav-squads")
+                b.wait("location.pathname.indexOf('/squads') === 0")
+                b.settle(1.0)
+                via_tab = {i: b.visible("#" + i) for i in ("inbox-open", "triage-open", "requests-toggle")}
+                b.shot("squads-via-tab-%d-%s" % (w, th))
+                self.assertEqual(via_tab, {i: True for i in via_tab})
+                b.open("/squads")
+                b.settle(3.0)
+                direct = {i: b.visible("#" + i) for i in ("inbox-open", "triage-open", "requests-toggle")}
+                b.shot("squads-direct-%d-%s" % (w, th))
+                self.assertEqual(direct, via_tab, "header buttons on a direct load of /squads")
+
     def test_all_projects_hides_closed_sprints(self):
         for w, th in [(1440, "light"), (1024, "dark")]:
             with self.subTest(width=w, theme=th):

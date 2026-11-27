@@ -61,6 +61,19 @@ def header(b):
         b.shot("probe-header-%d-%s" % (w, "touch" if touch else "mouse"))
 
 
+def squadsbtn(b):
+    for how in ("direct", "nav"):
+        b.open("/", width=1440, theme="light", clear=True)
+        if how == "direct":
+            b.open("/squads")
+        else:
+            b.click("#nav-squads")
+        b.settle(8 if how == "direct" else 1.5)
+        print(how, b.js("location.pathname"), b.js("['inbox-open','triage-open','requests-toggle','needs'].map(i=>{var n=document.getElementById(i);"
+                        "return [i, n?n.hidden:null, n?getComputedStyle(n).display:null, n?__qa.shown(n):null]})"))
+        b.shot("probe-squads-btn-%s" % how)
+
+
 def allproj(b):
     b.open("/", width=1440, theme="light", clear=True)
     b.js("var s=document.getElementById('project');s.value='';"
