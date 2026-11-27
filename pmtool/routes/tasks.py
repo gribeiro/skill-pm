@@ -102,18 +102,18 @@ def apply_edit(conn, project, slug, body, extra=None):
     returns the task."""
     require_task(conn, project, slug)
 
-    def board_edit(changes):
+    def board_edit(conn, tid, changes):
         # "fields" (new values) for older consumers; "changes" in the
         # {field: {old, new}} shape of the CLI's update events.
         data = {"source": "local-board",
                 "fields": {k: c["new"] for k, c in changes.items()},
                 "changes": changes}
         data.update(extra or {})
-        return data
+        db._log(conn, project, "board_edit", tid, data)
 
     try:
         after = db.update_task(conn, project, slug,
-                               also_log=("board_edit", board_edit), **body)
+                               on_change=board_edit, **body)
     except KeyError as e:
         # The task exists (checked above), so this is a bad value such as
         # an unknown sprint: the request is at fault.

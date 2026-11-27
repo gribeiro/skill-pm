@@ -798,11 +798,11 @@ def list_tasks(conn, project=None, status=None, labels=None):
     return out
 
 
-def update_task(conn, project, slug, also_log=None, **fields):
+def update_task(conn, project, slug, on_change=None, **fields):
     """Change a task's fields and log its status/update event.
-    ``also_log``: ``(kind, data_fn)``, a second event written in the same
-    transaction (only when something changed): ``data_fn(changes)`` gets
-    ``{field: {old, new}}`` and returns its data."""
+    ``on_change(conn, task_id, changes)``: called inside the same
+    transaction when something changed (``changes``: ``{field: {old,
+    new}}``), e.g. to log a second event that must commit with the edit."""
     unknown = set(fields) - set(TASK_FIELDS)
     if unknown:
         raise ValueError("unknown task field(s): %s"
@@ -858,8 +858,8 @@ def update_task(conn, project, slug, also_log=None, **fields):
             _log(conn, project, "status", tid, data)
         else:
             _log(conn, project, "update", tid, {"changes": changes})
-        if also_log is not None:
-            _log(conn, project, also_log[0], tid, also_log[1](changes))
+        if on_change is not None:
+            on_change(conn, tid, changes)
     return get_task(conn, project, slug)
 
 

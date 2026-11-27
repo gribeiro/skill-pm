@@ -921,9 +921,12 @@ def _status_all_data(ctx, archived=False):
                                  -p["counts"]["in_progress"], p["name"]))
     needs_you.sort(key=_needs_rank)
     escalations.sort(key=_needs_rank)
-    return {"all": True, "order": list(STATUS_ORDER), "totals": totals,
-            "needs_you": needs_you, "escalations": escalations,
-            "projects": projects, "quiet": quiet, "archived": n_archived}
+    out = {"all": True, "order": list(STATUS_ORDER), "totals": totals,
+           "needs_you": needs_you, "escalations": escalations,
+           "projects": projects, "quiet": quiet}
+    if n_archived:
+        out["archived"] = n_archived  # done tasks left out of the counts
+    return out
 
 
 def _fmt_counts(c):
@@ -959,7 +962,7 @@ def _cmd_status_all(ctx, args):
                                            len(p["ready"])))
     if data["quiet"]:
         lines.append("Quiet: " + ", ".join(data["quiet"]))
-    if data["archived"] and not getattr(args, "archived", False):
+    if data.get("archived") and not getattr(args, "archived", False):
         n = data["archived"]
         lines.append("Archived: %d done task%s left out (pm status --all "
                      "--archived counts them)" % (n, "" if n == 1 else "s"))
