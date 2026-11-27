@@ -41,7 +41,8 @@ def list_tasks(req):
     return data
 
 
-@route("GET", "tasks/<project>/<slug>", query="events=", doc="""task + its
+@route("GET", "tasks/<project>/<slug>", query="events=", doc="""task (with
+       ``archived``, as POST answers too) + its
        newest ``events`` (default 20, max 200; larger is clamped),
        ``events_more`` (true if older ones exist), ``runs``
        (``runs.list_runs``, oldest first) and ``run_summary``
@@ -113,7 +114,7 @@ def edit_task(req):
        ``field``; unknown project -> 404""")
 def create_task(req):
     """What ``pm task add`` does, from the board."""
-    task = _create(req)
+    task = archive.mark(req.conn, [_create(req)])[0]  # always false
     return 201, task, {"Location": "/api/tasks/%s/%s" % (
         urllib.parse.quote(task["project"], safe=""),
         urllib.parse.quote(task["slug"], safe=""))}
