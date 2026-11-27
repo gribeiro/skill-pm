@@ -8,7 +8,7 @@
 //     G then N, and a "Go to Insights" command-menu entry;
 //   - picks the sprints: the last 3, the last 6 or all closed sprints (closed
 //     ones whatever the board's Show closed choice: an open sprint's numbers
-//     are still moving), remembered for the tab;
+//     are still moving), kept while the page is open;
 //   - loads once per project and range, and again only when a poll brings a
 //     sprint_close event (no polling of its own); polls re-render nothing
 //     unless the data changed, so focus and open tables survive them;
@@ -22,30 +22,16 @@ import { registerCommand } from "/cmdk.js";
 import { goKey } from "/go-keys.js";
 import { announce } from "/keys.js";
 import { hideTip } from "/insights-charts.js";
-import { GROUPS, breakdownPanel, kpis, panels } from "/insights-view.js";
+import { breakdownPanel, kpis, panels } from "/insights-view.js";
 
 pageRoute("insights", "/insights");
 
 var RANGES = [["3", "Last 3"], ["6", "Last 6"], ["all", "All"]];
-var STORE = "pm.insights";
 var view, head, sub, rangeBar, kpiBox, grid, status, notes, link, factsLink;
 var data = null, dataKey = null, inflight = null, failed = null;
 var wasOn = false, drawn = null, observer = null;
-var prefs = readPrefs();
-
-function readPrefs() {
-  var p = { range: "all", by: "label" };
-  try {
-    var s = JSON.parse(window.sessionStorage.getItem(STORE) || "{}");
-    if (RANGES.some(function (r) { return r[0] === s.range; })) p.range = s.range;
-    if (GROUPS.some(function (g) { return g[0] === s.by; })) p.by = s.by;
-  } catch (e) { /* storage blocked: defaults */ }
-  return p;
-}
-
-function savePrefs() {
-  try { window.sessionStorage.setItem(STORE, JSON.stringify(prefs)); } catch (e) { /* not kept */ }
-}
+// The range and grouping last picked, for this page load.
+var prefs = { range: "all", by: "label" };
 
 // ------------------------------------------------------------ the page frame
 
@@ -101,7 +87,6 @@ function build() {
 function setRange(r) {
   if (r === prefs.range) return;
   prefs.range = r;
-  savePrefs();
   Array.prototype.forEach.call(rangeBar.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.range === r)); });
   load();
 }
@@ -109,7 +94,6 @@ function setRange(r) {
 function setBy(by) {
   if (by === prefs.by || !data) return;
   prefs.by = by;
-  savePrefs();
   var old = grid.querySelector('[data-chart="breakdown"]');
   var fresh = breakdownPanel(data, by, setBy);
   old.replaceWith(fresh);

@@ -1,5 +1,5 @@
 // PM local board: the Insights page's charts, inline SVG built with DOM calls
-// (the burn-up's approach: no library, no innerHTML), drawn at the box's real
+// (the burn-up's approach: no library, no HTML strings), drawn at the box's real
 // width so text and markers keep their size. Every chart is a panel with a
 // one-sentence finding, the figure (or the numbers when there are too few
 // values to chart, insights-geom.js CHART_MIN), and a "Show table" button for
