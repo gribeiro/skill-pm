@@ -152,6 +152,22 @@ class Formats(unittest.TestCase):
                 self.check("use " + key + " now", key, "use [masked] now")
                 self.assertTrue(text_mask.kinds(key))
 
+    def test_whsec_base64(self):
+        # qa-bug-whsec-base64-secret-partly-kept: Svix-format webhook
+        # secrets are base64 (+ / and = padding), masked whole
+        s = rand("svix", 32, B64)
+        for sec in ("wh" + "sec_" + s[:3] + "/" + s[3:],
+                    "wh" + "sec_" + s[:5] + "+" + s[5:20] + "/" + s[20:],
+                    "wh" + "sec_+" + s[:30] + "=",
+                    "wh" + "sec_" + s[:39] + "=="):
+            with self.subTest(sec=sec):
+                self.check("SIGNING " + sec + " end", sec,
+                           "SIGNING [masked] end")
+        # a path after the prefix is not a secret
+        for t in ("whsec_/docs/webhooks/verifying-payloads-with-svix",
+                  "whsec_rotation_policy_doc/v2"):
+            self.assertEqual(text_mask.mask_text(t), t)
+
     def test_two_key_lines_alone(self):
         a, b = pem_body("pair", 2)
         for text in ("%s\n%s" % (a, b), "%s\n%s\n" % (a, b),
