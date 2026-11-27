@@ -168,7 +168,7 @@ function patchTasks(plan) {
   return Promise.all(plan.map(function (x) {
     if (x.gone) return { x: x, data: null };
     var path = "/api/tasks/" + enc(x.project) + "/" + enc(x.slug) +
-               (x.id === open && limit ? "?events=" + limit : "");
+               (x.id === open && limit ? "?events=" + limit + (ui.quietSkip ? ui.quietSkip() : "") : "");
     return api("GET", path).then(function (data) { return { x: x, data: data }; }, function (err) {
       if (err.status === 404 && /^no task /.test(err.message)) return { x: x, data: null };
       throw err;

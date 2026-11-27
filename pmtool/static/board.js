@@ -201,6 +201,14 @@ function laneShell(l, g) {
   return shells[key];
 }
 
+// Expand (or collapse) the Done lane, as its "Show N more" button does:
+// archive.js expands it when archived tasks are shown, as they sort last.
+export function expandDone(on) {
+  if (doneExpanded === on) return;
+  doneExpanded = on;
+  try { window.sessionStorage.setItem(DONE_KEY, on ? "1" : ""); } catch (e) { /* ignore */ }
+}
+
 var more = null;
 function moreButton(hidden) {
   if (!more) {
@@ -208,8 +216,7 @@ function moreButton(hidden) {
     more.type = "button";
     more.id = MORE_ID;
     more.addEventListener("click", function () {
-      doneExpanded = !doneExpanded;
-      try { window.sessionStorage.setItem(DONE_KEY, doneExpanded ? "1" : ""); } catch (e) { /* ignore */ }
+      expandDone(!doneExpanded);
       render();
     });
   }

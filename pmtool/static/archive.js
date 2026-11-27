@@ -10,7 +10,8 @@
 //     Show button. A task both archived and in a closed sprint is counted
 //     once, under closed sprints (that's what hides it first); once closed
 //     sprints are shown it counts as archived.
-//   - "Show" (archived) lasts for the browser tab's session, not persisted.
+//   - "Show" (archived) lasts for the browser tab's session, not persisted,
+//     and expands the Done lane (archived tasks sort last, past its cap);
 //   - a search gets an "Include archived" checkbox while the box has text
 //     and archived tasks are in scope, so an old task can be found;
 //   - a closed sprint picked in the Sprint picker shows all of its tasks,
@@ -19,6 +20,7 @@
 // Counts elsewhere (sprint strip, squads, stats, burn-up) count history and
 // include archived tasks.
 import { $, ALL, SPRINT_PREFIX, el, feature, sprintMatch, state, ui } from "/core.js";
+import { expandDone } from "/board.js";
 import { setShowClosed } from "/closed.js";
 import { filters, taskMatches } from "/filter.js";
 import { announce } from "/keys.js";
@@ -136,6 +138,9 @@ function setShown(on) {
     if (on) window.sessionStorage.setItem(KEY, "1");
     else window.sessionStorage.removeItem(KEY);
   } catch (e) { /* blocked storage: this page only */ }
+  // Archived tasks are done longest ago, so they sort last: past the Done
+  // lane's "Show N more" cap unless the lane is expanded.
+  if (on) expandDone(true);
   ui.render();
   announce(on ? "Showing " + plural(n, "archived task", "archived tasks") : "Archived tasks hidden");
 }

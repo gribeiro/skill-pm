@@ -4,7 +4,9 @@
 // Its first 50 events come from one /api/events?limit=50 fetch per project;
 // after that it only takes what core.js's poll hands to onEvents(). Quiet
 // kinds (eventKind(k, { quiet: true })) never show: the server skips them
-// (ui.quietKinds, from feed-quiet.js).
+// (ui.quietKinds, from feed-quiet.js). A kind's feed(data, ev) returning
+// false leaves that one event out of the feed only (one row per relation,
+// no request bookkeeping rows); the task sheet still lists it.
 import {
   $, ALL, LANE_LABEL, ago, api, el, enc, eventKindSpec, feature, findTask, state, ui, when
 } from "/core.js";
@@ -260,11 +262,18 @@ var loadedFor = null;  // project the first page was fetched for
 var rows = {};         // event id -> {sig, li}
 var openTask = null;   // detail.js openDetail, set by bindFeed
 
+// Whether `ev` gets a feed row: not a quiet kind, and its kind's feed()
+// (if any) says yes.
+export function inFeed(ev) {
+  var spec = eventKindSpec(ev.kind);
+  if (spec && spec.quiet) return false;
+  return !(spec && spec.feed) || !!spec.feed(ev.data || {}, ev);
+}
+
 function merge(events) {
   var seen = {};
   items = events.concat(items).filter(function (ev) {
-    var spec = eventKindSpec(ev.kind);
-    if (seen[ev.id] || (spec && spec.quiet)) return false;
+    if (seen[ev.id] || !inFeed(ev)) return false;
     seen[ev.id] = true;
     return true;
   }).sort(function (a, b) { return b.id - a.id; }).slice(0, LIMIT);

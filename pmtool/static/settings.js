@@ -16,14 +16,12 @@
 // place without losing focus or typed text.
 import { ALL, el, enc, feature, go, state } from "/core.js";
 import { registerCommand } from "/cmdk.js";
-import { typing } from "/keys.js";
+import { goKey } from "/go-keys.js";
 
 var SECTIONS = [];
 var view = null, nav = null, body = null, gear = null;
 var shown = null;        // id of the section on screen
 var focusNext = false;   // move focus to the section heading after a navigation
-var chordAt = 0;         // when G was pressed (G then S opens Settings)
-var CHORD_MS = 1500;
 
 // spec: {id, title, order, keywords?, build(box), show?(box), render?(box)}.
 export function settingsSection(spec) {
@@ -161,24 +159,8 @@ export function openSettings(id) {
   go(settingsUrl(id || ""));
 }
 
-function dialogOpen() { return !!document.querySelector("dialog[open]"); }
-
-// G then S (within CHORD_MS), when not typing and no dialog is open. In the
-// capture phase, so the S doesn't also reach a card's quick-edit keys.
-function onKey(e) {
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (typing(e.target) || typing(document.activeElement) || dialogOpen()) { chordAt = 0; return; }
-  var k = (e.key || "").toLowerCase();
-  if (k === "g" && !e.shiftKey) { chordAt = Date.now(); return; }
-  if (k === "s" && chordAt && Date.now() - chordAt <= CHORD_MS) {
-    chordAt = 0;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    openSettings(state.view === "settings" ? state.section : "");
-    return;
-  }
-  if (k !== "shift") chordAt = 0;
-}
+// G then S (go-keys.js has the rule every G key follows).
+goKey("s", "Settings", function () { openSettings(state.view === "settings" ? state.section : ""); });
 
 export function bindSettings() {
   buildGear();
@@ -189,7 +171,6 @@ export function bindSettings() {
     var a = e.target.closest ? e.target.closest("a[data-route]") : null;
     if (a && /^\/settings(\/|$)/.test(a.pathname)) focusNext = a !== gear || state.view !== "settings";
   }, true);
-  window.addEventListener("keydown", onKey, true);
   // Before the first poll: show the page shell at once on /settings.
   if (/^\/+settings(\/|$)/.test(window.location.pathname)) document.documentElement.classList.add("view-settings");
 }

@@ -13,7 +13,7 @@
 //     bookmark brings back exactly what was on screen.
 // views-menu.js has the Views menu; favourites.js the stars.
 import { ALL, LANES, NO_SPRINT, OWNERS, PRIORITIES, SPRINT_PREFIX, api, enc, eventKind, feature,
-  showNotice, state, ui } from "/core.js";
+  parseRoute, showNotice, state, ui } from "/core.js";
 import { fallbackSprint } from "/closed.js";
 import { DEFAULTS, FIELDS, getDisplay, holdDisplay, normalize, releaseDisplay,
   storedDisplay } from "/display.js";
@@ -316,8 +316,9 @@ function syncUrl() {
   }
 }
 
-// The URL's view, once the project's tasks and sprints are in.
-function boot() {
+// The URL's view, once the project's tasks and sprints are in, and again on
+// back/forward (`pop`: then "All tasks" with no d= is applied too).
+function boot(pop) {
   var p = new URLSearchParams(window.location.search), name = p.get("view");
   var m = /[?&]d=([^&]*)/.exec(window.location.search), raw = m ? m[1] : null;
   var v = name ? byName(name) : ALL_VIEW;
@@ -326,7 +327,7 @@ function boot() {
   if (!v) { showNotice("No view named “" + name + "” in this project. Showing All tasks."); v = ALL_VIEW; }
   base = v.id;
   if (raw === null) {
-    if (v !== ALL_VIEW) setLive(resolve(v), !!(v.definition && v.definition.display));
+    if (pop || v !== ALL_VIEW) setLive(resolve(v), !!(v.definition && v.definition.display));
   } else {
     var r = resolve(v), f = liveState();
     r.q = f.q; r.pri = f.pri; r.owner = f.owner; r.label = f.label; // the URL's own filters
@@ -358,13 +359,25 @@ function onEvents(events) {
   if ((events || []).some(function (e) { return /^view_/.test(e.kind || "") && e.project === state.project; })) loadViews();
 }
 
+function urlProject() {
+  var m = /[?&]project=([^&]*)/.exec(window.location.search);
+  try { return m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : null; } catch (e) { return null; }
+}
+
 function bindViews() {
   // Start on the URL's (or the last) project's list before the first render.
-  var m = /[?&]project=([^&]*)/.exec(window.location.search), p = null;
-  try { p = m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : window.localStorage.getItem("pm-local-board:project"); } catch (e) { p = null; }
+  var p = urlProject();
+  try { p = p || window.localStorage.getItem("pm-local-board:project"); } catch (e) { p = null; }
   if (p) loadViews(p);
   var inner = ui.withFilters;
   ui.withFilters = function (search) { return withView(inner ? inner(search) : search); };
+  // Back/forward: the entry's view. filter.js (order 70) has set the entry's
+  // filters already; app.js's applyRoute() renders after this.
+  window.addEventListener("popstate", function () {
+    var p = urlProject();
+    if (!booted || parseRoute().view !== "board" || (p && p !== state.project)) return;
+    boot(true);
+  });
 }
 
 feature({ name: "views", order: 300, bind: bindViews, render: render, onEvents: onEvents });

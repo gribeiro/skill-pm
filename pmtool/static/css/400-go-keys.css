@@ -1,0 +1,9 @@
+/* The hint after G (go-keys.js): the toast's look (003-overlays.css: --card,
+   a --border-hover outline, --radius, elevation 3), top centre so it never
+   sits on the undo toast or the selection bar. It only shows; it takes no
+   pointer events. */
+/* contrast: fg on card text: the G hint */
+/* contrast: muted on card ui: the G hint's outline */
+.go-hint { position: fixed; z-index: var(--z-toast); top: var(--space-4); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 2 * var(--space-4)); box-sizing: border-box; padding: var(--space-1-5) var(--space-3); background: var(--card); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--shadow-3); font-size: var(--text-sm); pointer-events: none; }
+.go-hint[hidden] { display: none; }
+.go-hint kbd { margin-inline-start: var(--space-1); }
