@@ -1,7 +1,9 @@
-// PM local board: the sprint strip's burn-up graph. GET /api/burnup (the
-// `pm stats --burnup` series, worked out in pmtool/burnup.py) gives, per
-// point in time, the tasks in the sprint (scope), those ever started and
-// those done; this module draws it as inline SVG built with DOM calls.
+// PM local board: the sprint strip's burn-up graph, the board module of the
+// built-in plugin `burnup` (served as /x/burnup/burnup.js). GET
+// /api/x/burnup (the `pm stats --burnup` series, worked out in
+// pmtool/burnup.py) gives, per point in time, the tasks in the sprint
+// (scope), those ever started and those done; this module draws it as
+// inline SVG built with DOM calls.
 // Fetching: once per project + sprint, then again only when a poll brings
 // task or sprint events for an open sprint, or (an open sprint's x-axis
 // moves on) when a step's worth of time has passed at a render. A closed
@@ -9,8 +11,10 @@
 // unless the series or the open/closed choice changed, and the old graph
 // stays up while a refetch is in flight, so polls don't flicker.
 // The section folds to its one-line summary (remembered per browser).
-// sprint.js calls renderBurnup(); app.js passes each poll's events to onEvents().
-import { $, api, el, enc, feature, state } from "/core.js";
+// mount(board) registers renderBurnup() as a board.sprintStrip() hook (run
+// after each render of the sprint strip) and onEvents() as board.onEvents();
+// unmounting hides the section (the plugin was disabled or is gone).
+import { $, el, state } from "/core.js";
 import { duration } from "/runs.js";
 
 var SVG = "http://www.w3.org/2000/svg";
@@ -25,6 +29,7 @@ var SERIES = [
 ];
 var IDEAL = { key: "ideal", label: "Ideal", dash: "1 5" };
 
+var board = null;     // the plugin board API, while mounted
 var want = null;      // {key, project, sprint, status} the strip shows
 var data = null, dataKey = null, fetchedAt = 0;
 var inflight = null, again = false;
@@ -70,7 +75,7 @@ export function renderBurnup(sprint, inSquad) {
   draw();
 }
 
-// app.js hook: the events of one poll. A closed sprint ignores them.
+// board.onEvents hook: the events of one poll. A closed sprint ignores them.
 export function onEvents(events) {
   if (!want || want.status === "closed") return;
   if (events.some(function (e) { return KINDS.test(e.kind || ""); })) load();
@@ -78,12 +83,13 @@ export function onEvents(events) {
 
 function load() {
   if (inflight) { again = true; return; }
+  if (!board) return;
   var w = want;
-  inflight = api("GET", "/api/burnup?project=" + enc(w.project) + "&sprint=" + enc(w.sprint))
+  inflight = board.api("GET", "?project=" + board.enc(w.project) + "&sprint=" + board.enc(w.sprint))
     .then(function (d) { return d; }, function () { return null; })
     .then(function (d) {
       fetchedAt = Date.now(); // a failure waits for the next event or step too
-      if (!want || want.key !== w.key) return;
+      if (!board || !want || want.key !== w.key) return;
       failed = d ? null : w.key;
       if (!d) { draw(); return; }
       data = d;
@@ -217,13 +223,31 @@ function table(d) {
   return t;
 }
 
-export function bindBurnup() {
-  $("burnup-toggle").addEventListener("click", function () {
-    open = !open;
-    writeOpen(open);
-    draw();
-  });
+function onToggle() {
+  open = !open;
+  writeOpen(open);
+  draw();
 }
 
-// The burn-up graph: its fold toggle, and each poll's events after the above.
-feature({ name: "burnup", order: 140, bind: bindBurnup, onEvents: onEvents });
+// The fold toggle; returns a function that removes its listener.
+export function bindBurnup() {
+  var toggle = $("burnup-toggle");
+  toggle.addEventListener("click", onToggle);
+  return function () { toggle.removeEventListener("click", onToggle); };
+}
+
+// The burn-up graph: its fold toggle, the sprint strip hook and each poll's
+// events. Unmounting hides the section and forgets what was shown.
+export function mount(b) {
+  board = b;
+  var unbind = bindBurnup();
+  board.sprintStrip(renderBurnup);
+  board.onEvents(onEvents);
+  return function unmount() {
+    unbind();
+    board = null;
+    want = data = dataKey = failed = drawn = null;
+    again = false;
+    $("burnup").hidden = true;
+  };
+}

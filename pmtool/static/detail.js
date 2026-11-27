@@ -7,7 +7,6 @@ import { ESCALATION_TITLE, needsReason, reasonKey } from "/needs.js";
 import { isAlert, sentence } from "/feed.js";
 import { isRunEvent, showRuns } from "/runs.js";
 import { renderDeps } from "/deps.js";
-import { renderCode } from "/code.js";
 import { bindLabels, renderLabels } from "/labels.js";
 
 var dialog = $("detail");
@@ -168,7 +167,6 @@ export function renderDetail() {
   }
 
   renderDeps(t, openChained);
-  renderCode(t);
   renderLabels(t);
 
   // Status, owner and (when its select shows) sprint are edited above.

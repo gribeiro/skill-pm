@@ -85,7 +85,8 @@ export function renderClosed(empty) {
           ", which " + (n === 1 ? "is" : "are") + " hidden. Nothing was deleted.");
 }
 
-function setShowClosed(on) {
+// Also archive.js (the Done lane note's Show).
+export function setShowClosed(on) {
   state.showClosed = on;
   save(on);
   // Hiding the selected closed sprint: back to the active one, else all.

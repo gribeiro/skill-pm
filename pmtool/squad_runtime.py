@@ -10,7 +10,11 @@ flags, run history) lives in ``<state>/squads/<project>/<name>.json``,
 where ``<state>`` is ``$PM_HOME`` if set, else the DB's directory.
 
 The ``claude`` executable is ``$PM_CLAUDE_BIN`` (default ``claude``), so
-tests can run a fake one.
+tests can run a fake one. It runs under :mod:`pmtool.worker_wrap`, which
+writes the run's exit record (``exit_file`` in the state); the squad's
+``lead_pid`` is the wrapper's, which leads the process group. Liveness
+(:func:`lead_check`) is True, False or None (``ps`` failed: unknown, never
+taken as dead).
 """
 
 import json
@@ -19,13 +23,36 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import uuid
 
 from pmtool import cli, db, squads
 
 DEFAULT_MAX_TURNS = 400
-DEFAULT_RESUME_MESSAGE = "Continue: run pm recover --squad {name} and keep going"
+DEFAULT_RESUME_MESSAGE = ("Continue: run pm recover --squad {name} and keep "
+                          "going. Don't end your turn while a worker is "
+                          "running.")
+# Added to the lead's system prompt on every launch and resume (also a
+# resume with its own --message): a headless lead that ends its turn kills
+# its background workers.
+LEAD_RULES = (
+    "You are a headless squad lead (squad {name}). Never end your turn "
+    "while one of your workers (a background agent) is running: ending it "
+    "kills the worker and leaves its task in progress with uncommitted "
+    "work. Wait for each worker's completion notification, review it and "
+    "merge it, and finish only when nothing of yours is running and "
+    "nothing is ready. Before finishing, run `pm squad show {name} --json` "
+    "and confirm no task of your squad is in progress (`rollup.in_progress` "
+    "is empty).")
+# Resume message when the lead stopped with tasks in progress.
+CUT_OFF_MESSAGE = (
+    "Your previous turn ended while {tasks} {were} in progress, so {its} "
+    "worker was probably cut off. Run pm recover --squad {name}; for each "
+    "of those tasks check its worktree for uncommitted work, keep it, and "
+    "restart its worker in that worktree (tell the worker to continue from "
+    "what is there). Then keep going, and don't end your turn while a "
+    "worker is running.")
 STOP_GRACE = 10.0       # seconds to wait after SIGINT before SIGTERM
 TERM_GRACE = 5.0        # seconds to wait after SIGTERM before SIGKILL
 TAIL_BYTES = 2 * 1024 * 1024
@@ -112,16 +139,34 @@ def log_paths(project, name, sid):
 
 # ---------------------------------------------------------------- processes
 
-def cmdline(pid):
-    """The process's command line (``ps -o command=``), or None."""
+PS_TIMEOUT = 10        # seconds before a `ps` call counts as "couldn't check"
+
+
+def ps_command(pid):
+    """``(state, cmd)`` for ``pid`` from ``ps -o command=``: ``("ok",
+    cmd)``; ``("gone", None)`` when ``ps`` ran and listed no such process;
+    ``("unknown", None)`` when ``ps`` could not be run or timed out (a
+    loaded machine: it can't fork, or it is too slow), which says nothing
+    about the process."""
     try:
         r = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           text=True, timeout=10)
+                           text=True, timeout=PS_TIMEOUT)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    out = r.stdout.strip()
-    return out or None
+        return "unknown", None
+    out = (r.stdout or "").strip()
+    if out:
+        return "ok", out
+    # ps exits 1 with no output for a pid it doesn't list; anything else
+    # (a crash, a signal) is not an answer.
+    return ("gone", None) if r.returncode == 1 else ("unknown", None)
+
+
+def cmdline(pid):
+    """The process's command line (``ps -o command=``), or None (no such
+    process, or ``ps`` failed: see :func:`ps_command` to tell them
+    apart)."""
+    return ps_command(pid)[1]
 
 
 def _reap(pid):
@@ -162,9 +207,83 @@ def is_claude(pid):
     return bool(cmd) and "claude" in cmd and "<defunct>" not in cmd
 
 
-def lead_alive(pid):
-    """The pid exists and runs something called claude (guards pid reuse)."""
-    return pid_exists(pid) and is_claude(pid)
+WRAP_MARK = "worker_wrap"
+
+
+def is_lead_cmd(cmd, wrapped):
+    """Whether command line ``cmd`` is a lead: its wrapper
+    (:mod:`pmtool.worker_wrap`) for a wrapped lead, else something called
+    claude (a lead started before leads were wrapped)."""
+    mark = WRAP_MARK if wrapped else "claude"
+    return bool(cmd) and mark in cmd and "<defunct>" not in cmd
+
+
+def lead_check(pid, exit_file=None):
+    """Whether lead ``pid`` is running: True, False, or None when that
+    could not be checked (``ps`` failed or timed out).
+
+    Dead means a positive answer: the exit record ``exit_file`` (written
+    by the wrapper when the lead ends) exists, the pid does not exist, or
+    ``ps`` lists it running something else (pid reuse) or as a zombie. A
+    lead with an ``exit_file`` is wrapped: its pid is the wrapper's.
+    """
+    if not pid:
+        return False
+    if exit_file and os.path.exists(exit_file):
+        pid_exists(pid)                 # reap the wrapper if it is ours
+        return False
+    if not pid_exists(pid):
+        return False
+    state, cmd = ps_command(pid)
+    if state == "unknown":
+        return None
+    return state == "ok" and is_lead_cmd(cmd, bool(exit_file))
+
+
+def lead_alive(pid, exit_file=None, unknown=True):
+    """The pid exists and runs a lead (guards pid reuse); see
+    :func:`lead_check`. When that can't be checked, returns ``unknown``
+    (default True: a busy machine must not make a live lead look dead)."""
+    alive = lead_check(pid, exit_file)
+    return unknown if alive is None else alive
+
+
+def lead_exit_file(sq, st=None):
+    """The exit record path of squad ``sq``'s current lead run, or None
+    (never launched, or launched before leads were wrapped). ``st`` is
+    its state file (read when not given; needs ``sq["project"]``)."""
+    if st is None:
+        if not sq.get("project") or not sq.get("name"):
+            return None
+        st = read_state(sq["project"], sq["name"])
+    if st.get("exit_file") and st.get("pid") == sq.get("lead_pid"):
+        return st["exit_file"]
+    return None
+
+
+def exit_record(path):
+    """The wrapper's exit record at ``path``: ``{returncode, signal,
+    signals_received, ended, error}``, or ``{}``."""
+    return read_json(path) if path else {}
+
+
+def exit_text(ex):
+    """One line for an exit record, e.g. ``exit status 0`` or ``killed by
+    signal SIGTERM (after SIGINT)``; None for no record."""
+    if not ex or (ex.get("returncode") is None and not ex.get("signal")):
+        return None
+    if ex.get("error"):
+        line = "exit status %s: %s" % (ex.get("returncode"), ex["error"])
+    elif ex.get("signal"):
+        line = "killed by signal %s" % ex["signal"]
+    else:
+        line = "exit status %s" % ex.get("returncode")
+    got = [s for s in ex.get("signals_received") or [] if s]
+    if got:
+        line += " (after %s)" % ", ".join(got)
+    if ex.get("ended"):
+        line += " at %s" % ex["ended"]
+    return line
 
 
 def _wait_gone(pid, seconds):
@@ -463,8 +582,17 @@ def allow_list(trust="broad", test_cmd=None, extra=()):
     return out
 
 
+def cut_off_message(name, slugs):
+    """The resume message for a lead that stopped with ``slugs`` in
+    progress (see :data:`CUT_OFF_MESSAGE`)."""
+    one = len(slugs) == 1
+    return CUT_OFF_MESSAGE.format(
+        name=name, tasks=("task " if one else "tasks ") + ", ".join(slugs),
+        were="was" if one else "were", its="its" if one else "each one's")
+
+
 def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
-               resume=False):
+               resume=False, rules=None):
     argv = [claude_bin(), "-p", prompt]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     argv += ["--name", name, "--model", model,
@@ -472,6 +600,8 @@ def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
     if budget is not None:
         argv += ["--max-budget-usd",
                  ("%.4f" % budget).rstrip("0").rstrip(".")]
+    if rules:
+        argv += ["--append-system-prompt", rules]
     argv += ["--output-format", "stream-json", "--verbose",
              "--permission-mode", "dontAsk", "--strict-mcp-config",
              "--tools", ",".join(LEAD_TOOLS),
@@ -510,19 +640,32 @@ def _mark_exited(ctx, sq, st, kind="squad_exit", totals=None):
     data = {"squad": sq["name"], "session": sq.get("lead_session"),
             "pid": sq.get("lead_pid"), "result": result}
     data.update({k: totals[k] for k in EXIT_TOTALS})
+    ex = exit_record(lead_exit_file(sq, st))
+    if ex:
+        data["exit"] = {k: ex.get(k) for k in ("returncode", "signal",
+                                               "signals_received", "ended")}
     db.log_event(ctx.conn, ctx.project, kind, None, data)
     return result
 
 
+BUSY_TEXT = ("couldn't check whether squad %r's lead (pid %s) is still "
+             "running: ps failed or timed out (the machine may be busy)")
+
+
 def _refuse_if_running(ctx, sq):
     if sq["status"] == "running" and sq.get("lead_pid"):
-        if lead_alive(sq["lead_pid"]):
+        st = read_state(ctx.project, sq["name"])
+        alive = lead_check(sq["lead_pid"], lead_exit_file(sq, st))
+        if alive is None:
+            raise cli.PMError((BUSY_TEXT + "; nothing was started, try "
+                               "again") % (sq["name"], sq["lead_pid"]))
+        if alive:
             raise cli.PMError(
                 "squad %r is already running (pid %s, session %s); stop it "
                 "with `pm squad stop %s`" % (sq["name"], sq["lead_pid"],
                                              sq.get("lead_session"),
                                              sq["name"]))
-        _mark_exited(ctx, sq, read_state(ctx.project, sq["name"]))
+        _mark_exited(ctx, sq, st)
 
 
 def _env_dropped(name):
@@ -567,11 +710,29 @@ def _spawn(argv, cwd, log, err, env):
     return proc.pid
 
 
-def _run(ctx, sq, argv, sid, opts, kind, dry_run):
+def _exit_path(project, name, sid, n):
+    """Run ``n``'s exit record (a resumed session shares its logs, not
+    this)."""
+    return os.path.join(squad_dir(project), "%s-%s-%d.exit.json"
+                        % (name, sid, n))
+
+
+def budget_text(budget):
+    """``$2.5`` for a cap, ``none`` for an uncapped lead."""
+    if budget is None:
+        return "none"
+    return "$" + ("%.4f" % budget).rstrip("0").rstrip(".")
+
+
+def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=()):
     cwd = ctx.repo_root()
     log, err = log_paths(ctx.project, sq["name"], sid)
     info = {"squad": sq["name"], "session": sid, "argv": argv, "cwd": cwd,
-            "log": log, "err": err}
+            "log": log, "err": err, "budget": opts["budget"]}
+    if notes:
+        info["budget_note"] = " ".join(notes)
+    tail = ["budget: %s%s" % (budget_text(opts["budget"]),
+                              " (%s)" % info["budget_note"] if notes else "")]
     env, overrides, dropped = lead_env()
     if dry_run:
         info.update({"dry_run": True, "env": overrides,
@@ -581,20 +742,34 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run):
                                     for k, v in sorted(overrides.items()))]
         if dropped:
             lines.append("env dropped: " + ", ".join(dropped))
+        lines += tail
         if kind == "launch":
             info["note"] = ("dry run: --session-id (and the log name) is "
                             "made up for this preview; the real launch "
                             "generates a new one")
             lines.append("note: " + info["note"])
         return info, "\n".join(lines)
-    pid = _spawn(argv, cwd, log, err, env)
-    ts = db.now()
+    resolved = shutil.which(argv[0])
+    if resolved is None:
+        raise cli.PMError("claude executable %r not found (set PM_CLAUDE_BIN)"
+                          % argv[0])
     st = read_state(ctx.project, sq["name"])
     runs = st.get("runs") or []
-    runs.append({"kind": kind, "pid": pid, "started": ts})
+    # The lead runs under the wrapper, which records its exit code, signal
+    # and end time on disk whoever reaps it; the pid is the wrapper's (it
+    # leads the process group, so `pm squad stop` signals the group).
+    exit_file = _exit_path(ctx.project, sq["name"], sid, len(runs) + 1)
+    from pmtool import worker_runtime
+    wrap = [sys.executable, "-I", worker_runtime.WRAP, exit_file, "-", "--",
+            resolved] + argv[1:]
+    pid = _spawn(wrap, cwd, log, err, env)
+    ts = db.now()
+    runs.append({"kind": kind, "pid": pid, "started": ts,
+                 "exit_file": exit_file})
     st.update(opts)
     st.update({"session": sid, "pid": pid, "log": log, "err": err,
-               "cwd": cwd, "argv": argv, "started": ts, "runs": runs})
+               "cwd": cwd, "argv": argv, "started": ts, "runs": runs,
+               "exit_file": exit_file})
     write_state(ctx.project, sq["name"], st)
     squads.update_squad(ctx.conn, ctx.project, sq["name"], status="running",
                         lead_session=sid, lead_pid=pid)
@@ -602,9 +777,26 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run):
                  {"squad": sq["name"], "session": sid, "pid": pid,
                   "argv": argv, "cwd": cwd, "log": log})
     info["pid"] = pid
-    return info, "%s squad %s: pid %d, session %s\n  log: %s" % (
+    info["exit_file"] = exit_file
+    return info, "%s squad %s: pid %d, session %s\n  log: %s\n  %s" % (
         "launched" if kind == "launch" else "resumed", sq["name"], pid, sid,
-        log)
+        log, tail[0])
+
+
+def _budget(args, base):
+    """``(budget, notes)``: the cap for this run (None = uncapped) and
+    messages about it. ``--no-budget`` or ``--budget 0`` clears it; no
+    flag keeps the stored one (the launch's, or the last resume's)."""
+    if getattr(args, "no_budget", False):
+        return None, ["no cost cap"]
+    if args.budget is None:
+        return base.get("budget"), []
+    if args.budget < 0:
+        raise ValueError("--budget must be a positive amount in USD, or 0 "
+                         "(same as --no-budget) for no cap")
+    if args.budget == 0:
+        return None, ["--budget 0 means no cost cap, same as --no-budget"]
+    return args.budget, []
 
 
 def _opts(ctx, sq, args, base=None):
@@ -615,14 +807,12 @@ def _opts(ctx, sq, args, base=None):
     model = args.model or base.get("model") or sq["worker_model"]
     max_turns = args.max_turns if args.max_turns is not None else \
         base.get("max_turns", DEFAULT_MAX_TURNS)
-    budget = args.budget if args.budget is not None else base.get("budget")
     if max_turns < 1:
         raise ValueError("--max-turns must be at least 1")
-    if budget is not None and budget <= 0:
-        raise ValueError("--budget must be positive")
+    budget, notes = _budget(args, base)
     allowed = allow_list(trust, proj.get("test_cmd"), allow)
     return {"trust": trust, "allow": allow, "model": model,
-            "max_turns": max_turns, "budget": budget}, allowed
+            "max_turns": max_turns, "budget": budget}, allowed, notes
 
 
 # ---------------------------------------------------------------- commands
@@ -634,13 +824,14 @@ def cmd_launch(ctx, args):
         raise ValueError("no goal: pass --goal TEXT (the squad has none)")
     if not args.dry_run:
         _refuse_if_running(ctx, sq)
-    opts, allowed = _opts(ctx, sq, args)
+    opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
     sid = str(uuid.uuid4())
     argv = build_argv("/pm squad-lead %s: %s" % (sq["name"], goal), sid,
                       session_name(ctx.project, sq["name"]), opts["model"],
-                      opts["max_turns"], opts["budget"], allowed)
-    return _run(ctx, sq, argv, sid, opts, "launch", args.dry_run)
+                      opts["max_turns"], opts["budget"], allowed,
+                      rules=LEAD_RULES.format(name=sq["name"]))
+    return _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes)
 
 
 def cmd_resume(ctx, args):
@@ -652,19 +843,23 @@ def cmd_resume(ctx, args):
     if not args.dry_run:
         _refuse_if_running(ctx, sq)
     st = read_state(ctx.project, sq["name"])
-    opts, allowed = _opts(ctx, sq, args, base=st)
+    opts, allowed, notes = _opts(ctx, sq, args, base=st)
     msg = ((args.message or "").strip()
            or DEFAULT_RESUME_MESSAGE.format(name=sq["name"]))
     argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
                       opts["model"], opts["max_turns"], opts["budget"],
-                      allowed, resume=True)
-    return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run)
+                      allowed, resume=True,
+                      rules=LEAD_RULES.format(name=sq["name"]))
+    return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes)
 
 
 def _squad_row(ctx, sq):
     st = read_state(ctx.project, sq["name"])
     pid = sq.get("lead_pid")
-    alive = squads.lead_running(sq)
+    # A check that couldn't run (ps failed under load) keeps the last
+    # known state and is retried next time; only a positive answer or an
+    # exit record marks the lead stopped.
+    alive, known = squads.lead_check(sq, st=st)
     log = lead_log(ctx.project, sq, st)
     totals = session_totals(log)
     status = sq["status"]
@@ -673,10 +868,18 @@ def _squad_row(ctx, sq):
         _mark_exited(ctx, sq, dict(st, log=log), totals=totals)
         status, exited = "stopped", True
     runs = st.get("runs")
+    exit_file = lead_exit_file(sq, st)
+    ex = exit_record(exit_file) if not alive else {}
     row = {"name": sq["name"], "status": status, "pid": pid,
-           "alive": alive, "session": sq.get("lead_session"), "log": log,
+           "alive": alive,
+           "liveness": "unknown" if not known else
+                       ("alive" if alive else "dead"),
+           "session": sq.get("lead_session"), "log": log,
            "model": st.get("model"), "started": st.get("started"),
-           "runs": len(runs) if isinstance(runs, list) else None}
+           "runs": len(runs) if isinstance(runs, list) else None,
+           "budget": st.get("budget"), "exit_file": exit_file,
+           "exit_code": ex.get("returncode"), "exit_signal": ex.get("signal"),
+           "ended": ex.get("ended"), "exit": exit_text(ex)}
     row.update(totals)
     row["exited_now"] = exited
     return row
@@ -685,11 +888,20 @@ def _squad_row(ctx, sq):
 def fmt_row(r):
     bits = [r["status"]]
     if r["pid"]:
-        bits.append("pid %s %s" % (r["pid"], "alive" if r["alive"]
-                                   else "dead"))
+        if r.get("liveness") == "unknown":
+            bits.append("pid %s unknown (ps failed; kept as %s, checked "
+                        "again next time)" % (r["pid"], "alive" if r["alive"]
+                                              else "dead"))
+        else:
+            bits.append("pid %s %s" % (r["pid"], "alive" if r["alive"]
+                                       else "dead"))
     if r["session"]:
         bits.append("session " + r["session"])
     line = "%s  (%s)" % (r["name"], "; ".join(bits))
+    if r["session"]:
+        line += "\n  budget: " + budget_text(r.get("budget"))
+    if r.get("exit"):
+        line += "\n  exit: " + r["exit"]
     res = r["last"]
     if res:
         extra = ["%d result%s" % (r["segments"],
@@ -737,17 +949,28 @@ def cmd_stop(ctx, args):
     pid = sq.get("lead_pid")
     st = read_state(ctx.project, sq["name"])
     out = {"squad": sq["name"], "pid": pid, "signals": []}
-    if not pid or not pid_exists(pid):
+    exit_file = lead_exit_file(sq, st)
+    state, cmd = ("gone", None)
+    if pid and pid_exists(pid) and not (exit_file
+                                        and os.path.exists(exit_file)):
+        state, cmd = ps_command(pid)
+    if state == "gone":
         out["result"] = _mark_exited(ctx, sq, st, kind="squad_stop")
         out["was_running"] = False
         return out, "squad %s was not running; marked stopped" % sq["name"]
-    cmd = cmdline(pid)
-    if not cmd or "claude" not in cmd:
+    if state == "unknown":
+        raise cli.PMError((BUSY_TEXT + "; nothing was signalled, try again")
+                          % (sq["name"], pid))
+    if not is_lead_cmd(cmd, bool(exit_file)):
         raise cli.PMError("refusing to signal pid %s: its command line is "
-                          "not claude (%r); clear it with `pm squad update "
+                          "not %s (%r); clear it with `pm squad update "
                           "%s --clear-lead --status stopped`"
-                          % (pid, cmd, sq["name"]))
-    gone, out["signals"] = terminate(pid)
+                          % (pid, "the lead's wrapper" if exit_file
+                             else "claude", cmd, sq["name"]))
+    # A wrapped lead leads its process group: signal the group, so claude
+    # gets it (the wrapper only notes it and waits).
+    gone, out["signals"] = terminate(
+        pid, kill=os.killpg if exit_file else None)
     if not gone:
         raise cli.PMError("pid %s did not exit after %s"
                           % (pid, ", ".join(out["signals"])))
@@ -788,9 +1011,15 @@ def _run_options(p, launch):
                                    "worker_model)")
     p.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
                    help="default %d" % DEFAULT_MAX_TURNS)
-    p.add_argument("--budget", type=float, metavar="USD",
+    b = p.add_mutually_exclusive_group()
+    b.add_argument("--budget", type=float, metavar="USD",
                    help="--max-budget-usd, passed to each launch and "
-                        "resume")
+                        "resume (%s; 0 = no cap)"
+                        % ("default none" if launch
+                           else "default: the stored one"))
+    b.add_argument("--no-budget", dest="no_budget", action="store_true",
+                   help="no cost cap; stored, so later resumes stay "
+                        "uncapped")
     p.add_argument("--trust", choices=TRUST_PROFILES,
                    help="permission profile (default %sbroad, which adds "
                         "Bash(python3 *); tight leaves it out)"

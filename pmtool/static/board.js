@@ -5,6 +5,7 @@ import {
   needsProject, needsYou, refresh, routeUrl, showNotice, sprintMatch, squadLabel,
   squadRow, state, switchProject, syncUrl, ui, when
 } from "/core.js";
+import { archiveListed, archiveNote } from "/archive.js";
 import { closedEmpty, fallbackSprint, renderClosed, sprintListed } from "/closed.js";
 import { openDetail } from "/detail.js";
 import { bindLaneDrop, dragHandle, selecting } from "/drag.js";
@@ -15,7 +16,6 @@ import { badge, escalationBadge, needsReason, reasonKey, renderNeedsStrip } from
 import { notifyBoard, syncChildren } from "/reconcile.js";
 import { runChips, runKey, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
-import { codeChip, codeKey, codeLabel, syncCode } from "/code.js";
 import { boardLayout, laneOrder } from "/display.js";
 
 var DONE_SHOWN = 10, DONE_KEY = "pm-local-board:done-expanded", MORE_ID = "done-more";
@@ -115,20 +115,20 @@ export function render() {
   ui.renderSprint(state.tasks.filter(sprintMatch), squadsView || missing || noProjects);
   if (squadsView) { renderSquads(); return; }
   syncRuns();
-  syncCode();
 
   var moreFocused = !!document.activeElement && document.activeElement.id === MORE_ID;
 
   // Search and quick filters (filter.js) narrow the lanes and the strip.
   var inSprint = state.tasks.filter(sprintMatch).filter(taskMatches);
   var needs = inSprint.filter(needsYou);
-  var shown = state.needsOnly ? needs : inSprint;
+  // Archived done tasks (archive.js) stay out unless shown.
+  var shown = state.needsOnly ? needs : inSprint.filter(archiveListed);
 
   $("needs-count").textContent = String(needs.length);
   $("needs").setAttribute("aria-pressed", state.needsOnly ? "true" : "false");
   if (!missing && !noProjects) renderNeedsStrip(stripEl, needs, openDetail);
 
-  var changed = false, cache = {};
+  var changed = false, cache = {}, archNote = archiveNote();
   var deps = depIndex();
   // Display options (display.js): #board's children are the five lanes, or
   // swimlane rows of them (`g` names the row; null for the plain lanes), and
@@ -150,6 +150,8 @@ export function render() {
       var cut = cutOk && !doneExpanded && items.length > DONE_SHOWN ? DONE_SHOWN : items.length;
       items.slice(0, cut).forEach(function (t) { want.push(cardNode(t, deps, cache)); });
       if (cutOk && items.length > DONE_SHOWN) want.push(moreButton(items.length - DONE_SHOWN));
+      // What the Done lane leaves out: in the first Done lane only.
+      if (key === "done" && archNote) { want.push(archNote); archNote = null; }
       changed = syncChildren(L.lane, want) || changed;
       return L.lane;
     });
@@ -234,7 +236,6 @@ function cardNode(t, deps, cache) {
     reasonKey(t), isEscalation(t), runKey(t), waits, state.project === ALL,
     state.sprint === ALL && !!state.sprints.length, state.squad === ALL && hasSquads()
   ]);
-  key += "|" + codeKey(t); // the git chip (code.js)
   var c = cards[t.id];
   if (!c || c.key !== key) c = { key: key, node: card(t, waits) };
   cache[t.id] = c;
@@ -304,8 +305,6 @@ function card(t, waits) {
   if (t.notes) c.append(el("p", "note", t.notes));
   var runs = runChips(t);
   if (runs) c.append(runs);
-  var code = codeChip(t);
-  if (code) { if (!runs) c.append(runs = el("div", "runs")); runs.append(code); }
 
   var meta = el("div", "meta");
   if (state.project === ALL && t.project) meta.append(el("span", "proj", t.project));
@@ -331,7 +330,6 @@ function card(t, waits) {
   var desc = el("span", null, (t.priority ? t.priority + ", " : "") + (LANE_LABEL[t.status] || t.status) +
                 ", owner " + t.owner + (you ? ", needs you: " + needsReason(t) : esc ? ", " + esc.title.toLowerCase() : ""));
   desc.append(runLabel(t));
-  desc.append(codeLabel(t));
   desc.id = "card-d" + n;
   desc.hidden = true;
   c.append(meta, desc);

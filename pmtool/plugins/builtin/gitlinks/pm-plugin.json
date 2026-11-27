@@ -1,0 +1,18 @@
+{
+  "manifest": 1,
+  "name": "gitlinks",
+  "version": "1.0.0",
+  "description": "A task's git branch, commits and merge: the cards' git chips and the task sheet's Code section.",
+  "pm": ">=0.2.0",
+  "api": 1,
+  "entry": "plugin.py",
+  "default_enabled": true,
+  "provides": {
+    "routes": [
+      {"method": "GET", "path": "{project}"},
+      {"method": "GET", "path": "{project}/{slug}"}
+    ],
+    "static": ["code.js"],
+    "css": ["code.css"]
+  }
+}

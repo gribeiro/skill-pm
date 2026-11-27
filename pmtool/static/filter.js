@@ -144,6 +144,7 @@ export function renderFilters() {
   // Y: what the board would show without these filters (sprint, squad and
   // the needs-you toggle still apply); X: what it shows.
   var base = state.tasks.filter(sprintMatch);
+  if (ui.archiveListed) base = base.filter(ui.archiveListed); // archive.js
   if (state.needsOnly) base = base.filter(needsYou);
   var shown = base.filter(taskMatches).length;
   var text = "Showing " + shown + " of " + base.length;
