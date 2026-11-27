@@ -206,8 +206,9 @@ class SettingsDialogs(Base):
     # Found by this QA: the Models list's Remove confirm reads "Remove,
     # Keep": the confirming button first, unlike every other Settings
     # confirm (milestones: Cancel, Close anyway; sprint updates: Cancel,
-    # Delete) and the dialogs (primary last).
-    @unittest.expectedFailure  # qa-bug-models-remove-confirm-order
+    # Delete) and the dialogs (primary last). Was an expectedFailure for
+    # qa-bug-models-remove-confirm-order, fixed in 7235539 (mask-gaps-s11-b,
+    # merged 2e6bb7b); marker removed by qa-s12-token-helpers.
     def test_model_remove_confirm_keep_then_remove(self):
         H.wait("!!document.querySelector('[data-k=\"remove:local-llama\"]')", what="Remove")
         H.click('[data-k="remove:local-llama"]')
@@ -790,11 +791,23 @@ class AutoRefreshRetest(unittest.TestCase):
                         H.close_dialogs()
                         H.cdp.call("Page.reload")
                     H.wait_rendered()
+                # A board write from this page works against the restarted
+                # server (it has a new write token).
+                f["write_after_restart"] = H.js(
+                    "import('/api.js').then(m => m.api('POST', '/api/secret-check',"
+                    " {text: 'plain words'})).then(() => 'ok', e => 'refused ' + e.status)")
                 facts[dlg] = f
             # (requests made while the server was down for its restart fail:
-            # that is the restart, not a page error)
+            # that is the restart, not a page error. Since mask-gaps-s11-b,
+            # 2e6bb7b, the restarted server has a new write token, so the
+            # first write the page sends with the old one (the secret check
+            # of the typed text) is refused with 403 by design and api.js
+            # retries it with the new token: the browser logs that 403. The
+            # retry working is checked by write_after_restart.)
             facts["errors"] = [e for e in H.errors() if "favicon" not in e[1]
-                               and "ERR_CONNECTION_REFUSED" not in e[1]]
+                               and "ERR_CONNECTION_REFUSED" not in e[1]
+                               and not re.search(r"status of 403 \(Forbidden\) "
+                                                 r"http://127\.0\.0\.1:\d+/api/", e[1])]
         finally:
             H.cdp.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
             cs.stop()
@@ -809,6 +822,7 @@ class AutoRefreshRetest(unittest.TestCase):
                 self.assertTrue(f.get("hit"), f)
                 self.assertFalse(f.get("focused"), "the note took the focus: %r" % f)
                 self.assertFalse(f.get("reloaded_while_open"), f)
+                self.assertEqual(f.get("write_after_restart"), "ok", f)
                 if dlg != "ask":
                     self.assertTrue(f.get("idle_reload_after_close"), f)
         self.assertTrue(facts["detail"]["tab_reaches"])
