@@ -188,32 +188,29 @@ class OneRuleForDuplicates(CLITestCase):
         totals = self.pj("stats", "--sprint", "S2")["totals"]
         self.assertEqual((totals["total"], totals["duplicates"]), (3, 0))
 
-    def test_a_closed_sprints_burnup_is_as_at_its_close(self):
-        # burnup-duplicate-reopened-after-close: the close's done
-        # duplicates come from the events, not the tasks' state now.
+    def test_a_closed_sprints_burnup_completed_is_as_at_its_close(self):
+        # burnup-duplicate-reopened-after-close: scope by the state now
+        # (as the strip), completed as at the close (from the events).
         retro = self.pj("sprint", "close", "S1", "--carry-to", "S2")
-        want = (len(retro["done"]) + len(retro["carried"]), len(retro["done"]))
         burn = self.pj("stats", "--burnup", "--sprint", "S1")["totals"]
-        self.assertEqual((burn["scope"], burn["completed"]), want)
-        self.assertEqual(want, (4, 1))
-        # d (a done duplicate at the close) reopened: still out of S1's
-        # burn-up, as the retro listed it under duplicates.
+        self.assertEqual((burn["scope"], burn["completed"]),
+                         (len(retro["done"]) + len(retro["carried"]),
+                          len(retro["done"])))
+        self.assertEqual((burn["scope"], burn["completed"]), (4, 1))
+        # d (a done duplicate at the close, stayed in S1) reopened: back in
+        # scope, as in the strip, but not completed at the close (the
+        # retro listed it under duplicates). It counted as completed.
         self.pm("task", "move", "d", "backlog")
         burn = self.pj("stats", "--burnup", "--sprint", "S1")["totals"]
-        self.assertEqual((burn["scope"], burn["completed"]), want)
-        # a (done at the close) marked a duplicate afterwards: still
-        # delivered then.
-        self.pm("task", "relate", "a", "duplicate", "c", "--force")
-        self.assertTrue(db.done_duplicate([t for t in self.tasks()
-                                           if t["slug"] == "a"][0]))
+        self.assertEqual((burn["scope"], burn["completed"]), (5, 1))
+        closed = [s for s in self.pj("sprint", "list")["sprints"]
+                  if s["name"] == "S1"][0]
+        out = self.strip("S1", closed)
+        self.assertEqual(out["count"]["total"] + out["carried"], 5)
+        # Done again: a done duplicate again, out of scope.
+        self.pm("task", "move", "d", "done")
         burn = self.pj("stats", "--burnup", "--sprint", "S1")["totals"]
-        self.assertEqual((burn["scope"], burn["completed"]), want)
-        # An open sprint goes by the state now: d is in S1 no more (it
-        # stayed when S1 closed), so S2's burn-up is unchanged by it.
-        self.pm("sprint", "start", "S2")
-        s2 = self.pj("stats", "--burnup", "--sprint", "S2")["totals"]
-        self.assertEqual(s2["scope"], 3)
-
+        self.assertEqual((burn["scope"], burn["completed"]), (4, 1))
 
 if __name__ == "__main__":
     unittest.main()

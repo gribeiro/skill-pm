@@ -2,12 +2,12 @@
 the board module is ``static/burnup.js``, the computation stays in
 ``pmtool/burnup.py``, which ``pm stats --burnup`` uses too).
 
-A closed sprint's burn-up is what was true at its close: tasks done as
-duplicates are out of scope as they were at the close (from the events), so
-its final point agrees with that close's retro (done + carried; duplicates
-left out) even after a duplicate is reopened or a task marked a duplicate
-later. An open sprint's uses the tasks' state now, as every other count
-(``db.done_duplicate``)."""
+Duplicates: a task done as a duplicate is out of scope by its state now, as
+in every count (``db.done_duplicate``; the scope of a closed sprint agrees
+with its strip). What a closed sprint completed is as at its close, from
+the events: a task that was a done duplicate then is never counted
+completed, even reopened after the close (that close's retro listed it
+under duplicates, not done)."""
 
 import types
 
