@@ -35,6 +35,11 @@ var BY_KEY = { s: "status", p: "priority", a: "owner" };
 var ACTIONS = [["open", "Open"], ["status", "Change status"], ["priority", "Change priority"],
                ["owner", "Change owner"], ["copy", "Copy slug"]];
 
+// More card-menu items from other features (favourites.js's star):
+// cardAction({ act, label(t), run(id), when?(t) }), listed after Copy slug.
+var EXTRA = [];
+export function cardAction(spec) { EXTRA.push(spec); }
+
 function name(t) { return t.title || t.slug || "Untitled task"; }
 function value(t, k) { return k === "status" ? t.status || "backlog" : t[k]; }
 function text(k, v) { return k === "status" ? LANE_LABEL[v] || v : v; }
@@ -69,8 +74,10 @@ function fill(t) {
   var k = open.kind, f = FIELDS[k], list, head = null;
   if (!f) {
     menu.setAttribute("aria-label", "Actions for " + name(t));
-    list = ACTIONS.map(function (a) {
-      var b = item("menuitem", a[1], FIELDS[a[0]] ? FIELDS[a[0]].key.toUpperCase() : "");
+    list = ACTIONS.concat(EXTRA.filter(function (x) { return !x.when || x.when(t); }).map(function (x) {
+      return [x.act, x.label(t), x.hint];
+    })).map(function (a) {
+      var b = item("menuitem", a[1], a[2] || (FIELDS[a[0]] ? FIELDS[a[0]].key.toUpperCase() : ""));
       b.dataset.act = a[0];
       return b;
     });
@@ -182,6 +189,7 @@ function choose(b) {
   close(true);
   if (act === "open") openDetail(id);
   else if (act === "copy") copySlug(id);
+  else if (EXTRA.some(function (x) { return x.act === act && (x.run(id), true); })) return;
   else if (FIELDS[kind]) {
     var f = {};
     f[kind] = b.dataset.value;

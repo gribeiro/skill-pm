@@ -72,8 +72,12 @@ empty), `author` (`you`/`pm`/`worker`), `created`.
 `views`: `id`, `project`, `name` (unique per project), `definition` (JSON
 object), `position`, `created`, `updated`. A definition's keys are
 `VIEW_KEYS`: `q`, `pri`, `owner`, `status` (lists of those values), `labels`,
-`sprint`, `squad`, `sort`, `group` and `needs_you`; `clean_definition()`
-validates them. To add a key, extend `VIEW_KEYS` and `clean_definition`.
+`sprint`, `squad`, `sort`, `group`, `needs_you`, and for the board's saved
+views `display` (the display options object, `static/display.js` shape v1),
+`show_closed` and `running` (bools); `clean_definition()` validates them. To
+add a key, extend `VIEW_KEYS` and `clean_definition`. The built-in views'
+names (`BUILTIN_NAMES`: All tasks, Needs me, Running now, Recently done)
+can't be taken by a saved view.
 
 `favourites`: `project`, `kind` (`task`/`view`), `ref` (task slug or view
 id as text), `position`, `created`; the hidden `task_id` / `view_id`
@@ -82,6 +86,8 @@ columns are foreign keys, so favourites go with their task or view.
 - `add_view(conn, project, name, definition, position=None)`, `update_view(conn, project, view_id, name=None, definition=None, position=None)`, `delete_view`
 - `get_view(conn, project, view_id)`, `find_view(conn, project, name)`, `list_views(conn, project)`
 - `add_favourite(conn, project, kind, ref, position=None)` (again: moves it), `remove_favourite`, `is_favourite`, `list_favourites(conn, project)`
+- `reorder_views(conn, project, ids)`, `reorder_favourites(conn, project, [(kind, ref)])`: positions 1..n in that order
+- HTTP (`pmtool/routes/views.py`): `GET|POST /api/views/<project>`, `PUT|DELETE /api/views/<project>/<id>`, `PUT /api/views/<project>/order`; `GET|POST /api/favourites/<project>`, `DELETE /api/favourites/<project>/<kind>/<ref>`, `PUT /api/favourites/<project>/order`. CLI: `pm view list|show|add|delete`.
 - Events: `view_add`, `view_update`, `view_delete`, `favourite_add`, `favourite_move`, `favourite_remove`.
 
 ### `inbox_state` and `inbox_seen`: `pmtool/inbox.py`
