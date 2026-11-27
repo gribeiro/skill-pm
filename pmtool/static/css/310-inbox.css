@@ -56,7 +56,7 @@ header.top .bar .inbox-open:hover { background: var(--lane); border-color: trans
 .inbox-item:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
 .inbox-item:last-child { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
 .inbox-line:hover, .inbox-member:hover { background: var(--surface-hover); }
-.inbox-item.is-selected > .inbox-line, .inbox-member.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
+.inbox-item.is-selected > .inbox-line, .inbox-member.is-selected { box-shadow: inset var(--bar-current-w) 0 0 var(--accent); }
 .inbox-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-3); text-align: left; background: none; border: 0; border-radius: inherit; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); min-height: 44px; color: var(--fg); font-size: var(--text-md); }
 .inbox-row:hover { background: none; }
 /* Inset: the row's own ring stays inside the panel's corners. */

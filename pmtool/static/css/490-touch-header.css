@@ -31,7 +31,7 @@
 }
 @media (pointer: coarse) and (min-width: 641px) and (max-width: 1279px) {
   header.top .bar :is(#inbox-open, .triage-open, #requests-toggle) { position: relative; min-width: var(--control-h); padding: 0; }
-  header.top .bar :is(#inbox-open, .triage-open, #requests-toggle) .count { position: absolute; top: var(--space-1); right: 0; box-shadow: 0 0 0 2px var(--bg); }
+  header.top .bar :is(#inbox-open, .triage-open, #requests-toggle) .count { position: absolute; top: var(--space-1); right: 0; box-shadow: var(--ring-knockout); }
 }
 @media (min-width: 641px) and (max-width: 1279px) {
   header.top .bar #needs { font-size: 0; gap: var(--space-1); }
