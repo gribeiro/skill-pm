@@ -3,3 +3,6 @@
   snooze choice and `pm qa`'s lines no longer say "Sprint Sprint 3" for a
   sprint already named "Sprint 3" (`static/sprint-label.js`,
   `pmtool/sprint_label.py`).
+- A long label on a card ends in "…" inside its pill instead of being cut
+  mid-letter; the full name is still the chip's text and its tooltip
+  (`css/150-labels.css`).
