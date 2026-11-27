@@ -3,9 +3,11 @@ commits and merge, read from a throwaway git repository
 (pmtool/gitlinks.py)."""
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -14,11 +16,26 @@ from pmtool.gitops import GitError
 from tests.test_gitops import commit, git, init_repo, snapshot
 
 
+def remove_tree(path, tries=20, pause=0.1):
+    """``shutil.rmtree`` that retries: on a loaded machine a request
+    thread or a git process can still be writing in the repo when the
+    test ends (``OSError: Directory not empty``). Retries for about
+    ``tries * pause`` seconds, then removes what it can."""
+    for _ in range(tries):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(pause)
+    shutil.rmtree(path, ignore_errors=True)
+
+
 class CodeTestCase(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = os.path.realpath(self._tmp.name)
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(remove_tree, self.tmp)
         env = mock.patch.dict(os.environ, {
             "PM_DB": os.path.join(self.tmp, "pm.db"),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",

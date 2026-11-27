@@ -37,7 +37,7 @@ class NeedsResumeTest(SquadMergeTestCase):
     def _kill_all(self):
         for pid in self.pids:
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.killpg(pid, signal.SIGKILL)  # wrapper and claude
             except ProcessLookupError:
                 pass
             proc = squad_runtime._CHILDREN.pop(pid, None)

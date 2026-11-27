@@ -1,0 +1,99 @@
+/* Chips and badges: one family (docs/design/direction.md section 4).
+     count     pill, mono --text-2xs, soft fill of its role     .count
+     status    4 px corners, --text-2xs semibold, soft fill     .badge, .needs-badge,
+               and strong text of its role, no border            .escalation-badge, .run-chip
+     tag       pill, --text-2xs, one of the four label tones    .tag, .label-chip, .proj,
+                                                                 .squad-tag, .sprint-tag
+     priority  mono --text-2xs, 4 px corners, outlined in its    .pri (.P0 .P1 .P2)
+               colour (the one outlined badge)
+   Every rule is :where(), so it has no specificity: a feature's own rule,
+   at any specificity, wins, and a new feature gets the look by using one of
+   these classes. Tones are named on the element:
+     .badge[data-tone="you|danger|accent|progress|amber|escalation|neutral"]
+     .tag[data-tone="0|1|2|3"] (the label tones, labels.js)
+     .count[data-tone="you|accent|danger"]
+   Text always carries the meaning; colour only repeats it. */
+:root {
+  --progress-soft: light-dark(#e3ecf9, #1e2a3d);  /* in-progress badge fill */
+  --amber-soft: light-dark(#f6ecd9, #3a3020);     /* rework badge fill */
+}
+/* contrast: focus on progress-soft text: in-progress status badge */
+/* contrast: p1 on amber-soft text: rework and amber status badges */
+/* contrast: p1 on lane text: escalation badge on a lane or a hover row */
+/* contrast: p1 on bg text: escalation badge on the page */
+/* contrast: fg on lane text: neutral status badge and tag (tone 2) */
+/* contrast: you on you-soft text: needs-you badge, tag tone 1 */
+/* contrast: blocked on error-soft text: blocked and failed badges */
+/* contrast: accent on accent-soft text: running badge, project tag, tag tone 0 */
+/* contrast: p1 on card text: escalation badge, tag tone 3 */
+/* contrast: p0 on card text: P0 badge */
+/* contrast: p2 on card text: P2 badge */
+/* contrast: p0 on card ui: P0 badge outline */
+/* contrast: p1 on card ui: P1 badge outline */
+/* contrast: p2 on card ui: P2 badge outline */
+
+/* -- The family: one height (18 px), one size, one weight. ---------------- */
+:where(.count, .badge, .tag, .pri, .needs-badge, .escalation-badge, .run-chip,
+       .label-chip, .proj, .squad-tag, .sprint-tag) {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  box-sizing: border-box; max-width: 100%; min-width: 0;
+  padding: 1px var(--space-1-5);
+  font-family: var(--font-body); font-size: var(--text-2xs); font-weight: var(--weight-semibold);
+  line-height: 16px; letter-spacing: 0; text-transform: none;
+  border: 0; border-radius: var(--radius-sm);
+  vertical-align: middle; flex: none;
+}
+
+/* -- Count: a pill with a mono number. By default it takes its parent's
+      colour (the role of the thing it counts) on a soft fill of it. ------- */
+:where(.count) {
+  justify-content: center; min-width: 18px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+:where(.count[data-tone="you"]) { color: var(--you); background: var(--you-soft); }
+:where(.count[data-tone="accent"]) { color: var(--accent); background: var(--accent-soft); }
+:where(.count[data-tone="danger"]) { color: var(--blocked); background: var(--error-soft); }
+
+/* -- Status and meaning: soft fill, strong text, 4 px corners. ------------ */
+:where(.badge, .needs-badge, .escalation-badge, .run-chip) {
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+  color: var(--fg); background: var(--lane);
+}
+:where(.badge[data-tone="you"], .needs-badge) { color: var(--you); background: var(--you-soft); }
+:where(.badge[data-tone="danger"], .needs-badge[data-reason="blocked"], .run-chip.failed) { color: var(--blocked); background: var(--error-soft); }
+:where(.badge[data-tone="accent"], .run-chip.running) { color: var(--accent); background: var(--accent-soft); }
+:where(.badge[data-tone="progress"]) { color: var(--focus); background: var(--progress-soft); }
+:where(.badge[data-tone="amber"], .run-chip.rework) { color: var(--p1); background: var(--amber-soft); }
+/* Escalation keeps its dashed outline: the cue that is not colour. Its
+   fill stays clear, so it reads apart from the filled needs-you badges. */
+:where(.badge[data-tone="escalation"], .escalation-badge, .needs-badge[data-reason="escalation"]) {
+  color: var(--escalation); background: transparent;
+  border: var(--border-width) dashed currentColor; padding: 0 5px;
+}
+/* Running keeps its pulsing dot (reduced motion stops it, app.css). */
+:where(.badge[data-tone="accent"][data-live], .run-chip.running)::before {
+  content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor; animation: chip-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes chip-pulse { from { opacity: 1; } to { opacity: 0.3; } }
+
+/* -- Tags: pills in the label tones. -------------------------------------- */
+:where(.tag, .label-chip, .proj, .squad-tag, .sprint-tag) {
+  border-radius: var(--radius-pill); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--fg); background: var(--lane);
+}
+:where(.tag[data-tone="0"], .proj) { color: var(--accent); background: var(--accent-soft); }
+:where(.tag[data-tone="1"]) { color: var(--you); background: var(--you-soft); }
+:where(.tag[data-tone="3"]) { color: var(--p1); background: var(--card); border: var(--border-width) solid color-mix(in srgb, var(--p1) 45%, transparent); padding: 0 5px; }
+
+/* -- Priority: the one outlined badge, so P0/P1/P2 scan down a lane. ------ */
+:where(.pri) {
+  font-family: var(--font-mono); font-weight: var(--weight-medium);
+  border: var(--border-width) solid currentColor; padding: 0 5px;
+  background: transparent;
+}
+:where(.pri.P0) { color: var(--p0); }
+:where(.pri.P1) { color: var(--p1); }
+:where(.pri.P2) { color: var(--p2); }

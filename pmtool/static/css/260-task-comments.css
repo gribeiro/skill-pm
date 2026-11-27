@@ -1,43 +1,49 @@
 /* Task comments: the detail sheet's Activity thread (comments.js) and the
    card comment-count chip (comment-chips.js). Structural only: colours,
-   radii and borders are the board's tokens. */
+   type, spacing and radii are the board's tokens. A comment is a card on
+   the sheet with its author's colour as a 3 px left rule; events between
+   them are quiet lines. */
 /* contrast: you on you-soft text: "You" author badge */
 /* contrast: accent on accent-soft text: "PM" author badge */
 /* contrast: fg on lane text: "Worker" author badge */
 /* contrast: muted on card text: comment-count chip, event lines */
+/* contrast: you on card ui: your comments' left rule */
+/* contrast: accent on card ui: the PM's comments' left rule */
 
-.thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
-.thread .th-event { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 2px 8px; color: var(--muted); padding-left: 10px; }
-.thread .th-event b { color: var(--fg); font-weight: 600; }
+.thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-xs); }
+.thread .th-event { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: var(--space-0) var(--space-2); color: var(--muted); padding-left: var(--space-3); }
+.thread .th-event b { color: var(--fg); font-weight: var(--weight-semibold); }
 .thread .ev-text { overflow-wrap: anywhere; }
-.thread time { color: var(--muted); font-family: var(--font-mono); text-align: right; white-space: nowrap; }
-.thread .th-event[data-tone="alert"] { border-left: 3px solid var(--error); padding-left: 7px; color: var(--error); }
-.thread .th-empty { padding-left: 10px; }
+.thread time { color: var(--muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.thread .th-event[data-tone="alert"] { border-left: 3px solid var(--error); padding-left: calc(var(--space-3) - 3px); color: var(--error); }
+.thread .th-empty { padding-left: var(--space-3); }
 
-.th-comment { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-width: 0; }
-.th-comment[data-author="you"] { border-left-width: 3px; border-left-color: var(--you); }
-.th-comment[data-author="pm"] { border-left-width: 3px; border-left-color: var(--accent); }
-.th-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12px; min-width: 0; }
+.th-comment { border: var(--border-width) solid var(--line); border-left: 3px solid var(--line); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-1); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1-5); font-size: var(--text-sm); min-width: 0; }
+.th-comment[data-author="you"] { border-left-color: var(--you); }
+.th-comment[data-author="pm"] { border-left-color: var(--accent); }
+.th-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) var(--space-2); font-size: var(--text-xs); min-width: 0; }
 .th-head time { margin-left: auto; }
 .th-what { color: var(--muted); overflow-wrap: anywhere; }
-.author-badge { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; padding: 0 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--lane); color: var(--fg); }
+/* Author badges: the status chip shape (4 px corners, soft fill, no
+   border). */
+.author-badge { font-size: var(--text-2xs); font-weight: var(--weight-semibold); padding: 0 var(--space-1-5); border-radius: var(--radius-sm); background: var(--lane); color: var(--fg); }
 .author-badge[data-author="you"] { background: var(--you-soft); color: var(--you); }
 .author-badge[data-author="pm"] { background: var(--accent-soft); color: var(--accent); }
 .th-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .th-body .th-link { color: var(--accent); }
-.th-body button.th-slug { font-family: var(--font-mono); font-size: 12px; color: var(--accent); padding: 0 2px; min-height: 0; }
-.th-actions { display: flex; gap: 4px; margin: -2px -4px 0; }
-.th-actions button.link, .th-confirm button { min-height: 24px; font-size: 12px; }
+.th-body button.th-slug { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--accent); padding: 0 var(--space-0); min-height: 0; }
+.th-actions { display: flex; gap: var(--space-1); margin: calc(-1 * var(--space-0)) calc(-1 * var(--space-1)) 0; }
+.th-actions button.link, .th-confirm button { min-height: 24px; font-size: var(--text-xs); }
 .th-actions button.link { color: var(--muted); }
 .th-actions button.link:hover { color: var(--fg); }
-.th-confirm { flex-wrap: wrap; margin-top: 0; font-size: 12px; }
+.th-confirm { flex-wrap: wrap; margin-top: 0; font-size: var(--text-xs); }
 .th-edit textarea { min-height: 56px; }
 .th-edit .row, .th-confirm { flex-wrap: wrap; }
 
-.comment-form { margin-top: 12px; display: flex; flex-direction: column; }
+.comment-form { margin-top: var(--space-3); display: flex; flex-direction: column; }
 .comment-form .row { flex-wrap: wrap; }
 .comment-form .row > [role="status"] { overflow-wrap: anywhere; min-width: 0; }
-.comment-form kbd { font-size: 11px; padding: 0 4px; }
+.comment-form kbd { padding: 0 var(--space-1); }
 
 /* The card chip, in the card's meta row. */
 .meta .comment-chip { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-variant-numeric: tabular-nums; }
