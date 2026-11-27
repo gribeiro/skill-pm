@@ -330,6 +330,74 @@ def seed_s10(conn):
     return facts
 
 
+# Sprint 11 (board-closed-leftovers, the tight header): long names.
+LONG_PROJECT = "customer-self-service-portal-and-billing-migration"
+LONG_SPRINT = "Sprint 12: payments hardening and the new onboarding flow"
+LONG_CLOSED_SPRINT = "Sprint 11: the long closed sprint with a very long name"
+LONG_SQUAD = "storefront-and-checkout-experience"
+
+
+def seed_s11(conn):
+    """``seed`` plus long names for Sprint 11's header checks: a project
+    with a long name (its own closed, active and planned sprints with long
+    names and a long squad), and in ``shop`` a planned sprint and a squad
+    with long names."""
+    from pmtool import db, squads
+    facts = seed(conn)
+    db.add_sprint(conn, PROJECT, LONG_SPRINT, goal="Long sprint name")
+    squads.add_squad(conn, PROJECT, LONG_SQUAD, goal="Long squad name",
+                     scope=["storefront/"])
+    db.add_task(conn, PROJECT, "long-sprint-task", "A task in the long sprint",
+                priority="P2", owner="pm", sprint=LONG_SPRINT, squad=LONG_SQUAD,
+                labels=["ux"])
+    db.upsert_project(conn, LONG_PROJECT, goal="A project with a long name",
+                      base="main")
+    for n in (LONG_CLOSED_SPRINT, LONG_SPRINT):
+        db.add_sprint(conn, LONG_PROJECT, n, goal=n)
+    squads.add_squad(conn, LONG_PROJECT, LONG_SQUAD, goal="Long squad")
+    db.start_sprint(conn, LONG_PROJECT, LONG_CLOSED_SPRINT)
+    db.add_task(conn, LONG_PROJECT, "closed-long-task", "Done in the closed long sprint",
+                sprint=LONG_CLOSED_SPRINT, squad=LONG_SQUAD, priority="P1")
+    db.update_task(conn, LONG_PROJECT, "closed-long-task", status="done")
+    db.close_sprint(conn, LONG_PROJECT, LONG_CLOSED_SPRINT)
+    db.start_sprint(conn, LONG_PROJECT, LONG_SPRINT)
+    for i in range(3):
+        db.add_task(conn, LONG_PROJECT, "long-task-%d" % i, "Long project task %d" % i,
+                    sprint=LONG_SPRINT, squad=LONG_SQUAD, priority="P%d" % i)
+    facts.update(long_project=LONG_PROJECT, long_sprint=LONG_SPRINT,
+                 long_closed=LONG_CLOSED_SPRINT, long_squad=LONG_SQUAD)
+    return facts
+
+
+def add_counts(conn, waiting=0, triage=0, requests=0, project=PROJECT,
+               sprint="Sprint 3"):
+    """Grow the header's counts (Sprint 11, the touch header with two- and
+    three-digit counts): ``waiting`` tasks in review owned by you (Needs
+    you and the Inbox's Waiting on you), ``triage`` new triage items and
+    ``requests`` open requests. Returns the slugs of the tasks added."""
+    from pmtool import db, requests_store, triage as tri
+    have = conn.execute("SELECT COUNT(*) FROM tasks WHERE project=? AND slug LIKE 'qa-wait-%'",
+                        (project,)).fetchone()[0]
+    slugs = []
+    for i in range(have, have + waiting):
+        slug = "qa-wait-%03d" % i
+        db.add_task(conn, project, slug, "Review waiting %d" % i, priority="P2",
+                    owner="you", sprint=sprint)
+        db.update_task(conn, project, slug, status="in_progress")
+        db.update_task(conn, project, slug, status="review")
+        slugs.append(slug)
+    for i in range(triage):
+        tri.add_item(conn, project, "Finding %d" % i, "Seen while testing %d" % i,
+                     source="worker")
+    for i in range(requests):
+        # a failed assistant run: the Requests button counts it (phase
+        # "failed"); no assistant is started
+        r = requests_store.add_request(conn, project, "Please look at thing %d" % i)
+        requests_store.add_message(conn, project, r["id"], json.dumps(
+            {"kind": "failed", "error": "QA: no assistant here"}), "assistant")
+    return slugs
+
+
 # ---------------------------------------------------------------- page JS
 
 # Installed in every document: small helpers the checks call.
@@ -729,6 +797,11 @@ class Board:
     # ---- input
 
     def key(self, key, *mods, repeat=False):
+        self.key_down(key, *mods, repeat=repeat)
+        self.key_up(key, *mods)
+        time.sleep(0.05)
+
+    def _key_event(self, key, mods):
         m = 0
         for x in mods:
             m |= MODS[x]
@@ -750,6 +823,12 @@ class Board:
             raise QAError("unknown key %r" % key)
         if m & (MODS["ctrl"] | MODS["meta"] | MODS["alt"]):
             text = None
+        return key, code, vk, text, m
+
+    def key_down(self, key, *mods, repeat=False):
+        """Press ``key`` without letting go (Sprint 11: holding Space for
+        the card peek); ``key_up`` releases it."""
+        key, code, vk, text, m = self._key_event(key, mods)
         down = {"type": "keyDown" if text else "rawKeyDown", "key": key,
                 "code": code, "windowsVirtualKeyCode": vk,
                 "nativeVirtualKeyCode": vk, "modifiers": m,
@@ -758,10 +837,26 @@ class Board:
             down["text"] = text
             down["unmodifiedText"] = text.lower()
         self.cdp.call("Input.dispatchKeyEvent", **down)
+
+    def key_up(self, key, *mods):
+        key, code, vk, text, m = self._key_event(key, mods)
         self.cdp.call("Input.dispatchKeyEvent", type="keyUp", key=key,
                       code=code, windowsVirtualKeyCode=vk,
                       nativeVirtualKeyCode=vk, modifiers=m)
-        time.sleep(0.05)
+
+    def hold(self, key, seconds, during=None):
+        """Hold ``key`` for ``seconds`` (sending a key repeat every 0.1 s
+        as a keyboard does), call ``during()`` while it is down, release.
+        Returns what ``during`` returned."""
+        self.key_down(key)
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            time.sleep(0.1)
+            self.key_down(key, repeat=True)
+        got = during() if during else None
+        self.key_up(key)
+        time.sleep(0.1)
+        return got
 
     def keys(self, *seq):
         for k in seq:
@@ -1060,10 +1155,10 @@ class Board:
         cl = self.js("__qa.clipped('header.top')") if header else []
         if cl:
             out.append("clipped text in header: " + "; ".join(cl[:3]))
-        # (Chrome's benign "ResizeObserver loop completed with undelivered
-        # notifications" is not a script error: triage #37)
-        errs = [e for e in self.js("window.__qaErrors || []")
-                if not e.startswith("ResizeObserver loop")]
+        # Sprint 11: no ResizeObserver notice is ignored any more (triage
+        # #37, fixed in 1943a81, resizeobserver-loop-warning): every window
+        # error counts.
+        errs = list(self.js("window.__qaErrors || []"))
         if errs:
             out.append("page errors: " + "; ".join(errs[:3]))
         bad = self.js("__qa.contrast(%s)" % json.dumps(contrast_root))
@@ -1223,6 +1318,63 @@ def _surface_closed(b):
     return None
 
 
+def _surface_peek(b):
+    # board-peek (Sprint 11): Space held on a focused card. Not offered on
+    # phones/touch: there the card is focused and nothing shows.
+    b.open("/")
+    if b.width < 641:
+        b.click('.lane-tab[data-status="review"]')
+        b.settle(0.5)
+    b.focus_card("shipping-rates-api")
+    b.key_down(" ")
+    b.wait("(function(){var p=document.getElementById('card-peek');return p&&!p.hidden})()",
+           timeout=2, quiet=True)
+    b.settle(0.3)
+    return "#card-peek"
+
+
+def _surface_squads(b):
+    # board-closed-leftovers: no Sprint picker / Show closed on /squads
+    b.open("/squads")
+    b.settle(0.5)
+    if b.width < 641:
+        b.click("#filters-toggle")
+        b.settle(0.3)
+    return None
+
+
+def _surface_all_projects(b):
+    # board-closed-leftovers: All projects hides closed sprints' tasks
+    b.open("/")
+    b.js("var s=document.getElementById('project');s.value='';"
+         "s.dispatchEvent(new Event('change',{bubbles:true}));true")
+    b.wait("document.querySelectorAll('#board .card').length > 3", quiet=True)
+    b.settle(0.5)
+    if b.width < 641:
+        b.click("#filters-toggle")
+        b.settle(0.3)
+    return None
+
+
+def _surface_long_names(b):
+    # board-closed-leftovers (3): long project/squad/sprint names in the
+    # header (seed_s11's long project; its active sprint has a long name)
+    b.open("/", project=LONG_PROJECT)
+    b.wait("document.querySelector('#board .card')", quiet=True)
+    b.settle(0.4)
+    if b.width < 641:
+        b.click("#filters-toggle")
+        b.settle(0.3)
+    return None
+
+
+SURFACES_S11 = [
+    ("peek", "Card peek (Space held)", _surface_peek),
+    ("squads", "Squads page header", _surface_squads),
+    ("all-projects", "All projects (closed sprints hidden)", _surface_all_projects),
+    ("long-names", "Header with long project/sprint/squad names", _surface_long_names),
+]
+
 SURFACES = [
     ("board", "Board (lanes, cards, sprint strip, burn-up)", _surface_board),
     ("closed-sprint", "Board showing a closed sprint (Show closed on)", _surface_closed),
@@ -1241,14 +1393,17 @@ SURFACES = [
 ]
 
 
-def sweep(out, widths=WIDTHS, themes=THEMES, only=None, log=print):
+def sweep(out, widths=WIDTHS, themes=THEMES, only=None, log=print,
+          seed_fn=None, surfaces=None):
+    """``seed_fn``/``surfaces``: Sprint 11 runs it with ``seed_s11`` and
+    ``SURFACES + SURFACES_S11`` (``--s11``); the defaults are Sprint 9's."""
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     results = []
-    with Board(shots=out) as b:
+    with Board(shots=out, seed_fn=seed_fn) as b:
         for w in widths:
             for th in themes:
-                for name, title, fn in SURFACES:
+                for name, title, fn in (surfaces or SURFACES):
                     if only and name not in only:
                         continue
                     b.viewport(w, th)
@@ -1298,6 +1453,8 @@ def main(argv=None):
     s.add_argument("--themes", default=",".join(THEMES))
     s.add_argument("--only", default="")
     s.add_argument("--md")
+    s.add_argument("--s11", action="store_true",
+                   help="Sprint 11: seed_s11 (long names) and the Sprint 11 surfaces too")
     v = sub.add_parser("serve")
     v.add_argument("--seconds", type=int, default=600)
     args = ap.parse_args(argv)
@@ -1307,7 +1464,9 @@ def main(argv=None):
     if args.cmd == "sweep":
         res = sweep(args.out, [int(x) for x in args.widths.split(",")],
                     args.themes.split(","),
-                    [x for x in args.only.split(",") if x] or None)
+                    [x for x in args.only.split(",") if x] or None,
+                    seed_fn=seed_s11 if args.s11 else None,
+                    surfaces=SURFACES + SURFACES_S11 if args.s11 else None)
         if args.md:
             pathlib.Path(args.md).write_text(markdown(res))
         bad = sum(1 for r in res if r["issues"])

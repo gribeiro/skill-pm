@@ -86,9 +86,9 @@ class S10Case(unittest.TestCase):
             time.sleep(0.15)
 
     def no_page_errors(self):
-        errs = [e for e in self.b.js("window.__qaErrors || []")
-                if not e.startswith("ResizeObserver loop")]
-        self.assertEqual(errs, [])
+        # Sprint 11 QA: no ResizeObserver notice is ignored any more
+        # (resizeobserver-loop-warning fixed in 1943a81, qa-fixes-s10-b).
+        self.assertEqual(self.b.js("window.__qaErrors || []"), [])
 
     def assertNoOverflow(self, what=""):
         o = self.b.js("__qa.overflow()")
@@ -637,13 +637,32 @@ class InboxImportant(S10Case):
         return badge, data
 
     def test_badge_counts_what_waits_on_you(self):
-        # What the code does (and the commit says): badge = the items
-        # waiting on you; the summary line never adds to it.
-        b = self.fresh("/inbox")
-        b.wait("document.querySelector('.inbox-row')")
-        badge, data = self.badge_and_counts()
-        self.assertEqual(badge, data["waiting"])
-        self.assertLess(badge, data["unread"] + data["summary"].get("total", 0) + 1)
+        # PM decision (comment #24 on qa-bug-inbox-badge-counts-waiting-
+        # only): the header badge and the tab title count only what waits
+        # on the user; unread failures, QA bugs and merge roll-ups never add
+        # to it (they stay in the page's "N unread" and the JSON). Sprint 11
+        # QA: asserted exactly, on the board and on /inbox, with a seed
+        # where unread > waiting so the two can't agree by chance.
+        for path in ("/", "/inbox"):
+            with self.subTest(path=path):
+                b = self.fresh(path)
+                b.wait("document.querySelector('.inbox-row') || document.querySelector('.card')")
+                b.settle(0.5)
+                badge, data = self.badge_and_counts()
+                waiting = len([i for i in data["items"] if i.get("section") == "waiting"])
+                self.assertGreater(data["unread"], data["waiting"], "the seed should have unread > waiting")
+                self.assertEqual(badge, data["waiting"])
+                self.assertEqual(badge, waiting)
+                self.assertNotEqual(badge, data["unread"])
+                self.assertIn("%d waiting on you" % badge if badge else "Inbox",
+                              b.js("document.getElementById('inbox-open').getAttribute('aria-label')"))
+                title = re.match(r"\((\d+)\)", b.js("document.title"))
+                self.assertEqual(int(title.group(1)) if title else 0, data["waiting"],
+                                 "tab title: %r" % b.js("document.title"))
+                if path == "/inbox":
+                    sub = b.js("document.querySelector('.inbox-sub').textContent")
+                    m = re.match(r"(\d+) waiting on you", sub)
+                    self.assertEqual(int(m.group(1)) if m else 0, badge, sub)
 
     # test_badge_equals_unread_in_three_sections (expectedFailure for
     # qa-bug-inbox-badge-counts-waiting-only) was removed by qa-s10-report:
@@ -658,6 +677,9 @@ class InboxImportant(S10Case):
                     b.wait("document.querySelector('.inbox-row')")
                     self.assertNoOverflow("inbox")
                     self.assertEqual(b.js("__qa.contrast('.inbox-view')"), [])
+                    # PM decision (#24): the badge is what waits on you
+                    badge, data = self.badge_and_counts()
+                    self.assertEqual(badge, data["waiting"])
                     if w == 390:
                         small = b.js("Array.from(document.querySelectorAll('.inbox-view .inbox-row'))"
                                      ".filter(n=>__qa.shown(n) && n.getBoundingClientRect().height<44).length")
@@ -837,7 +859,8 @@ class ScrollEmptySpace(S10Case):
                         # just under the last card (+ the lane's own padding)
                         self.assertLessEqual(m["ch"] - m["lastCard"], m["pad"] + 40, m)
 
-    @unittest.expectedFailure  # qa-bug-phone-board-empty-band
+    # qa-bug-phone-board-empty-band: fixed in b218fdb (qa-fixes-s10-b,
+    # merged 384e0a8); a normal test since Sprint 11 QA.
     def test_phone_default_lane_ends_under_last_card(self):
         # The board as it opens on a phone (the In progress tab) and the
         # list layout: the bottom is the last card, and the floating button
@@ -853,10 +876,15 @@ class ScrollEmptySpace(S10Case):
                         self.assertLessEqual(m["lastCard"], m["fabTop"] + 1,
                                              "the phone button covers the last card: %r" % m)
 
-    @unittest.expectedFailure  # qa-bug-phone-board-empty-band
+    # qa-bug-phone-board-empty-band: fixed in b218fdb (qa-fixes-s10-b,
+    # merged 384e0a8); a normal test since Sprint 11 QA.
     def test_phone_short_lane_ends_under_last_card(self):
-        # Another (shorter) lane tab: the page keeps the tallest lane's
-        # height, so it scrolls into an empty band under the last card.
+        # Another (shorter) lane tab: before the fix the page kept the
+        # tallest lane's height, so it scrolled into an empty band under
+        # the last card. With the fix the short lane fits the window and
+        # the page doesn't scroll at all, so (PM note on the bug, Sprint 11)
+        # the band is measured only when it scrolls, as in check_bottom;
+        # either way the page is no taller than the window or the content.
         for th in ("light", "dark"):
             with self.subTest(theme=th):
                 b = self.fresh(width=390, theme=th)
@@ -866,11 +894,16 @@ class ScrollEmptySpace(S10Case):
                 b.click('.lane-tab[data-status="%s"]' % short)
                 b.settle(0.4)
                 m = self.bottom()
-                self.assertLessEqual(m["ch"] - m["lastCard"], m["pad"] + 40,
-                                     "empty band of %d px under the last card of %s: %r"
-                                     % (m["ch"] - m["lastCard"] - m["pad"], short, m))
+                self.assertLessEqual(m["sh"], max(m["ch"], m["last"] + m["pad"]) + 1,
+                                     "page scrolls past its content on %s: %r" % (short, m))
+                if m["sh"] > m["ch"]:  # it scrolls: the bottom is the last card
+                    self.assertLessEqual(m["ch"] - m["lastCard"], m["pad"] + 40,
+                                         "empty band of %d px under the last card of %s: %r"
+                                         % (m["ch"] - m["lastCard"] - m["pad"], short, m))
+                b.shot("phone-short-lane-%s-390-%s" % (short, th))
 
-    @unittest.expectedFailure  # qa-bug-phone-swimlanes-empty-cells
+    # qa-bug-phone-swimlanes-empty-cells: fixed in d365980 (qa-fixes-s10-b,
+    # merged 384e0a8); a normal test since Sprint 11 QA.
     def test_phone_swimlanes_no_empty_cells(self):
         b = self.fresh(width=390)
         b.click('.lane-tab[data-status="backlog"]')
