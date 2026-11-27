@@ -253,3 +253,41 @@ class TestPhoneLaneTabsAfterAPageInChrome(unittest.TestCase):
                     b.shot("phone-lane-tabs-after-hello-390")
                 self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
         self.assertEqual(bad, {})
+
+
+# ------------------------------------ the skip link only where the board is
+
+SKIP = """(() => { const s = document.getElementById('skip-board'), t = document.querySelector(s.getAttribute('href'));
+  return {usable: !s.hidden && getComputedStyle(s).display !== 'none', target: !!(t && t.offsetParent)}; })()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSkipLinkInChrome(unittest.TestCase):
+    """"Skip to In progress" leads to the board's lanes, so pages without
+    the board (plugin pages, Inbox, Insights, Settings, Triage, Squads)
+    hide it, opened by URL or by a link; Board shows it again."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = hello_browser(cls)
+
+    def test_pages(self):
+        b = self.b
+        b.size(1440, 900)
+        for path in PAGES + ("/settings/milestones",):
+            with self.subTest(path=path):
+                b.open(path + "?project=demo")
+                time.sleep(0.3)
+                self.assertEqual(b.js(SKIP)["usable"], False, path)
+                # The first Tab stop is not the skip link.
+                b.js("document.activeElement && document.activeElement.blur(), 1")
+                b.key("Tab")
+                self.assertNotEqual(b.js("document.activeElement.id"), "skip-board")
+                b.js("document.getElementById('nav-board').click(), 1")
+                b.wait("location.pathname === '/'")
+                b.wait(SKIP + ".usable")
+                self.assertTrue(b.js(SKIP)["target"])
+        # Board, then a page by its link: hidden again.
+        b.js("document.getElementById('nav-squads').click(), 1")
+        b.wait("location.pathname === '/squads'")
+        b.wait("!" + SKIP + ".usable")
