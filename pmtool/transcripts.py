@@ -15,9 +15,15 @@ Three shapes of JSONL are read, line by line:
   header, then ``pm-item`` lines).
 
 Each becomes items ``{i, ts, kind, role, text, tool, ref, size, truncated,
-sub}`` with ``kind`` one of :data:`KINDS`. Unknown lines are skipped and
-counted; a partly written last line waits until it is complete. Every text
-is masked (:mod:`pmtool.transcript_mask`) and long ones are cut.
+sub}`` with ``kind`` one of :data:`KINDS`. Any other line - plain text (the
+``codex`` and ``command`` runners' logs, a banner before stream-json) or
+JSON of no known shape - is ``output``, consecutive lines grouped into
+blocks (:mod:`pmtool.transcript_plain`); Claude Code's bookkeeping lines
+give nothing; lines that aren't text (or are over :data:`MAX_LINE`) are
+skipped and counted. A partly written last line waits until it is complete.
+When the run's exit record is found (:func:`transcript_plain.exit_file_for`)
+it is the last item, ``kind`` ``exit`` (``error`` true unless it exited 0).
+Every text is masked (:mod:`pmtool.transcript_mask`) and long ones are cut.
 
 Path safety: only the path recorded for a run (or its archive) is opened,
 after resolving symlinks, and only when it lies inside one of
@@ -25,6 +31,7 @@ after resolving symlinks, and only when it lies inside one of
 budget per call, so a large file is never read whole. Standard library only.
 """
 
+import bisect
 import collections
 import json
 import os
@@ -32,10 +39,12 @@ import re
 import stat
 import tempfile
 import threading
+import time
 
-from pmtool import db, runs, transcript_mask
+from pmtool import db, runs, transcript_mask, transcript_plain
 
-KINDS = ("text", "tool_call", "tool_result", "error", "system", "final")
+KINDS = ("text", "tool_call", "tool_result", "error", "system", "final",
+         "output", "exit")
 TEXT_CAP = 20000        # characters kept of a message
 RESULT_CAP = 4000       # ... of a tool result or a tool call's input
 SYSTEM_CAP = 2000
@@ -54,7 +63,9 @@ IGNORED = frozenset((
     "attachment", "api-request", "api-request-blob", "api-request-shape",
     "data-flow-records", "summary", "file-history-snapshot",
     "queue-operation", "progress", "stream_event", "custom-title",
-    "tag", "last-prompt", "permission-mode", "rate_limit_event"))
+    "tag", "last-prompt", "permission-mode", "rate_limit_event",
+    "file-history-delta"))
+BLOCK_AGE = 10.0        # seconds a live output block waits for more lines
 HEADER = "pm-transcript"
 ITEM = "pm-item"
 
@@ -220,17 +231,85 @@ def tool_summary(name, inp, cwd=None):
     return s if len(s) <= SUMMARY_CAP else s[:SUMMARY_CAP - 1] + "…"
 
 
-class Normaliser:
-    """Turns parsed JSONL lines into items. ``light`` skips masking and
-    keeps no text (for counting). ``tools`` maps tool_use ids to names, so
-    a result shows the tool it answers."""
+_NOT_JSON = object()
 
-    def __init__(self, keys=(), light=False, tools=None, main_side=None):
+
+class Normaliser:
+    """Turns transcript lines into items. ``light`` skips masking and
+    keeps no text (for counting). ``tools`` maps tool_use ids to names, so
+    a result shows the tool it answers. ``breaks``: offsets where an output
+    block ends (the index's time gaps); ``ts_at(offset)``: when pm first saw
+    that byte, for output blocks (None: unknown)."""
+
+    def __init__(self, keys=(), light=False, tools=None, main_side=None,
+                 breaks=(), ts_at=None):
         self.keys = keys
         self.light = light
         self.tools = {} if tools is None else tools
         self.main_side = main_side  # isSidechain of the first message
         self.skipped = 0
+        self.breaks = breaks
+        self.ts_at = ts_at
+        self.block = None   # the output block being gathered
+        self.safe = None    # offset with no block pending (items before it)
+
+    def feed(self, start, end, raw):
+        """The items completed by the line ``raw`` (bytes, or None for one
+        over MAX_LINE) at ``start``..``end``. Afterwards :attr:`safe` is the
+        last offset where no output block was pending."""
+        if raw is None:
+            return self._gap(end, skip=True)
+        s = raw.strip()
+        if not s:
+            return self._gap(end)
+        obj = _NOT_JSON
+        if s[:1] == b"{":
+            try:
+                obj = json.loads(s.decode("utf-8", "replace"))
+            except ValueError:
+                obj = _NOT_JSON
+        if obj is not _NOT_JSON:
+            items = self.line(obj)
+            if items is not None:
+                out = self.flush()
+                self.safe = end
+                return out + items
+        text = transcript_plain.plain_line(raw)
+        if text is None:
+            return self._gap(end, skip=True)
+        text = text.rstrip()
+        if not text:
+            return self._gap(end)
+        out, b = [], self.block
+        if b is not None and (
+                len(b["lines"]) >= transcript_plain.BLOCK_LINES or
+                b["chars"] + len(text) > transcript_plain.BLOCK_CHARS):
+            out, b = self.flush(), None
+        if b is None:
+            b = self.block = {"start": start, "lines": [], "chars": 0}
+            self.safe = start
+        b["lines"].append(text)
+        b["chars"] += len(text) + 1
+        if end in self.breaks:
+            out += self.flush()
+            self.safe = end
+        return out
+
+    def _gap(self, end, skip=False):
+        out = self.flush()
+        if skip:
+            self.skipped += 1
+        self.safe = end
+        return out
+
+    def flush(self):
+        """The pending output block as an item (a list of 0 or 1)."""
+        b, self.block = self.block, None
+        if not b:
+            return []
+        ts = self.ts_at(b["start"]) if self.ts_at else None
+        return [self._item("output", "output", "\n".join(b["lines"]),
+                           RESULT_CAP, ts)]
 
     def _item(self, kind, role, text, cap, ts, **extra):
         text = text if isinstance(text, str) else _content_text(text)
@@ -249,10 +328,10 @@ class Normaliser:
         return it
 
     def line(self, obj):
-        """The items of one parsed line (maybe none)."""
+        """The items of one parsed line (maybe none); None when it has no
+        known shape (it is shown as output)."""
         if not isinstance(obj, dict):
-            self.skipped += 1
-            return []
+            return None
         t = obj.get("type")
         if t == ITEM:
             return self._archived(obj.get("item"))
@@ -264,15 +343,18 @@ class Normaliser:
             return self._system(obj)
         if t == "result":
             return self._result(obj)
-        if t in IGNORED:
-            return []
-        self.skipped += 1
-        return []
+        if t in IGNORED or (isinstance(t, str) and (
+                "sessionId" in obj or "session_id" in obj)):
+            return []   # Claude Code's bookkeeping
+        return None
 
     def _archived(self, it):
         if not isinstance(it, dict) or it.get("kind") not in KINDS:
             self.skipped += 1
             return []
+        if it["kind"] == "exit":
+            return [self.exit_item(str(it.get("text") or ""),
+                                   bool(it.get("error")), it.get("ts"))]
         tool = it.get("tool") if isinstance(it.get("tool"), dict) else None
         out = self._item(it["kind"], str(it.get("role") or ""),
                          str(it.get("text") or ""), TEXT_CAP, it.get("ts"),
@@ -285,6 +367,12 @@ class Normaliser:
             else out["size"]
         out["truncated"] = bool(it.get("truncated")) or out["truncated"]
         return [out]
+
+    def exit_item(self, text, failed, ts):
+        """The last item: how the runner's process ended."""
+        it = self._item("exit", "runner", text, SYSTEM_CAP, ts)
+        it["error"] = bool(failed)
+        return it
 
     def _sub(self, obj):
         if obj.get("parent_tool_use_id"):
@@ -299,8 +387,7 @@ class Normaliser:
     def _message(self, obj, t):
         msg = obj.get("message")
         if not isinstance(msg, dict):
-            self.skipped += 1
-            return []
+            return None
         ts, sub, cwd = obj.get("timestamp"), self._sub(obj), obj.get("cwd")
         content = msg.get("content")
         if t == "assistant" and (obj.get("isApiErrorMessage")
@@ -315,8 +402,7 @@ class Normaliser:
             return [self._item("text", t, content, TEXT_CAP, ts, sub=sub)] \
                 if content.strip() else []
         if not isinstance(content, list):
-            self.skipped += 1
-            return []
+            return None
         out = []
         for b in content:
             if not isinstance(b, dict):
@@ -408,13 +494,16 @@ def _counts_add(counts, it):
         counts["tool_calls"] += 1
     elif k == "error":
         counts["errors"] += 1
+    elif k == "output":
+        counts["output"] += 1
 
 
 def _lines(f, start, budget, final):
-    """``(offset, end, obj or None)`` for each complete line from ``start``
-    while fewer than ``budget`` bytes were read. A last line with no
-    newline is left for later (``final``: taken when it parses). A line over
-    :data:`MAX_LINE` comes back as None."""
+    """``(offset, end, raw)`` for each complete line (bytes, newline
+    included; blank ones too) from ``start`` while fewer than ``budget``
+    bytes were read. A last line with no newline is left for later
+    (``final``: taken as it is). A line over :data:`MAX_LINE` comes back
+    with ``raw`` None."""
     f.seek(start)
     pos, used = start, 0
     while used < budget:
@@ -435,23 +524,11 @@ def _lines(f, start, budget, final):
                 pos += n
                 used += n
                 continue
-            if not final:
-                return
-            try:
-                obj = json.loads(raw.decode("utf-8", "replace"))
-            except ValueError:
-                return
-            yield pos, pos + len(raw), obj
+            if final:
+                yield pos, pos + len(raw), raw
             return
         end = pos + len(raw)
-        line = raw.strip()
-        obj = None
-        if line:
-            try:
-                obj = json.loads(line.decode("utf-8", "replace"))
-            except ValueError:
-                obj = None
-            yield pos, end, obj if obj is not None else False
+        yield pos, end, raw
         pos = end
         used += len(raw)
 
@@ -459,25 +536,45 @@ def _lines(f, start, budget, final):
 # ---------------------------------------------------------------- index
 
 class _Index:
-    """What is known about a file so far: indexed up to ``offset``; ``n``
-    items, ``counts``, ``skipped`` lines; ``marks`` [(offset, i)] at line
-    starts every :data:`CHECK_EVERY` items; tool ids -> names."""
+    """What is known about a file so far: indexed up to ``offset`` (never
+    inside an output block); ``n`` items, ``counts``, ``skipped`` lines;
+    ``marks`` [(offset, i)] at such offsets every :data:`CHECK_EVERY`
+    items; tool ids -> names; ``breaks``, the offsets where a time gap
+    ended an output block; ``seen`` [(offset, epoch)]: the bytes from
+    ``offset`` on were first seen then."""
 
     def __init__(self, ident):
         self.ident = ident
         self.offset = 0
         self.n = 0
-        self.counts = {"messages": 0, "tool_calls": 0, "errors": 0}
+        self.counts = {"messages": 0, "tool_calls": 0, "errors": 0,
+                       "output": 0}
         self.skipped = 0
         self.marks = [(0, 0)]
         self.tools = {}
         self.main_side = None
+        self.breaks = set()
+        self.seen = []
+        self.size_seen = 0
+        self.scans = 0
         self.lock = threading.Lock()
+
+    def seen_at(self, offset):
+        """When pm first saw byte ``offset`` (epoch), or None (it was there
+        at the first look)."""
+        k = bisect.bisect_right(self.seen, (offset, float("inf")))
+        return self.seen[k - 1][1] if k else None
+
+    def ts_at(self, offset):
+        t = self.seen_at(offset)
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)) \
+            if t is not None else None
 
 
 _INDEX = collections.OrderedDict()
 _INDEX_LOCK = threading.Lock()
 _INDEX_MAX = 32
+SEEN_MAX = 4096
 
 
 def _index_for(real, st):
@@ -492,21 +589,43 @@ def _index_for(real, st):
     return idx
 
 
-def _scan(idx, f, final):
-    """Index ``f`` from where the last scan stopped (at most SCAN_BUDGET)."""
-    norm = Normaliser(light=True, tools=idx.tools, main_side=idx.main_side)
-    for start, end, obj in _lines(f, idx.offset, SCAN_BUDGET, final):
-        last = idx.marks[-1]
-        if idx.n - last[1] >= CHECK_EVERY or (
-                start - last[0] >= MARK_BYTES and idx.n > last[1]):
-            idx.marks.append((start, idx.n))
-        if not isinstance(obj, dict) and not obj:
-            idx.skipped += 1
-        else:
-            for it in norm.line(obj):
+def _scan(idx, f, st, final, now=None):
+    """Index ``f`` from where the last scan stopped (at most SCAN_BUDGET).
+    An output block still open at the end is closed (a break) when the run
+    ended (``final``), the file stopped growing :data:`transcript_plain.GAP`
+    seconds ago, or its first line came :data:`BLOCK_AGE` seconds ago."""
+    now = time.time() if now is None else now
+    if st.st_size > idx.size_seen:
+        if idx.scans:
+            idx.seen.append((idx.size_seen, now))
+            if len(idx.seen) > SEEN_MAX:
+                del idx.seen[1::2]
+        idx.size_seen = st.st_size
+    idx.scans += 1
+    norm = Normaliser(light=True, tools=idx.tools, main_side=idx.main_side,
+                      breaks=idx.breaks)
+    norm.safe = first = last = idx.offset
+    for start, end, raw in _lines(f, idx.offset, SCAN_BUDGET, final):
+        for it in norm.feed(start, end, raw):
+            idx.n += 1
+            _counts_add(idx.counts, it)
+        last = end
+        if norm.safe != idx.offset:
+            idx.offset = norm.safe
+            m = idx.marks[-1]
+            if idx.n - m[1] >= CHECK_EVERY or (
+                    idx.offset - m[0] >= MARK_BYTES and idx.n > m[1]):
+                idx.marks.append((idx.offset, idx.n))
+    b = norm.block
+    if b is not None and last - first < SCAN_BUDGET:
+        born = idx.seen_at(b["start"])
+        if final or now - st.st_mtime >= transcript_plain.GAP or (
+                born is not None and now - born >= BLOCK_AGE):
+            idx.breaks.add(last)
+            for it in norm.flush():
                 idx.n += 1
                 _counts_add(idx.counts, it)
-        idx.offset = end
+            idx.offset = last
     idx.skipped += norm.skipped
     idx.main_side = norm.main_side
 
@@ -523,58 +642,73 @@ def parse_cursor(text):
 
 
 def read(path, after=None, limit=PAGE, tail=None, final=False, keys=(),
-         roots=None):
+         roots=None, exit=None):
     """A page of items from the transcript at ``path``.
 
     ``after``: a cursor from an earlier page (``next``); else from the
-    start, or the last ``tail`` items. Returns ``{ok, reason, items, next,
-    more, counts, bytes, skipped}``; ``ok`` False (with ``reason`` gone,
+    start, or the last ``tail`` items. ``exit``: ``(text, failed, ts)``,
+    how the run's process ended: the file is complete (as ``final``) and
+    that is its last item. Returns ``{ok, reason, items, next, more,
+    counts, bytes, skipped, total}``; ``ok`` False (with ``reason`` gone,
     outside, not_file or unreadable) when the file can't be read."""
     f, st = open_checked(path, roots)
     if f is None:
         return {"ok": False, "reason": st, "items": [], "next": after,
                 "more": False, "counts": None, "bytes": None, "skipped": 0}
     limit = max(1, min(int(limit or PAGE), PAGE_MAX))
+    final = final or exit is not None
     with f:
         real = os.path.realpath(path)
         idx = _index_for(real, st)
         with idx.lock:
-            _scan(idx, f, final)
+            _scan(idx, f, st, final)
+            # The exit item comes once the whole file is indexed.
+            ex = exit if exit is not None and idx.offset >= st.st_size \
+                else None
+            total = idx.n + (1 if ex else 0)
             want = 0
             if after:
                 offset, i = parse_cursor(after)
                 if offset > idx.offset:
                     offset, i = idx.offset, idx.n
             elif tail:
-                want = max(0, idx.n - max(1, min(int(tail), PAGE_MAX)))
+                want = max(0, total - max(1, min(int(tail), PAGE_MAX)))
                 offset, i = [m for m in idx.marks if m[1] <= want][-1]
             else:
                 offset, i = 0, 0
             norm = Normaliser(keys=keys, tools=dict(idx.tools),
-                              main_side=idx.main_side)
-            items, pos = [], offset
-            for start, end, obj in _lines(f, offset, READ_BUDGET, final):
+                              main_side=idx.main_side, breaks=idx.breaks,
+                              ts_at=idx.ts_at)
+            norm.safe = offset
+            items, pos, at = [], offset, i
+            for start, end, raw in _lines(f, offset, READ_BUDGET, final):
                 if end > idx.offset or len(items) >= limit:
                     break
-                if isinstance(obj, dict):
-                    for it in norm.line(obj):
-                        if i >= want:
-                            it["i"] = i
-                            items.append(it)
-                        i += 1
-                pos = end
+                for it in norm.feed(start, end, raw):
+                    if i >= want:
+                        it["i"] = i
+                        items.append(it)
+                    i += 1
+                pos, at = norm.safe, i   # items so far all lie before it
+            i = at
+            if ex and pos >= idx.offset and i == idx.n and len(items) < limit:
+                it = norm.exit_item(*ex)
+                it["i"] = i
+                items.append(it)
+                i += 1
+            more = pos < idx.offset or bool(ex and i <= idx.n)
             return {"ok": True, "reason": None, "items": items,
-                    "next": "%d:%d" % (pos, i), "more": pos < idx.offset,
+                    "next": "%d:%d" % (pos, i), "more": more,
                     "counts": dict(idx.counts), "bytes": st.st_size,
-                    "skipped": idx.skipped, "total": idx.n}
+                    "skipped": idx.skipped, "total": total}
 
 
-def read_all(path, final=True, keys=(), roots=None):
+def read_all(path, final=True, keys=(), roots=None, exit=None):
     """Every item of ``path`` (for the archive and the CLI), or None."""
     out, cursor = [], None
     while True:
         page = read(path, after=cursor, limit=PAGE_MAX, final=final,
-                    keys=keys, roots=roots)
+                    keys=keys, roots=roots, exit=exit)
         if not page["ok"]:
             return None if not out else out
         out += page["items"]
@@ -669,7 +803,8 @@ def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
     try:
         roots = allowed_roots(conn)
         items = read_all(src, final=True, roots=roots,
-                         keys=transcript_mask.model_keys(conn))
+                         keys=transcript_mask.model_keys(conn),
+                         exit=run_exit(src, run_row.get("started"), roots))
         if items is None:
             f, why = open_checked(src, roots)
             if f is not None:
@@ -701,6 +836,24 @@ def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
                 "bytes": size}
     except Exception as e:  # noqa: BLE001 - finishing a run must not fail
         return {"error": "couldn't archive the transcript: %s" % e}
+
+
+def run_exit(transcript, started=None, roots=None):
+    """``(text, failed, ended)`` from the exit record of the run that wrote
+    ``transcript`` (a ``pm worker launch`` run, a request assistant run or a
+    squad lead; see :mod:`pmtool.transcript_plain`), or None."""
+    roots = allowed_roots() if roots is None else roots
+    ex = transcript_plain.read_exit(
+        transcript_plain.exit_file_for(transcript),
+        inside=lambda real: _inside(real, roots))
+    try:
+        mtime = os.stat(transcript).st_mtime
+    except OSError:
+        mtime = None
+    if transcript_plain.stale(ex, mtime):
+        return None   # an earlier run of a resumed session: this one runs
+    text, failed = transcript_plain.exit_text(ex, started)
+    return (text, failed, ex.get("ended")) if text else None
 
 
 def _run_view(r):
@@ -744,7 +897,8 @@ def get(conn, project, slug, run=None, after=None, limit=PAGE, tail=None):
             continue
         page = read(path, after=after, limit=limit, tail=tail,
                     final=not open_ or state == "archived", keys=keys,
-                    roots=roots)
+                    roots=roots, exit=run_exit(path, r.get("started"), roots)
+                    if state == "live" else None)
         if page["ok"]:
             base.update(page, state=state, source=path, reason=None,
                         message=None)

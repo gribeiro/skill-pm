@@ -12,7 +12,9 @@ from pmtool.routes.core import int_param, require_task
 @route("GET", "transcript/<project>/<slug>", query="run=&after=&limit=&tail=",
        doc="""a run's agent transcript (default: the latest run with one):
        {run, runs, state live|archived|missing, message, source, items,
-       next, more, counts {messages, tool_calls, errors}, bytes}; page with
+       next, more, counts {messages, tool_calls, errors, output}, bytes};
+       items of kind output are plain log lines, an exit item ends a run
+       whose exit record exists; page with
        ``after`` = the last ``next``; ``tail`` = only the last N items;
        ``limit`` default 500, max 2000; secrets are masked""")
 def get_transcript(req):

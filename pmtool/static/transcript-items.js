@@ -2,12 +2,15 @@
 // detail sheet's Transcript section. Pure helpers plus row builders.
 // The API's items (pmtool/transcripts.py) become entries: a tool call and the
 // result that answers it (same `ref`) are one entry; everything else is one
-// entry per item. Transcript text is untrusted: every node is built with
-// el() / textContent, never as HTML.
+// entry per item. Output blocks (plain log lines) show as monospaced text,
+// the first PEEK lines until expanded; the exit item ends a run that ended.
+// Transcript text is untrusted: every node is built with el() / textContent,
+// never as HTML.
 import { el } from "/core.js";
 
 export var ROLE = { assistant: "Agent", user: "Prompt", thinking: "Thinking", tool: "Result",
-                    system: "System", result: "Result", pm: "PM" };
+                    system: "System", result: "Result", pm: "PM", output: "Output", runner: "Exit" };
+var PEEK = 8, PEEK_CHARS = 800;
 
 // A fresh model: {entries, byRef}.
 export function model() { return { entries: [], byRef: {} }; }
@@ -24,7 +27,7 @@ export function addItems(m, items) {
       if (touched.indexOf(call) < 0) touched.push(call);
       return;
     }
-    var e = { key: "i" + it.i, item: it, result: null, error: it.kind === "error",
+    var e = { key: "i" + it.i, item: it, result: null, error: it.kind === "error" || (it.kind === "exit" && !!it.error),
               tool: it.kind === "tool_call" || it.kind === "tool_result" };
     if (it.kind === "tool_call" && it.ref) m.byRef[it.ref] = e;
     m.entries.push(e);
@@ -68,11 +71,26 @@ export function clock(iso) {
 
 export function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
 
-// "12 messages · 40 tool calls · 1 error"
+// "12 messages · 40 tool calls · 1 error", plus " · 3 output blocks" when
+// there are some; a plain log (output only) says just that.
 export function countsText(c) {
   if (!c) return "";
-  return [plural(c.messages || 0, "message", "messages"), plural(c.tool_calls || 0, "tool call", "tool calls"),
-          plural(c.errors || 0, "error", "errors")].join(" · ");
+  var out = c.output || 0, parts = [];
+  if (!out || c.messages || c.tool_calls) {
+    parts.push(plural(c.messages || 0, "message", "messages"), plural(c.tool_calls || 0, "tool call", "tool calls"),
+               plural(c.errors || 0, "error", "errors"));
+  } else if (c.errors) parts.push(plural(c.errors, "error", "errors"));
+  if (out) parts.push(plural(out, "output block", "output blocks"));
+  return parts.join(" · ");
+}
+
+// An output block's first lines when it is long, else null.
+export function peekText(text) {
+  var s = String(text || ""), lines = s.split("\n");
+  if (lines.length <= PEEK && s.length <= PEEK_CHARS) return null;
+  var head = lines.slice(0, PEEK).join("\n");
+  if (head.length > PEEK_CHARS) head = head.slice(0, PEEK_CHARS);
+  return { text: head + "\n…", lines: lines.length };
 }
 
 // What a copy of the entry holds.
@@ -112,6 +130,8 @@ export function row(e, opts) {
   else if (kind === "error") label = "Error";
   else if (kind === "final") label = "Final report";
   else if (kind === "system") label = "System";
+  else if (kind === "output") label = "Output";
+  else if (kind === "exit") label = e.error ? "Exit (failed)" : "Exit";
   else label = ROLE[it.role] || it.role || "Note";
   var tag = el("span", "tx-tag", label);
   if (it.sub) tag.textContent += " (sub-agent)";
@@ -126,10 +146,26 @@ export function row(e, opts) {
   li.append(head);
   if (opts.compact) return li;
 
+  var peek = kind === "output" ? peekText(it.text) : null;
   var expandable = kind === "tool_call" || kind === "tool_result" || kind === "system" ||
-                   (kind === "error" && it.role === "tool") || it.role === "thinking";
+                   (kind === "error" && it.role === "tool") || it.role === "thinking" || !!peek;
   var actions = el("div", "tx-actions");
-  if (expandable) {
+  if (peek) {
+    // A long block: its first lines now, the whole block on Show.
+    li.append(el("pre", "tx-pre tx-out tx-peek", peek.text));
+    var more = el("button", "tx-toggle", "Show all");
+    more.type = "button";
+    more.setAttribute("aria-expanded", "false");
+    more.setAttribute("aria-label", "Show all " + peek.lines.toLocaleString() + " lines of this output");
+    more.dataset.act = "toggle";
+    actions.append(more);
+  } else if (kind === "output") {
+    li.append(el("pre", "tx-pre tx-out", it.text || ""));
+    var cut = cutNote(it);
+    if (cut) li.append(el("div", "tx-cut", cut));
+  } else if (kind === "exit") {
+    // The line says it all.
+  } else if (expandable) {
     var tg = el("button", "tx-toggle", "Show");
     tg.type = "button";
     tg.setAttribute("aria-expanded", "false");
@@ -158,9 +194,14 @@ export function toggle(li, e, open) {
   if (!tg) return false;
   var body = li.querySelector(".tx-body");
   if (open === undefined) open = !body || body.hidden;
+  var peek = li.querySelector(".tx-peek");
   if (open && !body) {
     body = el("div", "tx-body");
-    if (e.item.kind === "tool_call") {
+    if (peek) {
+      body.append(el("pre", "tx-pre tx-out", e.item.text || ""));
+      var note = cutNote(e.item);
+      if (note) body.append(el("div", "tx-cut", note));
+    } else if (e.item.kind === "tool_call") {
       body.append(pre("Input", e.item));
       body.append(e.result ? pre(e.error ? "Output (failed)" : "Output", e.result)
                            : el("div", "tx-cut", "No output yet"));
@@ -168,7 +209,8 @@ export function toggle(li, e, open) {
     li.append(body);
   }
   if (body) body.hidden = !open;
+  if (peek) peek.hidden = open;
   tg.setAttribute("aria-expanded", open ? "true" : "false");
-  tg.textContent = open ? "Hide" : "Show";
+  tg.textContent = peek ? (open ? "Show less" : "Show all") : open ? "Hide" : "Show";
   return true;
 }

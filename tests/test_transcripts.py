@@ -49,11 +49,13 @@ class TestParser(Tmp):
             ("final", "assistant")])
         self.assertEqual([it["i"] for it in page["items"]], list(range(10)))
         # The empty thinking block, bookkeeping lines (attachment,
-        # api-request) and the SubagentHandback ack give no item; the
-        # unknown and the broken line are counted.
-        self.assertEqual(page["skipped"], 2)
+        # api-request, an unknown type with a sessionId) and the
+        # SubagentHandback ack give no item; the line that isn't text is
+        # counted.
+        self.assertEqual(page["skipped"], 1)
         self.assertEqual(page["counts"],
-                         {"messages": 3, "tool_calls": 2, "errors": 1})
+                         {"messages": 3, "tool_calls": 2, "errors": 1,
+                          "output": 0})
         bash = page["items"][3]
         # Paths under the line's cwd are shown relative to it.
         self.assertEqual(bash["tool"], {"name": "Bash", "summary":
