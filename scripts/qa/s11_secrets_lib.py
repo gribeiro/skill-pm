@@ -1217,6 +1217,12 @@ def plant_user_paths(w):
                       "sk-proj", "user", "comments.body")],
         agent=False, tty=True, env={"CLAUDECODE": None})
     f["tty_warning"] = err
+    # no agent variables and no TTY (a script, a non-Claude runner): an
+    # agent, masked
+    w.run(["comment", "add", "s11-detail", "piped " + K(
+        "noagent-notty-comment", "pm comment add, no PM_AGENT, no TTY",
+        "github-pat", "masked", "comments.body")], agent=False,
+        env={"CLAUDECODE": None})
     # the same in a TTY but with PM_AGENT set: an agent, masked
     w.run(["comment", "add", "s11-detail", "--author", "you",
            "typed " + K("agent-tty-comment", "pm comment add in a TTY with "

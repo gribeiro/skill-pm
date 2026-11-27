@@ -128,6 +128,15 @@ def collect(h, w, bpq, shots=None):
     for slug in sorted(w.facts.get("tx_paths", {})) + ["s11-worker"]:
         try:
             bpq.open_transcript(h, slug)
+            # long items are collapsed: expand every one before reading
+            for _ in range(3):
+                n = h.js("(() => { const b = [...document.querySelectorAll("
+                         "'#transcript button')].filter(x => /show all|show "
+                         "more|expand/i.test(x.textContent)); b.forEach(x => "
+                         "x.click()); return b.length; })()")
+                if not n:
+                    break
+                time.sleep(0.4)
             _read(h, pages, "transcript " + slug,
                   shots if slug == "s11-tx-lines" else None)
         except Exception as e:  # noqa: BLE001

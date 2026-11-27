@@ -72,6 +72,7 @@ KNOWN = {
     "template-file": "qa-bug-secret-in-template-files",
     "prefs-value": "qa-bug-secret-in-prefs",
     "plugin-setting": "qa-bug-secret-in-prefs",
+    "model-option-name": "qa-bug-event-data-keys-not-masked",
 }
 # Over-masking samples that are masked anyway (open bugs).
 OVERMASK_KNOWN = {"b64-wrapped-76": "qa-bug-overmask-wrapped-base64"}
@@ -154,7 +155,7 @@ PLANT_IDS = (
     "jl-write-pem", "jl-aws", "jl-dburl", "jl-json-pw", "worker-out",
     "worker-hdr", "worker-commit", "secret-check", "agent-tty-comment",
     "squad-log-pem", "squad-log-say", "squad-log-cmd", "squad-log-result",
-    "stored-model-key",
+    "stored-model-key", "noagent-notty-comment",
 ) + tuple("detail-" + v for v in (
     "pem-plain", "pem-crlf", "pem-indent", "pem-tail5", "pem-body4",
     "sk-proj", "github-pat", "xoxb", "bearer", "x-api-key", "aiza",
