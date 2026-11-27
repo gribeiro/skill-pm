@@ -89,7 +89,11 @@ class TestLaneCss(unittest.TestCase):
 
     def test_meta_text_is_at_least_12px(self):
         size = decl(rule(self.css, ".meta"), "font-size")
-        self.assertGreaterEqual(int(size.rstrip("px")), 12)
+        # A token since the theme mechanism: 12 px, and no theme may go under 12.
+        self.assertEqual(size, "var(--text-xs)")
+        self.assertIn("--text-xs: 12px;", self.css)
+        from pmtool import themes
+        self.assertGreaterEqual(themes.SIZE_TOKENS["text-xs"][0], 12)
 
     def test_notes_clamp_to_two_lines(self):
         note = rule(self.css, ".card p.note")

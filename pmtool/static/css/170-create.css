@@ -28,7 +28,7 @@ button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--f
 .lane-add { flex: none; min-width: 24px; min-height: 24px; padding: 0 var(--space-1-5); font-size: var(--text-lg); line-height: 1; font-weight: var(--weight-semibold); color: var(--muted); background: transparent; letter-spacing: 0; writing-mode: horizontal-tb; margin-block: -4px; }
 .lane-add:hover { color: var(--fg); background: var(--card); }
 .lane.is-empty h2 > b + span { margin-left: 0; }
-.card.just-added { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.card.just-added { border-color: var(--accent); box-shadow: var(--ring-soft); }
 .new-task-fab { display: none; }
 @media (max-width: 640px) {
   .create .controls { grid-template-columns: 1fr; }

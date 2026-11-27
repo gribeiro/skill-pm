@@ -82,7 +82,7 @@ class ContrastScriptTest(unittest.TestCase):
         proc = subprocess.run([sys.executable, str(SCRIPT), "--css", f.name],
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 1)
-        self.assertIn("FAIL light --border      on --card", proc.stdout)
+        self.assertRegex(proc.stdout, r"FAIL default\s+light --border\s+on --card")
 
 
 if __name__ == "__main__":

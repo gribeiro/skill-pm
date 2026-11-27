@@ -13,6 +13,7 @@ by hand. ``pm serve`` works them out from the directory on every request:
   ``<!-- pm:stylesheets -->`` becomes a ``<link rel="stylesheet">`` per
   ``static/css/*.css`` file in file-name order (after ``app.css``, which
   holds the tokens and base rules; the ``NNN-`` prefix sets the cascade),
+  then one per theme, ``static/themes/<id>.css`` (:func:`theme_stylesheets`),
   ``<!-- pm:modulepreload -->`` a ``<link rel="modulepreload">`` per module,
   and ``<!-- pm:shortcuts -->`` the shortcut dialog's sections, merged from
   ``static/shortcuts/*.html`` (see :func:`shortcut_sections`).
@@ -62,6 +63,22 @@ def stylesheets(static=STATIC_DIR):
     if not os.path.isdir(d):
         return []
     return ["/css/" + n for n in sorted(os.listdir(d))
+            if n.endswith(".css") and not n.startswith(".")]
+
+
+def theme_stylesheets(static=STATIC_DIR):
+    """URLs of the theme files, ``static/themes/<id>.css``, sorted.
+
+    Every theme is linked, after the feature stylesheets: each one is a
+    single ``:root[data-theme-name="<id>"]`` token block (plus any
+    ``@font-face``), so only the chosen one applies, and theme.js sets the
+    attribute before the first paint with every theme already in the
+    render-blocking CSS. A font is fetched only when a theme in use names
+    it. ``pmtool/themes.py`` and docs/design/themes.md have the rest."""
+    d = os.path.join(static, "themes")
+    if not os.path.isdir(d):
+        return []
+    return ["/themes/" + n for n in sorted(os.listdir(d))
             if n.endswith(".css") and not n.startswith(".")]
 
 
@@ -151,10 +168,12 @@ def with_write_token(html, name, token):
 
 
 def index_html(static=STATIC_DIR):
-    """index.html with the stylesheet, modulepreload and shortcut lines."""
+    """index.html with the stylesheet (feature, then theme), modulepreload
+    and shortcut lines."""
     html = _read(os.path.join(static, "index.html"))
     html = _fill(html, "pm:stylesheets", "\n".join(
-        '<link rel="stylesheet" href="%s">' % u for u in stylesheets(static)))
+        '<link rel="stylesheet" href="%s">' % u
+        for u in stylesheets(static) + theme_stylesheets(static)))
     html = _fill(html, "pm:modulepreload", "\n".join(
         '<link rel="modulepreload" href="/%s">' % n
         for n in modules(static) + [GENERATED]))
