@@ -413,6 +413,17 @@ def cmd_launch(ctx, args):
             "`pm run finish` or pass --force to abandon it"
             % (slug, open_runs[-1]["run"], open_runs[-1]["started"]))
     n = len(run_list) + 1
+    # The knowledge base's brief for this task and run, under its own
+    # heading (nothing when the plugin is off, the base is empty, or the
+    # PM already pasted `pm kb brief`). A dry run logs no kb_brief.
+    from pmtool import kb_brief
+    knowledge = kb_brief.for_prompt(
+        ctx.conn, ctx.project, "worker", task=slug, run=n,
+        no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
+        log=not args.dry_run)
+    with_kb = kb_brief.inject(brief, knowledge)
+    kb_chars = len(with_kb) - len(brief)
+    brief = with_kb
 
     root = gitops.main_worktree(ctx.repo_root())
     base = cli._base_branch(ctx, root)
@@ -439,7 +450,7 @@ def cmd_launch(ctx, args):
             "argv": shown, "cwd": wt, "worktree": wt, "branch": branch,
             "base": base, "brief_file": brief_file, "transcript": transcript,
             "stdin": stdin, "env_set": env_set, "env_dropped": dropped,
-            "has_key": has_key, "format": fmt}
+            "has_key": has_key, "format": fmt, "kb_chars": kb_chars}
     exe = shutil.which(argv[0])
     if args.dry_run:
         info["dry_run"] = True
