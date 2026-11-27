@@ -1111,12 +1111,16 @@ class Board:
         finally:
             c.close()
 
-    def api(self, method, path, body=None):
+    def api(self, method, path, body=None, token=True):
+        """A request to our in-process server. Writes under /api/ carry the
+        page token (``X-PM-Token``, Sprint 12) unless ``token=False``."""
         conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=10)
         try:
             data = json.dumps(body).encode() if body is not None else None
             headers = {"Content-Type": "application/json",
                        "Origin": self.url.rstrip("/")} if data else {}
+            if token and method.upper() != "GET" and path.startswith("/api/"):
+                headers["X-PM-Token"] = self.srv.write_token
             conn.request(method, path, body=data, headers=headers)
             r = conn.getresponse()
             raw = r.read()

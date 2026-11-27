@@ -185,13 +185,29 @@ class ServerMixin:
             proc.kill()
         proc.stdout.close()
 
-    def http(self, method, path, body=None):
+    def page_token(self):
+        """The page token of the server at ``self.base_url``: every board
+        API write needs it in ``X-PM-Token`` (Sprint 12). A ``pm serve``
+        subprocess only hands it out in the board page's
+        ``<meta name="pm-write-token">``, so read it from there (our own
+        temp server, never the live board). Read afresh each time: a
+        restarted server on the same port has a new token."""
+        with urllib.request.urlopen(self.base_url + "/", timeout=20) as r:
+            page = r.read().decode("utf-8")
+        m = re.search(r'<meta name="pm-write-token" content="([^"]+)">', page)
+        self.assertIsNotNone(m, "no pm-write-token meta on the board")
+        return m.group(1)
+
+    def http(self, method, path, body=None, token=True):
+        """``token=False`` sends a write without the page token."""
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.base_url + path, data=data,
                                      method=method)
         req.add_header("Origin", self.base_url)
         if data is not None:
             req.add_header("Content-Type", "application/json")
+        if token and method.upper() != "GET" and path.startswith("/api/"):
+            req.add_header("X-PM-Token", self.page_token())
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
                 raw = r.read()

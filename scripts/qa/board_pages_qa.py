@@ -552,7 +552,10 @@ class Harness:
 
     # -------------------------------------------------- HTTP API
 
-    def api(self, method, path, body=None, headers=None):
+    def api(self, method, path, body=None, headers=None, token=True):
+        """A request to our in-process server. Writes under /api/ carry the
+        page token (``X-PM-Token``, Sprint 12) unless ``token=False``;
+        ``headers`` can still override it."""
         conn = http.client.HTTPConnection("127.0.0.1", self.srv.port,
                                           timeout=15)
         try:
@@ -561,6 +564,8 @@ class Harness:
             if body is not None:
                 data = json.dumps(body).encode()
                 h["Content-Type"] = "application/json"
+            if token and method.upper() != "GET" and path.startswith("/api/"):
+                h["X-PM-Token"] = self.srv.write_token
             h.update(headers or {})
             conn.request(method, path, body=data, headers=h)
             resp = conn.getresponse()
