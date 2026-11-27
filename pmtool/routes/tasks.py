@@ -55,7 +55,13 @@ def get_task(req):
        notes, sprint, labels}; ``sprint`` "" = no sprint, unknown/closed ->
        400; ``labels`` a list of names (the whole new set; invalid -> 400)""")
 def edit_task(req):
-    project, slug, body = req.params["project"], req.params["slug"], req.body
+    project, slug = req.params["project"], req.params["slug"]
+    return apply_edit(req.conn, project, slug, check_edit(req.body))
+
+
+def check_edit(body):
+    """``body`` checked as an edit from the board (HTTPError 400 if not),
+    labels cleaned. Shared with the batch edit (routes/bulk_edit.py)."""
     unknown = sorted(set(body) - set(EDITABLE_FIELDS))
     if unknown:
         raise HTTPError(400, "field(s) not editable from the board: %s "
@@ -76,7 +82,12 @@ def edit_task(req):
                 raise HTTPError(400, str(e)) from None
         elif not isinstance(v, str):
             raise HTTPError(400, "field %r must be a string" % k)
-    conn = req.conn
+    return body
+
+
+def apply_edit(conn, project, slug, body, extra=None):
+    """Write a checked edit and log its ``board_edit`` event (``extra``
+    joins the event's data, e.g. a batch id); returns the task."""
     before = require_task(conn, project, slug)
     try:
         after = db.update_task(conn, project, slug, **body)
@@ -88,10 +99,11 @@ def edit_task(req):
     if changed:
         # "fields" (new values) for older consumers; "changes" in the
         # {field: {old, new}} shape of the CLI's update events.
-        db.log_event(conn, project, "board_edit", after["id"],
-                     {"source": "local-board", "fields": changed,
-                      "changes": {k: {"old": before[k], "new": after[k]}
-                                  for k in changed}})
+        data = {"source": "local-board", "fields": changed,
+                "changes": {k: {"old": before[k], "new": after[k]}
+                            for k in changed}}
+        data.update(extra or {})
+        db.log_event(conn, project, "board_edit", after["id"], data)
     return after
 
 
