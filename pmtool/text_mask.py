@@ -33,8 +33,10 @@ provider keys, AWS secret keys, URL passwords and ``?token=`` values,
 ``password=``-style assignments whose value looks random, two lone
 private-key lines; also seen through invisible characters and escapes).
 Not the transcripts' generic ``KEY=VALUE``/JSON/YAML rules: a task that
-documents ``PM_DB=/tmp/x`` or ``CHECK_JOBS=4`` keeps it. Git SHAs, UUIDs
-and file hashes are never matched.
+documents ``PM_DB=/tmp/x`` or ``CHECK_JOBS=4`` keeps it. Git SHAs, UUIDs,
+dates and file hashes are not matched on their own, nor after a name
+that describes a secret (``secret_id: <uuid>``); only after a name that
+holds one (``token: <40 hex>``).
 
 Identifiers (slugs, labels, names, branches, globs, model fields) are
 not masked but refused (:func:`check_identifier`); every DB column is
@@ -262,6 +264,24 @@ def check_identifier(what, value):
     if found:
         raise SecretLike(IDENT_REFUSAL % (what, ", ".join(sorted(found))))
     return value
+
+
+_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}")
+
+
+def check_session_id(what, value):
+    """``value`` (stripped; None when empty) if it is shaped like a session
+    id (a Claude session UUID, or any short id of letters, digits, ``-``,
+    ``_`` and ``.``) and holds no secret, else ValueError
+    (:class:`SecretLike` for a secret). It is used in file names (squad
+    logs), so nothing else fits. The message never shows the value."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str) or \
+            not _SESSION_ID.fullmatch(value.strip()):
+        raise ValueError("%s must be a session id: letters, digits, '-', "
+                         "'_' and '.', at most 128 characters" % what)
+    return check_identifier(what, value.strip())
 
 
 def _all_strings(value):

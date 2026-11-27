@@ -9,13 +9,16 @@ QA's Sprint 11 attack on the masking:
 * :func:`extra`: rules that need context: an AWS secret access key (40
   base64 characters named ``aws_secret_access_key`` or next to an AWS key
   id), the password of a URL (``scheme://user:password@host``: only the
-  password), a URL query value named like a secret (``?token=...``), a
-  ``password=``/``secret:``/``"token": "..."`` assignment whose value looks
-  random (:func:`random_value`), and two private-key body lines alone
+  password, which may hold an unencoded ``/`` or ``@``), a URL query value
+  named like a secret (``?token=...``), a ``password=``/``secret:``/
+  ``"token": "..."`` assignment (also ``--password v``, ``:=``, ``=>``,
+  ``<password>v</password>``, ``key="..." value="v"``) whose value is a
+  secret (:func:`assigned_secret`), and two private-key body lines alone
   (``sed -n 4,5p key.pem``).
 * :func:`normalised`: the text as the rules see it a second time, with
-  invisible format characters (zero-width spaces, soft hyphens, bidi
-  marks, BOM) removed, compatibility forms folded (NFKC: full-width
+  invisible characters (:func:`invisible`: format characters, Unicode's
+  default-ignorable code points, combining marks on a key character)
+  removed, compatibility forms folded (NFKC: full-width
   letters), ``\\uXXXX`` escapes and ``%XX`` escapes of key characters
   decoded and backslash-newline line continuations joined; a span found
   there maps back to the original text, which is what gets masked.
@@ -33,7 +36,13 @@ import unicodedata
 
 TOKEN_KINDS = (
     ("Stripe key", r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}"),
-    ("GitLab token", r"\bglpat-[A-Za-z0-9_\-]{20,}"),
+    ("Stripe webhook secret", r"\bwhsec_[A-Za-z0-9]{24,}"),
+    # personal, deploy, runner, pipeline trigger, feed, incoming mail,
+    # agent, OAuth app, SCIM, CI job and feature flag tokens; an upper-case
+    # letter or digit in the first 20 (a lower-case slug such as
+    # glrt-runner-for-the-docs is a name, not a token)
+    ("GitLab token", r"\bgl(?:pat|dt|rt|ptt|ft|imt|agent|oas|soat|cbt|ffct)"
+                     r"-(?=[a-z_\-]{0,19}[A-Z0-9])[A-Za-z0-9_\-]{20,}"),
     ("Slack token", r"\bxapp-\d-[A-Za-z0-9\-]{20,}"
                     r"|https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/"
                     r"B[A-Z0-9]{6,}/[A-Za-z0-9]{20,}"),
@@ -83,15 +92,18 @@ _WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
 
 def random_value(v):
     """Does ``v`` look like a generated secret rather than a word, path,
-    number, URL or placeholder? 12+ characters, not a placeholder, not a
-    path, and either three character classes (lower, upper, digit, other)
-    or letters with digits."""
+    number, URL, date or placeholder? 12+ characters, not a placeholder,
+    not a path, not an ISO date or time, not a hex string under 16 (an
+    abbreviated git SHA), and either three character classes (lower,
+    upper, digit, other) or letters with digits."""
     if len(v) < 12 or placeholder(v) or "://" in v:
         return False
     if v[0] in "/.~" or (v[1:3] == ":\\"):
         return False
     if "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/")):
         return False
+    if _ISO_TIME.fullmatch(v) or (len(v) < 16 and _HEX.fullmatch(v)):
+        return False        # a date or time; an abbreviated git SHA
     if _DOTTED.fullmatch(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
         return False
     low = any(c.islower() for c in v)
@@ -110,25 +122,102 @@ AWS_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 _AWS_NEAR = re.compile(r"(?<![A-Za-z0-9/+=])" + _B64_40)
 AWS_WINDOW = 300
 
+# The password runs to the first '@' that is followed by a host (and a
+# port) and then the end of the authority: a pasted password may hold an
+# unencoded '/' or '@' (postgres://app:ab/cd@db/x, mongodb://app:ab@cd@h).
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,15}://"
                       r"[^\s:/?#@\[\]\"'<>]{1,256}:"
-                      r"([^\s/?#@\[\]\"'<>]{1,256})@")
+                      r"([^\s?#\[\]\"'<>]{1,256}?)"
+                      r"@(?=[A-Za-z0-9.\-]{1,253}(?::[0-9]{1,5})?"
+                      r"(?![A-Za-z0-9.\-:@]))")
+# http://localhost:8080/@user is a port and a path, not a password.
+_PORT_PATH = re.compile(r"[0-9]{1,5}/")
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
 # ``dbPassword``), but not a longer word that contains one
-# (``tokenizer``, ``secretary``, ``design``, ``monkey``).
+# (``tokenizer``, ``secretary``, ``design``, ``monkey``, ``bypass``).
+# ``pass`` counts only as a word of its own (``DB_PASS``, ``SMTP_PASS``).
 _WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,20}[_.\-]){0,4}[A-Za-z0-9]{0,20}"
 _WORDS_AFTER = r"(?:[_.\-][A-Za-z0-9]{1,20}){0,3}"
-_SECRET_WORD = (r"(?:passw(?:or)?d|pwd|secret|token|api_?key|apikey|"
-                r"access_?key|private_?key|credentials?)")
+_SECRET_ALTS = (r"passw(?:or)?d|passphrase|pwd|secret|token|apikey|"
+                r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z0-9])|"
+                r"(?:api|access|private|secret|signing|encryption|master|"
+                r"client|app|license|deploy)[_\-]?key")
+_SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
+# The name of an assignment, its words after the secret word captured
+# (``after``): ``token_expires_at`` names a time, ``secret_id`` an id.
+# A name starts only where one of the secret words' stems follows within
+# its length: a cheap look first, so ordinary words fail fast.
+_NAME = (r"(?=[A-Za-z0-9_.\-]{0,110}?(?:pass|pwd|secret|token|key|"
+         r"credential))" + _WORDS_BEFORE + _SECRET_WORD +
+         r"(?P<after>" + _WORDS_AFTER + r")")
+_VALUE = r"(?P<v>[^\s\"'`,;&|<>(){}\[\]]{1,256})"
 URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
-                       r"(?:" + _SECRET_WORD[3:-1] + r"|key|auth|sig|"
+                       r"(?:" + _SECRET_ALTS + r"|key|auth|sig|"
                        r"signature)" + _WORDS_AFTER +
                        r"=([^&\s#\"'<>]{8,512})")
-ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])" + _WORDS_BEFORE +
-                    _SECRET_WORD + _WORDS_AFTER +
-                    r"[\"']?[ \t]{0,4}[:=][ \t]{0,4}[\"']?"
-                    r"([^\s\"'`,;&|<>(){}\[\]]{1,256})")
+# name=value, name: value, name := value, 'name' => 'value', name=`value`
+# (aligned with up to 32 spaces), --name=value; starts only where a name
+# can start (or at the dashes of a flag).
+ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
+                    r"[\"'`]?[ \t]{0,32}(?::=|=>|[:=])[ \t]{0,32}[\"'`]?" +
+                    _VALUE)
+# --name value (a command-line flag and its value)
+FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--" + _NAME +
+                  r"[ \t]{1,4}[\"']?(?!-)" + _VALUE)
+# <password>value</password> (Maven settings.xml and other XML)
+XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
+                      r"[ \t]{0,8}</(?P=tag)[ \t]{0,4}>")
+# <add key="DbPassword" value="..."/>, <input name="password" value="...">,
+# <property name="db.password" value="..."/>
+XML_ATTR = re.compile(r"(?i)\b(?:name|key|id|property)[ \t]{0,4}=[ \t]{0,4}"
+                      r"[\"']" + _NAME + r"[\"'][^<>]{0,200}?\bvalue"
+                      r"[ \t]{0,4}=[ \t]{0,4}[\"']" + _VALUE + r"[\"']")
+
+# Words after a secret word that make the name describe the secret rather
+# than hold it: token_expires_at, secret_id, token-refresh, password_hash.
+META_WORDS = frozenset((
+    "id", "ids", "at", "on", "ts", "time", "date", "timestamp", "expires",
+    "expiry", "exp", "expiration", "issued", "ttl", "age", "lifetime",
+    "count", "len", "length", "size", "max", "min", "limit", "name",
+    "names", "type", "kind", "url", "uri", "endpoint", "host", "file",
+    "path", "dir", "env", "var", "ref", "refresh", "rotation", "rotated",
+    "reset", "sha", "hash", "digest", "fingerprint", "checksum", "prefix",
+    "suffix", "hint", "format", "policy", "version", "rev", "commit",
+    "header", "field", "param", "scope", "scopes", "issuer", "label",
+    "changed", "created", "updated", "last", "mode", "rule", "rules",
+    "flow", "store", "backend", "provider", "source", "status", "state",
+    "error", "fix", "test", "tests", "doc", "docs", "uuid", "index"))
+_HEX = re.compile(r"[0-9a-fA-F]+")
+_UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+# ISO 8601 dates and times: 2026-11-27, 2026-11-27T10:37:22Z,
+# 2026-11-27T10:00+01:00, 20261127T103722Z
+_ISO_TIME = re.compile(r"\d{4}-?\d{2}-?\d{2}(?:[T_ ]\d{2}(?::?\d{2}){0,2}"
+                       r"(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?",
+                       re.I)
+
+
+def meta_name(after):
+    """Do the words after the secret word (``_expires_at``, ``-refresh``)
+    say the name is about the secret rather than the secret itself?"""
+    return any(w.lower() in META_WORDS
+               for w in re.split(r"[_.\-]", after) if w)
+
+
+def assigned_secret(after, value):
+    """Is ``value``, assigned to a secret-like name whose words after the
+    secret word are ``after``, a secret? A random-looking value
+    (:func:`random_value`), unless it is a hex string (a SHA, a hash) or a
+    UUID and the name describes the secret (:func:`meta_name`):
+    ``password: Q7x...`` and ``api_key: <uuid>`` are, ``secret_id: <uuid>``
+    and ``fix token-refresh: <sha>`` are not."""
+    if not random_value(value):
+        return False
+    if _HEX.fullmatch(value) or _UUID.fullmatch(value):
+        return not meta_name(after)
+    return True
+
+
 # Two body lines of a PEM (64 per line) or OpenSSH (70) key, alone.
 _KEY_LINE = r"[ \t]*(?:[A-Za-z0-9+/]{70}|[A-Za-z0-9+/]{64})[ \t]*"
 KEY_PAIR = re.compile(r"(?m)^" + _KEY_LINE + r"\r?\n" + _KEY_LINE + r"$")
@@ -163,6 +252,11 @@ def _key_pair(t, m):
     return True
 
 
+def _assigned(rxs, t):
+    return [m.span("v") + ("password",) for rx in rxs for m in rx.finditer(t)
+            if assigned_secret(m.group("after"), m.group("v"))]
+
+
 def extra(t):
     """``[(start, end, kind)]`` found by the context rules (unsorted)."""
     out = []
@@ -177,14 +271,17 @@ def extra(t):
                     out.append(n.span() + ("AWS secret key",))
     if "://" in t:
         out += [m.span(1) + ("URL password",) for m in URL_CRED.finditer(t)
-                if not placeholder(m.group(1))]
+                if not placeholder(m.group(1)) and
+                not _PORT_PATH.match(m.group(1))]
     if "=" in t:
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
-    if "=" in t or ":" in t:
-        out += [m.span(1) + ("password",) for m in ASSIGN.finditer(t)
-                if random_value(m.group(1))]
+    rxs = ((ASSIGN,) if "=" in t or ":" in t else ()) + \
+        ((FLAG,) if "--" in t else ()) + \
+        ((XML_ELEM, XML_ATTR) if "<" in t else ())
+    if rxs:
+        out += _assigned(rxs, t)
     out += [m.span() + ("private key",) for m in KEY_PAIR.finditer(t)
             if _key_pair(t, m)]
     return out
@@ -199,13 +296,42 @@ _SPECIAL = re.compile(r"[^\x00-\x7f]+|\\\r?\n|\\u[0-9a-fA-F]{4}|"
 _KEY_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
                  "0123456789+/=_-.")
 
+# Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt):
+# what a renderer shows as nothing, whatever the font. The Cf ones are
+# also caught by category; the rest are the combining grapheme joiner,
+# Hangul fillers, Khmer inherent vowels, Mongolian and other variation
+# selectors, musical-symbol format marks, tags and the unassigned rest of
+# those blocks.
+_IGNORABLE_RANGES = (
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C),
+    (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
+    (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F),
+    (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+_IGNORABLE = frozenset(chr(c) for lo, hi in _IGNORABLE_RANGES
+                       for c in range(lo, hi + 1))
+_MARKS = ("Mn", "Me")
 
-def _rewrite(piece):
+
+def invisible(c, prev=""):
+    """Is ``c`` dropped by the second look: a default-ignorable code point
+    or any format character (Cf), or a combining mark (Mn, Me) on a key
+    character or another such mark (``prev``: the character before it as
+    kept)? A mark on a letter of a key is read past (``a\\u0301`` reads
+    as ``a``); elsewhere (``é`` decomposed) it is kept."""
+    if c in _IGNORABLE:
+        return True
+    cat = unicodedata.category(c)
+    return cat == "Cf" or (cat in _MARKS and prev in _KEY_CHARS)
+
+
+def _rewrite(piece, prev=""):
     if piece[0] == "\\":
         if piece[1] in "\r\n":
             return ""
         c = chr(int(piece[2:], 16))
-        if unicodedata.category(c) == "Cf":
+        if invisible(c, prev):
             return ""
         return c if c in _KEY_CHARS else piece
     if piece[0] == "%":
@@ -213,9 +339,11 @@ def _rewrite(piece):
         return c if c in _KEY_CHARS else piece
     out = []
     for c in piece:
-        if unicodedata.category(c) == "Cf":
+        if invisible(c, prev):
             continue
-        out.append(unicodedata.normalize("NFKC", c))
+        n = unicodedata.normalize("NFKC", c)
+        prev = n[-1:] or prev
+        out.append(n)
     return "".join(out)
 
 
@@ -276,7 +404,8 @@ def normalised(text):
         return None
     pieces = []
     for m in _SPECIAL.finditer(text):
-        rep = _rewrite(m.group(0))
+        prev = text[m.start() - 1] if m.start() else ""
+        rep = _rewrite(m.group(0), prev)
         if rep != m.group(0):
             pieces.append((m.start(), m.end(), rep))
     if not pieces:
