@@ -816,7 +816,7 @@ def _batch(ctx, args, root, base, tasks):
         warnings += warns
         db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
             "branch": m["branch"], "base": base, "merge_sha": m["sha"],
-            "head_before": r["head_before"], "batch": batch_id,
+            "head_before": r["head_before"], "batch": batch_id, "repo": root,
             "tests": {"runs": tests["runs"], "seconds": tests["seconds"]},
             "worktree": wt, "worktree_removed": removed,
             "branch_deleted": deleted, "warnings": warns})

@@ -5,8 +5,10 @@ cards' "3 commits" / "merged abc1234" chips) and
 ``GET /api/code/<project>/<slug>`` (the detail sheet's Code section).
 
 * The repository is found like the CLI finds it: the server's working
-  directory (or ``pm --repo PATH serve``), else a path that the project's
-  own events name (a squad lead's ``cwd``, a merge's worktree), as long as
+  directory (or ``pm --repo PATH serve``; ``pm serve --ensure`` passes its
+  own ``--repo``/cwd on to the detached server), else a path that the
+  project's own events name (a squad lead's ``cwd``, a merge's ``repo``:
+  ``pm merge`` records the main checkout), as long as
   :func:`pmtool.cli.detect_project` maps it to the same project. With none,
   ``available`` is false and ``reason`` says why in one line.
 * The merge commit comes from the task's newest ``merge`` event, else its

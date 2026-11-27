@@ -2,3 +2,5 @@
 - `pm status --all` and `pm status --squads` list parent tasks that are ready to close (all sub-tasks done), as plain `pm status` does.
 - `pm status --all` leaves archived done tasks out of its counts, as plain `pm status` does, and says how many it left out; `--all --archived` counts them.
 - The board's sprint strip no longer counts a task closed as a duplicate in its "x/y done", matching `pm stats`, the retro and the burn-up.
+- `pm serve --ensure` passes its `--repo` (else its working directory) on to the detached server, and keeps it across restarts, so the board's git links find that project's repository.
+- `pm merge` records the main checkout (`repo`) in its merge event, so the board finds a project's repository in All projects mode after the worktree is gone.

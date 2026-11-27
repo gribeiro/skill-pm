@@ -6,8 +6,10 @@ import subprocess
 import tempfile
 import unittest
 
-from pmtool import db
+from pmtool import db, gitlinks, server
 from tests import board_files
+from tests.test_cli import commit, git
+from tests.test_serve_ensure import EnsureTestCase, free_port
 from tests.test_cli import CLITestCase
 from tests.test_task_auto_archive import backdate, days_ago
 
@@ -113,6 +115,77 @@ class SprintStripDuplicatesTest(unittest.TestCase):
         # 3 of 4 in scope (the duplicate is left out), 1 done, as pm stats.
         self.assertEqual((c["total"], c["done"], c["review"], c["backlog"]),
                          (3, 1, 1, 1))
+
+
+class EnsureRepoTest(EnsureTestCase):
+    """The detached server gets the CLI's --repo, so /api/code finds a
+    project whose repository isn't the cwd."""
+
+    def code(self, url, project):
+        port = int(url.rstrip("/").rsplit(":", 1)[1])
+        status, data = server._probe("127.0.0.1", port, "/api/x/gitlinks/%s/feat" % project)
+        self.assertEqual(status, 200, data)
+        return data
+
+    def test_repo_reaches_the_spawned_server_and_survives_a_restart(self):
+        repo = self.make_repo("proj")
+        self.ok("--repo", repo, "task", "add", "feat", "Feature")
+        self.assertEqual(os.getcwd(), self.plain)  # not the repo
+        out = self.j("--repo", repo, "serve", "--ensure", "--port",
+                     str(free_port()))
+        self.assertIs(self.code(out["url"], "proj")["available"], True)
+        self.assertEqual(self.state()["repo"], repo)
+        # A restart with no repo (as board_refresh does after a merge)
+        # keeps the recorded one.
+        st = self.state()
+        info = server._info(st["host"], st["port"])
+        new = server._restart(st, info, self.dbfile, "test")
+        self.assertEqual(new["repo"], repo)
+        self.assertIs(self.code(new["url"], "proj")["available"], True)
+
+    def test_without_repo_the_cwd_is_used(self):
+        self.make_repo("proj")
+        self.ok("-p", "proj", "task", "add", "feat", "Feature")
+        out = self.j("-p", "proj", "serve", "--ensure", "--port",
+                     str(free_port()))
+        self.assertEqual(self.state()["repo"], self.plain)
+        self.assertIs(self.code(out["url"], "proj")["available"], False)
+
+
+class MergeRecordsRepoTest(CLITestCase):
+    """A merge event names the main checkout, so the board finds the repo
+    after the worker's worktree is gone (All projects mode, other cwd)."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.make_repo("proj")
+        self.G = ("--repo", self.repo)
+        self.ok(*self.G, "project", "set", "--base", "main")
+        for slug in ("a", "b", "c"):
+            self.ok(*self.G, "task", "add", slug, slug.upper())
+            self.ok(*self.G, "task", "move", slug, "in_progress",
+                    "--branch", "pm/" + slug, "--owner", "worker")
+            wt = os.path.join(self.tmp, "wt-" + slug)
+            git(self.repo, "worktree", "add", "-q", wt, "-b", "pm/" + slug,
+                "main")
+            commit(wt, slug + ".txt", "x\n")
+        gitlinks.clear_cache()
+        self.addCleanup(gitlinks.clear_cache)
+
+    def merge_repos(self):
+        conn = db.connect(self.dbfile)
+        self.addCleanup(conn.close)
+        rows = conn.execute("SELECT data FROM events WHERE kind = 'merge'"
+                            " ORDER BY id").fetchall()
+        return conn, [json.loads(r[0]).get("repo")
+                      for r in rows]
+
+    def test_single_and_batch_merge_name_the_repo(self):
+        self.ok(*self.G, "merge", "a", "--no-serve")
+        self.ok(*self.G, "merge", "b", "c", "--no-serve")
+        conn, repos = self.merge_repos()
+        self.assertEqual(repos, [self.repo] * 3)
+        self.assertEqual(gitlinks.repo_for(conn, "proj", None), self.repo)
 
 
 if __name__ == "__main__":

@@ -1472,7 +1472,7 @@ def _merge_into_base(ctx, args, t):
               "seconds": r["tests"]["seconds"]} if r["tests"] else None)
     db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
         "branch": branch, "base": base, "merge_sha": r["merge_sha"],
-        "head_before": r["head_before"], "tests": tests,
+        "head_before": r["head_before"], "tests": tests, "repo": root,
         "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
         "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
     push = None
