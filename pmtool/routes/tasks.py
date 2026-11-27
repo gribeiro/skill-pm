@@ -9,7 +9,7 @@ from pmtool.routes.squads import squad_tasks
 
 EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
 CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
-                 "sprint", "parent")
+                 "sprint", "parent", "template")
 TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
@@ -66,7 +66,13 @@ def get_task(req):
        notes, sprint, labels}; ``sprint`` "" = no sprint, unknown/closed ->
        400; ``labels`` a list of names (the whole new set; invalid -> 400)""")
 def edit_task(req):
-    project, slug, body = req.params["project"], req.params["slug"], req.body
+    project, slug = req.params["project"], req.params["slug"]
+    return apply_edit(req.conn, project, slug, check_edit(req.body))
+
+
+def check_edit(body):
+    """``body`` checked as an edit from the board (HTTPError 400 if not),
+    labels cleaned. Shared with the batch edit (routes/bulk_edit.py)."""
     unknown = sorted(set(body) - set(EDITABLE_FIELDS))
     if unknown:
         raise HTTPError(400, "field(s) not editable from the board: %s "
@@ -87,7 +93,12 @@ def edit_task(req):
                 raise HTTPError(400, str(e)) from None
         elif not isinstance(v, str):
             raise HTTPError(400, "field %r must be a string" % k)
-    conn = req.conn
+    return body
+
+
+def apply_edit(conn, project, slug, body, extra=None):
+    """Write a checked edit and log its ``board_edit`` event (``extra``
+    joins the event's data, e.g. a batch id); returns the task."""
     before = require_task(conn, project, slug)
     try:
         after = db.update_task(conn, project, slug, **body)
@@ -99,16 +110,18 @@ def edit_task(req):
     if changed:
         # "fields" (new values) for older consumers; "changes" in the
         # {field: {old, new}} shape of the CLI's update events.
-        db.log_event(conn, project, "board_edit", after["id"],
-                     {"source": "local-board", "fields": changed,
-                      "changes": {k: {"old": before[k], "new": after[k]}
-                                  for k in changed}})
+        data = {"source": "local-board", "fields": changed,
+                "changes": {k: {"old": before[k], "new": after[k]}
+                            for k in changed}}
+        data.update(extra or {})
+        db.log_event(conn, project, "board_edit", after["id"], data)
     archive.mark(conn, [after])
     return after
 
 
 @route("POST", "tasks", doc="""{project, title, slug?, detail?, priority?,
-       owner?, sprint?, parent?}: ``db.add_task`` as ``pm task add`` (slug
+       owner?, sprint?, parent?, template?}: ``db.add_task`` as ``pm task
+       add`` (``template``: as ``--template``, see GET /api/templates; slug
        from the title if left out; sprint defaults to the active one, "" = none);
        201 + the task. Bad values -> 400, a taken slug -> 409, both with
        ``field``; unknown project -> 404""")
@@ -174,12 +187,17 @@ def _create(req):
             relations.check_parent(conn, project, None, parent)
         except (KeyError, ValueError) as e:
             raise HTTPError(400, cli._err_text(e), field="parent") from None
+    f = {"title": title, "detail": body.get("detail", "").strip(),
+         "priority": body.get("priority", "P1"),
+         "owner": body.get("owner", "pm"), "labels": []}
+    if body.get("template", "").strip():  # routes/templates.py
+        from pmtool.routes import templates
+        f = templates.apply(req, project, body)
     try:
-        t = db.add_task(conn, project, slug, title,
-                        detail=body.get("detail", "").strip(),
-                        priority=body.get("priority", "P1"),
-                        owner=body.get("owner", "pm"),
-                        sprint=sprint, source="local-board")
+        t = db.add_task(conn, project, slug, f["title"], detail=f["detail"],
+                        priority=f["priority"], owner=f["owner"],
+                        labels=f["labels"], sprint=sprint,
+                        source="local-board")
     except ValueError as e:
         # A race with another writer (the slug was just taken).
         if "already exists" in str(e):

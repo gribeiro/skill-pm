@@ -107,6 +107,16 @@ export function edited(id, before, after, quiet) {
   if (!quiet) announce(msg);
 }
 
+// Another feature's undoable change (bulk-edit.js's batches): `msg` goes to
+// the toast, with Undo, and to the announcer; Undo or Ctrl/Cmd+Z calls
+// run(), which puts it back and says how that went (a promise).
+export function undoable(msg, run, id) {
+  stack.push({ run: run, id: id || null });
+  if (stack.length > MAX) stack.shift();
+  toast(msg, true, id);
+  announce(msg);
+}
+
 export function boardEdit(id, fields) {
   var t = findTask(id);
   if (!t) return Promise.resolve();
@@ -130,6 +140,7 @@ export function boardEdit(id, fields) {
 export function undo() {
   var e = stack.pop();
   if (!e) { say("Nothing to undo"); return Promise.resolve(); }
+  if (e.run) { keepFocus(e.id); return Promise.resolve(e.run()); }
   var t = findTask(e.id);
   if (!t) { say("Can't undo: " + e.title + " isn't on this board any more"); return Promise.resolve(); }
   var since = Object.keys(e.after).filter(function (k) { return t[k] !== e.after[k]; });

@@ -411,11 +411,18 @@ def cmd_task_add(ctx, args):
         sprint = active["name"] if active else None
     if args.parent:
         relations.check_parent(ctx.conn, ctx.project, None, args.parent)
-    t = db.add_task(ctx.conn, ctx.project, args.slug, args.title,
-                    detail=args.detail or "", priority=args.priority,
-                    owner=args.owner, depends_on=deps, sprint=sprint,
-                    squad=_squad_opt(args.squad),
-                    labels=_label_args(args.label))
+    f = {"title": args.title, "detail": args.detail or "",
+         "priority": args.priority or "P1", "owner": args.owner or "pm",
+         "labels": _label_args(args.label)}
+    if args.template:  # pmtool/task_templates.py: flags win over its defaults
+        from pmtool import task_templates
+        f = task_templates.apply(task_templates.get(args.template, ctx.repo),
+                                 args.title, args.detail, args.priority,
+                                 args.owner, f["labels"])
+    t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
+                    detail=f["detail"], priority=f["priority"],
+                    owner=f["owner"], depends_on=deps, sprint=sprint,
+                    squad=_squad_opt(args.squad), labels=f["labels"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
                                  args.parent)
@@ -558,8 +565,12 @@ def register_task(sub):
     a.add_argument("slug")
     a.add_argument("title")
     a.add_argument("--detail", default="")
-    a.add_argument("--priority", default="P1", choices=db.PRIORITIES)
-    a.add_argument("--owner", default="pm", choices=db.OWNERS)
+    a.add_argument("--priority", choices=db.PRIORITIES,
+                   help="default P1, or the template's")
+    a.add_argument("--owner", choices=db.OWNERS,
+                   help="default pm, or the template's")
+    a.add_argument("--template", metavar="NAME",
+                   help="start from a task template (pm template list)")
     a.add_argument("--dep", action="extend", nargs="+", default=[],
                    metavar="SLUG", help="dependency (repeatable, or a,b)")
     a.add_argument("--squad", metavar="NAME", help="owning squad")

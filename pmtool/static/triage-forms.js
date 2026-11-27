@@ -10,7 +10,7 @@
 // Esc or Cancel closes a form and puts focus back on its button. While a
 // form is open the pane isn't rebuilt by polls (formOpen()), so typed text
 // survives. POST /api/triage/<project>/<id>/<action>; the board acts as you.
-import { $, PRIORITIES, api, el, enc, feature, state } from "/core.js";
+import { $, PRIORITIES, api, el, enc, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { closePicker, openPicker, pickerOpen } from "/relation-picker.js";
 import { decided, isOpen, nextSprintOf } from "/triage.js";
@@ -144,6 +144,9 @@ function accept(it, slot, opener) {
   var slug = field(row2, "Slug (optional)", input("slug", ""), "Made from the title when empty.");
   var detail = field(form, "Detail", input("detail", it.detail, "textarea"));
   detail.rows = 4;
+  if (ui.templatePicker) { // task-templates.js: a Template select above Title
+    ui.templatePicker({ project: it.project, before: title.parentNode, detail: detail, priority: pri, title: title, labels: labels });
+  }
   buttons(form, "Create task");
   form.addEventListener("submit", function (e) {
     e.preventDefault();

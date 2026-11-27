@@ -1,0 +1,16 @@
+/* Task templates (task-templates.js): the Template select in the New task
+   dialog and the triage Accept form, and its "replace the detail?" prompt.
+   Structural only: colours, radii and type come from the tokens. */
+/* contrast: fg on accent-soft text: the "Detail already has text" prompt */
+/* contrast: muted on card text: the template's help line */
+.template-field .template-help { margin: 0; }
+.template-ask { border: 1px solid var(--accent); background: var(--accent-soft); color: var(--fg); border-radius: var(--radius); padding: 8px 10px; }
+.template-ask p { margin: 0; font-size: 13px; font-weight: 600; }
+.template-ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.template-ask button { min-height: 32px; }
+@media (max-width: 640px) {
+  .template-ask button { min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .template-ask button { min-height: 44px; }
+}
