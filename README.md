@@ -294,7 +294,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
 | `pm serve --ensure` | start the board detached (or reuse the running one) and print its URL |
-| `pm serve --status` | say whether the `--ensure` server is running, and whether it is `stale` |
+| `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.

@@ -714,6 +714,27 @@ def running_server():
     return None
 
 
+def recorded_server():
+    """``(state, answering)`` for ``pm serve --status``: the recorded
+    server's state and whether it answered the short health check, or
+    ``(None, False)``. Only the short check: a recorded process that is
+    still a ``pm serve`` but misses it is reported as not answering and
+    its record kept (``--ensure`` gives it the longer second check before
+    restarting it), so a hung server costs ``--status`` about one second,
+    not ``BUSY_PROBE_TIMEOUT`` more. A dead pid's record is removed."""
+    state = read_state()
+    if state is None:
+        return None, False
+    pid, host, port = state.get("pid"), state.get("host"), state.get("port")
+    if isinstance(port, int) and isinstance(host, str) and _pid_alive(pid):
+        if _healthy(host, port):
+            return state, True
+        if _is_serve_process(pid):
+            return state, False
+    _remove_state()
+    return None, False
+
+
 def _log_tail(path, lines=20):
     try:
         with open(path, errors="replace") as f:
@@ -934,14 +955,25 @@ def cmd_serve(ctx, args):
             text = data.get("note") or "pm: no board server running"
         return data, text
     if args.status:
-        state = running_server()
+        state, answering = recorded_server()
         if state is None:
             return ({"running": False, "url": None, "pid": None,
-                     "port": None, "build": None, "stale": False},
+                     "port": None, "build": None, "stale": False,
+                     "answering": False},
                     "pm: board server not running")
+        if not answering:
+            return ({"running": True, "answering": False, "url": state["url"],
+                     "pid": state["pid"], "port": state["port"],
+                     "db": state.get("db"), "started": state.get("started"),
+                     "build": None, "stale": False},
+                    "pm: board server at %s (pid %d) is not answering (busy "
+                    "or hung); `pm serve --ensure` waits up to %d s for it, "
+                    "then restarts it" % (state["url"], state["pid"],
+                                          BUSY_PROBE_TIMEOUT))
         info = _info(state["host"], state["port"])
         reason = stale_reason(info)
-        data = {"running": True, "url": state["url"], "pid": state["pid"],
+        data = {"running": True, "answering": True, "url": state["url"],
+                "pid": state["pid"],
                 "port": state["port"], "db": state.get("db"),
                 "started": state.get("started"),
                 "build": (info or {}).get("build"),

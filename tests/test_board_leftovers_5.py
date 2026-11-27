@@ -151,8 +151,10 @@ class TestBusyServerIsNotForgotten(EnsureTestCase):
             return False if len(calls) == 1 else orig(host, port, timeout)
         with mock.patch.object(server, "_healthy", busy):
             st = self.j("serve", "--status")
-        self.assertEqual((st["running"], st["pid"]), (True, first["pid"]))
-        self.assertEqual(calls[:2], [None, server.BUSY_PROBE_TIMEOUT])
+        # --status makes the short check only (board-leftovers-6): the
+        # server is reported as not answering, and its record is kept.
+        self.assertEqual((st["running"], st["answering"], st["pid"]), (True, False, first["pid"]))
+        self.assertEqual(calls, [None])
         self.assertTrue(os.path.exists(self.state_file))
         calls.clear()
         with mock.patch.object(server, "_healthy", busy), \

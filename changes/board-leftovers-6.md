@@ -1,2 +1,3 @@
 section: Fixed
 - Insights: long times read in days from 48 hours on ("9d", "2d 12h"), not "216h", on the axes, in the findings and in the tables (`static/insights-geom.js` `durShort()`; it has no Python twin, and the Inbox and Activity feed durations already said days).
+- `pm serve --status` on a recorded server that doesn't answer took up to 10 seconds more: it ran `--ensure`'s second, longer check. It now makes the short check only and says "pm: board server at URL (pid N) is not answering (busy or hung); `pm serve --ensure` waits up to 10 s for it, then restarts it", keeping the record; JSON gains `answering` (true/false). `--ensure` keeps the long check (`pmtool/server.py` `recorded_server()`).
