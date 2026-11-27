@@ -1,0 +1,1 @@
+- The QA task a sprint close generates (and `pm qa plan`) lists a reopened duplicate as delivered work again; only a duplicate that is done is left out, the same rule as every other count.
