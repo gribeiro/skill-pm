@@ -86,8 +86,9 @@ export function refresh(events) {
       if (err.status === 404 && tq !== q) return { tasks: [], missing: err.message };
       throw err;
     }),
-    p ? api("GET", "/api/sprints" + q).catch(function () { return { sprints: [] }; })
-      : Promise.resolve({ sprints: [] }),
+    // Under All projects, every project's sprints in one call: only to know
+    // which tasks are in a closed sprint (closed.js); no Sprint picker there.
+    api("GET", "/api/sprints" + q).catch(function () { return { sprints: [] }; }),
     needBaseline ? api("GET", "/api/events?limit=1" + (p ? "&project=" + enc(p) : ""))
                  : Promise.resolve(null),
     p ? api("GET", "/api/squads" + q).catch(function (err) {
@@ -99,7 +100,9 @@ export function refresh(events) {
     lastFull = Date.now();
     applyTasks((res[0] && res[0].tasks) || []);
     state.squadMissing = (res[0] && res[0].missing) || null;
-    state.sprints = (res[1] && res[1].sprints) || [];
+    var sprints = (res[1] && res[1].sprints) || [];
+    state.sprints = p ? sprints : [];
+    state.allSprints = p ? [] : sprints;
     if (res[2]) state.latestId = res[2].latest_id || 0;
     state.squadRows = (res[3] && res[3].squads) || [];
     state.squadsFor = p;
@@ -197,6 +200,7 @@ export function switchProject(name, persist) {
   state.latestId = null;
   state.tasks = [];
   state.sprints = [];
+  state.allSprints = [];
   state.sprintFor = null;
   state.squadRows = [];
   state.squadsFor = null;

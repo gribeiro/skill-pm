@@ -223,7 +223,10 @@ export function activeFilterCount(f, squad, sprint, sprintDefault) {
 
 function renderFiltersButton() {
   filtersBtn.hidden = !phone();
-  var n = phone() ? activeFilterCount(filters, state.squad,
+  // Only the board's: other pages (/squads, /inbox, ...) hide the pickers
+  // and the filter row. "Show closed" is a display choice, not a filter: the
+  // Done lane's note says what it hides (board-closed-leftovers).
+  var n = phone() && state.view === "board" ? activeFilterCount(filters, state.squad,
     state.sprints.length ? state.sprint : ALL, state.sprints.length ? defaultSprint() : ALL) : 0;
   filtersCount.hidden = !n;
   filtersCount.textContent = n ? String(n) : "";

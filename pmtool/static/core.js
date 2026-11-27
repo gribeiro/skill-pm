@@ -7,8 +7,8 @@
 
 export {
   $, ALL, LANES, LANE_LABEL, NO_SPRINT, OWNERS, PRIORITIES, SPRINT_PREFIX,
-  STATUS_LABEL, SUPERVISOR, ago, boardEl, byPriorityThenUpdated, cssEscape, el,
-  enc, eventKind, eventKindSpec, feature, features, findTask, hasSquads,
+  STATUS_LABEL, SUPERVISOR, ago, boardEl, byPriorityThenUpdated, closedSprints, cssEscape, el,
+  enc, eventKind, eventKindSpec, feature, features, findTask, hasSquads, inClosedSprint,
   isEscalation, needsProject, needsYou, sprintMatch, squadLabel, squadRow, state,
   ui, when
 } from "/state.js";

@@ -84,7 +84,7 @@ class TestClosedWiring(unittest.TestCase):
 NODE = shutil.which("node")
 CORE = """
 export function feature() {}  // state.js's registry: not used here
-export { $, ALL, NO_SPRINT, SPRINT_PREFIX, sprintMatch, state, ui } from "./state.js";
+export { $, ALL, NO_SPRINT, SPRINT_PREFIX, closedSprints, inClosedSprint, sprintMatch, state, ui } from "./state.js";
 """
 RUN = r"""
 const els = {};
