@@ -545,5 +545,43 @@ class TestProjectComboboxInChrome(unittest.TestCase):
         self.assertEqual(b.js("document.getElementById('project-combo').value"), "demo")
 
 
+# ------------------------------- tablet header 2: focus order in the disclosure
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestDisclosureFocusOrderInChrome(unittest.TestCase):
+    """In the open Filters disclosure Tab goes Needs you, Filters, then the
+    pickers (shown in the band under the row), not pickers first."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=10)
+
+    def test_order(self):
+        b = self.b
+        for w, touch in ((900, False), (700, True), (390, False)):
+            with self.subTest(width=w):
+                b.size(w, 900, touch=touch)
+                b.open("/?project=demo")
+                b.js("document.getElementById('filters-toggle').click(), 1")
+                b.wait("document.getElementById('filters-toggle').getAttribute('aria-expanded') === 'true'")
+                # Back from Needs you: Filters comes right before the pickers.
+                b.js("document.getElementById('filters-toggle').focus(), 1")
+                b.key("Tab")
+                self.assertEqual(b.js("document.activeElement.id"), "project-combo")
+                before = b.js("(() => { const all = [...document.querySelectorAll('header.top .bar *')];"
+                              " return all.indexOf(document.getElementById('project')) < all.indexOf(document.getElementById('needs')); })()")
+                self.assertFalse(before)
+                b.shot("filters-focus-%d" % w)
+        # From 1024 px the pickers are back in the row, before Needs you.
+        b.size(1280, 900)
+        b.open("/?project=demo")
+        self.assertTrue(b.js("(() => { const all = [...document.querySelectorAll('header.top .bar *')];"
+                             " return all.indexOf(document.getElementById('project')) < all.indexOf(document.getElementById('needs')); })()"))
+        # Resizing across the seam moves them without a reload.
+        b.size(900, 900)
+        b.wait("(() => { const all = [...document.querySelectorAll('header.top .bar *')];"
+               " return all.indexOf(document.getElementById('project')) > all.indexOf(document.getElementById('filters-toggle')); })()")
+
+
 if __name__ == "__main__":
     unittest.main()
