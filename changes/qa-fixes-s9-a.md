@@ -12,3 +12,6 @@
 - Touch screens: the header's home (logo) link is a 44 px target like the
   other header controls, without widening the one-row header
   (`css/290-servicepm-logo.css`).
+- Phones and touch screens: a card's Move button and drag grip, and the
+  bulk-edit check box, are 44 px targets (Move was 40 px, the grip 24 x 40,
+  the check box 24 px on a phone-width window without touch).
