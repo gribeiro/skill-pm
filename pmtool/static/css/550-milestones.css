@@ -1,0 +1,76 @@
+/* Milestones (milestones.js, settings-milestones.js): the sprint strip's
+   milestone line, its slim progress bar, the Sprint picker's second line
+   and Settings > Milestones. Structural only: colours, radii and shadows
+   are the existing tokens, so a restyle applies. The bar always has its
+   percentage beside it as text, and an overdue target is a status badge
+   whose words say so (not colour alone). */
+/* contrast: muted on card text: the line's words, the picker's milestone line, row notes */
+/* contrast: fg on card text: the counts and the milestone name */
+/* contrast: accent on card text: the milestone name link */
+/* contrast: accent on lane ui: the bar's fill on its track */
+/* contrast: border on card ui: the bar's track outline */
+/* contrast: blocked on error-soft text: the Overdue badge */
+/* contrast: muted on lane text: the Closed badge */
+/* contrast: blocked on card text: an overdue target in Settings */
+/* contrast: muted on accent-soft text: the picker's milestone line on the highlighted row */
+/* contrast: error on error-soft text: the close confirmation */
+/* contrast: fg on lane text: the add form */
+
+/* ------------------------------------------------------------ the strip */
+.sprint-milestone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 0; margin: 0; min-width: 0; font-size: var(--text-sm); color: var(--muted); }
+.sprint-milestone[hidden] { display: none; }
+.ms-word { color: var(--muted); }
+.ms-name { color: var(--accent); font-weight: var(--weight-semibold); overflow-wrap: anywhere; min-height: 24px; display: inline-flex; align-items: center; }
+.ms-sep { white-space: pre; }
+.ms-count { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ms-meter { display: inline-flex; align-items: center; gap: var(--space-1-5); margin-left: var(--space-2); }
+.ms-bar { position: relative; display: inline-block; width: 96px; height: 6px; flex: none; border-radius: var(--radius-pill); background: var(--lane); box-shadow: inset 0 0 0 var(--border-width) var(--border); overflow: hidden; }
+.ms-fill { position: absolute; inset: 0 auto 0 0; background: var(--status-done); border-radius: var(--radius-pill); }
+.ms-pct { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); font-variant-numeric: tabular-nums; }
+.ms-target { white-space: nowrap; }
+.ms-badge { display: inline-flex; align-items: center; padding: 1px var(--space-1-5); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 16px; color: var(--muted); background: var(--lane); border: 0; border-radius: var(--radius-sm); white-space: nowrap; }
+.ms-badge.ms-overdue { color: var(--blocked); background: var(--error-soft); }
+
+/* ------------------------------------------------------------ the picker */
+.combo-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.combo-detail { font-size: var(--text-2xs); color: var(--muted); overflow-wrap: anywhere; }
+.combo-opt[aria-selected="true"] .combo-detail { color: var(--muted); }
+
+/* ------------------------------------------------------------ settings */
+.ms-add { background: var(--lane); border-radius: var(--radius-lg); padding: var(--space-4); margin-bottom: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.ms-add[hidden], .ms-list[hidden] { display: none; }
+.ms-add h4 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.ms-add-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: var(--space-3) var(--space-4); }
+.ms-add-grid > :last-child { grid-column: 1 / -1; }
+.ms-field input[type="date"] { font: inherit; font-size: var(--text-sm); color: var(--fg); background: var(--card); border: var(--border-width) solid var(--border); border-radius: var(--radius); padding: var(--space-1-5) var(--space-2); min-height: 32px; width: 100%; max-width: 240px; box-sizing: border-box; }
+.ms-field [aria-invalid="true"] { border-color: var(--danger); }
+.ms-field .field-error { margin: 0; }
+.ms-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ms-add .ms-actions, .ms-edit .ms-actions { justify-content: flex-end; }
+.ms-empty { margin: 0; }
+.ms-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ms-row { border: var(--border-width) solid var(--line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.ms-row-view { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
+.ms-row-view[hidden] { display: none; }
+.ms-row-view p { margin: 0; }
+.ms-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.ms-row-name { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.ms-row-progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); color: var(--fg); }
+.ms-row-goal { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.ms-row-goal b { font-weight: var(--weight-semibold); }
+.ms-overdue-text { font-size: var(--text-sm); color: var(--blocked); font-weight: var(--weight-semibold); }
+.ms-row-sprints { overflow-wrap: anywhere; }
+.ms-edit { display: flex; flex-direction: column; gap: var(--space-3); }
+.ms-confirm { display: flex; flex-direction: column; gap: var(--space-2); background: var(--danger-soft); color: var(--danger); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
+.ms-confirm p { margin: 0; font-weight: var(--weight-semibold); }
+
+@media (max-width: 640px) {
+  .ms-add { padding: var(--space-3); }
+  .ms-add-grid { grid-template-columns: minmax(0, 1fr); }
+  .ms-row { padding: var(--space-3); }
+  .ms-field input[type="date"] { font-size: var(--text-lg); min-height: 44px; max-width: none; }
+  .ms-meter { margin-left: 0; flex-basis: 100%; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .ms-name { min-height: 44px; }
+}
