@@ -371,6 +371,51 @@ class TestSprintChangeRendersEveryFeature(unittest.TestCase):
         b.js("import('/bulk-edit.js').then(be => be.clearSelection(true))")
 
 
+RECTS = """JSON.stringify(Object.fromEntries(%s.map(i => { const n = document.getElementById(i);
+  const r = n.getBoundingClientRect(); const shown = !n.hidden && getComputedStyle(n).display !== 'none' && r.width > 0;
+  return [i, shown ? [r.top, r.bottom, r.left, r.right] : null]; })))"""
+
+
+def apart(a, b):
+    return a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
+
+
+def phone(b):
+    b.cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2, mobile=True)
+    b.cdp.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestPhoneToastInChrome(unittest.TestCase):
+    """On a phone the undo toast, shown without the selection bar, sits
+    above the floating Ask the PM button, not over it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=20)
+
+    def test_toast_above_the_button(self):
+        b = self.b
+        phone(b)
+        b.open("/?project=demo")
+        b.js("import('/undo.js').then(u => u.say('Moved a task to Review'))")
+        b.wait("!document.getElementById('undo-toast').hidden")
+        time.sleep(0.3)
+        g = json.loads(b.js(RECTS % '["undo-toast", "new-task-fab"]'))
+        self.assertIsNotNone(g["new-task-fab"])
+        self.assertTrue(apart(g["undo-toast"], g["new-task-fab"]), g)
+        self.assertLessEqual(g["undo-toast"][1], g["new-task-fab"][0] - 8, g)
+        b.shot("phone-toast")
+        # Where the button is hidden (the Inbox), the toast keeps the bottom.
+        b.open("/inbox?project=demo")
+        b.js("import('/undo.js').then(u => u.say('Read'))")
+        b.wait("!document.getElementById('undo-toast').hidden")
+        time.sleep(0.3)
+        g = json.loads(b.js(RECTS % '["undo-toast", "new-task-fab"]'))
+        self.assertIsNone(g["new-task-fab"])
+        self.assertGreater(g["undo-toast"][1], 844 - 40, g)
+
+
 HEADER_ROWS = """(() => { const bar = document.querySelector('header.top .bar'), tops = [];
   for (const c of bar.children) {
     if (c.hidden || getComputedStyle(c).display === 'none') continue;
