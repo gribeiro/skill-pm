@@ -33,11 +33,16 @@ export function day(iso) {
   return d.toLocaleDateString([], opts);
 }
 
-// {total, done, review, in_progress, blocked, backlog} for a task list.
-// A task closed as a duplicate was never delivered nor in scope: it is left
-// out, as `pm stats`, the retro and the burn-up leave it out.
+// Whether every count leaves the task out as a duplicate: closed as one
+// (duplicate_of, done), never delivered nor in scope; a reopened duplicate
+// counts again. pmtool/db.py done_duplicate() is the same rule for
+// `pm stats`, milestone progress, Insights, the burn-up and the retro.
+export function doneDuplicate(t) { return !!t.duplicate_of && t.status === "done"; }
+
+// {total, done, review, in_progress, blocked, backlog} for a task list,
+// without the tasks done as duplicates (doneDuplicate()).
 export function countTasks(tasks) {
-  tasks = tasks.filter(function (t) { return !(t.duplicate_of && t.status === "done"); });
+  tasks = tasks.filter(function (t) { return !doneDuplicate(t); });
   var c = { total: tasks.length };
   SEGMENTS.forEach(function (k) { c[k] = 0; });
   tasks.forEach(function (t) {
@@ -63,10 +68,7 @@ export function carriedOver(sprint) {
   var want = {};
   slugs.forEach(function (s) { want[s] = true; });
   return (state.tasks || []).filter(function (t) {
-    // Like countTasks() and the burn-up: only a duplicate that is done is out
-    // of scope; a reopened one counts again.
-    return t.project === state.project && want[t.slug] && t.sprint !== sprint.name &&
-      !(t.duplicate_of && t.status === "done");
+    return t.project === state.project && want[t.slug] && t.sprint !== sprint.name && !doneDuplicate(t);
   }).length;
 }
 

@@ -16,3 +16,10 @@
   move, `GET /api/build`, `GET`/`PUT /api/plugins`, the task rank route and
   the plugin mount `/api/x/<plugin>/...`); `tests/test_readme_api.py` checks
   the table against `routes.table()` and the built-in plugins' manifests.
+- One rule for duplicates in every count: only a duplicate that is done is
+  left out, a reopened one counts again (`db.done_duplicate()`, and
+  `doneDuplicate()` in `static/sprint.js`). Milestone progress, `pm stats`
+  and Insights left a reopened duplicate out while the sprint strip and the
+  burn-up counted it; `pm sprint show`/`list` counted a done duplicate as
+  done (now left out, with "N duplicates left out" and `duplicates` in
+  `--json`).

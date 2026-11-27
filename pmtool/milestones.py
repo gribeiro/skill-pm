@@ -9,9 +9,10 @@ NULL), ``status`` (``open``/``closed``), ``position``, ``created``,
 sprints; it never touches them otherwise.
 
 Progress (:func:`progress`) is counted from the tasks in the milestone's
-sprints now, with the rule of ``pm stats`` (:func:`pmtool.stats.aggregate`):
-a task closed as a duplicate (``duplicate_of``) is neither delivered nor in
-scope, so it is counted apart (``duplicates``). A sprint's carried-over
+sprints now, with the rule of ``pm stats`` (:func:`pmtool.db.done_duplicate`):
+a task closed as a duplicate (``duplicate_of``, done) is neither delivered
+nor in scope, so it is counted apart (``duplicates``); one reopened counts
+again, as in the sprint strip and the burn-up. A sprint's carried-over
 tasks moved on at its close, so each task counts once, where it is now.
 
 Every write is one transaction with one event (``milestone_add``,
@@ -190,7 +191,7 @@ def progress(conn, project, name=None, today=None):
         for t in tasks:
             if t["sprint"] not in names:
                 continue
-            if t.get("duplicate_of"):  # pm stats: not delivered, not scope
+            if db.done_duplicate(t):  # pm stats: not delivered, not scope
                 dups += 1
                 continue
             total += 1

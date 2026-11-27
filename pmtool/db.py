@@ -1212,6 +1212,17 @@ def status_history(conn, project=None, task_ids=None):
     return out
 
 
+def done_duplicate(task):
+    """Whether every count leaves ``task`` out as a duplicate: it was
+    closed as one (``duplicate_of`` set, status ``done``), so it is neither
+    delivered nor in scope. A duplicate reopened (not done) is in scope
+    again and counts like any task. The one rule of milestone progress,
+    ``pm stats``, Insights, the burn-up, the sprint retro and ``pm sprint
+    show``; ``static/sprint.js`` doneDuplicate() is its twin
+    (tests/test_reopened_duplicates.py feeds them the same tasks)."""
+    return bool(task.get("duplicate_of")) and task.get("status") == "done"
+
+
 def cycle_seconds(task, status_events):
     """A done task's cycle time: first move into in_progress -> last move
     into done, in whole seconds; None if not done or either is missing.
@@ -1248,7 +1259,7 @@ def _retro(conn, project, sprint, tasks):
     done, carried, rework, blocked, cycles = [], [], [], [], []
     duplicates = []  # done as a duplicate (v8): closed, but not delivered
     for t in tasks:
-        if t["status"] == "done" and t.get("duplicate_of"):
+        if done_duplicate(t):
             duplicates.append(t["slug"])
             continue
         # Same rule as pm stats: more than one worker run is rework.
