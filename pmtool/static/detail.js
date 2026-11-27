@@ -101,7 +101,7 @@ export function fetchDetail() {
   var t = id && findTask(id);
   if (!t) return Promise.resolve();
   var limit = eventsLimit;
-  var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit;
+  var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit + (ui.quietSkip ? ui.quietSkip() : "");
   return api("GET", path).then(function (data) { applyDetail(id, limit, data); }, function (err) {
     if (state.openId !== id) return;
     if (err.status === 404) { taskGone(true); return; }
