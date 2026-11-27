@@ -18,3 +18,15 @@
 @media (pointer: coarse) {
   .ms-sprint-remove, .ms-add-sprint select, .ms-add-sprint button { min-height: 44px; }
 }
+
+/* The header's Project and Squad comboboxes (project-picker.js): the caps
+   and sizes their selects had (010-header.css, 490-touch-header.css). The
+   Project label's own word is sized to 0 at some widths; the box keeps its
+   size. */
+header.top .bar > label.filter[for="project"] .combo { font-size: var(--text-sm); }
+@media (min-width: 1024px) and (max-width: 1279px) {
+  header.top .bar > label.filter:is([for="project"], #squad-wrap) .combo { max-width: 9rem; }
+}
+@media (pointer: coarse) and (min-width: 1024px) and (max-width: 1279px) {
+  header.top .bar > label.filter:is([for="project"], #squad-wrap) .combo { max-width: 8rem; }
+}

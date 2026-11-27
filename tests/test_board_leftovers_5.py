@@ -496,5 +496,54 @@ class TestMilestoneSprintsInChrome(unittest.TestCase):
             b.wait("!document.querySelector('.ms-sprint')", 8)
 
 
+# ------------------------------- tablet header 1: Project and Squad comboboxes
+
+class TestHeaderPickersAreComboboxes(unittest.TestCase):
+    def test_wiring(self):
+        js = read("project-picker.js")
+        self.assertIn('["project", "project-filter-name", "project", "projects"]', js)
+        self.assertIn('["squad", "squad-filter-name", "squad", "squads"]', js)
+        self.assertEqual(board_files.features()["project-picker"][:2], ("project-picker.js", 452))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestProjectComboboxInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_header_tablet_widths import prepare
+        cls.b = Browser(cls, n_tasks=10, prepare=prepare)
+
+    def test_pick_by_typing(self):
+        from tests.test_header_tablet_widths import LONG_PROJECT, LONG_SQUAD
+        b = self.b
+        for w, touch in ((1440, False), (1100, True), (768, False)):
+            with self.subTest(width=w, touch=touch):
+                b.size(w, 900, touch=touch)
+                b.open("/squad/%s?project=%s" % (LONG_SQUAD, LONG_PROJECT))
+                if w < 1024:
+                    b.js("document.getElementById('filters-toggle').click(), 1")
+                box = b.wait("(() => { const i = document.getElementById('project-combo');"
+                             " return i && i.offsetParent ? i.title : ''; })()")
+                self.assertEqual(box, LONG_PROJECT)
+                self.assertEqual(b.js("document.getElementById('squad-combo').title"), LONG_SQUAD)
+                over = b.js("(() => { const i = document.getElementById('project-combo');"
+                            " return i.scrollWidth > i.clientWidth; })()")
+                ellipsis = b.js("getComputedStyle(document.getElementById('project-combo')).textOverflow")
+                if over:
+                    self.assertEqual(ellipsis, "ellipsis")
+                self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
+                b.shot("project-combobox-%d" % w)
+        # Type to filter, Enter picks: the board switches project (board.js
+        # reads the hidden select's change event).
+        b.size(1440, 900)
+        b.open("/?project=" + LONG_PROJECT)
+        b.js("document.getElementById('project-combo').focus(), 1")
+        for ch in "dem":
+            b.key(ch)
+        b.key("Enter")
+        b.wait("document.getElementById('project').value === 'demo' && location.search.indexOf('project=demo') >= 0")
+        self.assertEqual(b.js("document.getElementById('project-combo').value"), "demo")
+
+
 if __name__ == "__main__":
     unittest.main()

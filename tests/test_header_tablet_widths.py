@@ -159,11 +159,11 @@ class TestTabletHeaderInChrome(unittest.TestCase):
             with self.subTest(touch=touch, width=1024):
                 self.load(1024, "/", touch)
                 self.assertTrue(b.js("document.getElementById('filters-toggle').hidden"))
-                self.assertTrue(b.js("!!document.getElementById('project').offsetParent"))
+                self.assertTrue(b.js("!!(document.getElementById('project-combo') || document.getElementById('project')).offsetParent"))
                 self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
             with self.subTest(touch=touch, width=1023):
                 self.load(1023, "/", touch)
-                self.assertFalse(b.js("!!document.getElementById('project').offsetParent"))
+                self.assertFalse(b.js("!!(document.getElementById('project-combo') || document.getElementById('project')).offsetParent"))
 
     def test_the_disclosure_holds_the_pickers(self):
         b = self.b
@@ -178,16 +178,18 @@ class TestTabletHeaderInChrome(unittest.TestCase):
                          ".dispatchEvent(new Event('input', {bubbles: true})), 1")
                     b.js("document.getElementById('filters-toggle').click(), 1")
                     self.assertEqual(b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')"), "true")
-                    shown = b.js("['project', 'squad', 'closed-toggle'].map(id => !!document.getElementById(id).offsetParent)")
+                    # The Project and Squad selects are comboboxes (project-picker.js).
+                    shown = b.js("['project', 'squad', 'closed-toggle'].map(id => !!(document.getElementById(id + '-combo')"
+                                 " || document.getElementById(id)).offsetParent)")
                     self.assertEqual(shown, [True, True, True])
                     self.assertTrue(b.js("!!(document.querySelector('#sprint-wrap .combo-input') || document.getElementById('sprint')).offsetParent"))
                     # Below the row, with no overflow; the labels show.
-                    self.assertTrue(b.js("document.getElementById('project').getBoundingClientRect().top >"
+                    self.assertTrue(b.js("(document.getElementById('project-combo') || document.getElementById('project')).getBoundingClientRect().top >"
                                          " document.getElementById('filters-toggle').getBoundingClientRect().bottom"))
                     self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
                     self.assertGreater(b.js("document.querySelector('#squad-wrap .filter-name').getBoundingClientRect().width"), 20)
                     # The long name ends in an ellipsis.
-                    self.assertEqual(b.js("getComputedStyle(document.getElementById('project')).textOverflow"), "ellipsis")
+                    self.assertEqual(b.js("getComputedStyle((document.getElementById('project-combo') || document.getElementById('project'))).textOverflow"), "ellipsis")
                     if w < 768:
                         self.assertTrue(b.js("!!document.getElementById('inbox-open').offsetParent"))
                     if w == 768:
