@@ -1886,7 +1886,9 @@ def _emit_json(obj, stream=None):
 
 
 def _fail(msg, as_json, usage=None):
-    msg = text_mask.mask_text(" ".join(str(msg).split())) or "error"
+    # Secret- and generated-looking values never reach the terminal, logs
+    # or transcripts, whatever raised the error (pmtool.usage_mask).
+    msg = usage_mask.elide(" ".join(str(msg).split())) or "error"
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")

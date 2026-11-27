@@ -1000,7 +1000,8 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
     if phase in ("done", "sent", "closed") and (goal or plan) and \
             req["status"] != "declined":
         nxt = request_goal.next_text(goal, plan,
-                                     undo_m["data"] if undo_m else None)
+                                     undo_m["data"] if undo_m else None,
+                                     request_goal.undone_after_plan(msgs))
     n_tasks = sum(1 for t in tasks if t["exists"])
     waiting = None
     if phase not in ("running", "waiting") and \

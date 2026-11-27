@@ -76,11 +76,15 @@ DENIED_SNIP = 100       # characters of a denied Bash command kept
 # tree (identity, messaging, IDE bridge, local RPC tokens, child-session
 # plumbing). A lead or worker started from inside an agent session must not
 # inherit them. Auth and configuration (API keys, CLAUDE_CONFIG_DIR,
-# model/provider settings, proxies) are kept.
+# model/provider settings, proxies) are kept. PM_REQUEST (request_goal.ENV)
+# is pm's own: it tags the tasks a request's assistant files with that
+# request, so a lead or worker started from such a session must not carry
+# it (the assistant's launch sets its own).
 ENV_DROP = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT",
             "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT",
-            "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID")
+            "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID",
+            "PM_REQUEST")
 ENV_DROP_PREFIXES = ("CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_",
                      "CLAUDE_CODE_BRIDGE_", "ANTIGRAVITY_")
 

@@ -55,7 +55,10 @@ export function renderSprintPicker() {
   });
   sprintSel.append(new Option("No sprint", NO_SPRINT));
   if (state.sprint !== ALL && state.sprint !== NO_SPRINT && !names[state.sprint]) {
-    state.sprint = fallbackSprint(); // e.g. a closed sprint, now hidden
+    var gone = state.sprint.slice(SPRINT_PREFIX.length);
+    // A saved view that picks a deleted sprint shows it as such (sprint-gone.js).
+    if (ui.keepMissingSprint && ui.keepMissingSprint(gone)) sprintSel.append(new Option(gone + " (deleted)", state.sprint));
+    else state.sprint = fallbackSprint(); // e.g. a closed sprint, now hidden
   }
   sprintSel.value = state.sprint;
   wrap.hidden = false;

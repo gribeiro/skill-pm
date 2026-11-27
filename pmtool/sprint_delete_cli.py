@@ -4,7 +4,9 @@
 Refused unless the sprint is planned with no tasks and no updates; refused
 when a goal request's plan names it unless ``--force`` (the plan keeps the
 name and shows the sprint as deleted). ``--json``: ``{sprint, goal,
-plans}``.
+plans, views, snoozes}``: the saved views that pick it (left as they are)
+and the triage items snoozed until it starts (moved to the next planned
+sprint, or woken when none is left).
 """
 
 from pmtool import cli, sprint_delete
@@ -19,6 +21,20 @@ def cmd_delete(ctx, args):
         text += " (the plan of request%s %s now shows it as deleted)" % (
             "" if len(out["plans"]) == 1 else "s",
             ", ".join("#%d" % r for r in out["plans"]))
+    if out["views"]:
+        text += "\nsaved view%s %s still pick%s it (left as %s; the board shows " \
+                "the sprint as deleted)" % (
+                    "" if len(out["views"]) == 1 else "s",
+                    ", ".join(repr(v["name"]) for v in out["views"]),
+                    "s" if len(out["views"]) == 1 else "",
+                    "it is" if len(out["views"]) == 1 else "they are")
+    sn = out["snoozes"]
+    if sn["moved"]:
+        text += "\ntriage %s snoozed until it starts: now until %s starts" % (
+            ", ".join("#%d" % i for i in sn["moved"]), sn["until"])
+    if sn["woke"]:
+        text += "\ntriage %s snoozed until it starts: back in triage (no " \
+                "planned sprint left)" % ", ".join("#%d" % i for i in sn["woke"])
     return out, text
 
 
