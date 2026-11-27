@@ -4,7 +4,9 @@ scope again. pmtool/db.py done_duplicate() and static/sprint.js
 doneDuplicate() are the rule; this feeds one fixture to every counter:
 milestone progress, ``pm stats``, Insights, the burn-up, ``pm sprint
 show`` / ``list``, the sprint retro of ``pm sprint close``, and the sprint
-strip's countTasks() / carriedOver() in Node.
+strip's countTasks() / carriedOver() in Node; the lane views (``pm
+status``, ``--all``, ``--squads``, ``GET /api/squads``) keep done
+duplicates in Done and say how many they are.
 
 Fixture: sprint S1 (milestone M, started) with a done, b a duplicate of a
 reopened to backlog, c in progress, d a duplicate of a (done), e in review:
@@ -131,6 +133,42 @@ class OneRuleForDuplicates(CLITestCase):
         # The sprint strip.
         count = self.strip("S1")["count"]
         self.assertEqual((count["total"], count["done"]), (4, 1))
+
+    def test_the_lane_views_say_what_they_keep(self):
+        # pm status (and --all, --squads, GET /api/squads) count lanes, as
+        # the board's lanes: Done holds a and the done duplicate d. They
+        # say how many of the done are duplicates (left out elsewhere), and
+        # progress (the Squads page's done/total) leaves them out.
+        st = self.pj("status", "--sprint", "S1")
+        self.assertEqual((st["total"], st["counts"]["done"], st["duplicates"]),
+                         (5, 2, 1))
+        self.assertEqual(st["total"] - st["duplicates"], 4)
+        self.assertEqual(st["counts"]["done"] - st["duplicates"], 1)
+        head = self.pm("status", "--sprint", "S1").splitlines()
+        self.assertIn("demo: 0 blocked, 1 review, 1 in progress, 1 backlog, "
+                      "2 done (1 closed as duplicate)", head)
+        al = self.j("status", "--all")
+        row = [p for p in al["projects"] if p["name"] == "demo"][0]
+        self.assertEqual((row["counts"]["done"], row["duplicates"]), (2, 1))
+        self.assertEqual(al["duplicates"], 1)
+        text = self.ok("status", "--all")
+        self.assertIn("2 done (1 closed as duplicate)", text)
+        sq = self.pj("status", "--squads", "--sprint", "S1")["squads"]
+        self.assertEqual(sum(r["duplicates"] for r in sq), 1)
+        self.assertIn("2 done (1 closed as duplicate)",
+                      self.pm("status", "--squads", "--sprint", "S1"))
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        from pmtool import squads
+        rows = squads.board_rows(conn, "demo", "S1")
+        self.assertEqual((sum(r["total"] for r in rows),
+                          sum(r["done"] for r in rows)), (4, 1))
+        # Reopened, d is in scope again and in no note.
+        self.pm("task", "move", "d", "backlog")
+        st = self.pj("status", "--sprint", "S1")
+        self.assertEqual((st["counts"]["done"], st["duplicates"]), (1, 0))
+        self.assertNotIn("duplicate", self.pm("status", "--sprint", "S1")
+                         .splitlines()[2])
 
     def test_the_retro_and_the_strip_of_the_closed_sprint(self):
         retro = self.pj("sprint", "close", "S1", "--carry-to", "S2")

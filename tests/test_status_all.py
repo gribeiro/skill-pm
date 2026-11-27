@@ -121,6 +121,7 @@ class StatusAllTest(CLITestCase):
                              "totals": {"blocked": 0, "review": 0,
                                         "in_progress": 0, "backlog": 0,
                                         "done": 0},
+                             "duplicates": 0,
                              "needs_you": [], "escalations": [],
                              "projects": [], "quiet": []})
         self.assertIn("no projects", self.ok("status", "--all"))
