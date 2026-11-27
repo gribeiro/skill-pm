@@ -289,10 +289,17 @@ def extra(t):
 
 # ------------------------------------------------------------ normalising
 
-# Characters (or escapes) the second look rewrites: anything non-ASCII,
-# a backslash-newline, a \uXXXX escape, a %XX escape.
-_SPECIAL = re.compile(r"[^\x00-\x7f]+|\\\r?\n|\\u[0-9a-fA-F]{4}|"
-                      r"%[0-9A-Fa-f]{2}")
+# Characters (or escapes) the second look rewrites: anything non-ASCII, an
+# ASCII control character other than the five that show as a blank or a
+# line break (tab, LF, VT, FF, CR), a backslash-newline, a \uXXXX escape,
+# a %XX escape.
+_SPECIAL = re.compile(r"[^\t\n\x0b\x0c\r\x20-\x7e]+|\\\r?\n|"
+                      r"\\u[0-9a-fA-F]{4}|%[0-9A-Fa-f]{2}")
+_ASCII_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+# Control characters (Cc) that show as a blank or a line break: they split
+# a key the way a space does (and \x1c-\x1f, \x85 are str.split() blanks
+# but show as nothing, so they are dropped).
+_SHOWN_CONTROLS = frozenset("\t\n\x0b\x0c\r")
 _KEY_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
                  "0123456789+/=_-.")
 
@@ -315,15 +322,19 @@ _MARKS = ("Mn", "Me")
 
 
 def invisible(c, prev=""):
-    """Is ``c`` dropped by the second look: a default-ignorable code point
-    or any format character (Cf), or a combining mark (Mn, Me) on a key
-    character or another such mark (``prev``: the character before it as
-    kept)? A mark on a letter of a key is read past (``a\\u0301`` reads
-    as ``a``); elsewhere (``é`` decomposed) it is kept."""
+    """Is ``c`` dropped by the second look: a default-ignorable code point,
+    any format character (Cf), a control character (Cc: C0, DEL and C1)
+    other than tab, LF, VT, FF and CR, or a combining mark (Mn, Me) on a
+    key character or another such mark (``prev``: the character before it
+    as kept)? A terminal and the board show these as nothing, so a key
+    split by one reads whole. A mark on a letter of a key is read past
+    (``a\\u0301`` reads as ``a``); elsewhere (``é`` decomposed) it is
+    kept."""
     if c in _IGNORABLE:
         return True
     cat = unicodedata.category(c)
-    return cat == "Cf" or (cat in _MARKS and prev in _KEY_CHARS)
+    return (cat == "Cf" or (cat == "Cc" and c not in _SHOWN_CONTROLS) or
+            (cat in _MARKS and prev in _KEY_CHARS))
 
 
 def _rewrite(piece, prev=""):
@@ -399,8 +410,10 @@ class Normalised:
 
 def normalised(text):
     """A :class:`Normalised` of ``text``, or None when the second look
-    would see the same text (plain ASCII with no escapes)."""
-    if text.isascii() and "\\" not in text and "%" not in text:
+    would see the same text (plain ASCII with no escapes and no control
+    characters)."""
+    if text.isascii() and "\\" not in text and "%" not in text and \
+            not _ASCII_CONTROL.search(text):
         return None
     pieces = []
     for m in _SPECIAL.finditer(text):

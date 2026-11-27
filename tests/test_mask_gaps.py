@@ -343,6 +343,25 @@ class Evasion(unittest.TestCase):
             self.assertFalse(mask_rules.invisible(c, "a"), repr(c))
         self.assertFalse(mask_rules.invisible("\u0301", " "))
 
+    def test_control_characters(self):
+        # qa-bug-control-chars-split-key: C0 controls, DEL and C1 controls
+        # show as nothing, so they are read past (also in plain-ASCII
+        # text, which the second look used to skip)
+        for sep in ("\x7f", "\x07", "\x1b", "\x00", "\x01", "\x1f", "\x80",
+                    "\x85", "\x9b", "\x9f", "\x1b\x1b\x7f"):
+            with self.subTest(sep=repr(sep)):
+                self.check(self.split(sep))
+        for c in ("\x00", "\x08", "\x0e", "\x1c", "\x7f", "\x80", "\x85",
+                  "\x9f"):
+            self.assertTrue(mask_rules.invisible(c), repr(c))
+        # tab, LF, VT, FF and CR show as a blank or a line break: they
+        # still split a key (and ordinary text with them is kept)
+        for c in ("\t", "\n", "\x0b", "\x0c", "\r"):
+            self.assertFalse(mask_rules.invisible(c), repr(c))
+        for t in ("col1\tcol2\r\nnext\x0cpage", "\x1b[31mred\x1b[0m done",
+                  "bell\x07 ok"):
+            self.assertEqual(text_mask.mask_text(t), t)
+
     def test_full_width_and_escapes(self):
         fw = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c
                      for c in self.KEY[:10]) + self.KEY[10:]
