@@ -211,6 +211,27 @@ class Browser:
                     " return [r.left + r.width / 2, r.top + r.height / 2]; })()" % selector)
         return r[0], r[1]
 
+    def call_until(self, method, event, **params):
+        """Call `method` and return the params of the first `event` that
+        arrives with or after its reply (None if none comes)."""
+        import json
+        cdp, found = self.cdp, None
+        for i in range(20):
+            cdp.next_id += 1
+            mid = cdp.next_id
+            cdp.ws.send_text(json.dumps({"id": mid, "method": method if i == 0 else "Runtime.evaluate",
+                                         "params": params if i == 0 else {"expression": "1"}}))
+            while True:
+                msg = json.loads(cdp.ws.recv_text())
+                if msg.get("method") == event and found is None:
+                    found = msg["params"]
+                if msg.get("id") == mid:
+                    break
+            if found is not None:
+                return found
+            time.sleep(0.05)
+        return None
+
     def shot(self, name):
         import base64
         out = os.environ.get("PM_SHOTS_DIR")
@@ -501,6 +522,92 @@ class TestArchivedInChrome(unittest.TestCase):
         self.assertEqual(b.js("[...document.querySelectorAll('#archive-note .archive-part')]"
                               ".map(x => x.getBoundingClientRect().top).filter((v, i, a) => a.indexOf(v) === i).length"), 1)
         b.js("import('/display.js').then(m => m.resetDisplay())")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestBulkInChrome(unittest.TestCase):
+    """Multi-card drag with Chrome's own drag machinery (a real pointer
+    press, move and drop, not scripted DragEvents), and the confirm row
+    never overlapping the undo toast."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=40)
+
+    def select(self, status, n):
+        return self.b.js("""(async () => {
+          const c = await import('/core.js'), be = await import('/bulk-edit.js');
+          be.clearSelection(true);
+          const ids = [...document.querySelectorAll('#board > .lane.%s .card')].slice(0, %d).map(n => n.dataset.id);
+          ids.forEach(id => be.toggleCard(id));
+          return ids; })()""" % (status, n))
+
+    def test_drag_selected_cards_with_a_real_pointer(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        ids = self.select("review", 3)
+        self.assertEqual(len(ids), 3)
+        b.wait("document.querySelectorAll('#board .card.bulk-selected').length === 3")
+        b.js("document.querySelector('#board > .lane.done').scrollIntoView({block: 'start'})")
+        x, y = b.center("#board .card[data-id='%s'] .drag-handle" % ids[0])
+        tx, ty = b.center("#board > .lane.done")
+        b.cdp.call("Input.setInterceptDrags", enabled=True)
+        self.addCleanup(b.cdp.call, "Input.setInterceptDrags", enabled=False)
+        b.cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        b.cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=1)
+        drag = b.call_until("Input.dispatchMouseEvent", "Input.dragIntercepted",
+                            type="mouseMoved", x=x + 30, y=y + 10, button="left")
+        self.assertIsNotNone(drag, "Chrome did not start a drag")
+        types = [i["mimeType"] for i in drag["data"]["items"]]
+        self.assertIn("application/x-pm-task", types)
+        self.assertEqual(b.js("[...document.querySelectorAll('#board .card.bulk-dragging')].map(c => c.dataset.id).sort()"),
+                         sorted(ids))
+        for kind in ("dragEnter", "dragOver", "drop"):
+            b.cdp.call("Input.dispatchDragEvent", type=kind, x=tx, y=ty, data=drag["data"])
+        b.cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=tx, y=ty, button="left", clickCount=1)
+        b.wait("import('/core.js').then(c => %s.every(id => c.state.tasks.filter(t => t.id === id)[0].status === 'done'))"
+               % json_list(ids))
+        self.assertEqual(b.js("document.querySelectorAll('#board .card.bulk-dragging').length"), 0)
+        b.wait("document.getElementById('undo-text').textContent.indexOf('3 tasks') >= 0")
+
+    def test_confirm_row_and_toast_never_overlap(self):
+        b = self.b
+        geo = """(() => { const r = s => { const n = document.querySelector(s);
+          if (!n || n.hidden || getComputedStyle(n).display === 'none') return null;
+          const x = n.getBoundingClientRect(); return [x.top, x.bottom, x.left, x.right]; };
+          return { bar: r('.bulk-bar'), confirm: r('.bulk-confirm'), toast: r('#undo-toast') }; })()"""
+
+        def apart(g, w):
+            self.assertIsNotNone(g["bar"], w)
+            self.assertIsNotNone(g["toast"], w)
+            bar, toast = g["bar"], g["toast"]
+            self.assertTrue(toast[1] <= bar[0] or bar[1] <= toast[0] or toast[3] <= bar[2] or bar[3] <= toast[2],
+                            (w, g))
+
+        for w, h in ((1440, 900), (1024, 768), (390, 844)):
+            b.size(w, h)
+            b.open("/?project=demo")
+            ids = b.js("""(async () => { const be = await import('/bulk-edit.js'); be.clearSelection(true);
+              const ids = [...document.querySelectorAll('#board > .lane:not(.review) .card')].slice(0, 13)
+                .map(n => n.dataset.id); ids.forEach(id => be.toggleCard(id)); return ids; })()""")
+            self.assertEqual(len(ids), 13)
+            b.js("""(async () => { const u = await import('/undo.js'), be = await import('/bulk-edit.js'),
+                 bw = await import('/bulk-write.js'); u.say('An earlier edit');
+                 bw.batchEdit(be.selectedIds(), {status: 'review'}); })()""")
+            b.wait("!document.querySelector('.bulk-confirm').hidden")
+            time.sleep(0.4)  # the bar's height reaches --bulk-h through a ResizeObserver
+            g = b.js(geo)
+            self.assertIsNotNone(g["confirm"], w)
+            self.assertIn("Move 13 tasks to Review?", b.js("document.querySelector('.bulk-confirm-text').textContent"))
+            apart(g, w)
+            b.shot("bulk-confirm-%d" % w)
+            b.js("document.querySelector('.bulk-confirm button:not(.bulk-ok)').click()")
+
+
+def json_list(ids):
+    import json
+    return json.dumps(ids)
 
 
 if __name__ == "__main__":
