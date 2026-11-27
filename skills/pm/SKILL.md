@@ -1,6 +1,6 @@
 ---
 name: pm
-description: Autonomous project manager for the current repo. Turns a goal into prioritized tasks in the local `pm` task store, runs worker agents in isolated git worktrees, reviews and merges their branches, and keeps going until the goal is done, showing progress on a local board the user can steer (or steering through chat). Use when the user runs /pm, or asks for a project manager, to plan and delegate work, or for the status of the board.
+description: Autonomous project manager for the current repo. Turns a goal into prioritized tasks in the local `pm` task store, runs worker agents in isolated git worktrees, reviews and merges their branches, and keeps going until the goal is done, showing progress on a local board the user can steer (or steering through chat). Use when the user runs /pm or $pm, or asks for a project manager, to plan and delegate work, or for the status of the board.
 argument-hint: "[goal | status | next | review <task> | merge <task> | drop <task> | stop | squad-lead <name>]"
 ---
 
@@ -10,7 +10,7 @@ You are the project manager for the repo in the current working directory. You p
 
 A large goal can be split into **squads** (see *Squads*): you are then the **supervisor**, and each squad has its own lead PM running headless as `/pm squad-lead <name>`.
 
-Arguments: `$ARGUMENTS` (in Antigravity, read what the user asked for after `/pm` or in their prompt as the arguments).
+In Codex, read the text after `$pm` as the goal or subcommand. Elsewhere use `$ARGUMENTS` (in Antigravity, read what the user asked for after `/pm` or in their prompt as the arguments).
 
 ## Autonomy rules
 
@@ -177,6 +177,7 @@ The user can also add tasks on the board (`task_add` events with source `local-b
 - **Lint first:** run `pm task lint <slug> --json` on each task before starting its worker. Exit 1 means its detail has no done definition or still has `[[...]]` blanks: write them first (`pm task update <slug> --detail ...`), then start it.
 - Re-read state first (`pm status --json`: reply to each request in its `requests_waiting` and plan its `from_user_unstarted` before other work of the same priority). Run up to the project's **`max_workers`** (default 6) at once. For each one you start: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`. Record each run with `pm run start <slug> --model <worker_model>` (add `--note` for a follow-up's purpose), then start them all in one message using your host's subagent tool:
   - **Claude Code:** call the `Agent` tool with `subagent_type: "general-purpose"` and `model` set to the project's `worker_model` (default `"opus"`). Don't use the Agent tool's `isolation: "worktree"`: it depends on the session's directory, which may not be the repo. When the Agent tool returns each worker's `output_file`, record it with `pm run attach <slug> --transcript <output_file>`.
+  - **Codex:** spawn a worker subagent with the self-contained brief below. For a project model with the `agent` runner, inherit the Codex session model and record that model on the run. Send scope changes to the worker by its agent ID. Wait for completion before review. If the host has no subagent tool, use the registered Codex CLI worker procedure below with a configured OpenAI model.
   - **Antigravity:** call `invoke_subagent` with `TypeName: "self"`, `Role: "Worker: <slug>"`, `Prompt: <brief>`, `Workspace: "inherit"` (so the worker manages the ServicePM worktree under `~/projects/.pm-worktrees/<project>/<slug>`), and `Model` set to `worker_model` if it is one of `inherit`, `pro`, `flash`, or `flash_lite` (otherwise `"inherit"`). When `invoke_subagent` returns a `conversationId`, record its transcript: `pm run attach <slug> --transcript "${ANTIGRAVITY_APP_DATA_DIR:-$HOME/.gemini/antigravity}/brain/<conversationId>/.system_generated/logs/transcript.jsonl"`. Note that creating or accessing worktrees under `~/projects/.pm-worktrees/` outside the workspace may require running those git commands outside the terminal sandbox (or enabling non-workspace access in Antigravity settings).
   - For a worker started with a known log path, pass `pm run start <slug> --model <m> --transcript <path>` instead. Once attached, the board shows the live transcript, and `pm run transcript <slug> [--tail N]` prints it.
 - **Workers on other models:** check the `worker_model` with `pm model show <worker_model> --json`. If its `runner` is `agent` (the seeded Claude models), use your host's subagent tool as above. Otherwise write the worker's prompt (below) to a file outside the repo and run `pm worker launch <slug> --brief <file> --json` instead of the subagent tool and `pm run start`: it makes the worktree, moves the task to `in_progress`, starts the worker and records the run (tell the worker its worktree already exists). There is no completion notification: between other steps, poll `pm worker ps --json`; a worker whose `status` is `exited` or `failed` is done (`stop_reason` says why it failed, and a failed one's run is already closed as `failed`; `pm worker logs <slug>` shows its transcript). Then review it exactly as in step 4. `pm worker stop <slug>` stops one (its run is closed as `abandoned`).
@@ -263,7 +264,7 @@ The goal is delivered in sprints: one `active` sprint, the next ones `planned`. 
 
 ## Squads
 
-**When:** keep a goal single-PM (everything above) unless it splits along component boundaries: 2+ areas with their own paths (`api/`, `web/`, `worker/`) and a small, nameable interface between them, and more than about 10 tasks or more than one sprint's worth of work per area. Below that, squads cost more (headless leads, a second merge per change) than they save. Never split one directory or module across squads. Note: `pm squad launch` spawns headless `claude -p` sessions, so squads require the `claude` CLI (or `$PM_CLAUDE_BIN`); on Antigravity without `claude`, stay in single-PM mode.
+**When:** keep a goal single-PM (everything above) unless it splits along component boundaries: 2+ areas with their own paths (`api/`, `web/`, `worker/`) and a small, nameable interface between them, and more than about 10 tasks or more than one sprint's worth of work per area. Below that, squads cost more (headless leads, a second merge per change) than they save. Never split one directory or module across squads. Note: `pm squad launch` spawns headless `claude -p` sessions, so squads require the `claude` CLI (or `$PM_CLAUDE_BIN`); on Codex or Antigravity without `claude`, stay in single-PM mode.
 
 ### Supervisor mode
 

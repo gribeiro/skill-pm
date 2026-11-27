@@ -1,0 +1,1 @@
+- Install the PM skill for OpenAI Codex with `./install.sh --codex` and invoke it with `$pm <goal>`.

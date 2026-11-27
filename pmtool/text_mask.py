@@ -387,7 +387,8 @@ def agent_env():
     ``ANTIGRAVITY_AGENT`` set)?"""
     return bool(os.environ.get("PM_AGENT")
                 or os.environ.get("CLAUDECODE")
-                or os.environ.get("ANTIGRAVITY_AGENT"))
+                or os.environ.get("ANTIGRAVITY_AGENT")
+                or os.environ.get("CODEX_THREAD_ID"))
 
 
 def cli_writer(author=None, stdin=None):
