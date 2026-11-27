@@ -13,3 +13,6 @@
 - Undo of a planned goal request that leaves the sprint made for it empty
   deletes that sprint and says so: "Deleted the empty sprint “NAME” made for
   the plan." (`sprint_deleted` in the undo).
+- Inbox: the row of a planned goal request has an "Open sprint" button next to
+  Mark read (in the row's Tab stop, 44 px on touch) that shows the sprint on
+  the board; the item carries `sprint` while the sprint exists.

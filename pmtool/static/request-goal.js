@@ -32,7 +32,7 @@ function pickSprint(name) {
 export function openSprint(project, name) {
   var ask = $("ask");
   if (ask && ask.open) ask.close();
-  if (state.view === "squads" && $("nav-board")) $("nav-board").click();
+  if (state.view !== "board" && $("nav-board")) $("nav-board").click();  // also from /inbox
   var proj = $("project");
   if (project && state.project !== project && proj) {
     proj.value = project;
