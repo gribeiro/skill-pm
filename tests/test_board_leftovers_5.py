@@ -334,5 +334,38 @@ class TestMostReworkNamesARealGroup(unittest.TestCase):
         self.assertTrue(out[2].startswith("Most rework: (supervisor)"), out[2])
 
 
+# ------------------------------------- 3. Insights: range and grouping kept
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestInsightsPrefsInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=30)
+
+    def test_kept_across_a_reload(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/insights?project=demo")
+        b.wait("!!document.querySelector('.ins-range [data-range=\"3\"]')")
+        b.js("document.querySelector('.ins-range [data-range=\"3\"]').click()")
+        b.wait("!!document.querySelector('.ins-by [data-by=\"priority\"]')", 8)
+        b.js("document.querySelector('.ins-by [data-by=\"priority\"]').click()")
+        b.wait("fetch('/api/prefs').then(r => r.json()).then(d => JSON.stringify(d))"
+               ".then(t => t.indexOf('\"by\": \"priority\"') >= 0 || t.indexOf('\"by\":\"priority\"') >= 0)", 5)
+        b.open("/insights?project=demo")
+        b.wait("!!document.querySelector('.ins-by [data-by=\"priority\"]')", 8)
+        pressed = b.js("[...document.querySelectorAll('[aria-pressed=\"true\"]')]"
+                       ".map(n => n.dataset.range || n.dataset.by).filter(Boolean).join(',')")
+        self.assertEqual(pressed, "3,priority")
+        b.shot("insights-prefs")
+
+
+class TestInsightsUsesPrefs(unittest.TestCase):
+    def test_source(self):
+        js = read("insights.js")
+        self.assertIn('var PREF = "board.insights";', js)
+        self.assertNotRegex(js, r"localStorage|sessionStorage")
+
+
 if __name__ == "__main__":
     unittest.main()
