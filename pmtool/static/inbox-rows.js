@@ -147,7 +147,8 @@ export function createRows(h) {
     if (state.project === ALL) meta.append(el("span", "proj", i.project));
     if (i.new_count) meta.append(el("span", "inbox-new", i.new_count + " new"));
     else if (o.isNew) meta.append(el("span", "inbox-new", "New"));
-    var tm = el("time", null, (i.section === "waiting" ? "waiting since " : "") + ago(i.time));
+    var age = ago(i.time);  // "waiting 6m" (since the task came to you)
+    var tm = el("time", null, i.section === "waiting" && / ago$/.test(age) ? "waiting " + age.replace(/ ago$/, "") : age);
     tm.dateTime = i.time;
     tm.title = when(i.time);
     meta.append(tm);
