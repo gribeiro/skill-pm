@@ -128,9 +128,12 @@ main .wrap { padding-block: var(--space-4) var(--space-10); }
 .lane .card .meta > .drag-handle { position: absolute; right: var(--space-1); bottom: 9px; margin: 0; }
 /* (Written pointer-first: tests/test_board_keys.py reads the first
    "(max-width: 640px), (pointer: coarse)" block, in 050-keys.css.) */
+/* Phones and touch screens: Move (050-keys.css) and the grip are 44 px
+   targets; the grip is 12 + 2 x 16 wide and 18 + 2 x 13 tall, and Move
+   leaves it 40 px. */
 @media (pointer: coarse), (max-width: 640px) {
-  .lane .card .meta > .move { margin-right: 20px; }
-  .lane .card .meta > .drag-handle { bottom: var(--space-2); padding: 11px 6px; }
+  .lane .card .meta > .move { margin-right: 40px; }
+  .lane .card .meta > .drag-handle { bottom: var(--space-2); padding: 13px 16px; }
 }
 /* Move: a quiet button, text only until the card is hovered or focused. */
 .lane .card .move { border-color: transparent; background: transparent; color: var(--muted); padding-inline: var(--space-2); }

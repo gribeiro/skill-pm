@@ -23,6 +23,7 @@ import re
 import shlex
 
 from pmtool import db, prefs, squads
+from pmtool.sprint_label import sprint_label
 
 DEFAULT_SQUAD = "qa"
 DEFAULT_SCOPE = ["tests/qa/**", "docs/qa/**", "scripts/qa/**"]
@@ -219,7 +220,7 @@ def _next_sprint_name(conn, project, closed_name):
 
 def launch_cmd(sq, slug, sprint_name):
     if sq.get("lead_session"):
-        msg = "Sprint %s closed: run %s" % (sprint_name, slug)
+        msg = "%s closed: run %s" % (sprint_label(sprint_name), slug)
         return "pm squad resume %s --message %s" % (sq["name"],
                                                      shlex.quote(msg))
     return "pm squad launch %s" % sq["name"]
@@ -265,8 +266,9 @@ def plan_after_close(conn, project, sprint_name, base=None):
                           "merge_sha": merge_sha(conn, project, t)})
     out["delivered"] = [d["slug"] for d in delivered]
     if not delivered:
-        out["reason"] = ("sprint %s delivered nothing to test (QA tasks "
-                         "don't count): no QA task" % s["name"])
+        out["reason"] = ("%s delivered nothing to test (QA tasks "
+                         "don't count): no QA task"
+                         % sprint_label(s["name"], lower=True))
         return out
     nxt = db._next_planned(conn, project, s)
     if nxt is None:
@@ -300,7 +302,7 @@ def fmt_plan(q):
         return lines
     if q["created_sprint"]:
         lines.append("qa: no planned sprint after this one: added planned "
-                     "sprint %s" % q["created_sprint"])
+                     "%s" % sprint_label(q["created_sprint"], lower=True))
     if q["created"]:
         lines.append("qa: added %s for squad %s in %s"
                      % (q["task"], q["squad"], q["sprint"]))

@@ -11,6 +11,7 @@
 //   - a failure, said plainly, with the assistant's own text if any.
 // Every value is rendered with textContent.
 import { LANE_LABEL, ago, el } from "/core.js";
+import { sprintLabel } from "/sprint-label.js";
 
 export var OTHER = "\u0000other";
 
@@ -172,7 +173,7 @@ function taskItem(t, onOpen) {
   a.addEventListener("click", function (e) { e.preventDefault(); onOpen(t, a); });
   var meta = el("span", "ask-task-meta");
   meta.append(el("span", "pri " + t.priority, t.priority),
-              el("span", null, t.sprint ? "Sprint " + t.sprint : "No sprint"),
+              el("span", null, t.sprint ? sprintLabel(t.sprint) : "No sprint"),
               el("span", null, LANE_LABEL[t.status] || t.status));
   li.append(a, meta);
   if (t.done_when) li.append(el("p", "ask-done", t.done_when));

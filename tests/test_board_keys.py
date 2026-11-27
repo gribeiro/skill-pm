@@ -122,11 +122,11 @@ class TestKeysCss(unittest.TestCase):
     def setUp(self):
         self.css = read("app.css")
 
-    def test_move_target_is_40px_on_phones_and_touch(self):
+    def test_move_target_is_44px_on_phones_and_touch(self):
         m = re.search(r"@media \(max-width: 640px\), \(pointer: coarse\) \{(.*?)\n\}", self.css, re.S)
         self.assertIsNotNone(m)
         body = re.search(r"\.card \.move \{([^}]*)\}", m.group(1)).group(1)
-        self.assertEqual(decl(body, "min-height"), "40px")
+        self.assertEqual(decl(body, "min-height"), "44px")  # qa-bug-phone-move-button-40px
 
     def test_small_controls_are_44px_on_phones_and_touch(self):
         blocks = re.findall(r"@media \(max-width: 640px\), \(pointer: coarse\) \{(.*?)\n\}", self.css, re.S)
