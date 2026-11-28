@@ -469,11 +469,18 @@ def cmd_task_add(ctx, args):
 def cmd_task_list(ctx, args):
     ctx.require_project()
     labels = _label_args(args.label)
-    tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status,
-                          labels=labels)
-    tasks = ranking.order_for(ctx.conn, ctx.project, tasks)  # Manual order
     mode = args.archived_mode or "0"
-    tasks, n_arch = archive.select(ctx.conn, tasks, mode)
+    with db.read_tx(ctx.conn):  # one snapshot
+        if mode == "0":  # the archived ones are only counted
+            tasks, arch = archive.unarchived(ctx.conn, ctx.project,
+                                             args.status, labels)
+            n_arch = len(arch)
+        else:
+            tasks = db.list_tasks(ctx.conn, ctx.project, status=args.status,
+                                  labels=labels)
+        tasks = ranking.order_for(ctx.conn, ctx.project, tasks)  # Manual
+        if mode != "0":
+            tasks, n_arch = archive.select(ctx.conn, tasks, mode)
     text = "\n".join(fmt_task(t, status=True, sprint=True)
                      for t in tasks) or "no tasks"
     if mode == "0" and n_arch:
@@ -911,18 +918,19 @@ def cmd_next(ctx, args):
     name, sprint = _scope(ctx, args)
     sel = name if name is not None else "*"
     labels = _label_args(getattr(args, "label", None))
-    tasks = db.ready_tasks(ctx.conn, ctx.project, sprint=sel, squad=squad,
-                           labels=labels)
-    # Backlog tasks held back only because a dep is on another squad's
-    # integration branch and not yet in the base.
-    waiting = {}
-    for t in db.list_tasks(ctx.conn, ctx.project, status="backlog"):
-        if (name is None or t["sprint"] == name) and \
-                _in_squad_filter(t, squad) and t["owner"] != "you" and \
-                db.has_labels(t, labels):
-            w = db.waiting_on_integration(ctx.conn, ctx.project, t)
-            if w:
-                waiting[t["slug"]] = w
+    with db.read_tx(ctx.conn):  # one snapshot for every list below
+        # Archived tasks are done: never ready, held or ready to close.
+        every, _ = archive.unarchived(ctx.conn, ctx.project)
+        tasks = db.ready_tasks(ctx.conn, ctx.project, sprint=sel,
+                               squad=squad, labels=labels, tasks=every)
+        # Backlog tasks held back only because a dep is on another squad's
+        # integration branch and not yet in the base.
+        held = [t for t in every if t["status"] == "backlog"
+                and (name is None or t["sprint"] == name)
+                and _in_squad_filter(t, squad) and t["owner"] != "you"
+                and db.has_labels(t, labels)]
+        waits = db._integration_waits(ctx.conn, ctx.project, held)
+    waiting = {t["slug"]: waits[t["id"]] for t in held if waits[t["id"]]}
     text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
     if sprint is not None:
         text = "%s:\n%s" % (sprint["name"], text)
@@ -931,7 +939,7 @@ def cmd_next(ctx, args):
             "%s (%s)" % (k, ", ".join(v)) for k, v in waiting.items())
     # Parents whose sub-tasks are all done: close them, don't start them.
     to_close = relations.ready_to_close([
-        t for t in db.list_tasks(ctx.conn, ctx.project)
+        t for t in every
         if (name is None or t["sprint"] == name)
         and _in_squad_filter(t, squad) and db.has_labels(t, labels)])
     if to_close:
@@ -943,20 +951,38 @@ def cmd_next(ctx, args):
 
 
 def _status_data(ctx, args=None):
+    with db.read_tx(ctx.conn):  # one snapshot for the whole status
+        return _status_data_tx(ctx, args)
+
+
+def _status_data_tx(ctx, args):
     exists = db.get_project(ctx.conn, ctx.project) is not None
     name, sprint = _scope(ctx, args) if exists else (None, None)
-    tasks = db.list_tasks(ctx.conn, ctx.project) if exists else []
+    show_archived = getattr(args, "archived", False)
+    arch = None
+    if not exists:
+        every = []
+    elif show_archived:
+        every = db.list_tasks(ctx.conn, ctx.project)
+    else:  # the archived ones are only counted
+        every, arch = archive.unarchived(ctx.conn, ctx.project)
+    # Ready before archive.select changes the dicts (it reuses them; a
+    # ready task is never archived).
+    ready = ([t["slug"] for t in db.ready_tasks(
+        ctx.conn, ctx.project, sprint=name if name is not None else "*",
+        tasks=every)] if exists else [])
+    tasks = every
     if exists:  # Manual order: by rank within each status
         tasks = ranking.order_for(ctx.conn, ctx.project, tasks)
     if name is not None:
         tasks = [t for t in tasks if t["sprint"] == name]
-    tasks, n_arch = archive.select(
-        ctx.conn, tasks, "1" if getattr(args, "archived", False) else "0")
+    if arch is None:
+        tasks, n_arch = archive.select(
+            ctx.conn, tasks, "1" if show_archived else "0")
+    else:
+        n_arch = sum(1 for t in arch if name is None or t["sprint"] == name)
     columns = {s: [t for t in tasks if t["status"] == s] for s in STATUS_ORDER}
     counts = {s: len(columns[s]) for s in STATUS_ORDER}
-    ready = ([t["slug"] for t in db.ready_tasks(
-        ctx.conn, ctx.project, sprint=name if name is not None else "*")]
-             if exists else [])
     active = db.active_sprint(ctx.conn, ctx.project) if exists else None
     # A lane view: Done lists every done task (as the board's Done lane),
     # and `duplicates` says how many of them are done duplicates, which the
@@ -987,15 +1013,24 @@ def _needs_rank(t):
 
 
 def _status_all_data(ctx, archived=False):
-    conn = ctx.conn
+    with db.read_tx(ctx.conn):  # one snapshot for every project
+        return _status_all_tx(ctx.conn, archived)
+
+
+def _status_all_tx(conn, archived):
     totals = {s: 0 for s in STATUS_ORDER}
     needs_you, escalations, projects, quiet = [], [], [], []
     n_archived = n_dups = 0
     for proj in db.list_projects(conn):
         name = proj["name"]
-        # Like pm status: archived done tasks are left out unless asked for.
-        tasks, n_arch = archive.select(conn, db.list_tasks(conn, name),
-                                       "1" if archived else "0")
+        # Like pm status: archived done tasks are left out unless asked
+        # for (and then only counted).
+        if archived:
+            every = db.list_tasks(conn, name)
+            tasks, n_arch = archive.select(conn, every, "1")
+        else:
+            every, arch = archive.unarchived(conn, name)
+            tasks, n_arch = every, len(arch)
         n_archived += n_arch
         counts = {s: 0 for s in STATUS_ORDER}
         for t in tasks:
@@ -1013,7 +1048,10 @@ def _status_all_data(ctx, archived=False):
         projects.append({
             "name": name, "counts": counts, "open_total": open_total,
             "duplicates": dups, "needs_you": len(mine), "archived": n_arch,
-            "ready": [t["slug"] for t in db.ready_tasks(conn, name)],
+            # Readiness is in SQL; the dicts are only reused (their
+            # ``archived`` key doesn't matter here).
+            "ready": [t["slug"] for t in db.ready_tasks(conn, name,
+                                                         tasks=every)],
             "ready_to_close": relations.ready_to_close(tasks)})
     projects.sort(key=lambda p: (-p["needs_you"],
                                  -p["counts"]["in_progress"], p["name"]))

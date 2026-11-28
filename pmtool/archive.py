@@ -86,12 +86,68 @@ def archived_ids(conn, tasks, now=None):
         days = period_days(db.get_project(conn, name))
         if days <= 0:
             continue
-        events = db.status_history(conn, project=name,
-                                   task_ids=[t["id"] for t in done])
+        last = last_done(conn, name, [t["id"] for t in done])
         for t in done:
-            if _archived_at(done_time(t, events.get(t["id"], [])), days, now):
+            ts = last[t["id"]] if t["id"] in last else t.get("updated")
+            if _archived_at(ts, days, now):
                 out.add(t["id"])
     return out
+
+
+def last_done(conn, project, task_ids):
+    """``{task id: ts}`` of each task's last ``status`` event into done
+    (what :func:`done_time` takes from :func:`db.status_history`), in one
+    query that leaves the event data to SQLite instead of decoding every
+    status event of the tasks in Python. Data that isn't valid JSON, or
+    isn't an object, has no ``to``, as in ``status_history``."""
+    if not task_ids:
+        return {}
+    return {r[0]: r[2] for r in conn.execute(
+        "SELECT task_id, MAX(id), ts FROM events WHERE project = ? AND"
+        " kind = 'status' AND task_id " + db.IN_IDS + " AND CASE WHEN"
+        " json_valid(data) THEN json_extract(data, '$.to') END = 'done'"
+        " GROUP BY task_id", (project, db.id_list(task_ids)))}
+
+
+# What archived_rows reads of each done task: enough to tell whether it is
+# archived, to filter it like the full list (sprint, squad, labels) and to
+# fingerprint it (signature, with relations.decorate_many).
+_LIGHT = ("id", "project", "parent", "slug", "status", "updated", "rank",
+          "sprint", "squad", "labels")
+
+
+def archived_rows(conn, project=None, status=None, now=None):
+    """The archived tasks of ``project`` (every project when None), as
+    light dicts (the columns in :data:`_LIGHT`, ``labels`` decoded), in
+    two or three queries: their deps, sub-tasks and relations are not
+    read. ``status``: a ``list_tasks`` status filter (only ``done`` tasks
+    can be archived)."""
+    if status is not None and status != "done":
+        return []
+    sql = "SELECT %s FROM tasks WHERE status = 'done'" % ", ".join(_LIGHT)
+    args = ()
+    if project is not None:
+        sql += " AND project = ?"
+        args = (project,)
+    rows = [dict(r) for r in conn.execute(sql, args)]
+    for r in rows:
+        r["labels"] = db._load_labels(r["labels"])
+    ids = archived_ids(conn, rows, now)
+    return [r for r in rows if r["id"] in ids]
+
+
+def unarchived(conn, project=None, status=None, labels=None, now=None):
+    """``(tasks, archived)``: what ``select(list_tasks(...), "0")`` keeps,
+    without building the archived tasks first (most done tasks of an old
+    project are archived), and :func:`archived_rows`. ``tasks`` are full
+    :func:`db.list_tasks` dicts with no ``archived`` key. One snapshot."""
+    with db.read_tx(conn):
+        arch = archived_rows(conn, project, status, now)
+        tasks = db.list_tasks(conn, project, status, labels=labels,
+                              exclude=[r["id"] for r in arch])
+    if labels:
+        arch = [r for r in arch if db.has_labels(r, labels)]
+    return tasks, arch
 
 
 def mark(conn, tasks, now=None):
@@ -122,6 +178,30 @@ def select(conn, tasks, mode="0", now=None):
     for t in kept:
         del t["archived"]
     return kept, n
+
+
+# What can change in a task dict without changing its ``updated`` time:
+# its rank, the comment count and what other tasks say about it (its own
+# fields, deps included, move ``updated`` when they change).
+_SIG_FIELDS = ("id", "updated", "rank", "sprint", "squad", "status",
+               "comment_count", "duplicate_of", "duplicates", "related")
+
+
+def signature(tasks):
+    """A short fingerprint of ``tasks`` (the archived ones of a board's
+    scope, marked and with ``comment_count``): ``"<count>:<crc32>"``. It
+    changes when one is added, dropped or changed (every edit moves a
+    task's ``updated``; the rest is in :data:`_SIG_FIELDS`, plus its
+    sub-tasks). The board fetches the archived tasks again only when it
+    changes (``/api/tasks?sig=1``, static/archive-cache.js)."""
+    import zlib
+    crc = 0
+    for t in sorted(tasks, key=lambda t: t["id"]):
+        key = [t.get(k) for k in _SIG_FIELDS]
+        key.append([(c["slug"], c["title"], c["status"])
+                    for c in t.get("children") or ()])
+        crc = zlib.crc32(repr(key).encode("utf-8"), crc)
+    return "%d:%08x" % (len(tasks), crc)
 
 
 def describe(task, project, status_events, now=None):

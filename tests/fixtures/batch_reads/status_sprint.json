@@ -1,0 +1,103 @@
+rc=0
+{
+  "active_sprint": {
+    "closed": null,
+    "goal": "Goal s2",
+    "name": "s2",
+    "position": 2,
+    "started": "2026-01-20T15:28:00Z",
+    "status": "active"
+  },
+  "archived": 2,
+  "columns": {
+    "backlog": [],
+    "blocked": [],
+    "done": [],
+    "in_progress": [],
+    "review": []
+  },
+  "counts": {
+    "backlog": 0,
+    "blocked": 0,
+    "done": 0,
+    "in_progress": 0,
+    "review": 0
+  },
+  "duplicates": 0,
+  "escalations": [],
+  "exists": true,
+  "from_user_unstarted": [],
+  "goals_to_plan": [],
+  "knowledge": null,
+  "milestone": {
+    "closed": null,
+    "created": "2026-01-20T12:16:00Z",
+    "days_left": null,
+    "goal": "First release",
+    "id": 1,
+    "name": "m1",
+    "overdue": false,
+    "position": 1,
+    "project": "alpha",
+    "ratio": 0.2593,
+    "sprint_counts": {
+      "closed": 1,
+      "total": 2
+    },
+    "sprints": [
+      {
+        "done": 2,
+        "name": "s1",
+        "status": "closed",
+        "total": 2
+      },
+      {
+        "done": 5,
+        "name": "s2",
+        "status": "active",
+        "total": 25
+      }
+    ],
+    "status": "open",
+    "target": null,
+    "tasks": {
+      "done": 7,
+      "duplicates": 0,
+      "total": 27
+    },
+    "updated": "2026-01-20T12:16:00Z"
+  },
+  "needs_you": [],
+  "order": [
+    "blocked",
+    "review",
+    "in_progress",
+    "backlog",
+    "done"
+  ],
+  "project": "alpha",
+  "ready": [],
+  "ready_to_close": [],
+  "requests_waiting": {
+    "count": 0,
+    "ids": [],
+    "requests": []
+  },
+  "requests_waiting_on_pm": {
+    "count": 0,
+    "ids": [],
+    "requests": []
+  },
+  "sprint": {
+    "closed": "2026-01-20T15:26:00Z",
+    "goal": "Goal s1",
+    "name": "s1",
+    "position": 1,
+    "started": "2026-01-20T12:22:00Z",
+    "status": "closed"
+  },
+  "total": 0,
+  "triage": {
+    "new": 2
+  }
+}

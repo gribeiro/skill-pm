@@ -7,7 +7,8 @@ works on a database path you give it and refuses the real store
 
     db_bench.py stats DB                 sizes, row counts, growth per sprint
     db_bench.py scale SRC DST K          DST = SRC with every task cloned K times
-    db_bench.py queries DB [--project P] board refresh + pm status: time,
+    db_bench.py queries DB [--project P] [--later DAYS]
+                                         board refresh + pm status: time,
                                          SQL statements, query plans
     db_bench.py contend --writers N --seconds S --variant V [--think-ms T]
                         [--poll-ms M] [--heartbeat] [--out FILE]
@@ -223,6 +224,15 @@ def cmd_queries(a):
     os.environ["PM_DB"] = str(p)
     seen = []
     stmts = {}
+    if a.later:
+        # As if --later days had passed: done tasks older than the
+        # project's period are archived (pmtool.archive).
+        from datetime import datetime, timedelta, timezone
+        from pmtool import archive
+        real = archive._now
+        archive._now = lambda now: (
+            datetime.now(timezone.utc) + timedelta(days=a.later)
+            if now is None else real(now))
 
     def trace(sql):
         seen.append(sql)
@@ -233,8 +243,15 @@ def cmd_queries(a):
     calls = [
         ("poll: /api/events?since (no news)",
          "/api/events?project=%s&since=999999999&skip=" % proj),
-        ("refresh: /api/tasks?archived=1",
+        ("/api/tasks?archived=1 (the refresh before db-batch-task-reads)",
          "/api/tasks?project=%s&archived=1" % proj),
+        # What poll.js asks on a refresh since db-batch-task-reads; the
+        # archived tasks (archived=only) only once per scope and when
+        # archived_sig changes.
+        ("refresh: /api/tasks?archived=0&sig=1",
+         "/api/tasks?project=%s&archived=0&sig=1" % proj),
+        ("once: /api/tasks?archived=only&sig=1",
+         "/api/tasks?project=%s&archived=only&sig=1" % proj),
         ("refresh: /api/sprints", "/api/sprints?project=%s" % proj),
         ("refresh: /api/squads", "/api/squads?project=%s" % proj),
         ("refresh: /api/events?limit=1",
@@ -560,6 +577,8 @@ def main():
     s.add_argument("--project", default="servicepm")
     s.add_argument("--repeat", type=int, default=5)
     s.add_argument("--variant", default="current", choices=VARIANTS)
+    s.add_argument("--later", type=float, default=0,
+                   help="measure as if DAYS had passed (archived tasks)")
     s = sub.add_parser("contend")
     s.add_argument("--writers", type=int, default=6)
     s.add_argument("--seconds", type=float, default=10)

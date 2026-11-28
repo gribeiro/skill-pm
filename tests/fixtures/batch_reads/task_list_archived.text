@@ -1,0 +1,8 @@
+rc=0
+[P0] t000  Task 0  (pm; done; sprint: s1; squad: core; 2 of 3 sub-tasks done)
+[P0] t004  Task 4  (pm; done; sprint: s2; squad: web; labels: api,infra; part of t000)
+[P1] t005  Task 5  (pm; done; deps: t004; labels: infra; part of t000)
+[P1] t007  Task 7  (pm; done; sprint: s2; squad: web; labels: api,infra; part of t001)
+[P1] t011  Task 11  (pm; done; squad: core; labels: docs)
+[P1] t015  Task 15  (pm; done; sprint: s1; squad: core; labels: docs,ui)
+[P2] t010  Task 10  (pm; done; deps: t008; sprint: s2; squad: web; labels: api,docs; part of t002)
