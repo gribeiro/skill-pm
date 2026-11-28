@@ -78,6 +78,19 @@ def check_writable(key, repo_root=None):
     return key
 
 
+# Internal keys: pm's own bookkeeping, not preferences. ``launch.`` holds
+# the launch claims (pmtool.launch_claim) for the seconds a launch takes.
+# They are left out of ``GET /api/prefs`` (so the board and its Settings
+# page never see them) and of ``pm prefs list|get`` unless ``--all``;
+# ``PUT /api/prefs`` refuses them.
+INTERNAL_PREFIXES = ("launch.",)
+
+
+def internal(key):
+    """True for pm's internal keys (:data:`INTERNAL_PREFIXES`)."""
+    return isinstance(key, str) and key.startswith(INTERNAL_PREFIXES)
+
+
 def _scope(conn, scope, project):
     """The stored project column for ``scope``/``project``, or an error."""
     check_choice("pref scope", scope, SCOPES)
@@ -107,12 +120,16 @@ def get_prefs(conn, project=None):
     return out
 
 
-def prefs_view(conn, project=None):
+def prefs_view(conn, project=None, include_internal=True):
     """``{project, global, overrides, prefs}``: both layers and the merge
     (``overrides`` is ``{}`` without a project). The ``GET /api/prefs``
-    payload."""
+    payload, there without the internal keys (``include_internal``
+    False, :func:`internal`)."""
     glob = list_prefs(conn, "global")
     over = list_prefs(conn, "project", project) if project else {}
+    if not include_internal:
+        glob = {k: v for k, v in glob.items() if not internal(k)}
+        over = {k: v for k, v in over.items() if not internal(k)}
     merged = dict(glob)
     merged.update(over)
     return {"project": project or None, "global": glob, "overrides": over,

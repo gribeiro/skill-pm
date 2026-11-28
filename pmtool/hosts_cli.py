@@ -1,7 +1,7 @@
 """``pm host list`` and ``pm pm claim|status|release|set``: the connected
 host sessions and the PM role (``pmtool/hosts.py``, ``docs/hosts.md``)."""
 
-from pmtool import cli, hosts
+from pmtool import cli, db, hosts
 
 
 def _role_text(st):
@@ -15,10 +15,18 @@ def _role_text(st):
             ", the PM" if you["is_pm"] else ", not the PM"))
     elif you["role"] == "user":
         lines.append("this is you (no agent marker): never refused")
+    elif you["role"] == "subagent":
+        lines.append("this session: a sub-agent of %s (%s): it acts for "
+                     "that session" % (hosts.label(you["parent"]["host"],
+                                                   you["parent"]["session"]),
+                                       hosts.PARENT_ENV))
     else:
         lines.append("this is %s: it acts for the PM that started it"
                      % {"lead": "a squad lead", "worker": "a pm worker run",
                         "assistant": "the request assistant"}[you["role"]])
+    if you.get("parent_error"):
+        lines.append("%s is ignored: %s" % (hosts.PARENT_ENV,
+                                            you["parent_error"]))
     lines.append("windows: connected %d min, PM replaceable after %d min "
                  "without a command" % (st["connected_minutes"],
                                         st["pm_stale_minutes"]))
@@ -34,21 +42,49 @@ def cmd_pm_status(ctx, args):
     st["active"] = hosts.active()
     lines = _role_text(st)
     for s in st["connected"]:
-        lines.append("  %s%s  last seen %s" % (
-            hosts.label(s["host"], s["session"]),
-            "  (PM)" if s["is_pm"] else "", hosts.ago(s["last_seen"])))
+        lines.extend(_session_lines(s, "  "))
     return st, "\n".join(lines)
 
 
+def _session_lines(s, indent=""):
+    """A session's line and, under it, its sub-agents'."""
+    out = ["%s%s%s  last seen %s%s" % (
+        indent, hosts.label(s["host"], s["session"]),
+        "  (PM)" if s["is_pm"] else "", hosts.ago(s["last_seen"]),
+        "" if s["connected"] else "  (not connected)")]
+    for c in s.get("subagents") or []:
+        out.append("%s  sub-agent %s  last seen %s%s" % (
+            indent, hosts.short(c["session"]), hosts.ago(c["last_seen"]),
+            "" if c["connected"] else "  (not connected)"))
+    return out
+
+
 def cmd_pm_claim(ctx, args):
+    actor = hosts.detect_in(ctx.conn, ctx.project)
+    if actor["role"] != "user" and \
+            db.get_project(ctx.conn, ctx.project) is None:
+        # A new repo: there is nothing to be the PM of yet. Not an error,
+        # so the skill's orient step reads it like any other answer; the
+        # claim after `pm project set` (or the first PM-only command)
+        # makes it.
+        return ({"won": None, "how": "no-project", "project": ctx.project,
+                 "pm": None, "replaced": None, "reason": None},
+                "no project %s yet: nothing to claim; claim again after "
+                "`pm project set`" % ctx.project)
     ctx.require_project()
-    actor = hosts.detect()
     if actor["role"] == "user":
         raise cli.PMError(
             "the PM role belongs to an agent session: run `pm pm claim` "
             "from the Claude Code, Codex or Antigravity session that should"
             " be the PM. You choose which host it is with `pm pm set "
             "--preferred KIND` or the board's Settings > Project")
+    if actor["role"] == "subagent":
+        p = actor["parent"]
+        return ({"won": None, "acts_for_pm": True, "role": "subagent",
+                 "parent": p, "project": ctx.project},
+                "this session is a sub-agent of %s (%s): it acts for that "
+                "session and never claims the role; carry on" % (
+                    hosts.label(p["host"], p["session"]), hosts.PARENT_ENV))
     if actor["role"] != "host":
         # A squad lead following the orient step: nothing to claim.
         return ({"won": None, "acts_for_pm": True, "role": actor["role"],
@@ -76,7 +112,8 @@ def cmd_pm_claim(ctx, args):
 
 def cmd_pm_release(ctx, args):
     ctx.require_project()
-    res = hosts.release(ctx.conn, ctx.project, hosts.detect(),
+    res = hosts.release(ctx.conn, ctx.project,
+                        hosts.detect_in(ctx.conn, ctx.project),
                         force=args.force)
     res["project"] = ctx.project
     if not res["released"]:
@@ -120,11 +157,8 @@ def cmd_host_list(ctx, args):
             "recorded" if args.all else
             "seen in the last %d min" % cfg["connected_minutes"],
             ctx.project)
-    return data, "\n".join(
-        "%s%s  last seen %s%s" % (
-            hosts.label(r["host"], r["session"]),
-            "  (PM)" if r["is_pm"] else "", hosts.ago(r["last_seen"]),
-            "" if r["connected"] else "  (not connected)") for r in rows)
+    return data, "\n".join(line for r in rows
+                           for line in _session_lines(r))
 
 
 def register(sub):

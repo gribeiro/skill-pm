@@ -75,7 +75,7 @@ function show(c) {
   if (!saving && document.activeElement !== row.select && row.select.value !== c.preferred) row.select.value = c.preferred;
   var pm = pmText(c);
   if (row.pm.textContent !== pm) row.pm.textContent = pm;
-  var sig = c.connected.map(function (s) { return s.label + "|" + s.is_pm + "|" + s.last_seen_ago; }).join("\n");
+  var sig = c.connected.map(function (s) { return s.label + "|" + s.is_pm + "|" + s.last_seen_ago + "|" + subText(s); }).join("\n");
   if (row.list.dataset.sig === sig) return;
   row.list.dataset.sig = sig;
   row.list.textContent = "";
@@ -88,8 +88,16 @@ function show(c) {
     li.append(el("span", "hosts-pm-name", s.label));
     if (s.is_pm) li.append(el("span", "hosts-pm-badge", "PM"));
     li.append(el("span", "muted small", "seen " + s.last_seen_ago));
+    if (subText(s)) li.append(el("span", "muted small hosts-pm-subs", subText(s)));
     row.list.append(li);
   });
+}
+
+// A Codex or Antigravity session's sub-agents (PM_PARENT_SESSION) are on
+// its row, not rows of their own: "with 3 sub-agents".
+export function subText(s) {
+  var n = (s.subagents || []).length;
+  return n ? "with " + n + (n === 1 ? " sub-agent" : " sub-agents") : "";
 }
 
 // A change while a save is out is sent after it (the select shows the wish).

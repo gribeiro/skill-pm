@@ -12,13 +12,15 @@ when any does, so the PM can run it before it starts a worker. A sub-task
 without a done definition of its own passes when its parent has one.
 A spike (label ``spike``) also needs a ``Deliverable: path/to/doc.md``
 line: the doc ``pm merge`` saves as its knowledge base page
-(:func:`pmtool.kb_spike.lint`).
+(:func:`pmtool.kb_spike.lint`). A task with no size gets a suggestion
+line (:func:`pmtool.routing.suggest_size`): it changes nothing and never
+fails the lint.
 """
 
 import os
 import shlex
 
-from pmtool import cli, db, kb_spike, task_templates
+from pmtool import cli, db, kb_spike, routing, task_templates
 
 
 def _q(path):
@@ -84,22 +86,36 @@ def cmd_task_lint(ctx, args):
         spike = kb_spike.lint(t)
         needs.update(["brief"] if brief else [])
         needs.update(["spike"] if spike else [])
+        sug = None if t.get("size") else routing.suggest_size(t)
         rows.append({"slug": t["slug"], "title": t["title"],
-                     "status": t["status"], "problems": brief + spike})
+                     "status": t["status"], "problems": brief + spike,
+                     "suggested_size": sug and {"size": sug["size"],
+                                                "why": sug["why"]}})
     bad = [r for r in rows if r["problems"]]
+    # The size suggestions come before the closing summary line, which
+    # stays last.
+    sizes = ["%s: no size (suggested %s from %s; a suggestion only, set it "
+             "with pm task update %s --size %s)" % (
+                 r["slug"], r["suggested_size"]["size"],
+                 r["suggested_size"]["why"], r["slug"],
+                 r["suggested_size"]["size"])
+             for r in rows if r["suggested_size"]]
     if bad:
         ctx.exit_code = 1
-        text = "\n".join("%s: %s" % (r["slug"], "; ".join(r["problems"]))
-                         for r in bad)
+        lines = ["%s: %s" % (r["slug"], "; ".join(r["problems"]))
+                 for r in bad] + sizes
         what = [w for k, w in (
             ("brief", "a done definition or blanks filled in"),
             ("spike", "a 'Deliverable: path/to/doc.md' line")) if k in needs]
-        text += ("\n%d of %d task%s need%s %s (pm task update SLUG --detail "
-                 "...)" % (len(bad), len(rows), "" if len(rows) == 1 else "s",
-                           "s" if len(bad) == 1 else "", " or ".join(what)))
+        lines.append("%d of %d task%s need%s %s (pm task update SLUG "
+                     "--detail ...)" % (
+                         len(bad), len(rows), "" if len(rows) == 1 else "s",
+                         "s" if len(bad) == 1 else "", " or ".join(what)))
     else:
-        text = ("%d task%s OK: each has a done definition and no unfilled "
-                "blanks" % (len(rows), "" if len(rows) == 1 else "s"))
+        lines = sizes + ["%d task%s OK: each has a done definition and no "
+                         "unfilled blanks" % (len(rows), "" if len(rows) == 1
+                                              else "s")]
+    text = "\n".join(lines)
     return {"ok": not bad, "tasks": rows}, text
 
 

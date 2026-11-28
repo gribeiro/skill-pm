@@ -14,7 +14,8 @@ nothing at all.
 parser sees it) lets a host session that is not the PM run a PM-only
 command anyway, when the user's instruction allows it; it is logged
 (``pm_force``). It does nothing for pm's own agents (leads, workers, the
-request assistant): no user is there to allow it. Standard library only.
+request assistant) nor for a host's sub-agent (``PM_PARENT_SESSION``,
+which runs what a worker may): no user is there to allow it. Standard library only.
 """
 
 from pmtool import hosts
@@ -130,7 +131,18 @@ def check(ctx, args, force=False, environ=None):
 
 def _check(ctx, args, rule, actor, force):
     name = handler_name(getattr(args, "func", None))
-    if actor["role"] == "host" and not name.startswith(NO_HEARTBEAT):
+    if actor["role"] == "host" and actor.get("parent") and \
+            not name.startswith(NO_HEARTBEAT):
+        # PM_PARENT_SESSION: a sub-agent acts for a recorded session.
+        project = _project(ctx)
+        if project:
+            actor = hosts.resolve(ctx.conn, project, actor)
+            if actor.get("parent_error"):
+                hosts.warn("%s is ignored: %s; this session counts as "
+                           "itself" % (hosts.PARENT_ENV,
+                                       actor["parent_error"]))
+    if actor["role"] in ("host", "subagent") and \
+            not name.startswith(NO_HEARTBEAT):
         project = _project(ctx)
         if project:
             notice = hosts.touch(ctx.conn, project, actor)
@@ -184,6 +196,14 @@ def _check(ctx, args, rule, actor, force):
 def _delegate(args, rule, command, actor):
     """A process pm started: a lead may run its squad's share, nobody
     else (no --force-pm: no user is there to allow it)."""
+    if actor["role"] == "subagent":
+        p = actor["parent"]
+        raise Refused(
+            "`%s` is for the PM, and this is a sub-agent of %s (%s): it "
+            "may run what a pm worker run may. Report to the session that "
+            "started you instead (it records runs and merges)"
+            % (command, hosts.label(p["host"], p["session"]),
+               hosts.PARENT_ENV))
     who = {"lead": "a squad lead", "worker": "a pm worker run",
            "assistant": "the request assistant"}[actor["role"]]
     if actor["role"] == "lead":

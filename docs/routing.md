@@ -58,12 +58,15 @@ does with that model:
   the host's own model (Codex and Antigravity: `inherit`; Claude Code:
   leave the Agent tool's model unset).
 
-Setting the mapping: `pm model update NAME --option 'host_alias={"codex":
-"gpt-5-codex", "antigravity": "pro"}'` (or on `pm model add`; `--option`
-merges into the options, `--unset-option host_alias` drops it). The board's
-Settings > Models form shows a model's options only for a `command` model
-(the Options JSON box); for the HTTP providers it keeps them as they are,
-so the CLI is the way there. Without a mapping a routed model is not
+Setting the mapping: Settings > Models' form has a "Name in each host"
+group for every provider (Claude Code, Codex, Antigravity, each optional;
+the model list's "Sub-agent in" row shows the result), or `pm model
+update NAME --host-alias codex=gpt-5-codex --host-alias antigravity=pro`
+(or on `pm model add`; `HOST=` removes one, `--unset-option host_alias`
+drops them all; `--option 'host_alias={...}'` still works). Names are
+checked like other identifiers (`model_registry.check_host_alias`: 1-64
+letters, digits, `.`, `_`, `:`, `-`; refused when one looks like a
+secret); an empty name means the host can't run it. Without a mapping a routed model is not
 available as a Codex or Antigravity sub-agent, so routing it there means
 `pm worker launch` (when its runner can run it) or the fallback.
 
@@ -80,7 +83,8 @@ runs would be hard to trust or explain: the same task could switch models
 because someone added a paragraph. So the estimate is only a
 **suggestion**, labelled as one. `pm route` shows it ("size: not set
 (suggested M from detail 1,820 characters, 2 sub-tasks, 3 files named; a
-suggestion only ...)"), and so does the task sheet's Size select. It is
+suggestion only ...)"), and so do the task sheet's Size select and
+`pm task lint` (a "no size (suggested ...)" line that never fails it). It is
 based on the detail's length, its sub-task count and the distinct file
 paths it names: `L` from 3,000 characters, 4 sub-tasks or 8 files; `S`
 under 600 characters with no sub-task and at most 2 files; `M` otherwise.

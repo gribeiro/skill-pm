@@ -14,10 +14,10 @@
 //     field they are about (its `field`, else read from the message).
 import { api, el, enc, errorText, feature } from "/core.js";
 import { announce } from "/keys.js";
-import { backendText, modelsData, recordTest, storeModel, testText } from "/settings-models.js";
+import { HOSTS, backendText, modelsData, recordTest, storeModel, testText } from "/settings-models.js";
 import { BASE_HINT, buildModelForm } from "/settings-model-build.js";
 
-var NAME_RE = /^[A-Za-z0-9._:-]{1,64}$/, ENV_RE = /^[A-Z_][A-Z0-9_]{0,127}$/, RUNNER_RE = /^[a-z0-9._-]{0,32}$/;
+var NAME_RE = /^[A-Za-z0-9._:-]{1,64}$/, ALIAS_RE = NAME_RE, ENV_RE = /^[A-Z_][A-Z0-9_]{0,127}$/, RUNNER_RE = /^[a-z0-9._-]{0,32}$/;
 
 var form = null;   // {box, model (null when adding), f: field nodes, done, replacing}
 
@@ -27,6 +27,10 @@ var form = null;   // {box, model (null when adding), f: field nodes, done, repl
 export function errorField(err) {
   if (err.field) return err.field === "key" ? "key" : err.field;
   var m = String(err.message || "");
+  // "the name in Codex must be ...", "this name in Codex looks like ...".
+  var host = HOSTS.filter(function (h) { return m.indexOf("name in " + h[1]) >= 0; })[0];
+  if (host) return "host_alias." + host[0];
+  if (/host_alias/.test(m)) return "host_alias." + HOSTS[0][0];
   if (/API key/i.test(m)) return "key";
   if (/model name|already exists/.test(m)) return "name";
   if (/model id|model_id/.test(m)) return "model_id";
@@ -94,8 +98,10 @@ function fill(m) {
   f.useEnv.checked = !!(m && m.api_key_env);
   f.api_key_env.value = m ? m.api_key_env || "" : "";
   f.command.value = typeof o.command === "string" ? o.command : "";
-  var rest = Object.assign({}, o);
+  var rest = Object.assign({}, o), names = o.host_alias && typeof o.host_alias === "object" ? o.host_alias : {};
   delete rest.command;
+  delete rest.host_alias; // its own boxes
+  HOSTS.forEach(function (h) { f.alias[h[0]].value = typeof names[h[0]] === "string" ? names[h[0]] : ""; });
   f.options.value = Object.keys(rest).length ? JSON.stringify(rest, null, 2) : "";
   f.runner.value = m ? m.runner || "" : "";
   f.enabled.checked = m ? !!m.enabled : true;
@@ -141,6 +147,18 @@ function values() {
     out.base_url = "";
     out.api_key_env = "";
   }
+  // Name in each host: merged into the options the model already has (an
+  // HTTP provider's are otherwise kept as they are).
+  var alias = {};
+  HOSTS.forEach(function (h) {
+    var v = f.alias[h[0]].value.trim();
+    if (!v) return;
+    if (!ALIAS_RE.test(v)) bad.push(["host_alias." + h[0], "1 to 64 letters, digits, '.', '_', ':' or '-'."]);
+    alias[h[0]] = v;
+  });
+  if (!out.options) out.options = Object.assign({}, (form.model && form.model.options) || {});
+  delete out.options.host_alias;
+  if (Object.keys(alias).length) out.options.host_alias = alias;
   if (!bad.length) return out;
   var first = null;
   bad.forEach(function (b) { var n = setError(b[0], b[1]); first = first || n; });
