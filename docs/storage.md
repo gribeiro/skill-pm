@@ -152,28 +152,39 @@ after all, it appends v8; it never edits v7.
   or in a format with no fixed prefix and no telling name (a bare random
   password); a key split by a visible blank (a space, NBSP, U+3000, the
   Braille blank, U+2028: it reads as two words) or by a character shown
-  as a box (U+FFFC, U+FFFD); a YAML value on the line after its name or
-  after a tag (`!!str v`), a `-p` value (`mysql -pVALUE`, `docker login
+  as a box (U+FFFC, U+FFFD); a YAML value two lines or more after its
+  name, a `-p` value (`mysql -pVALUE`, `docker login
   -p v`) without upper and lower case and a digit (`-p` is also `pm -p
   PROJECT` and `ssh -p PORT`), a flag whose
-  name holds no secret word (`gh secret set NAME --body v`), a type
+  name holds no secret word (other than `gh secret set --body`,
+  `redis-cli -a`), a type
   between the name and `=` (`PASSWORD string = "v"`), an unquoted value
-  after a blank (`ENV NAME v`, `password v` in prose) or a backquoted
+  after a blank other than in `ENV NAME v` and prose (`the password is
+  v`), or a backquoted
   one (`` password `v` ``, as Markdown writes code), generic names such
-  as `auth=`, `auth_key=`, `session_key=`, `bearer=`, `pin=` or a cookie
-  name, names that run words together in upper case (`DBPASS`) or have
+  as `session_key=`, `bearer=`, `pin=` or a cookie name, an `auth` value
+  that is not base64 (`auth: scram-sha-256` names a method),
+  names that run words together in upper case (`DBPASS`) or have
   more than 8 words before the secret word (or a word over 40
   characters); an unquoted value holding a blank, or `&name=` / `;name=`
-  (read as the next setting: `?token=v&next=x`), one that reads as code
-  (`getpass()`, `os.environ["X"]`: a name, then brackets that close at
-  its end) or as a regex (`[A-Za-z0-9]{24,}`), one starting with a
-  bracket and holding no digit (`(Home/Docs)`), its last character when
-  that is closing punctuation (`, ; . ) ] } >` or a quote, kept as the
-  sentence's), a value with one `.` that reads as a dotted name, one
+  where the name reads as one (a vowel in it, or UID, PWD...: read as
+  the next setting: `?token=v&next=x`), one that reads as code
+  (`getpass()`, `os.environ["X"]`, `getSecret('db')`: a word or dotted
+  name, a bracket, then a quote, a number or a name) or as a regex
+  (`whsec_[A-Za-z0-9]{24,}`: what is left without its classes,
+  quantifiers and escapes is not a secret), a value with one `.` that
+  reads as a dotted name, one
   starting with `/`, `.`, `~`, `$`, `%`, `{` or `<` (a path or a
-  template, also in a URL password), holding an example word (`example`,
-  `your`), under 12 characters, or made of lower-case words; a hex or
-  UUID secret, or ordinary words run together (`MinLength12Chars`),
+  template, also in a URL password; `PWD={v}`, ODBC's braces, is read
+  inside), holding an example word (`example`,
+  `your`), under 12 characters (also with the closing punctuation it
+  ends on), or plainly not a secret (`mask_rules.plain`: words of one
+  case or capitalised that can be words, numbers and the punctuation
+  between them, an e-mail address, a slug, or symbols and letters of one
+  case that are mostly words, as code and regexes are: a generated value
+  of one case reads so about 1 time in 100); a hex or
+  UUID secret, or ordinary words run together (`MinLength12Chars`,
+  `CorrectHorseBattery`),
   under a name that describes it (Vault's AppRole `secret_id: <uuid>`
   and `passwordPolicy: MinLength12Chars` are kept, as such names
   usually hold an id or a setting; a generated value of letters and

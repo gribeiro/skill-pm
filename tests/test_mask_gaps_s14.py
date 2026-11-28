@@ -113,7 +113,9 @@ class UsageSplitOrDashValue(unittest.TestCase):
 
     def test_what_went_wrong_stays(self):
         text = usage_error(["task", "list", "--stauts", "open"])
-        self.assertIn("unrecognized arguments: --stauts [masked]", text)
+        # an ordinary value under an unknown flag stays (fix-s15-masking,
+        # qa-bug-usage-error-masks-ordinary-values)
+        self.assertIn("unrecognized arguments: --stauts open", text)
         text = usage_error(["task", "list", "--status", "opne"])
         self.assertIn("'opne'", text)
         self.assertIn("'backlog'", text)

@@ -214,7 +214,6 @@ class S14BugsRetest(unittest.TestCase):
         """Sprint 14's shape: masked whole (but see the next test)."""
         self.assertEqual(self.stop_char_misses()[0], [])
 
-    @xfail(BUG_CUT_JUDGED)
     def test_unquoted_stop_char_after_camel_head(self):
         """A head of mixed-case letters then ( or [ reads as code
         (tDtQ[Q7ZjLDSDvz9 after DB_PASSWORD=): kept whole."""
@@ -284,8 +283,9 @@ for _cause, _bug in sorted(CAUSE_BUGS.items()):
         def _t(self, _c=_cause, _mm=_m):
             self.assertEqual(self.causes(_mm, {_c}), [])
         _t.__name__ = _name("gen %s %s" % (_cause, _m))
-        _t.__doc__ = "generated values kept (%s, %s masker)" % (_cause, _m)
-        setattr(Generated, _t.__name__, xfail(_bug)(_t))
+        _t.__doc__ = "generated values kept (%s, %s masker) [bug %s, fixed " \
+            "by fix-s15-masking]" % (_cause, _m, _bug)
+        setattr(Generated, _t.__name__, _t)
 
 
 # ------------------------------------------------------------ 3. forms
@@ -311,8 +311,6 @@ for _cid, (_text, _probes, _key) in FORMS.items():
     for _m in ("text", "transcript"):
         _t = _form_test(_cid, _m)
         _t.__name__ = _name("%s %s" % (_cid, _m))
-        if _key and not (_m == "transcript" and _cid in TX_PASSES):
-            _t = xfail(FORM_BUGS[_key])(_t)
         setattr(NewForms, _t.__name__, _t)
 
 
@@ -373,9 +371,36 @@ class ThroughPm(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+# The read-as-code shape as QA's pass classified it (mask_rules._CALL on
+# main 72e1335, before fix-s15-masking made the code test stricter): the
+# values of each cause are planted whether or not they are kept now.
+_QA_CALL = __import__("re").compile(
+    r"(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*[(\[]|"
+    r"[a-z_][a-z0-9_]*[(\[]|[a-z]+(?:[A-Z][a-z0-9]*)+[(\[]")
+
+
+def _shaped(cause, k=2):
+    """Up to ``k`` generated cases (text, value) of ``cause``'s shape."""
+    from unittest import mock
+    from pmtool import mask_rules
+    out, seen = [], set()
+    with mock.patch.object(mask_rules, "_CALL", _QA_CALL):
+        for cid, text, v, aname, fname, n in GEN:
+            if v in seen or s14.exempt(v) or lib.cause15(v, fname) != cause:
+                continue
+            seen.add(v)
+            out.append((text, v))
+            if len(out) >= k:
+                break
+    return out
+
+
 def _cli_test(cause):
     def test(self):
-        cases = _sample(cause)
+        # fixed by fix-s15-masking: nothing of the cause is kept now, so
+        # QA's own sample of kept values is empty; plant the generated
+        # values of the cause's shape instead
+        cases = _shaped(cause)
         self.assertTrue(cases, cause)
         self.assertEqual([plant(t, [v]) for t, v in cases],
                          [[]] * len(cases))
@@ -387,7 +412,7 @@ for _cause in ("letters-only", "next-assign-shape", "read-as-code",
                "url-at-word-then-slash", "url-digits-then-slash"):
     _t = _cli_test(_cause)
     _t.__name__ = _name("gen %s through pm" % _cause)
-    setattr(ThroughPm, _t.__name__, xfail(CAUSE_BUGS[_cause])(_t))
+    setattr(ThroughPm, _t.__name__, _t)
 
 for _key, _bug in FORM_BUGS.items():
     def _t(self, _k=_key):
@@ -395,7 +420,7 @@ for _key, _bug in FORM_BUGS.items():
         self.assertEqual([c[0][:30] for c in cases
                           if plant(c[0], c[1])], [])
     _t.__name__ = _name("forms %s through pm" % _key)
-    setattr(ThroughPm, _t.__name__, xfail(_bug)(_t))
+    setattr(ThroughPm, _t.__name__, _t)
 
 
 if __name__ == "__main__":
