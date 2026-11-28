@@ -129,5 +129,43 @@ class GoalPlanTakesOtherRequestsTasks(GoalCase):
         self.assertNotIn(rid, self.goals())
 
 
+class GoalCloseSprintNoTasks(GoalCase):
+    """qa-bug-goal-close-sprint-no-tasks: closing as planned into a sprint
+    with none of the goal's tasks is refused; the goal stays to plan."""
+
+    def unchanged(self, rid):
+        v = self.pj("request", "show", str(rid))
+        self.assertIsNone(v["plan"])
+        self.assertEqual(v["request"]["status"], "new")
+        self.assertIsNotNone(v["pm_waiting"])
+        self.assertIn(rid, self.goals())
+
+    def test_empty_sprint_and_sprint_of_older_tasks(self):
+        self.ok(*self.P, "sprint", "add", "Before")
+        self.file("Before", ["b1"])
+        rid = self.goal("g")
+        self.ok(*self.P, "sprint", "add", "Empty")
+        n = len(self.pj("request", "show", str(rid))["messages"])
+        for sprint in ("Empty", "Before"):
+            code, out, err = self.close(rid, sprint)
+            self.assertEqual(code, 2, out)
+            self.assertIn("no task in sprint %s is tied to request #%d"
+                          % (sprint, rid), err)
+            self.unchanged(rid)
+        # Nothing was written for the refused closes.
+        self.assertEqual(len(self.pj("request", "show", str(rid))[
+            "messages"]), n)
+
+    def test_tasks_filed_into_another_sprint_say_where(self):
+        rid = self.goal("g")
+        self.ok(*self.P, "sprint", "add", "Offline")
+        self.ok(*self.P, "sprint", "add", "Ofline")  # the typo
+        self.file("Ofline", ["c1"], "--request", str(rid))
+        code, out, err = self.close(rid, "Offline")
+        self.assertEqual(code, 2, out)
+        self.assertIn("(c1, tied to it, is in another sprint)", err)
+        self.unchanged(rid)
+
+
 if __name__ == "__main__":
     unittest.main()
