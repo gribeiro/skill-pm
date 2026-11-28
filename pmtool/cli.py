@@ -2170,6 +2170,10 @@ def _main(argv, plugins=True):
     try:
         pm_gate.check(ctx, args, force=force_pm)
         data, text = args.func(ctx, args)
+        # What waits on the PM leads the commands it runs between steps.
+        from pmtool import needs_pm
+        data, text = needs_pm.decorate(ctx, args, data, text,
+                                       pm_gate.handler_name(args.func))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
         return _fail(_err_text(e), ctx.json)
