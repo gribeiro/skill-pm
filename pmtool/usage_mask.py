@@ -32,6 +32,14 @@ masks, and any value that looks generated, become ``[masked]``; ordinary
 words, slugs, paths, URLs, numbers and dates stay. ``pm``'s one error
 printer (``cli._fail``) applies it to every ``pm: error:`` line and the
 ``--json`` ``error``.
+
+A name pm itself made (a temp file it writes, an entry it found in a
+folder, a session id it recorded) can look generated too. The code that
+puts one in an error message passes it through :func:`own` first; the
+next ``elide(message, keep=take_own())`` keeps exactly those values
+readable (still only when the masker itself does not mask them).
+``cli._fail`` takes them for every error but a usage error, so what the
+caller typed is judged as before.
 """
 
 import re
@@ -198,10 +206,33 @@ def clean(message, argv=None):
     return "".join(out)
 
 
-def elide(message):
+_OWN = {}           # values pm made, in the order own() saw them
+_OWN_MAX = 256       # a long-lived process never grows it without bound
+
+
+def own(value):
+    """``value``, a name pm itself made, noted so that the error message
+    it goes into keeps it readable (see the module docstring)."""
+    if isinstance(value, str) and value:
+        _OWN.pop(value, None)
+        _OWN[value] = True
+        while len(_OWN) > _OWN_MAX:
+            del _OWN[next(iter(_OWN))]
+    return value
+
+
+def take_own():
+    """The values :func:`own` noted since the last call, forgotten."""
+    out = frozenset(_OWN)
+    _OWN.clear()
+    return out
+
+
+def elide(message, keep=()):
     """``message`` (any ``pm: error:`` text) with secret-looking and
     generated-looking values replaced by ``[masked]``; see the module
-    docstring. Trailing punctuation stays with the sentence."""
+    docstring. Trailing punctuation stays with the sentence. ``keep``:
+    values pm made (:func:`take_own`), kept unless the masker masks them."""
     if not message or not isinstance(message, str):
         return message
     msg = text_mask.mask_text(message)
@@ -212,7 +243,8 @@ def elide(message):
         if eq and not mask_rules.random_value(name):
             # NAME=value (PM_PLUGIN_TRUST=1): the name stays, the value is judged
             tok, start = value, start + len(name) + 1
-        if not tok or tok == MASK or not mask_rules.random_value(tok):
+        if not tok or tok == MASK or tok in keep or \
+                not mask_rules.random_value(tok):
             continue
         out.append(msg[pos:start])
         out.append(MASK)

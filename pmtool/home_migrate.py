@@ -69,7 +69,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from pmtool import home, home_guards, serve_presence
+from pmtool import home, home_guards, serve_presence, usage_mask
 
 STEPS = ("lock", "journal", "copy_db", "verify", "copy_files", "rewrite",
          "place_db", "freeze", "marker", "done")
@@ -469,7 +469,9 @@ def dest_state(dest, old):
         return "empty", []
     except OSError:
         return "busy", ["(can't list it)"]
-    extra = [n for n in names if n not in home.IGNORABLE
+    # Names found on disk, not typed: an error naming them keeps them
+    # readable (migration.json.tmp-12345 looks generated to the masker).
+    extra = [usage_mask.own(n) for n in names if n not in home.IGNORABLE
              and not n.startswith(home.ROLLED_BACK_PREFIX)
              and not home_guards.leftover_tmp(n)]
     return ("busy" if extra else "empty"), extra

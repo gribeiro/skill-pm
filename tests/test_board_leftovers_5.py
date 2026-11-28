@@ -399,8 +399,10 @@ class TestCycleTimeAxis(unittest.TestCase):
         self.assertEqual(out[3], 60)
 
     def test_wiring(self):
-        js = read("insights-charts.js")
-        self.assertIn('class: "over-val"', js)
+        # The arrows and their labels moved to insights-over.js
+        # (leftovers-s15-fix-round: laid out together at phone width).
+        self.assertIn('drawOver(overs, w - LEFT, svg);', read("insights-charts.js"))
+        self.assertIn('class: "over-val"', read("insights-over.js"))
         self.assertIn(".ins-svg .over-val", board_files.css())
 
 

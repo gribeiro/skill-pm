@@ -2090,8 +2090,12 @@ def _emit_json(obj, stream=None):
 
 def _fail(msg, as_json, usage=None):
     # Secret- and generated-looking values never reach the terminal, logs
-    # or transcripts, whatever raised the error (pmtool.usage_mask).
-    msg = usage_mask.elide(" ".join(str(msg).split())) or "error"
+    # or transcripts, whatever raised the error (pmtool.usage_mask). Names
+    # pm made itself (usage_mask.own) stay readable, except in a usage
+    # error: that echoes what the caller typed.
+    keep = usage_mask.take_own()
+    msg = usage_mask.elide(" ".join(str(msg).split()),
+                           keep=() if usage else keep) or "error"
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")
