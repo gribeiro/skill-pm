@@ -979,6 +979,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-live-dogfood.md`: a dogfood report of real headless squad leads on a toy repo.
 - `docs/board-ui-spike.md`: an audit of the local board and a prioritized task list for it; its screenshots are in `docs/board-ui-spike/`.
 - `docs/db-spike.md`: spike on whether SQLite is good enough or the store should move to Postgres (decision: stay on SQLite), with the measurements and follow-up tasks.
+- `docs/request-wait-spike.md`: spike on why board requests wait for the PM (measured on the request history; decision: wake the PM when a request arrives and show the wait on the board).
 - `scripts/spike/db_bench.py`: that spike's throwaway benchmark (store sizes, board and `pm status` query costs, write contention, claim races); it refuses the real database.
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the ServicePM home and its migration), and how to make a claim atomic (current, unlike the records above).
 - `docs/hosts.md`: connected host sessions and the PM role: what a session is, who may run what, the claim rules and windows, the heartbeat's cost, the upgrade of a running system (current).
