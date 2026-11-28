@@ -12,7 +12,8 @@ sprint goals in order (``position`` 1..N), each ``{title, goal,
 rationale}``, who proposed it (``you`` or ``owner``) and its ``state``::
 
     add -> proposed --approve--> approved --planned--> planned
-           proposed <-unapprove- approved
+           proposed <-unapprove- approved <--unplan-- planned
+                                  (unplan: its sprint was deleted)
     proposed|approved --remove--> removed --restore--> proposed (last)
 
 Removed items are kept (position 0, shown as None) so the dialogue still
@@ -47,7 +48,11 @@ AUTHORS = (YOU, OWNER)         # who writes messages and proposes items
 STATES = ("proposed", "approved", "planned", "removed")
 KINDS = ("text", "questions", "answers")
 ACTIONS = ("add", "update", "move", "remove", "restore", "approve",
-           "unapprove", "planned")
+           "unapprove", "planned", "unplan")
+# ``pm task add --roadmap ID`` records ``source: "roadmap:<id>"`` in the
+# task's task_add event (as ``--request N`` records ``request:<id>``):
+# the task's link back to its goal, with no new column.
+SOURCE = "roadmap:"
 
 TITLE_MAX, GOAL_MAX, RATIONALE_MAX = 120, 2000, 2000
 MAX_ITEMS = 50                 # items not removed, per project
@@ -207,7 +212,29 @@ def list_messages(conn, project):
         (project,)).fetchall()]
 
 
-def _item(conn, row):
+def linked_tasks(conn, project, iid=None):
+    """``{item id: [slug, ...]}``: the tasks still there that were filed
+    for a roadmap item (``pm task add --roadmap ID``: the latest task_add
+    event of the task has ``source: "roadmap:<id>"``), in filing order."""
+    q = ("SELECT json_extract(e.data, '$.source'), t.slug FROM events e"
+         " JOIN tasks t ON t.id = e.task_id WHERE e.project = ? AND"
+         " e.kind = 'task_add' AND e.id = (SELECT MAX(id) FROM events"
+         " WHERE kind = 'task_add' AND task_id = t.id) AND ")
+    if iid is None:
+        q, args = q + "json_extract(e.data, '$.source') LIKE ?", \
+            (project, SOURCE + "%")
+    else:
+        q, args = q + "json_extract(e.data, '$.source') = ?", \
+            (project, SOURCE + str(int(iid)))
+    out = {}
+    for src, slug in conn.execute(q + " ORDER BY e.id", args):
+        n = src[len(SOURCE):]
+        if n.isdigit() and slug not in out.setdefault(int(n), []):
+            out[int(n)].append(slug)
+    return out
+
+
+def _item(conn, row, tasks=None):
     d = dict(row)
     d.pop("project", None)
     if d["state"] == "removed" or not d["position"]:
@@ -216,9 +243,13 @@ def _item(conn, row):
     if d["sprint"]:
         s = db.get_sprint(conn, row["project"], d["sprint"])
         d["sprint_status"] = s["status"] if s else None
+    if tasks is None:
+        tasks = linked_tasks(conn, row["project"], row["id"])
+    d["tasks"] = list(tasks.get(row["id"], ()))
+    d["task_count"] = len(d["tasks"])
     keys = ("id", "position", "title", "goal", "rationale", "proposed_by",
-            "edited_by", "state", "sprint", "sprint_status", "approved_at",
-            "planned_at", "created", "updated")
+            "edited_by", "state", "sprint", "sprint_status", "tasks",
+            "task_count", "approved_at", "planned_at", "created", "updated")
     return {k: d[k] for k in keys}
 
 
@@ -229,7 +260,8 @@ def list_items(conn, project, states=None):
         "SELECT * FROM roadmap_items WHERE project = ? ORDER BY"
         " state = 'removed', CASE WHEN state = 'removed' THEN 0 ELSE"
         " position END, id", (project,)).fetchall()
-    out = [_item(conn, r) for r in rows]
+    linked = linked_tasks(conn, project) if rows else {}
+    out = [_item(conn, r, linked) for r in rows]
     if states is not None:
         out = [i for i in out if i["state"] in states]
     return out
@@ -483,8 +515,22 @@ def add_item(conn, project, title, goal="", rationale="", by=YOU,
     return item
 
 
+def _quote(name):
+    return name if name and " " not in name else '"%s"' % name
+
+
 def _state_error(item, action):
     iid, st = item["id"], item["state"]
+    if st == "planned" and action == "unapprove":
+        from pmtool.sprint_label import sprint_label
+        return ValueError(
+            "roadmap item #%d is already planned as %s, so it can't be "
+            "unapproved: the PM has filed its sprint and tasks. To take it "
+            "back, the PM drops or moves the sprint's tasks and deletes the "
+            "sprint (pm sprint delete %s), which puts the goal back to "
+            "approved; then unapprove it" % (
+                iid, sprint_label(item["sprint"], lower=True),
+                _quote(item["sprint"])))
     if st == "planned":
         from pmtool.sprint_label import sprint_label
         return ValueError("roadmap item #%d is already planned as %s, so "
@@ -682,3 +728,22 @@ def mark_planned(conn, project, iid, sprint, by=PM):
     return _set_state(conn, project, item, "planned", "planned", by,
                       {"sprint": s["name"]}, sprint=s["name"],
                       planned_at=db.now())
+
+
+@db.atomic
+def unplan_sprint(conn, project, sprint, by=PM):
+    """Sprint ``sprint`` is being deleted (:mod:`pmtool.sprint_delete`,
+    inside its transaction): every item planned into it goes back to
+    ``approved`` (``sprint`` and ``planned_at`` cleared, ``approved_at``
+    kept), so the PM plans it again and nothing the user approved is lost.
+    Logs a ``roadmap_item`` ``unplan`` event ``{from: "planned", sprint}``
+    per item. Returns the items."""
+    if by not in (YOU, PM):
+        by = PM
+    rows = conn.execute(
+        "SELECT * FROM roadmap_items WHERE project = ? AND state ="
+        " 'planned' AND sprint = ? ORDER BY position, id",
+        (project, sprint)).fetchall()
+    return [_set_state(conn, project, _item(conn, r), "approved", "unplan",
+                       by, {"sprint": sprint}, sprint=None, planned_at=None)
+            for r in rows]
