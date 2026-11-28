@@ -19,7 +19,8 @@ var STATUS = { worked: ["Worked", "accent"], failed: ["Failed", "danger"], mixed
 var AUTHOR = { you: "you", pm: "the PM", worker: "a worker", lead: "a squad lead", assistant: "the request assistant",
                qa: "QA", agent: "an agent" };
 var HOST = { terminal: "in a terminal", "claude-code": "in Claude Code", codex: "in Codex", antigravity: "in Antigravity",
-             "pm-agent": "in an agent pm started", script: "from a script", board: "on the board" };
+             "pm-agent": "in an agent pm started", script: "from a script", board: "on the board",
+             "import": "(imported from a file)" };
 
 export function statusOf(a) { return a.outcome ? a.outcome.status : "pending"; }
 
@@ -81,6 +82,9 @@ export function provBits(line, p, ctx, transcripts) {
 export function origin(o, a) {
   var p = o.provenance || {}, q = a.provenance || {};
   if (p.writer === "user") return ["user", "Recorded by you"];
+  // pm kb import: the author is who the file says checked it, or "agent".
+  if (p.host === "import") return ["import", ["pm", "lead", "qa"].indexOf(p.author) < 0 ? "Imported, not checked at review"
+                                             : "Imported: the file says " + (AUTHOR[p.author] || p.author) + " checked it"];
   var same = p.author === q.author && (p.task || "") === (q.task || "") && (p.run || 0) === (q.run || 0);
   if (same && p.writer === q.writer) return ["self", "Self-reported"];
   if (p.author === "pm") return ["pm", "Recorded by the PM"];

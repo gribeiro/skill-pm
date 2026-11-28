@@ -18,6 +18,7 @@
     pm kb link ENTRY TASK
     pm kb unlink ENTRY TASK
     pm kb export [ENTRY...] [--history] [--out FILE]
+    pm kb import FILE [--dry-run] [--author ROLE]
     pm kb brief [--task SLUG] [--run N] [--max-chars N] [--for ROLE]
 
 The writing commands also take the provenance options ``--author``,
@@ -38,7 +39,7 @@ import re
 import subprocess
 import sys
 
-from pmtool import cli, db, kb, kb_brief, text_mask
+from pmtool import cli, db, kb, kb_brief, kb_import, text_mask
 
 OFF = ("the knowledge base is off: %s. Turn it on with `pm plugin enable kb`"
        " in a terminal (or Settings > Plugins on the board); its entries are"
@@ -338,6 +339,45 @@ def cmd_export(ctx, args):
     return data, md.rstrip() if md else "no knowledge base entries yet"
 
 
+def _source(ctx, path):
+    """The file's name as recorded: relative to the repo when it is in it,
+    else its base name (never a home-directory path)."""
+    from pmtool import gitops
+    try:
+        root = gitops.repo_root(ctx.repo)
+    except Exception:  # not a repo: fine
+        root = None
+    real = os.path.realpath(path)
+    if root and real.startswith(os.path.realpath(root) + os.sep):
+        return os.path.relpath(real, os.path.realpath(root))
+    return os.path.basename(path)
+
+
+def cmd_import(ctx, args):
+    _require_on(ctx)
+    path = os.path.abspath(os.path.expanduser(args.file))
+    parsed = kb_import.parse(kb_import.load(path))
+    if parsed["project"] and parsed["project"] != ctx.project:
+        raise ValueError("%s is for project %s, not %s (run with -p %s, or "
+                         "change its \"project\")" % (
+                             args.file, parsed["project"], ctx.project,
+                             parsed["project"]))
+    if not args.dry_run:
+        _ensure_project(ctx)
+    planned = kb_import.plan(ctx.conn, ctx.project, parsed)
+    writer = _writer(args)
+    importer = {"writer": writer,
+                "author": args.author or ("you" if writer == text_mask.USER
+                                          else "agent"),
+                "host": kb.detect_host(writer)}
+    source = _source(ctx, path)
+    if not args.dry_run:
+        kb_import.apply(ctx.conn, ctx.project, planned, source, importer)
+    data = dict(kb_import.to_json(planned), project=ctx.project,
+                file=source, dry_run=bool(args.dry_run))
+    return data, kb_import.report(planned, ctx.project, source, args.dry_run)
+
+
 # ---------------------------------------------------------------- parser
 
 def _prov_opts(p, author=True):
@@ -485,6 +525,17 @@ def register(subparsers):
                    default="worker",
                    help="who reads it: sets the instructions (default "
                         "worker)")
+
+    im = cli.add_command(sub, "import", cmd_import,
+                         "add entries, attempts and outcomes from a JSON "
+                         "file (idempotent; never changes what is stored)")
+    im.add_argument("file", metavar="FILE",
+                    help="the import file (format: docs/kb/guide.md)")
+    im.add_argument("--dry-run", action="store_true",
+                    help="print what would be added and write nothing")
+    im.add_argument("--author", choices=kb.AUTHORS,
+                    help="who is running the import (recorded in the "
+                         "events; the rows carry the file's claims)")
 
     x = cli.add_command(sub, "export", cmd_export,
                         "entries as Markdown (all live entries if none "
