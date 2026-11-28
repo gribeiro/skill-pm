@@ -81,8 +81,12 @@ class TestMigrationV11(unittest.TestCase):
             conn = db.connect(path)
             try:
                 self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))
-                self.assertEqual([dict(r) for r in conn.execute(
-                    "SELECT * FROM tasks ORDER BY id")], before_tasks)
+                # (v15's model and size aren't compared.)
+                self.assertEqual([{k: r[k] for k in r.keys()
+                                   if k not in ("model", "size")}
+                                  for r in conn.execute(
+                                      "SELECT * FROM tasks ORDER BY id")],
+                                 before_tasks)
                 after = [dict(r) for r in conn.execute(
                     "SELECT * FROM sprints ORDER BY id")]
                 self.assertEqual([r.pop("milestone_id") for r in after],

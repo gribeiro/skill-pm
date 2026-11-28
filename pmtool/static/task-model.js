@@ -13,7 +13,7 @@
 // The route is refetched only when something it depends on changed (the
 // task's model, size, labels, priority or squad, a rule, a model), so polls
 // don't flicker, and a select is never rebuilt while it has focus.
-import { $, api, el, enc, eventKind, feature, findTask, state } from "/core.js";
+import { $, api, el, enc, errorText, eventKind, feature, findTask, state } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { edit } from "/detail.js";
 import { enabledModels, loadModels } from "/settings-models.js";
@@ -159,7 +159,7 @@ export function renderRoute() {
   }, function (err) {
     if (asked === key) asked = null;
     if (state.openId !== t.id) return;
-    S.why.textContent = "Couldn't work out the model: " + (err.message || "error");
+    S.why.textContent = errorText("Couldn't work out the model: ", err);
   });
 }
 

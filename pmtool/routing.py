@@ -221,7 +221,7 @@ def _renumber(conn, project, ids):
                      " WHERE id = ? AND position <> ?", (i, ts, rid, i))
 
 
-def _log(conn, project, action, rule, extra=None):
+def _log_rule(conn, project, action, rule, extra=None):
     data = {"action": action, "rule": rule["rule"], "model": rule["model"],
             "conditions": {k: rule[k] for k in CONDITIONS if rule[k]}}
     data.update(extra or {})
@@ -260,7 +260,7 @@ def add_rule(conn, project, model, labels=(), priorities=(), sizes=(),
         ids.insert(at - 1, cur.lastrowid)
         _renumber(conn, project, ids)
         rule = _pick(list_rules(conn, project), at)
-        _log(conn, project, "add", rule)
+        _log_rule(conn, project, "add", rule)
     return rule
 
 
@@ -288,7 +288,7 @@ def update_rule(conn, project, number, **fields):
             [json.dumps(f[k]) if k in CONDITIONS else f[k] for k in changed]
             + [db.now(), rule["id"]])
         rule = _pick(list_rules(conn, project), rule["rule"])
-        _log(conn, project, "update", rule, {"changed": changed})
+        _log_rule(conn, project, "update", rule, {"changed": changed})
     return rule
 
 
@@ -300,7 +300,7 @@ def remove_rule(conn, project, number):
         conn.execute("DELETE FROM route_rules WHERE id = ?", (rule["id"],))
         _renumber(conn, project, [r["id"] for r in rules
                                   if r["id"] != rule["id"]])
-        _log(conn, project, "remove", rule)
+        _log_rule(conn, project, "remove", rule)
     return rule
 
 
@@ -321,7 +321,7 @@ def move_rule(conn, project, number, to=None, by=None):
         ids.insert(to - 1, rule["id"])
         _renumber(conn, project, ids)
         moved = _pick(list_rules(conn, project), to)
-        _log(conn, project, "move", moved, {"from": rule["rule"]})
+        _log_rule(conn, project, "move", moved, {"from": rule["rule"]})
     return moved
 
 
