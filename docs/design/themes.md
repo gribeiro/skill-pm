@@ -270,8 +270,9 @@ runs any other Chrome check in your theme.
 - **Status colours tell apart**: within each group, every two colours differ
   by at least `MIN_DELTA_E` = 15 (CIEDE2000): in progress / review / blocked
   / done / backlog (`--focus`, `--you`, `--blocked`, `--accent`,
-  `--border`), the priorities (`--p0`, `--p1`, `--p2`) and the squad states
-  (`--live`, `--warn`, `--error`). About 2 is a just-noticeable difference
+  `--border`), the priorities (`--p0`, `--p1`, `--p2`), the squad states
+  (`--live`, `--warn`, `--error`) and the sprint health badge's On track /
+  At risk / Off track (`--accent`, `--p1`, `--blocked`). About 2 is a just-noticeable difference
   side by side; these are small marks (8 px swatches, 11 px badges, chart
   bars) read apart from each other, so the floor is well above that. The
   default theme's closest pair (in progress and review) is 19.6. Colour is
