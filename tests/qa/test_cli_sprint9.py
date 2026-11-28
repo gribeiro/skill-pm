@@ -287,7 +287,9 @@ class TestsFaster(unittest.TestCase):
         for flag in ("--jobs", "--serial"):
             self.assertIn(flag, p.stdout)
         self.assertIn("run_tests.py", read("scripts", "check.sh"))
-        readme = read("README.md")
+        # The reference half of the README moved to README_AGENTS.md
+        # (readme-split-humans-agents); qa-s14-tidy.
+        readme = read("README_AGENTS.md")
         self.assertIn("--serial", readme)
         self.assertIn("--jobs", readme)
 
