@@ -66,6 +66,7 @@ import os
 import shutil
 import signal
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -215,20 +216,44 @@ def _dir(project):
 
 
 def read_state(project, rid):
-    try:
-        with open(os.path.join(_dir(project), "%d.json" % rid)) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    """The request's state file, or ``{}``. Only the final file is read
+    (never a writer's temp file); a miss or a torn read is tried once
+    more, as a writer on a filesystem without an atomic rename may be
+    mid-way, before it counts as no state."""
+    path = os.path.join(_dir(project), "%d.json" % rid)
+    for attempt in (0, 1):
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            if attempt or not os.path.isdir(os.path.dirname(path)):
+                return {}
+            time.sleep(0.01)
+    return {}
 
 
 def write_state(project, rid, data):
+    """Write the request's state file: a temp file with a name of its own
+    in the same folder, then ``os.replace``, so writers in other
+    processes or threads (``pm request show``, the runner, the board
+    server) never move each other's temp file away, and a reader sees
+    the old file or the new one."""
     path = os.path.join(_dir(project), "%d.json" % rid)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-    os.replace(path + ".tmp", path)
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".%d.json." % rid, suffix=".tmp",
+                               dir=folder)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2, sort_keys=True)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 @contextlib.contextmanager

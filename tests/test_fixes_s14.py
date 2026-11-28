@@ -1,12 +1,17 @@
 """Fixes for the bugs QA found in Sprint 14 (task fixes-s14; QA's write-ups
 in docs/qa/sprint-14/, its tests in tests/qa/). One class per bug, named
 after it."""
+import glob
 import json
+import multiprocessing
 import os
+import shutil
+import tempfile
 import unittest
 from unittest import mock
 
 from pmtool import assistant, db, request_goal, requests_store as rs
+from tests import request_state_procs as procs
 from tests import test_board_leftovers_4 as leftovers_4
 from tests.test_request_assistant import CLICase
 
@@ -213,6 +218,56 @@ class GoalWithdrawWording(GoalCase):
             if leftovers_4.NODE else []
         if rows:
             self.assertEqual(rows[0][2], "You withdrew the goal of request 3")
+
+
+class RequestStateTmpFileRace(unittest.TestCase):
+    """qa-bug-request-state-tmp-file-race: several processes write and read
+    one request's state file at once; no writer fails (each has its own
+    temp file), no reader sees a missing or torn file, no temp file is
+    left behind."""
+
+    WRITERS, READERS, ROUNDS = 4, 2, 300
+
+    def test_writers_and_readers_race(self):
+        home = tempfile.mkdtemp(prefix="pm-state-race-")
+        self.addCleanup(shutil.rmtree, home, True)
+        with mock.patch.dict(os.environ, {"PM_HOME": home}):
+            assistant.write_state(procs.PROJECT, procs.RID, {"seed": True})
+            folder = assistant._dir(procs.PROJECT)
+        ctx = multiprocessing.get_context("spawn")
+        n = self.WRITERS + self.READERS
+        barrier = ctx.Barrier(n)
+        outs = [os.path.join(home, "out-%d.json" % i) for i in range(n)]
+        ps = [ctx.Process(target=procs.writer if i < self.WRITERS
+                          else procs.reader,
+                          args=(i, home, self.ROUNDS, barrier, outs[i]))
+              for i in range(n)]
+        for p in ps:
+            p.start()
+        for p in ps:
+            p.join(procs.BARRIER_TIMEOUT + 60)
+            self.assertEqual(p.exitcode, 0)
+        res = []
+        for o in outs:
+            with open(o) as f:
+                res.append(json.load(f))
+        self.assertEqual([r["errors"] for r in res], [[]] * n)
+        self.assertEqual([r["empty"] for r in res[self.WRITERS:]],
+                         [0] * self.READERS)
+        self.assertEqual(glob.glob(os.path.join(folder, "*.tmp")), [])
+        with mock.patch.dict(os.environ, {"PM_HOME": home}):
+            self.assertIn("writer", assistant.read_state(procs.PROJECT,
+                                                         procs.RID))
+
+    def test_a_failed_write_leaves_no_temp_file(self):
+        home = tempfile.mkdtemp(prefix="pm-state-race-")
+        self.addCleanup(shutil.rmtree, home, True)
+        with mock.patch.dict(os.environ, {"PM_HOME": home}):
+            with self.assertRaises(TypeError):
+                assistant.write_state("p", 2, {"x": object()})
+            self.assertEqual(os.listdir(assistant._dir("p")), [])
+            self.assertEqual(assistant.read_state("p", 2), {})
+            self.assertEqual(assistant.read_state("nowhere", 3), {})
 
 
 if __name__ == "__main__":
