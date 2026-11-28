@@ -4,7 +4,8 @@ the Sprint 9 CLI/server bugs fixed in qa-fixes-s9-b.
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and throwaway git repos (the
 ``S9Case`` fixture of test_cli_sprint9.py); nothing touches the real
-database (~/.claude/pm/pm.db) or the live board on port 8765 (merges pass
+database (~/.servicepm/pm.db; the old ~/.claude/pm/pm.db is frozen, and
+the guards refuse both) or the live board on port 8765 (merges pass
 ``--no-serve --no-push``; servers are started with ``--port 0``). Squad
 leads, workers and the request assistant are fakes (``PM_CLAUDE_BIN`` / a
 ``command`` model) written into the test's temp dir.

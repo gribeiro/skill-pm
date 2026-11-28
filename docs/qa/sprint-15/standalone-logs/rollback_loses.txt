@@ -1,0 +1,21 @@
+# s15_standalone_probe.py rollback_loses (temp HOME; main 72e1335)
+
+== status as codex -> 0
+demo: 0 blocked, 0 review, 0 in progress, 6 backlog, 0 done
+Backlog:
+  [P1] t0  Task 0  (pm)
+  [P1] t1  Task 1  (pm)
+  [P1] t2  Task 2  (pm)
+  [P1] t3  Task 3  (pm)
+  [P1] t4  Task 4  (pm)
+  [P1] t5  Task 5  (pm)
+Ready: t0, t1, t2, t3, t4, t5
+Knowledge base: empty (pm kb add; pm kb brief --task SLUG for a worker's prompt)
+PM: nobody yet (the first host session to run a PM-only command or `pm pm claim` takes it; preferred: any host)
+
+{'host_sessions': (0, 1)}
+== rollback -> 0
+Dropped 81 freeze triggers from /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-7lsm3wkx/user/.claude/pm/pm.db.
+Rolled back: pm uses ~/.claude/pm again.
+What the migration created is in ~/.servicepm/rolled-back-20261128T065732Z.
+

@@ -4,8 +4,9 @@
 1. ``install.sh`` against a temp ``HOME`` (``PATH`` of system folders only,
    no ``PM_HOME``/``PM_DB``): every flag alone and combined, re-runs, a
    second flag on top of a first, ``-h``/``--help`` (also next to other
-   flags), unknown flags (``--uninstall`` among them: there is no
-   uninstall), the PATH note, backups of a real file or folder for every
+   flags), unknown flags, ``--uninstall`` (since standalone-home, b068eda:
+   the one install is ~/.servicepm/app and every host links into it), the
+   PATH note, backups of a real file or folder for every
    host, the linked skill and plugin manifest, the installed ``pm``. After
    every run: what landed where (the whole temp tree), every link points
    into this checkout, and nothing changed in the real home's install
@@ -88,13 +89,17 @@ class InstallCase(unittest.TestCase):
 
     def assertLinks(self, flags):
         """Exactly the expected links (and their parent folders) under the
-        temp root, each pointing at its source in this checkout."""
+        temp root, each pointing at its source in this checkout. Since
+        standalone-home (b068eda): ~/.servicepm/app -> this checkout, and
+        each host's link points into it (updated by qa-s15-tidy)."""
         want = lib.expected_hosts(flags)
         self.assertEqual(self.box.hosts_linked(), want, flags)
         tree = self.box.tree()
         links = {k: v[1] for k, v in tree.items() if v[0] == "link"}
         exp = {os.path.relpath(self.box.target(h), self.box.tmp):
-               lib.SOURCES[h] for h, on in want.items() if on}
+               self.box.link_text(h) for h, on in want.items() if on}
+        exp[os.path.relpath(self.box.app(), self.box.tmp)] = \
+            self.box.link_text("app")
         self.assertEqual(links, exp, "links under the temp root")
         files = [k for k, v in tree.items() if v[0] == "file"]
         self.assertEqual(files, [], "files written")
@@ -122,8 +127,10 @@ class InstallFlags(InstallCase):
                 want = lib.expected_hosts(flags)
                 for h, on in want.items():
                     line = "Linked %s -> %s" % (box.target(h),
-                                                lib.SOURCES[h])
+                                                box.link_text(h))
                     (self.assertIn if on else self.assertNotIn)(line, out)
+                self.assertIn("Linked %s -> %s" % (box.app(),
+                                                   box.link_text("app")), out)
                 self.assertIn("is not on your PATH", out)
 
     def test_rerun_is_idempotent(self):
@@ -185,27 +192,62 @@ class InstallHelpAndErrors(InstallCase):
                                  "--help wrote something")
 
     def test_unknown_options_write_nothing(self):
-        for args in (("--bogus",), ("--uninstall",), ("--remove",),
+        # --uninstall is an option since standalone-home (b068eda), so it
+        # left this list; the message names it (updated by qa-s15-tidy).
+        for args in (("--bogus",), ("--remove",), ("--UNINSTALL",),
                      ("uninstall",), ("--CLAUDE",), ("-c",), ("",),
                      ("--claude=1",), ("--codex,--claude",), ("claude",),
                      ("--gemini",), ("--claude", "--bogus"),
                      ("--codex", "--antigravity", "--x"),
-                     ("--bogus", "--help")):
+                     ("--bogus", "--help"), ("--uninstall", "--bogus")):
             with self.subTest(args=args):
                 out, err = self.install(*args, rc=2)
-                self.assertIn("Unknown option: %s (use --claude, --codex or "
-                              "--antigravity)" % [a for a in args if a not in
-                                                  FLAGS][0], err)
+                self.assertIn("Unknown option: %s (use --claude, --codex, "
+                              "--antigravity or --uninstall)" % [
+                                  a for a in args if a not in FLAGS +
+                                  ("--uninstall",)][0], err)
                 self.assertEqual(out, "")
                 self.assertEqual(self.box.tree(), {"home": ("dir",),
                                                    "cwd": ("dir",)})
 
-    def test_no_uninstall_offered(self):
-        with open(lib.INSTALL) as f:
-            text = f.read()
-        self.assertNotIn("uninstall", text.lower())
+    # Was test_no_uninstall_offered (Sprint 14: install.sh had none).
+    # standalone-home (b068eda) added --uninstall: it removes only the
+    # links that still point at the install or this checkout, and never the
+    # data (updated by qa-s15-tidy).
+    def test_uninstall_removes_only_its_links(self):
         out, _ = self.install("--help")
-        self.assertNotIn("uninstall", out.lower())
+        self.assertIn("--uninstall", out)
+        self.install()
+        data = os.path.join(self.box.home, ".servicepm", "pm.db")
+        with open(data, "w") as f:
+            f.write("data\n")
+        # A host link pointing elsewhere is left.
+        other = os.path.join(self.box.tmp, "other-checkout")
+        os.makedirs(other)
+        os.remove(self.box.target("codex"))
+        os.symlink(other, self.box.target("codex"))
+        out, _ = self.install("--uninstall")
+        self.assertIn("Left %s" % self.box.target("codex"), out)
+        for h in ("claude", "antigravity", "cli"):
+            self.assertIn("Removed %s" % self.box.target(h), out)
+            self.assertFalse(os.path.lexists(self.box.target(h)), h)
+        self.assertFalse(os.path.lexists(self.box.app()))
+        self.assertTrue(os.path.islink(self.box.target("codex")))
+        with open(data) as f:
+            self.assertEqual(f.read(), "data\n")
+        links = [k for k, v in self.box.tree().items() if v[0] == "link"]
+        self.assertEqual(links, [os.path.relpath(self.box.target("codex"),
+                                                 self.box.tmp)])
+
+    def test_uninstall_one_host(self):
+        self.install()
+        out, _ = self.install("--claude", "--uninstall")
+        self.assertIn("Removed %s" % self.box.target("claude"), out)
+        self.assertFalse(os.path.lexists(self.box.target("claude")))
+        want = lib.expected_hosts(())
+        want["claude"] = False
+        self.assertEqual(self.box.hosts_linked(), want)
+        self.assertTrue(os.path.islink(self.box.app()))
 
 
 class InstallBackups(InstallCase):

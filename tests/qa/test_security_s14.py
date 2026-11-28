@@ -61,23 +61,28 @@ BUG_LONG_VALUE = "qa-bug-assigned-secret-over-256-chars-tail-kept"
 BUG_CURL_JOINED = "qa-bug-curl-u-joined-password-kept"
 BUG_WHSEC_SLASH = "qa-bug-whsec-base64-starting-with-slash-kept"
 BUG_AKIA_TEXT = "qa-bug-aws-id-joined-by-underscore-in-task-text"
+BUG_OVERMASK_CAMEL = "qa-bug-overmask-word-value-after-meta-name"
 
-# variant case id -> bug (text masker; the transcript masker in TX_BUGS)
-VARIANT_BUGS = {
-    "ej-u0022-quotes": BUG_U0022,
-    "url-at-then-bang": BUG_URL_AT_SYMBOL,
-    "url-at-then-percent": BUG_URL_AT_SYMBOL,
-    "url-at-then-star": BUG_URL_AT_SYMBOL,
-    "qp-quoted-300": BUG_LONG_VALUE,
-    "qp-unquoted-300": BUG_LONG_VALUE,
-    "nm-curl-u-joined": BUG_CURL_JOINED,
-    "whsec-starts-with-slash": BUG_WHSEC_SLASH,
-    "akia-text-underscore": BUG_AKIA_TEXT,
-    "akia-text-suffix": BUG_AKIA_TEXT,
+# Every Sprint 14 bug of this module is fixed: mask-gaps-s14, merged into
+# main as 72e8d7a. qa-s15-tidy removed the 42 expectedFailure markers (all
+# unexpected successes on main 72e1335; docs/qa/sprint-15/tidy.md). Bug ->
+# the commit of mask-gaps-s14 that fixed it (record only):
+FIXED = {
+    BUG_USAGE_SPLIT: "746bbe3",     # 11 tests: usage split-* (x2), CLI
+    BUG_URL_AT_SYMBOL: "bb6a0c3",   # 8: url-at-then-*, generated
+    BUG_UNQUOTED_STOP: "80600d2",   # 3: generated (text, transcript, pm)
+    BUG_U0022: "5c951f2",           # 3: ej-u0022-quotes
+    BUG_LONG_VALUE: "80600d2",      # 4: qp-quoted-300, qp-unquoted-300
+    BUG_CURL_JOINED: "3618fc4",     # 3: nm-curl-u-joined
+    BUG_WHSEC_SLASH: "152f08a",     # 3: whsec-starts-with-slash
+    BUG_AKIA_TEXT: "83e9924",       # 5: akia-text-underscore/-suffix
+    BUG_OVERMASK_CAMEL: "becb438",  # 2: OverMaskCamelNames
 }
-TX_BUGS = {k: v for k, v in VARIANT_BUGS.items()
-           if k not in ("qp-unquoted-300",)}   # the transcript masker is
-#                                                 not capped there
+
+# variant case id -> open bug (text masker; the transcript masker in
+# TX_BUGS). None open.
+VARIANT_BUGS = {}
+TX_BUGS = dict(VARIANT_BUGS)
 VARIANT_LIMITS = {
     "akia-text-lower": "a lowercased key id in prose is not a usable key "
                        "as written; identifiers (where tools lowercase "
@@ -88,15 +93,19 @@ VARIANT_LIMITS = {
 # with '-') was here too: it passes on main fc0f425 since leftovers-s15's
 # usage_mask.elide in cli._fail (7937841, f3467c3), so qa-s14-report
 # removed its marker (2 unexpected successes); the split-value half of
-# qa-bug-usage-error-echoes-split-or-dash-value stays open.
-USAGE_BUGS = {"split-comma": BUG_USAGE_SPLIT, "split-paren": BUG_USAGE_SPLIT,
-              "split-quote": BUG_USAGE_SPLIT, "split-dquote": BUG_USAGE_SPLIT,
-              "split-space": BUG_USAGE_SPLIT}
-USAGE_FIXED = {"dash-first": (BUG_USAGE_SPLIT, "7937841")}   # record only
+# qa-bug-usage-error-echoes-split-or-dash-value stayed open; the split-*
+# values pass since mask-gaps-s14 (746bbe3), markers removed by qa-s15-tidy.
+USAGE_BUGS = {}
+USAGE_FIXED = {"dash-first": (BUG_USAGE_SPLIT, "7937841"),   # record only
+               "split-comma": (BUG_USAGE_SPLIT, "746bbe3"),
+               "split-paren": (BUG_USAGE_SPLIT, "746bbe3"),
+               "split-quote": (BUG_USAGE_SPLIT, "746bbe3"),
+               "split-dquote": (BUG_USAGE_SPLIT, "746bbe3"),
+               "split-space": (BUG_USAGE_SPLIT, "746bbe3")}
 
-# generated-password causes -> bug or limit
-GEN_BUGS = {"unquoted-stop-char": BUG_UNQUOTED_STOP,
-            "url-at-then-symbol": BUG_URL_AT_SYMBOL}
+# generated-password causes -> open bug or limit (unquoted-stop-char and
+# url-at-then-symbol: fixed, see FIXED)
+GEN_BUGS = {}
 GEN_LIMITS = {"url-quote-or-angle": "a URL password holding an unencoded "
               "quote or < > (characters that end a URL in text): QA "
               "judgement, a limit"}
@@ -280,7 +289,7 @@ class UsageErrorsCli(unittest.TestCase):
         self.assertFalse(s13.leaks(probes, out + err))
         self.assertEqual(W.where(probes), [])
 
-    @xfail(BUG_USAGE_SPLIT)
+    # qa-bug-usage-error-echoes-split-or-dash-value: fixed (746bbe3)
     def test_split_value_through_cli(self):
         v, pieces = lib.split_password("cli-usage-split", ",")
         code, out, err = W.run14(["squad", "add", "s14y", "--scope", "x/**",
@@ -390,9 +399,6 @@ for _cid, _how in (("ej-capital-name", "detail"), ("ej-log-line", "notes"),
     setattr(S13VariantsCli, _t.__name__, _t)
 
 
-BUG_OVERMASK_CAMEL = "qa-bug-overmask-word-value-after-meta-name"
-
-
 class OverMaskCamelNames(unittest.TestCase):
     """Found by the regression run of tests/qa/test_security_s12.py
     (keep-camel-word-value fails on main 8606b5e): since mask-gaps-s13 a
@@ -411,12 +417,11 @@ class OverMaskCamelNames(unittest.TestCase):
         from pmtool import text_mask
         return text_mask.mask_text(text) == text
 
-    @xfail(BUG_OVERMASK_CAMEL)
+    # qa-bug-overmask-word-value-after-meta-name: fixed (becb438, 72e8d7a)
     def test_camel_meta_names_kept(self):
         self.assertEqual([k for k, t in self.KEEP.items()
                           if not self._kept(t)], [])
 
-    @xfail(BUG_OVERMASK_CAMEL)
     def test_through_pm(self):
         text = "\n".join(self.KEEP.values())
         W.run14(["task", "add", "s14-overmask-camel", "Keep", "--detail",
@@ -489,16 +494,15 @@ class Adversarial(unittest.TestCase):
                    if c not in known]
             self.assertEqual(bad, [], masker)
 
-    @xfail(BUG_UNQUOTED_STOP)
+    # qa-bug-unquoted-password-with-stop-char-kept: fixed (80600d2)
     def test_unquoted_stop_char_text(self):
         self.assertEqual(self.by_cause("text", {"unquoted-stop-char"}), [])
 
-    @xfail(BUG_UNQUOTED_STOP)
     def test_unquoted_stop_char_transcript(self):
         self.assertEqual(self.by_cause("transcript", {"unquoted-stop-char"}),
                          [])
 
-    @xfail(BUG_URL_AT_SYMBOL)
+    # qa-bug-url-password-at-then-symbol-kept: fixed (bb6a0c3)
     def test_url_at_then_symbol(self):
         self.assertEqual(self.by_cause("text", {"url-at-then-symbol"}) +
                          self.by_cause("transcript", {"url-at-then-symbol"}),
@@ -537,7 +541,7 @@ class AdversarialCli(unittest.TestCase):
                 bad.append((i, found))
         self.assertEqual(bad, [])
 
-    @xfail(BUG_UNQUOTED_STOP)
+    # qa-bug-unquoted-password-with-stop-char-kept: fixed (80600d2)
     def test_unquoted_stop_char_through_pm(self):
         v = lib.rand("s14/cli-stop-a", 9) + "&" + lib.rand("s14/cli-stop-b",
                                                            10)

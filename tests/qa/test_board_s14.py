@@ -812,13 +812,15 @@ class SimpleViewPlugins(Base):
 
 class SimpleViewBugs(Base):
 
-    # Found by this QA: in Simple view the command menu still lists "Show
-    # requests to the PM" and "Show Activity", but running them does
-    # nothing visible: the Requests panel opens inside header.top, which
-    # css/660-simple-view.css hides (display: none; focus falls back to the
-    # Project picker), and the Activity rail is hidden. Nothing says so.
-    # qa-bug-simple-view-commands-open-hidden-panels.
-    @unittest.expectedFailure
+    # Found by this QA: in Simple view the command menu still listed "Show
+    # requests to the PM" and "Show Activity", but running them did
+    # nothing visible: the Requests panel opened inside header.top, which
+    # css/660-simple-view.css hides, and the Activity rail is hidden.
+    # qa-bug-simple-view-commands-open-hidden-panels: fixed by leftovers-s15
+    # (4b57b33; pinned by 7210f2f in fixes-s14). PM decision: "Show
+    # Activity" is not offered in Simple view (the rail is hidden there by
+    # design), so this checks it is not listed rather than that it opens;
+    # the Requests panel must render (updated by qa-s15-tidy).
     def test_requests_and_activity_commands_show_something(self):
         H.open("1440", "light")
         lib.toggle_by_key(H)
@@ -826,11 +828,17 @@ class SimpleViewBugs(Base):
         req = H.js("(() => { const p = document.getElementById('requests-panel'); return !!p && !p.hidden && p.getClientRects().length > 0; })()")
         lib.shot_small(H, "s14-bug-requests-command-simple-1440-light", height=400)
         H.key("Escape")
-        lib.run_command(H, "Show Activity")
-        act = H.js("document.getElementById('activity').getClientRects().length > 0")
+        time.sleep(0.3)
+        H.key("k", "ctrl")
+        H.wait("document.getElementById('cmdk').open", what="command menu")
+        H.type("Show Activity")
+        time.sleep(0.4)
+        rows = H.js("[...document.querySelectorAll('#cmdk .cmdk-item .cmdk-label')].map(n => n.textContent)")
         H.key("Escape")
+        time.sleep(0.3)
         lib.toggle_by_key(H)
-        self.assertEqual((req, act), (True, True))
+        self.assertTrue(req)
+        self.assertNotIn("Show Activity", rows, rows)
 
     # Found by this QA: in Simple view Shift+V (Display) and V (Views) open
     # their popovers at the window's top-left corner (their buttons are
@@ -856,18 +864,28 @@ class SimpleViewBugs(Base):
         lib.toggle_by_key(H)
         self.assertEqual([o for o in out if o[1] in (None, "body") or not o[2]], [])
 
-    # Found by this QA: a card whose owner is "you" keeps its 3 px owner
-    # stripe (.card.you, the needs-you colour) in Simple view, which is to
-    # show only title, priority, sprint and labels (the owner is hidden).
-    # qa-bug-simple-view-keeps-owner-stripe.
-    @unittest.expectedFailure
-    def test_no_owner_stripe(self):
+    # Found by this QA as "a card whose owner is you keeps its 3 px owner
+    # stripe (.card.you) in Simple view": qa-bug-simple-view-keeps-owner-
+    # stripe. PM decision (closed by fixes-s14, 6e0b061, docs/design/
+    # direction.md): it is the needs-you edge (board.js needsYou(): owner
+    # you, in Review, or blocked on you), not an owner stripe, and Simple
+    # view keeps it. So this now checks the edge stays in Simple view and
+    # only needs-you cards have it (was test_no_owner_stripe, an expected
+    # failure; updated by qa-s15-tidy).
+    EDGE_JS = ("[...document.querySelectorAll('#board .card')].map(c => [c.classList.contains('you'),"
+               " parseFloat(getComputedStyle(c).borderLeftWidth) > 2])")
+
+    def test_needs_you_edge_stays_in_simple_view(self):
         H.open("1440", "light")
+        before = H.js(self.EDGE_JS)
         lib.toggle_by_key(H)
-        stripes = H.js("[...document.querySelectorAll('#board .card.you')].filter(c => parseFloat(getComputedStyle(c).borderLeftWidth) > 2).length")
-        s12.shot_clip(H, "s14-bug-owner-stripe-simple-1440-light", "#board .lane[data-status=in_progress]", 4)
+        during = H.js(self.EDGE_JS)
+        s12.shot_clip(H, "s14-needs-you-edge-simple-1440-light", "#board .lane[data-status=in_progress]", 4)
         lib.toggle_by_key(H)
-        self.assertEqual(stripes, 0)
+        for name, rows in (("normal", before), ("simple", during)):
+            with self.subTest(name):
+                self.assertTrue(any(you for you, _ in rows), rows)
+                self.assertEqual([r for r in rows if r[0] != r[1]], [], rows)
 
 
 class CommandMenuEnter(Base):
@@ -879,8 +897,8 @@ class CommandMenuEnter(Base):
     # comfortable cards", which still matches), so Enter switches the cards
     # back to comfortable instead of ordering by title. cmdk.js refresh()
     # keeps "the row the user was on" across typing.
-    # qa-bug-cmdk-enter-runs-recent-not-top-match.
-    @unittest.expectedFailure
+    # qa-bug-cmdk-enter-runs-recent-not-top-match: fixed in fixes-s14
+    # (615d88c, merged d9ba4f0); qa-s15-tidy removed the marker.
     def test_enter_runs_the_top_match(self):
         H.open("1440", "light")
         lib.run_command(H, "Use compact cards", click_first=True)
@@ -1326,8 +1344,8 @@ class Leftovers(Base):
     # one did (the pointer not moved: a click, Esc, a click again): the box
     # reopens with a caret at the click point, not the text selected, so
     # typing appends to "Board polish (active)". Both projects, every point
-    # tried. qa-bug-combobox-reclick-same-point-no-select.
-    @unittest.expectedFailure
+    # tried. qa-bug-combobox-reclick-same-point-no-select: fixed in
+    # fixes-s14 (eeb0151, merged d9ba4f0); qa-s15-tidy removed the marker.
     def test_combobox_escape_then_click_same_point_selects_text(self):
         bad = []
         for project in (P, FLEET):

@@ -1,0 +1,11 @@
+# s15_standalone_probe.py default_home_hosts (temp HOME; main 72e1335)
+
+== codex claim (default home, no PM_HOSTS) -> 0
+this session is now the PM of demo (the first host to claim it)
+
+== other sprint start -> 2
+pm: error: `pm sprint start` is for the PM of demo, and this session is not the PM: Codex session 7e16ff55 holds it since 2026-11-28T06:57:29Z (last seen 1 s ago). Work as a worker or observer (read state, comment, file triage), or tell the user; `pm pm status` shows who is the PM. The user can change it (Settings > Project > Preferred PM, or `pm pm release` in a terminal). If the user told you to run this anyway, add --force-pm (it is logged).
+
+== other PM_HOSTS=0 sprint start -> 2
+pm: error: no sprint 'S' in project 'demo'
+

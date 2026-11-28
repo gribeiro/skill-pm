@@ -1,0 +1,85 @@
+# s15_standalone_probe.py roles (temp HOME; main 72e1335)
+
+== codex claim -> 0
+this session is now the PM of demo (the first host to claim it)
+
+== status json (as other) -> 0
+{
+  "active": true,
+  "connected": [
+    {
+      "connected": true,
+      "first_seen": "2026-11-28T06:57:26Z",
+      "host": "claude-code",
+      "is_pm": false,
+      "last_seen": "2026-11-28T06:57:26Z",
+      "session": "a5917fcf-4543-49cc-8fd9-5d21e6a87590",
+      "subagents": []
+    },
+    {
+      "connected": true,
+      "first_seen": "2026-11-28T06:57:26Z",
+      "host": "codex",
+      "is_pm": true,
+      "last_seen": "2026-11-28T06:57:26Z",
+      "session": "7e16ff55-522a-482a-8cd1-aa16660c7c53",
+      "subagents": []
+    }
+  ],
+  "connected_minutes": 10,
+  "pm": {
+    "host": "codex",
+    "how": "first",
+    "label": "Codex session 7e16ff55",
+    "last_seen": "2026-11-28T06:57:26Z",
+    "last_seen_ago": "0 s ago",
+    "pid": null,
+    "session": "7e16ff55-522a-482a-8cd1-aa16660c7c53",
+    "since": "2026-11-28T06:57:26Z"
+  },
+  "pm_stale_minutes": 60,
+  "preferred": "any",
+  "project": "demo",
+  "stale": false,
+  "you": {
+    "host": "claude-code",
+    "is_pm": false,
+    "parent": null,
+    "parent_error": null,
+    "role": "host",
+    "session": "a5917fcf-4543-49cc-8fd9-5d21e6a87590",
+    "squad": null
+  }
+}
+
+== sub release --force -> 0
+released: Codex session 7e16ff55 is no longer the PM of demo
+
+== status after -> 0
+PM: nobody yet (the first host session to run a PM-only command or `pm pm claim` takes it; preferred: any host)
+this is you (no agent marker): never refused
+windows: connected 10 min, PM replaceable after 60 min without a command
+  Claude Code session a5917fcf  last seen 0 s ago
+  Codex session 7e16ff55  last seen 0 s ago
+    sub-agent 8800b622  last seen 0 s ago
+
+== codex claim again -> 0
+this session is now the PM of demo (the first host to claim it)
+pm: this session is no longer the PM of demo: nobody took the role at 2026-11-28T06:57:26Z. Act as a worker or observer: PM-only commands (pm merge, pm sprint start/close, pm squad launch, pm request reply/close, pm run start, ...) are refused for this session; `pm pm status` shows who is the PM.
+
+== worker release --force -> 0
+released: Codex session 7e16ff55 is no longer the PM of demo
+
+== codex claim again -> 0
+this session is now the PM of demo (the first host to claim it)
+pm: this session is no longer the PM of demo: nobody took the role at 2026-11-28T06:57:26Z. Act as a worker or observer: PM-only commands (pm merge, pm sprint start/close, pm squad launch, pm request reply/close, pm run start, ...) are refused for this session; `pm pm status` shows who is the PM.
+
+== sub sprint start -> 2
+pm: error: `pm sprint start` is for the PM, and this is a sub-agent of Codex session 7e16ff55 (PM_PARENT_SESSION): it may run what a pm worker run may. Report to the session that started you instead (it records runs and merges)
+
+== sub PM_AGENT=1 run start -> 0
+started run #1 on t1 (model opus, project default)
+
+== sub PM_HOSTS=0 sprint start -> 2
+pm: error: no sprint 'S1' in project 'demo'
+

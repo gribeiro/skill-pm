@@ -1,0 +1,16 @@
+# s15_standalone_probe.py install_relative_home (temp HOME; main 72e1335)
+
+== install.sh with HOME=home (relative, cwd = the temp root) -> 0
+Linked home/.servicepm/app -> /Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s15-standalone
+Linked home/.agents/skills/pm -> home/.servicepm/app/skills/pm
+Linked home/.claude/skills/pm -> home/.servicepm/app/skills/pm
+Linked home/.gemini/config/plugins/servicepm -> home/.servicepm/app
+Linked home/.local/bin/pm -> home/.servicepm/app/bin/pm
+Note: home/.local/bin is not on your PATH; add it to use `pm`.
+
+codex        link home/.servicepm/app/skills/pm            resolves: False
+claude       link home/.servicepm/app/skills/pm            resolves: False
+antigravity  link home/.servicepm/app                      resolves: False
+cli          link home/.servicepm/app/bin/pm               resolves: False
+app          link /Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s15-standalone resolves: True
+stubs refused: []
