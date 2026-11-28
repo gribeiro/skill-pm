@@ -566,22 +566,27 @@ READY_JS = """(async () => {
     if (!board.querySelector('.lane')) return null;
   }
   if (!document.body || !document.body.innerText.trim()) return null;
-  return document.body.innerHTML.length;
+  return [document.body.innerHTML.length, document.body.getElementsByTagName('*').length];
 })()"""
 
 
-def wait_rendered(cdp, timeout=20.0, settle=3):
+def wait_rendered(cdp, timeout=20.0, settle=3, settle_elements=8):
+    """Until the markup has read the same ``settle`` times in a row, or,
+    failing that, the element count ``settle_elements`` times: a ticking
+    clock ("3m 38s so far", "running 1m") changes text every second, and on
+    a loaded machine (slow evaluates) the markup never read the same twice."""
     end = time.monotonic() + timeout
-    last, same = None, 0
+    last, same, same_n = None, 0, 0
     while time.monotonic() < end:
-        size = cdp.evaluate(READY_JS)
-        if size is not None and size == last:
-            same += 1
-            if same >= settle:
+        got = cdp.evaluate(READY_JS)
+        if got is not None and last is not None:
+            same = same + 1 if got[0] == last[0] else 0
+            same_n = same_n + 1 if got[1] == last[1] else 0
+            if same >= settle or same_n >= settle_elements:
                 return
         else:
-            same = 0
-        last = size
+            same = same_n = 0
+        last = got
         time.sleep(0.15)
     raise ShotError("page did not finish rendering in %ds" % timeout)
 
