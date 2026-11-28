@@ -194,7 +194,7 @@ class TestReservedKeys(unittest.TestCase):
             self.assertIn(k, plain)
         for k in "zbyw":  # Ctrl/Cmd+Z and +B are not plain keys; Y, W are free
             self.assertNotIn(k, plain)
-        self.assertEqual([x["key"] for x in r["go_keys"]], ["i", "k", "n", "s", "t"])  # k: kb-board-page
+        self.assertEqual([x["key"] for x in r["go_keys"]], ["i", "k", "n", "r", "s", "t"])  # k: kb-board-page, r: roadmap-view
 
     def test_a_new_shortcut_file_counts(self):
         import tempfile as tf

@@ -149,14 +149,26 @@ def read_conn(conn, project=None):
 
 
 def read(project=None):
-    """State from the DB at ``db.db_path()``; empty if it doesn't exist."""
-    from pmtool import db
+    """State from the DB at ``db.db_path()``; empty if it doesn't exist.
+
+    Read only: opened with ``mode=ro`` and never migrated, so reading
+    plugin state can't upgrade or create a database. Empty, too, when
+    this code may not open the database at all (a checkout on the real
+    one, :mod:`pmtool.install_guard`) or doesn't know its schema; the
+    command that then connects says why."""
+    from pmtool import db, install_guard
     path = db.db_path()
     if not os.path.exists(str(path)):
         return State(project=project)
+    if install_guard.problem(path) is not None:
+        return State(project=project)
     try:
-        conn = db.connect(path)
+        conn = _open_read_only(str(path))
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
     except sqlite3.Error:
+        return State(project=project)
+    if version > len(db.MIGRATIONS):
+        conn.close()
         return State(project=project)
     try:
         return read_conn(conn, project)
@@ -164,6 +176,14 @@ def read(project=None):
         return State(project=project)
     finally:
         conn.close()
+
+
+def _open_read_only(path):
+    from urllib.parse import quote
+    conn = sqlite3.connect("file:%s?mode=ro" % quote(os.path.abspath(path)),
+                           uri=True, timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 
 # ---------------------------------------------------------------- writing
