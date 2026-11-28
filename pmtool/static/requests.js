@@ -222,7 +222,7 @@ export function requestRows() { return rows; }
 // feed-rows.js decides which of these events get a feed row at all.
 var SAID = { questions: "The PM assistant asked you about request ", result: "The PM assistant finished request ",
              failed: "The PM assistant failed on request ", answers: "You answered the questions on request ",
-             undo: "You undid the tasks of request " };
+             undo: "You undid the tasks of request ", withdraw: "You withdrew the goal of request " };
 eventKind("request_update", { sentence: function (d) {
   if (requestUpdateText(d)) return requestUpdateText(d);
   return [(d.changes && d.changes.reply ? "The PM replied to request " : "Assistant run updated on request ") + d.request];

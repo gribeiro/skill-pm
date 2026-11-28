@@ -459,13 +459,16 @@ def cmd_task_add(ctx, args):
         f = task_templates.apply(task_templates.get(args.template, ctx.repo),
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
+    # source "request:<id>": filed for a request (--request N, or by its
+    # assistant); pm request close N --sprint links those (request_goal)
+    from pmtool.request_goal import task_source
+    source = task_source(ctx.conn, ctx.project, args.request)
     writer = text_mask.cli_writer()
-    from pmtool.request_goal import env_source  # filed by a request's assistant
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
                     owner=f["owner"], depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad), labels=f["labels"],
-                    source=env_source(ctx.project), writer=writer)
+                    source=source, writer=writer)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -658,6 +661,8 @@ def register_task(sub):
     a.add_argument("--label", action="append", default=[], metavar="NAME",
                    help="label (repeatable, or a,b)")
     a.add_argument("--parent", metavar="SLUG", help="make it a sub-task")
+    a.add_argument("--request", metavar="N", help="filed for request N (a "
+                   "goal the PM plans: pm request close N --sprint links it)")
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)

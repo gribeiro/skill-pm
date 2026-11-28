@@ -105,7 +105,7 @@ function buildBoard(box) {
 
   var simple = switchRow({ id: "simple-view", label: "Simple view", get: function () { return !!(ui.simpleViewOn && ui.simpleViewOn()); },
     set: function (on) { if (ui.setSimpleView) ui.setSimpleView(on); },
-    help: "Cards show only the title, priority, sprint and labels, and the Activity rail and the extra header and filter controls are hidden. Your display options stay as they are. Also the Simple view button in the filter row, M, or the command menu. Remembered for every browser, per project (the one picked in the header)." });
+    help: "Cards show only the title, priority, sprint and labels (a card that needs you, yours or waiting on you, keeps its purple left edge), and the Activity rail and the extra header and filter controls are hidden. Your display options stay as they are. Also the Simple view button in the filter row, M, or the command menu. Remembered for every browser, per project (the one picked in the header)." });
   var closed = switchRow({ id: "show-closed", label: "Show closed sprints", get: function () { return state.showClosed; },
     set: setShowClosed, help: "Lists closed sprints in the Sprint picker and shows their tasks under All sprints. Also next to the Sprint picker. Saved for every browser." });
   var rail = switchRow({ id: "activity-rail", label: "Show the Activity rail on wide screens", get: activityRailShown,
