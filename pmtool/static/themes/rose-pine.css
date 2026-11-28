@@ -1,0 +1,62 @@
+/* theme
+   id: rose-pine
+   name: Rosé Pine
+   author: ServicePM
+   licence: MIT
+   credit: based on Rosé Pine by the Rosé Pine org (mvllow),
+     <https://rosepinetheme.com>, palette from
+     <https://github.com/rose-pine/palette> palette.json (MIT, commit
+     92af52b, read 2026-11-27)
+   description: Rosé Pine's soho purples with a rose accent; light is the
+     official Dawn variant with a pine accent; serif headings and soft corners.
+*/
+:root[data-theme-name="rose-pine"] {
+  /* Dark is the main variant, light the official Dawn. Dark: rose accent,
+     foam in progress, iris review. Dawn's rose is too close to love once
+     darkened, so light uses pine as the accent, iris in progress and gold
+     for review. Rosé Pine has no green: running uses pine (dark) / foam. */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
+     Light: muted #797593>#686481, border #9893a5>#898496, focus
+     #907aa9>#76618e, p0 #b4637a>#9c4e65, p1 #ea9d34>#925b00, p2
+     #797593>#686481, blocked #b4637a>#9f5067, you #ea9d34>#9a6100, error
+     #b4637a>#9f5067, live #56949f>#34727d, warn #ea9d34>#9e6300. Dark: muted
+     #908caa>#ada9c8, border #6e6a86>#706c88, p0 #eb6f92>#ff87a7, p2
+     #908caa>#ada9c8, blocked #eb6f92>#f37699, error #eb6f92>#f37699, live
+     #31748f>#5395b1. */
+  --bg: light-dark(#faf4ed, #191724);
+  --lane: light-dark(#f2e9e1, #1f1d2e);
+  --lane-drop: light-dark(#c6cdcc, #524551);
+  --card: light-dark(#fffaf3, #26233a);
+  --fg: light-dark(#464261, #e0def4);
+  --muted: light-dark(#686481, #ada9c8);
+  --line: light-dark(#d1ccd0, #46435c);
+  --border: light-dark(#898496, #706c88);
+  --accent: light-dark(#286983, #ebbcba);
+  --accent-fg: light-dark(#fffaf3, #191724);
+  --accent-soft: light-dark(#e3e7e4, #483d4a);
+  --focus: light-dark(#76618e, #9ccfd8);
+  --p0: light-dark(#9c4e65, #ff87a7);
+  --p1: light-dark(#925b00, #f6c177);
+  --p2: light-dark(#686481, #ada9c8);
+  --blocked: light-dark(#9f5067, #f37699);
+  --you: light-dark(#9a6100, #c4a7e7);
+  --you-soft: light-dark(#fceeda, #403953);
+  --error: light-dark(#9f5067, #f37699);
+  --error-soft: light-dark(#f5e6e3, #482d42);
+  --live: light-dark(#34727d, #5395b1);
+  --warn: light-dark(#9e6300, #f6c177);
+  --progress-soft: light-dark(#f1e9e9, #384150);
+  --amber-soft: light-dark(#fceeda, #4a3e3d);
+
+  --font-heading: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  --radius-xs: 3px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --shadow-1: 0 1px 2px light-dark(rgb(70 66 97 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(70 66 97 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(70 66 97 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(70 66 97 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(70 66 97 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(70 66 97 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(70 66 97 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(70 66 97 / 0.18), rgb(0 0 0 / 0.5));
+}
