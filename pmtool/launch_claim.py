@@ -1,5 +1,6 @@
 """Launch claims: one ``pm squad launch``/``resume`` or ``pm worker
-launch`` at a time per squad or task.
+launch`` at a time per squad or task, and one roadmap product owner run
+per project (``pmtool.roadmap_run``).
 
 A launch checks that nothing is running, spawns a process, then records
 it (the squad's ``lead_pid``, the task's ``run_start``). A write lock
@@ -35,7 +36,8 @@ from pmtool import db
 
 PREFIX = "launch."
 TTL_S = 120  # a launch takes seconds; a claim older than this is stale
-KINDS = {"squad": "squad", "worker": "worker for task"}
+KINDS = {"squad": "squad", "worker": "worker for task",
+         "roadmap": "product owner run for project"}
 _KEY_RE = re.compile(r"^[a-z0-9._-]{1,64}$")
 
 
@@ -75,11 +77,12 @@ def fresh(holder, now=None):
 
 
 def busy_text(kind, name, holder):
+    check = {"squad": "`pm squad ps`", "worker": "`pm worker ps`",
+             "roadmap": "`pm roadmap show`"}[kind]
     return ("%s %r is being launched by another pm process (pid %s, since "
             "%s); nothing was started. Wait for it to finish, then check "
-            "`pm %s ps`" % (KINDS[kind], name, holder.get("pid"),
-                            holder.get("started"),
-                            "squad" if kind == "squad" else "worker"))
+            "%s" % (KINDS[kind], name, holder.get("pid"),
+                    holder.get("started"), check))
 
 
 def _read(conn, project, k):
