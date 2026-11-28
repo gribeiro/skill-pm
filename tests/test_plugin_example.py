@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import sys
 
-from pmtool import cli, db
+from pmtool import cli, db, plugin_trust
 from pmtool.plugins import boot
 from pmtool.plugins import kernel as kernel_mod
 from pmtool.plugins import manifest as manifest_mod
@@ -158,7 +158,7 @@ class TestHelloEndToEnd(PluginTestCase):
 
     def run_pm(self, *argv, rc=0):
         env = {k: v for k, v in os.environ.items()
-               if k not in ("CODEX_THREAD_ID", "CLAUDECODE", "ANTIGRAVITY_AGENT", "PM_AGENT")}
+               if k not in plugin_trust.AGENT_ENVS}
         env.update({"PM_DB": self.dbfile, "PM_HOME": self.home,
                     "PM_PLUGIN_TRUST": "1"})
         env.pop("PM_NO_PLUGINS", None)

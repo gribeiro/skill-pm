@@ -75,23 +75,28 @@ def cmd_task_lint(ctx, args):
                  if t["status"] != "done"]
     else:
         tasks = [cli._get_task(ctx, s) for s in args.slugs]
-    rows = []
+    rows, needs = [], set()
     for t in tasks:
         parent = (db.get_task(ctx.conn, t["project"], t["parent"])
                   if t.get("parent") else None)
+        brief = task_templates.lint(t["detail"],
+                                    parent["detail"] if parent else None)
+        spike = kb_spike.lint(t)
+        needs.update(["brief"] if brief else [])
+        needs.update(["spike"] if spike else [])
         rows.append({"slug": t["slug"], "title": t["title"],
-                     "status": t["status"], "problems": task_templates.lint(
-                         t["detail"], parent["detail"] if parent else None)
-                     + kb_spike.lint(t)})
+                     "status": t["status"], "problems": brief + spike})
     bad = [r for r in rows if r["problems"]]
     if bad:
         ctx.exit_code = 1
         text = "\n".join("%s: %s" % (r["slug"], "; ".join(r["problems"]))
                          for r in bad)
-        text += ("\n%d of %d task%s need%s a done definition or blanks "
-                 "filled in (pm task update SLUG --detail ...)"
-                 % (len(bad), len(rows), "" if len(rows) == 1 else "s",
-                    "s" if len(bad) == 1 else ""))
+        what = [w for k, w in (
+            ("brief", "a done definition or blanks filled in"),
+            ("spike", "a 'Deliverable: path/to/doc.md' line")) if k in needs]
+        text += ("\n%d of %d task%s need%s %s (pm task update SLUG --detail "
+                 "...)" % (len(bad), len(rows), "" if len(rows) == 1 else "s",
+                           "s" if len(bad) == 1 else "", " or ".join(what)))
     else:
         text = ("%d task%s OK: each has a done definition and no unfilled "
                 "blanks" % (len(rows), "" if len(rows) == 1 else "s"))

@@ -888,8 +888,36 @@ def cmd_launch(ctx, args):
     goal = (args.goal or sq.get("goal") or "").strip()
     if not goal:
         raise ValueError("no goal: pass --goal TEXT (the squad has none)")
-    if not args.dry_run:
-        _refuse_if_running(ctx, sq)
+    if args.dry_run:
+        return _launch(ctx, sq, args, goal)
+    _refuse_if_running(ctx, sq)
+    with _claim(ctx, sq["name"]):
+        return _launch(ctx, sq, args, goal)
+
+
+def _claim(ctx, name):
+    """The "starting" claim on squad ``name`` (``pmtool.launch_claim``),
+    held from after the running check to after the lead is recorded: of
+    two launches or resumes at once, one starts a lead and the other is
+    refused before it builds a brief or logs anything."""
+    from pmtool import launch_claim
+    seen = squads.get_squad(ctx.conn, ctx.project, name) or {}
+
+    def still_free(conn):
+        now = squads.get_squad(conn, ctx.project, name) or {}
+        if now.get("lead_pid") != seen.get("lead_pid") or \
+                now.get("lead_session") != seen.get("lead_session") or \
+                now.get("status") != seen.get("status"):
+            return ("squad %r was launched by another pm process meanwhile "
+                    "(pid %s, session %s); nothing was started. Check `pm "
+                    "squad ps`" % (name, now.get("lead_pid"),
+                                   now.get("lead_session")))
+        return None
+    return launch_claim.held(ctx.conn, ctx.project, "squad", name,
+                             still_free)
+
+
+def _launch(ctx, sq, args, goal):
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
     sid = str(uuid.uuid4())
@@ -906,8 +934,14 @@ def cmd_resume(ctx, args):
     if not sid:
         raise cli.PMError("squad %r has no lead session to resume; use "
                           "`pm squad launch`" % sq["name"])
-    if not args.dry_run:
-        _refuse_if_running(ctx, sq)
+    if args.dry_run:
+        return _resume(ctx, sq, args, sid)
+    _refuse_if_running(ctx, sq)
+    with _claim(ctx, sq["name"]):
+        return _resume(ctx, sq, args, sid)
+
+
+def _resume(ctx, sq, args, sid):
     st = read_state(ctx.project, sq["name"])
     opts, allowed, notes = _opts(ctx, sq, args, base=st)
     msg = ((args.message or "").strip()

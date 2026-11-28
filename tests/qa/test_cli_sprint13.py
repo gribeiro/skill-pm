@@ -136,8 +136,9 @@ class RetestFixedBugs(Base):
 
     def test_readme_milestones_reorder(self):
         # qa-bug-readme-milestones-reorder: the Settings > Milestones
-        # paragraph and the API table.
-        readme = read("README.md")
+        # paragraph and the API table (in README_AGENTS.md since
+        # readme-split-humans-agents; qa-s14-tidy).
+        readme = read("README_AGENTS.md")
         self.assertNotIn("can't be reordered", readme)
         self.assertRegex(readme, r"Move up.{0,40}Move down|Move up / Move "
                                  r"down")
@@ -655,14 +656,15 @@ class DuplicateCounts(Base):
                          burn["totals"]))
         # Scope: the strip (2 in S1 + 4 carried) and the burn-up agree. Done:
         # the burn-up is as of the close, the strip is now (g is open), so
-        # they differ by that rule; but the burn-up now counts g, closed as
-        # a duplicate at the close, as completed then (2), where the retro
-        # of that close says 1 done (observation, sent to triage by
-        # qa-s13-cli).
+        # they differ by that rule. The burn-up used to count g, closed as a
+        # duplicate at the close, as completed then (2) where the retro said
+        # 1 done (triage #58 from qa-s13-cli, task
+        # burnup-duplicate-reopened-after-close); since board-fixes-s13
+        # (merge 7f4ccb3) it says 1, as the retro. Updated by qa-s14-tidy.
         self.assertEqual(got["sprint.js countTasks"][0] + got["_carried"],
                          burn["totals"]["scope"])
         self.assertEqual((burn["totals"]["scope"],
-                          burn["totals"]["completed"]), (6, 2))
+                          burn["totals"]["completed"]), (6, 1))
         self.assertEqual(self.j("sprint", "show", "S1")["retro"]["done"],
                          ["a"])
         # Moved to S3 (no milestone): out of M1.
@@ -678,9 +680,13 @@ class DuplicateCounts(Base):
 
     def test_pm_status_lane_counts(self):
         # pm status lists every task in its lane (the board's lanes show
-        # the done duplicates in Done too); recorded here for the report.
+        # the done duplicates in Done too); since board-fixes-s13 its head
+        # line notes how many of the done are closed as duplicates
+        # (cli._fmt_counts), and --json has "duplicates". Pinned by
+        # qa-s14-tidy.
         total, done, d = self.status_counts("S1")
         self.assertEqual((total, done), (8, 4))
+        self.assertEqual(d["duplicates"], 3)
         self.assertEqual(sorted(t["slug"] for t in d["columns"]["done"]),
                          ["a", "b", "d", "g"])
         self.assertEqual(d["milestone"]["tasks"], {"done": 1, "total": 5,
@@ -691,14 +697,14 @@ class DuplicateCounts(Base):
             "Milestone M1 (open): 0 of 1 sprint closed, 1 of 5 tasks done "
             "(20%)"), lines[1])
         self.assertEqual(lines[2], "demo: 0 blocked, 1 review, 1 in "
-                                   "progress, 2 backlog, 4 done")
+                                   "progress, 2 backlog, 4 done (3 closed "
+                                   "as duplicates)")
 
-    # Found by qa-s13-cli: pm status counts a done duplicate as done ("4
+    # Found by qa-s13-cli: pm status counted a done duplicate as done ("4
     # done" for S1) right under its own milestone line "1 of 5 tasks done",
-    # while pm sprint show says "1 done, 3 duplicates left out"; its head
-    # line gives no note. README's one rule lists every count but pm
-    # status. qa-bug-status-counts-done-duplicates (P2).
-    @unittest.expectedFailure
+    # with no note on its head line. qa-bug-status-counts-done-duplicates
+    # (P2); fixed in board-fixes-s13 (106a182, merge 7f4ccb3: the head line
+    # now says "(3 closed as duplicates)"); marker removed by qa-s14-tidy.
     def test_pm_status_head_agrees_with_its_milestone_line(self):
         # (The exact lines are pinned in test_pm_status_lane_counts.)
         lines = self.pm("status").splitlines()
