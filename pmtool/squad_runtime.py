@@ -27,7 +27,7 @@ import sys
 import time
 import uuid
 
-from pmtool import cli, db, squads, transcript_mask
+from pmtool import cli, db, squads, state_file, transcript_mask
 
 DEFAULT_MAX_TURNS = 400
 # How a headless lead must run its workers: a `claude -p` session ends
@@ -125,22 +125,15 @@ def _state_file(project, name):
 
 def read_json(path):
     """The JSON object in ``path``, or ``{}`` (missing, unreadable, not an
-    object)."""
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    object); only the final file is read, a miss tried once more
+    (:mod:`pmtool.state_file`)."""
+    return state_file.read_json(path)
 
 
 def write_json(path, data):
-    """Write ``data`` to ``path`` atomically (temp file, then rename)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-    os.replace(tmp, path)
+    """Write ``data`` to ``path`` atomically, through a temp file of this
+    write's own (:mod:`pmtool.state_file`)."""
+    state_file.write_json(path, data)
 
 
 def read_state(project, name):

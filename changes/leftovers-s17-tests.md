@@ -1,3 +1,10 @@
 - Tests: `scripts/run_tests.py` gives a unit of several modules 120 s per
   module (at least 900 s), so `--serial` (all 180 modules in one process,
   6 hours at most) no longer times out on a loaded machine.
+- State files: the squad and worker state, the runner's exit file and the
+  board server's `serve.json` are written like the request state, through
+  a temp file of each write's own (`pmtool/state_file.py`), so two writers
+  no longer rename each other's temp file away; readers read only the
+  final file and try once more. Starting a request's assistant run now
+  holds the request's state lock, so a run started at the same time by
+  another process isn't lost.

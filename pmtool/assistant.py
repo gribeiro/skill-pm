@@ -66,13 +66,12 @@ import os
 import shutil
 import signal
 import sys
-import tempfile
 import threading
 import time
 import uuid
 
 from pmtool import db, gitlinks, prefs, requests_store as rs
-from pmtool import request_goal, request_waiting
+from pmtool import request_goal, request_waiting, state_file
 from pmtool import squad_runtime as sr
 from pmtool import text_mask, transcript_mask
 from pmtool import worker_runtime as wr
@@ -220,17 +219,7 @@ def read_state(project, rid):
     (never a writer's temp file); a miss or a torn read is tried once
     more, as a writer on a filesystem without an atomic rename may be
     mid-way, before it counts as no state."""
-    path = os.path.join(_dir(project), "%d.json" % rid)
-    for attempt in (0, 1):
-        try:
-            with open(path) as f:
-                data = json.load(f)
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            if attempt or not os.path.isdir(os.path.dirname(path)):
-                return {}
-            time.sleep(0.01)
-    return {}
+    return state_file.read_json(os.path.join(_dir(project), "%d.json" % rid))
 
 
 def write_state(project, rid, data):
@@ -239,28 +228,27 @@ def write_state(project, rid, data):
     processes or threads (``pm request show``, the runner, the board
     server) never move each other's temp file away, and a reader sees
     the old file or the new one."""
-    path = os.path.join(_dir(project), "%d.json" % rid)
-    folder = os.path.dirname(path)
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".%d.json." % rid, suffix=".tmp",
-                               dir=folder)
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f, indent=2, sort_keys=True)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    state_file.write_json(os.path.join(_dir(project), "%d.json" % rid), data)
+
+
+_HELD = threading.local()  # the (project, rid) state locks this thread holds
 
 
 @contextlib.contextmanager
 def _state_lock(project, rid):
-    """An ``flock`` on the request's state file, for a check-then-act on it
-    that another process (the board server, a ``pm request`` command) may
-    run at the same time. Nothing where ``fcntl`` is missing."""
+    """An ``flock`` on the request's state file, for a read-change-write
+    of it that another process (the board server, a ``pm request``
+    command) may run at the same time. Re-entrant within a thread (a
+    reconcile that resumes the run spawns under the lock it holds; a
+    second ``flock`` on a new descriptor would wait for itself). Nothing
+    where ``fcntl`` is missing."""
+    held = getattr(_HELD, "keys", None)
+    if held is None:
+        held = _HELD.keys = set()
+    key = (project, rid)
+    if key in held:
+        yield
+        return
     try:
         import fcntl
     except ImportError:  # pragma: no cover - not on macOS or Linux
@@ -269,9 +257,11 @@ def _state_lock(project, rid):
     os.makedirs(_dir(project), exist_ok=True)
     with open(os.path.join(_dir(project), "%d.lock" % rid), "a") as f:
         fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        held.add(key)
         try:
             yield
         finally:
+            held.discard(key)
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
@@ -524,7 +514,16 @@ def _fail(conn, project, rid, reason, text="", detail=""):
 
 def _spawn(conn, project, rid, kind, prompt, sid, resume, hint, db_path):
     """Start one run (``start``/``retry``: a new session; ``answers``/
-    ``nudge``: ``--resume`` of the stored one). Failures are recorded."""
+    ``nudge``: ``--resume`` of the stored one). Failures are recorded.
+    The state is read, changed and written under its lock, so a run
+    another process adds at the same time isn't lost."""
+    with _state_lock(project, rid):
+        _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
+                      db_path)
+
+
+def _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
+                  db_path):
     cfg = settings(conn, project)
     st = read_state(project, rid)
     log, err = _log_paths(project, rid, sid)

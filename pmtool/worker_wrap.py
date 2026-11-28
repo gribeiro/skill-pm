@@ -26,7 +26,6 @@ child that moved itself to a new process group or session escapes the
 group signal (``pm worker launch`` starts its own workers that way).
 """
 
-import json
 import os
 import signal
 import subprocess
@@ -40,11 +39,22 @@ def _now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _state_file():
+    """pmtool/state_file.py, loaded by path: this script runs with
+    ``python3 -I`` and must not import the pmtool package."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "_pm_state_file", os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "state_file.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _write(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, sort_keys=True)
-    os.replace(tmp, path)
+    """Write the exit file through a temp file of this write's own
+    (``state_file.write_json``)."""
+    _state_file().write_json(path, data, indent=None)
 
 
 def _watchdog(rfd, pgid):
