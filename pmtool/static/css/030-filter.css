@@ -21,7 +21,7 @@
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: var(--weight-semibold); }
 .filter-row label.filter select { min-height: var(--control-h); padding-block: 0; }
 .filter-row .filter-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.filter-count { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.filter-count { font-family: var(--font-figures); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #filter-clear { white-space: nowrap; font-size: var(--text-sm); min-height: 24px; color: var(--accent); }
 /* Display (230-display.css has its popover): a quiet button at the end. */
 header.top .filter-row .display-btn { margin-left: auto; min-height: var(--control-h); padding: 0 var(--space-2); font-size: var(--text-sm); line-height: var(--leading); border-radius: var(--radius); background: transparent; border-color: transparent; color: var(--fg); font-weight: var(--weight-regular); }

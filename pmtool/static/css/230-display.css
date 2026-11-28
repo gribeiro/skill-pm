@@ -97,9 +97,9 @@
 /* The column heads are the lane titles' style; a row head is a quiet
    disclosure button with its count as a count chip. */
 .swim-cols { position: sticky; top: 0; z-index: 3; height: var(--swim-cols-h); box-sizing: border-box; background: var(--bg); }
-.swim-col { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 calc(var(--space-3) + 2px); font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); }
+.swim-col { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 calc(var(--space-3) + 2px); font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); }
 .swim-col b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.swim-col span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.swim-col span { font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
 .swimlane { margin-bottom: var(--space-3); }
 .swim-head { grid-column: 1 / -1; justify-self: start; position: sticky; top: var(--swim-cols-h, 0px); left: 0; z-index: 2; margin: 0 0 var(--space-1-5); font-size: var(--text-sm); font-weight: var(--weight-semibold); background: var(--bg); }
 .swim-toggle { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: var(--space-0) var(--space-2) var(--space-0) var(--space-1-5); font: inherit; color: var(--fg); background: transparent; border-color: transparent; }
@@ -107,7 +107,7 @@
 .swim-chev { width: 0; height: 0; border: 5px solid transparent; border-top-color: currentColor; border-bottom-width: 0; transition: transform var(--dur-base) var(--ease-out); }
 .swim-toggle[aria-expanded="false"] .swim-chev { transform: rotate(-90deg); }
 /* contrast: muted on lane text: a swimlane's count chip */
-.swim-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 1px var(--space-1-5); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 16px; color: var(--muted); background: var(--lane); border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; }
+.swim-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 1px var(--space-1-5); font-family: var(--font-figures); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 16px; color: var(--muted); background: var(--lane); border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; }
 .swim-toggle:hover .swim-count { background: var(--card); }
 .swimlane > .lane { position: relative; max-width: none; min-width: 0; max-height: none; min-height: 48px; overflow: visible; padding-top: var(--space-2); }
 .swimlane > .lane.is-empty { padding: var(--space-2) var(--space-1); }
