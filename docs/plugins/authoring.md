@@ -54,7 +54,7 @@ Hello, Ada! 1 new task(s) greeted in servicepm.
   directory instead of copying it (handy while developing); `--replace`
   overwrites an installed copy.
 - `<pm home>` is `$PM_HOME`, else the directory holding the DB
-  (`~/.claude/pm` by default).
+  (`~/.servicepm` by default; `pm home status` shows it).
 - The enable record pins a digest of the plugin's files. After editing an
   installed (or linked) plugin it shows as `changed` and stops loading
   until you run `pm plugin enable NAME` again.

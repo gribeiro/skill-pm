@@ -100,7 +100,7 @@ manifest's `name`.
 
 `<pm home>` follows the rule `server.state_dir()` already uses: `$PM_HOME`
 if set, else the directory holding the DB (`db.db_path().parent`,
-`~/.claude/pm` by default). So with a test `PM_DB`, plugins live next to
+`~/.servicepm` by default; `pmtool/home.py` resolves it). So with a test `PM_DB`, plugins live next to
 the test DB. Plugin data (caches, files a plugin writes) goes in
 `<pm home>/plugin-data/<name>/`, never inside the plugin directory, so the
 plugin's digest stays stable. `api.data_dir` creates it on first use.
@@ -303,9 +303,10 @@ them) but applies to user plugins too. Built-ins are not hashed.
    database: `PM_DB` is set and names another file (compared with
    `os.path.samefile`, so a symlink or hard link to the real DB counts as
    the real DB), and pm's home (`PM_HOME`, else the DB's directory: where
-   user plugins are installed) isn't `~/.claude/pm`. The real DB is
-   `~/.claude/pm/pm.db` under both `$HOME` and the home directory from the
-   password database. So tests and temp databases can grant trust from a
+   user plugins are installed) isn't the real home. The real DB is
+   `~/.servicepm/pm.db`, the old `~/.claude/pm/pm.db`, or where `pm home
+   migrate --to` moved it (`home.default_db_paths`), under both `$HOME` and
+   the home directory from the password database. So tests and temp databases can grant trust from a
    script, and the real database can never get trust granted without a
    terminal, whatever the environment says.
 
