@@ -142,7 +142,7 @@ def cmd_show(ctx, args):
     by = _who(ctx, "show")
     from pmtool import roadmap_propose, roadmap_run
     v = rm.view(ctx.conn, ctx.project)
-    # The product owner run's state (docs/roadmap.md, section 12); the run
+    # The product owner run's state (docs/roadmap.md, section 13); the run
     # itself reads it without settling its own end.
     v["run"] = roadmap_run.state(ctx.conn, ctx.project, hint=ctx.repo,
                                  reconcile_first=by != rm.OWNER)

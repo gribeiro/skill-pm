@@ -1,5 +1,5 @@
 // PM local board: Activity feed sentence for the roadmap's product owner
-// run (pmtool/roadmap_run.py, docs/roadmap.md, section 12). The board's
+// run (pmtool/roadmap_run.py, docs/roadmap.md, section 13). The board's
 // task lists don't change with it (board: false).
 import { eventKind, feature } from "/core.js";
 

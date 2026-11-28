@@ -1,5 +1,5 @@
 """``pm roadmap propose``: start, resume or retry the roadmap's product
-owner run (:mod:`pmtool.roadmap_run`; docs/roadmap.md, section 12)::
+owner run (:mod:`pmtool.roadmap_run`; docs/roadmap.md, section 13)::
 
     pm roadmap propose [MESSAGE] [--wait SECONDS]     (you)
 

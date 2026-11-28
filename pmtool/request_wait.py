@@ -1,0 +1,231 @@
+"""``pm request wait``: block until something waits on the PM.
+
+An agent session that waits on background workers isn't running: only a
+worker finishing wakes it, so a board request could wait as long as the
+longest worker. The PM starts this command in the background whenever it
+waits (Claude Code: Bash with ``run_in_background``); the command exits as
+soon as something waits on the PM (:func:`pmtool.needs_pm.check`), and its
+exit wakes the session. ``--timeout 0`` checks once: the cheap check the
+PM runs between its own steps.
+
+Exit codes: 0 something waits (``needs_pm`` in ``--json``, one line per
+item in text); 1 nothing waited before the timeout (text: nothing with
+``--timeout 0``, else one line); 3 it stopped because its parent session
+is gone; 2 an error, as for every command.
+
+Built to be left running and forgotten:
+
+* It reads only, as ``pm status`` does: the writes it can make are the
+  heartbeat ``pm`` records for a host session at the start (on pm's real
+  database only) and noticing an assistant run that ended. Between checks
+  it holds no transaction open, and it asks SQLite's ``PRAGMA
+  data_version`` (no table read) whether anyone committed since the last
+  check; the full check runs only then, when an assistant run was live at
+  the last one (its end writes nothing until someone notices it), and at
+  least every :data:`FULL_EVERY` seconds.
+* It ends by itself: at ``--timeout`` (default :data:`DEFAULT_TIMEOUT`),
+  never later than :data:`MAX_LIFETIME` whatever ``--timeout`` says, and
+  as soon as the session that started it is gone: its parent process
+  changed (re-parented after the shell died), or one of the processes it
+  watches ended: its parent, the parent's parent, the host's own process
+  (``CLAUDE_PID`` in Claude Code) and ``--parent-pid``. It never looks for
+  other copies of itself (no ``pgrep`` on its own command line): several
+  can run at once, each ends on its own.
+
+Standard library only.
+"""
+
+import os
+import subprocess
+import time
+
+from pmtool import needs_pm
+
+DEFAULT_TIMEOUT = 1800     # seconds
+MAX_LIFETIME = 3600        # seconds: the hard cap on any one wait
+DEFAULT_INTERVAL = 20      # seconds between data_version checks
+MIN_INTERVAL = 0.05
+MAX_INTERVAL = 120         # seconds: never checks less often than this
+FULL_EVERY = 300           # seconds: a full check at least this often
+ANCESTORS = 2              # parent's parents watched, above the parent
+
+WAITING, TIMEOUT, PARENT_GONE = 0, 1, 3
+RESULTS = {WAITING: "waiting", TIMEOUT: "timeout", PARENT_GONE: "parent_gone"}
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError, ValueError):
+        return True  # exists but not ours, or can't tell: keep waiting
+    return True
+
+
+def _ppid_of(pid):
+    try:
+        out = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)],
+                             capture_output=True, text=True, timeout=5)
+        return int(out.stdout.strip() or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def watched_pids(parent_pid=None, host_pid=None, ancestors=ANCESTORS):
+    """The processes whose end ends the wait: the parent, up to
+    ``ancestors`` of its own parents (asked once, at the start; never pid
+    1), the host's pid and ``parent_pid``."""
+    pids, p = [], os.getppid()
+    for _ in range(ancestors + 1):
+        if p <= 1 or p in pids:
+            break
+        pids.append(p)
+        p = _ppid_of(p)
+    for extra in (host_pid, parent_pid):
+        if extra and extra > 1 and extra not in pids:
+            pids.append(extra)
+    return pids
+
+
+class Watch:
+    """Is the session that started the wait still there?"""
+
+    def __init__(self, pids, ppid=None):
+        self.pids = list(pids)
+        self.ppid = os.getppid() if ppid is None else ppid
+
+    def gone(self):
+        if os.getppid() != self.ppid:
+            return "the parent process %d ended" % self.ppid
+        for pid in self.pids:
+            if not _alive(pid):
+                return "process %d ended" % pid
+        return None
+
+
+def _data_version(conn):
+    try:
+        return conn.execute("PRAGMA data_version").fetchone()[0]
+    except Exception:
+        return None
+
+
+def _live_assistant(conn, project):
+    return conn.execute("SELECT 1 FROM requests WHERE project = ? AND "
+                        "status = 'working' LIMIT 1",
+                        (project,)).fetchone() is not None
+
+
+def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
+         hint=None, watch=None, max_lifetime=MAX_LIFETIME,
+         clock=time.monotonic, sleep=time.sleep):
+    """Check until something waits on the PM, the timeout passes or the
+    watched session is gone: ``{result, code, needs_pm, waited_seconds,
+    checks, timeout, capped, why}``."""
+    capped = timeout > max_lifetime
+    timeout = max(0.0, min(float(timeout), float(max_lifetime)))
+    interval = min(MAX_INTERVAL, max(MIN_INTERVAL, float(interval)))
+    start = clock()
+    checks, last_full, version, live = 0, None, None, False
+    n = {"count": 0}
+    why = None
+    while True:
+        now = clock()
+        v = _data_version(conn)
+        if last_full is None or v != version or live or v is None or \
+                now - last_full >= FULL_EVERY:
+            n = needs_pm.check(conn, project, hint=hint)
+            checks += 1
+            last_full, version = now, v
+            live = _live_assistant(conn, project)
+            if n["count"]:
+                code = WAITING
+                break
+        if now - start >= timeout:
+            code = TIMEOUT
+            break
+        why = watch.gone() if watch is not None else None
+        if why:
+            code = PARENT_GONE
+            break
+        sleep(min(interval, max(0.0, timeout - (clock() - start))) or
+              MIN_INTERVAL)
+    out = {"result": RESULTS[code], "code": code,
+           "waited_seconds": round(clock() - start, 1), "checks": checks,
+           "timeout": timeout, "capped": capped, "why": why}
+    if code == WAITING:
+        out["needs_pm"] = n
+    return out
+
+
+def fmt(out, project):
+    """Text: one line per waiting item, oldest first; nothing for a
+    ``--timeout 0`` check that found nothing."""
+    if out["code"] == WAITING:
+        n = out["needs_pm"]
+        lines = []
+        for r in n["requests"]:
+            what = ("goal to plan as a sprint: %s" % r["goal"]
+                    if r.get("goal") else r["reason"])
+            lines.append("request #%d waiting %d min: %s\n    %s" % (
+                r["id"], r["minutes"], what, " ".join(r["body"].split())))
+        for t in n["from_user"]:
+            lines.append("task %s filed for the user, in no sprint: %s"
+                         % (t["slug"], t["title"]))
+        for g in n["roadmap_to_plan"]:
+            lines.append("roadmap goal to plan: %s" % (
+                g.get("title", g) if isinstance(g, dict) else g))
+        lines.append("Reply or ack each request now (pm request reply|ack "
+                     "ID), then run pm request wait again.")
+        return "\n".join(lines)
+    if out["code"] == PARENT_GONE:
+        return "stopped waiting: %s" % out["why"]
+    if not out["timeout"]:
+        return ""
+    return ("nothing waiting on the PM in %s after %ds%s" % (
+        project, int(out["timeout"]),
+        " (the most one wait lasts)" if out["capped"] else ""))
+
+
+def cmd_wait(ctx, args):
+    ctx.require_project()
+    if args.timeout < 0:
+        raise ValueError("--timeout must be 0 or more seconds")
+    if args.interval <= 0:
+        raise ValueError("--interval must be more than 0 seconds")
+    from pmtool import hosts
+    watch = None
+    if args.timeout > 0:
+        watch = Watch(watched_pids(args.parent_pid, hosts.detect()["pid"]))
+        if args.parent_pid and not _alive(args.parent_pid):
+            raise ValueError("--parent-pid %d names no process"
+                             % args.parent_pid)
+    out = wait(ctx.conn, ctx.project, timeout=args.timeout,
+               interval=args.interval, hint=ctx.repo, watch=watch)
+    if out["code"] != PARENT_GONE and \
+            needs_pm.for_pm(ctx.conn, ctx.project) == "pm":
+        needs_pm.pm_checked(ctx.conn, ctx.project,
+                            out.get("needs_pm") or {"count": 0})
+    ctx.exit_code = out["code"]
+    return dict(out, project=ctx.project), fmt(out, ctx.project)
+
+
+def add_parser(rsub, add_command):
+    """``pm request wait``'s parser (called from request_cli.register)."""
+    w = add_command(rsub, "wait", cmd_wait,
+                    "wait until something waits on the PM (exit 0), the "
+                    "timeout passes (1) or the session is gone (3)")
+    w.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
+                   metavar="SECONDS",
+                   help="give up after this long (default %d, at most %d; "
+                        "0: check once)" % (DEFAULT_TIMEOUT, MAX_LIFETIME))
+    w.add_argument("--interval", type=float, default=DEFAULT_INTERVAL,
+                   metavar="SECONDS",
+                   help="seconds between checks (default %d, at most %d)"
+                        % (DEFAULT_INTERVAL, MAX_INTERVAL))
+    w.add_argument("--parent-pid", dest="parent_pid", type=int, default=None,
+                   metavar="PID",
+                   help="also stop when this process ends (the parent "
+                        "process and the host's own are watched anyway)")
+    return w

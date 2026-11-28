@@ -7,8 +7,10 @@ keeping. A sprint a goal request's plan points at (the PM planned the goal
 into it: :mod:`pmtool.request_goal`) is refused unless ``force``; the plan
 then keeps the sprint's name and shows it as deleted. The delete logs a
 ``sprint_delete`` event ``{sprint, goal, position, plans}`` (``plans``: the
-ids of the requests whose plan named it). Standard library only; no
-migration.
+ids of the requests whose plan named it; ``roadmap``: the ids of the
+roadmap items that were planned into it, which go back to ``approved`` in
+the same transaction, :func:`pmtool.roadmap.unplan_sprint`). Standard
+library only; no migration.
 
 What else names the sprint (leftovers-s15):
 
@@ -107,8 +109,8 @@ def _move_snoozes(conn, project, name, by):
 
 def delete_sprint(conn, project, name, force=False, plans_ok=(), by="pm"):
     """Delete the empty planned sprint ``name``; returns ``{sprint, goal,
-    plans, views, snoozes}`` (see the module docstring). KeyError: no such
-    sprint; ValueError: not planned, not empty, or a request's plan names
+    plans, views, snoozes, roadmap}`` (see the module docstring).
+    KeyError: no such sprint; ValueError: not planned, not empty, or a request's plan names
     it (``force``: delete anyway; ``plans_ok``: request ids whose plan may
     name it). ``by``: who deleted it, for the triage events."""
     clean = " ".join(str(name or "").split())
@@ -131,9 +133,13 @@ def delete_sprint(conn, project, name, force=False, plans_ok=(), by="pm"):
     data = {"sprint": s["name"], "goal": s["goal"] or "",
             "position": s["position"], "plans": plans}
     named = views_naming(conn, project, s["name"])
+    from pmtool import roadmap
     with conn:
         conn.execute("DELETE FROM sprints WHERE id = ?", (s["id"],))
+        items = roadmap.unplan_sprint(conn, project, s["name"],
+                                      by="you" if by == "you" else "pm")
+        data["roadmap"] = [i["id"] for i in items]
         db._log(conn, project, "sprint_delete", None, data)
         snoozes = _move_snoozes(conn, project, s["name"], by)
     return {"sprint": s["name"], "goal": s["goal"] or "", "plans": plans,
-            "views": named, "snoozes": snoozes}
+            "views": named, "snoozes": snoozes, "roadmap": data["roadmap"]}

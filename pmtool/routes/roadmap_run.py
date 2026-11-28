@@ -1,6 +1,6 @@
 """``POST /api/roadmap/<project>/run``: start, resume or retry the
 roadmap's product owner run from the board (:mod:`pmtool.roadmap_run`;
-docs/roadmap.md, section 12). The board writes as you: a message or
+docs/roadmap.md, section 13). The board writes as you: a message or
 answers in the body are stored as typed and said first."""
 
 from pmtool import db, roadmap as rm, roadmap_run, text_mask

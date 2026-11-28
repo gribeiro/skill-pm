@@ -1,4 +1,4 @@
-"""The roadmap's product owner run (docs/roadmap.md, section 12).
+"""The roadmap's product owner run (docs/roadmap.md, section 13).
 
 A headless ``claude -p`` session that reads the vision and the project
 and proposes a goal per future sprint, in a dialogue with the user. It is

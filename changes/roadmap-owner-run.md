@@ -8,4 +8,4 @@
   files sprints and tasks. One run at a time; a failed run shows its
   error (`run` in `GET /api/roadmap/<project>`) and can be retried. Uses
   the request assistant's settings (no cost cap by default).
-  Contract: docs/roadmap.md, section 12.
+  Contract: docs/roadmap.md, section 13.

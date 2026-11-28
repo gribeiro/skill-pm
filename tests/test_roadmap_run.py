@@ -1,5 +1,5 @@
 """The roadmap's product owner run (roadmap-owner-run; pmtool/roadmap_run.py,
-roadmap_run_cli.py, routes/roadmap_run.py, docs/roadmap.md section 12).
+roadmap_propose.py, routes/roadmap_run.py, docs/roadmap.md section 13).
 
 No real claude session is ever started: ``PM_CLAUDE_BIN`` points at a copy
 of tests/fake_owner.py named ``claude``, which makes the ``pm roadmap``
