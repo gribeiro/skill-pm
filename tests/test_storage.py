@@ -710,7 +710,7 @@ class TestFeedSentences(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout), [
             "The PM commented on X: Looks good",
-            "S1 update: at-risk",
+            "S1 update: At risk",  # a word, not the stored value (leftovers-s15-fix-round)
             "Favourited X",
             "Preference board.density set",
             "Inbox item unsnoozed",
