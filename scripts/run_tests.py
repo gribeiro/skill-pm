@@ -46,6 +46,17 @@ TESTS = ROOT / "tests"
 TIMES = Path(tempfile.gettempdir()) / "claude-pm-test-times.json"
 FLAKY_LOG = TIMES.with_name("claude-pm-flaky.log")
 UNIT_TIMEOUT = 900
+# A unit of several modules (``--serial`` runs every module in one unit,
+# and named modules share one) gets this much per module on top: a loaded
+# machine took more than 900 s for the whole serial suite.
+PER_MODULE_TIMEOUT = 120
+
+
+def unit_timeout(names):
+    """Seconds a unit running ``names`` may take: UNIT_TIMEOUT for one
+    module, PER_MODULE_TIMEOUT per module when that is more."""
+    modules = {n.split(".")[0] for n in names}
+    return max(UNIT_TIMEOUT, PER_MODULE_TIMEOUT * len(modules))
 
 
 def setup_path():
@@ -232,13 +243,14 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
                PM_DB=str(work / "pm.db"), PM_HOME=str(work / "home"))
     cmd = [sys.executable, str(Path(__file__).resolve()), "--child", str(out),
            "--verbosity", str(verbosity), *names]
+    timeout = unit_timeout(names)
     t0 = time.monotonic()
     forked = None if live or _FORK is None else _FORK.run(
-        cmd[1:], str(work), env, str(work / "output.log"))
+        cmd[1:], str(work), env, str(work / "output.log"), timeout)
     if forked is not None:
         output, rc = forked
     else:
-        output, rc = _spawn_unit(cmd, work, env, live)
+        output, rc = _spawn_unit(cmd, work, env, live, timeout)
     elapsed = time.monotonic() - t0
     data = None
     try:
@@ -256,11 +268,11 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
     return label, data, output
 
 
-def _spawn_unit(cmd, work, env, live):
+def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):
     """Run the child command ``cmd`` as a new process: (output, rc)."""
     try:
         pipe = None if live else subprocess.PIPE
-        proc = subprocess.run(cmd, cwd=str(work), env=env, timeout=UNIT_TIMEOUT,
+        proc = subprocess.run(cmd, cwd=str(work), env=env, timeout=timeout,
                               stdout=pipe,
                               stderr=None if live else subprocess.STDOUT,
                               text=True, errors="replace",
@@ -268,7 +280,7 @@ def _spawn_unit(cmd, work, env, live):
         return proc.stdout or "", proc.returncode
     except subprocess.TimeoutExpired as e:
         output = (e.stdout or "") if isinstance(e.stdout, str) else ""
-        return output + f"\n[run_tests] timed out after {UNIT_TIMEOUT}s", -1
+        return output + f"\n[run_tests] timed out after {timeout}s", -1
 
 
 # --- fork server -----------------------------------------------------------
@@ -355,7 +367,7 @@ class ForkServer:
         except (OSError, ValueError):
             return False
 
-    def run(self, argv, cwd, env, log):
+    def run(self, argv, cwd, env, log, timeout=UNIT_TIMEOUT):
         """Run the child command line ``argv`` (run_tests.py's own
         arguments) forked from the server: (output, rc), or None if the
         server isn't available (the caller spawns the child instead)."""
@@ -372,7 +384,7 @@ class ForkServer:
             with self.lock:
                 self.waiting.pop(uid, None)
             return None
-        timed_out = not w[0].wait(UNIT_TIMEOUT)
+        timed_out = not w[0].wait(timeout)
         if timed_out:
             with self.lock:
                 self._send({"kill": uid})
@@ -387,7 +399,7 @@ class ForkServer:
         except OSError:
             output = ""
         if timed_out:
-            return output + f"\n[run_tests] timed out after {UNIT_TIMEOUT}s", -1
+            return output + f"\n[run_tests] timed out after {timeout}s", -1
         return output, w[1]
 
     def close(self):

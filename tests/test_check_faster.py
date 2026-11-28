@@ -222,5 +222,33 @@ class SameTests(unittest.TestCase):
                       "suite", ids)
 
 
+class SerialTimeout(unittest.TestCase):
+    """A unit's timeout grows with its modules: ``--serial`` (every module
+    in one unit) on a loaded machine took more than the fixed 900 s."""
+
+    def test_scales_with_the_number_of_modules(self):
+        self.assertEqual(rt.unit_timeout(["test_cli"]), rt.UNIT_TIMEOUT)
+        self.assertEqual(rt.unit_timeout(["test_cli.A", "test_cli.B"]),
+                         rt.UNIT_TIMEOUT)
+        mods = rt.test_modules()
+        self.assertEqual(rt.unit_timeout(mods),
+                         rt.PER_MODULE_TIMEOUT * len(mods))
+        self.assertGreater(rt.unit_timeout(mods), 3 * rt.UNIT_TIMEOUT)
+
+    def test_serial_unit_gets_the_scaled_timeout(self):
+        seen = []
+
+        def spawn(cmd, work, env, live, timeout):
+            seen.append(timeout)
+            return "", 0
+        mods = rt.test_modules()
+        with mock.patch.object(rt, "_spawn_unit", spawn), \
+                mock.patch.object(rt, "_FORK", None):
+            base = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, base, True)
+            rt.run_unit(mods, 1, base, "all", live=True)
+        self.assertEqual(seen, [rt.PER_MODULE_TIMEOUT * len(mods)])
+
+
 if __name__ == "__main__":
     unittest.main()
