@@ -18,11 +18,13 @@ var data = null, forProject = null, drawn = null, busy = false;
 var confirmN = null, rowError = {}, form = null; // form: {n (null = adding), nodes}
 var wasShown = false;
 
+// While a write is in flight a click does nothing (the buttons stay
+// enabled, so the focused one keeps focus).
 function btn(label, key, run, cls) {
   var b = el("button", cls || null, label);
   b.type = "button";
   if (key) b.dataset.k = key;
-  b.addEventListener("click", run);
+  b.addEventListener("click", function (e) { if (!busy) run(e); });
   return b;
 }
 
@@ -87,14 +89,12 @@ function ruleRow(r, count) {
   var n = r.rule;
   var up = btn("Move up", "up:" + r.id, function () { move(n, -1); });
   var down = btn("Move down", "down:" + r.id, function () { move(n, 1); });
-  up.disabled = n === 1 || busy;
-  down.disabled = n === count || busy;
+  up.disabled = n === 1;
+  down.disabled = n === count;
   acts.append(up, down, btn("Edit", "edit:" + r.id, function () { openForm(r); }));
   if (confirmN !== r.id) acts.append(btn("Remove", "remove:" + r.id, function () { confirmN = r.id; draw(); }, "danger"));
-  acts.querySelectorAll("button").forEach(function (b) {
-    if (busy) b.disabled = true;
-    b.setAttribute("aria-describedby", text.id);
-  });
+  acts.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-describedby", text.id); });
+  li.setAttribute("aria-busy", busy ? "true" : "false");
   li.append(acts);
   if (confirmN === r.id) {
     var c = el("div", "model-confirm route-confirm");
@@ -133,13 +133,13 @@ function draw() {
     : [el("li", "muted route-empty", "No rules yet: every task runs on the default below.")]);
   defEl.hidden = none || !data;
   defEl.textContent = data ? "Then: the squad's worker model for a task in a squad, else the project's (" + data.default + ")." : "";
-  addBtn.disabled = busy || (data && rules.length >= data.max_rules);
+  addBtn.disabled = !!(data && rules.length >= data.max_rules);
   if (k) {
     var q = function (key) { return listEl.querySelector('[data-k="' + key.replace(/["\\]/g, "\\$&") + '"]'); };
     var id = k.replace(/^[a-z]+:/, "");
     var target = q(k) || (/^remove:/.test(k) && q("no:" + id)) || (/^(yes|no):/.test(k) && q("remove:" + id)) || q("edit:" + id);
-    if (target && !target.disabled) target.focus({ preventScroll: true });
-    else if (target) target.closest("li").querySelector("button:not([disabled])").focus({ preventScroll: true });
+    if (target && target.disabled) target = target.closest("li").querySelector("button:not([disabled])");
+    if (target) target.focus({ preventScroll: true });
   }
 }
 

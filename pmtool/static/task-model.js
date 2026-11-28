@@ -147,7 +147,9 @@ export function renderRoute() {
   // Another task: clear what the last one said; the same task keeps its
   // line until the new answer comes (no flicker).
   if (!route || JSON.parse(route.key)[0] !== t.id) show(null);
-  if (asked === key) return;
+  // An edit of this task still on its way: asking now could get the old
+  // answer (write() asks again once it is saved).
+  if (asked === key || state.pending[t.id]) return;
   asked = key;
   api("GET", "/api/route/" + enc(t.project) + "/" + enc(t.slug)).then(function (data) {
     if (asked === key) asked = null;
