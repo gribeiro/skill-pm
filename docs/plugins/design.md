@@ -288,12 +288,15 @@ them) but applies to user plugins too. Built-ins are not hashed.
 
 `pmtool/plugin_trust.py`, `trust_problem()`, in this order:
 
-1. `CLAUDECODE` set: refused (a Claude Code session is running pm).
+1. A host agent marker set (`plugin_trust.HOST_AGENT_ENVS`: `CLAUDECODE`,
+   `ANTIGRAVITY_AGENT` or `CODEX_THREAD_ID`): refused (a Claude Code,
+   Antigravity or Codex session is running pm). Secret masking reads the
+   same markers (`plugin_trust.AGENT_ENVS`, `text_mask.agent_env`).
 2. `PM_AGENT` set: refused. `squad_runtime.lead_env` puts `PM_AGENT=1`
    into the environment of every agent process pm starts (squad leads,
    `pm worker` runs, the request assistant: all three build their env
    with it), and their children inherit it. It exists because those
-   environments drop `CLAUDECODE` (so the child isn't mistaken for the
+   environments drop the host markers (so the child isn't mistaken for the
    parent Claude session), which left "no terminal" as the only signal.
 3. Otherwise stdin **and** stdout must both be terminals.
    `PM_PLUGIN_TRUST=1` skips this step only when pm is not using the real
@@ -374,7 +377,8 @@ determined local process running as the user, which can:
   trust-gated settings are ordinary rows), or edit a plugin's files and
   re-pin nothing (the digest check catches that one: the plugin stops
   mounting until re-enabled);
-- unset `PM_AGENT` and `CLAUDECODE` (which is why step 3 exists);
+- unset `PM_AGENT` and the host markers (`CLAUDECODE`,
+  `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID`), which is why step 3 exists;
 - give `pm` a pseudo-terminal (`script -q /dev/null pm plugin enable X`
   makes stdin and stdout terminals), or edit `~/.zshrc` and wait;
 - edit pm's own code.
@@ -978,10 +982,11 @@ pm plugin doctor [--log]
   `PM_NO_PLUGINS=1` it only resolves, without importing anything.
 - Trust gate (rule 4, open question 9: trust is granted by the user
   only): `add` and `enable` (and the bridge's `pm hooks add`) refuse when
-  `CLAUDECODE` or `PM_AGENT` is set, or stdin or stdout is not a terminal.
-  There is no flag to skip it. `PM_PLUGIN_TRUST=1` skips the terminal
-  check only on a non-default `PM_DB` (tests, temp databases); it never
-  overrides `CLAUDECODE` or `PM_AGENT` (`plugin_trust.trust_problem`,
+  `CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID` or `PM_AGENT` is
+  set, or stdin or stdout is not a terminal. There is no flag to skip it.
+  `PM_PLUGIN_TRUST=1` skips the terminal check only on a non-default
+  `PM_DB` (tests, temp databases); it never overrides those markers
+  (`plugin_trust.trust_problem`,
   section 5). `enable` also moves the plugin's trust-gated settings from
   their old keys and says so.
 - `pm plugin ...` never mounts plugins (`cli._mount_plugins` skips it), so

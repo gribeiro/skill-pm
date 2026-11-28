@@ -400,6 +400,31 @@ class TestWorkerLaunch(WorkerCase):
         self.assertEqual(self.brief_text(d).count(kb_brief.HEADING), 1)
         self.assertEqual(d["kb_chars"], 0)
 
+    def test_failed_launch_logs_no_brief(self):
+        # The runner's executable is missing: the launch is refused before
+        # the brief is built, so no kb_brief event (leftovers-s15-b).
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        add_entry(conn, "merge-lock", link="t1")
+        self.pm("model", "add", "gone", "--provider", "command",
+                "--model-id", "gone", "--runner", "command", "--option",
+                "command=" + json.dumps([os.path.join(self.tmp, "no-such-runner"),
+                                         "{brief_file}"]))
+        _, err = self.pfail("worker", "launch", "t1", "--brief", self.brief,
+                            "--model", "gone")
+        self.assertIn("runner executable", err)
+        self.assertIn("not found on PATH", err)
+        self.assertEqual(self.events("kb_brief"), [])
+        # The dry run still reports the brief's size and logs nothing.
+        d = self.pj("worker", "launch", "t1", "--brief", self.brief,
+                    "--model", "gone", "--dry-run")
+        self.assertFalse(d["exe_found"])
+        self.assertGreater(d["kb_chars"], 0)
+        self.assertEqual(self.events("kb_brief"), [])
+        # A launch that passes the checks logs one.
+        self.launch()
+        self.assertEqual(len(self.events("kb_brief")), 1)
+
     def test_nothing_when_off_or_empty(self):
         d = self.launch()
         self.assertNotIn("Knowledge base", self.brief_text(d))
@@ -468,6 +493,14 @@ class TestQABrief(QATestCase):
         self.assertIn("--author qa", detail)
         kb_part = detail[detail.index(kb_brief.HEADING):]
         self.assertLessEqual(len(kb_part), kb_brief.CAPS["qa"])
+        # Frozen into the task: the heading says it is a snapshot, from
+        # when, and how to get the current state (leftovers-s15-b).
+        head = kb_part.splitlines()[0]
+        self.assertEqual(head, "%s: a snapshot from %s, when Sprint 1 closed"
+                         % (kb_brief.HEADING, db.now()[:10]))
+        self.assertIn("For the knowledge base as it is now, run `pm kb brief "
+                      "--task %s --for qa`." % d["qa"]["task"], kb_part)
+        self.assertEqual(detail.count(kb_brief.HEADING), 1)
 
     def test_no_section_when_empty(self):
         self.ok("-p", "demo", "project", "set", "--qa")

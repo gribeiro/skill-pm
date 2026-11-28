@@ -57,7 +57,13 @@ class TestWiring(unittest.TestCase):
         self.assertIn('var head = $("ask-head");', js)
         self.assertIn("head.hidden = btn.hidden", js)
         self.assertIn("paintAsk(head, n);", js)
-        self.assertIn('"Ask the PM" + (n ? ", " + n + " request" + (n === 1 ? "" : "s") + " need you" : "")', js)
+        self.assertIn('"Ask the PM" + (n ? ", " + needYou(n, "request") : "")', js)
+        self.assertIn('"Requests" + (n ? ", " + needYou(n) : "")', js)
+
+    def test_requests_focus_returns_to_ask_head(self):
+        js = code_only(read("simple-view.js"))
+        self.assertIn('var STAND_IN = { "requests-toggle": "ask-head" };', js)
+        self.assertIn("return shown(stand) ? stand : buttons.filter(shown)[0] || null;", js)
 
     def test_stylesheet(self):
         css = code_only(read(CSS_FILE))
@@ -93,6 +99,8 @@ FAKE_REQUESTS = """(() => { if (!window.__realFetch) window.__realFetch = window
       older: { count: 2, need_you: 2 } }), { headers: { 'Content-Type': 'application/json' } }));
     return window.__realFetch(u, o); };
   return import('/core.js').then(m => { m.ui.refreshRequests(); return 1; }); })()"""
+
+FAKE_ONE = FAKE_REQUESTS.replace("need_you: 2", "need_you: 0").replace("count: 2", "count: 0")
 
 
 def shown(b, sel):
@@ -189,6 +197,43 @@ class TestAskButtonInChrome(unittest.TestCase):
         self.assertEqual(b.js("document.querySelectorAll('#ask-head').length"), 1)
         b.js("window.fetch = window.__realFetch, 1")
 
+    def test_one_request_needs_you(self):
+        b = self.b
+        self.load(390, touch=True, on=False)
+        names = b.js("""import('/requests.js').then(m => [m.needYou(1), m.needYou(2), m.needYou(1, 'request'),
+          m.needYou(3, 'request')])""")
+        self.assertEqual(names, ["1 needs you", "2 need you", "1 request needs you", "3 requests need you"])
+        b.js(FAKE_ONE)
+        # The floating button on a phone...
+        b.wait("document.getElementById('new-task-fab').getAttribute('aria-label') === 'Ask the PM, 1 request needs you'")
+        # ... and the header's in Simple view.
+        self.load(1024)
+        b.js(FAKE_ONE)
+        b.wait("document.getElementById('ask-head').getAttribute('aria-label') === 'Ask the PM, 1 request needs you'")
+        self.assertIn("Requests, 1 needs you", b.js("document.getElementById('requests-toggle').getAttribute('aria-label')"))
+        b.js("window.fetch = window.__realFetch, 1")
+
+    def test_requests_panel_gives_focus_back_to_ask_head(self):
+        b = self.b
+        for w, back in ((1024, "ask-head"), (1440, "ask-head")):
+            with self.subTest(width=w):
+                self.load(w)
+                self.assertFalse(shown(b, "#requests-toggle"))
+                b.js("document.getElementById('cmdk-open').click(), 1")
+                b.wait("document.getElementById('cmdk').open")
+                b.js("(() => { const q = document.getElementById('cmdk-q'); q.value = 'show requests';"
+                     " q.dispatchEvent(new Event('input')); return 1; })()")
+                b.wait("document.getElementById('cmdk-list').textContent.includes('Show requests to the PM')")
+                b.key("Enter")
+                b.wait("!document.getElementById('requests-panel').hidden")
+                b.key("Escape")
+                b.wait("document.getElementById('requests-panel').hidden")
+                self.assertEqual(b.js("document.activeElement.id"), back)
+        # With Simple view off the Requests button is the anchor, as before.
+        self.load(1440, on=False)
+        self.assertEqual(b.js("import('/simple-view.js').then(m => m.anchorFor(document.getElementById('requests-toggle')).id)"),
+                         "requests-toggle")
+
     def test_phone_keeps_the_floating_button(self):
         b = self.b
         self.load(390, touch=True)
@@ -253,12 +298,16 @@ class TestOneRowWithSimpleViewInChrome(unittest.TestCase):
 
     def test_one_row(self):
         b = self.b
-        # The seams of the header's width steps (WIDTHS has every one from
-        # 641 to 1023; these are its ends and the tightest in between).
-        widths = (641, 660, 700, 767, 768, 800, 1023, 1024, 1279, 1280, 1439, 1440, 1600)
-        for touch in (False, True):
+        # Each side of the header's width steps (768, 1024, 1280), its
+        # narrowest width (641) and the two desktop widths. Touch (44 px
+        # targets) is the tightest case, so it gets every page; with a
+        # mouse, the board and the long-named squad's page (the widest
+        # header) are enough. 72 loads instead of 156 (about 270 s).
+        widths = (641, 767, 768, 1023, 1024, 1279, 1280, 1440, 1600)
+        mouse_pages = ("/", "/squad/" + LONG_SQUAD)
+        for touch in (True, False):
             for w in widths:
-                for path in PAGES:
+                for path in (PAGES if touch else mouse_pages):
                     with self.subTest(touch=touch, width=w, path=path):
                         self.load(w, path, touch)
                         self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})

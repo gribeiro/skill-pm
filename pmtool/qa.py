@@ -199,11 +199,14 @@ def build_brief(sprint, delivered, carried, squad_name, base):
     return text
 
 
-def kb_section(conn, project, sprint, delivered, detail):
+def kb_section(conn, project, sprint, delivered, detail, task=None):
     """``detail`` with the knowledge base's brief for the delivered tasks
     appended (matched on their links, labels, titles and done definitions;
     at most ``kb_brief.CAPS["qa"]`` characters), or as it is when the
-    knowledge base is off or empty."""
+    knowledge base is off or empty. It is frozen into the QA task's detail,
+    so its heading says it is a snapshot (today's date, ``sprint``'s name)
+    and points QA (``task``: the QA task's slug) at ``pm kb brief`` for the
+    current state."""
     from pmtool import kb_brief
     labels = []
     for d in delivered:
@@ -213,8 +216,19 @@ def kb_section(conn, project, sprint, delivered, detail):
         tasks=[d["slug"] for d in delivered], labels=labels,
         text="\n".join("%s\n%s" % (d["title"], d["done_definition"])
                        for d in delivered))
-    return kb_brief.inject(detail, kb_brief.for_prompt(conn, project, "qa",
-                                                        ctx=kctx))
+    head = "%s: a snapshot from %s, when %s closed" % (
+        kb_brief.HEADING, db.now()[:10],
+        (sprint or {}).get("name") or "the sprint")
+    note = ("This section was copied into the task when it was created and "
+            "doesn't change. For the knowledge base as it is now, run `pm kb "
+            "brief --task %s --for qa`." % (task or "SLUG"))
+    extra = len(head) - len(kb_brief.HEADING) + len(note) + 2
+    knowledge = kb_brief.for_prompt(conn, project, "qa", ctx=kctx,
+                                    max_chars=kb_brief.CAPS["qa"] - extra)
+    if knowledge:
+        knowledge = knowledge.replace(kb_brief.HEADING,
+                                      head + "\n\n" + note, 1)
+    return kb_brief.inject(detail, knowledge)
 
 
 # ---------------------------------------------------------------- close
@@ -301,7 +315,7 @@ def plan_after_close(conn, project, sprint_name, base=None):
     detail = build_brief(s, delivered,
                          (s.get("retro") or {}).get("carried") or [],
                          sq["name"], base)
-    detail = kb_section(conn, project, s, delivered, detail)
+    detail = kb_section(conn, project, s, delivered, detail, task=slug)
     db.add_task(conn, project, slug, "QA of %s" % s["name"], detail=detail,
                 priority="P1", sprint=nxt["name"], squad=sq["name"],
                 labels=[LABEL])

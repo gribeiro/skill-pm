@@ -10,8 +10,8 @@ plugin can always be listed, disabled and removed.
 Trust gate (design 5, rule 4; open question 9: trust is granted by the
 user only): ``add`` and ``enable`` make pm run new code as the user, so
 they refuse unless the user runs them at a terminal
-(:func:`pmtool.plugin_trust.trust_problem`: never with ``CLAUDECODE`` or
-``PM_AGENT`` set; stdin and stdout must be terminals; ``PM_PLUGIN_TRUST=1``
+(:func:`pmtool.plugin_trust.trust_problem`: never with ``CLAUDECODE``,
+``ANTIGRAVITY_AGENT``, ``CODEX_THREAD_ID`` or ``PM_AGENT`` set; stdin and stdout must be terminals; ``PM_PLUGIN_TRUST=1``
 skips the terminal check only on a non-default ``PM_DB``). There is no
 flag to skip it. ``enable`` also moves the plugin's trust-gated settings
 from their old ``plugin.<name>.<key>`` prefs (``plugin_trust.migrate_settings``).
