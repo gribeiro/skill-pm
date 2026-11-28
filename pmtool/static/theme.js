@@ -1,9 +1,9 @@
-// PM local board: the System / Light / Dark theme switch. A classic script
+// PM local board: the System / Light / Dark mode switch. A classic script
 // loaded in <head> before app.css, so the saved choice is on <html> before
-// the first paint (no flash of the other theme). data-theme="light"|"dark"
-// pins the theme (app.css sets color-scheme from it and every token is a
+// the first paint (no flash of the other mode). data-theme="light"|"dark"
+// pins the mode (app.css sets color-scheme from it and every token is a
 // light-dark() pair); no attribute means follow the OS.
-// The theme is per device: a pick here is kept in this browser's
+// The mode is per device: a pick here is kept in this browser's
 // localStorage ("pm-theme"; for this page only when storage is blocked).
 // theme-pref.js also saves each pick as the pref "board.theme", which a
 // browser that has no pick of its own follows: before the first paint from
@@ -112,7 +112,7 @@
   }
 
   // For theme-pref.js and theme-name.js: this device's own picks, the
-  // shared defaults, and the theme switch.
+  // shared defaults, and the mode switch.
   window.pmTheme = {
     own: own,
     current: load,

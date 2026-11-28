@@ -15,7 +15,7 @@ def register(sub):
                         "start a headless worker on a task in its worktree")
     l.add_argument("slug")
     l.add_argument("--model", help="registered model (default: the "
-                                   "project's worker_model)")
+                                   "task's routed model, see pm route SLUG)")
     l.add_argument("--runner", choices=[k for k in wr.KINDS if k != "agent"],
                    help="override the model's runner kind")
     l.add_argument("--brief", metavar="FILE",

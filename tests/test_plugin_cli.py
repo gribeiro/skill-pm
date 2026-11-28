@@ -514,13 +514,34 @@ class TrustGateTest(PluginCLITestCase):
                 self.tty(False):
             self.pmj("add", self.source("other"), rc=2)  # only "1" counts
 
-    def test_disable_list_doctor_always_work(self):
+    def test_list_info_doctor_always_work(self):
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), self.tty(False):
             self.pmj("list")
             self.pmj("info", "greet")
-            self.pmj("disable", "greet")
             self.pmj("doctor")
+
+    def test_disable_and_remove_are_the_users(self):
+        # Turning a plugin off is the user's choice too (qa-bug-kb-agent-
+        # can-turn-kb-off): every agent marker is refused, with or without
+        # a terminal; the user needs no terminal.
+        for var in plugin_trust.AGENT_ENVS:
+            for tty in (False, True):
+                with self.subTest(var=var, tty=tty), \
+                        mock.patch.dict(os.environ, {var: "1"}), self.tty(tty):
+                    for action in ("disable", "remove"):
+                        err = self.pmj(action, "greet", rc=2)["error"]
+                        self.assertIn("`pm plugin %s` is the user's action"
+                                      % action, err)
+                        self.assertIn("%s is set" % var, err)
+                    err = self.pmj("disable", "kb", "--this-project",
+                                   rc=2)["error"]
+                    self.assertIn("Ask the user to run `pm plugin disable "
+                                  "kb`", err)
+        self.assertTrue(os.path.isdir(os.path.join(self.user, "greet")))
+        with self.tty(False):
+            self.pmj("disable", "greet")
             self.pmj("remove", "greet")
+        self.assertFalse(os.path.exists(os.path.join(self.user, "greet")))
 
 
 class MountTest(PluginCLITestCase):

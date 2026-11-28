@@ -132,9 +132,20 @@ pm kb outcome flaky-merge-lock 2 worked --correct --author pm \
 
 `--correct` adds a new outcome and keeps the first one. With the same
 status it reads "Confirmed outcome"; with a different status it reads
-"Corrected outcome". An agent can claim any role, so the label is a guide
-for the reader, not a guarantee. `pm run finish` and `pm merge` remind
-(they never refuse) when the task's attempts have no outcome.
+"Corrected outcome". `pm kb show`, the briefs and the board's Knowledge
+page use the same words. `pm run finish` and `pm merge` remind (they
+never refuse) when the task's attempts have no outcome.
+
+`--author pm`, `lead` and `qa` come from who is running the command, not
+from the flag: pm refuses them for a `pm worker` run (a worker never
+reviews its own work; the QA task's run may write as `qa`), for the
+request assistant, for a host's sub-agent, for a squad lead other than as
+`lead`, and for a host session that doesn't hold the PM role (`pm pm
+status`). You (no agent marker) may write as any of them. On a test or
+temp database, where pm keeps no PM role, every Claude Code, Codex or
+Antigravity session counts as the PM. The full table is in `design.md`,
+section 7, "Who checked it". The label is still a guide for the reader:
+the line under each outcome says who wrote it, where and for which task.
 
 ## Masking
 
@@ -158,6 +169,10 @@ The knowledge base is the built-in plugin `kb`, on by default.
 - `pm plugin disable kb` turns it off everywhere.
 - `pm plugin enable kb` in a terminal, or the Settings toggle on the
   board, turns it back on.
+
+Only you turn it on or off: an agent's `pm plugin disable kb` is refused
+("`pm plugin disable` is the user's action: ..."), since turning it off
+would hide the recorded failures from every later brief.
 
 While it is off, every `pm kb` command says "the knowledge base is off"
 and exits 2. Nothing is injected into briefs, and the board page and link

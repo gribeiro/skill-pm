@@ -96,6 +96,7 @@ def cmd_pm_claim(ctx, args):
     res["project"] = ctx.project
     if not res["won"]:
         ctx.exit_code = 1
+        hosts.shorten(res)  # a refused session isn't the PM: no full id
         return res, (
             "not the PM: %s. Work as a worker or observer, or tell the user"
             " (they choose the PM: Settings > Project > Preferred PM, or "
@@ -152,6 +153,11 @@ def cmd_host_list(ctx, args):
     data = {"project": ctx.project, "sessions": rows,
             "connected_minutes": cfg["connected_minutes"],
             "active": hosts.active()}
+    you = hosts.whoami(hosts.get_role(ctx.conn, ctx.project),
+                       hosts.detect_in(ctx.conn, ctx.project))
+    if not hosts.sees_full_ids(you):
+        hosts.shorten(data)
+        rows = data["sessions"]
     if not rows:
         return data, "no host sessions %s in %s" % (
             "recorded" if args.all else
@@ -178,8 +184,9 @@ def register(sub):
     r = cli.add_command(psub, "release", cmd_pm_release,
                         "give up the PM role (the user: whoever holds it)")
     r.add_argument("--force", action="store_true",
-                   help="release another session's role (only when the "
-                        "user says so; logged)")
+                   help="release another session's role (a host session, "
+                        "only when the user says so; logged; refused for "
+                        "sub-agents and pm's own agents)")
     s = cli.add_command(psub, "set", cmd_pm_set,
                         "the user's PM settings for this project")
     s.add_argument("--preferred", choices=hosts.PREFERRED,

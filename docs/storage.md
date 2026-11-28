@@ -294,12 +294,16 @@ migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
 `pm home migrate [--dry-run] [--to PATH] [--no-backups]` (`pmtool/home_migrate.py`)
 moves `~/.claude/pm` to `~/.servicepm` (or `PATH`). Checks first, all
 read-only (nothing is written or logged until they pass, and they run
-again under the locks): no `pm serve` recorded and alive, no squad lead,
-`pm worker` run or request assistant alive, no merge lock held; the
-destination empty (the installer's `app` link and rolled-back folders
-don't count) or holding this migration's journal, not in or around the old
-home, not on a network drive or in a sync folder; free space for the copy
-plus 10 % and 16 MB. Then, each step recorded in the journal:
+again under the locks): no `pm serve` alive on the old home, whether
+recorded in `serve.json` (`--ensure`) or started in a terminal; no squad
+lead, `pm worker` run or request assistant alive, no merge lock held; the
+destination empty (the installer's `app` link, rolled-back folders,
+`serve-running/` and a `migration.json.tmp-<pid>` / `migrated.json.tmp-<pid>`
+/ `moved.json.tmp-<pid>` whose process is gone don't count; the run removes
+those temp files once it holds the migration lock) or holding this
+migration's journal, not in or around the old home, not on a network drive
+or in a sync folder; free space for the copy plus 10 % and 16 MB. Then,
+each step recorded in the journal:
 
 | step | does |
 |---|---|
@@ -307,8 +311,8 @@ plus 10 % and 16 MB. Then, each step recorded in the journal:
 | `journal` | `migration.json` in the destination, `moved.json` (`migrating`) in the old home |
 | `copy_db` | SQLite backup API from a read snapshot to `pm.db.partial` |
 | `verify` | `integrity_check`, `user_version`, rows and SHA-256 per table equal the source |
-| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, lock or temp files |
-| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the copied `.json` state files and transcript-archive headers |
+| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, `serve-running/`, lock or temp files |
+| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the row count and SHA-256 of every table (`digests`, for the rollback check); then the copied `.json` state files and transcript-archive headers |
 | `place_db` | `pm.db.partial` renamed to `pm.db` |
 | `freeze` | the old database's write-refusing triggers, committed (the lock ends) |
 | `marker` | `migrated.json`, atomically (temp file, fsync, rename): pm now uses the new home |
@@ -332,9 +336,42 @@ one) or is undone with `pm home migrate --rollback`: the journal is written
 first, the marker set aside, the entries the migration created moved into
 `<dest>/rolled-back-<time>/` (never deleted), the triggers dropped, the
 pointer removed and the journal last. A finished migration can be rolled
-back the same way while the new database has no events newer than the
-migration's own; after that it refuses. `FaultTest` kills the process after
-every step (`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
+back the same way while the new database has nothing new; after that it
+refuses. `FaultTest` kills the process after every step
+(`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
+
+**What "nothing new" means** (`pmtool/home_guards.py`). The rollback moves
+the new database aside, so anything written there since the migration
+would be lost from what pm uses. Under `BEGIN EXCLUSIVE` on the new
+database it refuses when there are events newer than the migration's own,
+and then when any table's row count or SHA-256 differs from the marker's
+`digests`: that catches writes that log no event (a `prefs` launch claim
+left behind, a row written by a script or an older pm), whose loss the
+event check alone missed (qa-bug-rollback-drops-non-event-writes). The
+one exception is liveness rows, `LIVENESS_TABLES`: today only
+`host_sessions`, the heartbeats each host session's `pm` command writes
+(never an event, by design, see `docs/hosts.md`). They say only that a
+session was alive at some time; the role itself (`pm_roles`) logs events
+and is covered by the first check. Losing them loses no user data and the
+next `pm` command a host session runs writes them again, so the rollback
+goes ahead, drops them and prints `Not carried back: ...` naming the table
+and its row counts. A marker written before this rule (no `digests`) is
+compared by row count per table, so an update without an event is not
+seen there; an insert or delete is. A table added or removed since (a
+newer pm's schema change) counts as a change.
+
+**A board server on the home** (`pmtool/serve_presence.py`). `serve.json`
+records only the `--ensure` server, so a `pm serve` started in a terminal
+was not seen and the migration went ahead under it
+(qa-bug-migrate-misses-foreground-pm-serve). Every board server, either
+way it was started, now holds an exclusive `flock` on
+`<home>/serve-running/<pid>.json` (its pid, URL, port and database) while
+it runs. The check counts a file only while its lock is held, so a server
+killed with SIGKILL or SIGTERM leaves a file that never blocks; a clean stop
+(Ctrl-C) removes it and the next server to start removes leftovers. The
+refusal names the pid and address: stop it with Ctrl-C in its terminal or
+`kill <pid>`. A server from before this change holds no record and is seen
+only through `serve.json`.
 
 ## Making a claim atomic
 

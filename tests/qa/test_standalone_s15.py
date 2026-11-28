@@ -35,6 +35,7 @@ Report: docs/qa/sprint-15/standalone.md.
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -258,11 +259,12 @@ class HomeMigrateReal(HomeCase):
         self.assertIsNotNone(b.marker())
         self.assertEqual(lib.write_probe(old_db(b)), "frozen")
 
-    @unittest.expectedFailure  # BUG_ROLLBACK
     def test_rollback_keeps_writes_without_events(self):
-        """A host session's heartbeat (host_sessions, no event) written in
-        the new database: the rollback still goes ahead and moves the new
-        database aside, so the row is lost from what pm uses."""
+        """BUG_ROLLBACK, fixed in fix-s15-home with a rule (docs/storage.md,
+        "Moving to the ServicePM home"): a rollback refuses over any write
+        in the new database since the migration, also one that logs no
+        event, except host session heartbeats (host_sessions, liveness
+        only), which it drops and says so."""
         b = seeded_box(self)
         b.pm("home", "migrate")
         before = lib.counts(new_db(b))
@@ -270,12 +272,32 @@ class HomeMigrateReal(HomeCase):
         after = lib.counts(new_db(b))
         self.assertEqual(after["host_sessions"],
                          before["host_sessions"] + 1)
+        # A write without an event outside the heartbeats: refused.
+        first = "SELECT MIN(rowid) FROM tasks"
+        notes = lib.rows(new_db(b), "SELECT notes FROM tasks WHERE rowid ="
+                         " (%s)" % first)[0]["notes"]
+        conn = sqlite3.connect(new_db(b))
+        with conn:
+            conn.execute("UPDATE tasks SET notes = 'no event' WHERE rowid ="
+                         " (%s)" % first)
+        conn.close()
         code, out, err = b.run(["home", "migrate", "--rollback"])
-        if code == 0:
-            used = lib.counts(old_db(b))
-            self.assertEqual(used["host_sessions"], after["host_sessions"],
-                             "rollback dropped the heartbeat row")
         self.assertEqual(code, 2, "rollback went ahead over a write")
+        self.assertIn("tasks", err)
+        self.assertIsNotNone(b.marker())
+        self.assertEqual(lib.write_probe(old_db(b)), "frozen")
+        # Only the heartbeat left: rolled back, and the message says so.
+        conn = sqlite3.connect(new_db(b))
+        with conn:
+            conn.execute("UPDATE tasks SET notes = ? WHERE rowid = (%s)"
+                         % first, (notes,))
+        conn.close()
+        code, out, err = b.run(["home", "migrate", "--rollback"])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("host_sessions", out)
+        self.assertIn("liveness only", out)
+        self.assertEqual(lib.counts(old_db(b))["host_sessions"],
+                         before["host_sessions"])
 
     def test_dest_override_to(self):
         b = seeded_box(self)
@@ -349,8 +371,8 @@ class HomeKills(HomeCase):
                 with self.subTest(spec=spec, then=then):
                     self._killed(spec, then)
 
-    @unittest.expectedFailure  # BUG_JOURNAL_TMP
     def test_kill_inside_first_journal_write_then_rerun(self):
+        # BUG_JOURNAL_TMP, fixed in fix-s15-home.
         b = seeded_box(self)
         before = lib.counts(old_db(b))
         code, out, err = b.kill_run(["home", "migrate"],
@@ -532,11 +554,10 @@ class HomeRaces(HomeCase):
         b.pm("home", "migrate")
         self.assert_migrated(b, before)
 
-    @unittest.expectedFailure  # BUG_SERVE
     def test_foreground_serve_blocks_migration(self):
-        """``pm serve`` in a terminal (no --ensure) writes no serve.json,
-        so the migration's check misses it: the migration goes ahead and
-        the board keeps serving the old, now frozen, database."""
+        """``pm serve`` in a terminal (no --ensure) writes no serve.json;
+        the migration's check missed it and went ahead under the board
+        (BUG_SERVE, fixed in fix-s15-home: pmtool/serve_presence.py)."""
         b = seeded_box(self)
         s = b.popen(["serve", "--port", "0"])
         line = s.stdout.readline()
@@ -750,11 +771,10 @@ class InstallFlags(InstallCase):
         self.assertTrue(all(c.linked().values()))
         self.assert_inside(c)
 
-    @unittest.expectedFailure  # BUG_INSTALL_REL
     def test_relative_home(self):
         """HOME given as a relative path: either refused, or links that
-        resolve (today: exit 0, and every host link is relative to the
-        link's own folder, so it dangles)."""
+        resolve (it was exit 0 with every host link dangling;
+        BUG_INSTALL_REL, fixed in fix-s15-home: refused)."""
         b = self.box
         code, out, err = b.run(home="home", cwd=b.tmp)
         self.assert_inside()
@@ -1213,30 +1233,34 @@ class PmOnlyGate(RoleCase):
 
     def test_impersonation_is_the_documented_limit(self):
         """docs/hosts.md: a process that sets the PM's own id *is* that
-        session. pm pm status --json gives every session the PM's full
-        id, so this needs no guessing (recorded as a limit in the report).
-        """
+        session. pm pm status --json no longer hands another session the
+        PM's full id (fix-s15-pm-role: 8 characters, no pid), but one that
+        learns the id elsewhere still is the PM (the documented limit)."""
         st = self.status(lib.claude(lib.sid("o")))
-        full = st["pm"]["session"]
-        self.assertEqual(full, self.pm_id)
-        code, out, err = self.run_as(lib.codex(full), ["sprint", "start",
-                                                       "S1"])
+        self.assertEqual(st["pm"]["session"], self.pm_id[:8])
+        self.assertIsNone(st["pm"]["pid"])
+        self.assertEqual(st["ids"], "short")
+        self.assertNotIn(self.pm_id, self.run_as(
+            lib.claude(lib.sid("o")), ["--json", "host", "list"])[1])
+        self.assertEqual(self.status()["pm"]["session"], self.pm_id)
+        code, out, err = self.run_as(lib.codex(self.pm_id),
+                                     ["sprint", "start", "S1"])
         self.assertFalse(refused(err))
 
     def test_successor_by_copied_pid_is_the_documented_limit(self):
         """docs/hosts.md: a new Claude Code session id with the holder's
-        CLAUDE_PID is its successor. pm pm status --json shows the PM's
-        pid, so another session can copy it and take an active PM's role
-        without --force (recorded as a limit; triaged)."""
+        CLAUDE_PID is its successor. pm pm status --json no longer shows
+        the PM's pid to another session, but one that knows it (ps) still
+        takes an active PM's role without --force (the documented limit).
+        """
         self.run_as({}, ["pm", "release"])
         pm = lib.claude(lib.sid("cpm"), pid=os.getpid())
         self.assertTrue(self.claim(pm)[1]["won"])
-        pid = self.status(lib.claude(lib.sid("o")))["pm"]["pid"]
-        self.assertEqual(pid, os.getpid())
-        code, r = self.claim(lib.claude(lib.sid("thief"), pid=pid))
+        self.assertIsNone(self.status(lib.claude(lib.sid("o")))["pm"]["pid"])
+        self.assertEqual(self.status()["pm"]["pid"], os.getpid())
+        code, r = self.claim(lib.claude(lib.sid("thief"), pid=os.getpid()))
         self.assertEqual((r["won"], r["how"]), (True, "successor"))
 
-    @unittest.expectedFailure  # BUG_PM_HOSTS
     def test_pm_hosts_0_does_not_open_the_gate_on_the_default_home(self):
         """On the default home (HOME only, as on the real database) hosts
         are on without PM_HOSTS; an agent that sets PM_HOSTS=0 must not
@@ -1253,7 +1277,6 @@ class PmOnlyGate(RoleCase):
                                extra=dict(o, PM_HOSTS="0"))
         self.assertTrue(refused(err), "PM_HOSTS=0 opened the gate: " + err)
 
-    @unittest.expectedFailure  # BUG_RELEASE
     def test_subagent_and_worker_cannot_release_with_force(self):
         sub = lib.codex(lib.sid("sub1"), parent="codex:" + self.pm_id)
         worker = {"PM_AGENT": "1", "PM_WORKER_TASK": "t1"}
@@ -1264,7 +1287,6 @@ class PmOnlyGate(RoleCase):
             self.assertIsNotNone(pm, "%s released the PM role with --force"
                                      % name)
 
-    @unittest.expectedFailure  # BUG_NOTICE
     def test_reclaim_after_release_prints_no_demotion(self):
         self.run_as({}, ["pm", "release"])
         code, out, err = self.run_as(self.pmenv, ["pm", "claim"])

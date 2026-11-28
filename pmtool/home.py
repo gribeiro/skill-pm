@@ -46,9 +46,10 @@ WARN_STAMP = ".location-warned"
 APP_LINK = "app"                # install.sh's link to the checkout
 
 # Entries a destination may already hold and still count as empty: the
-# installer's link, the warning stamp, the migration lock, rolled-back
-# leftovers (renamed aside, never deleted).
-IGNORABLE = (APP_LINK, WARN_STAMP, ".migration.lock")
+# installer's link, the warning stamp, the migration lock, the board
+# servers' records folder (pmtool.serve_presence), rolled-back leftovers
+# (renamed aside, never deleted).
+IGNORABLE = (APP_LINK, WARN_STAMP, ".migration.lock", "serve-running")
 ROLLED_BACK_PREFIX = "rolled-back-"
 
 

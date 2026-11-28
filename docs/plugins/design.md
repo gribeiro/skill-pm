@@ -272,8 +272,12 @@ them) but applies to user plugins too. Built-ins are not hashed.
    `Bash(pm *)`, so the trust-granting commands (`pm plugin add|enable`,
    the hooks-bridge's `pm hooks add`) refuse unless the user runs them at a
    terminal, with a message telling the user to run it themselves.
-   `disable`, `remove`, `list`, `info`, `doctor` and `pm hooks
-   list|remove` always work. (Open question 9.) The exact check is
+   `list`, `info`, `doctor` and `pm hooks list|remove` always work;
+   `disable` and `remove` work for the user (no terminal needed) and
+   refuse under an agent marker (`plugin_trust.agent_problem`): turning a
+   plugin off is the user's choice too, and an agent that turned off the
+   built-in `kb` hid the knowledge base from every later brief
+   (qa-bug-kb-agent-can-turn-kb-off). (Open question 9.) The exact check is
    `plugin_trust.trust_problem` (see "The trust check" below).
 5. **The board can't grant trust.** `PUT /api/prefs` refuses keys in the
    reserved `plugins.` namespace (open question 7), which holds the enable

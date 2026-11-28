@@ -34,7 +34,11 @@
 .tg-tag { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-sm); font-family: var(--font-body); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 18px; color: var(--accent); background: var(--accent-soft); }
 .tg-tag:empty { display: none; }
 .tg-card[data-trying] .tg-tag { color: var(--focus); background: var(--progress-soft); }
-.tg-credit, .tg-desc { font-size: var(--text-xs); color: var(--muted); line-height: var(--leading-tight); overflow-wrap: anywhere; }
+/* The credit and description are in the page's font, not the theme's: a
+   theme's bundled font arrives after the cards are drawn, and the long
+   credit wrapped to another number of lines in it, so the row reflowed.
+   The name and the miniature board show the theme's fonts. */
+.tg-credit, .tg-desc { font-family: var(--font-body); font-size: var(--text-xs); color: var(--muted); line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .tg-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 
 /* The miniature board: --tp-* only (the theme's own values). */

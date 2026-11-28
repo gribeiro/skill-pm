@@ -524,9 +524,9 @@ class TestImportedOnTheBoard(unittest.TestCase):
                 b.wait("document.querySelectorAll('.kb-attempt').length === 3")
                 self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
                 origins = b.js("[...document.querySelectorAll('.kb-origin')].map(n => n.dataset.origin + ':' + n.textContent)")
-                self.assertEqual(origins, ["import:Imported, not checked at review",
-                                           "import:Imported, not checked at review",
-                                           "import:Imported: the file says QA checked it"])
+                self.assertEqual(origins, ["import:Not checked at review",
+                                           "import:Not checked at review",
+                                           "import:The file says qa checked it"])
                 prov = b.js("document.querySelector('#kb-attempt-3 .kb-attempt-prov').textContent.replace(/\\s+/g, ' ')")
                 self.assertIn("a worker (imported from a file)", prov)
                 self.assertIn("lead-foreground-workers", prov)
