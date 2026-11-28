@@ -190,7 +190,9 @@ def race(argvs, env=None):
 
 
 LOSER_TEXTS = ("is already running", "is being launched by another pm "
-               "process", "was launched by another pm process meanwhile")
+               "process", "was launched by another pm process meanwhile",
+               # ps timed out on a busy machine: refused, nothing started
+               "nothing was started, try again")
 
 
 class _Race:
