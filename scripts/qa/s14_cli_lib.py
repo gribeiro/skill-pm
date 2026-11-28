@@ -35,12 +35,17 @@ class GoalMixin:
         self.pm("request", "result", str(rid), "--data", json.dumps(data))
         return rid
 
-    def file_tasks(self, sprint, slugs, label="from-user"):
+    def file_tasks(self, sprint, slugs, label="from-user", rid=None):
+        """The goal's tasks, as SKILL.md files them: ``--request rid`` ties
+        each to the request (since fixes-s14, 5696e5a/8e5e84c, a plan links
+        only tasks tied to it and refuses a sprint with none)."""
         prev = None
         for slug in slugs:
             argv = ["task", "add", slug, "Do " + slug, "--sprint", sprint,
                     "--priority", "P1", "--detail",
                     "Build it. Done when the test passes."]
+            if rid is not None:
+                argv += ["--request", str(rid)]
             if label:
                 argv += ["--label", label]
             if prev:
@@ -50,12 +55,13 @@ class GoalMixin:
 
     def plan_like_skill(self, rid, sprint, slugs, new=True, *close_extra):
         """SKILL.md *Plan a goal request* steps 1-5: ack, sprint add (when
-        ``new``), tasks with --sprint/--dep/from-user, reply, close."""
+        ``new``), tasks with --sprint/--request/--dep/from-user, reply,
+        close."""
         self.pm("request", "ack", str(rid), "Planning this as a sprint.")
         if new:
             self.pm("sprint", "add", sprint, "--goal",
                     self.j("request", "show", str(rid))["goal"]["title"])
-        self.file_tasks(sprint, slugs)
+        self.file_tasks(sprint, slugs, rid=rid)
         self.pm("request", "reply", str(rid), "Planned as sprint %s: %d "
                 "tasks." % (sprint, len(slugs)))
         return self.j("request", "close", str(rid), "--status", "planned",

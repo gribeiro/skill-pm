@@ -111,7 +111,8 @@ class PlannerMainCase(Case):
                       self.pm("status"))
         # Steps 2-5.
         self.pm("sprint", "add", "Offline", "--goal", v["goal"]["title"])
-        self.file_tasks("Offline", ["cache-data", "queue-edits", "sync"])
+        self.file_tasks("Offline", ["cache-data", "queue-edits", "sync"],
+                        rid=rid)
         self.pm("request", "reply", str(rid), "Planned as sprint Offline: 3 "
                 "tasks, after Now.")
         text = self.pm("request", "close", str(rid), "--status", "planned",
@@ -459,8 +460,11 @@ class GoalClose(Case):
         self.pm("sprint", "add", "Next", "--goal", "planned before")
         self.pm("task", "add", "older", "Older", "--sprint", "Next")
         rid = self.goal_request()
-        self.file_tasks("Next", ["n1", "n2"])
+        self.file_tasks("Next", ["n1", "n2"], rid=rid)
         self.pm("task", "add", "elsewhere", "Elsewhere", "--sprint", "Now")
+        # Since fixes-s14 (5696e5a) only tasks tied to the request (pm task
+        # add --request N) are its own: one filed after it is not.
+        self.pm("task", "add", "later", "Later", "--sprint", "Next")
         out = self.j("request", "close", str(rid), "--status", "planned",
                      "--sprint", "Next")
         self.assertEqual(out["plan"]["task_slugs"], ["n1", "n2"])
@@ -495,7 +499,7 @@ class GoalClose(Case):
     def test_into_the_active_sprint(self):
         # SKILL.md: only when the user said it's urgent; the CLI allows it.
         rid = self.goal_request()
-        self.file_tasks("Now", ["urgent-1"])
+        self.file_tasks("Now", ["urgent-1"], rid=rid)
         out = self.j("request", "close", str(rid), "--status", "planned",
                      "--sprint", "Now")
         self.assertEqual(out["plan"]["sprint_status"], "active")
@@ -503,10 +507,10 @@ class GoalClose(Case):
         self.assertIn("(active sprint, existing)",
                       self.pm("request", "show", str(rid)))
 
-    # Found here: a goal "planned" into a sprint with none of its tasks is
-    # accepted, shown as planned with "no tasks", and leaves goals_to_plan.
-    # qa-bug-goal-close-sprint-no-tasks (P2).
-    @unittest.expectedFailure
+    # Found here: a goal "planned" into a sprint with none of its tasks was
+    # accepted, shown as planned with "no tasks", and left goals_to_plan.
+    # qa-bug-goal-close-sprint-no-tasks (P2): fixed in fixes-s14 (8e5e84c,
+    # merged d9ba4f0); qa-s15-tidy removed the expectedFailure marker.
     def test_sprint_with_no_tasks_for_the_request(self):
         rid = self.goal_request()
         self.pm("sprint", "add", "Empty", "--goal", "nothing yet")
@@ -520,20 +524,25 @@ class GoalClose(Case):
         self.assertIn(rid, self.goals())
         self.assertNotEqual(v["plan"] and v["plan"]["task_slugs"], [])
 
-    def test_sprint_with_no_tasks_is_accepted_today(self):
-        # Pins today's behaviour (see the expectedFailure above).
+    def test_sprint_with_no_tasks_is_refused(self):
+        # Was test_sprint_with_no_tasks_is_accepted_today (pinned the bug);
+        # since 8e5e84c the close is refused and says how to tie the tasks.
         rid = self.goal_request()
         self.pm("sprint", "add", "Empty")
-        text = self.pm("request", "close", str(rid), "--status", "planned",
-                       "--sprint", "Empty")
-        self.assertIn("sprint Empty, no tasks", text)
-        self.assertEqual(self.goals(), {})
-        self.assertEqual(self.show(rid)["label"], "Planned as sprint Empty")
+        self.pm("task", "add", "untied", "Untied", "--sprint", "Empty")
+        err = self.fails("request", "close", str(rid), "--status", "planned",
+                         "--sprint", "Empty")
+        self.assertIn("no task in sprint Empty is tied to request #%d" % rid,
+                      err)
+        self.assertIn("--request %d" % rid, err)
+        self.unchanged(rid)
+        self.assertEqual([m for m in self.show(rid)["messages"]
+                          if m["kind"] == "plan"], [])
 
     def test_closing_twice(self):
         rid = self.goal_request()
         self.pm("sprint", "add", "A")
-        self.file_tasks("A", ["a1"])
+        self.file_tasks("A", ["a1"], rid=rid)
         self.pm("request", "close", str(rid), "--status", "planned",
                 "--sprint", "A")
         # Same sprint again: same plan, one more plan message.
@@ -544,7 +553,7 @@ class GoalClose(Case):
         # Re-planned into another sprint: the latest plan wins; the
         # request's task_slugs keep both.
         self.pm("sprint", "add", "B")
-        self.file_tasks("B", ["b1"])
+        self.file_tasks("B", ["b1"], rid=rid)
         out = self.j("request", "close", str(rid), "--status", "planned",
                      "--sprint", "B")
         self.assertEqual((out["plan"]["sprint"], out["plan"]["task_slugs"]),
@@ -567,7 +576,7 @@ class GoalClose(Case):
         self.assertNotIn(a, self.waiting())
         b = self.goal_request("b")
         self.pm("sprint", "add", "B")
-        self.file_tasks("B", ["b1"])
+        self.file_tasks("B", ["b1"], rid=b)
         self.pm("request", "close", str(b), "--status", "planned",
                 "--sprint", "B")
         self.pm("request", "close", str(b), "--status", "declined")
@@ -587,7 +596,7 @@ class GoalClose(Case):
         self.assertIsNone(v["plan"])
         # --sprint on an ordinary (non-goal) request: recorded as a plan.
         self.pm("sprint", "add", "S")
-        self.file_tasks("S", ["s1"])
+        self.file_tasks("S", ["s1"], rid=rid)
         out = self.j("request", "close", str(rid), "--status", "planned",
                      "--sprint", "S")
         self.assertEqual(out["plan"]["task_slugs"], ["s1"])
@@ -631,8 +640,8 @@ class GoalUndo(Case):
     # (the answer text; request_goal.WITHDRAWN_NEXT is only used once the PM
     # replied) though nothing waits on the PM; the Activity feed says "You
     # undid the tasks of request N" and "Request N closed" for a goal with
-    # no tasks. qa-bug-goal-withdraw-wording (P2).
-    @unittest.expectedFailure
+    # no tasks. qa-bug-goal-withdraw-wording (P2): fixed in fixes-s14
+    # (7a79123, merged d9ba4f0); qa-s15-tidy removed the marker.
     @unittest.skipUnless(NODE, "node is not installed")
     def test_withdraw_wording(self):
         rid = self.goal_request()
@@ -708,18 +717,19 @@ class GoalUndo(Case):
         self.assertNotIn("sprint_deleted", out["undo"])
         self.assertEqual(self.j("task", "show", "o1")["sprint"], "Offline")
 
-    # Found here: the plan's default tasks are every task filed in the
+    # Found here: the plan's default tasks were every task filed in the
     # sprint since the request, so a second goal planned into the same
-    # sprint takes the first goal's tasks too, and Undo on the second drops
-    # them. qa-bug-goal-plan-takes-other-requests-tasks (P1).
-    @unittest.expectedFailure
+    # sprint took the first goal's tasks too, and Undo on the second dropped
+    # them. qa-bug-goal-plan-takes-other-requests-tasks (P1): fixed in
+    # fixes-s14 (5696e5a, merged d9ba4f0: a plan links only the tasks filed
+    # with --request N); qa-s15-tidy removed the marker.
     def test_two_goals_in_one_sprint(self):
         a, b = self.goal_request("a"), self.goal_request("b")
         self.pm("sprint", "add", "X", "--goal", "both goals")
-        self.file_tasks("X", ["a1", "a2"])
+        self.file_tasks("X", ["a1", "a2"], rid=a)
         self.pm("request", "close", str(a), "--status", "planned",
                 "--sprint", "X")
-        self.file_tasks("X", ["b1"])
+        self.file_tasks("X", ["b1"], rid=b)
         out = self.j("request", "close", str(b), "--status", "planned",
                      "--sprint", "X")
         self.serve()
@@ -730,17 +740,18 @@ class GoalUndo(Case):
         self.assertEqual(out["plan"]["task_slugs"], ["b1"])
 
     def test_two_goals_in_one_sprint_today(self):
-        # Pins today's behaviour (see the expectedFailure above).
+        # Pinned the bug above (b's plan took a1 too); since 5696e5a each
+        # plan takes only its own tied tasks (updated by qa-s15-tidy).
         a, b = self.goal_request("a"), self.goal_request("b")
         self.pm("sprint", "add", "X")
-        self.file_tasks("X", ["a1"])
+        self.file_tasks("X", ["a1"], rid=a)
         self.pm("request", "close", str(a), "--status", "planned",
                 "--sprint", "X")
-        self.file_tasks("X", ["b1"])
+        self.file_tasks("X", ["b1"], rid=b)
         out = self.j("request", "close", str(b), "--status", "planned",
                      "--sprint", "X")
-        self.assertEqual(out["plan"]["task_slugs"], ["a1", "b1"])
-        # With --task the PM can name only its own.
+        self.assertEqual(out["plan"]["task_slugs"], ["b1"])
+        # With --task the PM can name a task not tied to the request.
         c = self.goal_request("c")
         self.file_tasks("X", ["c1"])
         out = self.j("request", "close", str(c), "--status", "planned",
@@ -757,6 +768,18 @@ class SprintDelete(Case):
 
     def names(self):
         return [s["name"] for s in self.j("sprint", "list")["sprints"]]
+
+    def planned_empty(self, rid, sprint="G"):
+        """Request ``rid`` planned into ``sprint``, left empty and planned.
+        Since fixes-s14 (8e5e84c) a plan needs a task tied to the request,
+        so file one with --request, close, then move it out (qa-s15-tidy;
+        these tests used to close into the empty sprint directly)."""
+        self.pm("sprint", "add", sprint)
+        self.pm("task", "add", "tied", "Tied", "--sprint", sprint,
+                "--request", str(rid))
+        self.pm("request", "close", str(rid), "--status", "planned",
+                "--sprint", sprint)
+        self.pm("task", "update", "tied", "--sprint", "")
 
     def test_empty_planned_sprint_text_and_json(self):
         self.pm("sprint", "add", "E", "--goal", "an empty one")
@@ -835,9 +858,7 @@ class SprintDelete(Case):
 
     def test_a_sprint_a_goal_was_planned_into(self):
         rid = self.goal_request()
-        self.pm("sprint", "add", "G")
-        self.pm("request", "close", str(rid), "--status", "planned",
-                "--sprint", "G")  # no tasks: empty, still planned
+        self.planned_empty(rid)  # empty, still planned
         err = self.fails("sprint", "delete", "G")
         self.assertIn("request #%d was planned into it; use --force" % rid,
                       err)
@@ -855,9 +876,7 @@ class SprintDelete(Case):
 
     def test_force_text(self):
         rid = self.goal_request()
-        self.pm("sprint", "add", "G")
-        self.pm("request", "close", str(rid), "--status", "planned",
-                "--sprint", "G")
+        self.planned_empty(rid)
         self.assertEqual(self.pm("sprint", "delete", "G", "--force").strip(),
                          "deleted sprint G (the plan of request #%d now shows "
                          "it as deleted)" % rid)
@@ -867,9 +886,7 @@ class SprintDelete(Case):
         self.pm("sprint", "add", "T")
         self.pm("task", "add", "t1", "T1", "--sprint", "T")
         rid = self.goal_request()
-        self.pm("sprint", "add", "G")
-        self.pm("request", "close", str(rid), "--status", "planned",
-                "--sprint", "G")
+        self.planned_empty(rid)
         self.serve()
         self.assertEqual(self.http("DELETE", "/api/sprints/demo/Nope")[0], 404)
         self.assertEqual(self.http("DELETE", "/api/sprints/demo/T")[0], 400)
@@ -1027,8 +1044,15 @@ class ArgparseValuesMasked(Case):
         self.check(run)
 
     def test_ordinary_values_stay(self):
+        # By design since mask-gaps-s14 (746bbe3, pmtool/usage_mask.py): a
+        # value in a value position after an unrecognised flag is masked
+        # whatever it looks like (the fix of qa-bug-usage-error-echoes-
+        # split-or-dash-value); the flag name stays. Ordinary words outside
+        # such a position stay (updated by qa-s15-tidy).
         err = self.fails("task", "list", "--statsu", "backlog")
-        self.assertIn("--statsu backlog", err)
+        self.assertIn("--statsu [masked]", err)
+        err = self.fails("task", "show", "no-such-task")
+        self.assertIn("no-such-task", err)
 
 
 @unittest.skipUnless(os.path.exists(SYS_PY), "no /usr/bin/python3")
@@ -1079,7 +1103,7 @@ class Python39(Case):
                       self.pm39("status"))
         self.pm39("sprint", "add", "P", "--goal", "G")
         self.pm39("task", "add", "p1", "P1", "--sprint", "P", "--label",
-                  "from-user")
+                  "from-user", "--request", str(rid))
         self.assertIn("sprint P, p1", self.pm39(
             "request", "close", str(rid), "--status", "planned", "--sprint",
             "P"))
