@@ -261,10 +261,13 @@ board.navLink({ title: "Hello", href: "/hello" });
   is hidden and "Go to TITLE" in the command menu is the way there. On a
   crowded row (1024-1599 px on the board) expect it to be hidden.
 
-Two built-in plugins are complete examples of board modules:
-`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph) and
+Three built-in plugins are complete examples of board modules:
+`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph),
 `pmtool/plugins/builtin/gitlinks/` (the cards' git chips and the task
-sheet's Code section).
+sheet's Code section) and `pmtool/plugins/builtin/kb/` (the knowledge
+base: a page with its header link, write routes, and the task sheet's
+Knowledge section; a main module that imports helper modules with
+relative paths).
 
 ## 6. Testing a plugin
 

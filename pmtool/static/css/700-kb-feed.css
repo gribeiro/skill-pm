@@ -1,0 +1,13 @@
+/* The knowledge base's Activity rows (kb-events.js): while the knowledge
+   base page is on the board, a kb_add, kb_attempt or kb_outcome row is a
+   link to the entry, looking like the rail's task rows (button.feed-row).
+   Structural, on the board's tokens. */
+/* contrast: fg on card text: a knowledge base row in the Activity rail */
+a.feed-row.kb-feed-link { color: var(--fg); text-decoration: none; }
+a.feed-row.kb-feed-link:hover { background: var(--surface-hover); border-color: transparent; }
+a.feed-row.kb-feed-link:hover .feed-text { text-decoration: underline; }
+/* Inset: the list scrolls (overflow clips an outer ring). */
+a.feed-row.kb-feed-link:focus-visible { outline-offset: -2px; }
+@media (pointer: coarse), (max-width: 640px) {
+  a.feed-row.kb-feed-link { min-height: 44px; }
+}

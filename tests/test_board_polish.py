@@ -30,15 +30,15 @@ class TestThemeSwitchCompact(unittest.TestCase):
     def test_three_icon_buttons_with_names_titles_and_pressed_state(self):
         sw = re.search(r'<div class="theme-switch" id="theme-switch" role="group" '
                        r'aria-labelledby="theme-label">(.*?)</div>', self.html, re.S).group(1)
-        self.assertIn('<span class="theme-label" id="theme-label">Theme</span>', sw)
+        self.assertIn('<span class="theme-label" id="theme-label">Mode</span>', sw)
         btns = re.findall(r'<button type="button" data-theme-choice="(\w+)" aria-pressed="(\w+)" '
-                          r'aria-label="(\w+) theme" title="([^"]+)">(<svg [^>]*aria-hidden="true"[^>]*>.*?</svg>)'
+                          r'aria-label="(\w+) mode" title="([^"]+)">(<svg [^>]*aria-hidden="true"[^>]*>.*?</svg>)'
                           r'<span class="theme-text">(\w+)</span></button>', sw)
         self.assertEqual([(c, p, n, t) for c, p, n, _, _, t in btns],
                          [("system", "true", "System", "System"), ("light", "false", "Light", "Light"),
                           ("dark", "false", "Dark", "Dark")])
         for _, _, name, title, svg, _ in btns:
-            self.assertTrue(title.startswith(name + " theme"))
+            self.assertTrue(title.startswith(name + " mode"))
             # Inline SVG drawn with CSS strokes: no fonts, no CDN, no inline style (CSP).
             self.assertNotIn("style=", svg)
             self.assertNotIn("href", svg)

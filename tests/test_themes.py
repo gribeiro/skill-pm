@@ -184,7 +184,9 @@ class TestThemeJs(unittest.TestCase):
         js = board_files.read("theme-name.js")
         self.assertIn('export var THEME_NAME_PREF = "board.theme-name";', js)
         self.assertIn('api("GET", "/api/themes")', js)
-        self.assertIn('title: "Use the " + r.name + " theme", group: "Theme"', js)
+        self.assertNotIn("registerCommand", js)  # the commands: theme-commands.js
+        cmds = board_files.read("theme-commands.js")
+        self.assertIn('title: "Theme: " + r.name, group: "Theme"', cmds)
         for name in ("listThemes", "currentTheme", "chooseTheme", "onThemeChange"):
             self.assertRegex(js, r"export function %s\(" % name)
         self.assertIn("theme-name", board_files.features())
@@ -412,7 +414,7 @@ class TestThemeInChrome(unittest.TestCase):
         b.js("(() => { const q = document.getElementById('cmdk-q'); q.value = 'harbor';"
              " q.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()")
         b.wait("[...document.querySelectorAll('#cmdk-list [role=option]')]"
-               ".some(n => n.textContent.indexOf('Use the Harbor theme') >= 0)")
+               ".some(n => n.textContent.indexOf('Theme: Harbor') >= 0)")
         b.key("Enter")
         b.wait("document.documentElement.getAttribute('data-theme-name') === %r" % SAMPLE)
         self.assertEqual(b.js("getComputedStyle(document.body).backgroundColor"),
@@ -435,7 +437,7 @@ class TestThemeInChrome(unittest.TestCase):
         b.js("(() => { const q = document.getElementById('cmdk-q'); q.value = 'servicepm theme';"
              " q.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()")
         b.wait("[...document.querySelectorAll('#cmdk-list [role=option]')]"
-               ".some(n => n.textContent.indexOf('Use the ServicePM theme') >= 0)")
+               ".some(n => n.textContent.indexOf('Theme: ServicePM') >= 0)")
         b.key("Enter")
         b.wait("!document.documentElement.hasAttribute('data-theme-name')")
 

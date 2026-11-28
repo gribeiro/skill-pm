@@ -263,6 +263,12 @@ function bind() {
   var head = document.querySelector("header.top");
   if (head && window.MutationObserver) {
     new MutationObserver(fitSoon).observe(head, { attributes: true, attributeFilter: ["class"] });
+    // A count or button that changes outside a board render (the Inbox,
+    // Triage and Requests counts) can take the link's room: fit again. fit()
+    // only toggles the links' classes, which this doesn't watch.
+    var bar = head.querySelector(".bar");
+    if (bar) new MutationObserver(fitSoon).observe(bar, { subtree: true, childList: true, characterData: true,
+                                                         attributes: true, attributeFilter: ["hidden"] });
   }
   if ($("live") && document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon);
 }
