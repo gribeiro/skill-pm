@@ -48,9 +48,13 @@ ACTIONS = ("add", "edit", "remove", "restore", "link", "unlink")
 AUTHORS = ("you", "pm", "worker", "lead", "assistant", "qa", "agent")
 AGENT_AUTHORS = AUTHORS[1:]
 # The host the writing process ran in (from the environment; "board" for
-# the user's edits on the board, plugins/builtin/kb).
+# the user's edits on the board, plugins/builtin/kb; "import" for rows
+# `pm kb import` copied from a file, whose author, task, commit and date
+# are what the file claims: pmtool/kb_import.py).
 HOSTS = ("terminal", "claude-code", "codex", "antigravity", "pm-agent",
-         "script", "board")
+         "script", "board", "import")
+IMPORT_HOST = "import"
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?$")
 MAX_TITLE = 200
 MAX_SUMMARY = 4000
 MAX_TEXT = storage.MAX_BODY        # body, change, rationale, ...
@@ -175,7 +179,10 @@ def clean_provenance(conn, project, prov):
         task = None
     else:
         task = db._clean_slug(task)
-        if db.get_task(conn, project, task) is None:
+        # An imported row keeps the task its file names even when this
+        # project has no such task (it is a claim, shown as imported).
+        if db.get_task(conn, project, task) is None and \
+                host != IMPORT_HOST:
             raise KeyError("no task %r in project %r" % (task, project))
     run = p.get("run")
     if run in ("", None):
@@ -600,11 +607,13 @@ def _check_task(conn, project, task):
 
 
 def add_entry(conn, project, slug, title, kind="problem", summary="",
-              body="", tags=(), tasks=(), writer=None, prov=None):
+              body="", tags=(), tasks=(), writer=None, prov=None,
+              event=None):
     """Add an entry: a recurring problem (``summary``: the diagnosis) or a
     page (``body``: the page). ``tasks``: task slugs to link. ``writer``
     (:mod:`pmtool.text_mask`) and ``prov`` (:func:`provenance`, or None
-    for just the writer) are recorded. Returns :func:`get_entry`.
+    for just the writer) are recorded; ``event``: extra event data (the
+    import's file, :mod:`pmtool.kb_import`). Returns :func:`get_entry`.
     ValueError if the slug is taken (also by a removed entry)."""
     slug = db._clean_slug(slug)
     kind = check_kind(kind)
@@ -636,8 +645,8 @@ def add_entry(conn, project, slug, title, kind="problem", summary="",
             conn.execute("INSERT INTO kb_links (entry_id, task, created)"
                          " VALUES (?, ?, ?)", (eid, t, ts))
         _record(conn, eid, "add", {}, dict(fields, tasks=links), p, ts)
-        db._log(conn, project, "kb_add", None, _ev(p, {
-            "entry": slug, "kind": kind, "title": fields["title"]}))
+        db._log(conn, project, "kb_add", None, _ev(p, dict(
+            event or {}, entry=slug, kind=kind, title=fields["title"])))
     return get_entry(conn, project, slug)
 
 
@@ -716,14 +725,32 @@ def _live(conn, project, slug):
     return row
 
 
+def _created(p, created):
+    """The timestamp of a new row: pm's clock, or for an imported row
+    (host ``import``) the date its file claims (``YYYY-MM-DD`` or
+    ``YYYY-MM-DDTHH:MM:SSZ``)."""
+    if created is None:
+        return db.now()
+    if p["host"] != IMPORT_HOST:
+        raise ValueError("only an imported row (host import) takes a date "
+                         "from its file")
+    if not isinstance(created, str) or not _DATE_RE.match(created):
+        raise ValueError("date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ, "
+                         "got %r" % (created,))
+    return created
+
+
 def add_attempt(conn, project, slug, change, rationale="", predicted="",
-                files=(), outcome=None, observed="", writer=None, prov=None):
+                files=(), outcome=None, observed="", writer=None, prov=None,
+                created=None, event=None):
     """Append an attempt to entry ``slug`` (number ``seq``: 1, 2, ... per
     entry). ``predicted``: what it should do, written before it is
     checked. With ``outcome`` (a status) its outcome is recorded too, as
-    :func:`record_outcome` would. Returns the attempt (``{seq, change,
-    rationale, predicted, files, provenance, created, outcome,
-    outcomes}``)."""
+    :func:`record_outcome` would. ``created`` (imported rows only: the
+    date the file claims) and ``event`` (extra event data, e.g. the
+    import's key) are for :mod:`pmtool.kb_import`. Returns the attempt
+    (``{seq, change, rationale, predicted, files, provenance, created,
+    outcome, outcomes}``)."""
     slug = db._clean_slug(slug)
     row = _live(conn, project, slug)
     p = _prov(conn, project, writer, prov)
@@ -735,7 +762,8 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
     if outcome is not None:
         check_status(outcome)
         observed = _text(conn, w, "observed", observed)
-    ts = db.now()
+    ts = _created(p, created)
+    now = db.now()
     with conn:
         # One statement: the next number is read under the write lock, so
         # two agents appending at once get 1 and 2, never the same.
@@ -751,8 +779,8 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
         if outcome is not None:
             _insert_outcome(conn, cur.lastrowid, outcome, observed, None, p,
                             ts)
-        _touch(conn, row["id"], ts)
-        data = {"entry": slug, "attempt": seq}
+        _touch(conn, row["id"], now)
+        data = dict(event or {}, entry=slug, attempt=seq)
         if outcome is not None:
             data["status"] = outcome
         db._log(conn, project, "kb_attempt", None, _ev(p, data))
@@ -778,13 +806,14 @@ def _seq(value):
 
 
 def record_outcome(conn, project, slug, attempt, status, observed="",
-                   correct=False, writer=None, prov=None):
+                   correct=False, writer=None, prov=None, created=None,
+                   event=None):
     """Record what attempt number ``attempt`` of entry ``slug`` did:
     ``status`` (worked, failed, mixed, unknown) and ``observed`` (the
     evidence). Once only: a second call is a ValueError unless
     ``correct``, which adds a new outcome that names the current one
-    (``corrects``) and becomes current; the old one stays. Returns the
-    attempt."""
+    (``corrects``) and becomes current; the old one stays. ``created``
+    and ``event`` as for :func:`add_attempt`. Returns the attempt."""
     slug = db._clean_slug(slug)
     row = _live(conn, project, slug)
     n = _seq(attempt)
@@ -806,12 +835,12 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
     if last is None and correct:
         raise ValueError("attempt %d of %r has no outcome to correct yet"
                          % (n, slug))
-    ts = db.now()
+    ts = _created(p, created)
     with conn:
         _insert_outcome(conn, a["id"], status, observed,
                         last["id"] if last is not None else None, p, ts)
-        _touch(conn, row["id"], ts)
-        data = {"entry": slug, "attempt": n, "status": status}
+        _touch(conn, row["id"], db.now())
+        data = dict(event or {}, entry=slug, attempt=n, status=status)
         if last is not None:
             data["corrects"] = last["status"]
         db._log(conn, project, "kb_outcome", None, _ev(p, data))
@@ -915,7 +944,8 @@ def _who(prov):
     if not prov:
         return "unknown"
     s = prov["author"]
-    bits = [prov["host"]]
+    # An imported row: the author, task and commit are the file's claims.
+    bits = ["imported" if prov["host"] == IMPORT_HOST else prov["host"]]
     if prov.get("task"):
         bits.append("task " + prov["task"] + (" run %d" % prov["run"]
                                                if prov.get("run") else ""))
@@ -941,6 +971,18 @@ def self_reported(outcome):
     """Was ``outcome`` recorded by an agent that didn't review the work
     (a worker, the assistant, an unnamed agent)?"""
     return (outcome.get("provenance") or {}).get("author") not in CHECKED_BY
+
+
+def check_label(outcome):
+    """How an outcome's checking is labelled: "checked at review",
+    "self-reported", or for an imported outcome what its file says
+    ("the file says qa checked it", "not checked at review"; the provenance already says "imported")."""
+    p = outcome.get("provenance") or {}
+    if p.get("host") == IMPORT_HOST:
+        if self_reported(outcome):
+            return "not checked at review"
+        return "the file says %s checked it" % p["author"]
+    return "self-reported" if self_reported(outcome) else "checked at review"
 
 
 def _status_word(a):
@@ -1070,9 +1112,8 @@ def entry_markdown(entry, history=False, brief=False):
             line = "- **%s:** %s" % (label, o["status"])
             if o["observed"]:
                 line += ". " + _quote(o["observed"])
-            line += " (%s, %s%s)" % (_who(o["provenance"]), o["created"],
-                                     "; self-reported" if self_reported(o)
-                                     else "; checked at review")
+            line += " (%s, %s; %s)" % (_who(o["provenance"]), o["created"],
+                                       check_label(o))
             out.append(line)
         out.append("")
     if history and e.get("history"):

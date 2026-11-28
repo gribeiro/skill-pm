@@ -40,8 +40,10 @@ _TASK = (IDENT, "project--slug (db._clean_slug)")
 _PROV = {
     "writer": (OPAQUE, "enum (user, agent)"),
     "author": (OPAQUE, "enum (kb.AUTHORS)"),
-    "host": (OPAQUE, "enum (kb.HOSTS)"),
-    "task": (IDENT, "a task slug (kb.clean_provenance: db._clean_slug)"),
+    "host": (OPAQUE, "enum (kb.HOSTS; import: claims from a file, "
+                     "kb_import.apply)"),
+    "task": (IDENT, "a task slug (kb.clean_provenance: db._clean_slug; "
+                    "an imported row may name a task the project lacks)"),
     "run": (OPAQUE, "number"),
     "model": (IDENT, "kb.clean_provenance (check_identifier)"),
     "commit_sha": (OPAQUE, "7-40 hex characters (kb.clean_provenance)"),
@@ -72,9 +74,12 @@ COLUMNS = {
         "updated": _TS},
     "kb_attempts": dict(_PROV, **{
         "id": _ID, "entry_id": _ID, "seq": (OPAQUE, "number"),
-        "change": (TEXT, "kb.add_attempt (writer)"),
-        "rationale": (TEXT, "kb.add_attempt (writer)"),
-        "predicted": (TEXT, "kb.add_attempt (writer)"),
+        "change": (TEXT, "kb.add_attempt (writer; pm kb import writes "
+                       "as an agent: kb_import.apply)"),
+        "rationale": (TEXT, "kb.add_attempt (writer; pm kb import writes "
+                       "as an agent: kb_import.apply)"),
+        "predicted": (TEXT, "kb.add_attempt (writer; pm kb import writes "
+                       "as an agent: kb_import.apply)"),
         "files": (IDENT, "kb.clean_files (check_identifier)"),
         "created": _TS}),
     "kb_entries": {
@@ -101,7 +106,8 @@ COLUMNS = {
     "kb_outcomes": dict(_PROV, **{
         "id": _ID, "attempt_id": _ID,
         "status": (OPAQUE, "enum (kb.STATUSES)"),
-        "observed": (TEXT, "kb.add_attempt, record_outcome (writer)"),
+        "observed": (TEXT, "kb.add_attempt, record_outcome (writer; pm kb "
+                           "import writes as an agent: kb_import.apply)"),
         "corrects": _ID, "created": _TS}),
     "milestones": {
         "id": _ID, "project": _PROJECT,

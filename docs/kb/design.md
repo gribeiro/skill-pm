@@ -156,7 +156,7 @@ Schema v12 (`db.MIGRATIONS[11]`; additive, `IF NOT EXISTS`). The paper's
 | attempt: modification and rationale `a_ij`, `files` | `kb_attempts`: `seq` (1, 2, ... per entry), `change`, `rationale`, `files` |
 | predicted outcome | `kb_attempts.predicted` (free text, written with the attempt) |
 | observed outcome (`fixed`, `missed`, `passed/total`) | `kb_outcomes`: `status` (`worked`, `failed`, `mixed`, `unknown`) and `observed` (the evidence); a correction is a new row with `corrects` = the row it corrects |
-| provenance `p_ij` (domain, benchmark, policy, round) | on every attempt, outcome and history row: `writer` (user/agent), `author` (you, pm, worker, lead, assistant, qa, agent), `host` (terminal, claude-code, codex, antigravity, pm-agent, script, board), `task`, `run`, `model`, `commit_sha`, `created` |
+| provenance `p_ij` (domain, benchmark, policy, round) | on every attempt, outcome and history row: `writer` (user/agent), `author` (you, pm, worker, lead, assistant, qa, agent), `host` (terminal, claude-code, codex, antigravity, pm-agent, script, board, import), `task`, `run`, `model`, `commit_sha`, `created` (for host `import`, the file's claims, `created` included: [guide.md](guide.md), Importing) |
 | `aliases` (merged entries) | not done (section 8) |
 | (none) | `kb_links` (entry to task slugs) and `kb_history` (every add, edit, link, unlink, remove and restore of an entry, with `before` and `after`) |
 

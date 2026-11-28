@@ -113,6 +113,12 @@ WRITERS = {
     "pmtool.kb.remove_entry": "no free text (the user only)",
     "pmtool.kb.restore_entry": "no free text (the user only)",
     "pmtool.kb.purge_entry": "no free text (the user only)",
+    "pmtool.kb_import.apply": "title, summary, body, change, rationale, "
+                              "predicted, observed always masked (written "
+                              "as an agent's through kb.add_entry, "
+                              "add_attempt, record_outcome); slugs, tags, "
+                              "keys, files, task claims and the model "
+                              "refused (identifiers)",
     "pmtool.kb_brief.log_brief": "event data only (slugs and counts; "
                                  "masked by db._log)",
     "pmtool.kb_brief.log_read": "event data only (a slug and provenance; "
