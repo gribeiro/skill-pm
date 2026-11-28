@@ -93,6 +93,8 @@ WRITERS = {
     "pmtool.requests_store.add_message": "body (writer; JSON bodies by "
                                          "value)",
     "pmtool.requests_store.delete_request": "no free text",
+    "pmtool.request_waiting.note_pm_check": "no free text (a timestamp in "
+                                            "a prefs row)",
     "pmtool.runs.start_run": "note (always: agents only)",
     "pmtool.runs.finish_run": "verdict (always: agents only)",
     "pmtool.sprint_delete.delete_sprint": "no free text (the event repeats "
