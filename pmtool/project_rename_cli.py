@@ -1,7 +1,6 @@
 """``pm project rename OLD NEW``: change a project's id everywhere (see
 :mod:`pmtool.project_rename`)."""
 
-import argparse
 
 from pmtool import cli, project_rename as pr
 
@@ -150,11 +149,10 @@ def cmd_project_rename(ctx, args):
 
 def _project_group(sub):
     """The ``pm project`` command's own subcommand list."""
-    parser = sub.choices["project"]
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            return action
-    raise RuntimeError("pm project has no subcommands")
+    try:
+        return cli.subcommands(sub, "project")
+    except KeyError:
+        raise RuntimeError("pm project has no subcommands")
 
 
 def register(sub):

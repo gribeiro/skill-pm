@@ -35,8 +35,13 @@ if rec:
             "stdin": sys.stdin.read() if os.environ.get("FAKE_READ_STDIN")
                      else None,
             "pid": os.getpid()}) + "\n")
-print("fake runner started", flush=True)
 mode = os.environ.get("FAKE_MODE", "commit")
+# Before any output: tests stop the runner once they see it started.
+if mode == "ignore_int":
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+else:
+    signal.signal(signal.SIGINT, lambda s, f: sys.exit(130))
+print("fake runner started", flush=True)
 if mode == "commit":
     with open("work.txt", "w") as f:
         f.write("done\n")
@@ -64,10 +69,6 @@ if mode in ("stream", "max_turns"):
          "terminal_reason": "completed" if ok else "max_turns",
          "result": "all done", "permission_denials": []})
     sys.exit(0 if ok else 1)
-if mode == "ignore_int":
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-else:
-    signal.signal(signal.SIGINT, lambda s, f: sys.exit(130))
 deadline = time.time() + 120
 while time.time() < deadline:
     time.sleep(0.1)

@@ -62,9 +62,11 @@ class AgentDetectionTest(unittest.TestCase):
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(plugin_trust, "terminals",
                                   lambda: [("stdin", True), ("stdout", True)]):
-            # Run from inside a Claude Code session, CLAUDECODE is set too
-            # and would be reported first.
-            os.environ.pop("CLAUDECODE", None)
+            # Run inside an agent (Claude Code, a worker), its markers are
+            # set too and would be reported first.
+            for k in plugin_trust.AGENT_ENVS:
+                if k != "ANTIGRAVITY_AGENT":
+                    os.environ.pop(k, None)
             why = plugin_trust.trust_problem()
         self.assertIsNotNone(why)
         self.assertIn("ANTIGRAVITY_AGENT is set", why)
@@ -76,7 +78,7 @@ class AgentDetectionTest(unittest.TestCase):
 
         tty = TTY()
         with mock.patch.dict(os.environ, {}, clear=False):
-            for k in ("CODEX_THREAD_ID", "PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT"):
+            for k in plugin_trust.AGENT_ENVS:
                 os.environ.pop(k, None)
             self.assertFalse(text_mask.agent_env())
             self.assertEqual(text_mask.cli_writer(None, tty), text_mask.USER)

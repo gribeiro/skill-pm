@@ -22,7 +22,7 @@ from pmtool.plugins import board as plugin_board
 from pmtool.plugins import boot
 from pmtool.plugins import manifest as manifest_mod
 from pmtool.plugins import state as state_mod
-from tests import board_files
+from tests import board_files, server_threads
 from tests.test_plugin_support import PluginTestCase
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -101,6 +101,7 @@ class BoardPluginTestCase(PluginTestCase):
         self.srv.quiet = True
         self.port = self.srv.port
         self.host = "127.0.0.1:%d" % self.port
+        requests = server_threads.track(self.srv)
         t = threading.Thread(target=self.srv.serve_forever, args=(0.05,),
                              daemon=True)
         t.start()
@@ -109,6 +110,9 @@ class BoardPluginTestCase(PluginTestCase):
             self.srv.shutdown()
             self.srv.server_close()
             t.join(5)
+            # A request's after-response plugin sync may still be writing
+            # in the temp dir (tests/server_threads.py).
+            self.assertEqual(server_threads.join(requests), [])
         self.addCleanup(stop)
 
     # ------------------------------------------------------------ helpers

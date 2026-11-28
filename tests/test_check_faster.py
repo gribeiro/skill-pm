@@ -1,6 +1,7 @@
 """What makes scripts/check.sh faster must not change what it runs or
-what a test sees: the reused CLI parser (pmtool.cli._parser_for) and the
-fork server of scripts/run_tests.py (task check-faster-again)."""
+what a test sees: the shared parent parser of pmtool.cli, the fork server
+of scripts/run_tests.py, the committed repo template and the server test
+cleanup (task check-faster-again)."""
 
 import argparse
 import importlib.util
@@ -11,7 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -25,112 +26,43 @@ rt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rt)
 
 
-class Tmp(unittest.TestCase):
-    def setUp(self):
-        self.tmp = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        env = mock.patch.dict(os.environ, {
-            "PM_DB": os.path.join(self.tmp, "pm.db"),
-            "PM_HOME": os.path.join(self.tmp, "home")})
-        env.start()
-        self.addCleanup(env.stop)
-        cwd = os.getcwd()
-        os.chdir(self.tmp)
-        self.addCleanup(os.chdir, cwd)
+class SharedParentParser(unittest.TestCase):
+    """cli._common_parent is built once per process: the parsers come out
+    the same as with a parent per subcommand (help and parses)."""
 
-    def pm(self, *argv):
-        out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            rc = cli.main(list(argv))
-        self.assertEqual(rc, 0, err.getvalue())
-        return out.getvalue()
+    @staticmethod
+    def helps(p):
+        out = [p.format_help()]
+        for a in p._actions:
+            if isinstance(a, argparse._SubParsersAction):
+                for sp in a.choices.values():
+                    out += SharedParentParser.helps(sp)
+        return out
 
+    def fresh_parent(self):
+        p = cli._Parser(add_help=False)
+        cli._add_globals(p, suppress=True)
+        return p
 
-class ParserReuse(Tmp):
-    def setUp(self):
-        super().setUp()
-        # As in a fresh process: no plugin would mount (a plugin kernel
-        # left by another test in this process would make it rebuild).
-        p = mock.patch.object(cli, "_plugins_wanted", lambda argv: False)
-        p.start()
-        self.addCleanup(p.stop)
-
-    def counting(self):
-        calls = []
-        real = cli.build_parser
-
-        def build(*a, **kw):
-            calls.append(kw.get("plugins"))
-            return real(*a, **kw)
-        p = mock.patch.object(cli, "build_parser", build)
-        p.start()
-        self.addCleanup(p.stop)
-        cli._PARSER_CACHE.clear()
-        self.addCleanup(cli._PARSER_CACHE.clear)
-        return calls
-
-    def test_built_once_while_no_plugin_mounts(self):
-        calls = self.counting()
-        self.pm("-p", "demo", "task", "add", "a", "A")
-        self.pm("-p", "demo", "task", "add", "b", "B", "--label", "x")
-        listed = json.loads(self.pm("--json", "-p", "demo", "task", "list"))
-        self.assertEqual(sorted(t["slug"] for t in listed["tasks"]),
-                         ["a", "b"])
-        self.assertEqual(calls, [False])
-
-    def test_a_list_default_is_never_shared(self):
-        # --label is action="append" with default=[]: a command that
-        # changes its list must not change the next call's default.
-        parser, shared = cli._parser_for(["task", "add", "a", "A"], True)
-        args = parser.parse_args(["task", "add", "a", "A"])
-        cli._fresh_defaults(args, shared)
-        self.assertEqual(args.label, [])
-        args.label.append("leaked")
-        again = parser.parse_args(["task", "add", "a", "A"])
-        cli._fresh_defaults(again, shared)
-        self.assertEqual(again.label, [])
-        # Through main as well: b gets no label from a's call.
-        self.pm("-p", "demo", "task", "add", "a", "A", "--label", "one")
-        out = json.loads(self.pm("--json", "-p", "demo", "task", "add",
-                                 "b", "B"))
-        self.assertEqual(out["labels"], [])
-
-    def test_rebuilt_when_the_command_modules_change(self):
-        calls = self.counting()
-        self.pm("-p", "demo", "status")
-        with mock.patch.object(cli, "PLUGINS", list(cli.PLUGINS)[:-1]):
-            self.pm("-p", "demo", "status")
-        self.pm("-p", "demo", "status")
-        self.assertEqual(calls, [False, False, False])
-
-    def test_built_fresh_each_time_when_plugins_mount(self):
-        calls = self.counting()
-        with mock.patch.object(cli, "_plugins_wanted", lambda argv: True), \
-                mock.patch.object(cli, "_mount_plugins", lambda sub, argv:
-                                  None):
-            self.pm("-p", "demo", "status")
-            self.pm("-p", "demo", "status")
-        self.assertEqual(calls, [True, True])
-
-    def test_same_help_and_parse_as_a_fresh_parser(self):
-        def helps(p):
-            out = [p.format_help()]
-            for a in p._actions:
-                if isinstance(a, argparse._SubParsersAction):
-                    for sp in a.choices.values():
-                        out += helps(sp)
-            return out
-        cached, shared = cli._parser_for([], True)
-        fresh = cli.build_parser([])
-        self.assertEqual(helps(cached), helps(fresh))
+    def test_same_parsers_as_one_parent_per_subcommand(self):
+        with mock.patch.dict(os.environ, {"COLUMNS": "100"}):
+            shared = cli.build_parser([])
+            with mock.patch.object(cli, "_common_parent", self.fresh_parent):
+                own = cli.build_parser([])
+            self.assertEqual(self.helps(shared), self.helps(own))
+        self.assertGreater(len(self.helps(shared)), 100)
         for argv in (["-p", "x", "status"], ["task", "list", "--json"],
-                     ["task", "add", "s", "T", "--dep", "a", "b"]):
-            a, b = vars(cached.parse_args(argv)), vars(fresh.parse_args(argv))
+                     ["task", "add", "s", "T", "--dep", "a", "b", "--repo",
+                      "/r", "-p", "y"]):
+            a, b = vars(shared.parse_args(argv)), vars(own.parse_args(argv))
             self.assertEqual({k: v for k, v in a.items() if k != "func"},
                              {k: v for k, v in b.items() if k != "func"})
-            # The same handler (some are wrappers made per build).
-            self.assertEqual((a["func"].__module__, a["func"].__qualname__),
-                             (b["func"].__module__, b["func"].__qualname__))
+        # Two builds share the one parent and still parse independently.
+        again = cli.build_parser([])
+        self.assertEqual(vars(again.parse_args(["status"])).get("project"),
+                         None)
+        self.assertEqual(vars(shared.parse_args(["-p", "z", "status"]))
+                         ["project"], "z")
 
 
 class ForkServer(unittest.TestCase):

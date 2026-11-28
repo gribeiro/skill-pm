@@ -21,6 +21,13 @@ package (``plugins()``), so no shared list needs a new line. Example::
     def register(subparsers):
         p = cli.add_command(subparsers, "hello", cmd_hello, "say hello")
         p.add_argument("--loud", action="store_true")
+
+``pm`` builds real parsers only for the command being run
+(``pmtool.lazy_parser``): during registration a parser records what is
+added to it. Use :func:`add_command`, :func:`subcommands`, ``.choices``,
+``add_argument`` (and its groups), ``add_subparsers``, ``set_defaults``
+and ``get_default``; anything else (``parser._actions``, ``format_help``)
+still works but makes every call build every parser.
 """
 
 import argparse
@@ -29,11 +36,10 @@ import json
 import os
 import sqlite3
 import sys
-import threading
 from datetime import datetime, timezone
 
-from pmtool import (archive, db, gitops, ranking, relations, text_mask,
-                    triage, usage_mask)
+from pmtool import (archive, db, gitops, lazy_parser, ranking, relations,
+                    text_mask, triage, usage_mask)
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -1854,7 +1860,7 @@ def _common_parent():
     """The parent parser that gives every subcommand the global options.
     One per process: argparse only reads a parent (its actions are shared
     by the children, and no subcommand sets a default for them), and
-    building one per subcommand was half the cost of ``build_parser``."""
+    building one per subcommand was about 40% of a full build."""
     if not _COMMON_PARENT:
         p = _Parser(add_help=False)
         _add_globals(p, suppress=True)
@@ -1866,8 +1872,11 @@ def add_command(subparsers, name, func, help=None):
     """Add a subcommand that also accepts the global options.
 
     ``func(ctx, args) -> (data, text)``; pass None for a command group that
-    only has nested subcommands.
+    only has nested subcommands. Under a lazy build (``pmtool.lazy_parser``)
+    the parser returned records what is added to it.
     """
+    if isinstance(subparsers, lazy_parser.LazySubparsers):
+        return subparsers.add(name, func, help)
     p = subparsers.add_parser(name, help=help, description=help,
                               parents=[_common_parent()])
     if func is not None:
@@ -1878,6 +1887,11 @@ def add_command(subparsers, name, func, help=None):
 def subcommands(subparsers, name):
     """The nested subparsers of command ``name`` (e.g. ``task``), so a
     plugin can add ``pm task <new>`` with :func:`add_command`."""
+    if isinstance(subparsers, lazy_parser.LazySubparsers):
+        found = subparsers.choices[name].subparsers()
+        if found is None:
+            raise KeyError("command %r has no subcommands" % name)
+        return found
     for a in subparsers.choices[name]._actions:
         if isinstance(a, argparse._SubParsersAction):
             return a
@@ -1927,94 +1941,57 @@ def _command_name(argv):
     return None
 
 
-def _plugins_wanted(argv):
-    """True if :func:`_mount_plugins` would mount plugins for ``argv``."""
-    if argv is not None and _command_name(argv) == "plugin":
-        return False
-    from pmtool.plugins import boot
-    return boot.wanted()
-
-
 def _mount_plugins(sub, argv):
     """Add the enabled plugins' commands (``pmtool.plugins.boot``). With
     no plugin enabled this costs one pref read and imports no plugin
     code. ``pm plugin ...`` never mounts plugins, so a broken or hanging
     plugin can always be listed, disabled and removed."""
-    if _plugins_wanted(argv):
-        from pmtool.plugins import boot
+    if argv is not None and _command_name(argv) == "plugin":
+        return
+    from pmtool.plugins import boot
+    if boot.wanted():
         project, root = _plugin_scope(argv)
         boot.mount_cli(sub, project=project, repo_root=root)
 
 
-def build_parser(argv=None, plugins=True):
+_TOP_VALUE_OPTS = {"-p", "--project", "--repo"}
+_SUBPARSERS = {"dest": "command", "metavar": "COMMAND", "required": True}
+
+
+def build_parser(argv=None, plugins=True, lazy=False):
     """The ``pm`` parser: the built-in commands, the ``*_cli`` modules'
     and, if ``plugins``, the enabled plugins' (``argv`` says which project
-    and repo they mount for)."""
+    and repo they mount for).
+
+    ``lazy`` (what :func:`main` uses): real parsers only for the command
+    ``argv`` names, stubs for the rest (``pmtool.lazy_parser``); a parse
+    that lands on a stub sets ``lazy_parser.STUB`` and :func:`main`
+    builds everything. Without it every parser is built."""
     import pmtool
     parser = _Parser(prog="pm", description="ServicePM project manager task store.")
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
                         version="pm %s" % pmtool.__version__)
-    sub = parser.add_subparsers(dest="command", metavar="COMMAND",
-                                required=True)
+    if lazy and argv is not None:
+        rec = lazy_parser.LazySubparsers(_SUBPARSERS)
+        try:
+            _register_all(rec, argv, plugins)
+        except lazy_parser.NeedFull:
+            return build_parser(argv, plugins=plugins)
+        lazy_parser.build(rec, parser.add_subparsers(**_SUBPARSERS),
+                          list(argv), add_command, _TOP_VALUE_OPTS)
+        return parser
+    _register_all(parser.add_subparsers(**_SUBPARSERS), argv, plugins)
+    return parser
+
+
+def _register_all(sub, argv, plugins):
     for register in REGISTRARS:
         register(sub)
     for mod in PLUGINS:
         importlib.import_module(mod).register(sub)
     if plugins:
         _mount_plugins(sub, argv)
-    return parser
-
-
-# One process can call main() many times (the test suite does, thousands
-# of times); building the parser is most of a quick command's cost there.
-_PARSER_CACHE = {}
-_PARSER_LOCK = threading.Lock()
-
-
-def _parser_for(argv, plugins):
-    """The parser :func:`main` uses: :func:`build_parser`, reused by later
-    calls in this process while no plugin commands would mount (that
-    parser depends only on the built-in commands, which are keyed on
-    REGISTRARS and PLUGINS). With plugins to mount it is built fresh each
-    time, as before. Returns (parser, ids of its mutable defaults)."""
-    if plugins and _plugins_wanted(argv):
-        return build_parser(argv, plugins=True), None
-    key = (tuple(REGISTRARS), tuple(PLUGINS))
-    with _PARSER_LOCK:
-        hit = _PARSER_CACHE.get("parser")
-        if hit is None or hit[0] != key:
-            parser = build_parser(argv, plugins=False)
-            hit = (key, parser, _mutable_defaults(parser))
-            _PARSER_CACHE["parser"] = hit
-    return hit[1], hit[2]
-
-
-def _mutable_defaults(parser):
-    """ids of the list/dict/set defaults of ``parser`` and its subparsers
-    (``default=[]`` with ``action="append"``)."""
-    ids, todo = set(), [parser]
-    while todo:
-        p = todo.pop()
-        for v in p._defaults.values():
-            if isinstance(v, (list, dict, set)):
-                ids.add(id(v))
-        for a in p._actions:
-            if isinstance(a.default, (list, dict, set)):
-                ids.add(id(a.default))
-            if isinstance(a, argparse._SubParsersAction):
-                todo.extend(a.choices.values())
-    return ids
-
-
-def _fresh_defaults(args, ids):
-    """Give ``args`` its own copy of each default it shares with a reused
-    parser, so a command changing its list can't change the next call's."""
-    if not ids:
-        return
-    for k, v in vars(args).items():
-        if id(v) in ids:
-            setattr(args, k, type(v)(v))
 
 
 # ---------------------------------------------------------------- main
@@ -2084,9 +2061,12 @@ def main(argv=None):
 def _main(argv, plugins=True):
     as_json = "--json" in argv
     try:
-        parser, shared = _parser_for(argv, plugins)
+        parser = build_parser(argv, plugins=plugins, lazy=True)
         args = parser.parse_args(argv)
-        _fresh_defaults(args, shared)
+        if getattr(args, lazy_parser.STUB, False):
+            # The pre-scan misread this command line: build every parser.
+            parser = build_parser(argv, plugins=plugins)
+            args = parser.parse_args(argv)
     except _UsageError as e:
         return _fail(e.args[0], as_json, usage=e.args[1])
     except SystemExit as e:  # --help
