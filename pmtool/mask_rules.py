@@ -596,10 +596,14 @@ def extra(t):
 
 # Characters (or escapes) the second look rewrites: anything non-ASCII, an
 # ASCII control character other than the five that show as a blank or a
-# line break (tab, LF, VT, FF, CR), a backslash-newline, a \uXXXX escape,
-# a %XX escape.
+# line break (tab, LF, VT, FF, CR), a backslash-newline, a \uXXXX, \xXX or
+# %XX escape, an HTML entity of a quote (&quot; &#34; &#x22; &apos; &#39;
+# &#x27;: JSON in HTML).
 _SPECIAL = re.compile(r"[^\t\n\x0b\x0c\r\x20-\x7e]+|\\\r?\n|"
-                      r"\\u[0-9a-fA-F]{4}|%[0-9A-Fa-f]{2}")
+                      r"\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|%[0-9A-Fa-f]{2}|"
+                      r"&(?:quot|apos|#34|#39|#[xX]2[27]);")
+_ENTITIES = {"&quot;": '"', "&#34;": '"', "&#x22;": '"', "&#X22;": '"',
+             "&apos;": "'", "&#39;": "'", "&#x27;": "'", "&#X27;": "'"}
 _ASCII_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
 # Control characters (Cc) that show as a blank or a line break: they split
 # a key the way a space does (and \x1c-\x1f, \x85 are str.split() blanks
@@ -607,6 +611,9 @@ _ASCII_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
 _SHOWN_CONTROLS = frozenset("\t\n\x0b\x0c\r")
 _KEY_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
                  "0123456789+/=_-.")
+# What an escape is decoded to: a key character, or a quote (System.Text.Json
+# writes the quotes of JSON nested in a string as \u0022).
+_DECODED = _KEY_CHARS | set("\"'")
 
 # Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt):
 # what a renderer shows as nothing, whatever the font. The Cf ones are
@@ -649,10 +656,12 @@ def _rewrite(piece, prev=""):
         c = chr(int(piece[2:], 16))
         if invisible(c, prev):
             return ""
-        return c if c in _KEY_CHARS else piece
+        return c if c in _DECODED else piece
     if piece[0] == "%":
         c = chr(int(piece[1:], 16))
-        return c if c in _KEY_CHARS else piece
+        return c if c in _DECODED else piece
+    if piece[0] == "&":
+        return _ENTITIES[piece]
     out = []
     for c in piece:
         if invisible(c, prev):
@@ -718,7 +727,7 @@ def normalised(text):
     would see the same text (plain ASCII with no escapes and no control
     characters)."""
     if text.isascii() and "\\" not in text and "%" not in text and \
-            not _ASCII_CONTROL.search(text):
+            "&" not in text and not _ASCII_CONTROL.search(text):
         return None
     pieces = []
     for m in _SPECIAL.finditer(text):

@@ -129,6 +129,31 @@ class UnquotedStopChar(AgentPm):
             "?" + PW + "=[masked]&next=/home")
 
 
+# ---------------------------------------- qa-bug-escaped-json-u0022-quotes
+
+class EscapedQuoteSpellings(AgentPm):
+    """qa-bug-escaped-json-u0022-quotes-kept: quotes written \\u0022 (and
+    \\u0027, \\x22, &quot;, &#34;) are read as quotes by the second look."""
+
+    def test_qa_step(self):
+        v = rand("s14-u0022", 24)
+        text = "{\\u0022" + PW + "\\u0022:\\u0022" + v + "\\u0022}"
+        masked_in_both(self, text, [v])
+        self.assertEqual(self.planted(text, [v]), [])
+
+    def test_other_spellings(self):
+        v = rand("s14-spell", 24)
+        for q in ("\\u0027", "\\x22", "&quot;", "&#34;", "&#x22;", "%22"):
+            with self.subTest(q=q):
+                masked_in_both(self, "{" + q + PW + q + ":" + q + v + q + "}",
+                               [v])
+
+    def test_entities_in_prose_kept(self):
+        for text in ("Tom &amp; Jerry &quot;quoted&quot;",
+                     "say \\u0022hello\\u0022 to " + TOK + "_count"):
+            self.assertEqual(text_mask.mask_text(text), text)
+
+
 # ---------------------------------------- qa-bug-assigned-secret-over-256
 
 class LongValues(AgentPm):
