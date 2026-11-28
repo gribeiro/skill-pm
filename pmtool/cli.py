@@ -292,6 +292,10 @@ def fmt_task(t, status=False, sprint=False):
         bits.append("squad: " + t["squad"])
     if t.get("labels"):
         bits.append("labels: " + ",".join(t["labels"]))
+    if t.get("size"):
+        bits.append("size: " + t["size"])
+    if t.get("model"):
+        bits.append("model: " + t["model"])
     bits += relations.short_bits(t)
     return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
                                   "; ".join(bits))
@@ -311,6 +315,14 @@ def fmt_task_full(t):
         lines.append("  squad: %s" % t["squad"])
     if t.get("labels"):
         lines.append("  labels: %s" % ", ".join(t["labels"]))
+    if t.get("size"):
+        lines.append("  size: %s" % t["size"])
+    if t.get("routed_model"):  # pmtool.routing (pm task show)
+        lines.append("  model: %s (%s)" % (t["routed_model"],
+                                           t.get("routed_why") or
+                                           t.get("routed_by")))
+    elif t.get("model"):
+        lines.append("  model: %s (set on this task)" % t["model"])
     lines += relations.text_lines(t)
     if t.get("detail"):
         lines.append("  detail: %s" % t["detail"])
@@ -471,7 +483,9 @@ def cmd_task_add(ctx, args):
                     detail=f["detail"], priority=f["priority"],
                     owner=f["owner"], depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad), labels=f["labels"],
-                    source=source, writer=writer)
+                    source=source, writer=writer,
+                    model=args.model or f.get("model"),
+                    size=args.size or f.get("size"))
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -511,6 +525,11 @@ def cmd_task_show(ctx, args):
     from pmtool import runs, runs_cli
     run_list = runs.list_runs(ctx.conn, ctx.project, t["slug"])
     run_summary = runs.summary(ctx.conn, ctx.project, t["slug"])
+    from pmtool import routing
+    r = routing.decide(routing.load(ctx.conn, ctx.project), t)
+    t = dict(t, routed_model=r["model"], routed_by=r["by"],
+             routed_rule=r["rule"], routed_why=r["why"],
+             route_warnings=r["warnings"])
     out = dict(t)
     out["events"] = events
     out["runs"] = run_list
@@ -592,6 +611,9 @@ def cmd_task_update(ctx, args):
         fields["notes"] = _appended(t["notes"], args.append_notes)
     if args.squad is not None:
         fields["squad"] = _squad_opt(args.squad)
+    for k in ("model", "size"):  # "" or "-" clears (pmtool.routing)
+        if getattr(args, k) is not None:
+            fields[k] = getattr(args, k)
     if args.deps is not None:
         deps = _split_deps([args.deps])
         _check_deps_exist(ctx, deps)
@@ -666,6 +688,11 @@ def register_task(sub):
     a.add_argument("--parent", metavar="SLUG", help="make it a sub-task")
     a.add_argument("--request", metavar="N", help="filed for request N (a "
                    "goal the PM plans: pm request close N --sprint links it)")
+    a.add_argument("--model", metavar="NAME",
+                   help="run its worker on this registered model (overrides "
+                        "the routing rules; see pm route)")
+    a.add_argument("--size", metavar="S|M|L", help="task size, for routing "
+                   "rules")
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
@@ -723,6 +750,11 @@ def register_task(sub):
                    help="remove a label (repeatable)")
     u.add_argument("--parent", metavar="SLUG|-",
                    help="make it a sub-task of SLUG; - for top level")
+    u.add_argument("--model", metavar="NAME|-",
+                   help="run its worker on this registered model (overrides "
+                        "the routing rules); - or \"\" routes by the rules")
+    u.add_argument("--size", metavar="S|M|L|-",
+                   help="task size, for routing rules; - or \"\" clears it")
     up = u.add_mutually_exclusive_group()  # the manual order
     up.add_argument("--before", metavar="OTHER",
                     help="place it just before task OTHER (manual order)")
@@ -955,6 +987,8 @@ def cmd_next(ctx, args):
                 and _in_squad_filter(t, squad) and t["owner"] != "you"
                 and db.has_labels(t, labels)]
         waits = db._integration_waits(ctx.conn, ctx.project, held)
+        from pmtool import routing  # routed_model, routed_by: 4 statements
+        routing.annotate(ctx.conn, ctx.project, tasks)
     waiting = {t["slug"]: waits[t["id"]] for t in held if waits[t["id"]]}
     text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
     if sprint is not None:
@@ -1877,10 +1911,19 @@ def _add_globals(p, suppress):
                    **kw)
 
 
+_COMMON_PARENT = []
+
+
 def _common_parent():
-    p = _Parser(add_help=False)
-    _add_globals(p, suppress=True)
-    return p
+    """The parent parser that gives every subcommand the global options.
+    One per process: argparse only reads a parent (its actions are shared
+    by the children, and no subcommand sets a default for them), and
+    building one per subcommand was about 40% of a full build."""
+    if not _COMMON_PARENT:
+        p = _Parser(add_help=False)
+        _add_globals(p, suppress=True)
+        _COMMON_PARENT.append(p)
+    return _COMMON_PARENT[0]
 
 
 def add_command(subparsers, name, func, help=None):

@@ -65,8 +65,10 @@ class TestMigrationV8(unittest.TestCase):
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
                                  .fetchone()[0], len(db.MIGRATIONS))
-                # Columns added after v8 (v10: rank) aren't compared.
-                after = [{k: r[k] for k in r.keys() if k != "rank"}
+                # Columns added after v8 (v10: rank, v15: model, size)
+                # aren't compared.
+                after = [{k: r[k] for k in r.keys()
+                          if k not in ("rank", "model", "size")}
                          for r in conn.execute(
                              "SELECT * FROM tasks ORDER BY id")]
                 self.assertEqual([dict(r, parent=None) for r in before],

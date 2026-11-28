@@ -5,6 +5,7 @@ t013  Task 13
   depends on: t011
   squad: web
   labels: api, docs
+  model: opus (squad web default)
   detail: Detail of task 13
   created: 2026-01-20T12:50:00Z  updated: 2026-01-20T12:50:00Z
   waiting on integration: t011

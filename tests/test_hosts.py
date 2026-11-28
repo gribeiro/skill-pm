@@ -480,7 +480,9 @@ COMMANDS = [
     (["worker", "launch", "t1"], "AARARR"),
     (["worker", "stop", "t1"], "AARARR"),
     (["recover", "--apply"], "AARARR"),
+    (["route", "rule", "remove", "9"], "AARRRR"),  # no rule 9: no event
     # not PM-only: everyone
+    (["route", "rule", "list"], "AAAAAA"),
     (["recover"], "AAAAAA"),
     (["squad", "launch", "api", "--dry-run"], "AAAAAA"),
     (["status"], "AAAAAA"),

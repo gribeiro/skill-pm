@@ -75,9 +75,9 @@ class CLITestCase(unittest.TestCase):
         return out, err
 
     def make_repo(self, name="repo"):
-        repo = init_repo(os.path.join(self.tmp, name))
-        commit(repo, "README", "hi\n", "init")
-        return repo
+        # = init_repo + commit(repo, "README", "hi\n", "init"), copied
+        return repo_template.init_repo_committed(
+            os.path.join(self.tmp, name), "README", "hi\n", "init")
 
 
 class ProjectTest(CLITestCase):

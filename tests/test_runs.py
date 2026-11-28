@@ -51,7 +51,8 @@ class RunsTest(CLITestCase):
         self.assertEqual(set(rs[0]), {"run", "started", "finished",
                                       "outcome", "seconds", "model",
                                       "verdict", "note", "transcript",
-                                      "archive"})
+                                      "archive", "routed_model",
+                                      "routed_by"})
 
     def test_open_run_refused(self):
         self.ok(*self.P, "run", "start", "a")
