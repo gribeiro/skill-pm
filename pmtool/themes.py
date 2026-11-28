@@ -13,6 +13,7 @@ itself (no attribute on ``<html>``). The contract for theme authors is
 Standard library only.
 """
 
+import json
 import os
 import re
 
@@ -324,9 +325,9 @@ def _font_problems(where, theme_id, css, static):
 
 # ------------------------------------------------------------ the default
 
-def default_colours(static=STATIC_DIR):
-    """The default theme's colour tokens (app.css and css/*.css :root
-    blocks), as {"light": {...}, "dark": {...}}."""
+def default_tokens(static=STATIC_DIR):
+    """Every token the default theme sets (app.css and css/*.css :root
+    blocks), as {token: value}."""
     texts = [os.path.join(static, "app.css")] + [
         os.path.join(static, u.lstrip("/")) for u in
         board_assets.stylesheets(static)]
@@ -336,7 +337,12 @@ def default_colours(static=STATIC_DIR):
             css = _strip_comments(f.read())
         for body in re.findall(r":root\s*\{([^}]*)\}", css):
             toks.update(declarations(body))
-    return colours(toks)
+    return toks
+
+
+def default_colours(static=STATIC_DIR):
+    """The default theme's colour tokens, as {"light": {...}, "dark": {...}}."""
+    return colours(default_tokens(static))
 
 
 # ------------------------------------------------------------ the list
@@ -344,32 +350,64 @@ def default_colours(static=STATIC_DIR):
 PREVIEW = ("bg", "lane", "card", "fg", "muted", "line", "border", "accent",
            "accent-fg", "accent-soft", "focus", "you", "blocked", "live",
            "warn", "p0", "p1", "p2")
+# The type and shape a picker's preview card draws with (its "style": the
+# font stacks and two corner radii, the default's where a theme sets none;
+# a theme without --font-heading has headings in its body font).
+PREVIEW_STYLE = ("font-body", "font-heading", "radius-md", "radius-lg")
 
 
-def _entry(man, cols, fonts):
+def preview_style(toks, base):
+    """{token: value} of PREVIEW_STYLE for a theme's tokens over the
+    default's ``base`` tokens."""
+    out = {}
+    for k in PREVIEW_STYLE:
+        v = toks.get(k) or base.get(k) or ""
+        if "var(" in v:
+            v = ""
+        out[k] = v
+    if not out["font-heading"]:
+        out["font-heading"] = out["font-body"]
+    return out
+
+
+def _entry(man, cols, fonts, style):
     return {
         "id": man["id"], "name": man["name"], "author": man["author"],
         "licence": man["licence"], "credit": man.get("credit", ""),
         "description": man["description"], "fonts": fonts,
-        "preview": {mode: {k: cols[mode][k] for k in PREVIEW if k in cols[mode]}
-                    for mode in ("light", "dark")},
+        "preview": dict({mode: {k: cols[mode][k] for k in PREVIEW if k in cols[mode]}
+                         for mode in ("light", "dark")}, style=style),
     }
 
 
 def listing(static=STATIC_DIR):
     """Every theme that keeps the contract, the default first, then by
     name: ``[{id, name, author, licence, credit, description, fonts,
-    preview: {light: {token: hex}, dark: {...}}}]``. A broken file is
-    left out (tests/test_themes.py says why)."""
-    base = default_colours(static)
-    out = [_entry(DEFAULT_MANIFEST, base, [])]
+    preview: {light: {token: hex}, dark: {...}, style: {token: value}}}]``
+    (``style``: PREVIEW_STYLE). A broken file is left out
+    (tests/test_themes.py says why)."""
+    base_toks = default_tokens(static)
+    base = colours(base_toks)
+    out = [_entry(DEFAULT_MANIFEST, base, [], preview_style({}, base_toks))]
     rows = []
     for tid in theme_ids(static):
         css = read(tid, static)
         if problems(tid, css, static):
             continue
-        cols = colours(tokens(css, tid))
+        toks = tokens(css, tid)
+        cols = colours(toks)
         merged = {m: dict(base[m], **cols[m]) for m in ("light", "dark")}
         rows.append(_entry(manifest(css), merged,
-                           sorted({f for f, _ in font_faces(css)})))
+                           sorted({f for f, _ in font_faces(css)}),
+                           preview_style(toks, base_toks)))
     return out + sorted(rows, key=lambda r: r["name"].lower())
+
+
+def check_choice(value, static=STATIC_DIR):
+    """``value`` as a theme pick (the ``board.theme-name`` pref): the id of
+    a listed theme or ``default``; ValueError naming the themes otherwise."""
+    ids = [r["id"] for r in listing(static)]
+    if value not in ids:
+        raise ValueError("unknown theme %s; the themes are: %s"
+                         % (json.dumps(value), ", ".join(ids)))
+    return value

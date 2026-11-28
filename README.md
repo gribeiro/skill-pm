@@ -15,11 +15,13 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
   - **Planner mode:** a request too big for one task is handed to the PM to plan as a sprint of its own.
   - **Inbox:** only what waits on you, what failed, and a roll-up of what got merged.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
+  - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
   - **Insights:** charts of cycle time, rework, first-pass rate and cost across sprints.
   - **Milestones:** goals that span several sprints, with progress and a target date.
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
-  - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras; press it again to get the full board back.
+  - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras (an Ask the PM button stays in the header); press it again to get the full board back.
+  - **Themes:** a gallery in Settings > Board of looks for the whole board, each in light and dark mode; rest on one to try it on the page before you pick it.
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.

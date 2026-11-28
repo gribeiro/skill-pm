@@ -193,7 +193,9 @@ def move(conn, project, slugs, before=None, after=None, top=False,
     moving = [by_slug[s] for s in slugs]
     lane = moving[0]["status"]
     out = {"tasks": [], "moved": [], "rebalanced": 0}
-    with conn:
+    # The ranks are read and written under one write lock: two moves at
+    # once can't both slot into the same gap.
+    with db.write_tx(conn):
         rebalanced = 0
         for attempt in (0, 1):
             rows = [r for r in _ordered(conn, project) if r["slug"] not in slugs]

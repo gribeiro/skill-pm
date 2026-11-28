@@ -676,11 +676,28 @@ EXIT_TOTALS = ("turns", "denials", "cost_usd", "segments", "stop_reason")
 
 def _mark_exited(ctx, sq, st, kind="squad_exit", totals=None):
     """Set a squad whose lead is gone to stopped and log ``kind`` with the
-    last ``result`` segment and the session totals (as ``pm squad ps``)."""
+    last ``result`` segment and the session totals (as ``pm squad ps``).
+
+    ``squad_exit`` (a dead lead noticed by ``pm squad ps``, a launch, the
+    board) is a claim: it is written only if the squad is still running
+    the lead ``sq`` names, checked under the write lock, so when two
+    processes notice the same exit one logs it, and a lead launched
+    meanwhile is not marked stopped. ``squad_stop`` always writes."""
     log = lead_log(ctx.project, sq, st)
     if totals is None:
         totals = session_totals(log)
     result = totals["last"]
+    with db.write_tx(ctx.conn):
+        if kind == "squad_exit":
+            now = squads.get_squad(ctx.conn, ctx.project, sq["name"])
+            if now is None or now["status"] != "running" or \
+                    now.get("lead_pid") != sq.get("lead_pid"):
+                return result  # settled by another process
+        _log_exit(ctx, sq, st, kind, totals, result)
+    return result
+
+
+def _log_exit(ctx, sq, st, kind, totals, result):
     squads.update_squad(ctx.conn, ctx.project, sq["name"], status="stopped")
     data = {"squad": sq["name"], "session": sq.get("lead_session"),
             "pid": sq.get("lead_pid"), "result": result}
@@ -693,7 +710,6 @@ def _mark_exited(ctx, sq, st, kind="squad_exit", totals=None):
         data["exit"] = {k: ex.get(k) for k in ("returncode", "signal",
                                                "signals_received", "ended")}
     db.log_event(ctx.conn, ctx.project, kind, None, data)
-    return result
 
 
 BUSY_TEXT = ("couldn't check whether squad %r's lead (pid %s) is still "
@@ -878,7 +894,7 @@ def cmd_launch(ctx, args):
     argv = build_argv("/pm squad-lead %s: %s" % (sq["name"], goal), sid,
                       session_name(ctx.project, sq["name"]), opts["model"],
                       opts["max_turns"], opts["budget"], allowed,
-                      rules=LEAD_RULES.format(name=sq["name"]))
+                      rules=lead_rules(ctx, sq, goal, args.dry_run))
     return _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes)
 
 
@@ -897,8 +913,30 @@ def cmd_resume(ctx, args):
     argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
                       opts["model"], opts["max_turns"], opts["budget"],
                       allowed, resume=True,
-                      rules=LEAD_RULES.format(name=sq["name"]))
+                      rules=lead_rules(ctx, sq, sq.get("goal") or "",
+                                       args.dry_run))
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes)
+
+
+def lead_rules(ctx, sq, goal, dry_run=False):
+    """The lead's system-prompt rules: :data:`LEAD_RULES`, plus the
+    knowledge base's brief for the squad's open tasks and goal when the
+    knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
+    logs no ``kb_brief``)."""
+    from pmtool import kb_brief
+    rules = LEAD_RULES.format(name=sq["name"])
+    tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
+             if t.get("squad") == sq["name"] and t["status"] != "done"]
+    kctx = kb_brief.context(
+        tasks=[t["slug"] for t in tasks],
+        labels=[x for t in tasks for x in t.get("labels") or []],
+        title=goal, text="\n".join("%s\n%s" % (t["title"], t["detail"] or "")
+                                   for t in tasks))
+    knowledge = kb_brief.for_prompt(
+        ctx.conn, ctx.project, "lead", ctx=kctx,
+        no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
+        log=not dry_run)
+    return kb_brief.inject(rules, knowledge)
 
 
 def _squad_row(ctx, sq):

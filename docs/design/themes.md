@@ -4,8 +4,8 @@ A theme restyles the whole board: its colours (in a light and a dark
 version), and optionally its fonts, corner radii, type scale and shadows.
 It is **one file**, `pmtool/static/themes/<id>.css`, that sets design tokens.
 Nothing lists the themes: the page links every file, `GET /api/themes` lists
-them, the command menu gets a "Use the <name> theme" entry for each, and the
-tests and the contrast check find them on their own. Adding a theme never
+them, the gallery in Settings > Board gets a card and the command menu a
+"Theme: <name>" entry for each, and the tests and the contrast check find them on their own. Adding a theme never
 edits a shared file.
 
 The theme is separate from the **mode** (the header's System / Light / Dark
@@ -28,8 +28,8 @@ Contents: [Add a theme](#add-a-theme) · [Tokens](#tokens) ·
    id, and set your tokens.
 3. Run `scripts/theme_check.py <id>` (below) until it says `theme check: ok`.
 4. Look at it: `PM_SHOTS_DIR=<dir> scripts/theme_check.py <id>` keeps the
-   layout sweep's screenshots; switch to it on a board from the command
-   menu ("Use the <name> theme") or with
+   layout sweep's screenshots; switch to it on a board in Settings > Board
+   (the theme gallery), from the command menu ("Theme: <name>") or with
    `pm prefs set --global board.theme-name <id>`.
 
 That is all: `tests/test_themes.py` and `scripts/contrast_check.py` check
@@ -69,7 +69,7 @@ continues the previous value.
 | Field | Required | What |
 |---|---|---|
 | `id` | yes | the file name without `.css` |
-| `name` | yes | shown in the picker and the command menu ("Use the Harbor theme"); unique, Title Case, one or two words |
+| `name` | yes | shown in the gallery and the command menu ("Theme: Harbor"); unique, Title Case, one or two words |
 | `author` | yes | who made this theme file (for original themes in this repo: `ServicePM`) |
 | `licence` | yes | the licence of the palette (and of bundled fonts, if any), e.g. `MIT`, `OFL-1.1`; original themes: `ServicePM (original)` |
 | `description` | yes | one sentence, plain words: the look, not adjectives about quality |
@@ -298,7 +298,10 @@ the global pref `board.theme-name` (`theme-name.js`, through `prefs.js`),
 which a browser with no pick of its own follows, before the first paint
 from prefs.js's local copy, later when the pref changes in another browser.
 The value is a theme id, or `default`. `pm prefs set --global
-board.theme-name <id>` sets the shared default from the CLI.
+board.theme-name <id>` sets the shared default from the CLI, and refuses
+an id that is not a listed theme (`themes.check_choice()`); the board's
+own writes are not checked, so an old pick can still be offered as the
+default.
 
 **An unknown id** (a pick whose file was removed, or that breaks the
 contract and so is not listed): the board shows the default theme once the
@@ -321,16 +324,30 @@ list arrives, without saving over the pick.
 | `themeName(id)` | a theme's display name |
 | `THEME_NAME_PREF`, `DEFAULT_THEME` | `"board.theme-name"`, `"default"` |
 
-It also adds one command per theme ("Use the <name> theme", group Theme)
-and announces the change with `announce()`.
+**The gallery** (`theme-gallery.js`, `theme-preview.js`,
+`theme-commands.js`, `css/710-theme-gallery.css`; feature orders 710-712)
+builds on these. Settings > Board shows one card per theme, drawn from
+`preview` (below) as `light-dark()` custom properties on the card, so the
+cards follow the mode; picking calls `chooseTheme()`. Resting on a card
+tries the theme on the whole page with `pmTheme.applyName()` (never
+saved); moving off the gallery, Esc, a navigation, Back, a hidden tab and
+`pagehide` put the theme in use back, and a real change from elsewhere
+(another tab or browser) ends the try. The command menu has "Theme: next",
+"Theme: previous" and "Theme: show all themes", plus "Theme: <name>" per
+theme once something is typed (group Theme); the mode rows are "Mode:
+System / Light / Dark" (group Mode, in `cmdk.js`). Wording: **theme** is
+always the named theme, **mode** light or dark.
 
 **`GET /api/themes`** (`pmtool/routes/themes.py`, `pmtool/themes.py`
 `listing()`): `{default: "default", attribute: "data-theme-name", themes:
 [{id, name, author, licence, credit, description, fonts: [families],
-preview: {light: {token: hex}, dark: {...}}}]}`, the default first, then by
+preview: {light: {token: hex}, dark: {...}, style: {...}}}]}`, the default first, then by
 name. `preview` has `bg lane card fg muted line border accent accent-fg
 accent-soft focus you blocked live warn p0 p1 p2` with the default's values
-filled in for any the theme does not set. A picker draws its swatches or
+filled in for any the theme does not set, and `preview.style`: the
+`font-body` and `font-heading` stacks and `radius-md` and `radius-lg`
+(`PREVIEW_STYLE`; the default's where the theme sets none, headings in the
+body font without `--font-heading`). A picker draws its swatches or
 mini-boards from these. A live preview of another theme on a card is not
 possible with the token block scoped to `:root` (the roles are resolved on
 `<html>`); preview by drawing with the `preview` colours, or by applying

@@ -1,0 +1,164 @@
+// PM local board, knowledge base: one attempt of the entry view's timeline
+// (kb-entry.js) and the provenance lines. An attempt shows its change, why,
+// what was predicted next to what was observed (side by side from 1024 px,
+// stacked below: kb.css), its status as a word and a colour (never colour
+// alone), the files, and who made it where: the author and host, the task
+// (a button that opens its sheet), the run (with a Transcript button when
+// one is recorded), the model, the commit and the date. Outcomes are
+// append-only, here too: the first outcome stays, each correction is shown
+// under it, and the last is the status. Whether an outcome is the
+// attempt's own report or recorded by someone else (the PM, you) comes from
+// the provenance's writer and author. A helper module (no mount).
+import { $, el, findTask, ui } from "/core.js";
+import { openTranscript } from "/transcript.js";
+import { textBlock } from "./kb-text.js";
+import { button, stamp } from "./kb-list.js";
+
+var STATUS = { worked: ["Worked", "accent"], failed: ["Failed", "danger"], mixed: ["Mixed", "amber"],
+               unknown: ["Unknown", "neutral"], pending: ["Awaiting outcome", "progress"] };
+var AUTHOR = { you: "you", pm: "the PM", worker: "a worker", lead: "a squad lead", assistant: "the request assistant",
+               qa: "QA", agent: "an agent" };
+var HOST = { terminal: "in a terminal", "claude-code": "in Claude Code", codex: "in Codex", antigravity: "in Antigravity",
+             "pm-agent": "in an agent pm started", script: "from a script", board: "on the board" };
+
+export function statusOf(a) { return a.outcome ? a.outcome.status : "pending"; }
+
+export function badge(status, extra) {
+  var s = STATUS[status] || [status, "neutral"];
+  var b = el("span", "badge kb-status", s[0] + (extra || ""));
+  b.dataset.tone = s[1];
+  b.dataset.status = status;
+  return b;
+}
+
+function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+// "a worker in Claude Code", "you on the board".
+export function who(p) {
+  if (!p) return "someone";
+  return (AUTHOR[p.author] || p.author || "someone") + (HOST[p.host] ? " " + HOST[p.host] : "");
+}
+
+function sep(line) { if (line.childNodes.length) line.append(el("span", "kb-dot", " · ")); }
+
+// The task, run, model, commit and date of `p`, appended to `line`.
+export function provBits(line, p, ctx, transcripts) {
+  if (p.task) {
+    sep(line);
+    var t = findTask(ctx.project + "--" + p.task);
+    line.append("task ");
+    if (t) {
+      var tb = button(p.task, "link kb-task", "task:" + p.task, "Open task " + (t.title || p.task));
+      tb.title = t.title || p.task;
+      tb.addEventListener("click", function () { if (ui.openDetail) ui.openDetail(t.id, tb); });
+      line.append(tb);
+    } else line.append(el("code", null, p.task));
+    if (p.run !== null && p.run !== undefined) {
+      sep(line);
+      line.append("run " + p.run);
+      var has = transcripts && transcripts[p.task] && transcripts[p.task].indexOf(p.run) >= 0;
+      if (has) {
+        var tr = button("Transcript", "link kb-transcript", "tx:" + p.task + ":" + p.run,
+                        "Transcript of run " + p.run + " of " + p.task);
+        tr.addEventListener("click", function () {
+          openTranscript({ project: ctx.project, slug: p.task, title: t ? t.title : p.task }, p.run, tr);
+        });
+        line.append(" ", tr);
+      }
+    }
+  }
+  if (p.model) { sep(line); line.append("model ", el("code", null, p.model)); }
+  if (p.commit) {
+    sep(line);
+    var c = el("code", "kb-sha", p.commit.slice(0, 7));
+    c.title = p.commit;
+    line.append("commit ", c);
+  }
+  return line;
+}
+
+// Self-reported (the attempt's own author, task and run), or who recorded it.
+export function origin(o, a) {
+  var p = o.provenance || {}, q = a.provenance || {};
+  if (p.writer === "user") return ["user", "Recorded by you"];
+  var same = p.author === q.author && (p.task || "") === (q.task || "") && (p.run || 0) === (q.run || 0);
+  if (same && p.writer === q.writer) return ["self", "Self-reported"];
+  if (p.author === "pm") return ["pm", "Recorded by the PM"];
+  return ["other", "Recorded by " + who(p)];
+}
+
+function block(label, text, project, empty) {
+  var box = el("div", "kb-field");
+  box.append(el("p", "kb-label", label));
+  if (text && text.trim()) box.append(textBlock(text, project));
+  else box.append(el("p", "kb-none-text", empty));
+  return box;
+}
+
+function outcomeBox(o, a, i, ctx, transcripts) {
+  var box = el("div", "kb-outcome" + (i ? " kb-correction" : ""));
+  var head = el("p", "kb-outcome-head");
+  if (i) head.append(el("span", "kb-label", "Correction " + i + ": "));
+  head.append(badge(o.status));
+  var org = origin(o, a), tag = el("span", "kb-origin", org[1]);
+  tag.dataset.origin = org[0];
+  head.append(" ", tag);
+  box.append(head);
+  box.append(o.observed && o.observed.trim() ? textBlock(o.observed, ctx.project)
+    : el("p", "kb-none-text", "No evidence written."));
+  var line = el("p", "kb-prov");
+  line.append(cap(who(o.provenance)));
+  provBits(line, Object.assign({}, o.provenance, org[0] === "self" ? { task: null, model: null, commit: null } : {}), ctx, transcripts);
+  sep(line);
+  line.append(stamp(o.created));
+  box.append(line);
+  return box;
+}
+
+// One <li> of the timeline. actions: {outcome(a, correct, btn)} or null
+// (a removed entry takes no new outcomes).
+export function attemptItem(a, ctx, transcripts, actions) {
+  var status = statusOf(a), n = a.outcomes.length;
+  var li = el("li", "kb-attempt");
+  li.id = "kb-attempt-" + a.seq;
+  li.dataset.status = status;
+  li.setAttribute("aria-labelledby", li.id + "-h");
+  var head = el("div", "kb-attempt-head");
+  var h = el("h5", null, "Attempt " + a.seq);
+  h.id = li.id + "-h";
+  head.append(h, badge(status, n > 1 ? " (corrected)" : ""));
+  li.append(head);
+  li.append(block("Change", a.change, ctx.project, ""));
+  if (a.rationale && a.rationale.trim()) li.append(block("Why", a.rationale, ctx.project, ""));
+  var pvo = el("div", "kb-pvo");
+  pvo.append(block("Predicted", a.predicted, ctx.project, "No prediction written."));
+  var obs = el("div", "kb-field kb-observed");
+  obs.append(el("p", "kb-label", "Observed"));
+  if (!n) obs.append(el("p", "kb-awaiting", "Awaiting an outcome: nobody has recorded what this attempt did yet."));
+  a.outcomes.forEach(function (o, i) { obs.append(outcomeBox(o, a, i, ctx, transcripts)); });
+  pvo.append(obs);
+  li.append(pvo);
+  if (a.files && a.files.length) {
+    var files = el("p", "kb-files");
+    files.append(el("span", "kb-label", "Files "));
+    a.files.forEach(function (f) { files.append(el("code", null, f), " "); });
+    li.append(files);
+  }
+  var line = el("p", "kb-prov kb-attempt-prov");
+  line.append("By " + who(a.provenance));
+  provBits(line, a.provenance, ctx, transcripts);
+  sep(line);
+  line.append(stamp(a.created));
+  li.append(line);
+  if (actions) {
+    var act = button(n ? "Correct outcome" : "Record outcome", "kb-outcome-btn", "outcome:" + a.seq,
+                     (n ? "Correct the outcome of attempt " : "Record the outcome of attempt ") + a.seq);
+    act.addEventListener("click", function () { actions.outcome(a, !!n, act); });
+    var row = el("div", "kb-attempt-actions");
+    row.append(act);
+    li.append(row);
+  }
+  return li;
+}
+
+export function focusById(id) { var n = $(id); if (n) n.focus(); }

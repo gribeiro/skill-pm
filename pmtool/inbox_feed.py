@@ -452,7 +452,8 @@ def _events(conn, project, days):
         "%Y-%m-%dT%H:%M:%SZ")
     rows = conn.execute(
         "SELECT * FROM events WHERE project = ? AND ts >= ? AND kind NOT"
-        " LIKE 'inbox\\_%' ESCAPE '\\' ORDER BY id DESC LIMIT ?",
+        " LIKE 'inbox\\_%' ESCAPE '\\' AND kind NOT LIKE 'kb\\_%' ESCAPE"
+        " '\\' ORDER BY id DESC LIMIT ?",
         (project, cutoff, SCAN_MAX)).fetchall()
     out = []
     for r in reversed(rows):
