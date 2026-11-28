@@ -5,7 +5,7 @@
   scripts/contrast_check.py's DISTINCT, and the badge never rests on colour
   alone (a shape and a word for every state);
 - docs/design/direction.md calls the header's System / Light / Dark group
-  the mode switch, not the theme switch;
+  the mode switch (it was named after the theme);
 - the theme gallery's Esc ends a hover preview wherever focus is;
 - the command menu: a click on "Show requests to the PM" opens the panel
   (it was closed again by the same click), and "Go to Board" is offered

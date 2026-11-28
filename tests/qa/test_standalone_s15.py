@@ -56,14 +56,6 @@ STEPS = ("lock", "journal", "copy_db", "verify", "copy_files", "rewrite",
          "place_db", "freeze", "marker", "done")
 REFUSE = "migration"          # in every unfinished-migration refusal
 
-BUG_RELEASE = "qa-bug-subagent-worker-release-force-drops-pm"
-BUG_PM_HOSTS = "qa-bug-pm-hosts-0-turns-off-pm-gate-real-db"
-BUG_ROLLBACK = "qa-bug-rollback-drops-non-event-writes"
-BUG_JOURNAL_TMP = "qa-bug-killed-migrate-journal-tmp-blocks-rerun"
-BUG_NOTICE = "qa-bug-claim-after-release-prints-demotion"
-BUG_SERVE = "qa-bug-migrate-misses-foreground-pm-serve"
-BUG_INSTALL_REL = "qa-bug-install-relative-home-dangling-links"
-
 
 def seeded_box(test):
     b = lib.clone_seeded()
@@ -260,7 +252,8 @@ class HomeMigrateReal(HomeCase):
         self.assertEqual(lib.write_probe(old_db(b)), "frozen")
 
     def test_rollback_keeps_writes_without_events(self):
-        """BUG_ROLLBACK, fixed in fix-s15-home with a rule (docs/storage.md,
+        """qa-bug-rollback-drops-non-event-writes, fixed in fix-s15-home
+        with a rule (docs/storage.md,
         "Moving to the ServicePM home"): a rollback refuses over any write
         in the new database since the migration, also one that logs no
         event, except host session heartbeats (host_sessions, liveness
@@ -372,7 +365,8 @@ class HomeKills(HomeCase):
                     self._killed(spec, then)
 
     def test_kill_inside_first_journal_write_then_rerun(self):
-        # BUG_JOURNAL_TMP, fixed in fix-s15-home.
+        # qa-bug-killed-migrate-journal-tmp-blocks-rerun, fixed in
+        # fix-s15-home.
         b = seeded_box(self)
         before = lib.counts(old_db(b))
         code, out, err = b.kill_run(["home", "migrate"],
@@ -557,7 +551,8 @@ class HomeRaces(HomeCase):
     def test_foreground_serve_blocks_migration(self):
         """``pm serve`` in a terminal (no --ensure) writes no serve.json;
         the migration's check missed it and went ahead under the board
-        (BUG_SERVE, fixed in fix-s15-home: pmtool/serve_presence.py)."""
+        (qa-bug-migrate-misses-foreground-pm-serve, fixed in fix-s15-home:
+        pmtool/serve_presence.py)."""
         b = seeded_box(self)
         s = b.popen(["serve", "--port", "0"])
         line = s.stdout.readline()
@@ -774,7 +769,8 @@ class InstallFlags(InstallCase):
     def test_relative_home(self):
         """HOME given as a relative path: either refused, or links that
         resolve (it was exit 0 with every host link dangling;
-        BUG_INSTALL_REL, fixed in fix-s15-home: refused)."""
+        qa-bug-install-relative-home-dangling-links, fixed in fix-s15-home:
+        refused)."""
         b = self.box
         code, out, err = b.run(home="home", cwd=b.tmp)
         self.assert_inside()
@@ -1648,13 +1644,14 @@ class StandaloneDocs(unittest.TestCase):
             self.assertIn(s, t, s)
 
     def test_docs_say_migrate_refuses_a_running_serve(self):
-        """The claim BUG_SERVE contradicts (README_AGENTS.md, Where pm's
-        files live)."""
+        """The claim qa-bug-migrate-misses-foreground-pm-serve contradicts
+        (README_AGENTS.md, Where pm's files live)."""
         self.assertIn("refuses, writing nothing, while `pm serve`",
                       _read("README_AGENTS.md"))
 
     def test_docs_say_subagent_cannot_release(self):
-        """The claim BUG_RELEASE contradicts (docs/hosts.md, Sub-agents)."""
+        """The claim qa-bug-subagent-worker-release-force-drops-pm
+        contradicts (docs/hosts.md, Sub-agents)."""
         self.assertIn("can't release the parent's role", _read(
             "docs/hosts.md"))
 

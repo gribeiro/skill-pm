@@ -357,6 +357,22 @@ processes of the user's account, as above.
 - A Codex or Antigravity sub-agent is tied to its PM only by what it
   says (`PM_PARENT_SESSION`, set from the skill's brief); one that leaves
   it out counts as another session of its host.
+- **A Claude Code sub-agent is the PM to pm.** A sub-agent started with
+  the host's own Agent tool (not `pm worker`) inherits the host's
+  session id (`CLAUDE_CODE_SESSION_ID`) and carries no `PM_AGENT`,
+  `PM_WORKER_TASK` or `PM_PARENT_SESSION`, so pm sees it as the PM
+  session, PM-only commands included. `CLAUDE_CODE_CHILD_SESSION` does
+  not tell them apart: it is set in the main session too (checked on
+  2026-11-28). Setting `PM_PARENT_SESSION` would not help as things
+  stand: pm ignores it when it names the session's own id, and the
+  skill's sub-agent line is written for Codex and Antigravity only
+  (skills/pm/SKILL.md, "Not in Claude Code"). What limits the harm today
+  is convention, not a check: the PM's worker brief tells workers to
+  write to the task store only through `pm` and to run every `pm`
+  command, test and server with a temp `PM_DB`, so their commands reach
+  a throwaway database, not the real one. A sub-agent that ignores its
+  brief can run PM-only commands on the real database as the PM: this
+  limit is open.
 - `pm prefs set|unset` refuses agents the `hosts.*` keys (pointing at
   `pm pm set`) and pm's launch claims, `launch.*`
   (`pmtool/prefs_cli.py`, `AGENT_REFUSED`). The board's `PUT /api/prefs`

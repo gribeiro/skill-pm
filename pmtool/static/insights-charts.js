@@ -9,6 +9,7 @@
 // colour alone.
 import { el } from "/core.js";
 import { CHART_MIN, bands, cycleTop, dur, durShort, pct, spreadForm, spreadText, ticks, yScale } from "/insights-geom.js";
+import { drawOver } from "/insights-over.js";
 
 var NS = "http://www.w3.org/2000/svg";
 var H = 168, LEFT = 44, BOTTOM = 34, TOP = 14;
@@ -247,11 +248,8 @@ export function cycleFigure(sprints) {
   return function (w) {
     var f = frame(w, sprints, cycleTop(sprints.map(function (s) { return s.cycle; })), "time",
                   function (s) { return "n=" + s.cycle.n; });
-    // Above the axis (a task far slower than the rest): an arrow with its time.
-    var over = function (g, cx, v) {
-      g.append(svg("path", { class: "over", d: "M" + cx + " 2l5 8h-10z" }));
-      g.append(svg("text", { class: "over-val", x: cx + 7, y: 10 }, durShort(v)));
-    };
+    // Above the axis (a task far slower than the rest): an arrow with its time (insights-over.js).
+    var overs = [], over = function (g, cx, v) { overs.push({ g: g, cx: cx, v: v, text: durShort(v) }); };
     var y = function (v) { return f.y(Math.min(v, f.top)); };
     sprints.forEach(function (s, i) {
       var c = s.cycle, form = spreadForm(c), g = mark(svg("g"), s.name + ": " + spreadText(c));
@@ -276,6 +274,7 @@ export function cycleFigure(sprints) {
       g.append(svg("rect", { class: "hit", x: f.b.x(i), y: 0, width: f.b.band, height: H }));
       f.plot.append(g);
     });
+    drawOver(overs, w - LEFT, svg);
     rove(f.root);
     return f.root;
   };
