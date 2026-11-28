@@ -10,7 +10,7 @@ bookkeeping. Code: `pmtool/hosts.py` (identity, heartbeat, claims),
 `pmtool/pm_gate.py` (the PM-only commands), `pmtool/hosts_cli.py`
 (`pm pm`, `pm host`), `pmtool/routes/hosts.py` and
 `pmtool/static/hosts-pm.js` (the board). Tests: `tests/test_hosts.py`,
-`tests/test_hosts_race.py`.
+`tests/test_hosts_race.py`, `tests/test_hosts_subagents.py`.
 
 ## Design decisions
 
@@ -51,18 +51,23 @@ alive, which falls back to the staleness rule below: the safe direction.
 **Sub-agents and workers act for the session that started them.** A Claude
 Code `Agent` sub-agent runs in its parent's process and sees the parent's
 `CLAUDE_CODE_SESSION_ID`: to pm it *is* the PM session (its brief, not pm,
-keeps it from merging). Codex sub-agents have their own thread ids, so to
-pm they are other Codex sessions: they can't run PM-only commands while
-the PM is active, which they never need, and their commands don't refresh
-the PM's heartbeat (see "Windows" below).
+keeps it from merging). Codex sub-agents have their own thread ids, and
+Antigravity's `invoke_subagent` workers their own conversation ids, so
+the skill tells each of them to run `pm` with
+`PM_PARENT_SESSION=<host>:<the PM's id>` (see "Sub-agents" below). Such a
+session refreshes the PM's heartbeat and is listed under it.
 
 What the user sees with a Codex PM running three sub-agents: Settings >
-Project > Connected lists four rows, "Codex session 1a2b3c4d" with the PM
-badge (the PM's own thread) and three more "Codex session ..." rows, one
-per sub-agent that ran `pm` in the last 10 minutes, each with its own
-"seen N min ago"; `pm host list` prints the same. The sub-agents' rows
-drop out of the list 10 minutes after their last `pm` command and are
-deleted after 24 hours. Nothing needs doing about them.
+Project > Connected lists one row, "Codex session 1a2b3c4d" with the PM
+badge and "with 3 sub-agents"; `pm host list` prints the PM's line and,
+under it, one "sub-agent 5e6f7a8b  last seen 1 min ago" line per
+sub-agent that ran `pm` in the last 10 minutes. A sub-agent's row is
+kept as `<parent id>/<its id>` in `host_sessions` (ids never hold a `/`,
+so it can't be mistaken for a session; no migration), drops out of the
+list after 10 minutes and is deleted after 24 hours like any other.
+A sub-agent started without the variable (an older skill) is what it was
+before: another Codex session, with its own row, refused PM-only
+commands, and not refreshing the PM's heartbeat.
 Processes pm itself starts carry `PM_AGENT` and a cleaned environment:
 squad leads (`pm squad launch` also sets `PM_SQUAD=<name>`), `pm worker`
 runs (`PM_WORKER_TASK`) and the request assistant (`PM_REQUEST`). They are
@@ -70,12 +75,53 @@ never recorded and never claim; what each may run is in the table below.
 The user (no agent marker at all, at a terminal or in a script) is never
 recorded and never refused.
 
+### Sub-agents
+
+`PM_PARENT_SESSION=<host>:<id>` in a host session's environment says
+"another session of this host started me". pm takes it
+(`hosts.resolve`, called by the gate before every command) only when the
+id passes `text_mask.check_session_id`, the host is this session's own
+kind, the id is not this session's, and that session is recorded in
+this project's `host_sessions` (it ran a `pm` command there in the last
+24 hours). Otherwise pm prints "PM_PARENT_SESSION is ignored: <why>; this
+session counts as itself" and treats the session as an ordinary host
+session. An accepted one is a **sub-agent**:
+
+- its heartbeat refreshes the parent's `last_seen` (only that: the
+  parent's pid and a demotion notice waiting for it stay the parent's)
+  and its own `<parent id>/<id>` row, each at most once a minute;
+- it is listed under the parent, not as a row of its own;
+- it never claims (`pm pm claim` answers `won: null`, `acts_for_pm:
+  true`, `role: "subagent"`, exit 0), can't release the parent's role, and
+  may run exactly what the **worker** column below allows: every PM-only
+  command is refused, `--force-pm` included.
+
+Why the worker column and not the PM's: a Codex or Antigravity
+sub-agent is a worker the PM started, and the PM records its runs and
+merges its branch; and **any local process can set an environment
+variable**, so the variable can't be trusted to grant anything. It can
+only take away (the session gives up claiming and the PM-only commands
+it would otherwise reach as an "other" session) and keep a named session
+looking active. That last part is the one thing it adds, and it is no
+more than a local process could already do: setting `CODEX_THREAD_ID` to
+the PM's id makes a process *be* that session to pm, PM-only commands
+included, because a host session is its id (docs above, "What a session
+is"). So the variable adds no trust path that wasn't there; pm's
+identity model trusts the local processes of the user's own account, as
+it always has, and the checks here keep honest mistakes (a wrong id, a
+Claude Code id in a Codex session, a parent from another project or one
+that never ran `pm`) from doing anything. What a misuse can do is keep a
+quiet PM from going stale, which the user ends with `pm pm release` or a
+`pm pm claim --force` they ask for.
+
 ### Who may run what
 
 Allowed (A) or refused (R). "PM" is the PM session (and its Claude Code
 sub-agents); "other" is any other host session; "lead" is a squad lead
 started by `pm squad launch` (and its sub-agents); "worker" is a `pm
-worker` run; "assistant" is the request assistant. A dry run (`--dry-run`)
+worker` run, and a host's sub-agent that named its parent with
+`PM_PARENT_SESSION` ("Sub-agents" above); "assistant" is the request
+assistant. A dry run (`--dry-run`)
 is never gated. `tests/test_hosts.py`, `WhoMayRun.test_every_cell`, runs
 every cell, and checks that the table in `pm_gate.PM_ONLY` names real
 handlers.
@@ -138,6 +184,10 @@ replaced holder) only on a win.
   So today's `/pm` needs no new step: the first PM-only command of the
   only session claims the role. The skill's orient step runs `pm pm claim`
   explicitly, so the choice is made, and refused, up front.
+- **No project yet.** In a repo whose project doesn't exist yet, `pm pm
+  claim` answers `won: null`, `how: "no-project"` with exit 0 ("no project
+  P yet: nothing to claim; claim again after `pm project set`"), so the
+  orient step needs no special case; the skill claims after creating it.
 - **Demotion is visible.** The demoted session's row gets `demoted_at`;
   its next `pm` command, whatever it is, prints "this session is no longer
   the PM of P: <who> took the role at <time> (<why>)" on stderr, once, and
@@ -162,7 +212,8 @@ N`, 1 to 1440):
 Why 60: an interactive PM thinks for 15 minutes between commands as a
 matter of course, and ends its turn while background workers run (an hour
 is not unusual). In Claude Code its sub-agents' `pm` calls keep the PM
-session fresh; in Codex and Antigravity they don't. A window shorter than
+session fresh; in Codex and Antigravity they do when they run `pm` with
+`PM_PARENT_SESSION` (the skill tells them to), and otherwise don't. A window shorter than
 a worker run would hand the project to a second host while the first PM's
 workers are still out. Too long only makes a second host wait, and the
 user can release the role at any time.
@@ -254,12 +305,15 @@ workers running when this lands:
 
 ## Not covered
 
-- A Codex PM's sub-agents can't be tied to it (their thread ids are their
-  own); they count as other Codex sessions.
+- A Codex or Antigravity sub-agent is tied to its PM only by what it
+  says (`PM_PARENT_SESSION`, set from the skill's brief); one that leaves
+  it out counts as another session of its host.
 - `pm prefs set|unset` refuses agents the `hosts.*` keys (pointing at
   `pm pm set`) and pm's launch claims, `launch.*`
   (`pmtool/prefs_cli.py`, `AGENT_REFUSED`). The board's `PUT /api/prefs`
-  is the user's and isn't affected; an agent must not call the board's
+  is the user's and takes `hosts.*`; it refuses `launch.*`, which are
+  internal (`prefs.INTERNAL_PREFIXES`: left out of `GET /api/prefs` and
+  of `pm prefs list` unless `--all`). An agent must not call the board's
   API anyway (skills/pm/SKILL.md).
 - Several machines sharing one database are out of scope (one machine,
   docs/db-spike.md).

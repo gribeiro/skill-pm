@@ -12,7 +12,8 @@ keeps the Keychain out of it, and the host sessions are environment
 markers and ids only (docs/hosts.md, "What a session is"):
 
 - Claude Code: ``CLAUDECODE=1`` and ``CLAUDE_CODE_SESSION_ID``;
-- Codex: ``CODEX_THREAD_ID`` (marker and id in one).
+- Codex: ``CODEX_THREAD_ID`` (marker and id in one); a Codex PM's
+  sub-agents also carry ``PM_PARENT_SESSION=codex:<the PM's id>``.
 
 No real ``claude`` or ``codex`` runs: ``PM_CLAUDE_BIN`` and
 ``PM_CODEX_BIN`` point at a fake that exits, ``PATH`` holds neither, and
@@ -171,6 +172,11 @@ class StandaloneCase(unittest.TestCase):
             env.update(CLAUDECODE="1", CLAUDE_CODE_SESSION_ID=self.claude_id)
         elif who == "codex":
             env.update(CODEX_THREAD_ID=self.codex_id)
+        elif who.startswith("codex-sub"):
+            # A Codex PM's sub-agent, briefed by the skill: its own thread
+            # id, and its parent named (docs/hosts.md, "Sub-agents").
+            env.update(CODEX_THREAD_ID="%s-%s" % (who, self.codex_id[:8]),
+                       PM_PARENT_SESSION="codex:" + self.codex_id)
         elif who == "antigravity":
             env.update(ANTIGRAVITY_AGENT="1",
                        ANTIGRAVITY_CONVERSATION_ID=self.agy_id)
@@ -470,6 +476,83 @@ class TwoHostsOneDatabaseTest(StandaloneCase):
         runs = self.j("claude", "run", "list", "t-ui")["runs"]
         self.assertEqual([(x["model"], x["routed_by"]) for x in runs],
                          [("fast", "rule 2"), ("slow", "task")])
+
+
+class CodexPmWithSubagentsTest(StandaloneCase):
+    """A Codex PM (the user prefers Codex) runs two sub-agents briefed
+    with PM_PARENT_SESSION: they work as workers, are refused the PM's
+    commands, show under the PM, and keep its role from going stale while
+    it waits; a Claude Code session can't take the role meanwhile."""
+
+    def setUp(self):
+        super().setUp()
+        self.install()
+        self.seed_project("codex")
+
+    def test_subagents_act_for_the_pm(self):
+        res = self.j("codex", "pm", "claim")
+        self.assertEqual((res["won"], res["how"]), (True, "preferred"))
+        self.run_pm("claude", "status")
+        # The sub-agents work as workers...
+        for who in ("codex-sub1", "codex-sub2"):
+            res = self.j(who, "pm", "claim")
+            self.assertEqual((res["won"], res["role"]), (None, "subagent"))
+            for argv in WORKER_ARGV:
+                with self.subTest(who=who, command=" ".join(argv)):
+                    proc = self.run_pm(who, *argv)
+                    self.assertNotIn("ignored", proc.stderr)
+        # ... and are refused every PM-only command, --force-pm or not.
+        events = self.sql("SELECT COUNT(*) FROM events")[0][0]
+        for handler, argvs in sorted(PM_ONLY_ARGV.items()):
+            for argv in argvs:
+                argv = [a.replace("{brief}", self.brief) for a in argv]
+                for extra in ((), ("--force-pm",)):
+                    with self.subTest(command=" ".join(argv + list(extra))):
+                        proc = self.run_pm("codex-sub1", *(argv + list(extra)),
+                                           rc=2)
+                        self.assertIn("is for the PM", proc.stderr)
+                        self.assertIn("a sub-agent of Codex session %s"
+                                      % self.codex_id[:8], proc.stderr)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM events")[0][0],
+                         events)
+        # One Codex row, the PM's, with its two sub-agents under it.
+        st = self.j("user", "pm", "status")
+        codex = [s for s in st["connected"] if s["host"] == "codex"]
+        self.assertEqual([(s["session"], s["is_pm"]) for s in codex],
+                         [(self.codex_id, True)])
+        self.assertEqual(sorted(c["session"][:10] for c in
+                                codex[0]["subagents"]),
+                         ["codex-sub1", "codex-sub2"])
+        out = self.run_pm("user", "host", "list").stdout
+        self.assertIn("Codex session %s  (PM)" % self.codex_id[:8], out)
+        self.assertEqual(out.count("  sub-agent codex-su"), 2)
+
+        # The PM waits 90 minutes on them; a sub-agent's command keeps
+        # its role fresh, so Claude Code's claim is refused.
+        old = _ago(90)
+        self.sql("UPDATE host_sessions SET last_seen = ? WHERE host ="
+                 " 'codex'", old)
+        self.sql("UPDATE pm_roles SET since = ?", old)
+        self.run_pm("codex-sub1", "comment", "add", "t-docs", "--author",
+                    "worker", "still working")
+        res = self.j("claude", "pm", "claim", rc=1)
+        self.assertIn("Codex session %s holds it" % self.codex_id[:8],
+                      res["reason"])
+        self.assertIn("is for the PM of demo", self.run_pm(
+            "claude", "sprint", "close", rc=2).stderr)
+        # The PM itself carries on.
+        self.run_pm("codex", "sprint", "close")
+
+        # A sub-agent briefed with the wrong id counts as itself.
+        env = self.env("codex-sub3")
+        env["PM_PARENT_SESSION"] = "codex:not-the-pm"
+        pm = os.path.join(self.home, ".local", "bin", "pm")
+        proc = subprocess.run([sys.executable, pm, "status"], env=env,
+                              cwd=self.repo, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("PM_PARENT_SESSION is ignored", proc.stderr)
 
 
 class MigrationThenBothHostsTest(StandaloneCase):

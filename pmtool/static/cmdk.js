@@ -240,7 +240,7 @@ export function openCmdk() {
   tgt.textContent = t ? "Selected task: " + name(t) : "";
   input.value = "";
   active = -1;
-  dialog.showModal();
+  dialog.showModal(); input.setAttribute("aria-expanded", "true");
   refresh();
   input.focus();
 }
@@ -273,7 +273,7 @@ export function closeCmdk() {
   shown = [];
   clearTimeout(sayTimer);
   if (dialog.open) dialog.close();
-  list.replaceChildren();
+  list.replaceChildren(); input.setAttribute("aria-expanded", "false");
   restore(c);
   return c;
 }
