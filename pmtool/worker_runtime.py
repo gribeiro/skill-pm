@@ -485,49 +485,66 @@ def cmd_launch(ctx, args):
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
                           "%s, runner %s)" % (argv0, m["name"], kind))
-    # Plugin vetoes (before_run_start hooks), as for `pm run start`.
-    from types import SimpleNamespace
-    from pmtool.plugins import boot
-    boot.before_run_start(ctx, t, SimpleNamespace(
-        model=m["name"], note=args.note, force=args.force))
+    # The "starting" claim (pmtool.launch_claim): of two launches at once,
+    # one goes on to the worktree, the brief and the spawn; the other is
+    # refused here, before it creates or logs anything.
+    from pmtool import launch_claim
 
-    made = gitops.ensure_worktree(root, branch, wt, base)
-    wt = made["path"]
-    full = with_knowledge(True)
-    argv, shown, stdin, info = describe(full, wt)
-    os.makedirs(rdir, exist_ok=True)
-    with open(brief_file, "w", encoding="utf-8") as f:
-        f.write(full)
-    wrap = [sys.executable, "-I", WRAP, exit_file,
-            brief_file if stdin == "brief" else "-", "--", exe] + argv[1:]
-    try:
-        pid = sr._spawn(wrap, wt, transcript, transcript, env)
-    finally:
-        env = None
-    if t["status"] != "in_progress" or t["owner"] != "worker" or \
-            t["branch"] != branch:
-        db.update_task(ctx.conn, ctx.project, slug, status="in_progress",
-                       owner="worker", branch=branch)
-    rec = {"runner": kind, "pid": pid, "transcript": transcript,
-           "brief_file": brief_file, "worktree": wt, "format": fmt,
-           "argv": shown, "env_set": env_set}
-    started = runs.start_run(ctx.conn, ctx.project, slug, model=m["name"],
-                             note=args.note or "pm worker launch (%s)" % kind,
-                             force=args.force, extra=rec)
-    st = {"slug": slug, "run": started["run"], "model": m["name"],
-          "runner": kind, "pid": pid, "status": "running",
-          "started": db.now(), "transcript": transcript,
-          "brief_file": brief_file, "exit_file": exit_file, "worktree": wt,
-          "branch": branch, "argv": shown, "env_set": env_set,
-          "format": fmt, "max_turns": max_turns}
-    write_state(ctx.project, slug, st)
-    info.update(pid=pid, run=started["run"],
-                created_worktree=made["created_worktree"],
-                created_branch=made["created_branch"])
-    return info, ("launched worker %s on %s: pid %d, run #%d, runner %s\n"
-                  "  worktree: %s\n  transcript: %s"
-                  % (slug, m["name"], pid, started["run"], kind, wt,
-                     transcript))
+    def still_free(conn):
+        now = runs.list_runs(conn, ctx.project, slug)
+        if len(now) != len(run_list):
+            return ("a worker for %s was launched by another pm process "
+                    "meanwhile (run #%d); nothing was started. Check `pm "
+                    "worker ps`" % (slug, now[-1]["run"]))
+        return None
+    with launch_claim.held(ctx.conn, ctx.project, "worker", slug,
+                           still_free):
+        # Plugin vetoes (before_run_start hooks), as for `pm run start`.
+        from types import SimpleNamespace
+        from pmtool.plugins import boot
+        boot.before_run_start(ctx, t, SimpleNamespace(
+            model=m["name"], note=args.note, force=args.force))
+
+        made = gitops.ensure_worktree(root, branch, wt, base)
+        wt = made["path"]
+        full = with_knowledge(True)
+        argv, shown, stdin, info = describe(full, wt)
+        os.makedirs(rdir, exist_ok=True)
+        with open(brief_file, "w", encoding="utf-8") as f:
+            f.write(full)
+        wrap = [sys.executable, "-I", WRAP, exit_file,
+                brief_file if stdin == "brief" else "-", "--",
+                exe] + argv[1:]
+        try:
+            pid = sr._spawn(wrap, wt, transcript, transcript, env)
+        finally:
+            env = None
+        if t["status"] != "in_progress" or t["owner"] != "worker" or \
+                t["branch"] != branch:
+            db.update_task(ctx.conn, ctx.project, slug,
+                           status="in_progress", owner="worker",
+                           branch=branch)
+        rec = {"runner": kind, "pid": pid, "transcript": transcript,
+               "brief_file": brief_file, "worktree": wt, "format": fmt,
+               "argv": shown, "env_set": env_set}
+        started = runs.start_run(
+            ctx.conn, ctx.project, slug, model=m["name"],
+            note=args.note or "pm worker launch (%s)" % kind,
+            force=args.force, extra=rec)
+        st = {"slug": slug, "run": started["run"], "model": m["name"],
+              "runner": kind, "pid": pid, "status": "running",
+              "started": db.now(), "transcript": transcript,
+              "brief_file": brief_file, "exit_file": exit_file,
+              "worktree": wt, "branch": branch, "argv": shown,
+              "env_set": env_set, "format": fmt, "max_turns": max_turns}
+        write_state(ctx.project, slug, st)
+        info.update(pid=pid, run=started["run"],
+                    created_worktree=made["created_worktree"],
+                    created_branch=made["created_branch"])
+        return info, ("launched worker %s on %s: pid %d, run #%d, runner %s\n"
+                      "  worktree: %s\n  transcript: %s"
+                      % (slug, m["name"], pid, started["run"], kind, wt,
+                         transcript))
 
 
 ROW_KEYS = ("slug", "run", "model", "runner", "status", "pid", "alive",
