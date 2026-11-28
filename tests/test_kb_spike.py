@@ -1,0 +1,553 @@
+"""Spike results in the knowledge base (kb-spike-results): a finished
+spike task's write-up becomes its knowledge base page (pmtool/kb_spike.py,
+pm merge, pm task move ... done, pm kb spike), long pages and their brief
+form (pmtool/kb.py, pmtool/kb_brief.py), the spike template and pm task
+lint. Design: docs/kb/design.md section 12."""
+
+import json
+import os
+import time
+
+from pmtool import db, kb, kb_brief, kb_spike, runs, text_mask
+from tests.test_cli import git
+from tests.test_kb import KBTestCase, as_user
+from tests.test_text_mask import planted
+
+DOC = """# Spike: attachments
+
+**Decision: store attachments as files next to the DB.** Look again if
+users share one board between machines.
+
+## Why
+
+Files are simple.
+
+## Options compared
+
+| Option | Effort |
+|---|---|
+| files | small |
+"""
+
+DETAIL = """## Question
+
+Can we store attachments without a migration?
+
+## Deliverable
+
+Deliverable: docs/spikes/att.md
+
+## Done when
+
+- The doc exists."""
+
+
+class SpikeCase(KBTestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.make_repo("demo")
+        self.P = ("-p", "demo", "--repo", self.repo)
+        self.ok(*self.P, "project", "set", "--base", "main")
+
+    def spike(self, slug="att", detail=DETAIL, doc=DOC, path="docs/spikes/att.md",
+              review=True):
+        """A spike task from the template with its doc on pm/<slug>."""
+        self.ok(*self.P, "task", "add", slug, "Attachments", "--template",
+                "spike", "--detail", detail)
+        git(self.repo, "checkout", "-q", "-b", "pm/" + slug)
+        if doc is not None:
+            full = os.path.join(self.repo, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write(doc)
+            git(self.repo, "add", path)
+        else:
+            with open(os.path.join(self.repo, slug + ".txt"), "w") as f:
+                f.write("x\n")
+            git(self.repo, "add", slug + ".txt")
+        git(self.repo, "commit", "-q", "-m", "spike " + slug)
+        git(self.repo, "checkout", "-q", "main")
+        if review:
+            self.ok(*self.P, "task", "move", slug, "review", "--branch",
+                    "pm/" + slug)
+
+    def merge(self, slug="att"):
+        return self.j(*self.P, "merge", slug, "--no-tests")
+
+    def entry(self, slug="att"):
+        return kb.get_entry(self.conn, "demo", slug, with_history=True)
+
+
+class TestParsing(SpikeCase):
+    def test_deliverable_and_decision(self):
+        d = kb_spike.deliverable
+        self.assertEqual(d(DETAIL), "docs/spikes/att.md")
+        self.assertEqual(d("- **Deliverable:** `docs/x.md`, short"),
+                         "docs/x.md")
+        self.assertEqual(d("## Deliverable\n\nA short doc at docs/y.md with"
+                           " options.\n\n## Done when\n\n- x"), "docs/y.md")
+        self.assertIsNone(d("Deliverable: [[docs/spikes/NAME.md]]"))
+        self.assertIsNone(d("Deliverable: ../../etc/x.md"))
+        self.assertIsNone(d("Deliverable: /abs/x.md"))
+        self.assertIsNone(d(""))
+        self.assertEqual(kb_spike.decision(DOC), (
+            "Decision: store attachments as files next to the DB. Look "
+            "again if users share one board between machines."))
+        self.assertEqual(kb_spike.decision("# T\n\n## Decision\n\nKeep it."
+                                           "\n"), "Keep it.")
+        self.assertEqual(kb_spike.decision("Recommendation: do B."),
+                         "Recommendation: do B.")
+        self.assertIsNone(kb_spike.decision("# T\n\nNo answer here.\n"))
+        self.assertIsNone(kb_spike.decision("```\nDecision: in code\n```"))
+
+    def test_template_and_lint(self):
+        t = self.j(*self.P, "task", "add", "raw", "Raw", "--template",
+                   "spike")
+        self.assertEqual(t["labels"], ["spike"])
+        for h in ("## Question", "## Options", "## How to decide",
+                  "## Time box", "## Deliverable", "## Done when"):
+            self.assertIn(h, t["detail"])
+        self.assertIn("Deliverable: [[", t["detail"])
+        self.assertIn("pm kb", t["detail"])
+        rc, out, _ = self.run_pm(*self.P, "task", "lint", "raw")
+        self.assertEqual(rc, 1)
+        self.assertIn("a spike needs a 'Deliverable: path/to/doc.md' line",
+                      out)
+        self.ok(*self.P, "task", "add", "good", "Good", "--template",
+                "spike", "--detail", DETAIL)
+        self.assertEqual(self.j(*self.P, "task", "lint", "good")["tasks"][0]
+                         ["problems"], [])
+        # Not a spike: no deliverable needed.
+        self.ok(*self.P, "task", "add", "plain", "Plain", "--detail",
+                "Do it. Done when it works.")
+        self.assertEqual(self.j(*self.P, "task", "lint", "plain")["tasks"][0]
+                         ["problems"], [])
+
+
+class TestMerge(SpikeCase):
+    def test_merge_saves_the_page(self):
+        self.spike()
+        runs.start_run(self.conn, "demo", "att", model="opus")
+        d = self.merge()
+        r = d["kb_spike"]
+        self.assertEqual((r["action"], r["entry"], r["warn"]),
+                         ("add", "att", False))
+        e = self.entry()
+        self.assertEqual((e["kind"], e["tags"], e["tasks"], e["title"]),
+                         ("page", ["spike"], ["att"], "Spike: Attachments"))
+        self.assertTrue(e["summary"].startswith("Decision: store"))
+        self.assertTrue(e["body"].startswith(DOC.strip()))
+        self.assertIn("Source: `docs/spikes/att.md` at commit %s, from spike "
+                      "task att." % d["merge_sha"][:12], e["body"])
+        p = e["created_by"]
+        self.assertEqual((p["author"], p["task"], p["run"], p["commit"]),
+                         ("pm", "att", 1, d["merge_sha"]))
+        text = self.ok(*self.P, "kb", "list", "--tag", "spike")
+        self.assertIn("Spike: Attachments", text)
+        self.assertIn("## Options compared", self.ok(*self.P, "kb", "show",
+                                                     "att"))
+        # In the Activity feed's terms: one kb_add.
+        self.assertEqual([k for k, _ in self.events()
+                          if k not in ("kb_read", "kb_brief")], ["kb_add"])
+
+    def test_merge_text_says_so(self):
+        self.spike()
+        rc, out, err = self.run_pm(*self.P, "merge", "att", "--no-tests")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("knowledge base: saved spike att's write-up "
+                      "(docs/spikes/att.md at ", out)
+        self.assertIn("pm kb show att", out)
+
+    def test_not_a_spike_has_no_key(self):
+        self.ok(*self.P, "task", "add", "feat", "Feature", "--detail",
+                "Done when x.")
+        git(self.repo, "checkout", "-q", "-b", "pm/feat")
+        with open(os.path.join(self.repo, "f.txt"), "w") as f:
+            f.write("f\n")
+        git(self.repo, "add", "f.txt")
+        git(self.repo, "commit", "-q", "-m", "f")
+        git(self.repo, "checkout", "-q", "main")
+        self.ok(*self.P, "task", "move", "feat", "review", "--branch",
+                "pm/feat")
+        self.assertNotIn("kb_spike", self.merge("feat"))
+        self.assertEqual(kb.list_entries(self.conn, "demo"), [])
+
+    def test_no_doc_or_no_decision_warns_and_merges(self):
+        self.spike(doc=None)
+        d = self.merge()
+        self.assertEqual(db.get_task(self.conn, "demo", "att")["status"],
+                         "done")
+        r = d["kb_spike"]
+        self.assertTrue(r["warn"])
+        self.assertIn("its deliverable docs/spikes/att.md isn't in", r["text"])
+        self.assertIn("pm kb spike att --from docs/spikes/att.md --decision",
+                      r["text"])
+        self.spike("nod", doc="# Spike\n\nWe looked around.\n",
+                   path="docs/spikes/att.md")
+        rc, out, err = self.run_pm(*self.P, "merge", "nod", "--no-tests")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("warning: knowledge base: spike nod has no page yet: "
+                      "docs/spikes/att.md has no 'Decision:' line", out)
+        self.assertEqual(kb.list_entries(self.conn, "demo"), [])
+        # No deliverable line at all.
+        self.spike("nodl", detail="Look into it. Done when written.")
+        r = self.merge("nodl")["kb_spike"]
+        self.assertIn("names no deliverable", r["text"])
+
+    def test_finished_twice_updates_the_page(self):
+        self.spike()
+        self.merge()
+        # Re-run: the doc changes on a new branch, merged again.
+        self.ok(*self.P, "task", "move", "att", "in_progress")
+        git(self.repo, "checkout", "-q", "-b", "pm/att")
+        with open(os.path.join(self.repo, "docs/spikes/att.md"), "w") as f:
+            f.write(DOC.replace("as files next to the DB",
+                                "in the DB as blobs"))
+        git(self.repo, "commit", "-qam", "rework")
+        git(self.repo, "checkout", "-q", "main")
+        self.ok(*self.P, "task", "move", "att", "review", "--branch",
+                "pm/att")
+        r = self.merge()["kb_spike"]
+        self.assertEqual((r["action"], r["changed"]), ("update",
+                                                       ["summary", "body"]))
+        e = self.entry()
+        self.assertIn("in the DB as blobs", e["summary"])
+        self.assertEqual(len(kb.list_entries(self.conn, "demo")), 1)
+        edit = [h for h in e["history"] if h["action"] == "edit"]
+        self.assertEqual(len(edit), 1)
+        self.assertIn("as files next to the DB", edit[0]["before"]["summary"])
+        # The same write-up again (another commit): nothing written.
+        before = len(e["history"])
+        r = self.j(*self.P, "kb", "spike", "att")["results"][0]
+        self.assertEqual(r["action"], "unchanged")
+        self.assertEqual(len(self.entry()["history"]), before)
+
+    def test_merge_train(self):
+        self.spike("s1")
+        self.spike("s2")
+        d = self.j(*self.P, "merge", "s1", "s2", "--no-tests")
+        by = {m["slug"]: m for m in d["merged"]}
+        self.assertEqual(by["s1"]["kb_spike"]["action"], "add")
+        self.assertEqual(by["s2"]["kb_spike"]["action"], "add")
+        self.assertEqual(sorted(e["slug"] for e in kb.list_entries(
+            self.conn, "demo", tag="spike")), ["s1", "s2"])
+
+
+class TestMoveAndBackfill(SpikeCase):
+    def test_move_to_done_reads_the_branch(self):
+        self.spike()
+        out = self.j(*self.P, "task", "move", "att", "done")
+        self.assertEqual(out["status"], "done")
+        r = out["kb_spike"]
+        self.assertEqual(r["action"], "add")
+        self.assertEqual(r["commit"], git(self.repo, "rev-parse", "pm/att"))
+        text = self.ok(*self.P, "task", "move", "att", "done")
+        self.assertNotIn("knowledge base", text)  # already done: no rerun
+
+    def test_by_hand_dry_run_and_decision(self):
+        self.ok(*self.P, "task", "add", "old-spike", "Spike: the old one",
+                "--detail", "Done when written.")
+        path = os.path.join(self.repo, "docs", "old.md")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write("# Old\n\nNo decision line here.\n\n## Findings\n\nx\n")
+        git(self.repo, "add", "docs/old.md")
+        git(self.repo, "commit", "-q", "-m", "old")
+        sha = git(self.repo, "rev-parse", "HEAD")
+        rc, out, _ = self.run_pm(*self.P, "kb", "spike", "old-spike",
+                                 "--from", path)
+        self.assertEqual(rc, 1)
+        self.assertIn("has no 'Decision:' line", out)
+        d = self.j(*self.P, "kb", "spike", "old-spike", "--from", path,
+                   "--decision", "Decision: keep it.", "--dry-run")
+        r = d["results"][0]
+        self.assertEqual((r["action"], r["path"], r["commit"], r["dry_run"]),
+                         ("add", "docs/old.md", sha, True))
+        self.assertIn("would add page old-spike", self.ok(
+            *self.P, "kb", "spike", "old-spike", "--from", path,
+            "--decision", "Decision: keep it.", "--dry-run"))
+        self.assertEqual(kb.list_entries(self.conn, "demo"), [])
+        self.ok(*self.P, "kb", "spike", "old-spike", "--from", path,
+                "--decision", "Decision: keep it.")
+        e = self.entry("old-spike")
+        self.assertEqual((e["summary"], e["created_by"]["commit"]),
+                         ("Decision: keep it.", sha))
+        # The task isn't labelled spike, so --all doesn't see it; labelled,
+        # its page counts as saved (no deliverable line to update it from).
+        self.assertEqual(self.j(*self.P, "kb", "spike", "--all")["results"],
+                         [])
+        self.ok(*self.P, "task", "update", "old-spike", "--add-label", "spike")
+        self.ok(*self.P, "task", "move", "old-spike", "done")
+        r = self.j(*self.P, "kb", "spike", "--all")["results"]
+        self.assertEqual([(x["task"], x["action"], x["warn"]) for x in r],
+                         [("old-spike", "unchanged", False)])
+
+    def test_updates_a_page_added_by_hand(self):
+        self.spike()
+        self.ok(*self.P, "task", "move", "att", "done", "--note", "x")
+        # (that move already saved it; start again from a hand-made page)
+        with as_user():
+            self.ok(*self.P, "kb", "remove", "att")
+            self.ok(*self.P, "kb", "remove", "att", "--purge")
+        self.pm("kb", "add", "att", "Spike: Attachments", "--kind", "page",
+                "--summary", "Decision: files.", "--body", "Short version.",
+                "--tag", "db", "--tag", "spike", "--link", "att")
+        d = self.j(*self.P, "kb", "spike", "att", "--dry-run")
+        self.assertEqual(d["results"][0]["changed"], ["summary", "body"])
+        self.ok(*self.P, "kb", "spike", "att")
+        e = self.entry()
+        self.assertEqual(e["tags"], ["db", "spike"])
+        self.assertTrue(e["body"].startswith("# Spike: attachments"))
+        self.assertEqual([h["before"].get("body") for h in e["history"]
+                          if h["action"] == "edit"], ["Short version."])
+
+    def test_removed_and_purged_pages_are_not_recreated(self):
+        self.spike()
+        self.ok(*self.P, "task", "move", "att", "done")
+        with as_user():
+            self.ok(*self.P, "kb", "remove", "att")
+        rc, out, _ = self.run_pm(*self.P, "kb", "spike", "--all")
+        self.assertEqual(rc, 1)
+        self.assertIn("was removed", out)
+        self.assertIn("pm kb restore att", out)
+        self.assertTrue(self.entry()["removed"])
+        with as_user():
+            self.ok(*self.P, "kb", "remove", "att", "--purge")
+        rc, out, _ = self.run_pm(*self.P, "kb", "spike", "att")
+        self.assertIn("deleted for good", out)
+        self.assertEqual(kb.list_entries(self.conn, "demo", removed=True), [])
+        self.ok(*self.P, "kb", "spike", "att", "--force")
+        self.assertEqual(self.entry()["tags"], ["spike"])
+
+    def test_slug_taken_by_another_entry(self):
+        self.pm("kb", "add", "att", "A problem", "--summary", "x")
+        self.spike()
+        r = self.merge()["kb_spike"]
+        self.assertTrue(r["warn"])
+        self.assertIn("--entry att-result", r["text"])
+        self.ok(*self.P, "kb", "spike", "att", "--entry", "att-result")
+        self.assertEqual(self.entry("att-result")["tasks"], ["att"])
+
+    def test_knowledge_base_off(self):
+        self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
+        self.spike()
+        self.assertNotIn("kb_spike", self.merge())
+
+
+class TestLongPages(SpikeCase):
+    def long_doc(self, n):
+        parts = ["# Spike: long\n\nDecision: do the long thing.\n"]
+        parts.append("## Why\n\n" + "Because it is so. " * 100)
+        i = 0
+        while sum(map(len, parts)) < n:
+            i += 1
+            parts.append("## Evidence %d\n\n%s" % (i, "measured x. " * 300))
+        return "\n\n".join(parts)
+
+    def test_long_write_up_is_stored_whole_and_briefed_short(self):
+        doc = self.long_doc(30000)
+        self.spike(doc=doc)
+        self.merge()
+        e = self.entry()
+        self.assertGreater(len(e["body"]), 30000)
+        self.assertTrue(e["body"].startswith(doc.strip()))
+        shown = self.ok(*self.P, "kb", "show", "att")
+        self.assertIn("## Evidence %d" % (doc.count("## Evidence")), shown)
+        b = kb_brief.build(self.conn, "demo", task="att", log=False)
+        self.assertEqual([x["slug"] for x in b["entries"]], ["att"])
+        self.assertLess(len(b["text"]), 16000)
+        self.assertIn("Decision: do the long thing.", b["text"])
+        self.assertIn("## Why", b["text"])
+        self.assertIn("Left out of this brief:", b["text"])
+        self.assertIn("Read the whole page with `pm kb show att`", b["text"])
+        # The kb_edit event doesn't carry 30,000 characters twice.
+        self.ok(*self.P, "kb", "edit", "att", "--body", doc + "\n\nMore.")
+        ev = [d for k, d in self.events() if k == "kb_edit"][-1]
+        self.assertIn("characters;", ev["after"]["body"])
+        self.assertLess(len(json.dumps(ev)), 2000)
+        self.assertTrue(self.entry()["history"][-1]["after"]["body"]
+                        .endswith("measured x. \n\nMore."))
+
+    def test_too_long_is_refused_plainly(self):
+        self.spike(doc=self.long_doc(kb.MAX_PAGE_BODY + 100))
+        r = self.merge()["kb_spike"]
+        self.assertTrue(r["warn"])
+        self.assertIn("a page holds at most %d" % kb.MAX_PAGE_BODY,
+                      r["text"])
+        self.assertEqual(kb.list_entries(self.conn, "demo"), [])
+
+    def test_caps(self):
+        big = "x" * (kb.MAX_TEXT + 10)
+        self.pm("kb", "add", "pg", "Page", "--kind", "page", "--body", big)
+        err = self.pm_err("kb", "add", "pr", "Problem", "--body", big)
+        self.assertIn("body is too long", err)
+        err = self.pm_err("kb", "edit", "pg", "--kind", "problem")
+        self.assertIn("too long for a problem", err)
+
+    def test_spike_label_alone_does_not_match(self):
+        self.pm("kb", "add", "other", "Spike: queues", "--kind", "page",
+                "--summary", "Decision: no queue.", "--tag", "spike")
+        self.ok(*self.P, "task", "add", "new-spike", "Spike: caching",
+                "--label", "spike", "--detail", "Done when written.")
+        self.pm("kb", "add", "big", "Unrelated", "--body", "z" * 16000)
+        b = kb_brief.build(self.conn, "demo", task="new-spike", log=False)
+        self.assertEqual(b["mode"], "selected")
+        self.assertEqual(b["entries"], [])
+
+    def test_brief_body(self):
+        body = "Intro.\n\n## Evidence\n\n" + "e" * 5000 + \
+            "\n\n## Recommendation\n\nDo B.\n\n## More\n\n" + "m" * 900
+        text, left = kb.brief_body(body, limit=2000)
+        self.assertEqual(text, "Intro.\n\n## Recommendation\n\nDo B.\n\n"
+                               "## More\n\n" + "m" * 900)
+        self.assertEqual(left, ["Evidence"])
+        self.assertEqual(kb.brief_body("short"), ("short", []))
+
+
+class TestMasking(SpikeCase):
+    def test_doc_text_is_masked(self):
+        secret, mark = planted(0)
+        self.spike(doc=DOC + "\nkey: " + secret + "\n")
+        self.merge()
+        self.assertNotIn(mark, self.entry()["body"])
+        self.assertIn(text_mask.MASK, self.entry()["body"])
+
+
+# ---------------------------------------------------------------- the board
+
+class TestBoardFiles(SpikeCase):
+    def test_spike_module_is_declared_and_used(self):
+        from tests.test_kb_board import KB_DIR, plugin_file
+        with open(os.path.join(KB_DIR, "pm-plugin.json"), encoding="utf-8") as f:
+            self.assertIn("kb-spike.js", json.load(f)["provides"]["static"])
+        self.assertIn('from "./kb-spike.js"', plugin_file("kb-sheet.js"))
+        self.assertIn('from "./kb-spike.js"', plugin_file("kb-list.js"))
+        self.assertIn('from "./kb-spike.js"', plugin_file("kb-entry.js"))
+        # The board's deliverable rule is the CLI's.
+        self.assertIn(kb_spike.DELIVERABLE_RE.pattern.split("deliverable")[1][:20],
+                      plugin_file("kb-spike.js"))
+
+
+from tests.test_board_leftovers_3 import BROWSER  # noqa: E402
+import unittest  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def seed_spikes(conn):
+    """Three spike tasks on the demo board: one done with its page (the
+    real docs/db-spike.md), one done without, one still running."""
+    with open(os.path.join(ROOT, "docs", "db-spike.md"), encoding="utf-8") as f:
+        doc = f.read()
+    db.add_task(conn, "demo", "sqlite-spike", "Spike: is SQLite good enough, or should we migrate to Postgres?",
+                detail="## Deliverable\n\nDeliverable: docs/db-spike.md\n\n## Done when\n\n- x", labels=["spike"])
+    db.update_task(conn, "demo", "sqlite-spike", status="done")
+    t = db.get_task(conn, "demo", "sqlite-spike")
+    kb_spike.save(conn, "demo", t, doc, "docs/db-spike.md", "0a776ae0c3b1", writer=text_mask.AGENT,
+                  author="pm")
+    db.add_task(conn, "demo", "old-spike", "Spike: what the board needs", labels=["spike"],
+                detail="Deliverable: docs/board-ui-spike.md\n\nDone when written.")
+    db.update_task(conn, "demo", "old-spike", status="done")
+    db.add_task(conn, "demo", "open-spike", "Spike: can we store attachments?", labels=["spike"],
+                detail="Deliverable: docs/spikes/attachments.md\n\nDone when written.")
+    db.update_task(conn, "demo", "open-spike", status="in_progress")
+    kb.add_entry(conn, "demo", "conventions", "How changes are made here", kind="page",
+                 summary="Stdlib only.", body="A feature is new files.", tags=["convention"],
+                 writer=text_mask.AGENT, prov={"writer": text_mask.AGENT, "author": "pm", "host": "claude-code"})
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSpikesInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_4 import Browser
+        cls.b = Browser(cls, n_tasks=12, prepare=seed_spikes)
+
+    def setUp(self):
+        from tests.test_kb_board import scheme
+        self.b.size(1440, 900)
+        scheme(self.b, "light")
+
+    def sheet(self, slug):
+        b = self.b
+        b.open("/?project=demo")
+        b.js("import('/detail.js').then(m => m.openDetail('demo--%s'))" % slug)
+        b.wait("!!document.querySelector('.plugin-detail[data-plugin=kb] .kb-spike-result')", 10)
+        return "document.querySelector('.plugin-detail[data-plugin=kb] .kb-spike-result')"
+
+    def test_list_spikes_button(self):
+        from tests.test_kb_board import open_kb
+        b = self.b
+        open_kb(b)
+        self.assertEqual(b.js("document.querySelectorAll('.kb-row').length"), 2)
+        btn = "document.querySelector('[data-k=spikes]')"
+        self.assertEqual(b.js(btn + ".getAttribute('aria-pressed')"), "false")
+        b.js(btn + ".focus()")
+        b.key("Enter")
+        b.wait("document.querySelectorAll('.kb-row').length === 1")
+        self.assertEqual(b.js(btn + ".getAttribute('aria-pressed')"), "true")
+        self.assertEqual(b.js("document.getElementById('kb-tag').value"), "spike")
+        self.assertIn("1 of 2 entries match", b.js("document.querySelector('.kb-count').textContent"))
+        self.assertEqual(b.js("document.activeElement.dataset.k"), "spikes")
+        b.key("Enter")
+        b.wait("document.querySelectorAll('.kb-row').length === 2")
+
+    def test_entry_shows_decision_and_full_write_up(self):
+        from tests.test_kb_board import open_kb
+        b = self.b
+        open_kb(b, "entry=sqlite-spike")
+        heads = b.js("[...document.querySelectorAll('.kb-entry h4')].map(n => n.textContent)")
+        self.assertEqual(heads[:2], ["Decision", "Full write-up"])
+        text = b.js("document.querySelector('.kb-page-text').innerText")
+        self.assertIn("What I couldn't measure", text)
+        self.assertIn("Source: docs/db-spike.md at commit 0a776ae0c3b1", text)
+        self.assertTrue(b.js("!!document.querySelector('[data-k=\"etask:sqlite-spike\"]')"))
+
+    def test_sheet_shows_the_result(self):
+        b = self.b
+        box = self.sheet("sqlite-spike")
+        self.assertEqual(b.js(box + ".dataset.state"), "saved")
+        self.assertIn("Spike result", b.js(box + ".innerText"))
+        self.assertIn("Decision: stay on SQLite.", b.js(box + ".querySelector('.kb-spike-decision').textContent"))
+        # Not listed twice: the other linked entries only.
+        self.assertEqual(b.js("document.querySelectorAll('.plugin-detail[data-plugin=kb] .kb-sheet-entry').length"), 0)
+        b.js(box + ".querySelector('.kb-spike-title').click()")
+        b.wait("location.hash === '#entry=sqlite-spike' && !document.getElementById('detail').open")
+        box = self.sheet("open-spike")
+        self.assertEqual(b.js(box + ".dataset.state"), "none")
+        self.assertIn("When this spike is merged or moved to Done, its write-up (docs/spikes/attachments.md) "
+                      "becomes a knowledge base page, shown here.", b.js(box + ".innerText"))
+        box = self.sheet("old-spike")
+        self.assertIn("No knowledge base page for this spike yet. Add it from a terminal: pm kb spike old-spike",
+                      b.js(box + ".innerText"))
+
+    def test_layouts_and_screenshots(self):
+        from tests.test_kb_board import open_kb, scheme
+        b = self.b
+        for w, h in ((390, 844), (1024, 768), (1440, 900)):
+            for sch in ("light", "dark"):
+                with self.subTest(width=w, scheme=sch):
+                    b.size(w, h)
+                    scheme(b, sch)
+                    open_kb(b)
+                    b.js("document.querySelector('[data-k=spikes]').click()")
+                    b.wait("document.querySelectorAll('.kb-row').length === 1")
+                    self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
+                    b.shot("spike-list-%d-%s" % (w, sch))
+                    b.js("document.querySelector('[data-k=spikes]').click()")
+                    open_kb(b, "entry=sqlite-spike")
+                    self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
+                    b.shot("spike-entry-%d-%s" % (w, sch))
+                    box = self.sheet("sqlite-spike")
+                    b.js(box + ".scrollIntoView()")
+                    b.wait("document.getAnimations().every(a => a.playState !== 'running')", 10)
+                    time.sleep(0.3)
+                    self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
+                    b.shot("spike-sheet-%d-%s" % (w, sch))
+                    if w == 390:
+                        small = b.js("[...document.querySelectorAll('.kb-spike-result a, .kb [data-k=spikes]')]"
+                                     ".filter(n => n.getClientRects().length && n.getBoundingClientRect().height < 43.5)"
+                                     ".map(n => n.className)")
+                        self.assertEqual(small, [])
+                    b.js("document.getElementById('detail').close()")
+        scheme(b, "light")

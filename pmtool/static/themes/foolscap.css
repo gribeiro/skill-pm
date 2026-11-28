@@ -1,0 +1,59 @@
+/* theme
+   id: foolscap
+   name: Foolscap
+   author: ServicePM
+   licence: ServicePM (original)
+   description: Warm paper and black ink, with book-serif headings, hairline
+     rules and nearly flat cards, like a printed ledger. By lamplight in dark.
+*/
+:root[data-theme-name="foolscap"] {
+  /* Paper: page < lane < card; in dark, the same paper under a lamp. */
+  --bg: light-dark(#f3eee3, #191713);
+  --lane: light-dark(#e8e1d1, #211e19);
+  --lane-drop: light-dark(#dcdfe8, #2a2e3d);
+  --card: light-dark(#fcfaf4, #2a2620);
+  --fg: light-dark(#1b1915, #ede6d6);
+  --muted: light-dark(#5d564a, #aaa190);
+  --line: light-dark(#d6cdb9, #3a352d);
+  --border: light-dark(#7a7062, #7c7464);
+  /* Accent: indigo writing ink. */
+  --accent: light-dark(#2c3f8a, #a3b2ee);
+  --accent-fg: light-dark(#ffffff, #141a33);
+  --accent-soft: light-dark(#e2e2ec, #2c2f42);
+  --focus: light-dark(#006f87, #6cc6d8);
+  /* Status and priority: red pencil, plum, ochre. */
+  --p0: light-dark(#ad2a1f, #f08c80);
+  --p1: light-dark(#835800, #dfb262);
+  --p2: light-dark(#5d564a, #aaa190);
+  --blocked: light-dark(#ad2a1f, #f08c80);
+  --you: light-dark(#7a3678, #d9a3d5);
+  --you-soft: light-dark(#f1e3ee, #3b2838);
+  --error: light-dark(#ad2a1f, #f08c80);
+  --error-soft: light-dark(#f7e0d9, #41241f);
+  --live: light-dark(#2f6a31, #92cf8e);
+  --warn: light-dark(#835800, #dfb262);
+  --progress-soft: light-dark(#dcecee, #1e3439);
+  --amber-soft: light-dark(#f2e5c8, #3b301c);
+
+  /* Type: book serif headings (Palatino on macOS and Windows, its URW
+     clone on Linux); the body stays the system sans for small text. */
+  --font-heading: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", P052, ui-serif, Georgia, serif;
+  --tracking-caps: 0.08em;
+  --weight-semibold: 600;
+
+  /* Shape: barely rounded, like cut paper. */
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-pill: 3px;
+
+  /* Elevation: flat on the page; only floating things cast a little. */
+  --shadow-1: none;
+  --shadow-2: 0 1px 0 light-dark(rgb(27 25 21 / 0.06), rgb(0 0 0 / 0.35));
+  --shadow-3: 0 1px 2px light-dark(rgb(27 25 21 / 0.08), rgb(0 0 0 / 0.4)), 0 8px 20px light-dark(rgb(27 25 21 / 0.1), rgb(0 0 0 / 0.45));
+  --shadow-4: 0 2px 4px light-dark(rgb(27 25 21 / 0.08), rgb(0 0 0 / 0.4)), 0 18px 44px light-dark(rgb(27 25 21 / 0.16), rgb(0 0 0 / 0.55));
+  --sheet-shadow: -1px 0 0 light-dark(rgb(27 25 21 / 0.12), rgb(0 0 0 / 0.5)), -8px 0 24px light-dark(rgb(27 25 21 / 0.08), rgb(0 0 0 / 0.4));
+  --backdrop: light-dark(rgb(40 34 24 / 0.28), rgb(0 0 0 / 0.55));
+}

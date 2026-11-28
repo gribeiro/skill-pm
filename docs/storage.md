@@ -275,6 +275,47 @@ machine's noise: neither `synchronous = NORMAL` nor `BEGIN IMMEDIATE` in
 `update_task` shows a separable effect here. NORMAL is kept for the fewer
 fsyncs, which matter more on slower disks than this one.
 
+## Reading many tasks
+
+The board's refresh, `/api/squads`, `pm status`, `pm next` and `pm task
+list` read every task of a project. They take a fixed number of SQL
+statements whatever the number of tasks (task `db-batch-task-reads`;
+`docs/db-spike.md`, follow-ups 3 to 5):
+
+- `db.list_tasks` reads the rows, then the deps, sub-tasks and relations
+  of all of them in one query each (`db._task_dicts`,
+  `relations.decorate_many`): four statements, where it took three per
+  task. Ids go in as one parameter, `x IN (SELECT value FROM
+  json_each(?))` (`db.id_list`, `db.IN_IDS`), so there is no limit on how
+  many.
+- `db.ready_tasks(..., tasks=)` reuses dicts the caller already has, and
+  the integration-branch check (`db.waiting_on_integration`) is three
+  queries for all the tasks (`db._integration_waits`).
+- Archived tasks are only counted where they are left out
+  (`archive.unarchived`: their ids and done times, never their deps or
+  links). The board fetches them once per scope (`archived=only`) and
+  again only when `archived_sig` (`/api/tasks?sig=1`,
+  `archive.signature`) changes; each refresh asks for `archived=0`.
+- **One snapshot.** `db.read_tx(conn)` wraps several reads in a deferred
+  `BEGIN`: under WAL every SELECT in it sees the database as of its first
+  read, so a write committed between two of them (a status move between
+  reading the tasks and reading their deps) is seen entirely or not at
+  all. It takes no lock and never blocks a writer. Inside a transaction
+  that is already open it does nothing. `list_tasks` and `get_task` use
+  it, and so do the routes and commands above around all their reads.
+  Keep writes out of it.
+- Don't add a query per task to these paths: compute what you need for
+  all the tasks at once. `tests/test_batch_reads.py` counts the
+  statements on a board of 50 and of 200 tasks and fails, naming the
+  query that repeated, when a call takes more for the bigger board (or
+  the refresh more than 15).
+
+Index v13, `idx_events_kind (project, kind, id)`, serves the reads of one
+kind of event: `db.push_paused` (two probes of it), `db.status_history`,
+`archive.last_done`, the squad-integration check and the Activity feed's
+first page. It costs about 10 µs more per event insert (42 to 52 µs per
+insert and commit, measured on the 10× copy).
+
 ## Tables and modules
 
 | feature | table(s) | module |
@@ -461,7 +502,9 @@ outcomes are append-only: no function updates them.
 - `link_task`, `unlink_task(conn, project, slug, task, writer=None, prov=None)`
 - The user only (`kb.NotYours`, a ValueError, for an agent): `remove_entry`, `restore_entry`, `purge_entry` (a removed entry, for good)
 - `provenance(conn, project, writer=None, author=None, task=None, run=None, model=None, commit=None)` builds `prov` from the arguments and the worker variables, validated; `enabled(conn, project)` / `off_reason(...)`: the built-in plugin `kb` is on for the project
-- Reads: `get_entry(conn, project, slug, with_history=False)`, `list_entries(conn, project, kind=None, tag=None, task=None, removed=False)`, `search(conn, project, query, kind=None, limit=20)`, `history`, `entry_markdown(entry, history=False)`, `export_markdown(conn, project, slugs=None, history=False)`
+- Reads: `get_entry(conn, project, slug, with_history=False)`, `list_entries(conn, project, kind=None, tag=None, task=None, removed=False)`, `search(conn, project, query, kind=None, limit=20)`, `history`, `entry_markdown(entry, history=False, brief=False)` (`brief`: a long page in its brief form, `brief_body(body)`), `export_markdown(conn, project, slugs=None, history=False)`
+- Sizes: a body holds `MAX_TEXT` (16,384) characters, a page's `MAX_PAGE_BODY` (48,000; `max_body(kind)`)
+- Spike results (`pmtool/kb_spike.py`, through `add_entry`/`edit_entry`/`link_task`): `save(conn, project, task, text, path, sha, decision_text=None, entry=None, writer=None, author=None, run=None, dry_run=False, force=False)`, `sync(conn, project, task, root, revs, ...)`, `after_finish(ctx, task, revs, data, lines)` (`pm merge`, `pm task move ... done`)
 - Events: `kb_add`, `kb_edit`, `kb_attempt`, `kb_outcome`, `kb_link`, `kb_unlink`, `kb_remove`, `kb_restore`, `kb_purge` (no task id; data has `entry`, `author`, `writer`)
 
 ## Not here

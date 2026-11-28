@@ -57,11 +57,16 @@ function shown(n) { return !!n && n.isConnected && n.getClientRects().length > 0
 
 // What a popover opened from `btn` anchors to and gives focus back to: the
 // button itself, or, while Simple view hides it (Shift+V, V, the command
-// menu's "Show requests to the PM"), the visible Simple view button; null
-// if neither shows. Display, Views and Requests use it.
+// menu's "Show requests to the PM"), the button that stands in for it
+// (STAND_IN: the header's Ask the PM button for Requests, simple-ask.js),
+// else the visible Simple view button; null if none shows. Display, Views
+// and Requests use it.
+var STAND_IN = { "requests-toggle": "ask-head" };
 export function anchorFor(btn) {
   if (shown(btn)) return btn;
-  return simpleViewOn() ? buttons.filter(shown)[0] || null : null;
+  if (!simpleViewOn()) return null;
+  var stand = btn && STAND_IN[btn.id] ? $(STAND_IN[btn.id]) : null;
+  return shown(stand) ? stand : buttons.filter(shown)[0] || null;
 }
 
 // Focus on a control Simple view just hid goes to the visible toggle.

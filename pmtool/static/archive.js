@@ -1,10 +1,11 @@
 // PM local board: archived tasks (pmtool/archive.py). A done task is archived
 // once it has been done longer than its project's period (Settings, or
 // `pm project set --archive-after DAYS`; 0 = never). The board loads every
-// task (poll.js asks /api/tasks for archived=1, each task says `archived`),
-// so links, the command menu, dependency and "found during" links, the
-// relation and duplicate pickers still find archived tasks; this module
-// only keeps them out of the lanes:
+// task (poll.js: the others on each refresh, the archived ones once per
+// scope and again only when they change; each says `archived`), so links,
+// the command menu, dependency and "found during" links, the relation and
+// duplicate pickers still find archived tasks; this module only keeps them
+// out of the lanes:
 //   - the Done lane ends with one line saying what it leaves out and why,
 //     "12 archived · 30 in closed sprints hidden", each part with its own
 //     Show button. A task both archived and in a closed sprint is counted

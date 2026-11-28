@@ -1,0 +1,71 @@
+/* theme
+   id: fizz
+   name: Fizz
+   author: ServicePM
+   licence: ServicePM (original); Nunito: OFL-1.1
+   credit: Nunito by Vernon Adams and the Nunito Project Authors (SIL OFL 1.1),
+     Latin subset from Fontsource, https://fontsource.org/fonts/nunito
+   description: Cheerful and loud: a hot-pink accent, bright status colours,
+     a rounded typeface, bubbly corners and sticker-like shadows.
+*/
+@font-face {
+  font-family: "Fizz Nunito";
+  src: url("/themes/fonts/fizz-nunito.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: swap;
+}
+:root[data-theme-name="fizz"] {
+  /* Neutrals: cream and peach / grape soda. */
+  --bg: light-dark(#fff8ef, #1a1426);
+  --lane: light-dark(#ffecd9, #221a31);
+  --lane-drop: light-dark(#ffd9ea, #3d2347);
+  --card: light-dark(#ffffff, #2c223f);
+  --fg: light-dark(#231933, #fcf4ff);
+  --muted: light-dark(#665876, #bfb0d3);
+  --line: light-dark(#f3d9c2, #3c3054);
+  --border: light-dark(#8b7497, #8571a3);
+  /* Accent: hot pink. */
+  --accent: light-dark(#cc0a6c, #ff78bb);
+  --accent-fg: light-dark(#ffffff, #3a0020);
+  --accent-soft: light-dark(#ffe9f3, #47213f);
+  --focus: light-dark(#0060df, #72b8ff);
+  /* Status and priority: bright and saturated. */
+  --p0: light-dark(#c42b00, #ff8a66);
+  --p1: light-dark(#8f5600, #ffc14d);
+  --p2: light-dark(#665876, #bfb0d3);
+  --blocked: light-dark(#c42b00, #ff8a66);
+  --you: light-dark(#7b2fd6, #c39bff);
+  --you-soft: light-dark(#efe4ff, #35274f);
+  --error: light-dark(#c42b00, #ff8a66);
+  --error-soft: light-dark(#ffe3d9, #4a2626);
+  --live: light-dark(#00774a, #4fe8a5);
+  --warn: light-dark(#8f5600, #ffc14d);
+  --progress-soft: light-dark(#e1edff, #1d2c4d);
+  --amber-soft: light-dark(#fff0c9, #45331a);
+
+  /* Type: Nunito, round and friendly, a little heavier. */
+  --font-body: "Fizz Nunito", Nunito, ui-rounded, "SF Pro Rounded", "Segoe UI Variable Text", "Segoe UI", Ubuntu, sans-serif;
+  --font-heading: "Fizz Nunito", Nunito, ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", "Segoe UI", Ubuntu, sans-serif;
+  --tracking-tight: 0em;
+  --tracking-caps: 0.05em;
+  --weight-medium: 600;
+  --weight-semibold: 700;
+  --weight-bold: 800;
+
+  /* Shape: bubbly. */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* Elevation: a hard drop under each thing, like a sticker. */
+  --shadow-1: 0 2px 0 light-dark(rgb(35 25 51 / 0.12), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 3px 0 light-dark(rgb(35 25 51 / 0.12), rgb(0 0 0 / 0.45)), 0 8px 20px light-dark(rgb(204 10 108 / 0.08), rgb(0 0 0 / 0.3));
+  --shadow-3: 0 4px 0 light-dark(rgb(35 25 51 / 0.14), rgb(0 0 0 / 0.5)), 0 16px 36px light-dark(rgb(204 10 108 / 0.12), rgb(0 0 0 / 0.45));
+  --shadow-4: 0 6px 0 light-dark(rgb(35 25 51 / 0.16), rgb(0 0 0 / 0.5)), 0 28px 60px light-dark(rgb(204 10 108 / 0.16), rgb(0 0 0 / 0.55));
+  --sheet-shadow: -6px 0 0 light-dark(rgb(35 25 51 / 0.08), rgb(0 0 0 / 0.4)), -16px 0 40px light-dark(rgb(204 10 108 / 0.1), rgb(0 0 0 / 0.45));
+  --selection: light-dark(rgb(204 10 108 / 0.2), rgb(255 120 187 / 0.3));
+  --backdrop: light-dark(rgb(60 20 60 / 0.3), rgb(10 0 20 / 0.6));
+}

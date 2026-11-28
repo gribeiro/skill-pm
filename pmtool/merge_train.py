@@ -830,7 +830,8 @@ def _batch(ctx, args, root, base, tasks):
                  "worktree_removed": removed, "branch_deleted": deleted}
         close_lines = []
         cli._close_run_after_merge(ctx, t, entry, close_lines)
-        warnings += [l[len("warning: "):] for l in close_lines]
+        warnings += [l[len("warning: "):] for l in close_lines
+                     if l.startswith("warning: ")]
         merged.append(entry)
         lines.append("  merged %s (%s)" % (t["slug"], short))
     dropped = []

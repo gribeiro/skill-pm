@@ -1,0 +1,13 @@
+rc=0
+[P0] t016  Task 16  (pm; backlog; deps: t015; sprint: s2; squad: web; labels: api,infra,urgent)
+[P0] t028  Task 28  (pm; backlog; sprint: s2; squad: web; labels: api,infra,urgent)
+[P1] t001  Task 1  (pm; backlog; sprint: s2; squad: web; labels: api; 1 of 1 sub-tasks done)
+[P1] t013  Task 13  (pm; backlog; deps: t011; sprint: s2; squad: web; labels: api,docs)
+[P1] t019  Task 19  (pm; backlog; sprint: s2; squad: web; labels: api,infra,urgent)
+[P1] t025  Task 25  (pm; done; sprint: s2; squad: web; labels: api,urgent)
+[P1] t031  Task 31  (pm; in_progress; deps: t029; sprint: s2; squad: web; labels: api,infra,urgent)
+[P1] t037  Task 37  (pm; review; sprint: s2; squad: web; labels: api,docs)
+[P2] t022  Task 22  (pm; review; sprint: s2; squad: web; labels: api,urgent)
+[P2] t034  Task 34  (pm; backlog; sprint: s2; squad: web; labels: api,docs)
+[P2] from-triage  Found a bug  (pm; backlog; labels: api,triaged)
+(3 archived done tasks left out; --archived lists them, --all lists everything)

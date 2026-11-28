@@ -1,0 +1,8 @@
+rc=0
+s2:
+[P0] t016  Task 16  (pm; deps: t015; squad: web; labels: api,infra,urgent)
+[P0] t028  Task 28  (pm; squad: web; labels: api,infra,urgent)
+[P1] t019  Task 19  (pm; squad: web; labels: api,infra,urgent)
+[P2] t034  Task 34  (pm; squad: web; labels: api,docs)
+waiting on integration: t013 (t011)
+ready to close (all sub-tasks done): t001

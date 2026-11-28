@@ -134,11 +134,19 @@ def _dict(conn, row, now=None):
             now or datetime.now(timezone.utc)):
         d["status"] = "new"
         d["woke"] = True
+    # list_items joins the two tasks' title and status in (``_j_*``).
+    joined = {k: d.pop(k) for k in list(d) if k.startswith("_j_")}
     for col, key in (("from_task", "from_task"), ("task_id", "task")):
         tid = d.pop(col)
         d[key] = _slug_of(project, tid) if tid else None
-        r = conn.execute("SELECT title, status FROM tasks WHERE id = ?",
-                         (tid,)).fetchone() if tid else None
+        if "_j_%s_title" % col in joined:
+            r = ({"title": joined["_j_%s_title" % col],
+                  "status": joined["_j_%s_status" % col]}
+                 if tid and joined["_j_%s_status" % col] is not None
+                 else None)
+        else:
+            r = conn.execute("SELECT title, status FROM tasks WHERE id = ?",
+                             (tid,)).fetchone() if tid else None
         d[key + "_title"] = r["title"] if r else None
         d[key + "_status"] = r["status"] if r else None
     return d
@@ -197,8 +205,13 @@ def list_items(conn, project, status="new"):
     else:
         check_choice("status", status, STATUSES)
     now = datetime.now(timezone.utc)
-    rows = conn.execute("SELECT * FROM triage WHERE project = ? ORDER BY id",
-                        (project,)).fetchall()
+    # The linked tasks' title and status joined in, not one query each.
+    rows = conn.execute(
+        "SELECT tr.*, f.title AS _j_from_task_title, f.status AS"
+        " _j_from_task_status, t.title AS _j_task_id_title, t.status AS"
+        " _j_task_id_status FROM triage tr LEFT JOIN tasks f ON f.id ="
+        " tr.from_task LEFT JOIN tasks t ON t.id = tr.task_id WHERE"
+        " tr.project = ? ORDER BY tr.id", (project,)).fetchall()
     out = [_dict(conn, r, now) for r in rows]
     if status is not None:
         out = [d for d in out if d["status"] == status]

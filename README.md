@@ -92,7 +92,9 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to add a feature without touching shared files.
 - [`docs/storage.md`](docs/storage.md): the database tables and the functions each board feature uses.
 - [`docs/kb/design.md`](docs/kb/design.md): the knowledge base's design and the paper behind it.
+- [`docs/kb/guide.md`](docs/kb/guide.md): how to use the knowledge base: writing good entries, how briefs use them, masking, turning it off.
 - [`docs/plugins/`](docs/plugins/): the plugin system: `design.md`, `authoring.md` (how to write one) and `core-wiring.md`.
 - [`docs/design/direction.md`](docs/design/direction.md): the board's visual direction.
+- [Theme credits](README_AGENTS.md#theme-credits): the palettes behind the well-known board themes and their licences.
 - [`docs/qa/checklist.md`](docs/qa/checklist.md): what QA checks at the end of a sprint.
 - The other files in `docs/` are historical records, listed in [README_AGENTS.md](README_AGENTS.md#docs).
