@@ -80,7 +80,8 @@ runs would be hard to trust or explain: the same task could switch models
 because someone added a paragraph. So the estimate is only a
 **suggestion**, labelled as one. `pm route` shows it ("size: not set
 (suggested M from detail 1,820 characters, 2 sub-tasks, 3 files named; a
-suggestion only ...)"), and so does the task sheet's Size select. It is
+suggestion only ...)"), and so do the task sheet's Size select and
+`pm task lint` (a "no size (suggested ...)" line that never fails it). It is
 based on the detail's length, its sub-task count and the distinct file
 paths it names: `L` from 3,000 characters, 4 sub-tasks or 8 files; `S`
 under 600 characters with no sub-task and at most 2 files; `M` otherwise.
