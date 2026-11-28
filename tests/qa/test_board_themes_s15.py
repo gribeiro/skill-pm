@@ -224,6 +224,22 @@ class ThemeFiles(unittest.TestCase):
         self.assertIn('"Mode:\nSystem / Light / Dark" (group Mode', doc)
         self.assertIn("**theme** is\nalways the named theme, **mode** light or dark", doc)
 
+    def test_leftovers_s15_docs_and_wording_items(self):
+        # leftovers-s15-2 (3): one 'Anywhere' bullet in README_AGENTS.md's
+        # keyboard shortcuts, none saying C opens the New task form.
+        agents = (ROOT / "README_AGENTS.md").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r"\*\*Anywhere", agents)), 1)
+        self.assertIsNone(re.search(r"`C`[^.\n]{0,40}New task form", agents))
+        # leftovers-s15-b-4 (2) and leftovers-s15-c-4 (1): singular 'needs'.
+        req = (ROOT / "pmtool" / "static" / "requests.js").read_text(encoding="utf-8")
+        self.assertIn('(n === 1 ? " needs you" : " need you")', req)
+        squads = (ROOT / "pmtool" / "static" / "squads.js").read_text(encoding="utf-8")
+        self.assertNotRegex(squads, r'n \+ " need you"')
+        # leftovers-s15-b-4 (4): 660-simple-view.css's top comment lists the
+        # Ask the PM button among what stays.
+        css = (ROOT / "pmtool" / "static" / "css" / "660-simple-view.css").read_text(encoding="utf-8")
+        self.assertIn("the Ask the PM button that stands in for", css.split("*/", 1)[0])
+
     # Found by this QA: docs/design/direction.md (the Header section and its
     # width table) still calls the header's System / Light / Dark switch "the
     # theme switch", six times, against README_AGENTS.md's rule (the mode is
@@ -262,6 +278,9 @@ class EveryThemeInChrome(Base):
                 if m["scrollW"] > m["vw"] + 1 or m["bodyW"] > m["vw"] + 1 or m["off"]:
                     out["overflow"].append((key, m["scrollW"], m["vw"], m["off"]))
                 probs = lib.look_problems(exp, m, lib.effective(mode, os_scheme))
+                if path == "/":
+                    probs += ["nothing measured: %s" % k for k, v in m["applied"].items()
+                              if v is None and k != "settingsRadius"]
                 if probs:
                     out["look"].append((key, probs))
                 pairs = lib.status_pairs(m, MIN_DE)

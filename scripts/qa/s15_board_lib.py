@@ -277,11 +277,20 @@ class Harness(s14.Harness):
         self.settle()
 
     def settle(self, timeout=6):
+        """Fonts loaded and the colour / shadow transitions a switch starts
+        finished (measured mid-transition, a card's shadow or a button's
+        fill is a mix of the old and the new theme)."""
         try:
             self.wait("document.fonts.status === 'loaded'", timeout=timeout, what="fonts")
         except qa.QAError:
             self.notes.append(("fonts never settled", self.js("location.href")))
         time.sleep(0.05)
+        try:
+            self.wait("document.getAnimations().every(a => a.playState !== 'running' ||"
+                      " (a.effect && a.effect.getComputedTiming().iterations === Infinity))", timeout=3,
+                      what="transitions")
+        except qa.QAError:
+            self.notes.append(("transitions still running", self.js("location.href")))
 
     def saved_pick(self, tid, mode="system"):
         """Save a theme and a mode as a user's pick would (theme.js), and wait
