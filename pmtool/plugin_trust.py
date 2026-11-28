@@ -136,15 +136,26 @@ def terminals():
     return [("stdin", _isatty(sys.stdin)), ("stdout", _isatty(sys.stdout))]
 
 
-def trust_problem():
-    """None when the user is running this at a terminal (or a test with a
-    temp database set ``PM_PLUGIN_TRUST=1``), else why not."""
+def agent_problem():
+    """Why an agent is running this (rules 1 and 2), or None. ``pm plugin
+    disable`` and ``remove`` check only this: they grant no trust, but
+    turning a plugin off is the user's choice too (an agent that turns off
+    the knowledge base hides it from every later brief)."""
     for name in HOST_AGENT_ENVS:
         if os.environ.get(name):
             return "%s is set, so an agent is running this" % name
     if os.environ.get(AGENT_ENV):
         return ("%s is set, so an agent pm started (a squad lead, worker "
                 "run or the request assistant) is running this" % AGENT_ENV)
+    return None
+
+
+def trust_problem():
+    """None when the user is running this at a terminal (or a test with a
+    temp database set ``PM_PLUGIN_TRUST=1``), else why not."""
+    agent = agent_problem()
+    if agent:
+        return agent
     override = os.environ.get(TRUST_ENV, "").strip() == "1"
     real = real_state()
     if override and real is None:

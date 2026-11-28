@@ -15,7 +15,10 @@ they refuse unless the user runs them at a terminal
 skips the terminal check only on a non-default ``PM_DB``). There is no
 flag to skip it. ``enable`` also moves the plugin's trust-gated settings
 from their old ``plugin.<name>.<key>`` prefs (``plugin_trust.migrate_settings``).
-``disable``, ``remove``, ``list``, ``info`` and ``doctor`` always work.
+``disable`` and ``remove`` turn a plugin off, which is the user's choice
+too: they refuse under an agent marker (:func:`user_check`,
+``plugin_trust.agent_problem``), with no terminal needed. ``list``,
+``info`` and ``doctor`` always work.
 
 Dependencies: ``enable NAME`` also enables (and pins) the plugins NAME
 ``requires`` that aren't enabled yet, and says which; ``disable NAME``
@@ -60,6 +63,20 @@ def trust_check(args, action):
             "`pm plugin %s` lets pm run plugin code as you, so only you can "
             "do it (%s). Run `pm plugin %s ...` yourself in a terminal"
             % (action, why, action))
+
+
+def user_check(action, name):
+    """Raise PMError when an agent runs ``pm plugin disable|remove``: only
+    the user turns plugins on or off (no terminal needed: a script of the
+    user's may still turn one off)."""
+    why = plugin_trust.agent_problem()
+    if why:
+        raise cli.PMError(
+            "`pm plugin %s` is the user's action: turning a plugin off "
+            "changes what pm does for everyone working on the project (for "
+            "kb, the knowledge every later brief carries), so only you can "
+            "do it (%s). Ask the user to run `pm plugin %s %s` in a terminal"
+            % (action, why, action, name))
 
 
 def _project(ctx):
@@ -504,6 +521,7 @@ def cmd_enable(ctx, args):
 
 
 def cmd_disable(ctx, args):
+    user_check("disable", args.name)
     project = None
     if args.project_layer:
         ctx.require_project()
@@ -512,6 +530,7 @@ def cmd_disable(ctx, args):
 
 
 def cmd_remove(ctx, args):
+    user_check("remove", args.name)
     k, st = _resolved(ctx, None)
     cands = _candidates(k, args.name, "user")
     if not cands:
