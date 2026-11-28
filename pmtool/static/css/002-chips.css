@@ -1,10 +1,10 @@
 /* Chips and badges: one family (docs/design/direction.md section 4).
-     count     pill, mono --text-2xs, soft fill of its role     .count
+     count     pill, figures --text-2xs, soft fill of its role     .count
      status    4 px corners, --text-2xs semibold, soft fill     .badge, .needs-badge,
                and strong text of its role, no border            .escalation-badge, .run-chip
      tag       pill, --text-2xs, one of the four label tones    .tag, .label-chip, .proj,
                                                                  .squad-tag, .sprint-tag
-     priority  mono --text-2xs, 4 px corners, outlined in its    .pri (.P0 .P1 .P2)
+     priority  figures --text-2xs, 4 px corners, outlined in its    .pri (.P0 .P1 .P2)
                colour (the one outlined badge)
    Every rule is :where(), so it has no specificity: a feature's own rule,
    at any specificity, wins, and a new feature gets the look by using one of
@@ -44,12 +44,12 @@
   vertical-align: middle; flex: none;
 }
 
-/* -- Count: a pill with a mono number. By default it takes its parent's
+/* -- Count: a pill with a tabular figure. By default it takes its parent's
       colour (the role of the thing it counts) on a soft fill of it. ------- */
 :where(.count) {
   justify-content: center; min-width: 18px;
   border-radius: var(--radius-pill);
-  font-family: var(--font-mono); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums;
+  font-family: var(--font-figures); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 :where(.count[data-tone="you"]) { color: var(--you); background: var(--you-soft); }
@@ -94,10 +94,18 @@
 
 /* -- Priority: the one outlined badge, so P0/P1/P2 scan down a lane. ------ */
 :where(.pri) {
-  font-family: var(--font-mono); font-weight: var(--weight-medium);
+  font-family: var(--font-figures); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums;
   border: var(--border-width) solid currentColor; padding: 0 5px;
   background: transparent;
 }
 :where(.pri.P0) { color: var(--p0); }
 :where(.pri.P1) { color: var(--p1); }
 :where(.pri.P2) { color: var(--p2); }
+
+/* -- Meta line (pass 2): facts about a thing, side by side, apart by a
+      --space-3 gap instead of " · " between them. Markup: one element per
+      fact inside .meta-line; the first is the one that matters most and
+      may be --fg, the rest are --muted. Wraps between facts, never inside
+      a short one. ---------------------------------------------------------- */
+:where(.meta-line) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); min-width: 0; color: var(--muted); }
+:where(.meta-line > *) { min-width: 0; overflow-wrap: anywhere; }

@@ -8,8 +8,8 @@
 /* contrast: you on you-soft text: the title's count */
 /* contrast: fg on lane text: a row title on its hover fill */
 /* contrast: muted on lane text: a row's age on its hover fill */
-.needs-strip { background: var(--card); border: var(--border-width) solid var(--line); border-left: 3px solid var(--needs-you); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4) var(--space-2); margin: 0 0 var(--space-3); box-shadow: var(--shadow-1); min-width: 0; }
-.needs-strip-title { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); line-height: var(--leading-tight); color: var(--needs-you); margin: 0 0 var(--space-1-5); display: flex; align-items: center; gap: var(--space-2); }
+.needs-strip { background: var(--card); border: var(--border-width) solid var(--line); border-left: 3px solid var(--needs-you); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4) var(--space-2); margin: 0 0 var(--space-3); box-shadow: var(--shadow-panel); min-width: 0; }
+.needs-strip-title { font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); line-height: var(--leading-tight); color: var(--needs-you); margin: 0 0 var(--space-1-5); display: flex; align-items: center; gap: var(--space-2); }
 .needs-strip-title .count { background: var(--needs-you-soft); }
 /* The rows' text lines up with the title: the list bleeds into the inset
    by the rows' own padding. */
@@ -20,7 +20,7 @@
 /* Inset: the list scrolls (overflow clips an outer ring). */
 .needs-row:focus-visible { outline-offset: -2px; }
 .needs-row-title { flex: 1 1 16em; min-width: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.needs-row-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); }
+.needs-row-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-family: var(--font-figures); font-size: var(--text-2xs); color: var(--muted); }
 .needs-age { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* needs.js: "Show all N" / "Show fewer" under the first rows. A quiet row
    as wide as the list (content-box: its padding bleeds like the rows'). */
@@ -40,7 +40,7 @@
 }
 /* Card meta row. Its font-size stays a literal 12px (= --text-xs): a test
    holds it at 12 px or more. */
-.meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); font-family: var(--font-figures); font-size: var(--text-xs); color: var(--muted); min-width: 0; }
 .meta span { overflow-wrap: anywhere; }
 .meta .owner-you { color: var(--you); font-weight: var(--weight-semibold); }
 .meta .waits.blocked { color: var(--blocked); font-weight: var(--weight-semibold); }

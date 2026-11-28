@@ -5,7 +5,11 @@ that carry it. The tokens live in `pmtool/static/app.css` `:root`; every
 feature stylesheet in `pmtool/static/css/` uses them. The component rules
 (section 4) are implemented on every surface; section 5 says how a new
 feature's stylesheet uses the shared component files, and section 6 is a
-gallery of the result.
+gallery of the result. [Pass 2](pass-2.md) (Sprint 18) audited the board
+again with the design plugin and changed the rules marked "(pass 2)"
+below: sentence-case labels, figures in the body font, flat panels, and
+the pipeline (the sprint band and the lane edges) as the board's one bold
+element.
 
 Screenshots: `docs/design/shots/before/` (before the tokens) and
 `docs/design/shots/after/` (tokens adopted, no surface redesigned yet), made
@@ -100,9 +104,10 @@ Principles, in priority order:
    outlines. Strong 3:1 borders stay only where WCAG needs a component
    boundary (inputs, buttons, cards against their lane); inside a card,
    chips are tinted fills, not boxes.
-3. **One type ramp, one rhythm.** Seven sizes on a 4 px grid. Uppercase is
-   kept for small section labels only (lane names, strip titles); picker
-   labels and stats go sentence case in the follow-ups.
+3. **One type ramp, one rhythm.** Seven sizes on a 4 px grid. Every label
+   is sentence case (pass 2): section labels are `--text-sm` semibold, menu
+   group heads `--text-xs` semibold, never tracked capitals (an
+   upper-cased label is also its accessible name, spelled out).
 4. **Dense, not cramped.** Keep today's information density (it is the
    point of the tool); fix it with alignment and consistent insets instead
    of more whitespace.
@@ -198,9 +203,13 @@ System fonts only, no network: `--font-body` (system UI stack) and
 Line height `--leading` 1.45 (body), `--leading-tight` 1.25 (titles of two
 or more lines). Weights `--weight-regular` 400, `--weight-medium` 500,
 `--weight-semibold` 600, `--weight-bold` 700. Tracking `--tracking-tight`
--0.01em (page title), `--tracking-caps` 0.06em (the only uppercase style).
-Numbers that change (counts, ages, stats) use the mono stack with
-`tabular-nums`.
+-0.01em (page title). Section labels (pass 2): `font-variant-caps:
+var(--label-caps)` (`normal`; a theme may choose `all-small-caps`, never
+uppercase) and `letter-spacing: var(--label-tracking)` (0); `--tracking-caps`
+is kept only for themes that set it. Numbers that change (counts, ages,
+stats, percentages) use `--font-figures` (the body font) with
+`tabular-nums`; `--font-mono` is for what you would type or paste: slugs,
+branches, commands, keys, model and plugin ids, transcripts.
 
 ### Space
 
@@ -230,7 +239,8 @@ scrolling lists.
 | Level | Token | Used by |
 |---|---|---|
 | 0 | none | lanes, rows, the header |
-| 1 | `--shadow-1` (`--shadow`) | cards, strips, squad cards, the rail |
+| 1 | `--shadow-1` (`--shadow`) | things you can pick up: board cards, roadmap goals (pass 2) |
+| panel | `--shadow-panel` (none) | strips, the needs-you strip, squad cards, the rail, Insights panels, Inbox and Triage lists, Roadmap vision and dialogue, Settings sections: flat, `--card` and a 1 px `--line` edge (pass 2) |
 | 2 | `--shadow-2` | hovered or lifted cards (follow-ups) |
 | 3 | `--shadow-3` | menus, the toast, the phone FAB |
 | 4 | `--shadow-4` | centred dialogs |
@@ -288,8 +298,8 @@ What every surface follows (the gallery in section 6 shows them).
 text, semibold. *Quiet* (icon buttons, Move, lane "+", toggles in a group):
 no border at rest, `--surface-hover` fill on hover, a border only when
 pressed or expanded. Pressed toggles use `--accent-soft` with `--accent`
-text, not a solid accent fill (the solid fill is for the primary button and
-the current phone lane tab only). All keep 24 px targets, 44 px on phones
+text, not a solid accent fill (the solid fill is for the primary button
+only; pass 2 gave the current phone lane tab its pipeline edge instead). All keep 24 px targets, 44 px on phones
 and touch screens.
 
 **Inputs and selects.** Same box as the default button; 32 px tall in
@@ -301,7 +311,7 @@ favour of a sentence-case label or a self-describing first option.
 
 **Chips and badges** (one family, three tones):
 
-- *Count* (needs-you count, filter count): pill, mono `--text-2xs`, soft
+- *Count* (needs-you count, filter count): pill, figures `--text-2xs`, soft
   fill of its role (`--needs-you-soft`, `--accent-soft`).
 - *Status/meaning* (needs you, blocked, running, failed, escalation): 4 px
   corners, `--text-2xs` semibold, soft fill and strong text of the role, no
@@ -309,7 +319,7 @@ favour of a sentence-case label or a self-describing first option.
   keeps its pulsing dot.
 - *Tag* (labels, project, squad): pill, `--text-2xs`, one of the four label
   tones; the project tag becomes a label-style pill.
-- *Priority*: mono `--text-2xs`, 4 px corners, outlined in its colour (the
+- *Priority*: figures `--text-2xs` semibold, 4 px corners, outlined in its colour (the
   one outlined badge, so P0/P1/P2 scan down a lane).
 
 **Cards.** `--card` on `--lane`, 1 px `--border` (it is the card's boundary
@@ -317,27 +327,33 @@ against its lane), `--radius`, `--shadow-1`, `--space-2` to `--space-3`
 inset, `--space-1-5` gap between rows. Anatomy, top to bottom: (1) head:
 priority, title (`--text-md` semibold, two lines then wrap), status badges;
 (2) run badges; (3) note (`--text-xs`, 2-line clamp, `--line` left rule);
-(4) meta row: owner, tags, age (mono `--text-xs` `--muted`), with the drag
+(4) meta row: owner, tags, age (`--font-figures` `--text-xs` `--muted`), with the drag
 grip and Move at the end. Needs-you cards keep the 3 px `--needs-you` left
 rule. Hover: `--border-hover`; the Move button is quiet (no box) until hover
 or focus.
 
 **Panels** (sprint strip, needs-you strip, squad cards, Activity rail):
-`--card`, 1 px `--line`, `--radius-lg`, `--shadow-1`, `--space-3`
-`--space-4` inset, `--space-3` apart. One title per panel: `--text-xs`
-semibold uppercase `--tracking-caps` in the panel's role colour (or
+`--card`, 1 px `--line`, `--radius-lg`, `--shadow-panel` (flat, pass 2),
+`--space-3` `--space-4` inset, `--space-3` apart. One title per panel:
+`--text-sm` semibold sentence case in the panel's role colour (or
 `--muted`). Sub-sections are separated by a `--line` rule, not by another
 uppercase heading where avoidable.
 
-**Lanes.** `--lane`, `--radius-lg`, no shadow. Title sticky, uppercase
-`--text-xs`, count in mono. A drop target shows `--lane-drop` and a dashed
+**Lanes.** `--lane`, `--radius-lg`, no shadow. Title sticky, sentence
+case `--text-sm` semibold `--fg`, the count a plain `--muted` figure after
+it (no chip). **The pipeline (pass 2):** the head's top edge is 3 px of
+the lane's status colour (`--border` backlog, `--status-progress`,
+`--status-review`, `--status-blocked`, `--status-done`), and the sprint
+band above runs in the lanes' order (backlog track on the left, Done
+filling in from the right, `css/020-sprint.css`), so the band is a map of
+the lanes. A drop target shows `--lane-drop` and a dashed
 `--accent` outline.
 
 **Menus** (Move, quick pickers, card menu, command menu list):
 `--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`, `--space-1`
 inset; rows 32 px (44 px touch), `--radius-sm`, hover and active
 `--accent-soft`; the active command row adds the 3 px `--focus` inset bar.
-Group headings as the panel title style at `--text-2xs`.
+Group headings sentence case, `--text-xs` semibold `--muted`.
 
 **Dialogs** (shortcuts, command menu, new task): centred, `--card`,
 1 px `--line`, `--radius-lg`, `--shadow-4`, `--backdrop`, `--space-4`
@@ -520,7 +536,8 @@ sized to 0, so its name is still "Needs you N"); as a last resort the row
 wraps, it never overflows 390 px.
 
 **Phone.** Lane tabs are a segmented control (quiet buttons in one
-`--line`-bordered group), the current tab in `--accent` / `--accent-fg`. The
+`--line`-bordered group); the current tab is the `--lane` surface with its
+lane's 3 px pipeline edge under it (pass 2; it was a solid accent block). The
 FAB is a pill with `--shadow-3` and leaves room above the last card
 (`main .wrap` bottom padding). No horizontal page overflow at 390 px.
 

@@ -15,7 +15,7 @@
 label.archive-filter { display: inline-flex; align-items: center; min-height: 24px; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); cursor: pointer; white-space: nowrap; }
 label.archive-filter[hidden] { display: none; }
 label.archive-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.archive-search-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.archive-search-count { font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
 
 .archived-badge { display: inline-flex; align-items: center; align-self: flex-start; width: fit-content; margin: var(--space-1) 0 0; padding: 1px var(--space-1-5); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 16px; color: var(--fg); background: var(--lane); border: 0; border-radius: var(--radius-sm); }
 .archived-badge[hidden] { display: none; }

@@ -140,7 +140,7 @@ function squadCard(r) {
   c.append(run);
   var escTasks = r.escalation_tasks || [];
   if (escTasks.length) c.append(escalationList(escTasks));
-  c.append(routeLink("Open board →", routeUrl("board", r.name), "open-board"));
+  c.append(routeLink("Open board", routeUrl("board", r.name), "open-board"));
   return c;
 }
 
