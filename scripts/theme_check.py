@@ -72,7 +72,11 @@ def browser_checks(tid, pages=True):
     out, failed = [], []
     # One run_tests call per sweep: given names, run_tests makes them one
     # unit, and a unit is stopped after 15 minutes.
-    steps = [(name, [sys.executable, "scripts/run_tests.py", name]) for name in LAYOUT_SWEEPS]
+    # A class that fails is rerun once on its own (run_tests prints FLAKY
+    # when only the retry passed: on a loaded machine the Chrome checks'
+    # waits can run out).
+    steps = [(name, [sys.executable, "scripts/run_tests.py", "--retry-failed", "1", name])
+             for name in LAYOUT_SWEEPS]
     if pages:
         steps.append(("pages", [sys.executable, "scripts/theme_audit.py", "--theme", tid]))
     for name, cmd in steps:

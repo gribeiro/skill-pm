@@ -312,7 +312,13 @@ class Page:
         p, _, h = path.partition("#")
         self.cdp.call("Page.navigate", url=self.base + p + sep + "project=demo" + ("#" + h if h else ""))
         time.sleep(0.15)
-        bs.wait_rendered(self.cdp)
+        try:
+            bs.wait_rendered(self.cdp)
+        except bs.ShotError:
+            # A ticking clock ("3m 38s so far", "running 1m") never lets the
+            # DOM size settle when the machine is slow: loaded is enough.
+            self.wait("document.readyState === 'complete' && document.fonts.status === 'loaded'", 10)
+            time.sleep(0.5)
 
     def key(self, key, code=None, vk=0, text=None, kind="keyDown", repeat=False):
         p = {"type": kind, "key": key, "code": code or key, "windowsVirtualKeyCode": vk, "autoRepeat": repeat}
