@@ -17,3 +17,6 @@
 - Moving a spike to Done on the board (the move menu or a drag to the Done
   lane) now saves its knowledge base page, as `pm task move SLUG done`
   does; the answer carries `kb_spike`.
+- Knowledge page: Markdown tables show as real tables (text cells only,
+  scrolling sideways on a narrow screen), and `**bold**` can run over a
+  line break.
