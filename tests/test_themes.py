@@ -71,6 +71,10 @@ class TestThemeFiles(unittest.TestCase):
             (theme_css("x1", extra="  --text-md: 20px;"), "--text-md: must be 13-15px"),
             (theme_css("x1", extra="  --tracking-caps: 0.2em;"), "--tracking-caps: must be 0-0.1em"),
             (theme_css("x1", extra="  --font-body: \"Inter\";"), "end the stack with a generic family"),
+            # pass 2: labels are never upper-cased (their accessible names).
+            (theme_css("x1", extra="  --label-caps: uppercase;"), "--label-caps: must be one of: normal, all-small-caps"),
+            (theme_css("x1", extra="  --label-tracking: 0.2em;"), "--label-tracking: must be 0-0.1em"),
+            (theme_css("x1", extra="  --font-figures: \"Inter\";"), "end the stack with a generic family"),
             (theme_css("x1", extra="  --radius-md: 30px;"), "--radius-md: must be 0 or 0-12px"),
             (theme_css("x1", extra="  --shadow-1: 0 1px 2px #000000;"), "light-dark()"),
             (theme_css("x1").replace("--bg: light-dark(#f1f4f7, #10161e);", "--bg: #f1f4f7;"),
@@ -87,6 +91,8 @@ class TestThemeFiles(unittest.TestCase):
                 got = themes.problems("x1", css)
                 self.assertTrue(any(want in p and p.startswith("themes/x1.css: ") for p in got), got)
         self.assertEqual(themes.problems("x1", theme_css("x1")), [])
+        self.assertEqual(themes.problems("x1", theme_css("x1", extra="  --label-caps: all-small-caps;\n"
+                                                         "  --label-tracking: 0.06em;\n  --font-figures: ui-monospace, monospace;")), [])
         self.assertTrue(themes.problems("default", theme_css("default")))
         self.assertTrue(themes.problems("Bad_Id", theme_css("Bad_Id")))
 

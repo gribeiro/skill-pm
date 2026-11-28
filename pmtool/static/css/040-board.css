@@ -8,10 +8,13 @@
    on file order. */
 /* contrast: muted on card text: card meta, Move button at rest */
 /* contrast: fg on card text: card title and note */
-/* contrast: muted on lane text: lane names and counts */
-/* contrast: muted on card text: lane count chip */
-/* contrast: blocked on error-soft text: Blocked lane count chip */
-/* contrast: blocked on lane text: Blocked lane name */
+/* contrast: fg on lane text: lane names */
+/* contrast: muted on lane text: lane counts */
+/* contrast: blocked on lane text: Blocked lane name and count */
+/* contrast: border on lane ui: the Backlog lane's pipeline edge */
+/* contrast: focus on lane ui: the In progress lane's pipeline edge */
+/* contrast: you on lane ui: the Review lane's pipeline edge */
+/* contrast: blocked on lane ui: the Blocked lane's pipeline edge */
 /* contrast: border on lane ui: a card against its lane */
 /* contrast: accent on lane ui: drop-target outline, selected card border */
 /* contrast: accent on lane-drop ui: drop-target outline on the drop fill */
@@ -35,13 +38,24 @@ main .wrap { padding-block: var(--space-4) var(--space-10); }
 /* The 2 px border is the drop outline, clear until a card is over the lane. */
 .lane { flex: 1 1 0; background: var(--lane); border-radius: var(--radius-lg); padding: 0 var(--space-2) var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); min-width: var(--lane-min); max-width: 480px; min-height: 120px; max-height: calc(100dvh - var(--top-h, 64px) - 64px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; border: 2px dashed transparent; transition: background-color var(--t) var(--ease-out), border-color var(--t) var(--ease-out); container: lane / inline-size; }
 .lane.drop { background: var(--lane-drop); border-color: var(--accent); }
-.lane h2 { position: sticky; top: 0; z-index: 1; flex: none; background: inherit; font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: var(--leading); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); margin: 0 calc(-1 * var(--space-2)); padding: var(--space-3) var(--space-3) var(--space-2); display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.lane h2 { position: sticky; top: 0; z-index: 1; flex: none; background: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold); line-height: var(--leading); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--fg); border-top: 3px solid var(--lane-edge); margin: 0 calc(-1 * var(--space-2)); padding: calc(var(--space-3) - 3px) var(--space-3) var(--space-2); display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
 .lane h2 b { font-weight: inherit; min-width: 0; }
-/* The lane count: a count chip (002-chips.css) on the card surface. */
-.lane h2 span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.lane h2 > b + span { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 1px var(--space-1-5); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 16px; letter-spacing: 0; color: var(--muted); background: var(--card); border-radius: var(--radius-pill); }
+/* The pipeline (docs/design/pass-2.md, the board's one bold element): each
+   lane's head carries a 3 px edge in its status colour, the colour of its
+   segment in the sprint band above, which runs in the same order, so the
+   band reads as a map of the lanes. The edge is the sticky head's top
+   border (its padding gives the 3 px back), so it stays while the lane
+   scrolls; the lane's rounded corners clip it. */
+.lane { --lane-edge: var(--border); }
+.lane.in_progress { --lane-edge: var(--status-progress); }
+.lane.review { --lane-edge: var(--status-review); }
+.lane.blocked { --lane-edge: var(--status-blocked); }
+.lane.done { --lane-edge: var(--status-done); }
+/* The lane count: a plain tabular figure after the name, not a chip. */
+.lane h2 span { font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
+.lane h2 > b + span { font-weight: var(--weight-regular); color: var(--muted); }
 .lane.blocked:not(.is-empty) h2 { color: var(--blocked); }
-.lane.blocked:not(.is-empty) h2 > b + span { color: var(--blocked); background: var(--error-soft); }
+.lane.blocked:not(.is-empty) h2 > b + span { color: var(--blocked); }
 /* An empty lane (the phone's one-lane view, and swimlane rows): a quiet
    placeholder the size of a short card, so the drop target is visible. */
 .lane-empty { font-size: var(--text-xs); color: var(--muted); text-align: center; padding: var(--space-4) var(--space-2); border: var(--border-width) dashed var(--line); border-radius: var(--radius); }
