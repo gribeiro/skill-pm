@@ -216,6 +216,8 @@ class _Race:
             os.killpg(pid, signal.SIGKILL)
         except ProcessLookupError:
             return
+        except PermissionError:
+            pass  # macOS: the group holds only a zombie; wait for init to reap it
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline and squad_runtime.pid_exists(pid):
             time.sleep(0.05)

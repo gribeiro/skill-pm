@@ -387,8 +387,14 @@ class TestKBPageInChrome(unittest.TestCase):
         b.key("Enter")
         b.wait("document.getElementById('kb-dialog').open")
         self.assertTrue(b.js("document.getElementById('kb-dialog').contains(document.activeElement)"))
+        # Wait for the dialog's close event, not just !open: open drops at
+        # once, but the page's close handler (which focuses the opener) runs
+        # a task later and would take focus back from the next step's link.
+        # This listener is added after the page's, so it runs after it.
+        b.js("window.__kbClosed = 0; document.getElementById('kb-dialog')"
+             ".addEventListener('close', function () { window.__kbClosed = 1; }, {once: true}); 1")
         b.key("Escape")
-        b.wait("!document.getElementById('kb-dialog').open")
+        b.wait("window.__kbClosed === 1 && !document.getElementById('kb-dialog').open")
         self.assertEqual(b.js("document.activeElement.dataset.k"), "edit")
         # Back to the list: the entry's row has focus again.
         b.js("document.querySelector('.kb-back').focus()")

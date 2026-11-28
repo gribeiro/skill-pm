@@ -98,6 +98,9 @@ export function knowledgeKey(on) {
   if (on && !keyRun) {
     keyRun = openPage;
     goKey("k", "Knowledge base", keyRun);
+    // The feed may have drawn its kb rows before the page was added (the
+    // plugin mounts after the first poll): make those rows links now.
+    upgrade();
   } else if (!on && keyRun) {
     dropGoKey("k", keyRun);
     keyRun = null;

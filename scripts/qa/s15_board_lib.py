@@ -32,8 +32,8 @@ refuses the real stores):
         tests/qa/test_board_themes_s15.py (QA_SHOTS_DIR=DIR with --shots).
     python3 scripts/qa/s15_board_lib.py copy DIR [NAME-PREFIX ...]
         copy that run's PNGs into docs/qa/shots/sprint-15/themes/.
-    Add --keep-home to audit / tests to keep the real HOME (the product's
-    Chrome, bs.Chrome, hangs with a temp HOME: see MockKeychainChrome).
+    Add --keep-home to audit / tests to keep the real HOME (no longer
+    needed: bs.Chrome has --use-mock-keychain since fix-s15-test-infra).
 
 Never touches the real DB, the live board on port 8765 or the Keychain.
 """
@@ -179,23 +179,11 @@ def _pairs(group, items):
 # ---------------------------------------------------------------- harness
 
 class MockKeychainChrome(bs.Chrome):
-    """board_shots' headless Chrome (its own process group, killed on
-    close) with --use-mock-keychain and --password-store=basic: with a temp
-    HOME, a plain macOS Chrome hangs on its first navigation waiting on a
-    login keychain; this one never asks the Keychain."""
-
-    def __init__(self, binary, profile_dir):
-        import subprocess as sp
-        self.profile_dir = profile_dir
-        self.proc = sp.Popen(
-            [binary, "--headless=new", "--window-size=1280,800", "--disable-gpu", "--hide-scrollbars",
-             "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-             "--disable-background-networking", "--disable-sync", "--mute-audio",
-             "--use-mock-keychain", "--password-store=basic",
-             "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
-             "--user-data-dir=" + str(profile_dir), "about:blank"],
-            stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True)
-        self.port = None
+    """board_shots' headless Chrome, which now has --use-mock-keychain and
+    --password-store=basic itself (fix-s15-test-infra): with a temp HOME a
+    plain macOS Chrome hangs on its first navigation waiting on a login
+    keychain; this one never asks the Keychain. Kept as a name for the
+    callers here."""
 
 
 class Harness(s14.Harness):

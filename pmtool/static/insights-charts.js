@@ -188,6 +188,25 @@ export function sprintTick(name) {
   return name.length > 8 ? name.slice(0, 7) + "…" : name;
 }
 
+// The ticks of one axis: as sprintTick(), after dropping the leading words
+// every name shares ("History 1", "History 2" -> "1", "2"); a name cut short
+// keeps its end when its start would read like another's. Each mark's
+// accessible name and tooltip still carry the full name.
+export function sprintTicks(names) {
+  var words = names.map(function (n) { return String(n || "").split(/\s+/); });
+  var k = 0;
+  while (names.length > 1 && words.every(function (w) { return w.length > k + 1 && w[k].toLowerCase() === words[0][k].toLowerCase(); })) k++;
+  var rest = words.map(function (w, i) { return k ? w.slice(k).join(" ") : String(names[i] || ""); });
+  var ticks = rest.map(sprintTick);
+  return ticks.map(function (t, i) {
+    if (!/…$/.test(t) || ticks.indexOf(t) === ticks.lastIndexOf(t)) return t;
+    var end = /\S+$/.exec(rest[i])[0];   // "History 12" -> "Hist… 12"
+    return end.length <= 5 && end.length < rest[i].length ? rest[i].slice(0, 6 - end.length) + "… " + end : "…" + rest[i].slice(-7);
+  });
+}
+
+var TICK_CH = 6.5;   // px per character of an axis label, roughly (--text-2xs)
+
 // kind: "time" (durations), "count" or "rate" (0..1).
 function frame(w, sprints, top, kind, note) {
   var time = kind === "time";
@@ -199,10 +218,23 @@ function frame(w, sprints, top, kind, note) {
     grid.append(svg("path", { class: v ? "grid" : "base", d: "M" + LEFT + " " + y(v) + "H" + w }));
     grid.append(svg("text", { x: LEFT - 6, y: y(v) + 4, "text-anchor": "end" }, time ? durShort(v) : kind === "rate" ? pct(v) : v));
   });
-  var every = b.step < 26 ? Math.ceil(26 / b.step) : 1;
+  // Label every sprint when the widest label fits its band, else every
+  // so many; a label at either end is kept inside the chart (not clipped).
+  var labels = sprintTicks(sprints.map(function (s) { return s.name; }));
+  var widest = Math.max.apply(null, labels.map(function (l) { return l.length * TICK_CH + 8; }).concat([26]));
+  var every = Math.max(1, Math.ceil(widest / b.step));
+  var last = sprints.length - 1, next = Infinity, nextHalf = 0, shown = {};
+  for (var i = last; i >= 0; i--) {   // from the end: the last one always shows
+    if (i % every && i !== last) continue;
+    var half = labels[i].length * TICK_CH / 2, x = Math.min(Math.max(LEFT + b.mid(i), half + 1), w - half - 1);
+    if (x + half + 4 > next - nextHalf) continue;
+    shown[i] = x;
+    next = x;
+    nextHalf = half;
+  }
   sprints.forEach(function (s, i) {
-    if (i % every && i !== sprints.length - 1) return;
-    grid.append(svg("text", { x: LEFT + b.mid(i), y: H + 14, "text-anchor": "middle" }, sprintTick(s.name)));
+    if (!(i in shown)) return;
+    grid.append(svg("text", { x: shown[i], y: H + 14, "text-anchor": "middle" }, labels[i]));
     if (note) grid.append(svg("text", { x: LEFT + b.mid(i), y: H + 28, "text-anchor": "middle", class: "n" }, note(s)));
   });
   root.append(grid);
