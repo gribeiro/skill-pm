@@ -120,8 +120,9 @@ def _last_run(st):
     return runs[-1] if runs else None
 
 
-def _log(conn, project, action, **data):
-    db.log_event(conn, project, EVENT, None, dict({"action": action}, **data))
+def _event(conn, project, action, **data):
+    db.log_event(conn, project, "roadmap_run", None,
+                 dict({"action": action}, **data))
 
 
 # ---------------------------------------------------------------- prompt
@@ -332,7 +333,7 @@ def _fail(conn, project, st, run, reason, text="", detail=""):
                                        inside=None)[-TEXT_KEEP:]}
     st["queued"] = False
     write_state(project, st)
-    _log(conn, project, "failed", kind=run.get("kind"), reason=reason)
+    _event(conn, project, "failed", kind=run.get("kind"), reason=reason)
 
 
 def _env(db_path, project):
@@ -382,7 +383,7 @@ def _spawn(conn, project, kind, prompt, sid, resume, hint, db_path):
         run["pid"], run["exit_file"] = pid, exit_file
         st["session"] = sid
         write_state(project, st)
-        _log(conn, project, {"start": "start", "retry": "retry"}.get(
+        _event(conn, project, {"start": "start", "retry": "retry"}.get(
             kind, "resume"), kind=kind)
 
 
@@ -452,7 +453,7 @@ def run(conn, project, body=None, answers=None, hint=None, db_path=None,
                 st = read_state(project)
                 st["queued"] = True
                 write_state(project, st)
-            _log(conn, project, "queued", kind="message")
+            _event(conn, project, "queued", kind="message")
             return state(conn, project, hint, db_path, reconcile_first=False)
         v = rm.view(conn, project)
         if not v["vision"].strip() and not any(
