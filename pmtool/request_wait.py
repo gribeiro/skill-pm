@@ -174,10 +174,21 @@ def fmt(out, project):
             lines.append("task %s filed for the user, in no sprint: %s"
                          % (t["slug"], t["title"]))
         for g in n["roadmap_to_plan"]:
-            lines.append("roadmap goal to plan: %s" % (
-                g.get("title", g) if isinstance(g, dict) else g))
-        lines.append("Reply or ack each request now (pm request reply|ack "
-                     "ID), then run pm request wait again.")
+            lines.append("roadmap goal #%s approved by the user, to plan: %s"
+                         % ((g.get("id"), g.get("title"))
+                            if isinstance(g, dict) else ("?", g)))
+        todo = []
+        if n["requests"]:
+            todo.append("reply or ack each request now (pm request "
+                        "reply|ack ID)")
+        if n["from_user"]:
+            todo.append("plan each task into a sprint")
+        if n["roadmap_to_plan"]:
+            todo.append("ack each roadmap goal now (pm roadmap ack ID "
+                        "--note \"when you'll plan it\")")
+        todo = "; ".join(todo) or "handle each"
+        lines.append("%s, then run pm request wait again."
+                     % (todo[0].upper() + todo[1:]))
         return "\n".join(lines)
     if out["code"] == PARENT_GONE:
         return "stopped waiting: %s" % out["why"]

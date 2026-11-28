@@ -11,6 +11,7 @@
     pm roadmap item move ID --to N | --up | --down       (you)
     pm roadmap item remove ID | restore ID               (you)
     pm roadmap approve ID... | unapprove ID...           (you)
+    pm roadmap ack ID... [--note TEXT]   (the PM; PM-only in pm_gate)
     pm roadmap planned ID --sprint NAME  (the PM; PM-only in pm_gate)
     pm roadmap propose [MESSAGE]         (you: the product owner run;
                                           pmtool.roadmap_propose)
@@ -37,6 +38,9 @@ def fmt_item(i, long=True):
         state = "planned as %s" % sprint_label(i["sprint"], lower=True)
         if i["sprint_status"] is None:
             state += " (deleted)"
+    elif state == "approved":
+        state = "approved, waiting for the PM" if i.get("pm_waiting") \
+            else "approved, seen by the PM"
     head = "%s #%d [%s] %s  (proposed by %s%s)" % (
         "%2d." % i["position"] if i["position"] else "  -",
         i["id"], state, i["title"],
@@ -49,6 +53,9 @@ def fmt_item(i, long=True):
         out.append("      goal: " + _indent(i["goal"]))
     if long and i["rationale"]:
         out.append("      why: " + _indent(i["rationale"]))
+    if long and not i.get("pm_waiting") and \
+            (i.get("pm_ack") or {}).get("note"):
+        out.append("      the PM: " + i["pm_ack"]["note"])
     return "\n".join(out)
 
 
@@ -146,7 +153,8 @@ def cmd_show(ctx, args):
     # itself reads it without settling its own end.
     v["run"] = roadmap_run.state(ctx.conn, ctx.project, hint=ctx.repo,
                                  reconcile_first=by != rm.OWNER)
-    return v, fmt_view(v) + "\n" + roadmap_propose.fmt_run(v["run"])
+    return v, fmt_view(v) + "\n" + roadmap_propose.fmt_run(v["run"],
+                                                          v["questions"])
 
 
 def cmd_vision(ctx, args):
@@ -178,8 +186,10 @@ def cmd_answer(ctx, args):
     by = _who(ctx, "answer")
     m = rm.answer(ctx.conn, ctx.project, _input(args), by=by,
                   writer=_writer(by))
-    return _with(ctx, "message", m, "answered round %d of questions"
-                                    % m["data"]["round"])
+    return _with(ctx, "message", m, "answered round %d of questions (pm "
+                                    "roadmap propose sends your answers to "
+                                    "the product owner)"
+                 % m["data"]["round"])
 
 
 def cmd_item_add(ctx, args):
@@ -242,6 +252,16 @@ def cmd_unapprove(ctx, args):
     items = rm.unapprove(ctx.conn, ctx.project, args.ids, by=by)
     return _with(ctx, "items", items, "back to proposed: %s" % ", ".join(
         "#%d" % i["id"] for i in items))
+
+
+def cmd_ack(ctx, args):
+    by = _who(ctx, "ack")
+    items = rm.ack(ctx.conn, ctx.project, args.ids, note=args.note or "",
+                   by=by)
+    return _with(ctx, "items", items, "acknowledged %s: no longer waiting "
+                 "on the PM; still to plan (roadmap_to_plan) until pm "
+                 "roadmap planned ID --sprint NAME" % ", ".join(
+                     "#%d" % i["id"] for i in items))
 
 
 def cmd_planned(ctx, args):
@@ -319,6 +339,13 @@ def register(sub):
     un = cli.add_command(rsub, "unapprove", cmd_unapprove,
                          "you: take approvals back (to proposed)")
     un.add_argument("ids", nargs="+", metavar="ID")
+    ak = cli.add_command(rsub, "ack", cmd_ack,
+                         "the PM: it has seen approved goals and will plan "
+                         "them (they stop waking it)")
+    ak.add_argument("ids", nargs="+", metavar="ID")
+    ak.add_argument("--note", default="", metavar="TEXT",
+                    help="what you will do and when, shown to the user on "
+                         "the goal")
     pl = cli.add_command(rsub, "planned", cmd_planned,
                          "the PM: an approved goal became this sprint")
     pl.add_argument("id")
