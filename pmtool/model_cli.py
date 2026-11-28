@@ -31,6 +31,7 @@ def fmt_model(m):
     if m.get("options"):
         lines.append("  options: %s" % json.dumps(m["options"],
                                                   sort_keys=True))
+    lines.append("  sub-agent in: %s" % hosts_text(m))
     lines.append("  stored key: %s" % _hint(m))
     users = m.get("users") or {}
     used = (["project %s" % p for p in users.get("projects", [])]
@@ -66,13 +67,44 @@ def _fields(args, current=None):
         fields["provider"] = args.provider
     opts = _parse_options(getattr(args, "option", None))
     unset = getattr(args, "unset_option", None) or []
-    if opts or unset:
+    alias = _parse_host_alias(getattr(args, "host_alias", None))
+    if opts or unset or alias:
         merged = dict((current or {}).get("options") or {})
         merged.update(opts)
         for k in unset:
             merged.pop(k, None)
+        if alias:
+            names = dict(merged.get("host_alias") or {}) \
+                if isinstance(merged.get("host_alias"), dict) else {}
+            names.update(alias)
+            merged["host_alias"] = names  # an empty name drops the host
         fields["options"] = merged
     return fields
+
+
+def _parse_host_alias(pairs):
+    """``--host-alias HOST=NAME`` pairs as ``{host: name}`` (``HOST=``:
+    "" to drop it); the names are checked by model_registry."""
+    out = {}
+    for pair in pairs or []:
+        host, sep, name = pair.partition("=")
+        host = host.strip()
+        if not sep or host not in model_registry.HOST_NAMES:
+            raise ValueError("--host-alias takes HOST=NAME with HOST one of "
+                             "%s (HOST= removes it), got %r"
+                             % (", ".join(model_registry.HOST_NAMES), pair))
+        out[host] = name.strip()
+    return out
+
+
+def hosts_text(m):
+    """"Claude Code as opus, Codex as gpt-5-codex": the hosts whose
+    sub-agent tool runs model ``m`` (docs/routing.md), or "no host"."""
+    from pmtool import routing
+    names = [(model_registry.HOST_NAMES[h], routing.host_alias(m, h))
+             for h in routing.HOSTS]
+    return ", ".join("%s as %s" % (h, n) for h, n in names
+                     if n is not None) or "no host"
 
 
 def cmd_model_list(ctx, args):
@@ -197,6 +229,12 @@ def _field_args(p, add):
     p.add_argument("--option", action="append", metavar="KEY=VALUE",
                    help="extra setting (VALUE is JSON, else a string); "
                         "repeatable; never put a key here")
+    p.add_argument("--host-alias", dest="host_alias", action="append",
+                   metavar="HOST=NAME",
+                   help="the model's name in that host's own sub-agent tool "
+                        "(HOST: claude-code, codex, antigravity; HOST= "
+                        "removes it); repeatable. In Claude Code a model "
+                        "with the agent runner needs none")
 
 
 def register(subparsers):

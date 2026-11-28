@@ -4,3 +4,4 @@
 - Prefs: pm's internal launch claims (`launch.*`) no longer show in `GET /api/prefs` (or the board's Settings) while a launch runs, and `PUT /api/prefs` refuses them; `pm prefs list --all` (new; `pm prefs get --all` too) still shows them to the user.
 - Command menu: its search box says `aria-expanded="false"` once the menu is closed (it kept "true").
 - Board: the selection bar has Model… ("Use the rules" or a model that is on) and Size… (Not set, S, M, L) menus, built as its other menus (`static/bulk-route-menu.js`).
+- Settings > Models: the form has a "Name in each host" group (Claude Code, Codex, Antigravity) for every provider, stored in `options.host_alias` and checked like other identifiers; the list's "Sub-agent in" row shows which hosts run each model. CLI: `pm model add|update NAME --host-alias codex=gpt-5-codex` (`HOST=` removes one); `pm model show` prints `sub-agent in:`.

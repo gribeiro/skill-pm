@@ -1,7 +1,8 @@
 // PM local board: Settings > Models. The worker-model registry (GET
 // /api/models): one row per model with its provider, model id, whether it is
-// on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR") and
-// the last Test result of this page; actions to turn it on or off, Test,
+// on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR"), the
+// hosts whose sub-agent tool runs it ("Claude Code as opus") and the last
+// Test result of this page; actions to turn it on or off, Test,
 // Edit, "Use for workers" (the project's worker model) and Remove (the
 // server's reason is shown when it refuses, e.g. a model in use). Add and
 // Edit open the form in settings-model-form.js. The list is rebuilt only
@@ -14,6 +15,9 @@ import { closeModelForm, openModelForm } from "/settings-model-form.js";
 
 export var PROVIDER_LABEL = { anthropic: "Anthropic", openai: "OpenAI",
                               "openai-compatible": "OpenAI-compatible / local", command: "Custom command" };
+// [host kind, label]: the hosts whose own sub-agent tool can run a model
+// (options.host_alias, docs/routing.md).
+export var HOSTS = [["claude-code", "Claude Code"], ["codex", "Codex"], ["antigravity", "Antigravity"]];
 var data = { models: [], key_backend: "" }, loaded = false, inflight = null;
 var tests = {};      // name -> {ok, text} from this page's last Test
 var rowUi = {};      // name -> {busy, confirm, error}
@@ -46,6 +50,19 @@ export function keyState(m) {
   if (m.api_key_env) parts.push("Uses $" + m.api_key_env);
   if (m.has_key) parts.push("Key saved" + (m.key_hint ? ", ends in " + m.key_hint : ""));
   return parts.join(" · ") || "No key";
+}
+
+// "Claude Code as opus · Codex as gpt-5-codex": each host whose sub-agent
+// tool runs `m` (its options.host_alias name; in Claude Code, a model with
+// the agent runner by its model id), as routing.host_alias reads it.
+export function hostsText(m) {
+  var names = (m.options && typeof m.options.host_alias === "object" && m.options.host_alias) || {};
+  var out = HOSTS.map(function (h) {
+    var n = typeof names[h[0]] === "string" && names[h[0]].trim();
+    if (!n && h[0] === "claude-code" && m.runner === "agent") n = m.model_id || m.name;
+    return n ? h[1] + " as " + n : null;
+  }).filter(Boolean);
+  return out.join(" · ") || "No host (pm worker launch only)";
 }
 
 // One line for a test result (POST /api/models/<name>/test).
@@ -147,7 +164,7 @@ function modelRow(m, worker) {
   if (m.name === worker) head.append(el("span", "model-badge", "Workers use this"));
   li.append(head);
   var facts = el("dl", "model-facts");
-  [["Model id", m.model_id || "none", "mono"], ["Key", keyState(m)],
+  [["Model id", m.model_id || "none", "mono"], ["Key", keyState(m)], ["Sub-agent in", hostsText(m)],
    ["Last test", t ? t.text : "Not tested yet", t ? (t.ok ? "test-ok" : "test-bad") : "muted"]]
     .forEach(function (f) { facts.append(el("dt", null, f[0]), el("dd", f[2] || null, f[1])); });
   li.append(facts);

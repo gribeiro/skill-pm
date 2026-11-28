@@ -58,12 +58,15 @@ does with that model:
   the host's own model (Codex and Antigravity: `inherit`; Claude Code:
   leave the Agent tool's model unset).
 
-Setting the mapping: `pm model update NAME --option 'host_alias={"codex":
-"gpt-5-codex", "antigravity": "pro"}'` (or on `pm model add`; `--option`
-merges into the options, `--unset-option host_alias` drops it). The board's
-Settings > Models form shows a model's options only for a `command` model
-(the Options JSON box); for the HTTP providers it keeps them as they are,
-so the CLI is the way there. Without a mapping a routed model is not
+Setting the mapping: Settings > Models' form has a "Name in each host"
+group for every provider (Claude Code, Codex, Antigravity, each optional;
+the model list's "Sub-agent in" row shows the result), or `pm model
+update NAME --host-alias codex=gpt-5-codex --host-alias antigravity=pro`
+(or on `pm model add`; `HOST=` removes one, `--unset-option host_alias`
+drops them all; `--option 'host_alias={...}'` still works). Names are
+checked like other identifiers (`model_registry.check_host_alias`: 1-64
+letters, digits, `.`, `_`, `:`, `-`; refused when one looks like a
+secret); an empty name means the host can't run it. Without a mapping a routed model is not
 available as a Codex or Antigravity sub-agent, so routing it there means
 `pm worker launch` (when its runner can run it) or the fallback.
 
