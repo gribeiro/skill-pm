@@ -10,7 +10,7 @@
 //     tasks it must leave alone because they changed again since;
 //   - the sentences the toast, the announcer and the bar say.
 
-export var SCALARS = ["status", "priority", "owner", "sprint"];
+export var SCALARS = ["status", "priority", "owner", "sprint", "model", "size"];
 export var MAX_BATCH = 200; // routes/bulk_edit.py's MAX_SLUGS
 
 // ------------------------------------------------------------ selection
@@ -75,7 +75,7 @@ export function selection() {
 function labelsOf(t) { return Array.isArray(t.labels) ? t.labels : []; }
 function sorted(a) { return a.slice().sort(); }
 function same(a, b) { return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b)); }
-function norm(k, v) { return k === "sprint" ? v || "" : k === "status" ? v || "backlog" : v; }
+function norm(k, v) { return k === "sprint" || k === "model" || k === "size" ? v || "" : k === "status" ? v || "backlog" : v; }
 export function taskName(t) { return t.title || t.slug || "Untitled task"; }
 
 // changes: {status?, priority?, owner?, sprint?, labels_add?, labels_remove?},
@@ -88,7 +88,7 @@ export function plan(tasks, changes) {
     var c = typeof changes === "function" ? changes(t) : changes, before = {}, after = {}, send = {};
     SCALARS.forEach(function (k) {
       if (!(k in c) || norm(k, t[k]) === norm(k, c[k])) return;
-      before[k] = k === "sprint" ? t[k] || "" : t[k];
+      before[k] = k === "sprint" || k === "model" || k === "size" ? t[k] || "" : t[k];
       after[k] = send[k] = c[k];
     });
     var add = c.labels_add || [], rm = c.labels_remove || [], cur = labelsOf(t);
@@ -207,6 +207,9 @@ export function phrase(changes, who, laneLabel, back) {
     var sp = changes.sprint;
     out.push(sp === null ? "moved " + who + b + " to their sprints" : sp ? "moved " + who + b + " to " + (/^sprint\b/i.test(sp) ? sp : "sprint " + sp) : "took " + who + " out of their sprint");
   }
+  // Model and size (task-model.js): "" routes by the rules / clears the size.
+  if ("model" in changes) out.push(changes.model === null ? "set the model of " + who + b + " to their own" : changes.model ? "set the model of " + who + b + " to " + changes.model : "routed " + who + b + " by the rules");
+  if ("size" in changes) out.push(changes.size === null ? "set the size of " + who + b + " to their own" : changes.size ? "set the size of " + who + b + " to " + changes.size : "cleared the size of " + who + b);
   (changes.labels_add || []).forEach(function (n) { out.push("added label " + n + " to " + who); });
   (changes.labels_remove || []).forEach(function (n) { out.push("removed label " + n + " from " + who); });
   var s = out.join("; ");

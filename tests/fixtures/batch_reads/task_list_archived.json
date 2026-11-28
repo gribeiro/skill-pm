@@ -32,6 +32,7 @@ rc=0
       "duplicates": [],
       "id": "alpha--t000",
       "labels": [],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -43,6 +44,7 @@ rc=0
       "project": "alpha",
       "rank": 1024.0,
       "related": [],
+      "size": null,
       "slug": "t000",
       "sprint": "s1",
       "squad": "core",
@@ -64,6 +66,7 @@ rc=0
         "api",
         "infra"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t000",
@@ -72,6 +75,7 @@ rc=0
       "project": "alpha",
       "rank": 1536.0,
       "related": [],
+      "size": null,
       "slug": "t004",
       "sprint": "s2",
       "squad": "web",
@@ -94,6 +98,7 @@ rc=0
       "labels": [
         "infra"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t000",
@@ -102,6 +107,7 @@ rc=0
       "project": "alpha",
       "rank": 2816.0,
       "related": [],
+      "size": null,
       "slug": "t005",
       "sprint": null,
       "squad": null,
@@ -123,6 +129,7 @@ rc=0
         "api",
         "infra"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t001",
@@ -131,6 +138,7 @@ rc=0
       "project": "alpha",
       "rank": 2944.0,
       "related": [],
+      "size": null,
       "slug": "t007",
       "sprint": "s2",
       "squad": "web",
@@ -151,6 +159,7 @@ rc=0
       "labels": [
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -159,6 +168,7 @@ rc=0
       "project": "alpha",
       "rank": 3040.0,
       "related": [],
+      "size": null,
       "slug": "t011",
       "sprint": null,
       "squad": "core",
@@ -180,6 +190,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -188,6 +199,7 @@ rc=0
       "project": "alpha",
       "rank": 3064.0,
       "related": [],
+      "size": null,
       "slug": "t015",
       "sprint": "s1",
       "squad": "core",
@@ -211,6 +223,7 @@ rc=0
         "api",
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t002",
@@ -219,6 +232,7 @@ rc=0
       "project": "alpha",
       "rank": 5120.0,
       "related": [],
+      "size": null,
       "slug": "t010",
       "sprint": "s2",
       "squad": "web",

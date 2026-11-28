@@ -954,8 +954,29 @@ def _resume(ctx, sq, args, sid):
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes)
 
 
+def routing_rules(ctx, tasks):
+    """The lead's routing line: each open task's routed model and why
+    (``pmtool.routing``), and how to start its worker on it."""
+    from pmtool import routing
+    if not tasks:
+        return ""
+    route = routing.load(ctx.conn, ctx.project)
+    picks = []
+    for t in tasks:
+        d = routing.decide(route, t)
+        picks.append("%s -> %s (%s)" % (t["slug"], d["model"], d["why"]))
+    return (" Start each worker on its task's routed model: %s. In Claude "
+            "Code pass it as the Agent tool's model when `pm route SLUG` "
+            "says the host has it; otherwise use `pm worker launch SLUG` "
+            "for a model with its own runner, or the default, and say so "
+            "in the run note. `pm next --squad %s --json` carries "
+            "routed_model for tasks added later."
+            % ("; ".join(picks), tasks[0].get("squad") or "NAME"))
+
+
 def lead_rules(ctx, sq, goal, dry_run=False):
-    """The lead's system-prompt rules: :data:`LEAD_RULES`, plus the
+    """The lead's system-prompt rules: :data:`LEAD_RULES`, the routed
+    model of each open task of the squad (:func:`routing_rules`), plus the
     knowledge base's brief for the squad's open tasks and goal when the
     knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
     logs no ``kb_brief``)."""
@@ -963,6 +984,7 @@ def lead_rules(ctx, sq, goal, dry_run=False):
     rules = LEAD_RULES.format(name=sq["name"])
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t.get("squad") == sq["name"] and t["status"] != "done"]
+    rules += routing_rules(ctx, tasks)
     kctx = kb_brief.context(
         tasks=[t["slug"] for t in tasks],
         labels=[x for t in tasks for x in t.get("labels") or []],

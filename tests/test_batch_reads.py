@@ -419,9 +419,12 @@ class TestMigration13(BoardCase):
             db.upsert_project(old, "legacy", goal="g")
             db.add_task(old, "legacy", "t1", "Task one", detail="d")
             db.update_task(old, "legacy", "t1", status="done")
+        # The columns v12 had (a later step may add columns: v15 does).
+        cols = {t: [r[1] for r in old.execute("PRAGMA table_info(%s)" % t)]
+                for t in ("projects", "tasks", "events")}
         before = {t: [tuple(r) for r in old.execute(
-            "SELECT * FROM %s ORDER BY rowid" % t)]
-            for t in ("projects", "tasks", "events")}
+            "SELECT %s FROM %s ORDER BY rowid" % (", ".join(cols[t]), t))]
+            for t in cols}
         old.close()
         conn = db.connect(path)
         try:
@@ -429,7 +432,8 @@ class TestMigration13(BoardCase):
                              .fetchone()[0], len(db.MIGRATIONS))
             for t, rows in before.items():
                 self.assertEqual([tuple(r) for r in conn.execute(
-                    "SELECT * FROM %s ORDER BY rowid" % t)], rows, t)
+                    "SELECT %s FROM %s ORDER BY rowid"
+                    % (", ".join(cols[t]), t))], rows, t)
             self.assertEqual(conn.execute(
                 "SELECT sql FROM sqlite_master WHERE name = "
                 "'idx_events_kind'").fetchone()[0],
