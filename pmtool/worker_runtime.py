@@ -413,18 +413,6 @@ def cmd_launch(ctx, args):
             "`pm run finish` or pass --force to abandon it"
             % (slug, open_runs[-1]["run"], open_runs[-1]["started"]))
     n = len(run_list) + 1
-    # The knowledge base's brief for this task and run, under its own
-    # heading (nothing when the plugin is off, the base is empty, or the
-    # PM already pasted `pm kb brief`). A dry run logs no kb_brief.
-    from pmtool import kb_brief
-    knowledge = kb_brief.for_prompt(
-        ctx.conn, ctx.project, "worker", task=slug, run=n,
-        no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
-        log=not args.dry_run)
-    with_kb = kb_brief.inject(brief, knowledge)
-    kb_chars = len(with_kb) - len(brief)
-    brief = with_kb
-
     root = gitops.main_worktree(ctx.repo_root())
     base = cli._base_branch(ctx, root)
     branch = t["branch"] or "pm/" + slug
@@ -434,8 +422,6 @@ def cmd_launch(ctx, args):
     brief_file = os.path.join(rdir, "brief.md")
     transcript = os.path.join(rdir, "transcript.log")
     exit_file = os.path.join(rdir, "exit.json")
-    argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, brief,
-                               max_turns)
     extra = {"PM_WORKER_TASK": slug, "PM_WORKER_RUN": str(n),
              "PM_WORKER_BRIEF": brief_file,
              "PM_WORKER_MODEL": m.get("model_id") or m["name"]}
@@ -446,13 +432,36 @@ def cmd_launch(ctx, args):
     if fmt not in ("stream-json", "text"):
         raise ValueError("model %r options.format must be \"stream-json\" "
                          "or \"text\"" % m["name"])
-    info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
-            "argv": shown, "cwd": wt, "worktree": wt, "branch": branch,
-            "base": base, "brief_file": brief_file, "transcript": transcript,
-            "stdin": stdin, "env_set": env_set, "env_dropped": dropped,
-            "has_key": has_key, "format": fmt, "kb_chars": kb_chars}
-    exe = shutil.which(argv[0])
+    # The runner's executable (argv[0] doesn't depend on the brief).
+    argv0 = build(ctx, m, kind, slug, wt, brief_file, brief, max_turns)[0][0]
+    exe = shutil.which(argv0)
+
+    # The knowledge base's brief for this task and run, under its own
+    # heading (nothing when the plugin is off, the base is empty, or the
+    # PM already pasted `pm kb brief`). It is built (and its kb_brief event
+    # logged) only once the launch's checks have passed, so a dry run or a
+    # launch refused below logs none.
+    from pmtool import kb_brief
+
+    def with_knowledge(log):
+        knowledge = kb_brief.for_prompt(
+            ctx.conn, ctx.project, "worker", task=slug, run=n,
+            no_plugins=bool(getattr(ctx.args, "no_plugins", False)), log=log)
+        return kb_brief.inject(brief, knowledge)
+
+    def describe(full, wt):
+        argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, full,
+                                   max_turns)
+        info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
+                "argv": shown, "cwd": wt, "worktree": wt, "branch": branch,
+                "base": base, "brief_file": brief_file,
+                "transcript": transcript, "stdin": stdin, "env_set": env_set,
+                "env_dropped": dropped, "has_key": has_key, "format": fmt,
+                "kb_chars": len(full) - len(brief)}
+        return argv, shown, stdin, info
+
     if args.dry_run:
+        argv, shown, stdin, info = describe(with_knowledge(False), wt)
         info["dry_run"] = True
         info["exe_found"] = exe is not None
         lines = ["argv: " + shlex.join(shown),
@@ -471,11 +480,11 @@ def cmd_launch(ctx, args):
                                     ", or set " + m["api_key_env"]
                                     if m.get("api_key_env") else ""))
         if exe is None:
-            lines.append("note: runner executable %r not found" % argv[0])
+            lines.append("note: runner executable %r not found" % argv0)
         return info, "\n".join(lines)
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
-                          "%s, runner %s)" % (argv[0], m["name"], kind))
+                          "%s, runner %s)" % (argv0, m["name"], kind))
     # Plugin vetoes (before_run_start hooks), as for `pm run start`.
     from types import SimpleNamespace
     from pmtool.plugins import boot
@@ -484,13 +493,11 @@ def cmd_launch(ctx, args):
 
     made = gitops.ensure_worktree(root, branch, wt, base)
     wt = made["path"]
-    if wt != info["cwd"]:
-        argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file,
-                                   brief, max_turns)
-        info.update(argv=shown, cwd=wt, worktree=wt)
+    full = with_knowledge(True)
+    argv, shown, stdin, info = describe(full, wt)
     os.makedirs(rdir, exist_ok=True)
     with open(brief_file, "w", encoding="utf-8") as f:
-        f.write(brief)
+        f.write(full)
     wrap = [sys.executable, "-I", WRAP, exit_file,
             brief_file if stdin == "brief" else "-", "--", exe] + argv[1:]
     try:

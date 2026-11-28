@@ -1,0 +1,61 @@
+/* theme
+   id: tokyo-night
+   name: Tokyo Night
+   author: ServicePM
+   licence: Apache-2.0 (tokyonight.nvim); original theme MIT
+   credit: based on Tokyo Night by enkia
+     (<https://github.com/enkia/tokyo-night-vscode-theme>, MIT), palette from
+     folke's port <https://github.com/folke/tokyonight.nvim>
+     lua/tokyonight/colors and extras/lua/tokyonight_day.lua (Apache-2.0,
+     commit cdc07ac, read 2026-11-27)
+   description: Tokyo Night's deep blue-black with a blue accent and neon statuses;
+     light is the official Day style with its blue text; monospace headings.
+*/
+:root[data-theme-name="tokyo-night"] {
+  /* Dark is the Night style (storm tones for the raised card), light the
+     official Day style. Card light is derived: lighter than the Day bg.
+     In progress uses blue1 (cyan is too close to the blue accent). */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
+     Light: fg #3760bf>#2f57b6, muted #6172b0>#4a5995, border
+     #8990b3>#707698, accent #2e7de9>#0059be, focus #188092>#006e7f, p0
+     #f52a65>#c9004c, p1 #b15c00>#904a00, p2 #6172b0>#52629e, blocked
+     #f52a65>#ba0046, you #9854f1>#823ad7, error #c64343>#ad2a2f, live
+     #587539>#496529, warn #8c6c3e>#7f5f31. Dark: border #545c7e>#687093,
+     error #db4b4b>#ff6d6a. */
+  --bg: light-dark(#e1e2e7, #16161e);
+  --lane: light-dark(#d0d5e3, #1a1b26);
+  --lane-drop: light-dark(#acc2e4, #323d5a);
+  --card: light-dark(#f1f2f5, #24283b);
+  --fg: light-dark(#2f57b6, #c0caf5);
+  --muted: light-dark(#4a5995, #a9b1d6);
+  --line: light-dark(#c2c6d7, #3a3f59);
+  --border: light-dark(#707698, #687093);
+  --accent: light-dark(#0059be, #7aa2f7);
+  --accent-fg: light-dark(#f1f2f5, #16161e);
+  --accent-soft: light-dark(#d8e3f3, #2d3650);
+  --focus: light-dark(#006e7f, #2ac3de);
+  --p0: light-dark(#c9004c, #f7768e);
+  --p1: light-dark(#904a00, #ff9e64);
+  --p2: light-dark(#52629e, #a9b1d6);
+  --blocked: light-dark(#ba0046, #f7768e);
+  --you: light-dark(#823ad7, #bb9af7);
+  --you-soft: light-dark(#e5ddf4, #3a3450);
+  --error: light-dark(#ad2a2f, #ff6d6a);
+  --error-soft: light-dark(#f2d8e2, #462d3b);
+  --live: light-dark(#496529, #9ece6a);
+  --warn: light-dark(#7f5f31, #e0af68);
+  --progress-soft: light-dark(#d5e3e8, #1d3d4b);
+  --amber-soft: light-dark(#e9ded5, #483532);
+
+  --font-heading: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --shadow-1: 0 1px 2px light-dark(rgb(55 96 191 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(55 96 191 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(55 96 191 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(55 96 191 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(55 96 191 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(55 96 191 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(55 96 191 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(55 96 191 / 0.18), rgb(0 0 0 / 0.5));
+}
