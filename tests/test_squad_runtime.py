@@ -35,15 +35,6 @@ sid = None
 for flag in ("--session-id", "--resume"):
     if flag in sys.argv:
         sid = sys.argv[sys.argv.index(flag) + 1]
-out({"type": "system", "subtype": "init", "session_id": sid,
-     "model": "fake", "permissionMode": "dontAsk"})
-out({"type": "assistant", "session_id": sid, "parent_tool_use_id": None,
-     "message": {"content": [
-         {"type": "text", "text": "Starting the squad lead."},
-         {"type": "tool_use", "id": "t1", "name": "Bash",
-          "input": {"command": "pm orient --json"}}]}})
-out({"type": "user", "session_id": sid, "message": {"content": [
-    {"type": "tool_result", "tool_use_id": "t1", "content": "orient ok"}]}})
 
 def result(subtype, reason, **extra):
     ev = {"type": "result", "subtype": subtype,
@@ -54,7 +45,28 @@ def result(subtype, reason, **extra):
     ev.update(extra)
     out(ev)
 
+def on_int(signum, frame):
+    result("error_during_execution", "aborted_tools")
+    sys.exit(0)
+
+# The handler goes in before any output: tests stop the lead as soon as
+# they see the tool_use line, and a SIGINT before it would kill the fake
+# with no result segment (seen as a flaky CapTest under load).
 mode = os.environ.get("FAKE_CLAUDE_MODE", "wait")
+if mode == "ignore_int":
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+else:
+    signal.signal(signal.SIGINT, on_int)
+out({"type": "system", "subtype": "init", "session_id": sid,
+     "model": "fake", "permissionMode": "dontAsk"})
+out({"type": "assistant", "session_id": sid, "parent_tool_use_id": None,
+     "message": {"content": [
+         {"type": "text", "text": "Starting the squad lead."},
+         {"type": "tool_use", "id": "t1", "name": "Bash",
+          "input": {"command": "pm orient --json"}}]}})
+out({"type": "user", "session_id": sid, "message": {"content": [
+    {"type": "tool_result", "tool_use_id": "t1", "content": "orient ok"}]}})
+
 if mode == "exit":
     result("success", "completed")
     sys.exit(0)
@@ -70,14 +82,6 @@ if mode == "budget":
            stop_reason=None, errors=["Reached maximum budget ($0.01)"])
     sys.exit(1)
 
-def on_int(signum, frame):
-    result("error_during_execution", "aborted_tools")
-    sys.exit(0)
-
-if mode == "ignore_int":
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-else:
-    signal.signal(signal.SIGINT, on_int)
 deadline = time.time() + 120
 while time.time() < deadline:
     time.sleep(0.1)

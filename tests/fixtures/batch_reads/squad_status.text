@@ -1,0 +1,5 @@
+rc=0
+alpha squads (2), s2:
+  core [idle]: 1 blocked, 1 review, 2 in progress, 7 backlog, 1 done; 3 ready; needs you 3 (t027, t033, t039); in progress: t036, t021; resume: pm squad launch core
+  web [idle]: 0 blocked, 2 review, 1 in progress, 6 backlog, 4 done; 4 ready; needs you 2 (t037, t022); in progress: t031; ready to close: t001; resume: pm squad launch web
+  (supervisor): 0 blocked, 0 review, 0 in progress, 0 backlog, 0 done; 0 ready

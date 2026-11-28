@@ -2,21 +2,17 @@
 
 One rule, used by the board server (``serve.json``, ``serve.log``), squads
 and workers (``squads/``, ``workers/``) and the plugin kernel (``plugins/``,
-``plugin-data/``): ``$PM_HOME`` if set, else the directory holding the DB
-(``~/.claude/pm`` by default, or the directory of a test's ``PM_DB``).
-Standard library only; imports nothing from ``pmtool`` but ``db``.
+``plugin-data/``): :func:`pmtool.home.pm_home` (``$PM_HOME`` if set, else
+the folder of ``$PM_DB`` if set, else the ServicePM home: ``~/.servicepm``,
+or ``~/.claude/pm`` until ``pm home migrate`` has moved it). Standard
+library only.
 """
-
-import os
 
 
 def pm_home():
-    """``$PM_HOME`` (absolute, ``~`` expanded), else the DB's directory."""
-    home = os.environ.get("PM_HOME")
-    if home:
-        return os.path.abspath(os.path.expanduser(home))
-    from pmtool import db
-    return os.path.dirname(os.path.abspath(str(db.db_path())))
+    """pm's home folder (absolute, ``~`` expanded)."""
+    from pmtool import home
+    return home.pm_home()
 
 
 def state_dir():

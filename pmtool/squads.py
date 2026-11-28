@@ -396,7 +396,8 @@ def _ended_early(project, sq, in_progress):
     return squad_runtime.ended_early(None, ex, in_progress)
 
 
-def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0):
+def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
+           tasks=None):
     """One row per squad (by name), then a ``(supervisor)`` row for tasks
     with no squad (or a squad that no longer exists).
 
@@ -408,14 +409,19 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0):
     segment, if not normally; None otherwise). ``alive`` and ``stops``
     (``{name: value}``) override the liveness check and the log read;
     ``ttl`` is passed to :func:`lead_running`. The supervisor row never
-    needs a resume.
+    needs a resume. ``tasks``: the project's :func:`db.list_tasks`, if the
+    caller already read them (in the same ``db.read_tx``).
     """
-    squads = list_squads(conn, project)
-    names = {s["name"] for s in squads}
-    scope = db.sprint_scope(conn, project, sprint)
-    tasks = [t for t in db.list_tasks(conn, project)
-             if scope is None or t.get("sprint") == scope]
-    ready = db.ready_tasks(conn, project, sprint=sprint)
+    with db.read_tx(conn):
+        squads = list_squads(conn, project)
+        names = {s["name"] for s in squads}
+        scope = db.sprint_scope(conn, project, sprint)
+        if tasks is None:
+            tasks = db.list_tasks(conn, project)
+        ready = db.ready_tasks(conn, project, sprint=sprint, tasks=tasks)
+        tasks = [t for t in tasks
+                 if scope is None or t.get("sprint") == scope]
+        proj = db.get_project(conn, project) or {}
     out = []
     for sq in squads:
         out.append(_row_for(
@@ -435,7 +441,6 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0):
         out[-1].update({"alive": live, "stop_reason": stop})
         out[-1].update(resume_info(sq, out[-1]["ready"],
                                    out[-1]["in_progress"], live, stop))
-    proj = db.get_project(conn, project) or {}
     out.append(_row_for(
         SUPERVISOR, proj.get("goal") or "", None,
         [t for t in tasks if t.get("squad") not in names],
@@ -458,12 +463,18 @@ def board_rows(conn, project, sprint="*"):
     The board polls this, so lead liveness is cached for
     :data:`LIVENESS_TTL` seconds per pid (see :func:`lead_running`).
     """
-    records = {s["name"]: s for s in list_squads(conn, project)}
-    scope = db.sprint_scope(conn, project, sprint)
-    titles = {t["slug"]: t for t in db.list_tasks(conn, project)
+    with db.read_tx(conn):  # one snapshot for every row
+        records = {s["name"]: s for s in list_squads(conn, project)}
+        # Looked up once; rollup and ready_tasks take it as is.
+        sprint = db.resolve_sprint(conn, project, sprint)
+        scope = db.sprint_scope(conn, project, sprint)
+        tasks = db.list_tasks(conn, project)
+        rows = rollup(conn, project, sprint=sprint, ttl=LIVENESS_TTL,
+                      tasks=tasks)
+    titles = {t["slug"]: t for t in tasks
               if scope is None or t.get("sprint") == scope}
     out = []
-    for row in rollup(conn, project, sprint=sprint, ttl=LIVENESS_TTL):
+    for row in rows:
         row = dict(row)
         row["squad"] = None if row["supervisor"] else records.get(row["name"])
         # Progress: done duplicates left out, as every count but the lanes.
@@ -476,14 +487,16 @@ def board_rows(conn, project, sprint="*"):
     return out
 
 
-def tasks_in(conn, project, name):
+def tasks_in(conn, project, name, tasks=None):
     """Tasks of squad ``name`` (as :func:`db.list_tasks` returns them), or
     of the supervisor bucket when ``name`` is :data:`SUPERVISOR`: tasks with
     no squad or one that no longer exists, as in :func:`rollup`.
+    ``tasks``: the project's :func:`db.list_tasks`, if already read.
 
     Unknown squad -> KeyError.
     """
-    tasks = db.list_tasks(conn, project)
+    if tasks is None:
+        tasks = db.list_tasks(conn, project)
     if name == SUPERVISOR:
         names = {s["name"] for s in list_squads(conn, project)}
         return [t for t in tasks if t.get("squad") not in names]

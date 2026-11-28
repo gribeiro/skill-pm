@@ -54,7 +54,7 @@ Hello, Ada! 1 new task(s) greeted in servicepm.
   directory instead of copying it (handy while developing); `--replace`
   overwrites an installed copy.
 - `<pm home>` is `$PM_HOME`, else the directory holding the DB
-  (`~/.claude/pm` by default).
+  (`~/.servicepm` by default; `pm home status` shows it).
 - The enable record pins a digest of the plugin's files. After editing an
   installed (or linked) plugin it shows as `changed` and stops loading
   until you run `pm plugin enable NAME` again.
@@ -148,6 +148,26 @@ Things to know:
 - **Keep files out of the plugin directory**: write to `api.data_dir`.
   Writing into the plugin directory changes its digest and the plugin
   stops loading until it is re-enabled.
+- **`conn` is a raw SQLite connection.** `ctx.conn` (a command),
+  `hctx.conn` (a hook) and `req.conn` (a route) are standard-library
+  `sqlite3` connections (`db.connect()`'s `db.Connection`, with rows as
+  `sqlite3.Row`) on the one database every `pm` process and the board
+  share. You can rely on: the WAL journal (readers never block the
+  writer), a busy timeout of 10 s (`db.BUSY_TIMEOUT_S`: a write waits
+  that long for the write lock), foreign keys on, and the schema already
+  migrated. Prefer the `api.*` calls and the storage functions of
+  `docs/storage.md` to raw SQL: the tables can change between releases,
+  the functions are what stays. When you must read and then write (a
+  claim, a counter), do both inside `db.write_tx(conn)`, which takes the
+  write lock before the block reads; for several reads that must agree,
+  use `db.read_tx(conn)` (one snapshot); see `docs/storage.md`, "Making a
+  claim atomic". Don't: hold a transaction open across slow work (a
+  subprocess, network, a long loop: every other writer waits behind it,
+  and a hook's timeout doesn't release it), change the schema (`CREATE`,
+  `ALTER`, `DROP`, `PRAGMA user_version`: keep your own data in
+  `api.data_dir` or the plugin settings), change the connection's
+  settings (`PRAGMA journal_mode`, `busy_timeout`, `foreign_keys`), or
+  close a connection you were given (pm closes it).
 - **Depend on the API, not on pm internals.** `PluginAPI`, `HookContext`,
   `Request`, `Veto`, the `ctx` of a command and the storage functions of
   `docs/storage.md` are what stays stable; importing other `pmtool`

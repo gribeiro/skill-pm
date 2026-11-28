@@ -64,7 +64,8 @@ When the goal is done, or nothing is ready, the PM gives a final report. Run `/p
 
 ## Where your data lives
 
-- Everything is in one SQLite file, `~/.claude/pm/pm.db` (set `PM_DB` to use another).
+- Everything is in one folder, `~/.servicepm`, shared by Claude Code, Codex and Antigravity: one SQLite file, `pm.db`, plus logs and state (set `PM_DB` to use another database). `pm home status` says where it is.
+- Data from before is in `~/.claude/pm` until you run `pm home migrate` (try `--dry-run` first), which copies it over and leaves the old folder as it was.
 - Each worker gets its own git worktree under `~/projects/.pm-worktrees/<project>/`, on a `pm/<task>` branch, so your own checkout and uncommitted changes are left alone.
 - API keys for other models are kept in the macOS Keychain (or a private file next to the database elsewhere), never in the database.
 
@@ -74,7 +75,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has six sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has seven sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 

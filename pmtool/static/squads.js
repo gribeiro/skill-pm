@@ -160,7 +160,7 @@ export function renderSquads() {
     needs += r.needs_you || 0; esc += r.escalations || 0;
   });
   var n = rows.filter(function (r) { return !r.supervisor; }).length;
-  var parts = [plural(n, "squad"), open + " open", done + " done", needs + " need you"];
+  var parts = [plural(n, "squad"), open + " open", done + " done", needs + (needs === 1 ? " needs you" : " need you")];
   if (esc) parts.push(plural(esc, "escalation"));
   $("summary").textContent = parts.join(" · ");
 }

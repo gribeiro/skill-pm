@@ -365,6 +365,24 @@ didn't test it, and never compared it with retrieval (section 1). So:
   title word in a summary); then pages tagged `convention`,
   `conventions` or `project-wide` (`page`). Ties keep the most recently
   updated first. Removed entries never appear.
+- **Conventions get a share.** Ranked last, convention pages rarely fit
+  once the base had about 20 entries, so the safety page (never the real
+  database, board or Keychain) seldom reached a brief. When a brief
+  selects, `CONVENTION_SHARE` (15%) of its room goes first to the pages
+  tagged `convention`, `conventions` or `project-wide`, in order of
+  relevance: tagged `safety` first, then a tag of the reader's role
+  (`ROLE_TAGS`: `test` for a worker or QA, `merge` and `git` for a lead
+  or the PM), then the rank above. The share grows to fit the first of
+  them when that page is at most a third of the room (so the safety page
+  reaches a worker's brief whatever else matches; a lead's 8,000
+  characters leave about 4,000 of room, where it takes its turn). The
+  rest of the room is filled as above, conventions taking their places
+  in that same relevance order. Conventions that still don't fit are
+  named in a **"Conventions not included here"** line with their titles,
+  after the "left out" line: every selected brief at least names them.
+  On a copy of this project's base (the seed in `docs/kb/seed/` plus the
+  three spike pages, 19 entries) the safety page reached none of four
+  briefs (two tasks, worker and lead) before, and all four after.
 - **Whole entries or nothing.** Each entry goes in as `pm kb show`
   renders it (diagnosis or page, every attempt with rationale,
   prediction, outcomes and provenance, failed ones included), or is left
@@ -616,7 +634,9 @@ the task (`pmtool/kb_spike.py`).
 **What a spike is to pm.** A task with the label `spike` (the template
 sets it; the title prefix "Spike:" alone doesn't count). Its detail names
 the write-up with a `Deliverable: docs/spikes/NAME.md` line (or, for
-older tasks, the first `.md` path in its "Deliverable" section), and
+older tasks, the first `.md` path that starts a line of its
+"Deliverable" section; a path mentioned in the middle of a sentence there
+doesn't count), and
 `pm task lint` flags a spike without one. The write-up has a `Decision:`
 (or `Recommendation:`) line, or a "Decision" heading: the answer in one
 paragraph, which becomes the page's summary.
@@ -632,14 +652,17 @@ and pm does the rest at the two places a task finishes:
 - `pm task move SLUG done` reads it from the base branch, then from the
   task's branch (a spike whose doc was never merged).
 
-A board move to Done doesn't run it (the server's move route is shared
-code); the task's sheet then says the spike has no page yet and gives the
-command. Neither path blocks: when there is no deliverable line, no doc,
+A board move to Done does the same as `pm task move SLUG done`, after the
+move has succeeded (the task route, `POST /api/tasks/<project>/<slug>`,
+and a drag to the Done lane, `POST .../rank`; the answer carries
+`kb_spike` as the CLI's `--json` does). None of these paths blocks: when there is no deliverable line, no doc,
 no decision line, a doc over the page limit, or a slug taken by an entry
 that isn't this spike's page, the result is a `warning:` line with the
 exact command to add the page by hand, `pm kb spike SLUG --from FILE
 --decision "..."`. The same command, with `--all` (every done task
-labelled `spike`) and `--dry-run`, is the backfill.
+labelled `spike`) and `--dry-run`, is the backfill; there a spike whose
+doc can't be read but which already has its page (tagged `spike` and
+linked to the task) is reported as having it, not as a warning.
 
 **The page.** Kind `page`, tag `spike`, linked to the task; its slug is
 the spike page already linked to the task, else the task's slug

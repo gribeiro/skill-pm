@@ -87,6 +87,14 @@
 .kb-text pre code { background: none; padding: 0; font-size: inherit; }
 .kb-text a { color: var(--accent); }
 .kb-text button.th-slug { color: var(--accent); min-height: 0; padding: 0; }
+/* A Markdown table (kb-text.js): scrolls sideways inside its own box, so a
+   wide table never widens the page; the box is focusable to scroll it from
+   the keyboard. */
+.kb-text .kb-table { max-width: 100%; overflow-x: auto; }
+.kb-text .kb-table:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.kb-text table { border-collapse: collapse; font-size: var(--text-sm); }
+.kb-text :where(th, td) { border: var(--border-width) solid var(--line); padding: var(--space-1) var(--space-2); text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; max-width: 40ch; }
+.kb-text th { font-weight: var(--weight-semibold); background: var(--lane); }
 
 /* ------------------------------------------------------------ the timeline */
 .kb-attempts { display: grid; gap: var(--space-3); }

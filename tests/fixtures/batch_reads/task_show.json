@@ -1,0 +1,67 @@
+rc=0
+{
+  "archive_after_days": 14,
+  "archived": false,
+  "branch": "",
+  "children": [],
+  "comments": [],
+  "created": "2026-01-20T12:50:00Z",
+  "depends_on": [
+    "t011"
+  ],
+  "detail": "Detail of task 13",
+  "done_at": null,
+  "duplicate_of": null,
+  "duplicates": [],
+  "events": [
+    {
+      "data": {
+        "depends_on": [],
+        "labels": [
+          "api",
+          "docs"
+        ],
+        "owner": "pm",
+        "priority": "P1",
+        "slug": "t013",
+        "sprint": "s2",
+        "squad": "web",
+        "title": "Task 13"
+      },
+      "id": 25,
+      "kind": "task_add",
+      "project": "alpha",
+      "task_id": "alpha--t013",
+      "ts": "2026-01-20T12:51:00Z"
+    }
+  ],
+  "id": "alpha--t013",
+  "labels": [
+    "api",
+    "docs"
+  ],
+  "notes": "",
+  "owner": "pm",
+  "parent": null,
+  "priority": "P1",
+  "progress": null,
+  "project": "alpha",
+  "rank": 3056.0,
+  "related": [],
+  "run_summary": {
+    "open": false,
+    "rework": 0,
+    "runs": 0,
+    "total_seconds": 0
+  },
+  "runs": [],
+  "slug": "t013",
+  "sprint": "s2",
+  "squad": "web",
+  "status": "backlog",
+  "title": "Task 13",
+  "updated": "2026-01-20T12:50:00Z",
+  "waiting_on_integration": [
+    "t011"
+  ]
+}

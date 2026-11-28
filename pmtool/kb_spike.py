@@ -43,7 +43,12 @@ DELIVERABLE_RE = re.compile(
     r"(?im)^[ \t>*_-]*deliverable[*_]*[ \t]*:[ \t*_`]*"
     r"([A-Za-z0-9._][A-Za-z0-9._/-]*\.md)\b")
 _SECTION_HEAD_RE = re.compile(r"(?im)^#{1,6}[ \t]+deliverables?\b.*$")
-_PATH_RE = re.compile(r"(?<![\w/.\[-])([A-Za-z0-9_][A-Za-z0-9._/-]*\.md)\b")
+# In a "Deliverable" section, a path that starts its line (after list
+# markers, numbering, quote marks, emphasis or backticks): "- docs/x.md",
+# "`docs/x.md`". A path mentioned in passing in a sentence ("like the
+# attachments spike at docs/spikes/attachments.md") is not the deliverable.
+_LINE_PATH_RE = re.compile(r"(?m)^[ \t>*_+-]*(?:\d+[.)][ \t]+)?[`*_]*"
+                           r"([A-Za-z0-9_][A-Za-z0-9._/-]*\.md)\b")
 DECISION_RE = re.compile(r"(?i)^[ \t>*_-]*(decision|recommendation)[*_]*"
                          r"[ \t]*:")
 _DECISION_HEAD_RE = re.compile(r"(?i)^#{1,6}[ \t]+(decision)"
@@ -67,9 +72,10 @@ def _safe_path(path):
 
 def deliverable(detail):
     """The repo path of the spike's write-up from its detail: the path on
-    a ``Deliverable: PATH.md`` line, else the first ``.md`` path in a
-    "Deliverable" section. None when there is none (or it isn't a
-    relative path inside the repo)."""
+    a ``Deliverable: PATH.md`` line, else the first ``.md`` path that
+    starts a line of a "Deliverable" section (not one in the middle of a
+    sentence). None when there is none (or it isn't a relative path
+    inside the repo)."""
     text = detail or ""
     m = DELIVERABLE_RE.search(text)
     if m:
@@ -78,7 +84,7 @@ def deliverable(detail):
     if h:
         rest = text[h.end():]
         nxt = re.search(r"(?m)^#{1,6}[ \t]", rest)
-        m = _PATH_RE.search(rest[:nxt.start()] if nxt else rest)
+        m = _LINE_PATH_RE.search(rest[:nxt.start()] if nxt else rest)
         if m:
             return _safe_path(m.group(1))
     return None
@@ -454,6 +460,45 @@ def after_finish(ctx, task, revs, data, lines):
     return res
 
 
+class _BoardCtx:
+    """What :func:`after_finish` needs of a CLI context, for the board."""
+
+    def __init__(self, conn, project, root):
+        self.conn, self.project, self._root = conn, project, root
+
+    def repo_root(self):
+        if not self._root:
+            raise ValueError("no repository found for project %r"
+                             % self.project)
+        return self._root
+
+
+def after_board_move(conn, project, task, was, repo_hint=None):
+    """For a board move (the task route, a drag to Done): when ``task``
+    (the moved task) is a spike that just became done (``was`` its status
+    before), save its page as ``pm task move SLUG done`` does and return
+    the result (what ``kb_spike`` holds in the answer), else None. Never
+    raises: the move has already succeeded."""
+    if was == "done" or (task or {}).get("status") != "done" or \
+            not is_spike(task):
+        return None
+    try:
+        from pmtool import gitlinks
+        try:
+            root = gitlinks.repo_for(conn, project, repo_hint)
+        except Exception:  # noqa: BLE001 - no repo: missing() says so
+            root = None
+        ctx = _BoardCtx(conn, project, root)
+        data = {}
+        after_finish(ctx, task, move_revs(ctx, task), data, [])
+        return data.get("kb_spike")
+    except Exception as e:  # noqa: BLE001 - reported, never fatal
+        return {"task": task["slug"], "action": "error", "warn": True,
+                "text": "knowledge base: couldn't save spike %s's page: %s. "
+                        "Add it by hand: %s" % (task["slug"], e,
+                                                hand_command(task["slug"]))}
+
+
 def move_revs(ctx, task):
     """Where ``pm task move SLUG done`` looks for the doc: the base branch,
     then the task's branch."""
@@ -500,15 +545,20 @@ def cmd_spike(ctx, args):
             if text is None:
                 eslug, e = (find_page(ctx.conn, ctx.project, t["slug"])
                             if args.all else (None, None))
-                if e is not None and not e["removed"] and path is None:
-                    # Saved before (by hand): nothing to update it from.
+                if e is not None and not e["removed"]:
+                    # It has its page (saved before, or by hand), with
+                    # nothing to update it from: not a warning.
+                    why = ("its detail names no deliverable to update it "
+                           "from" if path is None else
+                           "its deliverable %s isn't in %s, so it was left "
+                           "as it is" % (path, " or ".join(tried)
+                                         or "the repository"))
                     results.append({
                         "task": t["slug"], "entry": eslug,
-                        "action": "unchanged", "path": None, "commit": None,
+                        "action": "unchanged", "path": path, "commit": None,
                         "warn": False, "dry_run": bool(args.dry_run),
                         "text": "knowledge base: spike %s has its page %s "
-                                "(its detail names no deliverable to update "
-                                "it from)" % (t["slug"], eslug)})
+                                "(%s)" % (t["slug"], eslug, why)})
                     continue
                 results.append(missing(t, path, tried, args.dry_run))
                 continue

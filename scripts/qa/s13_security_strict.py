@@ -3,6 +3,10 @@
 filed bugs run as plain tests, so their failures show why (or, once a bug
 is fixed, that they pass).
 
+Since qa-s14-tidy (Sprint 14) the module has no expected failure left (all 7
+bugs fixed in mask-gaps-s13), so a strict run is the same as a plain one;
+kept for a future marker.
+
     python3 scripts/qa/s13_security_strict.py OUTFILE [-k PATTERN]
 """
 

@@ -1,0 +1,225 @@
+rc=0
+{
+  "labels": [],
+  "project": "alpha",
+  "ready_to_close": [
+    "t001"
+  ],
+  "sprint": {
+    "closed": null,
+    "goal": "Goal s2",
+    "name": "s2",
+    "position": 2,
+    "started": "2026-01-20T15:28:00Z",
+    "status": "active"
+  },
+  "squad": null,
+  "tasks": [
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T12:48:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 12",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t012",
+      "labels": [
+        "docs"
+      ],
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P0",
+      "progress": null,
+      "project": "alpha",
+      "rank": 1920.0,
+      "related": [],
+      "slug": "t012",
+      "sprint": "s2",
+      "squad": "core",
+      "status": "backlog",
+      "title": "Task 12",
+      "updated": "2026-01-20T15:02:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T12:56:00Z",
+      "depends_on": [
+        "t015"
+      ],
+      "detail": "Detail of task 16",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t016",
+      "labels": [
+        "api",
+        "infra",
+        "urgent"
+      ],
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P0",
+      "progress": null,
+      "project": "alpha",
+      "rank": 1984.0,
+      "related": [],
+      "slug": "t016",
+      "sprint": "s2",
+      "squad": "web",
+      "status": "backlog",
+      "title": "Task 16",
+      "updated": "2026-01-20T12:56:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:20:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 28",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t028",
+      "labels": [
+        "api",
+        "infra",
+        "urgent"
+      ],
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P0",
+      "progress": null,
+      "project": "alpha",
+      "rank": 2040.0,
+      "related": [],
+      "slug": "t028",
+      "sprint": "s2",
+      "squad": "web",
+      "status": "backlog",
+      "title": "Task 28",
+      "updated": "2026-01-20T13:20:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:02:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 19",
+      "duplicate_of": null,
+      "duplicates": [
+        "t020"
+      ],
+      "id": "alpha--t019",
+      "labels": [
+        "api",
+        "infra",
+        "urgent"
+      ],
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P1",
+      "progress": null,
+      "project": "alpha",
+      "rank": 3070.0,
+      "related": [],
+      "slug": "t019",
+      "sprint": "s2",
+      "squad": "web",
+      "status": "backlog",
+      "title": "Task 19",
+      "updated": "2026-01-20T13:02:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T12:36:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 6",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t006",
+      "labels": [
+        "infra"
+      ],
+      "notes": "",
+      "owner": "pm",
+      "parent": "t000",
+      "priority": "P2",
+      "progress": null,
+      "project": "alpha",
+      "rank": 4096.0,
+      "related": [],
+      "slug": "t006",
+      "sprint": "s2",
+      "squad": "core",
+      "status": "backlog",
+      "title": "Task 6",
+      "updated": "2026-01-20T15:20:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:00:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 18",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t018",
+      "labels": [
+        "infra",
+        "urgent"
+      ],
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P2",
+      "progress": null,
+      "project": "alpha",
+      "rank": 7168.0,
+      "related": [],
+      "slug": "t018",
+      "sprint": "s2",
+      "squad": "core",
+      "status": "backlog",
+      "title": "Task 18",
+      "updated": "2026-01-20T15:22:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:32:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 34",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t034",
+      "labels": [
+        "api",
+        "docs"
+      ],
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P2",
+      "progress": null,
+      "project": "alpha",
+      "rank": 11264.0,
+      "related": [],
+      "slug": "t034",
+      "sprint": "s2",
+      "squad": "web",
+      "status": "backlog",
+      "title": "Task 34",
+      "updated": "2026-01-20T13:32:00Z"
+    }
+  ],
+  "waiting_on_integration": {
+    "t013": [
+      "t011"
+    ]
+  }
+}
