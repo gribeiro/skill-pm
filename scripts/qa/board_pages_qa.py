@@ -23,7 +23,8 @@ and ``results.json`` with the facts each probe collected. The unittest
 suite ``tests/qa/test_board_pages.py`` uses the same :class:`Harness` and
 probes and asserts on them.
 
-Never touches the real DB (~/.claude/pm/pm.db), the Keychain or the live
+Never touches the real DB (~/.servicepm/pm.db, or the old
+~/.claude/pm/pm.db), the Keychain or the live
 board on port 8765: PM_DB, PM_HOME and PM_SECRETS=file point into the temp
 dir for the whole run. Standard library only. Exits 2 when Chrome is
 missing.
@@ -322,8 +323,9 @@ class Harness:
         os.environ.update(env)
         os.environ.pop("PM_NO_PLUGINS", None)
         os.environ.pop("PM_TRANSCRIPT_ROOTS", None)
-        if os.path.realpath(os.path.expanduser("~/.claude/pm/pm.db")) == \
-                os.path.realpath(str(self.db_file)):
+        if os.path.realpath(str(self.db_file)) in tuple(
+                os.path.realpath(os.path.expanduser(p)) for p in (
+                    "~/.servicepm/pm.db", "~/.claude/pm/pm.db")):
             raise QAError("refusing to run against the real DB")
 
         from pmtool import db

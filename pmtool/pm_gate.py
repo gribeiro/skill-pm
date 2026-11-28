@@ -73,6 +73,11 @@ def take_force_flag(argv):
     return out, given
 
 
+def pm_only_text():
+    """Every PM-only command as people type it, from :data:`PM_ONLY`."""
+    return ", ".join(spec[1] for spec in PM_ONLY.values())
+
+
 def handler_name(func):
     return "%s.%s" % (getattr(func, "__module__", "?"),
                       getattr(func, "__name__", "?"))
@@ -106,11 +111,8 @@ def check(ctx, args, force=False, environ=None):
     here lets the command run (it must not stop work)."""
     rule = rule_for(args)
     if force and rule is None:
-        raise Refused("%s only applies to PM-only commands (pm merge, pm "
-                      "sprint start/close, pm squad launch/resume/stop, pm "
-                      "request reply/ack/close, pm run start/finish, pm "
-                      "worker launch/stop, pm recover --apply, pm squad "
-                      "integrate)" % FORCE_FLAG)
+        raise Refused("%s only applies to PM-only commands (%s)"
+                      % (FORCE_FLAG, pm_only_text()))
     actor = hosts.detect(environ)
     if actor["role"] == "user":
         return None  # the user is never recorded, never refused
