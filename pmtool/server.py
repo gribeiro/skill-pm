@@ -56,7 +56,8 @@ import time
 import urllib.parse
 import webbrowser
 
-from pmtool import board_assets, cli, db, paths, routes, state_file
+from pmtool import (board_assets, cli, db, paths, routes, serve_presence,
+                    state_file)
 from pmtool.routes import HTTPError
 # Re-exported for older callers and tests.
 from pmtool.routes.core import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT  # noqa: F401
@@ -996,6 +997,11 @@ def cmd_serve(ctx, args):
         from pmtool.plugins import boot
         if boot.wanted():
             boot.mount_server(server)
+    # Seen by `pm home migrate`, which must not move the database from under
+    # a running board (pmtool.serve_presence).
+    presence = serve_presence.hold(state_dir(), {
+        "url": server.url, "port": server.port,
+        "db": os.path.abspath(server.db_path), "started": db.now()})
     out = sys.stderr if ctx.json else sys.stdout
     out.write("pm: serving the local board at %s (Ctrl-C to stop)\n"
               % server.url)
@@ -1008,6 +1014,8 @@ def cmd_serve(ctx, args):
         pass
     finally:
         server.server_close()
+        if presence:
+            serve_presence.release(presence)
     return {"url": server.url, "stopped": True}, "pm: board server stopped"
 
 
