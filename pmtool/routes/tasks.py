@@ -100,10 +100,26 @@ def get_task(req):
 
 @route("POST", "tasks/<project>/<slug>", doc="""{status, priority, owner,
        notes, sprint, labels}; ``sprint`` "" = no sprint, unknown/closed ->
-       400; ``labels`` a list of names (the whole new set; invalid -> 400)""")
+       400; ``labels`` a list of names (the whole new set; invalid -> 400);
+       a spike moved to done also saves its knowledge base page and the
+       answer has ``kb_spike`` (as ``pm task move --json``)""")
 def edit_task(req):
     project, slug = req.params["project"], req.params["slug"]
-    return apply_edit(req.conn, project, slug, check_edit(req.body))
+    body = check_edit(req.body)
+    was = require_task(req.conn, project, slug)["status"]
+    after = apply_edit(req.conn, project, slug, body)
+    return finished_spike(req, project, after, was)
+
+
+def finished_spike(req, project, task, was):
+    """``task`` (a dict), with ``kb_spike`` when a board move just
+    finished a spike (``pmtool.kb_spike.after_board_move``)."""
+    from pmtool import kb_spike
+    res = kb_spike.after_board_move(req.conn, project, task, was,
+                                    getattr(req.server, "repo_hint", None))
+    if res is not None:
+        task = dict(task, kb_spike=res)
+    return task
 
 
 def check_edit(body):

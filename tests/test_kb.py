@@ -18,7 +18,7 @@ import time
 import unittest
 from unittest import mock
 
-from pmtool import db, kb, project_rename, runs, text_mask
+from pmtool import db, kb, plugin_trust, project_rename, runs, text_mask
 from pmtool.plugins import kernel as kernel_mod
 from pmtool.plugins import state as state_mod
 from tests.test_cli import CLITestCase
@@ -26,9 +26,8 @@ from tests.test_plugin_board import BoardPluginTestCase
 from tests.test_plugin_support import REAL_BUILTIN_DIR
 from tests.test_text_mask import planted
 
-AGENT_VARS = ("PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT",
-              "CODEX_THREAD_ID", "PM_WORKER_TASK", "PM_WORKER_RUN",
-              "PM_WORKER_MODEL", "PM_NO_PLUGINS")
+AGENT_VARS = plugin_trust.AGENT_ENVS + (
+    "PM_WORKER_TASK", "PM_WORKER_RUN", "PM_WORKER_MODEL", "PM_NO_PLUGINS")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 

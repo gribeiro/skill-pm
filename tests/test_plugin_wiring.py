@@ -17,7 +17,8 @@ import sys
 import threading
 from unittest import mock
 
-from pmtool import cli, db, paths, plugin_cli, prefs, server, squad_runtime
+from pmtool import (cli, db, paths, plugin_cli, plugin_trust, prefs, server,
+                    squad_runtime)
 from pmtool.plugins import boot, hooks
 from pmtool.plugins import kernel as kernel_mod
 from tests.test_cli import commit, git, init_repo
@@ -69,7 +70,7 @@ class WiringTestCase(PluginTestCase):
         # PM_PLUGIN_TRUST=1 works because PM_DB is a temp file; CLAUDECODE
         # and PM_AGENT (the suite running inside an agent) would refuse.
         env = {k: v for k, v in os.environ.items()
-               if k not in ("CODEX_THREAD_ID", "CLAUDECODE", "ANTIGRAVITY_AGENT", "PM_AGENT")}
+               if k not in plugin_trust.AGENT_ENVS}
         env.update({plugin_cli.TRUST_ENV: "1", "GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
         p = mock.patch.dict(os.environ, env, clear=True)

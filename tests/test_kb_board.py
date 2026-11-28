@@ -29,6 +29,15 @@ STATIC = os.path.join(KB_DIR, "static")
 EVIL = ('<script>window.__kbPwned = 1</script> <img src=x onerror="window.__kbPwned = 2"> '
         '<a href="javascript:window.__kbPwned = 3">click</a> [md](javascript:window.__kbPwned=4) '
         '<b onmouseover="window.__kbPwned = 5">bold</b> ![img](http://127.0.0.1:9/x.png)')
+# A table whose cells try the same, a wide table, and bold over a break.
+EVIL_TABLE = ('| Option | <b onmouseover="window.__kbPwned = 5">Risk</b> |\n'
+              '|---|:--:|\n'
+              '| <script>window.__kbPwned = 6</script> | <img src=x onerror="window.__kbPwned = 7"> |\n'
+              '| [md](javascript:window.__kbPwned=8) | a \\| b |\n\n'
+              '| ' + ' | '.join('column%d' % i for i in range(14)) + ' |\n'
+              '|' + '---|' * 14 + '\n'
+              '| ' + ' | '.join('a-long-cell-value-%d' % i for i in range(14)) + ' |\n\n'
+              '**bold over\na line break** and more.')
 # The same within a title's 200 characters.
 EVIL_TITLE = ('<script>window.__kbPwned=1</script><img src=x onerror="window.__kbPwned=2">'
               '<a href="javascript:window.__kbPwned=3">x</a>')
@@ -95,7 +104,8 @@ def seed_kb(conn, project="demo", n=0, long_attempts=0, evil=False):
                            outcome=st, observed="Saw %d of 10." % (i % 10) if st else "",
                            writer=text_mask.AGENT, prov=worker)
     if evil:
-        kb.add_entry(conn, project, "evil-entry", EVIL_TITLE, summary=EVIL, body=EVIL, tags=["scripts"],
+        kb.add_entry(conn, project, "evil-entry", EVIL_TITLE, summary=EVIL, body=EVIL + "\n\n" + EVIL_TABLE,
+                     tags=["scripts"],
                      writer=text_mask.USER, prov={"writer": text_mask.USER})
         kb.add_attempt(conn, project, "evil-entry", EVIL, rationale=EVIL, predicted=EVIL, outcome="failed",
                        observed=EVIL, writer=text_mask.USER, prov={"writer": text_mask.USER})
@@ -313,6 +323,17 @@ class TestKBPageInChrome(unittest.TestCase):
         for part in ("<script>window.__kbPwned = 1</script>", 'onerror="window.__kbPwned = 2"',
                      'href="javascript:window.__kbPwned = 3"', "[md](javascript:window.__kbPwned=4)"):
             self.assertGreaterEqual(text.count(part), 6, part)  # summary, body, change, why, predicted, observed
+        # Tables are real tables of text cells: markup in a cell is text.
+        cells = b.js("[...document.querySelectorAll('.kb-entry .kb-table')[0].querySelectorAll('th, td')]"
+                     ".map(n => [n.tagName, n.textContent])")
+        self.assertEqual(cells, [
+            ["TH", "Option"], ["TH", '<b onmouseover="window.__kbPwned = 5">Risk</b>'],
+            ["TD", "<script>window.__kbPwned = 6</script>"], ["TD", '<img src=x onerror="window.__kbPwned = 7">'],
+            ["TD", "[md](javascript:window.__kbPwned=8)"], ["TD", "a | b"]])
+        self.assertEqual(b.js("getComputedStyle(document.querySelectorAll('.kb-entry .kb-table td')[1])"
+                              ".textAlign"), "center")
+        self.assertEqual(b.js("[...document.querySelectorAll('.kb-entry strong')].map(n => n.textContent)"
+                              ".filter(t => t.startsWith('bold over'))"), ["bold over\na line break"])
         # Hovering the would-be bold and the list row change nothing either.
         b.js("document.querySelectorAll('.kb b, .kb strong').forEach(n => n.dispatchEvent(new MouseEvent('mouseover')))")
         open_kb(b)
@@ -324,6 +345,25 @@ class TestKBPageInChrome(unittest.TestCase):
                       " document.querySelector('meta[name=pm-token]').content : ''},"
                       " body: JSON.stringify({tags: ['<script>']})}).then(r => r.status)")
         self.assertIn(status, (400, 403))
+
+    def test_wide_table_scrolls_inside_on_a_phone(self):
+        b = self.b
+        b.size(390, 844)
+        open_kb(b, "entry=evil-entry")
+        b.wait("document.querySelectorAll('.kb-entry .kb-table').length === 2")
+        wide = "document.querySelectorAll('.kb-entry .kb-table')[1]"
+        self.assertGreater(b.js(wide + ".scrollWidth"), b.js(wide + ".clientWidth"))
+        self.assertLessEqual(b.js("document.documentElement.scrollWidth"), 390)
+        self.assertEqual(b.js(wide + ".tabIndex"), 0)
+        self.assertEqual(b.js(wide + ".getAttribute('role')"), "region")
+        self.assertIsNone(b.js("window.__kbPwned"))
+        scheme(b, "dark")
+        b.js(wide + ".scrollIntoView({block: 'center'})")
+        b.shot("kb-table-390-dark")
+        b.size(1440, 900)
+        scheme(b, "light")
+        b.js("document.querySelector('.kb-entry .kb-table').scrollIntoView({block: 'center'})")
+        b.shot("kb-table-1440-light")
 
     def test_keyboard_only(self):
         b = self.b
