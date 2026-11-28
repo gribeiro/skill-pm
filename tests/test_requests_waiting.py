@@ -189,14 +189,16 @@ class InboxText(FeedTestCase):
 
 class BoardAndSkill(unittest.TestCase):
     def test_board_wording(self):
+        # While it waits: its wait lines (request-wait.js, pinned in
+        # tests/test_request_wait_board.py); once replied: "The PM replied after
+        # N min" in the status and the rows.
         view = board_files.read("ask-view.js")
-        self.assertIn("The PM hasn't picked this up yet", view)
         self.assertIn('replied: "The PM replied"', view)
         self.assertIn("heardText(v)", view)          # the Ask box status
         self.assertIn("heardText(r)", view)          # Your requests
         req = board_files.read("requests.js")
         self.assertIn("heardText(r)", req)
-        self.assertIn("The PM hasn't picked this up yet", req)
+        self.assertIn("ui.requestReplyText(r)", req)
 
     def test_skill_reads_requests_waiting(self):
         with open(os.path.join(ROOT, "skills", "pm", "SKILL.md")) as f:
