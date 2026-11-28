@@ -1,0 +1,215 @@
+"""What is waiting on the PM right now, in one cheap check.
+
+The PM is an agent session: it reads the board only when it runs a
+command, and while it waits on background workers it doesn't run at all.
+So what the user sent from the board (requests 19 and after waited about
+an hour and a half, until a worker landed) has to reach the PM through
+what it runs anyway, and through ``pm request wait``
+(:mod:`pmtool.request_wait`), which a waiting PM leaves running in the
+background so its exit wakes the session.
+
+:func:`check` is the rule, one place: ``{count, requests, from_user,
+roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
+
+* ``requests``: requests waiting on the PM (:mod:`pmtool.request_waiting`:
+  no PM message newer than the rest of the thread), oldest first, with
+  ``reason``, ``since``, ``minutes`` and ``goal`` (a goal to plan as a
+  sprint that the PM hasn't acknowledged yet). A reply or an ack clears
+  one, so a PM that acks at once is never woken twice for it.
+* ``from_user``: backlog tasks labelled ``from-user`` that no worker ran
+  and that are in no sprint (filed for the user, not planned in yet).
+  Ones already planned into a sprint are started in turn (``pm next``),
+  so they don't count: they would keep the PM's wait returning at once.
+* ``roadmap_to_plan``: the hook for approved roadmap goals the PM has not
+  picked up (``roadmap-handoff`` fills :func:`_roadmap_to_plan`; it is
+  empty until then).
+
+Each kind is one entry of :data:`KINDS`: add a kind by adding a function
+there, nothing else changes. Acknowledged goals still to plan are not in
+it: the PM said when it will plan them (``goals_to_plan`` in ``pm status``
+keeps them in view).
+
+:func:`decorate` adds ``needs_pm`` to the output of the commands the PM
+runs between its steps (:data:`COMMANDS`: ``pm status``, ``pm next``,
+``pm review``, ``pm merge``, ``pm run finish``): a top-level JSON field
+and a first text line, only when something waits, and only for the PM
+session or the user (:func:`for_pm`). :func:`pm_checked` is the single
+place that says "the PM just looked" (for ``request-wait-on-board``'s
+record of the PM's last check). Standard library only.
+"""
+
+import sqlite3
+
+from pmtool import db, request_waiting
+
+# Handlers (pm_gate.handler_name) whose output leads with needs_pm.
+COMMANDS = (
+    "pmtool.milestone_cli.cmd_status",  # pm status (wrapped by milestones)
+    "pmtool.cli.cmd_status",
+    "pmtool.cli.cmd_next",
+    "pmtool.cli.cmd_review",
+    "pmtool.cli.cmd_merge",
+    "pmtool.runs_cli.cmd_run_finish",
+)
+
+
+def _requests(conn, project, hint, data):
+    if data and isinstance(data.get("requests_waiting"), dict):
+        w = data["requests_waiting"]  # pm status computed it already
+    else:
+        from pmtool import assistant
+        # Cheap when nothing waits: the assistant's live runs are read
+        # (an ended one may start waiting), then one SQL statement; views
+        # are built only for the requests that wait.
+        w = assistant.waiting_summary(conn, project, hint=hint)
+    now = db.now()
+    out = []
+    for r in w["requests"]:
+        out.append({"id": r["id"], "reason": r["reason"], "since": r["since"],
+                    "minutes": request_waiting.minutes_since(r["since"], now),
+                    "body": r["body"],
+                    "goal": (r.get("goal") or {}).get("title")})
+    return out
+
+
+def _from_user(conn, project, hint, data):
+    if data and isinstance(data.get("from_user_unstarted"), list):
+        tasks = data["from_user_unstarted"]
+    else:
+        tasks = request_waiting.unstarted_from_user(conn, project)
+    return [t for t in tasks if not t.get("sprint")]
+
+
+def _roadmap_to_plan(conn, project, hint, data):
+    """Approved roadmap goals the PM has not picked up: filled in by the
+    roadmap-handoff task (``roadmap_to_plan`` in ``pm status``). Must stay
+    cheap and must empty once the PM acknowledges a goal, or ``pm request
+    wait`` would return at once until it is planned."""
+    if data and isinstance(data.get("roadmap_to_plan"), list):
+        return data["roadmap_to_plan"]
+    return []
+
+
+# (key, function(conn, project, hint, data) -> list), in report order.
+KINDS = (
+    ("requests", _requests),
+    ("from_user", _from_user),
+    ("roadmap_to_plan", _roadmap_to_plan),
+)
+
+
+def check(conn, project, hint=None, data=None):
+    """What waits on the PM (module docstring). ``data``: a ``pm status``
+    output that already has ``requests_waiting`` and the rest, reused
+    instead of asking again. Reads only."""
+    out = {"count": 0}
+    for key, fn in KINDS:
+        items = fn(conn, project, hint, data)
+        out[key] = items
+        out["count"] += len(items)
+    return out
+
+
+def summary_line(n):
+    """One line, for a command's first line of text: what waits and what
+    to do now. Empty when nothing waits."""
+    if not n or not n.get("count"):
+        return ""
+    bits = []
+    for r in n.get("requests", []):
+        what = "goal to plan: %s" % r["goal"] if r.get("goal") \
+            else r["reason"]
+        bits.append("request #%d (%s; %d min)" % (r["id"], what,
+                                                 r.get("minutes", 0)))
+    for t in n.get("from_user", []):
+        bits.append("task %s filed for the user, in no sprint" % t["slug"])
+    for g in n.get("roadmap_to_plan", []):
+        title = g.get("title") if isinstance(g, dict) else None
+        bits.append("roadmap goal %s to plan" % (
+            "#%s %s" % (g.get("id"), title) if title else "#%s" % (
+                g.get("id") if isinstance(g, dict) else g)))
+    return ("Waiting on the PM, handle first: %s. Reply or ack each request "
+            "now (pm request reply|ack ID), then go on."
+            % "; ".join(bits))
+
+
+def for_pm(conn, project, environ=None):
+    """``"user"``, ``"pm"`` or None: whether this process gets
+    ``needs_pm`` (the user at a terminal, or the PM session; with hosts
+    off, a test or temp database, any host session counts as the PM, as
+    ``pm kb outcome --author pm`` does). Squad leads, pm worker runs, the
+    request assistant, the product owner run and a host's sub-agents
+    don't: they can't reply to a request."""
+    from pmtool import hosts
+    actor = hosts.detect(environ)
+    if actor["role"] == "user":
+        return "user"
+    if actor["role"] != "host":
+        return None
+    actor = hosts.resolve(conn, project, actor)
+    if actor["role"] != "host":
+        return None  # a sub-agent
+    if not hosts.active(environ):
+        return "pm"
+    role = hosts.get_role(conn, project)
+    if role is None:
+        return "pm"  # nobody holds the role: PM-only commands run too
+    return "pm" if hosts.whoami(role, actor)["is_pm"] else None
+
+
+def pm_checked(conn, project, n):
+    """The PM just looked at what waits on it (``n``: :func:`check`'s
+    result). The one call site for recording the time of the PM's last
+    check (task ``request-wait-on-board`` owns that record, in
+    :mod:`pmtool.request_waiting`); it records nothing until then, so the
+    wait and the commands stay read-only."""
+    record = getattr(request_waiting, "record_pm_check", None)
+    if record is not None:
+        try:
+            record(conn, project)
+        except (sqlite3.Error, TypeError, ValueError):
+            pass
+
+
+def _project(ctx):
+    try:
+        project = ctx.project
+    except Exception:
+        return None
+    if not project:
+        return None
+    try:
+        ok = ctx.conn.execute("SELECT 1 FROM projects WHERE name = ?",
+                              (project,)).fetchone()
+    except sqlite3.Error:
+        return None
+    return project if ok else None
+
+
+def decorate(ctx, args, data, text, handler):
+    """``(data, text)`` of one of :data:`COMMANDS` with ``needs_pm`` in
+    front when something waits on the PM and the caller is the PM or the
+    user; unchanged otherwise. Never fails the command it decorates."""
+    if handler not in COMMANDS or not isinstance(data, dict):
+        return data, text
+    if getattr(args, "all", False) or getattr(args, "squads", False):
+        return data, text  # pm status --all / --squads: no one project
+    try:
+        project = _project(ctx)
+        if project is None:
+            return data, text
+        who = for_pm(ctx.conn, project)
+        if who is None:
+            return data, text
+        n = check(ctx.conn, project, hint=getattr(ctx, "repo", None),
+                  data=data if "requests_waiting" in data else None)
+        if who == "pm":
+            pm_checked(ctx.conn, project, n)
+    except Exception:  # a broken check must not hide the command's result
+        return data, text
+    if not n["count"]:
+        return data, text
+    if "needs_pm" not in data:
+        data = dict(data, needs_pm=n)
+    line = summary_line(n)
+    return data, (line + "\n" + text) if text else line

@@ -314,11 +314,13 @@ class Commands(Base):
                                        "planned": 2, "removed": 0})
         self.assertEqual(set(v["items"][0]), {
             "id", "position", "title", "goal", "rationale", "proposed_by",
-            "edited_by", "state", "sprint", "sprint_status", "approved_at",
-            "planned_at", "created", "updated"})
+            "edited_by", "state", "sprint", "sprint_status", "tasks",
+            "task_count", "approved_at", "planned_at", "created",
+            "updated"})  # tasks, task_count: roadmap-handoff
         self.assertEqual(set(v), {"project", "vision", "vision_updated",
                                   "messages", "questions", "items",
-                                  "counts", "created", "updated"})
+                                  "counts", "created", "updated",
+                                  "run"})  # run: roadmap-owner-run
 
     def test_errors(self):
         self.refuse("user", "roadmap", "item", "update", "1", "--title", "x")
