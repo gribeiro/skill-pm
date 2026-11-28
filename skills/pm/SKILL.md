@@ -45,7 +45,8 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 
 | command | use |
 |---|---|
-| `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief and open counts |
+| `pm orient` | repo root, base branch, dirty files, `pm/*` branches, project brief and open counts, and who is the PM (`pm_role`) |
+| `pm pm claim [--force]` / `pm pm status` / `pm pm release` / `pm host list` | become the project's PM (exit 1 when another session is: see *Orient first*) / who is the PM, the preferred host, who is connected / give the role up / host sessions seen lately. PM-only commands (`pm merge`, `pm sprint start\|close`, `pm squad launch\|resume\|stop\|integrate`, `pm request reply\|ack\|close`, `pm run start\|finish`, `pm worker launch\|stop`, `pm recover --apply`) are refused for a session that isn't the PM; `--force-pm` runs one anyway, only when the user tells you to (logged) |
 | `pm project set [--goal G] [--base B] [--test-cmd C] [--conventions T] [--auto-merge/--no-auto-merge] [--auto-push/--no-auto-push] [--max-workers N] [--worker-model NAME] [--prefers-pr/--no-prefers-pr] [--qa/--no-qa] [--qa-squad NAME] [--qa-scope GLOB ...]` | create or update the brief; `--qa` turns on QA at sprint end (creates or adopts the QA squad, default `qa`) |
 | `pm project show` | the brief, including `auto_merge`, `max_workers`, `worker_model` and `qa: {enabled, squad, scope}` |
 | `pm project rename OLD NEW [--dry-run] [--force]` | change the project id (task ids, events, folders, worktrees, and `git config pm.project` so `pm` in the repo finds NEW); only when the user asks; `--dry-run` first, and stop leads and finish runs before (it refuses otherwise) |
@@ -114,10 +115,14 @@ Not for the PM (the user's board tools; don't run them unless the user asks): `p
 ## 0. Orient first (every time)
 
 ```sh
+pm pm claim --json
 pm serve --ensure --json
 pm orient --json
 pm recover --json
 ```
+
+- **PM role, first:** several AI hosts (Claude Code, Codex, Antigravity) can work on one project, and only one session is its PM. `pm pm claim --json` makes it this session: the user's preferred host (board: Settings > Project > Preferred PM) gets it, another host only while that one isn't connected, and the first to claim wins among equals. `won: true`: carry on (`how: "held"`: you already were). Exit 1 with `won: false`: another session is the PM (`reason` says which and since when). Then stop: don't plan, start workers, merge, or touch sprints or requests (pm refuses those commands for you anyway). Tell the user in one short message who the PM is and offer to work as a worker on a task they name, or as an observer (status, reviews as comments, triage); ask which (`AskUserQuestion` in Claude Code, `ask_question` in Antigravity, a plain question in Codex). Pass `--force` only if the user tells you to take over. A squad lead gets `acts_for_pm: true` (it acts for the supervisor): carry on.
+- **Demoted later:** a `pm` command that prints "this session is no longer the PM", or a PM-only command refused with "is for the PM of", means the preferred host took over. Stop PM work at once (don't retry, don't add `--force-pm` unless the user tells you to) and tell the user, with the same offer.
 
 - **Local board:** `pm serve --ensure --json` starts the local board server if it isn't running (or reuses it). `--ensure` restarts a server that runs older code than the checkout (`restarted` in its output). You don't need to run it after merges: `pm merge` and `pm squad integrate` restart the board when they changed its code (`board` in their output), and open pages reload themselves. Put its `url` in your first message to the user: "Board: http://127.0.0.1:8765/". This is the board link used below. If it fails (for instance, if a terminal sandbox blocks loopback port binding; in Antigravity, retry `pm serve --ensure --json` outside the sandbox), mention the error in one line and carry on; the user can still steer through chat.
 

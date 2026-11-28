@@ -123,6 +123,15 @@ WRITERS = {
                                  "masked by db._log)",
     "pmtool.kb_brief.log_read": "event data only (a slug and provenance; "
                                 "masked by db._log)",
+    "pmtool.hosts.touch": "no free text (a checked session id, a pid, "
+                          "timestamps)",
+    "pmtool.hosts.claim": "no free text (session id refused unless "
+                          "shaped like one: check_session_id; event data "
+                          "masked by db._log)",
+    "pmtool.hosts.release": "no free text (event data masked by db._log)",
+    "pmtool.hosts.log_forced": "event data only (masked by db._log)",
+    "pmtool.hosts.set_settings": "no free text (an enum and numbers, "
+                                 "through prefs.set_pref)",
     "pmtool.milestones.add_milestone": "name, goal (writer)",
     "pmtool.milestones.update_milestone": "name, goal (writer)",
     "pmtool.milestones.close_milestone": "no free text",

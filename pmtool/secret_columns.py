@@ -64,6 +64,13 @@ COLUMNS = {
         "ref": (IDENT, "a task slug or view id (views._resolve)"),
         "task_id": _TASK, "view_id": _ID, "position": (OPAQUE, "number"),
         "created": _TS},
+    "host_sessions": {
+        "project": _PROJECT,
+        "host": (OPAQUE, "enum (hosts.KINDS, from plugin_trust.HOST_KINDS)"),
+        "session_id": (IDENT, "a session id (hosts.detect, hosts.claim: "
+                              "text_mask.check_session_id)"),
+        "pid": (OPAQUE, "number"), "first_seen": _TS, "last_seen": _TS,
+        "demoted_at": _TS},
     "inbox_seen": {
         "project": _PROJECT, "last_seen": _TS,
         "last_event_id": _ID},
@@ -128,6 +135,13 @@ COLUMNS = {
         "key_hint": (OPAQUE, "last 4 characters of the stored key, by "
                              "design"),
         "created": _TS, "updated": _TS},
+    "pm_roles": {
+        "project": _PROJECT,
+        "host": (OPAQUE, "enum (hosts.KINDS)"),
+        "session_id": (IDENT, "a session id (hosts.claim: "
+                              "text_mask.check_session_id)"),
+        "pid": (OPAQUE, "number"), "since": _TS,
+        "how": (OPAQUE, "enum (hosts._HOW)")},
     "prefs": {
         "scope": (OPAQUE, "enum"), "project": _PROJECT,
         "key": (IDENT, "prefs.check_key"),
