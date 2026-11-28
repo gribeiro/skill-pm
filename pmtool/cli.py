@@ -29,6 +29,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 from datetime import datetime, timezone
 
 from pmtool import (archive, db, gitops, ranking, relations, text_mask,
@@ -1793,10 +1794,19 @@ def _add_globals(p, suppress):
                    **kw)
 
 
+_COMMON_PARENT = []
+
+
 def _common_parent():
-    p = _Parser(add_help=False)
-    _add_globals(p, suppress=True)
-    return p
+    """The parent parser that gives every subcommand the global options.
+    One per process: argparse only reads a parent (its actions are shared
+    by the children, and no subcommand sets a default for them), and
+    building one per subcommand was half the cost of ``build_parser``."""
+    if not _COMMON_PARENT:
+        p = _Parser(add_help=False)
+        _add_globals(p, suppress=True)
+        _COMMON_PARENT.append(p)
+    return _COMMON_PARENT[0]
 
 
 def add_command(subparsers, name, func, help=None):
@@ -1864,15 +1874,21 @@ def _command_name(argv):
     return None
 
 
+def _plugins_wanted(argv):
+    """True if :func:`_mount_plugins` would mount plugins for ``argv``."""
+    if argv is not None and _command_name(argv) == "plugin":
+        return False
+    from pmtool.plugins import boot
+    return boot.wanted()
+
+
 def _mount_plugins(sub, argv):
     """Add the enabled plugins' commands (``pmtool.plugins.boot``). With
     no plugin enabled this costs one pref read and imports no plugin
     code. ``pm plugin ...`` never mounts plugins, so a broken or hanging
     plugin can always be listed, disabled and removed."""
-    if argv is not None and _command_name(argv) == "plugin":
-        return
-    from pmtool.plugins import boot
-    if boot.wanted():
+    if _plugins_wanted(argv):
+        from pmtool.plugins import boot
         project, root = _plugin_scope(argv)
         boot.mount_cli(sub, project=project, repo_root=root)
 
@@ -1895,6 +1911,57 @@ def build_parser(argv=None, plugins=True):
     if plugins:
         _mount_plugins(sub, argv)
     return parser
+
+
+# One process can call main() many times (the test suite does, thousands
+# of times); building the parser is most of a quick command's cost there.
+_PARSER_CACHE = {}
+_PARSER_LOCK = threading.Lock()
+
+
+def _parser_for(argv, plugins):
+    """The parser :func:`main` uses: :func:`build_parser`, reused by later
+    calls in this process while no plugin commands would mount (that
+    parser depends only on the built-in commands, which are keyed on
+    REGISTRARS and PLUGINS). With plugins to mount it is built fresh each
+    time, as before. Returns (parser, ids of its mutable defaults)."""
+    if plugins and _plugins_wanted(argv):
+        return build_parser(argv, plugins=True), None
+    key = (tuple(REGISTRARS), tuple(PLUGINS))
+    with _PARSER_LOCK:
+        hit = _PARSER_CACHE.get("parser")
+        if hit is None or hit[0] != key:
+            parser = build_parser(argv, plugins=False)
+            hit = (key, parser, _mutable_defaults(parser))
+            _PARSER_CACHE["parser"] = hit
+    return hit[1], hit[2]
+
+
+def _mutable_defaults(parser):
+    """ids of the list/dict/set defaults of ``parser`` and its subparsers
+    (``default=[]`` with ``action="append"``)."""
+    ids, todo = set(), [parser]
+    while todo:
+        p = todo.pop()
+        for v in p._defaults.values():
+            if isinstance(v, (list, dict, set)):
+                ids.add(id(v))
+        for a in p._actions:
+            if isinstance(a.default, (list, dict, set)):
+                ids.add(id(a.default))
+            if isinstance(a, argparse._SubParsersAction):
+                todo.extend(a.choices.values())
+    return ids
+
+
+def _fresh_defaults(args, ids):
+    """Give ``args`` its own copy of each default it shares with a reused
+    parser, so a command changing its list can't change the next call's."""
+    if not ids:
+        return
+    for k, v in vars(args).items():
+        if id(v) in ids:
+            setattr(args, k, type(v)(v))
 
 
 # ---------------------------------------------------------------- main
@@ -1964,8 +2031,9 @@ def main(argv=None):
 def _main(argv, plugins=True):
     as_json = "--json" in argv
     try:
-        parser = build_parser(argv, plugins=plugins)
+        parser, shared = _parser_for(argv, plugins)
         args = parser.parse_args(argv)
+        _fresh_defaults(args, shared)
     except _UsageError as e:
         return _fail(e.args[0], as_json, usage=e.args[1])
     except SystemExit as e:  # --help

@@ -46,3 +46,36 @@ def init_repo(path, branch="main"):
     shutil.copytree(os.path.join(_template(branch), ".git"),
                     os.path.join(path, ".git"), symlinks=True)
     return path
+
+
+_COMMITTED = {}
+
+
+def init_repo_committed(path, name, text, msg, branch="main"):
+    """Same as :func:`init_repo` followed by writing ``text`` to ``name``,
+    ``git add name`` and ``git commit -q -m msg``: copied from a repo that
+    did exactly that once per process (two git processes fewer per repo).
+    The copy is a new repo; the template is only ever read."""
+    if os.path.lexists(os.path.join(path, ".git")):
+        init_repo(path, branch)
+        _write_and_commit(path, name, text, msg)
+        return path
+    key = (branch, name, text, msg, tuple(sorted(
+        kv for kv in os.environ.items() if kv[0].startswith("GIT_"))))
+    tpl = _COMMITTED.get(key)
+    if not (tpl and os.path.isdir(tpl)):
+        root = tempfile.mkdtemp(prefix="pm-repo-committed-")
+        atexit.register(shutil.rmtree, root, True)
+        tpl = init_repo(os.path.join(root, "repo"), branch)
+        _write_and_commit(tpl, name, text, msg)
+        _COMMITTED[key] = tpl
+    os.makedirs(path, exist_ok=True)
+    shutil.copytree(tpl, path, symlinks=True, dirs_exist_ok=True)
+    return path
+
+
+def _write_and_commit(repo, name, text, msg):
+    with open(os.path.join(repo, name), "w") as f:
+        f.write(text)
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", msg)
