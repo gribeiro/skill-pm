@@ -433,12 +433,13 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | command | does |
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
-| `pm serve --ensure` | start the board detached (or reuse the running one) and print its URL |
+| `pm serve --ensure` | start the board detached (or reuse the running one) and print its URL; that server restarts itself when its code changes |
 | `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.
 - `--ensure` reuses the recorded server, else starts one, trying the next 20 ports if `--port` is taken. It restarts a server that runs older code than the checkout (one it can identify as a `pm serve` for the same DB); its output then has `restarted` and `reason`. The server is recorded in `serve.json` in the state directory (`$PM_HOME`, else the database's directory).
+- The server `--ensure` starts restarts itself (`pmtool/serve_handover.py`): every 5 seconds it compares the code on disk with its own, and when they differ and the checkout is settled it starts a successor on the same listening socket with the same write token, waits until the successor has imported the new code and says it is ready, then stops accepting, finishes its requests and exits. Settled means: no `pm merge` working in the checkout (`pm merge` holds `<git dir>/pm-checkout-busy.lock`, `pmtool/checkout_lock.py`, until the merge is final, tests in the checkout and a rollback included), no git merge, rebase, cherry-pick or revert half done, the index not locked, the same new code on two checks at least 3 seconds apart, and no board write in flight. A successor that fails is killed and the old server keeps serving; it tries again when the code changes. A `pm serve` in a terminal never restarts itself. `serve.json` and the `serve-running/` records follow the successor; at every instant one of them holds a record.
 
 ### Preferences
 
@@ -696,7 +697,7 @@ Ten themes are built from well-known palettes, used by name with credit ("based 
 
 The page polls `/api/events` every 2 seconds while the tab is visible (it pauses while hidden) and re-renders when something changed; the header shows live, paused or reconnecting. Settings noise (preference writes such as the display options, inbox read state, favourites order) is logged but never shows in the Activity feed and refetches nothing; request events refresh only the Requests panel.
 
-`/api/info` reports a `build` fingerprint of the code the server started with (`/api/build` adds the code on disk and `stale`). `pm serve --ensure` stops and replaces a server whose build differs from the checkout (one it can identify as a `pm serve` for the same DB), and so do `pm merge` and `pm squad integrate` after a merge into the base (`board: {restarted, url, reason}` in their output; `--no-serve` skips it). The page then reloads itself once nothing would be lost (no dialog, menu or typed text, and you idle for a few seconds), keeping the URL, scroll, sprint and focused card; until then it shows "A new version of the board is ready" with a Reload button. "The board server is out of date" shows only when the server stays older than the files with nothing to restart it; then run `pm serve --ensure`.
+`/api/info` reports a `build` fingerprint of the code the server started with (`/api/build` adds the code on disk and `stale`). A server started by `pm serve --ensure` moves to new code by itself once the checkout is settled ([Board server](#board-server)). `pm serve --ensure` asks such a server to do it now (another server it stops and replaces, when it can identify it as a `pm serve` for the same DB), and so do `pm merge` and `pm squad integrate` after a merge into the base, from a fresh `pm` process that runs the merged code (`board: {restarted, url, reason}` in their output, or `error` and a warning when it failed; `--no-serve` skips it). The page says "Updating the board…" while the server is about to move, then reloads itself once nothing would be lost (no dialog, menu or typed text, and you idle for a few seconds), keeping the URL, scroll, sprint and focused card; until then it shows "A new version of the board is ready" with a Reload button. "The board server is out of date" shows only when the server can't fix it, and says why: it runs in a terminal (`pm serve`), its new code failed to start (with the error), or it has waited over two minutes for a merge or git operation in the checkout.
 
 ### Settings
 
@@ -750,8 +751,8 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
 | `GET /api/squads/<project>/<name>` | one such row |
 | `GET /api/home` | `pm home status --json`: where the data is, why, and whether a migration is available or in progress |
-| `GET /api/info` | `{pid, db, url, build}` of this server |
-| `GET /api/build` | `{build, disk, stale}`: the code this server started with, the code on disk now, and whether they differ (see [Live updates](#live-updates-and-a-stale-server)) |
+| `GET /api/info` | `{pid, db, url, build, self_restart}` of this server |
+| `GET /api/build` | `{build, disk, stale, self_restart, restarting, waiting, restart_error, failed_build, attempts}`: the code this server started with, the code on disk now, whether they differ, and how the server is moving to it by itself (see [Live updates](#live-updates-and-a-stale-server)) |
 | `GET /api/plugins` | the installed [plugins](#plugins) (name, version, origin, enabled, status, error), the board modules and stylesheets of the mounted ones, and `reserved_keys` (`{keys, go_keys}`: the board's own keys) |
 | `PUT /api/plugins/<name>` | `{enabled: bool}`: turn an installed plugin on or off (Settings > Plugins; loopback clients only; adding one is `pm plugin add`) |
 | `GET /api/x/<plugin>/...` / `POST ...` / `PUT ...` | a mounted plugin's own routes, up to 6 segments after its name (the built-in `gitlinks`, `kb` and `burnup` routes have rows of their own); writes from loopback clients only |

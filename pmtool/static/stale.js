@@ -1,30 +1,24 @@
 // PM local board: keeps the page on the code the server runs. A classic
 // script on purpose, not a module: it must work even when the modules fail
 // to load because the page and the server come from different code.
-//
-// * /api/info's `build` changes (the server was restarted after a merge,
-//   or the connection dropped and came back with a new build) -> reload the
-//   page, at most once per build, when that is safe: no dialog, menu or
-//   drag, no text typed into a field, nothing focused in a form, and the
-//   user idle for a few seconds. The URL, scroll positions, sprint, Needs
-//   you, Activity and the focused card are kept (sessionStorage) and "Board
-//   updated" is announced. Until it is safe, a small note "A new version of
-//   the board is ready" with a Reload button shows; the page reloads once
-//   it becomes safe. The note is a manual popover, moved into the top-most
-//   modal dialog while one is open (the rest of the page is inert): it stays
-//   clickable and Tab-reachable, never takes the focus, and warns when a
-//   reload would lose typed text.
-// * Typed text: only what the user typed (trusted input events) and differs
-//   from what the field held before, never what scripts set (a combobox
-//   label, the search from the URL, a restored draft). It stops counting
-//   when emptied or on "pm-draft-saved" from the field or its form. Not
-//   drafts: comboboxes, data-draft="none"; data-draft="kept": the page keeps
-//   it across a reload itself, so the note doesn't warn about it.
-// * /api/build says `stale` (the files on disk moved on and nothing
-//   restarted the server), or an API route the page asked for answers 404
-//   "not found: /api/..." -> after a grace period (a merge restarts the
-//   server within seconds), a banner telling the user to run
-//   `pm serve --ensure`.
+// * /api/info's `build` changes (the server restarted itself or was
+//   restarted) -> reload, at most once per build, when safe: no dialog,
+//   menu or drag, no typed text, nothing focused in a form, the user idle a
+//   few seconds. URL, scroll, sprint, Needs you, Activity and the focused
+//   card are kept (sessionStorage), "Board updated" is announced. Until
+//   then a note "A new version of the board is ready" with Reload shows (a
+//   manual popover, moved into the top-most modal dialog while one is open;
+//   it never takes the focus and warns when a reload would lose text).
+// * Typed text: what the user typed (trusted input events) that differs
+//   from what the field held, never what scripts set. It stops counting
+//   when emptied or on "pm-draft-saved". Not drafts: comboboxes,
+//   data-draft="none"; data-draft="kept": the page keeps it itself.
+// * /api/build `stale`: a `pm serve --ensure` server restarts itself
+//   (`self_restart`): "Updating the board…" while `restarting`. After a
+//   grace period a banner says why it can't: it runs in a terminal, its new
+//   code failed to start (`restart_error`), it has been `waiting` long (a
+//   merge), or it is older code (no `self_restart`, or a route answers 404
+//   "not found: /api/...") -> run `pm serve --ensure`.
 // Timings can be overridden by setting window.pmRefreshTiming first (tests).
 (function () {
   "use strict";
@@ -32,6 +26,7 @@
   var POLL_MS = T.pollMs || 15000;        // build check while all is well
   var RETRY_MS = T.retryMs || 1000;       // first retry after a failed request
   var STALE_MS = T.staleMs || 20000;      // stale this long -> the banner
+  var WAIT_MS = T.waitMs || 120000;       // waiting for a merge this long -> the banner
   var IDLE_MS = T.idleMs || 4000;         // no input this long -> may reload
   var SAFE_MS = T.safeMs || 1000;         // re-check safety while waiting
   var RESTORE_MAX_MS = 60000;
@@ -41,15 +36,13 @@
   var realFetch = window.fetch.bind(window);
   var known;            // build seen at the first answered poll (null: none)
   var pending = null;   // a newer build the page should reload for
-  var banner = null, note = null;
+  var banner = null, note = null, updating = null;
   var staleSince = null, routeMissing = false;
   var timer = null, dueAt = 0, failures = 0, checking = false;
   var safeTimer = null, reloading = false;
   var lastInput = 0, pointerDown = false, dragging = false;
   var edited = new Map(); // field the user typed in -> its text before that
   var POPOVER = typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
-
-  // ---------------------------------------------------------- storage
 
   function store(get, k, v) {
     try {
@@ -59,15 +52,11 @@
     } catch (e) { /* storage blocked: no memory across reloads */ }
     return null;
   }
-
-  // ---------------------------------------------------------- polling
-
   function getJSON(path) {
     return realFetch(path, { cache: "no-store", headers: { "Accept": "application/json" } })
       .then(function (r) { return r.ok ? r.json() : false; })
       .catch(function () { return null; }); // null: unreachable; false: refused
   }
-
   function schedule(ms) {
     if (timer) clearTimeout(timer);
     dueAt = Date.now() + ms;
@@ -97,24 +86,25 @@
       return getJSON("/api/build").then(function (b) {
         if (b && b.stale) staleSince = staleSince || Date.now();
         else if (b && !routeMissing) staleSince = null;
-        if (staleSince && Date.now() - staleSince >= STALE_MS) showBanner();
-        schedule(staleSince && !banner ? Math.min(POLL_MS, STALE_MS / 4) : POLL_MS);
+        var soonNow = !!(b && b.stale && b.self_restart && b.restarting && !b.restart_error);
+        showUpdating(soonNow);
+        var why = staleSince && Date.now() - staleSince >= STALE_MS ? bannerText(b) : null;
+        if (why) showBanner(why); else if (b && !routeMissing) hideBanner();
+        schedule(soonNow ? RETRY_MS : staleSince && !banner ? Math.min(POLL_MS, STALE_MS / 4) : POLL_MS);
       });
     }).then(function () { checking = false; }, function () { checking = false; schedule(POLL_MS); });
   }
-
   function newBuild(build) {
     pending = build;
     staleSince = null;
     routeMissing = false;
     hideBanner();
+    showUpdating(false);
     if (store(true, KEY) === build) { showNote(); return; } // never twice per build
     if (!safeReason()) { reload(); return; }
     showNote();
     if (!safeTimer) safeTimer = setInterval(function () { if (!safeReason()) reload(); else label(); }, SAFE_MS);
   }
-
-  // ---------------------------------------------------------- safety
 
   // Why a reload now would lose something, or "" when it wouldn't.
   function safeReason() {
@@ -130,7 +120,6 @@
     if (!document.hidden && Date.now() - lastInput < IDLE_MS) return "busy";
     return "";
   }
-
   function shown(n) { return !n.hidden && n.getClientRects().length > 0; }
 
   function menuOpen() {
@@ -141,13 +130,11 @@
     try { if (document.querySelector(":popover-open:not(.refresh-ready)")) return true; } catch (e) { /* old */ }
     return false;
   }
-
   function formFocused() {
     var a = document.activeElement;
     return !!(a && a !== document.body && a.matches && (a.isContentEditable || a.matches("textarea, select") ||
               (a.tagName === "INPUT" && TEXT_TYPES.test(a.type))));
   }
-
   function valueOf(f) {
     if (f.isContentEditable) return f.textContent.trim();
     if (f.tagName === "INPUT" && !TEXT_TYPES.test(f.type)) return null;
@@ -159,7 +146,6 @@
     return !!(f && f.matches && (f.isContentEditable || f.matches("textarea, input")) &&
               valueOf(f) !== null && !f.closest('[role="combobox"], [data-draft="none"]'));
   }
-
   function edit(e) {
     var f = e.target;
     if (!e.isTrusted || edited.has(f) || !draftField(f)) return;
@@ -177,15 +163,11 @@
     });
     return out;
   }
-
   function typed() { return typedFields().length > 0; }
   function saved(e) {
     edited.forEach(function (was, f) { if (e.target === f || e.target.contains(f)) edited.delete(f); });
     label();
   }
-
-  // ---------------------------------------------------------- reload
-
   function reload() {
     if (reloading) return;
     reloading = true;
@@ -194,7 +176,6 @@
     store(false, RESTORE_KEY, JSON.stringify(viewState()));
     window.location.reload();
   }
-
   function viewState() {
     var s = { at: Date.now(), build: pending, x: window.scrollX, y: window.scrollY,
               scroll: {}, focus: focusInfo() };
@@ -211,7 +192,6 @@
     });
     return s;
   }
-
   function focusInfo() {
     var a = document.activeElement;
     if (!a || a === document.body || !a.closest) return null;
@@ -220,7 +200,6 @@
     if (a.id && !/^card-/.test(a.id)) return { id: a.id };
     return null;
   }
-
   function scrollEl(key) {
     if (key === "#board") return document.getElementById("board");
     var m = /^lane:(.*)$/.exec(key);
@@ -229,7 +208,6 @@
     for (var i = 0; i < lanes.length; i++) if (lanes[i].dataset.status === m[1]) return lanes[i];
     return null;
   }
-
   function restore() {
     var raw = store(true, RESTORE_KEY), s = null;
     if (!raw) return;
@@ -244,7 +222,6 @@
       setTimeout(wait, 100);
     })();
   }
-
   function apply(s) {
     var sprint = document.getElementById("sprint");
     if (s.sprint && sprint && sprint.value !== s.sprint &&
@@ -282,8 +259,6 @@
     if (!n) return;
     n.textContent = ""; setTimeout(function () { n.textContent = msg; }, 60);
   }
-
-  // ---------------------------------------------------------- notes
 
   function showNote() {
     if (!note) {
@@ -336,14 +311,41 @@
     if (note.firstChild.textContent !== t) note.firstChild.textContent = t;
   }
 
-  function showBanner() {
-    if (banner) return;
+  // [text, then "pm serve --ensure" and "." when it helps] for the banner,
+  // or null while the server fixes it by itself.
+  function bannerText(b) {
+    if (!b || !b.stale || !("self_restart" in b)) // or a server from before self-restarts
+      return b && !b.stale && !routeMissing ? null : ["The board server is out of date; run ", ""];
+    if (b.restart_error) return ["The board server could not move to the new code and still runs the old code: " +
+      b.restart_error + ". It tries again when the code changes, or run ", "."];
+    if (!b.self_restart) return ["The board server is out of date: it runs in a terminal (pm serve), " +
+      "which does not restart itself. Restart it, or run ", "."];
+    return b.waiting && Date.now() - staleSince >= WAIT_MS ? ["The board server is waiting to update: " + b.waiting + "."] : null;
+  }
+
+  function showUpdating(on) {
+    if ((!on || pending) && updating) { updating.remove(); updating = null; }
+    if (!on || pending || updating) return;
+    updating = document.createElement("div");
+    updating.className = "refresh-ready updating";
+    updating.setAttribute("role", "status");
+    updating.textContent = "Updating the board…";
+    document.body.appendChild(updating);
+  }
+
+  function showBanner(why) {
+    if (banner && banner.dataset.why === why.join("|")) return;
+    hideBanner();
     banner = document.createElement("div");
     banner.className = "stale-banner";
     banner.setAttribute("role", "alert");
-    var code = document.createElement("code");
-    code.textContent = "pm serve --ensure";
-    banner.append(document.createTextNode("The board server is out of date; run "), code);
+    banner.dataset.why = why.join("|");
+    banner.append(document.createTextNode(why[0]));
+    if (why.length > 1) {
+      var code = document.createElement("code");
+      code.textContent = "pm serve --ensure";
+      banner.append(code, document.createTextNode(why[1]));
+    }
     var top = document.querySelector("header.top");
     if (top) top.insertAdjacentElement("afterend", banner);
     else document.body.insertBefore(banner, document.body.firstChild);
@@ -355,8 +357,6 @@
     banner.remove(); banner = null;
     document.documentElement.classList.remove("pm-stale");
   }
-
-  // ---------------------------------------------------------- wiring
 
   function isRouteMissing(url) {
     // Only 404s for a route this server doesn't know, not for a task that's gone.

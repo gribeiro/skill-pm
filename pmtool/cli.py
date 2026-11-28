@@ -1752,7 +1752,12 @@ def _close_run_after_merge(ctx, t, data, lines):
 
 
 def cmd_merge(ctx, args):
-    from pmtool import merge_train
+    # Everything used after the merge is imported before it: once the merge
+    # rewrites the checkout, a module imported here for the first time is
+    # the new code over the old modules already loaded (that ended the
+    # roadmap-store merge in an AttributeError; pmtool/board_refresh.py).
+    from pmtool import (board_refresh, flaky, kb_brief,  # noqa: F401
+                        kb_spike, merge_train, runs)
     args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
                                                            None))
     if leftover is not None:  # `pm merge --wait SLUG`
@@ -1784,7 +1789,6 @@ def cmd_merge(ctx, args):
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
     if not getattr(args, "into", None):
-        from pmtool import board_refresh
         board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 

@@ -10,13 +10,16 @@ EVENTS_DEFAULT_LIMIT = 100
 EVENTS_MAX_LIMIT = 500
 
 
-@route("GET", "info", doc="""{pid, db, url, build} of this server (lets ``pm
-       serve --ensure`` adopt a server it didn't start, and spot one that
-       runs older code: ``build`` is ``code_fingerprint()`` at start)""")
+@route("GET", "info", doc="""{pid, db, url, build, self_restart} of this
+       server (lets ``pm serve --ensure`` adopt a server it didn't start,
+       and spot one that runs older code: ``build`` is
+       ``code_fingerprint()`` at start; ``self_restart`` when it moves to
+       new code by itself, see ``pmtool/serve_handover.py``)""")
 def info(req):
     srv = req.server
     return {"pid": os.getpid(), "db": srv.db_path, "url": srv.url,
-            "build": srv.build}
+            "build": srv.build,
+            "self_restart": getattr(srv, "watcher", None) is not None}
 
 
 @route("GET", "projects", doc="""{projects, renamed}: ``renamed`` maps an
