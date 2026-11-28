@@ -726,13 +726,29 @@ def connect(path=None):
                            factory=Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+    mode = _set_wal(conn)
     if str(mode).lower() == "wal":
         # Safe with WAL: a power cut can lose the last commits, never
         # corrupt the file. Without WAL it keeps the default (FULL).
         conn.execute("PRAGMA synchronous = NORMAL")
     migrate(conn)
     return conn
+
+
+def _set_wal(conn):
+    """``PRAGMA journal_mode = WAL``; returns the mode. On a new file that
+    several processes open at once, the switch can fail at once with
+    "database is locked" (SQLite doesn't call the busy handler there, it
+    would deadlock), so it waits as a write would: up to the busy timeout,
+    until the switch goes through or another process has made it."""
+    deadline = time.monotonic() + BUSY_TIMEOUT_S
+    while True:
+        try:
+            return conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.005)
 
 
 _optimized = {"at": None}
@@ -775,27 +791,43 @@ def optimize(conn, every=None):
 
 def migrate(conn):
     """Apply pending MIGRATIONS. An entry is SQL, or ``(sql, fn)`` where
-    ``fn(conn)`` runs in the same transaction after the SQL."""
+    ``fn(conn)`` runs in the same transaction after the SQL.
+
+    Each step is one :func:`write_tx` that re-reads ``user_version`` under
+    the write lock, so when several processes open a new or old database
+    at once (the board server and a test, two ``pm`` commands) one applies
+    each step and the others find it applied. Reading the version first
+    and then running the step let two of them run the same ``ALTER
+    TABLE`` ("duplicate column name", "table ... already exists")."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    for i in range(version, len(MIGRATIONS)):
-        target = i + 1
-        step = MIGRATIONS[i]
-        if isinstance(step, str):
-            conn.executescript(
-                "BEGIN;\n" + step
-                + "\nPRAGMA user_version = %d;\nCOMMIT;" % target
-            )
-            continue
-        sql, fn = step
-        conn.executescript("BEGIN;\n" + sql)
-        try:
-            fn(conn)
-            conn.execute("PRAGMA user_version = %d" % target)
-            conn.execute("COMMIT")
-        except BaseException:
-            conn.execute("ROLLBACK")
-            raise
+    while version < len(MIGRATIONS):
+        with write_tx(conn):
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version >= len(MIGRATIONS):
+                break
+            step = MIGRATIONS[version]
+            sql, fn = (step, None) if isinstance(step, str) else step
+            for stmt in _statements(sql):
+                conn.execute(stmt)
+            if fn is not None:
+                fn(conn)
+            version += 1
+            conn.execute("PRAGMA user_version = %d" % version)
     return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _statements(script):
+    """The statements of a migration script, one at a time
+    (``executescript`` would commit the open transaction first)."""
+    buf = ""
+    for line in script.splitlines(True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            if buf.strip():
+                yield buf.strip()
+            buf = ""
+    if buf.strip() and buf.strip() != ";":
+        yield buf.strip()
 
 
 def now():

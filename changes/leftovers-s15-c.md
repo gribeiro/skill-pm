@@ -3,3 +3,7 @@
   the spawn, and the other launch exits with a message naming the process
   holding it (`pmtool/launch_claim.py`). Before, six at once started up to
   four squad leads, and losing worker launches left orphan processes.
+- Opening one new or old database from several processes at once no longer
+  fails with "duplicate column name", "table ... already exists" or
+  "database is locked": each migration step re-reads the schema version
+  under the write lock, and the switch to WAL waits like a write does.
