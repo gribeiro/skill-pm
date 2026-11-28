@@ -597,6 +597,7 @@ insert and commit, measured on the 10× copy).
 | host sessions and the PM role (v14) | `host_sessions`, `pm_roles` (+ prefs `hosts.preferred_pm`, `hosts.connected_minutes`, `hosts.pm_stale_minutes`) | `pmtool/hosts.py` (`detect`, `touch`, `claim`, `release`, `status`, `settings`, `set_settings`; the PM-only gate in `pmtool/pm_gate.py`; design in `docs/hosts.md`) |
 | model routing (v15) | `tasks.model`, `tasks.size`, `route_rules` | `pmtool/routing.py` (`add_rule`, `update_rule`, `remove_rule`, `move_rule`, `list_rules`, `decide`, `annotate`, `route_task`; design in `docs/routing.md`) |
 | roadmap (v16) | `roadmaps`, `roadmap_messages`, `roadmap_items` | `pmtool/roadmap.py` (`view`, `set_vision`, `say`, `ask`, `answer`, `add_item`, `update_item`, `move_item`, `remove_item`, `restore_item`, `approve`, `unapprove`, `mark_planned`, `approved_items`, `caller`, `check`; the contract in `docs/roadmap.md`) |
+| squad threads (v17) | `squad_messages`, `squad_reads` | `pmtool/squad_messages.py` (`view`, `say`, `ask`, `answer`, `mark_read`, `unread`, `summary`, `needs_you`, `for_prompt`, `caller`, `check`; the contract in `docs/squad-messages.md`) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`

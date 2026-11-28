@@ -217,6 +217,16 @@ COLUMNS = {
                           "(routing._clean_values: check_identifier)"),
         "model": (IDENT, "a registered model name (models.check_name)"),
         "created": _TS, "updated": _TS},
+    "squad_messages": {
+        "id": _ID, "project": _PROJECT, "squad_id": _ID,
+        "author": (OPAQUE, "enum (you, pm, lead)"),
+        "kind": (OPAQUE, "enum (text, question, answer)"),
+        "body": (TEXT, "squad_messages.say, ask, answer (writer; JSON by "
+                       "value)"),
+        "created": _TS},
+    "squad_reads": {
+        "squad_id": _ID, "reader": (OPAQUE, "enum (you, pm, lead)"),
+        "last_read": (OPAQUE, "number"), "updated": _TS},
     "squads": {
         "id": _ID, "project": _PROJECT,
         "name": (IDENT, "squads._clean_name"),
@@ -278,7 +288,8 @@ JSON = {("events", "data"), ("request_messages", "body"),
         ("kb_attempts", "files"), ("kb_history", "before"),
         ("kb_history", "after"), ("route_rules", "labels"),
         ("route_rules", "priorities"), ("route_rules", "sizes"),
-        ("route_rules", "squads"), ("roadmap_messages", "body")}
+        ("route_rules", "squads"), ("roadmap_messages", "body"),
+        ("squad_messages", "body")}
 
 # Read from git, shown on the board and in pm output: masked on read.
 EXTERNAL = {

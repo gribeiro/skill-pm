@@ -190,7 +190,9 @@ def update_squad(conn, project, name, writer=None, **fields):
 def remove_squad(conn, project, name, force=False):
     """Delete a squad. Refuses while it has open (not done) tasks unless
     ``force``. Its tasks (open and done) become supervisor-level.
-    Returns ``{"squad": ..., "unassigned": [slugs]}``."""
+    Its message thread goes with it. Returns ``{"squad": ...,
+    "unassigned": [slugs], "messages": N}`` (the thread's messages
+    deleted)."""
     sq = _require(conn, project, name)
     rows = conn.execute(
         "SELECT slug, status FROM tasks WHERE project = ? AND squad = ?"
@@ -201,6 +203,10 @@ def remove_squad(conn, project, name, force=False):
                          "unassign them)" % (sq["name"], len(open_slugs),
                                              ", ".join(open_slugs)))
     slugs = [r["slug"] for r in rows]
+    # Its message thread and read marks go with it (ON DELETE CASCADE,
+    # docs/squad-messages.md): the count is in the event.
+    n_msgs = conn.execute("SELECT COUNT(*) FROM squad_messages WHERE"
+                          " squad_id = ?", (sq["id"],)).fetchone()[0]
     with conn:
         conn.execute("UPDATE tasks SET squad = NULL, updated = ?"
                      " WHERE project = ? AND squad = ?",
@@ -211,8 +217,8 @@ def remove_squad(conn, project, name, force=False):
         conn.execute("DELETE FROM squads WHERE id = ?", (sq["id"],))
         db._log(conn, project, "squad", None,
                 {"action": "remove", "name": sq["name"], "force": bool(force),
-                 "unassigned": slugs})
-    return {"squad": sq, "unassigned": slugs}
+                 "unassigned": slugs, "messages": n_msgs})
+    return {"squad": sq, "unassigned": slugs, "messages": n_msgs}
 
 
 def assign(conn, project, slug, squad):
