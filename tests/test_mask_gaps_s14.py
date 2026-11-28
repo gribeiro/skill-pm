@@ -1,0 +1,128 @@
+"""The masking gaps QA found in Sprint 14 (mask-gaps-s14), each with
+QA's own steps: in process for both maskers, and through an agent's
+``pm`` (the DB, ``pm task show``) where QA used it. The classes of value
+each one belongs to are enumerated in tests/test_mask_grammar.py.
+
+Every fake secret is built from parts at run time, so no file holds one.
+"""
+import os
+import sqlite3
+import unittest
+from unittest import mock
+
+from pmtool import text_mask
+from tests.test_cli import CLITestCase
+from tests.test_mask_gaps import B64, MASKERS, rand
+
+PW, SEC, TOK = "pass" + "word", "sec" + "ret", "tok" + "en"
+
+
+def masked_in_both(test, text, probes):
+    """No probe is left by either masker."""
+    for label, mask in MASKERS:
+        out = str(mask(text))
+        for p in probes:
+            test.assertNotIn(p, out, "%s: %r" % (label, out))
+        test.assertIn("[masked]", out)
+
+
+class AgentPm(CLITestCase):
+    """``pm`` as an agent runs it (masked at write time)."""
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"PM_AGENT": "1", "PM_HOME":
+                                           os.path.join(self.tmp, "home")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.repo = self.make_repo("demo")
+        self.P = ("-p", "demo", "--repo", self.repo)
+        self.ok(*self.P, "project", "set", "--goal", "g")
+        self.n = 0
+
+    def planted(self, text, probes, how="detail"):
+        """Where a probe survives an agent's pm task add/update: the DB
+        dump, pm task show (text and --json)."""
+        self.n += 1
+        slug = "t%d" % self.n
+        if how == "detail":
+            self.ok(*self.P, "task", "add", slug, "x", "--detail", text)
+        else:
+            self.ok(*self.P, "task", "add", slug, "x")
+            self.ok(*self.P, "task", "update", slug, "--notes", text)
+        conn = sqlite3.connect(self.dbfile)
+        dump = "\n".join(conn.iterdump())
+        conn.close()
+        shown = self.ok(*self.P, "task", "show", slug) + \
+            self.ok(*self.P, "--json", "task", "show", slug)
+        return [p for p in probes if p in dump or p in shown]
+
+
+# ---------------------------------------- qa-bug-unquoted-password-...
+
+class UnquotedStopChar(AgentPm):
+    """qa-bug-unquoted-password-with-stop-char-kept: an unquoted value runs
+    to the next blank or line end (.env, YAML, --password=)."""
+
+    def value(self, tag):
+        return rand(tag + "-a", 9) + "&" + rand(tag + "-b", 10)
+
+    def test_qa_forms(self):
+        for i, form in enumerate(("DB_" + PW.upper() + "={v}",
+                                  "  " + PW + ": {v}",
+                                  "mysql --" + PW + "={v} -h db",
+                                  "mysql --" + PW + " {v} -h db")):
+            for c in "&,;|()<>{}[]":
+                v = rand("s14-stop-%d-%r" % (i, c), 9) + c + rand(
+                    "s14-stop-b-%d-%r" % (i, c), 10)
+                with self.subTest(form=form, c=c):
+                    masked_in_both(self, form.format(v=v),
+                                   [v[:9], v[10:]])
+
+    def test_through_pm(self):
+        v = self.value("s14-stop-cli")
+        self.assertEqual(self.planted("DB_" + PW.upper() + "=" + v,
+                                      [v[:9], v[10:]]), [])
+
+    def test_code_and_settings_kept(self):
+        for text in ("api_key=os.getenv('API_KEY')",
+                     PW + " = os.environ[\"DB_PASS\"];",
+                     "token = secrets.token_hex(16),",
+                     PW + "_policy=strict;max=3",
+                     "?token_type=bearer&client_id=" + rand("s14-cid", 20),
+                     PW + ": (stored in the vault)"):
+            self.assertEqual(text_mask.mask_text(text), text)
+
+    def test_trailing_punctuation_stays(self):
+        v = rand("s14-stop-trail", 20)
+        self.assertEqual(text_mask.mask_text("(" + PW + "=" + v + "), ok"),
+                         "(" + PW + "=[masked]), ok")
+        self.assertEqual(
+            text_mask.mask_text("?" + PW + "=" + v + "&next=/home"),
+            "?" + PW + "=[masked]&next=/home")
+
+
+# ---------------------------------------- qa-bug-assigned-secret-over-256
+
+class LongValues(AgentPm):
+    """qa-bug-assigned-secret-over-256-chars-tail-kept: a value is masked
+    whole whatever its length (judged on its first 256 characters)."""
+
+    def test_qa_steps(self):
+        for n in (300, 1100, 5000):
+            v = rand("s14-long-%d" % n, n, B64)
+            with self.subTest(n=n):
+                masked_in_both(self, "SIGNING_" + SEC.upper() + "=" + v,
+                               [v[-24:], v[:24]])
+                masked_in_both(self, PW + ' = "' + v + '"', [v[-24:]])
+                masked_in_both(self, "<" + PW + ">" + v + "</" + PW + ">",
+                               [v[-24:]])
+
+    def test_through_pm(self):
+        v = rand("s14-long-cli", 300, B64)
+        self.assertEqual(self.planted("SIGNING_" + SEC.upper() + "=" + v,
+                                      [v[-24:]], "notes"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

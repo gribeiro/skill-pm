@@ -17,8 +17,9 @@ QA's Sprint 11 attack on the masking:
   ``os.environ["NAME"] = v``, ``define('NAME', 'v')``,
   ``#define NAME "v"``, ``<password>v</password>``, ``key="..."
   value="v"``, and inside escaped JSON) whose value is a secret
-  (:func:`assigned_secret`; a quoted value runs to its closing quote,
-  :func:`value_span`), and two private-key body lines alone (``sed -n
+  (:func:`assigned_secret`; every value read by one reader,
+  :class:`Values`: a quoted value runs to its closing quote, an unquoted
+  one to the next blank, any length), and two private-key body lines alone (``sed -n
   4,5p key.pem``). ``tests/test_mask_grammar.py`` enumerates the forms.
 * :func:`normalised`: the text as the rules see it a second time, with
   invisible characters (:func:`invisible`: format characters, Unicode's
@@ -106,6 +107,7 @@ _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"
                      r"(?:\(\))?")
 _CONST = re.compile(r"[A-Z]+(?:_[A-Z0-9]+)+")
 _WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
+_DIGIT = re.compile(r"\d")
 
 
 def random_value(v):
@@ -122,10 +124,12 @@ def random_value(v):
         return False        # a date or time; an abbreviated git SHA
     if _DOTTED.fullmatch(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
         return False
-    low = any(c.islower() for c in v)
-    up = any(c.isupper() for c in v)
-    dig = any(c.isdigit() for c in v)
-    other = any(not c.isalnum() for c in v)
+    # string methods, not a loop per character: a value is judged on up
+    # to VALUE_JUDGED characters, once per name
+    low = v.upper() != v
+    up = v.lower() != v
+    dig = _DIGIT.search(v) is not None
+    other = not v.isalnum()
     return low + up + dig + other >= 3 or ((low or up) and dig)
 
 
@@ -161,9 +165,12 @@ _PORT_PATH = re.compile(r"[0-9]{1,5}[/?#]")
 # (``tokenizer``, ``secretary``, ``design``, ``monkey``, ``bypass``).
 # ``pass`` counts only as a word of its own (``DB_PASS``, ``SMTP_PASS``,
 # ``PASS2``), and in keytool's ``-storepass``/``-keypass``.
-_WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,20}[_.\-]){0,4}[A-Za-z0-9]{0,20}"
-_WORDS_AFTER = (r"(?:[0-9]{1,4})?(?:[_.\-][A-Za-z0-9]{1,20}|"
-                r"(?-i:[A-Z][a-z0-9]{1,19})){0,3}")
+# Up to 8 words of up to 40 characters before the secret word
+# (SPRING_DATASOURCE_HIKARI_PRIMARY_DB_PASSWORD), 5 after: bounds for
+# linear time, past any real name.
+_WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,40}[_.\-]){0,8}[A-Za-z0-9]{0,40}"
+_WORDS_AFTER = (r"(?:[0-9]{1,4})?(?:[_.\-][A-Za-z0-9]{1,40}|"
+                r"(?-i:[A-Z][a-z0-9]{1,39})){0,5}")
 _SECRET_ALTS = (r"passw(?:or)?d|passphrase|pwd|secret|token|apikey|"
                 r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z])|"
                 r"(?<![A-Za-z0-9])(?:src|dest)?(?:store|key)pass"
@@ -175,69 +182,86 @@ _SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
 # (``after``): ``token_expires_at`` names a time, ``secret_id`` an id.
 # A name starts only where one of the secret words' stems follows within
 # its length: a cheap look first, so ordinary words fail fast.
-_NAME = (r"(?=[A-Za-z0-9_.\-]{0,110}?(?:pass|pwd|secret|token|key|"
+_NAME = (r"(?=[A-Za-z0-9_.\-]{0,400}?(?:pass|pwd|secret|token|key|"
          r"credential))" + _WORDS_BEFORE + _SECRET_WORD +
          r"(?P<after>" + _WORDS_AFTER + r")")
-_VALUE_CHARS = r"[^\s\"'`,;&|<>(){}\[\]]"
-_VALUE = r"(?P<v>" + _VALUE_CHARS + r"{1,256})"
 # A quote around a name: also escaped, as JSON inside a JSON string shows
 # it (\"password\": in a log line, AWS SecretString, kubectl's
-# last-applied-configuration), up to three levels (\\\").
-_NAME_QUOTE = r"(?:\\{0,7}[\"'`])?"
+# last-applied-configuration), up to four levels (15 backslashes).
+_NAME_QUOTE = r"(?:\\{0,15}[\"'`])?"
 # The opening quote of a value: a quote (escaped as above, or a triple
 # quote), with a string-literal prefix (Python r"", b'', rb"", f"";
 # bash $''; C# @"") and an opening parenthesis (password = ("...")).
-# Where the value ends is found by :func:`_closing`, honouring escapes:
+# Where the value ends is found by :meth:`Values.closing`, honouring escapes:
 # a quoted value runs to its closing quote, whatever it holds.
 _OPEN = (r"(?P<open>(?:\([ \t]{0,4})?"
          r"(?:[rbuf]{1,2}(?=[\"'])|\$(?=')|@(?=\"))?"
-         r"(?P<bs>\\{0,7})(?P<q>\"\"\"|'''|[\"'`]))")
-# A value after a separator: quoted (``open``; its end found in code) or
-# not (``v``, which may be empty after a quote: the value is then read to
-# its closing quote, or not at all).
-_ANY_VALUE = _OPEN + r"?(?P<v>" + _VALUE_CHARS + r"{0,256})"
-_FLAG_VALUE = r"(?:" + _OPEN + r"|(?!-))(?P<v>" + _VALUE_CHARS + r"{0,256})"
-QUOTED_MAX = 256    # characters of a quoted value looked at
+         r"(?P<bs>\\{0,15})(?P<q>\"\"\"|'''|[\"'`]))")
+# Every rule below matches a name and what separates it from its value,
+# and stops where the value starts (``v``, empty): one reader,
+# :class:`Values`, reads every value (quoting, escapes, where an unquoted
+# one ends, any length), so a new value shape is handled once.
+_ANY_VALUE = _OPEN + r"?(?P<v>)"
+# (a flag's value may start with one '-': a generated password can; the
+# next flag, --host, is not random)
+_FLAG_VALUE = r"(?:" + _OPEN + r"|(?!--|-[ \t]|-\Z))(?P<v>)"
+VALUE_JUDGED = 256   # characters of a value judged; the whole is masked
 URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
                        r"(?:" + _SECRET_ALTS + r"|key|auth|sig|"
                        r"signature)" + _WORDS_AFTER +
-                       r"=([^&\s#\"'<>]{8,512})")
+                       r"=([^&\s#\"'<>]{8,})")
 # A quoted value just ahead (with a prefix): a comma or a blank separates
 # a name from it only then (define('NAME', 'v'), #define NAME "v",
 # WITH PASSWORD 'v'), not from an unquoted word.
-_QUOTED_AHEAD = (r"(?=(?:\([ \t]{0,4})?(?:[rbuf]{1,2}|\$|@)?\\{0,7}"
+_QUOTED_AHEAD = (r"(?=(?:\([ \t]{0,4})?(?:[rbuf]{1,2}|\$|@)?\\{0,15}"
                  r"[\"'])")
 # name=value, name: value, name := value, 'name' => 'value', name=`value`
-# (aligned with up to 32 spaces), --name=value, a subscript
+# (aligned with any number of blanks), --name=value, a subscript
 # (os.environ["NAME"] = v, [NAME]=v), a quoted value after a comma or a
 # blank; starts only where a name can start (or at the dashes of a flag).
 ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
-                    _NAME_QUOTE + r"\]?(?:[ \t]{0,32}(?::=|=>|[:=])"
-                    r"[ \t]{0,32}|[ \t]{0,4},[ \t]{0,4}" + _QUOTED_AHEAD +
-                    r"|[ \t]{1,4}" + _QUOTED_AHEAD + r")" + _ANY_VALUE)
+                    _NAME_QUOTE + r"\]?(?:[ \t]*(?::=|=>|[:=])"
+                    r"[ \t]*|[ \t]*,[ \t]*" + _QUOTED_AHEAD +
+                    r"|[ \t]+" + _QUOTED_AHEAD + r")" + _ANY_VALUE)
 # --name value, -name value (a command-line flag and its value: keytool
 # -storepass v)
 FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--?" + _NAME +
-                  r"[ \t]{1,4}" + _FLAG_VALUE)
-# <password>value</password> (Maven settings.xml and other XML)
-XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]{0,8}" + _VALUE +
-                      r"[ \t]{0,8}</(?P=tag)[ \t]{0,4}>")
+                  r"[ \t]+" + _FLAG_VALUE)
+# <password>value</password> (Maven settings.xml and other XML): the value
+# is read up to the next '<', which must close the element
+XML_ELEM = re.compile(r"(?i)<(?P<tag>" + _NAME + r")>[ \t]*(?P<v>)")
 # <add key="DbPassword" value="..."/>, <input name="password" value="...">,
 # <property name="db.password" value="..."/>
 XML_ATTR = re.compile(r"(?i)\b(?:name|key|id|property)[ \t]{0,4}=[ \t]{0,4}"
                       r"[\"']" + _NAME + r"[\"'][^<>]{0,200}?\bvalue"
-                      r"[ \t]{0,4}=[ \t]{0,4}[\"']" + _VALUE + r"[\"']")
+                      r"[ \t]*=[ \t]*(?P<open>(?P<bs>)(?P<q>[\"']))(?P<v>)")
 # name<TAB>value (a tab-separated line: config dumps, spreadsheets)
 KV_TAB = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])" + _NAME + _NAME_QUOTE +
-                    r" {0,8}\t[ \t]{0,32}" + _ANY_VALUE)
+                    r" *\t[ \t]*" + _ANY_VALUE)
 # curl -u user:password, --user user:password (also --proxy-user)
 CURL_USER = re.compile(r"(?<![A-Za-z0-9_.\-])(?:-u|--user|--proxy-user)"
-                       r"(?:[ \t]{1,4}|=)[\"']?"
-                       r"[^\s:\"'@]{1,64}:(?P<v>[^\s\"']{1,256})")
+                       r"(?:[ \t]+|=)[\"']?"
+                       r"[^\s:\"'@]{1,256}:(?P<v>)")
 # A ~/.netrc entry: machine h login u password p (on one line or several)
-NETRC = re.compile(r"(?i)\blogin[ \t]{1,8}[^\s]{1,256}\s{1,16}"
-                   r"(?:account[ \t]{1,8}[^\s]{1,256}\s{1,16})?"
-                   r"passw(?:or)?d[ \t]{1,8}(?P<v>[^\s]{1,256})")
+NETRC = re.compile(r"(?i)\blogin[ \t]+\S+\s+"
+                   r"(?:account[ \t]+\S+\s+)?"
+                   r"passw(?:or)?d[ \t]+(?P<v>)")
+# Where an unquoted value ends (see :meth:`Values.unquoted`).
+_WS = re.compile(r"\s")
+_HEAD_END = re.compile(r"[\s\"'`,;&|<>(){}\[\]]")
+_NEXT_ASSIGN = re.compile(r"[&;,|][A-Za-z_][A-Za-z0-9_.\-]{0,64}=")
+_LT = re.compile(r"<")
+_NL = re.compile(r"\n")
+_XML_CLOSE = re.compile(r"[ \t]*</([A-Za-z0-9_.\-]+)[ \t]*>")
+# A call or a subscript (getpass(), os.getenv('X'), os.environ["X"]): code
+# that reads the secret, not the secret.
+_CODE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*"
+                   r"(?:\(.*\)|\[.*\])[;,`'\"]*")
+_CODE_MAX = 512
+# A regex (whsec_[A-Za-z0-9]{24,}, \d+): text about a secret's shape.
+_REGEX = re.compile(r"\[[^\]\s]*[A-Za-z0-9]-[A-Za-z0-9][^\]\s]*\]|"
+                    r"\{[0-9]+,?[0-9]*\}|\\[dwsS]")
+_TRAILING = ",;.)]}>\"'`"
 
 # Words after a secret word that make the name describe the secret rather
 # than hold it: token_expires_at, secret_id, token-refresh, password_hash.
@@ -325,30 +349,146 @@ def _key_pair(t, m):
     return True
 
 
-def _closing(t, i, q, n):
-    """Where the value opened by quote ``q`` (after ``n`` backslashes, an
-    escaped quote) at ``i`` ends: the start of its closing quote (with
-    its backslashes), or -1 when it is not closed on this line within
-    :data:`QUOTED_MAX` characters. Escapes are honoured: inside ``"..."``
-    a quote after an odd number of backslashes is part of the value; one
-    level of escaping more (``\\"...\\"``) doubles that (``\\\\\\"`` is
-    a quote inside, ``\\"`` the end)."""
-    end = min(len(t), i + QUOTED_MAX + n + len(q))
-    nl = t.find("\n", i, end)
-    if nl != -1:
-        end = nl
-    period = 2 * (n + 1)
-    j = i
-    while True:
-        k = t.find(q, j, end)
-        if k == -1:
+class _Next:
+    """The first match of ``rx`` in ``t`` at or after a position, before
+    an end; remembered, so the queries a rule makes in order (each value
+    after the one before) cost linear time together, however long the run
+    they share."""
+
+    def __init__(self, t, rx):
+        self.t, self.rx = t, rx
+        self.lo = self.hi = self.pos = -1
+
+    def find(self, i, end):
+        # remembered: from lo, the first match is at pos (-1: none
+        # before hi)
+        if self.lo != -1 and self.lo <= i:
+            if self.pos != -1 and i <= self.pos:
+                return self.pos if self.pos < end else -1
+            if self.pos == -1 and end <= self.hi:
+                return -1
+        m = self.rx.search(self.t, i, end)
+        self.lo = i
+        if m is None:
+            self.hi, self.pos = end, -1
             return -1
-        r = 0
-        while r < 16 and k - r - 1 >= i and t[k - r - 1] == "\\":
-            r += 1
-        if r >= n and (r - n) % period == 0:
-            return k - n
-        j = k + 1
+        self.hi = self.pos = m.start()
+        return self.pos
+
+
+CLOSE_LOOK = 256    # escaped quotes looked past for a closing quote
+
+
+class Values:
+    """The one reader of the value after a secret name, for every rule
+    that masks one: :meth:`span` gives the value's span and the part of
+    it that is judged. A quoted value runs to its closing quote
+    (:meth:`closing`: escapes honoured, on its line, any length); an
+    unquoted one to the next blank or line end (:meth:`unquoted`). Only
+    the first :data:`VALUE_JUDGED` characters are judged; the whole value
+    is masked."""
+
+    def __init__(self, t):
+        self.t = t
+        self._ws = _Next(t, _WS)
+        self._head = _Next(t, _HEAD_END)
+        self._assign = _Next(t, _NEXT_ASSIGN)
+        self._lt = _Next(t, _LT)
+        self._nl = _Next(t, _NL)
+
+    def closing(self, i, q, n):
+        """Where the value opened by quote ``q`` (after ``n`` backslashes,
+        an escaped quote) at ``i`` ends: the start of its closing quote
+        (with its backslashes), or -1 when it is not closed on this line.
+        Escapes are honoured: inside ``"..."`` a quote after an odd number
+        of backslashes is part of the value; one level of escaping more
+        (``\\"...\\"``) doubles that (``\\\\\\"`` is a quote inside,
+        ``\\"`` the end)."""
+        t = self.t
+        end = self._nl.find(i, len(t))
+        if end == -1:
+            end = len(t)
+        period = 2 * (n + 1)
+        j = i
+        for _ in range(CLOSE_LOOK):
+            k = t.find(q, j, end)
+            if k == -1:
+                return -1
+            r = 0
+            while r < 64 and k - r - 1 >= i and t[k - r - 1] == "\\":
+                r += 1
+            if r >= n and (r - n) % period == 0:
+                return k - n
+            j = k + 1
+        return -1
+
+    def unquoted(self, s, xml=False):
+        """``(end, head end, run end)`` of an unquoted value at ``s``: it
+        runs to the next blank or line end (a ``.env`` line, a YAML plain
+        scalar and ``--password=`` take ``& , ; | ( ) < > { } [ ]`` and quotes
+        unquoted), before a following ``&name=`` / ``;name=`` (a query
+        string, a list of settings), without the closing punctuation it
+        ends on (``,`` ``;`` ``.`` ``)`` ``]`` ``}`` ``>`` quotes). ``xml``:
+        up to the next ``<``. The head is where the value would end at the
+        first such character (``& , ;`` ...), the run end before the
+        closing punctuation was taken off."""
+        t = self.t
+        e = self._ws.find(s, len(t))
+        if e == -1:
+            e = len(t)
+        if xml:
+            lt = self._lt.find(s, e)
+            if lt != -1:
+                e = lt
+        cut = self._assign.find(s, e)
+        if cut != -1:
+            e = cut
+        raw, n = e, 0
+        while e > s and t[e - 1] in _TRAILING and n < 16:
+            e -= 1
+            n += 1
+        h = self._head.find(s, e)
+        return e, (e if h == -1 else h), raw
+
+    def span(self, m, xml=False):
+        """``(start, end, head end, judged)`` of the value of an
+        assignment match ``m`` (groups ``v`` and, when the value is quoted,
+        ``open``/``bs``/``q``), or None: no value. ``judged``: the texts
+        judged, one (a quoted value) or the head and the whole of an
+        unquoted one (``Q7x&k2...``: the part before ``&`` alone may be
+        short) unless it is code (``os.getenv('X')``). A name inside the
+        head is not looked at again."""
+        t = self.t
+        gd = m.groupdict()
+        if gd.get("q"):
+            i = m.end("open")
+            k = self.closing(i, gd["q"], len(gd.get("bs") or ""))
+            if k == i:
+                return None               # "" (empty)
+            if k > i:
+                v = t[i:min(k, i + VALUE_JUDGED)]
+                return (i, k, i, (v,)) if _quoted_ok(v) else None
+        s = m.end("v")
+        e, h, raw = self.unquoted(s, xml)
+        if e <= s:
+            return None
+        if xml:
+            c = _XML_CLOSE.match(t, e)
+            if not c or c.group(1).lower() != gd["tag"].lower():
+                return None
+        head = t[s:min(h, s + VALUE_JUDGED)]
+        if h >= e:
+            return (s, e, h, (head,))
+        run = normalised_text(t[s:min(e, s + VALUE_JUDGED)])
+        # the whole run counts when it reads like a generated password:
+        # not code, a regex, or words in brackets ((Home/Docs): one that
+        # starts with a bracket needs a digit)
+        if (run[:1] in "([{<" and _DIGIT.search(run) is None) or \
+                _REGEX.search(run) or (
+                raw - s <= _CODE_MAX and _CODE.fullmatch(
+                    normalised_text(t[s:raw]))):
+            return (s, e, h, (head,))
+        return (s, e, h, (head, run))
 
 
 # A quoted value holding blanks is a password only when none of its words
@@ -364,38 +504,34 @@ def _quoted_ok(v):
             not any(_PLAIN_WORD.fullmatch(w) for w in words))
 
 
-def value_span(t, m):
-    """The span of the value of an assignment match ``m`` (groups ``v``
-    and, when the value is quoted, ``open``/``bs``/``q``): a quoted value
-    runs to its closing quote (:func:`_closing`); one that isn't closed is
-    read as an unquoted one. None: no value."""
-    gd = m.groupdict()
-    if gd.get("q"):
-        i = m.end("open")
-        k = _closing(t, i, gd["q"], len(gd.get("bs") or ""))
-        if k == i:
-            return None               # "" (empty)
-        if k > i:
-            return (i, k) if _quoted_ok(t[i:k]) else None
-    s, e = m.span("v")
-    return (s, e) if e > s else None
-
-
 def _assigned(rxs, t):
     out = []
+    values = Values(t)
     for rx in rxs:
-        for m in rx.finditer(t):
+        pos = 0
+        while True:
+            # from the end of the value just read (a name inside it is not
+            # looked at again)
+            m = rx.search(t, pos)
+            if m is None:
+                break
             s = m.start()
+            pos = m.end()
             if s and invisible(t[s - 1], t[s - 2:s - 1]):
                 continue    # inside a word (by​pass): the second
                 #             look reads it whole
-            span = value_span(t, m)
+            span = values.span(m, xml=rx is XML_ELEM)
+            if not span:
+                continue
+            after = m.groupdict().get("after") or ""
             # judged as it reads: an invisible character inside a date or
             # a dotted name doesn't make it random
-            if span and assigned_secret(
-                    m.groupdict().get("after") or "",
-                    normalised_text(t[span[0]:span[1]])):
-                out.append(span + ("password",))
+            if any(assigned_secret(after, normalised_text(v))
+                   for v in span[3]):
+                out.append(span[:2] + ("password",))
+                pos = max(pos, span[1])
+            else:
+                pos = max(pos, span[2])
     return out
 
 
