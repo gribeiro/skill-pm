@@ -11,14 +11,19 @@
 */
 :root[data-theme-name="gruvbox"] {
   /* Both versions are official: dark uses the bright accents, light the
-     faded ones, as gruvbox does. P1 and stopped use yellow (orange is
-     too close to red). */
+     faded ones, as gruvbox does. P1 (and so At risk) is gruvbox orange:
+     the accent is yellow, and On track (accent) must tell apart from At
+     risk (p1) and Off track (blocked) by Delta E 15. Red is a shade deeper
+     in light so orange clears it too. Stopped stays yellow. The At risk
+     fill (amber-soft) is an orange tint, not the accent's. */
   /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
-     Light: border #928374>#897a6b, accent #b57614>#885600, p1
-     #b57614>#885600, live #79740e>#686300, warn #b57614>#905b00. Dark: muted
-     #bdae93>#c3b499, focus #83a598>#8fb2a4, p0 #fb4934>#ff9a88, p2
-     #a89984>#c3b39e, blocked #fb4934>#ff7965, you #d3869b>#e294a9, error
-     #fb4934>#ff7965. */
+     Light: border #928374>#897a6b, accent #b57614>#885600, p1 (orange)
+     #af3a03>#a83c04, p0, blocked and error #9d0006>#8c0018, live
+     #79740e>#686300, warn #b57614>#905b00. Dark: muted #bdae93>#c3b499,
+     focus #83a598>#8fb2a4, p0 #fb4934>#ff9a88, p1 (orange) #fe8019>#fe9030,
+     p2 #a89984>#c3b39e, blocked #fb4934>#ff7965, you #d3869b>#e294a9, error
+     #fb4934>#ff7965; accent-soft and amber-soft a step darker so orange
+     text reads 4.5:1 on them. */
   --bg: light-dark(#f2e5bc, #1d2021);
   --lane: light-dark(#ebdbb2, #282828);
   --lane-drop: light-dark(#dfc58f, #5c4d2a);
@@ -31,20 +36,20 @@
   --border: light-dark(#897a6b, #928374);
   --accent: light-dark(#885600, #fabd2f);
   --accent-fg: light-dark(#fbf1c7, #1d2021);
-  --accent-soft: light-dark(#f2e1b0, #524629);
+  --accent-soft: light-dark(#f2e1b0, #483c20);
   --focus: light-dark(#076678, #8fb2a4);
-  --p0: light-dark(#9d0006, #ff9a88);
-  --p1: light-dark(#885600, #fabd2f);
+  --p0: light-dark(#8c0018, #ff9a88);
+  --p1: light-dark(#a83c04, #fe9030);
   --p2: light-dark(#665c54, #c3b39e);
-  --blocked: light-dark(#9d0006, #ff7965);
+  --blocked: light-dark(#8c0018, #ff7965);
   --you: light-dark(#8f3f71, #e294a9);
   --you-soft: light-dark(#eddabc, #4a3b3f);
-  --error: light-dark(#9d0006, #ff7965);
+  --error: light-dark(#8c0018, #ff7965);
   --error-soft: light-dark(#efd2ae, #522f2a);
   --live: light-dark(#686300, #b8bb26);
   --warn: light-dark(#905b00, #fabd2f);
   --progress-soft: light-dark(#dbdfbd, #3a413e);
-  --amber-soft: light-dark(#f2e1b0, #524629);
+  --amber-soft: light-dark(#f6d8b2, #56381e);
 
   --radius-xs: 2px;
   --radius-sm: 3px;
