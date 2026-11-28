@@ -185,9 +185,12 @@ ROOT.querySelectorAll(MARKS).forEach(n => {
   if (!b) return;
   let paint = null;
   if (isSvg) {
-    const st = s.stroke !== 'none' && parseFloat(s.strokeWidth) >= 1 ? rgba(s.stroke) : null;
-    const fl = s.fill !== 'none' ? rgba(s.fill) : null;
-    paint = st && st[3] > 0.3 ? st : fl && fl[3] > 0.3 ? fl : null;
+    // A pattern fill (url(...)) is drawn by its own marks; of a stroke and a
+    // fill, the one that stands out is the mark (a dot's halo is not).
+    const st = s.stroke !== 'none' && !/url\(/.test(s.stroke) && parseFloat(s.strokeWidth) >= 1 ? rgba(s.stroke) : null;
+    const fl = s.fill !== 'none' && !/url\(/.test(s.fill) ? rgba(s.fill) : null;
+    const cands = [st, fl].filter(c => c && c[3] > 0.3);
+    paint = cands.length ? cands.reduce((a, c) => ratio(over(c, b.bg), b.bg) > ratio(over(a, b.bg), b.bg) ? c : a) : null;
     // Gridlines and tracks are decoration (--line): only marks must read.
     if (paint && /grid|track|axis-line|guide|area/.test(n.getAttribute('class') || '')) return;
   } else {
@@ -251,6 +254,9 @@ for (const n of all) {
 }
 const rows = [], findings = [];
 for (const [k, n] of kinds) {
+  // An SVG mark draws its ring on a child (.ins-mark:focus-visible .hit).
+  const kids = n instanceof SVGElement ? [...n.querySelectorAll('*')] : [];
+  const before = kids.map(c => getComputedStyle(c).stroke);
   n.focus({preventScroll: true});
   if (document.activeElement !== n) continue;
   const s = getComputedStyle(n);
@@ -266,6 +272,8 @@ for (const [k, n] of kinds) {
     const t = getComputedStyle(e);
     if (t.outlineStyle !== 'none' && parseFloat(t.outlineWidth) > 0) { ring = t.outlineColor; host = e; }
   }
+  if (!ring) kids.forEach((c, i) => { const st = getComputedStyle(c).stroke;
+    if (!ring && st !== before[i] && st !== 'none') { ring = st; host = n.closest('svg') || n; } });
   const inset = parseFloat(getComputedStyle(host).outlineOffset) < 0;
   const b = behind(inset ? host : (host.parentElement || host));
   rows.push({kind: k, where: where(n), visible: n.matches(':focus-visible'), ring: ring});
@@ -446,9 +454,10 @@ SCENE_NAMES = [s[0] for s in SCENES]
 
 
 def seed_extras(conn, project=bs.DEMO_PROJECT):
-    """What the scenes need on top of board_shots.seed(): a Triage item and
-    Knowledge entries with a timeline of attempts in every outcome."""
+    """What the scenes need on top of board_shots.seed(): Insights history
+    (board_shots.seed_history), a Triage item and Knowledge entries with a timeline of attempts in every outcome."""
     from pmtool import kb, text_mask, triage
+    bs.seed_history(conn, project)
     tasks = db.list_tasks(conn, project)
     triage.add_item(conn, project, "Found in old work", "Detail.", source="worker", from_task=tasks[0]["slug"])
     prov = {"writer": text_mask.AGENT, "author": "worker", "host": "claude-code"}

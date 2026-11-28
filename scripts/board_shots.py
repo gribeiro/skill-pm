@@ -474,6 +474,53 @@ def copy_db(src, dest_dir):
     return dest
 
 
+def seed_history(conn, project=DEMO_PROJECT, sprints=5, per_sprint=6):
+    """Closed sprints with dated moves and runs, so the Insights charts have
+    lines, boxes, bars and an outlier arrow to draw (``seed()`` has one
+    closed sprint and no timed work). Times are fixed, in early 2026."""
+    import random
+    rnd = random.Random(7)
+    models = ("opus", "sonnet", "haiku")
+
+    def ts(minute):
+        d, rest = divmod(minute, 1440)
+        h, m = divmod(rest, 60)
+        return "2026-01-%02dT%02d:%02d:00Z" % (1 + d, h, m)
+
+    def ev(tid, kind, data, minute):
+        conn.execute("INSERT INTO events (ts, project, task_id, kind, data) VALUES (?, ?, ?, ?, ?)",
+                     (ts(minute), project, tid, kind, json.dumps(data)))
+    for n in range(sprints):
+        name = "History %d" % (n + 1)
+        start = n * 4 * 1440
+        db.add_sprint(conn, project, name)
+        with conn:
+            conn.execute("UPDATE sprints SET status = 'closed', started = ?, closed = ? WHERE project = ? AND name = ?",
+                         (ts(start), ts(start + 4 * 1440 - 1), project, name))
+        for i in range(per_sprint):
+            slug = "h%d-%d-past-work" % (n + 1, i + 1)
+            db.add_task(conn, project, slug, "Past work %d.%d" % (n + 1, i + 1),
+                        priority=db.PRIORITIES[i % len(db.PRIORITIES)],
+                        labels=[("bug", "feature", "docs")[i % 3]])
+            tid = db.get_task(conn, project, slug)["id"]
+            begin = start + 60 * rnd.randint(1, 20)
+            # One task per sprint far slower than the rest: an outlier arrow.
+            took = 60 * (rnd.randint(2, 30) if i else 60 + 10 * n)
+            with conn:
+                conn.execute("DELETE FROM events WHERE task_id = ?", (tid,))
+                conn.execute("UPDATE tasks SET sprint = ?, status = 'done', created = ? WHERE id = ?",
+                             (name, ts(start), tid))
+                ev(tid, "status", {"from": "backlog", "to": "in_progress"}, begin)
+                rework = i % 4 == 1
+                if rework:
+                    ev(tid, "run_start", {"run": 1, "model": models[i % 3]}, begin)
+                    ev(tid, "run_finish", {"run": 1, "outcome": "failed"}, begin + took // 3)
+                ev(tid, "run_start", {"run": 2 if rework else 1, "model": models[(i + n) % 3]}, begin + took // 3)
+                ev(tid, "run_finish", {"run": 2 if rework else 1, "outcome": "ok"}, begin + took - 5)
+                ev(tid, "status", {"from": "in_progress", "to": "review"}, begin + took - 4)
+                ev(tid, "status", {"from": "review", "to": "done"}, begin + took)
+
+
 def prepare_db(tmp, src=None, n_tasks=40):
     """The DB to serve: a copy of ``src`` or a freshly seeded one in ``tmp``."""
     if src is not None:
@@ -855,6 +902,12 @@ def run(args):
         ws = WebSocket(chrome.page_ws_url())
         stack.callback(ws.close)
         if theme_ids:
+            if not args.db:  # the demo board, with Insights history to draw
+                conn = db.connect(db_file)
+                try:
+                    seed_history(conn)
+                finally:
+                    conn.close()
             cdp = CDP(ws)
             take_theme_shots(cdp, srv.url, out, theme_ids, args.pages,
                              args.project or DEMO_PROJECT)

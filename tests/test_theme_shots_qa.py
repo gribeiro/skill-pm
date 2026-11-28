@@ -10,7 +10,9 @@ card (each applies and goes back cleanly), the fonts it fetches, and the
 rendered-page audit (scripts/theme_audit.py) on a sample of themes and
 scenes. The full sweep (every theme, mode and scene, and every layout
 sweep per theme) is ``scripts/theme_check.py --all``."""
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
 import sys
@@ -86,7 +88,7 @@ class TestBoardShotsThemes(unittest.TestCase):
         a = bs.parse_args(["--out", "x", "--themes", "all", "--pages", "board,insights"])
         self.assertEqual((a.themes, a.pages), ("all", ["board", "insights"]))
         self.assertEqual(bs.parse_args(["--out", "x", "--themes", "all"]).pages, list(bs.THEME_PAGES))
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             bs.parse_args(["--out", "x", "--themes", "all", "--pages", "nope"])
 
     def test_sheet_page(self):

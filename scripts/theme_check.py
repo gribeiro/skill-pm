@@ -70,7 +70,9 @@ def browser_checks(tid, pages=True):
     """One theme's Chrome checks, its output captured: (theme, failed steps, log)."""
     env = dict(os.environ, PM_THEME=tid, PM_BROWSER_TESTS="1")
     out, failed = [], []
-    steps = [("layout sweeps", [sys.executable, "scripts/run_tests.py"] + list(LAYOUT_SWEEPS))]
+    # One run_tests call per sweep: given names, run_tests makes them one
+    # unit, and a unit is stopped after 15 minutes.
+    steps = [(name, [sys.executable, "scripts/run_tests.py", name]) for name in LAYOUT_SWEEPS]
     if pages:
         steps.append(("pages", [sys.executable, "scripts/theme_audit.py", "--theme", tid]))
     for name, cmd in steps:
