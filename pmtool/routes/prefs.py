@@ -6,16 +6,18 @@ from pmtool.routes import HTTPError, route
 
 @route("GET", "prefs", query="project=", doc="""``prefs.prefs_view``:
        {project, global, overrides, prefs} (``prefs`` = global merged with
-       the project's); unknown project -> 404""")
+       the project's), without pm's internal keys (``launch.*``); unknown
+       project -> 404""")
 def get_prefs(req):
-    return prefs.prefs_view(req.conn, req.query.get("project") or None)
+    return prefs.prefs_view(req.conn, req.query.get("project") or None,
+                            include_internal=False)
 
 
 @route("PUT", "prefs", doc="""{scope, project?, key, value}:
        ``prefs.set_pref``; ``value`` null deletes; 200 + the GET payload for
        that project. Bad scope/key/value -> 400, unknown project -> 404,
-       a reserved ``plugins.`` key or a plugin's trust-gated setting
-       (``prefs.check_writable``) -> 403""")
+       a reserved ``plugins.`` key, a plugin's trust-gated setting
+       (``prefs.check_writable``) or an internal ``launch.`` key -> 403""")
 def put_prefs(req):
     """Set (or, with ``value: null``, delete) one pref; returns the
     ``GET /api/prefs`` payload of its project."""
@@ -32,10 +34,17 @@ def put_prefs(req):
         prefs.check_writable(body["key"])
     except PermissionError as e:
         raise HTTPError(403, str(e), field="key")
+    if prefs.internal(body["key"]):
+        raise HTTPError(403, "%s is pm's own launch claim, not a board "
+                        "preference; a stuck one is cleared with `pm prefs "
+                        "unset %s` in a terminal" % (body["key"],
+                                                     body["key"]),
+                        field="key")
     project = body.get("project")
     if project is not None and not isinstance(project, str):
         raise HTTPError(400, "field 'project' must be a string",
                         field="project")
     prefs.set_pref(req.conn, body["scope"], body["key"], body["value"],
                    project=project or None)
-    return prefs.prefs_view(req.conn, project or None)
+    return prefs.prefs_view(req.conn, project or None,
+                            include_internal=False)

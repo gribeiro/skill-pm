@@ -1,3 +1,4 @@
 - `pm pm claim` before the project exists answers `won: null`, `how: "no-project"` with exit 0 instead of exit 2 "unknown project"; the skill's orient step lost its special case.
 - Masking: an `sk-` inside a hyphenated lower-case slug of ordinary words (`task-sk-something-long-name`) is no longer masked as an API key; keys with digits, capitals, `_` or long runs still are.
 - `pm task lint` adds a "no size (suggested M from ...; a suggestion only ...)" line for each task without a size (`suggested_size` in `--json`); it changes nothing and never fails the lint.
+- Prefs: pm's internal launch claims (`launch.*`) no longer show in `GET /api/prefs` (or the board's Settings) while a launch runs, and `PUT /api/prefs` refuses them; `pm prefs list --all` (new; `pm prefs get --all` too) still shows them to the user.

@@ -263,7 +263,9 @@ workers running when this lands:
 - `pm prefs set|unset` refuses agents the `hosts.*` keys (pointing at
   `pm pm set`) and pm's launch claims, `launch.*`
   (`pmtool/prefs_cli.py`, `AGENT_REFUSED`). The board's `PUT /api/prefs`
-  is the user's and isn't affected; an agent must not call the board's
+  is the user's and takes `hosts.*`; it refuses `launch.*`, which are
+  internal (`prefs.INTERNAL_PREFIXES`: left out of `GET /api/prefs` and
+  of `pm prefs list` unless `--all`). An agent must not call the board's
   API anyway (skills/pm/SKILL.md).
 - Several machines sharing one database are out of scope (one machine,
   docs/db-spike.md).
