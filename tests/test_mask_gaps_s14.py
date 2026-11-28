@@ -202,5 +202,21 @@ class JoinedFlags(AgentPm):
             self.assertEqual(text_mask.mask_text(text), text)
 
 
+# ---------------------------------------- qa-bug-whsec-base64-starting-...
+
+class WhsecSlash(AgentPm):
+    """qa-bug-whsec-base64-starting-with-slash-kept."""
+
+    def test_qa_step(self):
+        s = "/" + rand("s14-whsec-slash", 31, B64)
+        text = "wh" + "sec_" + s
+        masked_in_both(self, text, [s[1:21]])
+        self.assertEqual(self.planted(text, [s[1:21]]), [])
+
+    def test_path_kept(self):
+        text = "docs at wh" + "sec_/webhooks/signing/overview/index"
+        self.assertEqual(text_mask.mask_text(text), text)
+
+
 if __name__ == "__main__":
     unittest.main()

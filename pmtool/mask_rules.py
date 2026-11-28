@@ -45,8 +45,12 @@ import unicodedata
 TOKEN_KINDS = (
     ("Stripe key", r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}"),
     # Stripe's are letters and digits; Svix's (Clerk, Resend...) base64,
-    # with + / and = padding
-    ("Stripe webhook secret", r"\bwhsec_[A-Za-z0-9+][A-Za-z0-9+/]{23,}={0,2}"),
+    # with + / and = padding (one starting with / needs both cases: not a
+    # path)
+    ("Stripe webhook secret",
+     r"\bwhsec_(?:[A-Za-z0-9+]|"
+     r"/(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z]))"
+     r"[A-Za-z0-9+/]{23,}={0,2}"),
     # personal, deploy, runner, pipeline trigger, feed, incoming mail,
     # agent, OAuth app, SCIM, CI job and feature flag tokens; an upper-case
     # letter or digit in the first 20 (a lower-case slug such as
