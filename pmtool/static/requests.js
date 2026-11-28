@@ -243,9 +243,11 @@ function render() {
   else paintButton();
 }
 
+// Opened after the event that ran it: a click on the menu's row would
+// otherwise reach the panel's click-outside handler and close it at once.
 registerCommand({ id: "requests", title: "Show requests to the PM", group: "Go to",
   keywords: "ask assistant inbox", when: function () { return state.ready && state.projects.length > 0; },
-  run: function () { toggle(true); } });
+  run: function () { setTimeout(function () { toggle(true); }, 0); } });
 
 feature({ name: "requests", order: 201, bind: build, onEvents: onEvents, render: render,
           ui: { refreshRequests: load, requestRows: requestRows } });
