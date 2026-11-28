@@ -27,10 +27,13 @@ scripts/qa/s13_security_lib.py), so no file holds a complete key. Every
 ``pm`` runs as ``bin/pm`` with a temp ``PM_DB``, ``PM_HOME`` and ``HOME``
 and ``PM_AGENT`` set; the live board and the real DB are never touched.
 
-Tests of a filed bug are expected failures naming the bug (``xfail``;
-``QA_S13_STRICT=1`` runs them as plain tests); cases the product documents
-as out of reach (or QA judged not a bug) are skipped with the reason
-(``LIMITS``), listed in the report.
+Tests of the 7 bugs this module filed were expected failures naming the bug
+(``xfail``); mask-gaps-s13 (merge 09c7b8d) fixed all 7 and qa-s14-tidy
+removed the 101 markers, so they are plain tests now (``TEXT_BUGS`` and the
+``BUG_*`` names stay as the record of which case was which bug). Cases the
+product documents as out of reach (or QA judged not a bug, or the PM
+decided are limits) are skipped with the reason (``LIMITS``), listed in the
+report.
 
 Run: python3 -m unittest discover -s tests/qa -t . -p test_security_s13.py
 Report: docs/qa/sprint-13/security.md.
@@ -54,6 +57,8 @@ import s13_security_lib as lib  # noqa: E402
 from pmtool import text_mask  # noqa: E402
 
 # ------------------------------------------------------------ bug records
+# All 7 fixed in mask-gaps-s13 (merge 09c7b8d); their tests pass on main
+# 8606b5e and are no longer expected failures (qa-s14-tidy).
 
 BUG_ESCAPED_JSON = "qa-bug-escaped-json-password-kept"
 BUG_QUOTED_VALUE = "qa-bug-quoted-password-cut-at-punctuation"
@@ -63,25 +68,11 @@ BUG_CONTROL = "qa-bug-control-chars-split-key"
 BUG_WHSEC_B64 = "qa-bug-whsec-base64-secret-partly-kept"
 BUG_AKIA_JOINED = "qa-bug-aws-id-joined-in-identifier"
 
-XFAILED = {}   # test name -> bug, for the report
-
-
-def xfail(bug):
-    """expectedFailure for a filed bug; QA_S13_STRICT=1 runs it as a plain
-    test (to see why it fails, or that it passes once fixed)."""
-    def wrap(fn):
-        XFAILED[fn.__name__] = bug
-        if os.environ.get("QA_S13_STRICT"):
-            return fn
-        return unittest.expectedFailure(fn)
-    return wrap
-
-
 def _ids(bug, *cids):
     return {c: bug for c in cids}
 
 
-# text case id -> bug (task text, pmtool.text_mask)
+# text case id -> bug it was (task text, pmtool.text_mask); record only
 TEXT_BUGS = {}
 TEXT_BUGS.update(_ids(BUG_ESCAPED_JSON, "quote-escaped-json",
                       "quote-escaped-json-spaced",
@@ -112,8 +103,9 @@ TEXT_BUGS.update(_ids(BUG_CONTROL, "invis-del", "invis-bel", "invis-esc",
                       "invis-nul"))
 TEXT_BUGS.update(_ids(BUG_WHSEC_B64, "whsec-base64"))
 
-# The transcript masker's generic KEY=VALUE / JSON rules catch these (it
-# reads a value up to its closing quote); the rest fail there too.
+# The transcript masker's generic KEY=VALUE / JSON rules caught these even
+# before the fix (it reads a value up to its closing quote); the rest failed
+# there too until mask-gaps-s13. Record only.
 TX_PASSES = {
     "quote-aws-secretstring", "punct-quoted-amp", "punct-quoted-semicolon",
     "punct-quoted-comma", "punct-quoted-pipe", "punct-quoted-paren",
@@ -205,16 +197,14 @@ def _text_test(cid, masker):
 
 for _cid in CASES:
     _name = "test_" + re.sub(r"[^a-z0-9]+", "_", _cid.lower())
-    for _cls, _masker, _bugs in ((TextMasking, "text", TEXT_BUGS),
-                                 (TranscriptMasking, "transcript", TX_BUGS)):
+    for _cls, _masker in ((TextMasking, "text"),
+                          (TranscriptMasking, "transcript")):
         if _masker == "transcript" and CASES[_cid]["expect"] != "masked":
             continue
         _t = _text_test(_cid, _masker)
         _t.__name__ = _name
         if _cid in LIMITS:
             _t = unittest.skip("not a bug: " + LIMITS[_cid])(_t)
-        elif _cid in _bugs:
-            _t = xfail(_bugs[_cid])(_t)
         setattr(_cls, _name, _t)
 del _cls   # else the loader finds the class a second time under this name
 
@@ -256,11 +246,11 @@ class IdentifierChecks(unittest.TestCase):
                 with self.subTest(cid, fn=fn.__name__):
                     self.check(fn, value, expect)
 
-    @xfail(BUG_AKIA_JOINED)
     def test_aws_id_joined_to_other_words(self):
-        # identifier_kinds uppercases a lowercased id, but AWS_ID needs a
-        # word boundary on both sides: '_', a letter or a digit next to it
-        # hides it (rotate_akia..., xakia..., akia...2)
+        # BUG_AKIA_JOINED (fixed, 09c7b8d): identifier_kinds uppercased a
+        # lowercased id, but AWS_ID needed a word boundary on both sides:
+        # '_', a letter or a digit next to it hid it (rotate_akia...,
+        # xakia..., akia...2)
         bad = []
         for cid, value, expect in lib.identifier_cases():
             if cid not in JOINED:
@@ -520,7 +510,7 @@ class IdentifierVariantsCli(unittest.TestCase):
                               "--force"])
         self.assertEqual(code, 0, err[-300:])
 
-    @xfail(BUG_AKIA_JOINED)
+    # BUG_AKIA_JOINED (fixed, 09c7b8d) in the next three tests.
     def test_rename_to_joined_aws_id(self):
         # its own project: once accepted, the rename really happens
         W.pm("-p", "s13-joined-src", "task", "add", "o3", "Other 3")
@@ -529,7 +519,6 @@ class IdentifierVariantsCli(unittest.TestCase):
                "--force"])
         self.assertEqual(_dump_has([new[9:]]), [])
 
-    @xfail(BUG_AKIA_JOINED)
     def test_slug_and_label_joined_aws_id(self):
         k = K("akia", "cli-sl-joined")[0].lower()
         W.run(["task", "add", "x" + k, "Joined slug"])
@@ -537,7 +526,6 @@ class IdentifierVariantsCli(unittest.TestCase):
                "key_" + k])
         self.assertEqual(_dump_has([k[4:]]), [])
 
-    @xfail(BUG_AKIA_JOINED)
     def test_lead_session_joined_aws_id(self):
         v = "sess_" + K("akia", "cli-ls-joined")[0].lower()
         W.run(["squad", "update", "s13ls", "--lead-session", v])
@@ -548,7 +536,8 @@ class IdentifierVariantsCli(unittest.TestCase):
 
 
 class NewBugsCli(unittest.TestCase):
-    """One case per new bug through an agent's pm (the DB and pm output)."""
+    """One case per Sprint 13 bug (all fixed, 09c7b8d) through an agent's pm
+    (the DB and pm output)."""
 
     def _case(self, cid, how="detail"):
         c = lib.CASES_BY_ID()[cid]
@@ -578,7 +567,7 @@ for _cid, _bug, _how in (
         self._case(_c, _h)
     _t.__name__ = "test_" + re.sub(r"[^a-z0-9]+", "_", _cid) + "_" + \
         _how.replace("-", "_")
-    setattr(NewBugsCli, _t.__name__, xfail(_bug)(_t) if _bug else _t)
+    setattr(NewBugsCli, _t.__name__, _t)   # _bug: the record only
 
 
 class ControlCharsComment(unittest.TestCase):
