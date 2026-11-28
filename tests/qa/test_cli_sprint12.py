@@ -6,7 +6,8 @@ change seen from the CLI.
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and throwaway git repos (the
 ``S9Case`` / ``S10Case`` fixtures); nothing touches the real database
-(~/.claude/pm/pm.db), the real HOME or the live board on port 8765 (servers
+(~/.servicepm/pm.db; the old ~/.claude/pm/pm.db is frozen, and the guards
+refuse both), the real HOME or the live board on port 8765 (servers
 are ``pm serve --port 0`` or ``pm serve --ensure --port 0`` under the temp
 ``PM_HOME``; merges that should not see a server pass ``--no-serve``).
 Board JS (sprint.js, feed.js) runs in Node on real API data. Product test
@@ -814,8 +815,11 @@ class PluginReservedKeysAndPages(S10Case, ApiMixin):
         self.assertIn("On a card", plain["i"])  # I pins the peek
         for k in "12345cfgstux":
             self.assertIn(k, plain)
+        # "k": G then K opens the Knowledge base (the built-in kb plugin,
+        # kb-events.js), a board key since Sprint 15 (updated by
+        # qa-s15-tidy).
         self.assertEqual([g["key"] for g in r["go_keys"]],
-                         ["i", "n", "s", "t"])
+                         ["i", "k", "n", "s", "t"])
         self.make_plugin("qakeys", {"static": ["k.js"],
                                     "keys": ["i", "g n", "y", "g y"]})
         code, out, err = self.run_pm("--json", "plugin", "doctor")
@@ -1091,10 +1095,15 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
         self.assertNotRegex(js, r"localStorage|sessionStorage")
 
     def test_readme_settings_sections(self):
+        # Seven since Settings gained a section after Sprint 12 (Project,
+        # Milestones, Board, Models, Server, Data, Plugins; updated by
+        # qa-s15-tidy).
         readme = read("README.md")
-        self.assertIn("has six sections, each also at `/settings/<section>`",
-                      readme)
+        self.assertIn("has seven sections, each also at "
+                      "`/settings/<section>`: Project, Milestones, Board, "
+                      "Models, Server, Data and Plugins", readme)
         self.assertNotIn("four sections", readme)
+        self.assertNotIn("six sections", readme)
 
 
 # ================================================= tablet-header-leftovers

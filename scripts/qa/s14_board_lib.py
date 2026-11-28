@@ -352,8 +352,10 @@ def open_first_task(h):
 def plan_goal(h, sprint, tasks, project=P, timeout=60):
     """request-planner-mode's main case on the temp DB: ``pm request add``
     with a big goal (tests/fake_assistant.py's [goal]), then the PM's steps
-    from SKILL.md (ack, sprint add, task add --sprint --dep --label
-    from-user, reply, close --status planned --sprint). Returns the id."""
+    from SKILL.md (ack, sprint add, task add --sprint --request --dep
+    --label from-user, reply, close --status planned --sprint). Returns the
+    id. ``--request`` ties each task to the request: since fixes-s14
+    (5696e5a, 8e5e84c) a plan without it is refused."""
     r = qa.run_pm(h, project, "request", "add", "Make the board work offline [goal]")
     rid = (r.get("request") or r).get("id")
     end = time.monotonic() + timeout
@@ -382,8 +384,8 @@ def plan_goal(h, sprint, tasks, project=P, timeout=60):
     qa.run_pm(h, project, "sprint", "add", sprint, "--goal", "Offline mode")
     prev = None
     for slug, title in tasks:
-        argv = ["task", "add", slug, title, "--sprint", sprint, "--label", "from-user",
-                "--detail", "Build it. Done when the test passes."]
+        argv = ["task", "add", slug, title, "--sprint", sprint, "--request", str(rid),
+                "--label", "from-user", "--detail", "Build it. Done when the test passes."]
         if prev:
             argv += ["--dep", prev]
         qa.run_pm(h, project, *argv)

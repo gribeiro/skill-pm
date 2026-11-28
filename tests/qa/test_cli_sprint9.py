@@ -2,7 +2,8 @@
 
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and throwaway git repos; nothing
-touches the real database (~/.claude/pm/pm.db) or the live board on port
+touches the real database (~/.servicepm/pm.db; the old ~/.claude/pm/pm.db
+is frozen, and REAL_DB refuses both) or the live board on port
 8765 (merges always pass ``--no-serve --no-push``; the API checks start
 their own ``pm serve --port 0``). ``PM_AGENT`` and ``CLAUDECODE`` are
 dropped from the child's environment so the plugin trust rules can be

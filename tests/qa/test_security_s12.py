@@ -157,16 +157,12 @@ LIMITS = {
 
 CASES = {c["id"]: c for c in lib.text_cases()}
 
-# Open bugs (expected failures). Since mask-gaps-s13 (09c7b8d) reads
-# camelCase names such as passwordPolicy as secret names, the over-masking
-# guard keep-camel-word-value (``passwordPolicy: MinLength12Chars`` style)
-# is masked: qa-bug-overmask-word-value-after-meta-name (filed by
-# qa-s14-hosts-security, docs/qa/sprint-14/security.md). Marked by
-# qa-s14-report; remove the entry when the bug is fixed.
-BUG_OVERMASK_META = "qa-bug-overmask-word-value-after-meta-name"
-OPEN_TEXT_BUGS = {
-    "keep-camel-word-value": BUG_OVERMASK_META,
-}
+# Open bugs (expected failures), case id -> bug slug. None open now.
+# keep-camel-word-value (``passwordPolicy: MinLength12Chars`` style) was
+# masked since mask-gaps-s13 (09c7b8d): qa-bug-overmask-word-value-after-
+# meta-name, fixed in mask-gaps-s14 (becb438, merged 72e8d7a); its marker
+# was removed by qa-s15-tidy (docs/qa/sprint-15/tidy.md).
+OPEN_TEXT_BUGS = {}
 
 
 # ------------------------------------------------------------ text masking

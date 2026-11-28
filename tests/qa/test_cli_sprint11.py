@@ -5,7 +5,8 @@ qa-bug-serial-tests-run-qa-suite).
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and throwaway git repos (the
 ``S9Case`` / ``S10Case`` fixtures); nothing touches the real database
-(~/.claude/pm/pm.db), the real HOME or the live board on port 8765 (merges
+(~/.servicepm/pm.db; the old ~/.claude/pm/pm.db is frozen, and the guards
+refuse both), the real HOME or the live board on port 8765 (merges
 pass ``--no-serve``; servers are started with ``--port 0``). The request
 assistant is tests/fake_assistant.py behind a ``claude`` name; product test
 modules run in subprocesses with temp ``PM_DB``/``PM_HOME``/``HOME``. Files

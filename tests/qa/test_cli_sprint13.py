@@ -8,7 +8,8 @@ and duplicate counts across every counter.
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and a throwaway git repo (the
 ``S10Case`` fixture); servers are ``pm serve --port 0`` on that DB, never
-the live board on port 8765 or ~/.claude/pm/pm.db. tests/fake_assistant.py
+the live board on port 8765 or the real DB, ~/.servicepm/pm.db (the old
+~/.claude/pm/pm.db is frozen; the guards refuse both). tests/fake_assistant.py
 is ``claude`` where a request needs the assistant. Board JS (feed.js,
 sprint.js, insights-geom.js) runs in Node on real API data.
 
