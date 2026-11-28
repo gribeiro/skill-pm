@@ -1908,10 +1908,19 @@ def _add_globals(p, suppress):
                    **kw)
 
 
+_COMMON_PARENT = []
+
+
 def _common_parent():
-    p = _Parser(add_help=False)
-    _add_globals(p, suppress=True)
-    return p
+    """The parent parser that gives every subcommand the global options.
+    One per process: argparse only reads a parent (its actions are shared
+    by the children, and no subcommand sets a default for them), and
+    building one per subcommand was about 40% of a full build."""
+    if not _COMMON_PARENT:
+        p = _Parser(add_help=False)
+        _add_globals(p, suppress=True)
+        _COMMON_PARENT.append(p)
+    return _COMMON_PARENT[0]
 
 
 def add_command(subparsers, name, func, help=None):
