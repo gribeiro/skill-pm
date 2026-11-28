@@ -31,6 +31,23 @@ if [ $# -gt 0 ]; then
   done
 fi
 
+# Everything below links under $HOME: refuse an unset or empty HOME (cron,
+# env -i, some sudo or launchd setups), "/" or a path that is not a
+# directory, rather than writing into /.agents, /.claude, /.gemini, /.local.
+if [ -z "${HOME:-}" ]; then
+  echo "install.sh: HOME is not set; set it to your home directory and run again." >&2
+  exit 2
+fi
+if [ ! -d "$HOME" ]; then
+  echo "install.sh: HOME ($HOME) is not a directory; set it to your home directory and run again." >&2
+  exit 2
+fi
+home_real="$(CDPATH= cd -- "$HOME" && pwd -P)"
+if [ -z "${home_real//\//}" ]; then  # "/" or "//"
+  echo "install.sh: HOME is /; set it to your home directory and run again." >&2
+  exit 2
+fi
+
 # link SOURCE TARGET: symlink TARGET -> SOURCE, backing up a real file/dir.
 link() {
   local src="$1" target="$2"

@@ -147,7 +147,7 @@ function paintButton() {
   count.hidden = !n;
   count.textContent = n ? String(n) : "";
   btn.classList.toggle("is-working", working);
-  btn.setAttribute("aria-label", "Requests" + (n ? ", " + n + " need you" : "") + (working ? ", assistant working" : ""));
+  btn.setAttribute("aria-label", "Requests" + (n ? ", " + needYou(n) : "") + (working ? ", assistant working" : ""));
   // On a phone the header has no room: the Ask the PM button carries the
   // count; so does the header's Ask the PM button in Simple view, which
   // hides this one (simple-ask.js).
@@ -163,7 +163,13 @@ function paintAsk(b, n) {
   if (!c) { c = el("span", "count"); b.append(c); }
   c.hidden = !n;
   c.textContent = n ? String(n) : "";
-  b.setAttribute("aria-label", "Ask the PM" + (n ? ", " + n + " request" + (n === 1 ? "" : "s") + " need you" : ""));
+  b.setAttribute("aria-label", "Ask the PM" + (n ? ", " + needYou(n, "request") : ""));
+}
+
+// "1 needs you", "3 need you"; with a noun, "1 request needs you",
+// "3 requests need you".
+export function needYou(n, noun) {
+  return n + (noun ? " " + noun + (n === 1 ? "" : "s") : "") + (n === 1 ? " needs you" : " need you");
 }
 
 function paintList() {
