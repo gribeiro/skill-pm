@@ -400,5 +400,89 @@ class BoardBugsInChrome(unittest.TestCase):
         self.simple(False)
 
 
+# Something a command opened that does not show: a control whose
+# aria-controls target is open (expanded, or not hidden) but not rendered,
+# or an open dialog or popover that is not rendered; and where focus is
+# when it is not on a control that shows.
+INVISIBLE = """(() => {
+  const shown = n => !!n && n.getClientRects().length > 0;
+  const bad = [];
+  document.querySelectorAll('[aria-expanded="true"][aria-controls]').forEach(b => {
+    if (b.closest('dialog:not([open])')) return;  // a closed dialog's own box
+    const t = document.getElementById(b.getAttribute('aria-controls'));
+    if (t && !t.hidden && !shown(t)) bad.push('#' + t.id + ' (from #' + b.id + ')');
+  });
+  document.querySelectorAll('dialog[open], [popover]').forEach(d => {
+    if ((d.matches('dialog[open]') || d.matches(':popover-open')) && !shown(d)) bad.push(d.id || d.className);
+  });
+  const a = document.activeElement;
+  return [bad, a === document.body ? 'body' : shown(a) ? '' : (a.id || a.className || a.tagName)];
+})()"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class SimpleViewCommandsInChrome(unittest.TestCase):
+    """qa-bug-simple-view-commands-open-hidden-panels and
+    qa-bug-simple-view-popovers-lose-focus (fixed by 4b57b33,
+    leftovers-s15): with Simple view on, every command the menu offers
+    opens something that shows, and focus never lands on <body> or a
+    hidden control."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_4 import Browser
+        cls.b = Browser(cls, n_tasks=30, prepare=demo_extras)
+
+    def fresh(self, w=1440):
+        b = self.b
+        b.size(w, 900)
+        b.open("/?project=demo")
+        b.js("import('/simple-view.js').then(m => m.setSimpleView(true, true))")
+        b.wait("document.documentElement.hasAttribute('data-simple')")
+        b.js("document.activeElement && document.activeElement.blur(), 1")
+        time.sleep(0.2)
+
+    def labels(self):
+        return self.b.js("import('/cmdk.js').then(m => m.collect({task: null})"
+                         ".filter(i => i.group !== 'Open task').map(i => i.label))")
+
+    def test_every_command(self):
+        b = self.b
+        self.fresh()
+        labels = self.labels()
+        self.assertIn("Show requests to the PM", labels)
+        self.assertNotIn("Show Activity", labels)
+        bad = []
+        for label in labels:
+            self.fresh()
+            b.js("import('/cmdk.js').then(m => m.openCmdk())")
+            b.wait("document.getElementById('cmdk').open")
+            b.cdp.call("Input.insertText", text=label)
+            time.sleep(0.15)
+            rows = b.js("[...document.querySelectorAll('#cmdk .cmdk-label')].map(n => n.textContent)")
+            if label not in rows:
+                bad.append((label, "not listed for its own title"))
+                continue
+            for _ in range(rows.index(label)):  # a title another matches too
+                b.cdp.call("Input.dispatchKeyEvent", type="keyDown", key="ArrowDown",
+                           code="ArrowDown", windowsVirtualKeyCode=40)
+                b.cdp.call("Input.dispatchKeyEvent", type="keyUp", key="ArrowDown",
+                           code="ArrowDown", windowsVirtualKeyCode=40)
+            url, before = b.js("location.href"), b.js(INVISIBLE)[0]
+            b.key("Enter")
+            time.sleep(0.6)
+            if b.js("location.href") != url:
+                continue  # another page: nothing of the board to check
+            got, focus = b.js(INVISIBLE)
+            got = [g for g in got if g not in before]  # what the command opened
+            if got or focus:
+                bad.append((label, got, focus))
+        self.assertEqual(bad, [], "\n".join(map(repr, bad)))
+
+    # Shift+V and V with Simple view on (qa-bug-simple-view-popovers-lose-
+    # focus): pinned by test_leftovers_s15.TestSimpleViewHiddenControlsInChrome
+    # (under the Simple view button, Escape back to it).
+
+
 if __name__ == "__main__":
     unittest.main()
