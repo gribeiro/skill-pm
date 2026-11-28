@@ -1,0 +1,12 @@
+rc=0
+t013  Task 13
+  status: backlog  priority: P1  owner: pm
+  sprint: s2
+  depends on: t011
+  squad: web
+  labels: api, docs
+  detail: Detail of task 13
+  created: 2026-01-20T12:50:00Z  updated: 2026-01-20T12:50:00Z
+  waiting on integration: t011
+  events:
+    2026-01-20T12:51:00Z  #25 task_add    t013 {"depends_on": [], "labels": ["api", "docs"], "owner": "pm", "priority": "P1", "slug": "t013", "sprint": "s2", "squad": "web", "title": "Task 13"}

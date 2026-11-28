@@ -1,0 +1,6 @@
+rc=0
+s1 (closed): Goal s1
+Milestone m1 (open): 1 of 2 sprints closed, 7 of 27 tasks done (26%)
+alpha: 0 blocked, 0 review, 0 in progress, 0 backlog, 0 done
+Archived: 2 done tasks left out (pm status --archived shows them)
+Triage: 2 new (pm triage list)

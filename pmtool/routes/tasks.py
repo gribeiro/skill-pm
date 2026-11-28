@@ -14,12 +14,14 @@ TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
 
-@route("GET", "tasks", query="project=&status=&squad=&archived=",
+@route("GET", "tasks", query="project=&status=&squad=&archived=&sig=",
        doc="""``squad`` needs ``project``; a squad name, or
        ``(supervisor)`` for tasks in no squad; ``archived`` 0 (default:
        archived tasks left out), 1 (included) or ``only``; each task has
        ``comment_count`` and ``archived`` (``pmtool.archive``), and
-       ``archived_count`` is the number of archived tasks in scope""")
+       ``archived_count`` is the number of archived tasks in scope;
+       ``sig=1`` adds ``archived_sig``, a fingerprint of those archived
+       tasks (``archive.signature``), whatever ``archived`` sends""")
 def list_tasks(req):
     conn, query = req.conn, req.query
     project = query.get("project") or None
@@ -29,15 +31,47 @@ def list_tasks(req):
     if mode not in archive.MODES:
         raise HTTPError(400, "archived must be one of %s"
                         % ", ".join(archive.MODES))
-    if project and db.get_project(conn, project) is None:
-        raise HTTPError(404, "unknown project %r" % project)
-    data = {"project": project, "status": status,
-            "tasks": db.list_tasks(conn, project, status)}
+    # One snapshot (docs/storage.md, "Reading many tasks"): the tasks,
+    # their archived flags and comment counts as of one moment.
+    with db.read_tx(conn):
+        if project and db.get_project(conn, project) is None:
+            raise HTTPError(404, "unknown project %r" % project)
+        if mode == "0":
+            return _unarchived(conn, project, status, squad,
+                               query.get("sig") == "1")
+        data = {"project": project, "status": status,
+                "tasks": db.list_tasks(conn, project, status)}
+        if squad is not None:
+            data.update(squad_tasks(conn, project, squad, data["tasks"]))
+        data["tasks"], data["archived_count"] = archive.select(
+            conn, data["tasks"], mode)
+        comments.add_counts(conn, data["tasks"])
+        if query.get("sig") == "1":
+            data["archived_sig"] = archive.signature(
+                [t for t in data["tasks"] if t["archived"]])
+    return data
+
+
+def _unarchived(conn, project, status, squad, sig):
+    """``archived=0`` (the board's refresh): the archived tasks are only
+    counted (``archive.unarchived``), never built. ``sig``: also
+    ``archived_sig``, the :func:`archive.signature` of the archived tasks
+    in scope, so the board can keep the ones it fetched with
+    ``archived=only`` until they change."""
+    tasks, arch = archive.unarchived(conn, project, status)
+    data = {"project": project, "status": status, "tasks": tasks}
     if squad is not None:
-        data.update(squad_tasks(conn, project, squad, data["tasks"]))
-    data["tasks"], data["archived_count"] = archive.select(
-        conn, data["tasks"], mode)
-    comments.add_counts(conn, data["tasks"])
+        data.update(squad_tasks(conn, project, squad, tasks + arch))
+        keep = {t["id"] for t in data["tasks"]}
+        data["tasks"] = [t for t in tasks if t["id"] in keep]
+        arch = [t for t in arch if t["id"] in keep]
+    data["archived_count"] = len(arch)
+    if sig:
+        relations.decorate_many(conn, arch)
+        comments.add_counts(conn, data["tasks"] + arch)
+        data["archived_sig"] = archive.signature(arch)
+    else:
+        comments.add_counts(conn, data["tasks"])
     return data
 
 

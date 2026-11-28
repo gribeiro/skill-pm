@@ -152,10 +152,16 @@ def unstarted_from_user(conn, project):
     assistant or the PM) that no worker has run yet, in any sprint or
     none: ``[{slug, title, sprint, priority}]``."""
     out = []
-    for t in db.list_tasks(conn, project, status="backlog",
-                           labels=["from-user"]):
-        if conn.execute("SELECT 1 FROM events WHERE task_id = ? AND kind ="
-                        " 'run_start' LIMIT 1", (t["id"],)).fetchone():
+    with db.read_tx(conn):
+        tasks = db.list_tasks(conn, project, status="backlog",
+                              labels=["from-user"])
+        # Which of them a worker ran: one query, not one per task.
+        ran = {r[0] for r in conn.execute(
+            "SELECT DISTINCT task_id FROM events WHERE kind = 'run_start'"
+            " AND task_id " + db.IN_IDS,
+            (db.id_list(t["id"] for t in tasks),))} if tasks else set()
+    for t in tasks:
+        if t["id"] in ran:
             continue
         out.append({"slug": t["slug"], "title": t["title"],
                     "sprint": t["sprint"], "priority": t["priority"]})

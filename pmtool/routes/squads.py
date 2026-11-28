@@ -34,7 +34,7 @@ def squad_row(req):
 def squad_tasks(conn, project, squad, tasks):
     """{"squad": name, "tasks": ...} for ``/api/tasks?squad=``."""
     require_project(conn, project, "squad filter")
-    keep = {t["id"] for t in squads.tasks_in(conn, project, squad)}
+    keep = {t["id"] for t in squads.tasks_in(conn, project, squad, tasks)}
     name = (squad if squad == squads.SUPERVISOR
             else squads.get_squad(conn, project, squad)["name"])
     return {"squad": name, "tasks": [t for t in tasks if t["id"] in keep]}

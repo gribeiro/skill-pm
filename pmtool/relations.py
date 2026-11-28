@@ -68,36 +68,71 @@ def _v8(conn):
 def decorate(conn, d):
     """Add the relation fields to task dict ``d`` (in place; returns it).
     On a DB before v8 (no ``parent`` column) the fields are empty."""
-    project, tid = d["project"], d["id"]
-    if "parent" not in d:
-        d.update(parent=None, children=[], progress=None, duplicate_of=None,
-                 duplicates=[], related=[])
-        return d
-    d["parent"] = _slug_of(project, d["parent"]) if d["parent"] else None
-    rows = conn.execute(
-        "SELECT slug, title, status, priority FROM tasks WHERE parent = ?"
-        " ORDER BY created, rowid", (tid,)).fetchall()
-    rows = sorted(rows, key=lambda r: _PRIORITY.get(r["priority"], 9))
-    d["children"] = [{"slug": r["slug"], "title": r["title"],
-                      "status": r["status"]} for r in rows]
-    d["progress"] = ({"done": sum(1 for r in rows if r["status"] == "done"),
-                      "total": len(rows)} if rows else None)
-    dup_of, dups, related = None, [], []
+    return decorate_many(conn, [d])[0]
+
+
+def decorate_many(conn, dicts):
+    """:func:`decorate` each of ``dicts`` (in place; returns the list) in
+    two queries whatever their number: the sub-tasks of all of them, then
+    their relation rows."""
+    if not dicts:
+        return dicts
+    if "parent" not in dicts[0]:
+        for d in dicts:
+            d.update(parent=None, children=[], progress=None,
+                     duplicate_of=None, duplicates=[], related=[])
+        return dicts
+    ids = db.id_list({d["id"] for d in dicts})
+    kids = {}
+    # Each parent's sub-tasks by age, then (stable) by priority.
     for r in conn.execute(
-            "SELECT task_id, other_id, kind FROM task_relations"
-            " WHERE task_id = ? OR other_id = ?", (tid, tid)).fetchall():
-        mine = r["task_id"] == tid
-        other = _slug_of(project, r["other_id"] if mine else r["task_id"])
-        if r["kind"] == "related":
-            related.append(other)
-        elif mine:
-            dup_of = other
+            "SELECT parent, slug, title, status, priority FROM tasks"
+            " WHERE parent " + db.IN_IDS + " ORDER BY created, rowid",
+            (ids,)):
+        kids.setdefault(r["parent"], []).append(r)
+    rels = {}
+    # The rows naming the task first ("mine"), in the order of the primary
+    # key (task_id, other_id, kind), then the rows naming it second.
+    for r in conn.execute(
+            "SELECT task_id, other_id, kind, 1 AS mine FROM task_relations"
+            " WHERE task_id " + db.IN_IDS +
+            " UNION ALL SELECT task_id, other_id, kind, 0 FROM"
+            " task_relations WHERE other_id " + db.IN_IDS +
+            " ORDER BY mine DESC, task_id, other_id, kind", (ids, ids)):
+        rels.setdefault(r["task_id"] if r["mine"] else r["other_id"],
+                        []).append(r)
+    for d in dicts:
+        project, tid = d["project"], d["id"]
+        d["parent"] = _slug_of(project, d["parent"]) if d["parent"] else None
+        rows = kids.get(tid)
+        if rows:
+            rows = sorted(rows, key=lambda r: _PRIORITY.get(r["priority"], 9))
+            d["children"] = [{"slug": r["slug"], "title": r["title"],
+                              "status": r["status"]} for r in rows]
+            d["progress"] = {"done": sum(1 for r in rows
+                                         if r["status"] == "done"),
+                             "total": len(rows)}
         else:
-            dups.append(other)
-    d["duplicate_of"] = dup_of
-    d["duplicates"] = sorted(dups)
-    d["related"] = sorted(related)
-    return d
+            d["children"], d["progress"] = [], None
+        rows = rels.get(tid)
+        if not rows:
+            d["duplicate_of"], d["duplicates"], d["related"] = None, [], []
+            continue
+        dup_of, dups, related = None, [], []
+        for r in rows:
+            mine = bool(r["mine"])
+            other = _slug_of(project, r["other_id"] if mine
+                             else r["task_id"])
+            if r["kind"] == "related":
+                related.append(other)
+            elif mine:
+                dup_of = other
+            else:
+                dups.append(other)
+        d["duplicate_of"] = dup_of
+        d["duplicates"] = sorted(dups)
+        d["related"] = sorted(related)
+    return dicts
 
 
 def ready_to_close(tasks):

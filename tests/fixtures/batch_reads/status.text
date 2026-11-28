@@ -1,0 +1,34 @@
+rc=0
+s2 (active): Goal s2
+Milestone m1 (open): 1 of 2 sprints closed, 7 of 27 tasks done (26%)
+alpha: 1 blocked, 3 review, 3 in progress, 13 backlog, 2 done
+Blocked:
+  [P1] t033  Task 33  (you; squad: core; labels: docs,ui)
+Review:
+  [P1] t027  Task 27  (pm; deps: t026; squad: core; labels: ui,urgent)
+  [P1] t037  Task 37  (pm; squad: web; labels: api,docs)
+  [P2] t022  Task 22  (pm; squad: web; labels: api,urgent)
+In progress:
+  [P0] t036  Task 36  (pm; squad: core; labels: docs)
+  [P1] t021  Task 21  (pm; squad: core; labels: ui,urgent)
+  [P1] t031  Task 31  (pm; deps: t029; squad: web; labels: api,infra,urgent)
+Backlog:
+  [P0] t012  Task 12  (pm; squad: core; labels: docs)
+  [P0] t016  Task 16  (pm; deps: t015; squad: web; labels: api,infra,urgent)
+  [P0] t024  Task 24  (pm; deps: t022; squad: core; labels: urgent)
+  [P0] t028  Task 28  (pm; squad: web; labels: api,infra,urgent)
+  [P1] t001  Task 1  (pm; squad: web; labels: api; 1 of 1 sub-tasks done)
+  [P1] t003  Task 3  (pm; deps: t001; squad: core; labels: ui)
+  [P1] t009  Task 9  (pm; deps: not-there; squad: core; labels: docs,ui)
+  [P1] t013  Task 13  (pm; deps: t011; squad: web; labels: api,docs)
+  [P1] t019  Task 19  (pm; squad: web; labels: api,infra,urgent)
+  [P1] t039  Task 39  (you; squad: core; labels: docs,ui)
+  [P2] t006  Task 6  (pm; squad: core; labels: infra; part of t000)
+  [P2] t018  Task 18  (pm; squad: core; labels: infra,urgent)
+  [P2] t034  Task 34  (pm; squad: web; labels: api,docs)
+Done: t025, t030
+Archived: 3 done tasks left out (pm status --archived shows them)
+Ready: t012, t016, t028, t019, t006, t018, t034
+Ready to close (all sub-tasks done): t001
+Triage: 2 new (pm triage list)
+Needs you: t033, t027, t037, t022, t039
