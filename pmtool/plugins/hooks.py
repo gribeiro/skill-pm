@@ -218,7 +218,8 @@ def flush_events(context="cli", kernel=None, repo=None, budget=None):
                 hctx = _hook_context(k, reg, context, ev["project"], repo)
                 ok, value = k.guard(reg.plugin, point, _call, reg.func, hctx,
                                     copy.deepcopy(ev),
-                                    timeout=min(reg.timeout, left))
+                                    timeout=min(reg.timeout, left),
+                                    on_timeout=hctx.cancel)
                 out["calls"] += 1
                 if not ok:
                     out["failures"] += 1
@@ -252,7 +253,8 @@ def before(point, req, context="cli", kernel=None, repo=None):
         for reg in k.before_hooks(point):
             hctx = _hook_context(k, reg, context, project, repo)
             ok, value = k.guard(reg.plugin, point, _call, reg.func, hctx,
-                                copy.deepcopy(req), timeout=reg.timeout)
+                                copy.deepcopy(req), timeout=reg.timeout,
+                                on_timeout=hctx.cancel)
             veto = None
             if ok:
                 if isinstance(value, Veto):

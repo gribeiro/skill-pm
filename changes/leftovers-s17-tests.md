@@ -8,3 +8,7 @@
   final file and try once more. Starting a request's assistant run now
   holds the request's state lock, so a run started at the same time by
   another process isn't lost.
+- Plugins: a hook that times out can no longer use the database: its
+  `hctx.conn` raises `HookCancelled` and a connection it opened is refused
+  every statement. The store's path is fixed when the hook is called, so
+  a late hook never opens another store.
