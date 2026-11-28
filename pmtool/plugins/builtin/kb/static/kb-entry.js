@@ -16,6 +16,7 @@ import { textBlock } from "./kb-text.js";
 import { button, kindLabel, stamp, tally } from "./kb-list.js";
 import { attemptItem, who } from "./kb-attempts.js";
 import { openAttemptForm, openEntryForm, openOutcomeForm } from "./kb-forms.js";
+import { isSpikePage } from "./kb-spike.js";
 
 function historyLine(h) {
   var what = h.action;
@@ -211,14 +212,16 @@ export function renderEntry(box, ctx, slug) {
       parts.push(note);
     }
     parts.push(meta(e));
+    // A spike's result (kb-spike.js): its decision, then the whole write-up.
+    var spike = isSpikePage(e);
     if (e.summary && e.summary.trim()) {
-      var s = el("section", "kb-sec");
-      s.append(el("h4", null, e.kind === "problem" ? "Diagnosis" : "Summary"), textBlock(e.summary, ctx.project));
+      var s = el("section", "kb-sec" + (spike ? " kb-decision" : ""));
+      s.append(el("h4", null, e.kind === "problem" ? "Diagnosis" : spike ? "Decision" : "Summary"), textBlock(e.summary, ctx.project));
       parts.push(s);
     }
     if (e.body && e.body.trim()) {
       var b = el("section", "kb-sec");
-      b.append(el("h4", null, e.kind === "page" ? "Page" : "Notes"), textBlock(e.body, ctx.project, "kb-page-text"));
+      b.append(el("h4", null, e.kind === "page" ? (spike ? "Full write-up" : "Page") : "Notes"), textBlock(e.body, ctx.project, "kb-page-text" + (spike ? " kb-reflow" : "")));
       parts.push(b);
     }
     if (e.kind === "problem" || e.attempts.length) parts.push(attempts(e));
