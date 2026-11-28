@@ -60,7 +60,7 @@ SQUAD_ENV = "PM_SQUAD"          # set by `pm squad launch` for its lead
 PARENT_ENV = "PM_PARENT_SESSION"  # <host>:<id> of the session that started
 #                                  this one (set by the skill: docs/hosts.md)
 SUB_SEP = "/"   # a sub-agent's row: "<parent id>/<its id>" (ids have no /)
-ENABLE_ENV = "PM_HOSTS"         # 1: on, 0: off, unset: on the real DB
+ENABLE_ENV = "PM_HOSTS"         # 1: on; always on for the real DB
 
 PREF_PREFERRED = "hosts.preferred_pm"
 PREF_CONNECTED = "hosts.connected_minutes"
@@ -112,15 +112,28 @@ def ago(ts):
 # ---------------------------------------------------------------- who
 
 def active(environ=None):
-    """Are hosts recorded and the role enforced for this process? On for
-    pm's real database; off for a test or temp database (``PM_DB``
-    elsewhere), so the suite and agents' own test runs record nothing;
-    ``PM_HOSTS=1`` turns it on there, ``PM_HOSTS=0`` off anywhere."""
+    """Are hosts recorded and the role enforced for this process? Always
+    on for pm's real database (the default home, or ``PM_DB``/``PM_HOME``
+    pointing into it): no variable turns them off there, since any agent
+    can set one (``PM_HOSTS=0`` is ignored, see :func:`ignored_off`). Off
+    for a test or temp database (``PM_DB`` elsewhere), so the suite and
+    agents' own test runs record nothing; ``PM_HOSTS=1`` turns it on
+    there."""
     env = os.environ if environ is None else environ
     flag = (env.get(ENABLE_ENV) or "").strip()
     if flag == "1":
         return True
-    if flag == "0":
+    try:
+        return plugin_trust.real_state() is not None
+    except Exception:
+        return False
+
+
+def ignored_off(environ=None):
+    """True when ``PM_HOSTS=0`` is set but ignored: pm is using its real
+    database, where hosts can't be turned off (:func:`active`)."""
+    env = os.environ if environ is None else environ
+    if (env.get(ENABLE_ENV) or "").strip() != "0":
         return False
     try:
         return plugin_trust.real_state() is not None
@@ -379,7 +392,37 @@ def status(conn, project, actor=None):
         role["last_seen_ago"] = ago(role["last_seen"])
     out["you"] = whoami(role, actor if actor is not None else
                         resolve(conn, project, detect()))
+    if not sees_full_ids(out["you"]):
+        shorten(out)
     return out
+
+
+def sees_full_ids(you):
+    """Does the caller (:func:`whoami`) get other sessions' full ids and
+    the PM's pid? Only the user (no agent marker) and the PM session do.
+    A session *is* its id (docs/hosts.md, "What a session is"), so pm
+    doesn't hand the PM's id or pid to every agent that asks; this makes
+    impersonation less cheap, it doesn't prevent it."""
+    return you.get("role") == "user" or bool(you.get("is_pm"))
+
+
+def shorten(st):
+    """:func:`status` (or ``{"sessions": [...]}``) as a caller that is not
+    the PM sees it, in place: every other session's id cut to its first 8
+    characters (:func:`short`), no pid, and ``ids: "short"``."""
+    if st.get("pm"):
+        st["pm"] = dict(st["pm"], session=short(st["pm"]["session"]),
+                        pid=None)
+    for key in ("connected", "sessions"):
+        rows = st.get(key)
+        if rows is None:
+            continue
+        st[key] = [dict(r, session=short(r["session"]),
+                        subagents=[dict(c, session=short(c["session"]))
+                                   for c in r.get("subagents") or []])
+                   for r in rows]
+    st["ids"] = "short"
+    return st
 
 
 def whoami(role, actor):
@@ -531,7 +574,14 @@ def _touch_sub(conn, project, actor):
 
 def fmt_notice(project, notice):
     pm = notice.get("pm")
-    who = label(pm["host"], pm["session"]) if pm else "nobody"
+    if pm is None:
+        # Released (by the user, or forced on their word): nobody took it.
+        return ("this session is no longer the PM of %s: its role was "
+                "released at %s and nobody holds it now. Stop PM work and "
+                "ask the user before you claim it again (`pm pm claim`; a "
+                "PM-only command would claim it too); `pm pm status` shows "
+                "the PM." % (project, notice["demoted_at"]))
+    who = label(pm["host"], pm["session"])
     host = notice.get("host")
     if host and host == notice.get("preferred") and \
             (pm is None or pm["host"] != host):
@@ -680,25 +730,41 @@ def claim(conn, project, actor, implicit=False, force=False):
 
 def release(conn, project, actor, force=False):
     """Give up the role. The holder releases its own; the user (no agent
-    marker) releases whoever holds it; another session only with
-    ``force``. Returns ``{released, pm}`` (``pm``: who held it). Logs
-    ``pm_release`` when it released something."""
+    marker) releases whoever holds it; another host session only with
+    ``force`` (on the user's word). A sub-agent (``PM_PARENT_SESSION``)
+    and pm's own agents (leads, ``pm worker`` runs, the request
+    assistant) never release, ``force`` or not: no user is there to allow
+    it (as with ``--force-pm``). Returns ``{released, pm}`` (``pm``: who
+    held it). Logs ``pm_release`` when it released something."""
+    who = actor.get("role")
     with db.write_tx(conn):
         role = get_role(conn, project)
         if role is None:
             return {"released": False, "pm": None}
-        mine = actor.get("role") == "host" and actor.get("session") and \
+        holder = label(role["host"], role["session"])
+        mine = who == "host" and actor.get("session") and \
             role["host"] == actor["host"] and \
             role["session"] == actor["session"]
-        by = "self" if mine else "you" if actor.get("role") == "user" else \
-            "forced" if force else None
+        by = "self" if mine else "you" if who == "user" else \
+            "forced" if force and who == "host" else None
+        if by is None and who == "subagent":
+            raise ValueError(
+                "this session is a sub-agent (%s) and can't release the PM "
+                "role of %s (%s holds it), --force included: only that "
+                "session or the user can" % (PARENT_ENV, project, holder))
+        if by is None and who != "host":
+            raise ValueError(
+                "this is %s, started by pm for the PM: it can't release the "
+                "PM role of %s (%s holds it), --force included: only that "
+                "session or the user can" % (
+                    {"lead": "a squad lead", "worker": "a pm worker run",
+                     "assistant": "the request assistant"}.get(who, who),
+                    project, holder))
         if by is None:
             raise ValueError(
                 "this session is not the PM of %s (%s holds it): only that "
                 "session or the user can release it; pass --force only if "
-                "the user told you to" % (project,
-                                          label(role["host"],
-                                                role["session"])))
+                "the user told you to" % (project, holder))
         n = conn.execute(
             "DELETE FROM pm_roles WHERE project = ? AND host = ? AND"
             " session_id = ?", (project, role["host"], role["session"])

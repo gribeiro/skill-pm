@@ -180,9 +180,9 @@ class OneInstallTest(_InstallCase):
 
 class InstallHomeTest(unittest.TestCase):
     """install.sh refuses a HOME that would make it link outside a home
-    directory (unset, empty, "/", not a directory). PATH starts with stub
-    mkdir/ln/mv that only record their arguments, so even a broken guard
-    writes nothing outside the temp dir."""
+    directory (unset, empty, "/", relative, not a directory). PATH starts
+    with stub mkdir/ln/mv that only record their arguments, so even a
+    broken guard writes nothing outside the temp dir."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -228,6 +228,30 @@ class InstallHomeTest(unittest.TestCase):
                 self.assertIn(msg, proc.stderr)
                 self.assertNotIn("Linked", proc.stdout)
                 self.assertEqual(self.recorded(), "")
+
+    def test_refuses_relative_home(self):
+        """A relative HOME (an existing folder under the cwd) is refused
+        before any write: each link's relative text would resolve from the
+        link's own folder, so every host link dangled
+        (qa-bug-install-relative-home-dangling-links)."""
+        os.makedirs(os.path.join(self.tmp, "home"))
+        rm = os.path.join(self.stubs, "rm")
+        with open(rm, "w") as f:
+            f.write('#!/bin/sh\necho "rm $*" >> "%s"\n' % self.calls)
+        os.chmod(rm, 0o755)
+        env = {"PATH": self.stubs + ":/usr/bin:/bin:/usr/sbin:/sbin"}
+        for home in ("home", "./home", "home/../home", "~/home"):
+            for args in ((), ("--claude",), ("--uninstall",)):
+                with self.subTest(home=home, args=args):
+                    proc = subprocess.run(
+                        ["bash", os.path.join(ROOT, "install.sh"), *args],
+                        env=dict(env, HOME=home), cwd=self.tmp, text=True,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    self.assertEqual(proc.returncode, 2, proc.stdout)
+                    self.assertIn("is a relative path", proc.stderr)
+                    self.assertEqual(proc.stdout, "")
+                    self.assertEqual(self.recorded(), "")
+        self.assertEqual(os.listdir(os.path.join(self.tmp, "home")), [])
 
     def test_help_works_without_home(self):
         for home in (None, ""):

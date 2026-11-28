@@ -7,8 +7,8 @@ whatever builds the parser) to a rule: who besides the PM session may run
 it. :func:`check` also records the host session's heartbeat
 (:func:`pmtool.hosts.touch`) and prints a demotion notice the session
 hasn't seen. It never refuses the user (no agent marker), and with hosts
-off (:func:`pmtool.hosts.active`: a test or temp database) it does
-nothing at all.
+off (:func:`pmtool.hosts.active`: a test or temp database; never pm's real
+one, whatever ``PM_HOSTS`` says) it does nothing at all.
 
 ``--force-pm`` (:func:`take_force_flag`, stripped from argv before the
 parser sees it) lets a host session that is not the PM run a PM-only
@@ -53,6 +53,8 @@ PM_ONLY = {
 # Commands that never touch the database for the heartbeat: `pm home`
 # must run while a home migration is unfinished.
 NO_HEARTBEAT = ("pmtool.home_cli.",)
+# `pm pm claim`: its own answer replaces a pending demotion notice.
+CLAIM = "pmtool.hosts_cli.cmd_pm_claim"
 
 
 class Refused(ValueError):
@@ -119,6 +121,9 @@ def check(ctx, args, force=False, environ=None):
         return None  # the user is never recorded, never refused
     if not hosts.active(environ):
         return None
+    if hosts.ignored_off(environ):
+        hosts.warn("%s=0 is ignored: this is pm's real database, where the "
+                   "PM role is always enforced" % hosts.ENABLE_ENV)
     try:
         return _check(ctx, args, rule, actor, force)
     except Refused:
@@ -146,7 +151,10 @@ def _check(ctx, args, rule, actor, force):
         project = _project(ctx)
         if project:
             notice = hosts.touch(ctx.conn, project, actor)
-            if notice:
+            if notice and name != CLAIM:
+                # `pm pm claim` says itself where the session stands (won,
+                # or refused and why): a notice before it would contradict
+                # a claim it wins.
                 hosts.warn(hosts.fmt_notice(project, notice))
     if rule is None:
         return None
