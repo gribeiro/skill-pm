@@ -30,10 +30,20 @@ class TestHelpers(DBTestCase):
         self.assertEqual(db.db_path(), self.path)
 
     def test_db_path_default(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
-            os.environ.pop("PM_DB", None)
-            self.assertEqual(db.db_path(),
-                             pathlib.Path.home() / ".claude" / "pm" / "pm.db")
+        # Never the real home: what db_path picks depends on which folders
+        # exist there (see docs/storage.md, "Where pm's files live").
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"HOME": home}, clear=True):
+            home = pathlib.Path(home).resolve()
+            # A fresh install uses the ServicePM home.
+            self.assertEqual(pathlib.Path(db.db_path()).resolve(),
+                             home / ".servicepm" / "pm.db")
+            # Data still in the old home, not migrated: pm keeps using it.
+            old = home / ".claude" / "pm"
+            old.mkdir(parents=True)
+            (old / "pm.db").write_bytes(b"")
+            self.assertEqual(pathlib.Path(db.db_path()).resolve(),
+                             old / "pm.db")
 
     def test_connect_creates_dirs_and_pragmas(self):
         self.assertTrue(self.path.exists())
