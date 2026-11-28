@@ -53,10 +53,15 @@ NAMES = [(n, "secret") for n in (
     "api" + SEC.capitalize(), "api_" + SEC + "_key", TOK.upper() + "_2",
     "bot_" + TOK, "webhook_" + SEC, "key" + PW.capitalize(),
     "keystore" + PW.capitalize(), "trustStore" + PW.capitalize(),
-    "api-" + TOK, "process.env.DB_" + PW.upper())] + \
+    "api-" + TOK, "process.env.DB_" + PW.upper(),
+    # past the name rule's word caps (8 words before, 40 characters each)
+    "SPRING_DATASOURCE_HIKARI_PRIMARY_DB_" + PW.upper(),
+    "averyveryverylongservicenameprefix_" + PW)] + \
     [(n, "meta") for n in (
         TOK + "_sha", SEC + "_id", TOK + "Id", PW + "_hash", SEC + "Digest",
-        TOK + "_fingerprint", TOK + "-refresh", SEC + "_version")] + \
+        TOK + "_fingerprint", TOK + "-refresh", SEC + "_version",
+        PW + "Policy", TOK + "Lifetime", PW + "Hint", PW + "_policy",
+        SEC + "Rotation", TOK + "Type")] + \
     [(n, "plain") for n in (
         "bypass", "compass", TOK + "izer", SEC + "ary", "monkey", "design",
         "passValue", "keypassx", "username", "host", "author", "turkey")]
@@ -99,6 +104,25 @@ FORMS = [
      "json"),
     ("<{n}>{v}</{n}>", False, "xml"),
     ('<add key="{n}" value="{v}"/>', False, "xml"),
+    # quote spellings: JSON nested in a string by System.Text.Json
+    # (\u0022), C and Python escapes (\x22), JSON in HTML (&quot;)
+    ('{{\\u0022{n}\\u0022:\\u0022{v}\\u0022}}', False, "spelled"),
+    ('{{\\u0022{n}\\u0022: \\u0022{v}\\u0022}}', False, "spelled"),
+    ("{{\\u0027{n}\\u0027: \\u0027{v}\\u0027}}", False, "spelled"),
+    ('{{\\x22{n}\\x22:\\x22{v}\\x22}}', False, "spelled"),
+    ('{{&quot;{n}&quot;:&quot;{v}&quot;}}', False, "spelled"),
+    ('{{&#34;{n}&#34;: &#34;{v}&#34;}}', False, "spelled"),
+    ('data-config="{{&quot;{n}&quot;:&quot;{v}&quot;}}"', False, "spelled"),
+    # flags with the value joined or no name of a secret: the value alone
+    # says it is one ({n} unused)
+    ("curl -u admin:{v} https://x", False, "noname"),
+    ("curl -uadmin:{v} https://x", False, "noname"),
+    ("curl --user=admin:{v}", False, "noname"),
+    ("curl --proxy-user px:{v} https://x", False, "noname"),
+    ('curl -u "admin:{v}" https://x', False, "noname"),
+    ("mysql -uroot -p{v} app", False, "noname"),
+    ("sshpass -p{v} ssh host", False, "noname"),
+    ("docker login -u me -p {v} registry", False, "noname"),
 ]
 
 # (open, close): how a quotable value is quoted
@@ -113,11 +137,13 @@ _A = rand("grammar-a", 10)
 _B = rand("grammar-b", 14)
 # (value, shape):
 #   random    a secret, any form
-#   punct     a secret holding what ends an unquoted value: quoted only
+#   punct     a secret holding what ends a shell word (& , ; | ( ) < >
+#             { } [ ]): any form (.env, YAML and --password= take it
+#             unquoted), but a blank: quoted only
 #   punct-dq  a secret holding \" or ': inside double quotes only
 #   punct-sq  a secret holding ": inside single quotes only
 #   hex/uuid  a secret after a name holding one, kept after one
-#             describing it
+#   word      describing it
 #   kept      never masked, any form
 #   kept-q    never masked: quoted only (it holds a blank)
 #   kept-bare never masked: code, unquoted only
@@ -133,6 +159,21 @@ VALUES = [
     (rand("grammar-low", 20, "abcdefghijklmnopqrstuvwxyz0123456789"),
      "random"), (rand("grammar-12", 12), "random"),
     (rand("grammar-long", 200, B64), "random"),
+    # past every length cap the rules had (256 judged, 1024 in a URL)
+    (rand("grammar-300", 300, B64), "random"),
+    (rand("grammar-1100", 1100, B64), "random"),
+    # generated with a symbol first ('/' first is a path: a PM decision)
+    ("+" + rand("grammar-plus", 23), "random"),
+    ("-" + rand("grammar-dash", 23), "random"),
+    ("!" + rand("grammar-bang", 23), "random"),
+    ("*" + rand("grammar-star", 23), "random"),
+    ("^" + rand("grammar-caret", 23), "random"),
+    # a generated password with several stop characters
+    (_A[:6] + "&" + _B[:5] + ",(" + _A[6:] + ")" + _B[5:] + "}", "punct"),
+    # words run together: a secret after a name holding one, kept after a
+    # name describing one (passwordPolicy: MinLength12Chars)
+    ("MinLength12Chars", "word"), ("OneHour3600s", "word"),
+    ("FirstPet2Name", "word"), ("RotateEvery90Days", "word"),
     (_A + "&" + _B, "punct"), (_A + ";" + _B, "punct"),
     (_A + "," + _B, "punct"), (_A + "|" + _B, "punct"),
     (_A + "(" + _B, "punct"), (_A + "<" + _B, "punct"),
@@ -161,6 +202,8 @@ VALUES = [
     ("getpass()", "kept-bare"), ("os.getenv('DB_PASS')", "kept-bare"),
     ('os.environ["DB_PASS"]', "kept-bare"),
     ("secrets.token_hex(16)", "kept-bare"), ("None", "kept-bare"),
+    ('os.environ.get("DB_PASS", "")', "kept-bare"),
+    ("getSecret('db', 'prod')", "kept-bare"),
 ]
 
 # (where, text): an invisible or control character in the value (after
@@ -194,14 +237,28 @@ def compatible(name, form, quote, value, insert, context):
         return False
     if kind == "quoted" and opener in ("", "`"):
         return False        # a blank or comma, then an unquoted word
-    quoted = bool(opener) or not quotable
-    if shape in ("punct", "kept-q") and (not quoted or kind == "xml"):
+    quoted = bool(opener) or kind in ("json", "json-sq", "xml", "spelled")
+    if shape == "kept-q" and (not quoted or kind == "xml"):
         return False
-    if shape == "punct-dq" and not (opener in _DQ_OPEN or
+    if " " in v and not quoted and shape != "kept-bare":
+        return False        # a blank ends an unquoted value (code with a
+        #                     blank, os.getenv("X", ""), is written so)
+    if shape == "punct" and kind == "xml":
+        return False
+    if kind == "noname" and (shape in ("punct-dq", "punct-sq") or
+                             ("-p" in form[0] and v[:1] == "-")):
+        return False
+    if kind == "spelled" and shape in ("punct-dq", "punct-sq"):
+        return False
+    if shape == "punct-dq" and not (opener in _DQ_OPEN or not quoted or
                                     kind == "json" and SQ in v):
         return False
-    if shape == "punct-sq" and not (opener in _SQ_OPEN or kind == "json-sq"):
+    if shape == "punct-sq" and not (opener in _SQ_OPEN or not quoted or
+                                    kind == "json-sq"):
         return False
+    if not quoted and (DQ in v or SQ in v) and kind == "flag" and \
+            "{n} {v}" in tmpl:
+        return False        # --name ab"cd: the shell's quote
     if shape == "kept-bare" and (quoted or kind == "flag"):
         return False
     if SQ in v and shape != "punct-dq" and (opener in _SQ_OPEN or
@@ -211,6 +268,8 @@ def compatible(name, form, quote, value, insert, context):
         return False
     if kind == "xml" and not name[0][:1].isalpha():
         return False
+    if kind == "noname" and (name, insert[0]) != (NAMES[0], insert[0]):
+        return False        # the name is unused: one per value
     if insert[0] == "name" and len(name[0]) < 4:
         return False
     return True
@@ -219,9 +278,17 @@ def compatible(name, form, quote, value, insert, context):
 def expected(name, form, quote, value, insert, context):
     """"masked" or "kept"."""
     nkind, shape = name[1], value[1]
+    if form[2] == "noname":
+        nkind = "secret"
+        v = value[0]
+        if " -p" in form[0] and not (any(c.isupper() for c in v) and
+                                     any(c.islower() for c in v) and
+                                     any(c.isdigit() for c in v)):
+            return "kept"   # -p is no secret's name (pm -p PROJECT): a
+            #                 value there needs both cases and a digit
     if nkind == "plain" or shape.startswith("kept"):
         return "kept"
-    if shape in ("hex", "uuid") and nkind == "meta":
+    if shape in ("hex", "uuid", "word") and nkind == "meta":
         return "kept"
     return "masked"
 
@@ -284,6 +351,13 @@ def combinations(seed=13, sample=2500):
         tries += 1
         if add([rng.choice(d) for d in DIMS]):
             sample -= 1
+    # the forms with no name, whole: every value, with and without an
+    # insertion, in a context picked at random
+    for form in (f for f in FORMS if f[2] == "noname"):
+        for value in VALUES:
+            for insert in (INSERTS[0], rng.choice(INSERTS[1:17])):
+                add([NAMES[0], form, QUOTES[0], value, insert,
+                     rng.choice(CONTEXTS)])
     return out
 
 
@@ -318,6 +392,14 @@ class Grammar(unittest.TestCase):
         self.assertEqual(bad[:20], [], "%d of %d combinations fail"
                          % (len(bad), len(combos)))
 
+    def test_size(self):
+        # the dimensions QA's Sprint 14 bugs fell outside are in
+        combos = combinations()
+        kinds = {c[1][2] for c in combos}
+        self.assertTrue({"spelled", "noname"} <= kinds)
+        self.assertGreater(len(combos), 25000)
+        self.assertGreater(max(len(c[3][0]) for c in combos), 1024)
+
     def test_pairwise_coverage(self):
         # every value of every dimension is used, in a combination that
         # was checked
@@ -325,6 +407,325 @@ class Grammar(unittest.TestCase):
         for i, d in enumerate(DIMS):
             used = {DIMS[i].index(c[i]) for c in combos}
             self.assertEqual(used, set(range(len(d))), "dimension %d" % i)
+
+
+# ------------------------------------------------------------ URLs
+
+URL_SYMBOLS = "!#$%^&*()=+[]{}|;:,.?/~@-_\"'<>`"
+
+
+def url_passwords():
+    """(tag, password) of 20 characters: letters and digits with each
+    symbol first, in the middle and last, and '@' followed by each
+    symbol (postgres://app:ab@!x@db...); one of 1000. A password starting
+    with $ % { < reads as a template (redis://:${PW}@h) and is kept: a
+    limit (docs/storage.md)."""
+    out = []
+    for i, c in enumerate(URL_SYMBOLS):
+        base = rand("url-%d" % i, 19)
+        if c not in "$%{<":     # a template start (${PW}): a limit
+            out.append(("first %r" % c, c + base))
+        out += [("mid %r" % c, base[:9] + c + base[9:]),
+                ("last %r" % c, base + c),
+                ("at then %r" % c, base[:7] + "@" + c + base[7:-1])]
+    out.append(("long", rand("url-long", 1000, B64)))
+    return out
+
+
+URL_USERS = ("app", "", "me@example.com", "a.b-c")
+URL_HOSTS = ("db.example.com", "10.0.0.12", "[fe80::1]", "[fe80::1%25en0]",
+             "localhost", "db.example.com:5432", "[::1]:6379",
+             "db_primary:5432", "h1.example.com:27017,h2.example.com:27017")
+URL_TAILS = ("", "/app", "/app?sslmode=require", "#frag", ". Next", ")",
+             ", then", "!")
+URL_CONTEXTS = (("", ""), ("DATABASE_URL=", ""), ('"url": "', '"'),
+                ("<", ">"), ("see ", " now"), ("[db](", ")"))
+URL_KEEP = ("http://localhost:8080/@user", "https://github.com/org/repo@main",
+            "git+ssh://git@github.com:org/repo.git",
+            "http://host:8080?next=a@b", "http://host:8080#a@b",
+            '{"url":"https://host:443","email":"ops@example.com"}',
+            '{"a":"https://x:y","b":"c@d.com"}',
+            '<a href="http://localhost:8080">x</a> me@example.com',
+            "ssh://deploy@host:22/srv", "https://user@example.com/x",
+            "redis://:changeme@cache:6379", "smtp://user:${SMTP_PASS}@mx")
+
+
+def url_cases(seed=14):
+    """(text, password): every password with every user, a host, tail and
+    context picked at random (a password holding the context's own quote
+    or bracket is left out: it ends the URL there)."""
+    rng = random.Random(seed)
+    out = []
+    for tag, pw in url_passwords():
+        for user in URL_USERS:
+            for _ in range(3):
+                ctx = rng.choice(URL_CONTEXTS)
+                if ctx[1] and ctx[1] in pw or "(" in ctx[0] and ")" in pw:
+                    ctx = ("", "")
+                host, tail = rng.choice(URL_HOSTS), rng.choice(URL_TAILS)
+                scheme = rng.choice(("postgres", "redis", "mongodb+srv",
+                                     "amqp", "mysql"))
+                out.append((ctx[0] + scheme + "://" + user + ":" + pw + "@" +
+                            host + tail + ctx[1], pw))
+    return out
+
+
+class UrlGrammar(unittest.TestCase):
+    """URL passwords: every symbol first, inside, last and after an '@';
+    users, hosts (IPv4, IPv6, a zone, a port), tails, contexts. The whole
+    password goes (no 8 characters of it left); URLs with no password are
+    kept byte for byte."""
+
+    def test_passwords_masked(self):
+        bad = []
+        cases = url_cases()
+        self.assertGreater(len(cases), 1400)
+        for text, pw in cases:
+            for label, fn in (("task text", text_mask.mask_text),
+                              ("transcript", lambda x: str(tm.mask(x)))):
+                got = fn(text)
+                left = [pw[i:i + 8] for i in range(0, len(pw) - 7)
+                        if pw[i:i + 8] in got]
+                if left:
+                    bad.append("%s: %r left in %r" % (label, left[0], got))
+        self.assertEqual(bad[:10], [], "%d of %d" % (len(bad), len(cases)))
+
+    def test_kept(self):
+        for text in URL_KEEP:
+            self.assertEqual(text_mask.mask_text(text), text)
+
+
+# ------------------------------------------------------------ tokens
+
+URLSAFE = B64[:-2] + "-_"
+UPPER_DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+# (kind, prefix, body alphabet, body length, suffix): built at run time
+TOKEN_SHAPES = (
+    ("whsec", "wh" + "sec_", B64, 32, ""),
+    ("glpat", "gl" + "pat-", URLSAFE, 20, ""),
+    ("ya29", "ya" + "29.", URLSAFE, 40, ""),
+    ("npm", "np" + "m_", B64[:-2], 36, ""),
+    ("pypi", "py" + "pi-AgEIcHlwaS5vcmc", URLSAFE, 60, ""),
+    ("sendgrid", "S" + "G.", URLSAFE, 22, "." + rand("sg-tail", 43)),
+    ("twilio", "S" + "K", HEX, 32, ""),
+    ("digitalocean", "do" + "p_v1_", HEX, 64, ""),
+    ("huggingface", "h" + "f_", B64[:-2], 34, ""),
+    ("ghp", "gh" + "p_", B64[:-2], 36, ""),
+    ("github_pat", "github" + "_pat_", B64[:-2] + "_", 82, ""),
+    ("anthropic", "sk-" + "ant-api03-", URLSAFE, 80, ""),
+    ("openai", "sk-", B64[:-2], 48, ""),
+    ("openai proj", "sk-" + "proj-", URLSAFE, 60, ""),
+    ("aws id", "AK" + "IA", UPPER_DIGITS, 16, ""),
+    ("slack", "xo" + "xb-", B64[:-2] + "-", 30, ""),
+    ("google", "AI" + "za", URLSAFE, 35, ""),
+    ("stripe", "sk" + "_live_", B64[:-2], 24, ""),
+    ("jwt", "ey" + "JhbGciOiJIUzI1NiJ9.", URLSAFE, 30,
+     "." + rand("jwt-sig", 43, URLSAFE)),
+)
+# (before, after) a key: joined by '_', '-', '.', '/', ':', '=', a quote, a
+# bracket, a blank, or a word
+TOKEN_JOINS = (("", ""), (" ", " "), ("rotate_", ""), ("", "_old"),
+               ("OLD_", "_2"), ("x-", "-prod"), ("a.", ".b"), ("/", "/"),
+               ("key:", ","), ("K=", ";"), ('"', '"'), ("(", ")"),
+               ("aws_", "_id"), ("`", "`"))
+TOKEN_KEEP = ("the asia_pacific_rollout_2026 plan",
+              "ASIAPACIFICROLLOUT2026 milestone",
+              "see docs/wh" + "sec_/webhooks/overview/signing/index",
+              "skill_sk-list-of-things",
+              "mask_rules.py:44 (Stripe webhook secret)", "risk-sk-analysis")
+
+
+# An ``sk-`` inside a hyphenated lower-case slug of ordinary words is not
+# a key (the sk- rule, transcript_mask._SK_SLUG): the words, the slug's
+# start before ``sk-`` and the text around it
+SLUG_WORDS = ("something", "long", "name", "fix", "the", "login", "page",
+              "move", "old", "notes", "a", "cleanup", "runs", "branch")
+SLUG_STARTS = ("task-", "risk-", "pm/task-", "desk-", "qa-", "")
+SLUG_AROUND = (("", ""), ("see ", " today"), ("`", "`"), ("(", ")"),
+               ("branch ", "."), ('"', '",'))
+
+
+def slug_keeps(seed=16):
+    """Texts holding an ``sk-`` slug of 2 to 6 ordinary words: kept."""
+    rng = random.Random(seed)
+    out = []
+    for start in SLUG_STARTS:
+        for before, after in SLUG_AROUND:
+            for n in range(2, 7):
+                words = [rng.choice(SLUG_WORDS) for _ in range(n)]
+                out.append(before + start + "sk-" + "-".join(words) + after)
+    return out
+
+
+def slug_masks(seed=17):
+    """(text, probe): what looks like a slug but isn't one of words (a
+    digit, a capital, '_', a word longer than a word, no hyphen): masked
+    as a key."""
+    rng = random.Random(seed)
+    out = []
+    for start in SLUG_STARTS:
+        for tail in ("something-long-name9", "Something-long-name",
+                     "something_long-name", "something-" + "q" * 20,
+                     "abcdefghijklmnopqrstuv", "proj-" + rand(
+                         "slug-proj-" + start, 24, URLSAFE)):
+            before, after = rng.choice(SLUG_AROUND)
+            out.append((before + start + "sk-" + tail + after,
+                        tail[-12:-1]))
+    return out
+
+
+def token_cases(seed=15):
+    """(text, probe): each key shape with every character of its alphabet
+    first and last, each join, at random otherwise."""
+    rng = random.Random(seed)
+    out = []
+    for kind, prefix, alpha, n, suffix in TOKEN_SHAPES:
+        for i, c in enumerate(alpha):
+            for at in ("first", "last"):
+                body = rand("tok-%s-%d" % (kind, i), n - 1, alpha)
+                body = c + body if at == "first" else body + c
+                if kind == "glpat" and not any(
+                        x.isupper() or x.isdigit() for x in body[:20]):
+                    body = "Q7" + body[2:]
+                j = rng.choice(TOKEN_JOINS)
+                out.append((j[0] + prefix + body + suffix + j[1],
+                            body[1:13] if at == "first" else body[-13:-1]))
+        for j in TOKEN_JOINS:
+            body = rand("tok-%s-join" % kind, n, alpha)
+            out.append((j[0] + prefix + body + suffix + j[1], body[2:14]))
+    return out
+
+
+class TokenGrammar(unittest.TestCase):
+    """Provider keys: every character of the key's alphabet in its first
+    and last place, joined to words by every joiner (rotate_AKIA...,
+    ghp_..._old). Both maskers; ordinary text next to a prefix is kept."""
+
+    def test_keys_masked(self):
+        cases = token_cases()
+        self.assertGreater(len(cases), 1500)
+        bad = []
+        for text, probe in cases:
+            for label, fn in (("task text", text_mask.mask_text),
+                              ("transcript", lambda x: str(tm.mask(x)))):
+                got = fn(text)
+                if probe in got:
+                    bad.append("%s: %r" % (label, got))
+        self.assertEqual(bad[:10], [], "%d of %d" % (len(bad), len(cases)))
+
+    def test_kept(self):
+        for text in TOKEN_KEEP:
+            self.assertEqual(text_mask.mask_text(text), text)
+
+    def test_sk_slugs_kept(self):
+        cases = slug_keeps()
+        self.assertGreater(len(cases), 150)
+        bad = [t for t in cases if text_mask.mask_text(t) != t
+               or str(tm.mask(t)) != t]
+        self.assertEqual(bad[:10], [], "%d of %d" % (len(bad), len(cases)))
+
+    def test_sk_not_slugs_masked(self):
+        bad = []
+        for text, probe in slug_masks():
+            for fn in (text_mask.mask_text, lambda x: str(tm.mask(x))):
+                if probe in fn(text):
+                    bad.append(fn(text))
+        self.assertEqual(bad, [])
+
+
+# ------------------------------------------------------------ usage errors
+
+# a value split into short pieces by each character, starting with '-',
+# long, quoted by argparse with both quotes
+USAGE_SEPS = ", ( ) ' \" ; | & [ ] { } < > = : @ / \\".split(" ") + [" "]
+
+
+def usage_values():
+    """(tag, value, pieces that must not be printed)."""
+    out = []
+    for i, sep in enumerate(USAGE_SEPS):
+        pieces = [rand("usage-%d-%d" % (i, k), 8) for k in range(3)]
+        out.append(("split %r" % sep, sep.join(pieces), pieces))
+    v = "-" + rand("usage-dash", 23)
+    out.append(("dash first", v, [v[1:]]))
+    v = rand("usage-long", 400, B64)
+    out.append(("long", v, [v[:12], v[-12:]]))
+    a, b = rand("usage-q1", 8), rand("usage-q2", 8)
+    out.append(("both quotes", a + "'\"" + b, [a, b]))
+    return out
+
+
+# (where, argv with V for the value)
+USAGE_POSITIONS = (
+    ("unknown --flag v", ["squad", "add", "s", "--scope", "x/**",
+                          "--lead-sesion", "V"]),
+    ("unknown --flag=v", ["task", "list", "--lead-sesion=V"]),
+    ("secret flag", ["task", "add", "a", "b", "--db-pasword", "V"]),
+    ("extra positional", ["task", "add", "a", "b", "x", "x", "x", "x", "V"]),
+    ("bad choice", ["task", "list", "--status", "V"]),
+    ("bad choice=", ["task", "add", "a", "b", "--priority=V"]),
+    ("bad int", ["project", "set", "--max-workers", "V"]),
+    ("unknown command", ["V"]),
+    ("unknown subcommand", ["task", "V"]),
+    ("bad positional choice", ["task", "move", "x", "V"]),
+)
+
+
+class UsageGrammar(unittest.TestCase):
+    """Usage errors: every value shape in every position argparse echoes
+    (stderr and the --json error); the flag names and ordinary words that
+    say what went wrong stay."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pmtool import cli
+        cls.cli = cli
+
+    def error(self, argv):
+        import contextlib
+        import io
+        cli = self.cli
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                cli.build_parser(list(argv)).parse_args(list(argv))
+                return None
+            except cli._UsageError as e:
+                cli._fail(e.args[0], True, usage=e.args[1])
+        return out.getvalue() + err.getvalue()
+
+    def test_values_masked(self):
+        bad, n = [], 0
+        for tag, v, pieces in usage_values():
+            for where, argv in USAGE_POSITIONS:
+                text = self.error([a.replace("V", v) for a in argv])
+                if text is None:
+                    continue
+                n += 1
+                left = [p for p in pieces if p in text or
+                        json_escaped(p) in text]
+                if left:
+                    bad.append("%s, %s: %r" % (tag, where, text[:200]))
+        self.assertGreater(n, 150)
+        self.assertEqual(bad[:10], [], "%d of %d" % (len(bad), n))
+
+    def test_what_went_wrong_stays(self):
+        text = self.error(["task", "list", "--stauts", "open"])
+        self.assertIn("--stauts", text)
+        text = self.error(["task", "list", "--status", "opne"])
+        self.assertIn("opne", text)
+        self.assertIn("backlog", text)
+        text = self.error(["task", "add", "a", "b", "--priority", "P9"])
+        self.assertIn("P9", text)
+        text = self.error(["task", "add", "a", "b", "extra", "words",
+                           "here", "now"])
+        self.assertIn("unrecognized arguments", text)
+
+
+def json_escaped(s):
+    import json
+    return json.dumps(s)[1:-1]
 
 
 if __name__ == "__main__":

@@ -144,7 +144,8 @@ Things to know:
   `board.api`, which sends the token; a script or agent calling it with
   `curl` is refused with 403, as for the board's own routes.
 - **Hooks run with a timeout** in a separate thread; a hook that is still
-  running when the timeout is reached is no longer waited for.
+  running when the timeout is reached is no longer waited for, and from
+  then on `hctx.conn` raises `HookCancelled` and refuses every statement.
 - **Keep files out of the plugin directory**: write to `api.data_dir`.
   Writing into the plugin directory changes its digest and the plugin
   stops loading until it is re-enabled.

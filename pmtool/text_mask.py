@@ -123,6 +123,15 @@ WRITERS = {
                                  "masked by db._log)",
     "pmtool.kb_brief.log_read": "event data only (a slug and provenance; "
                                 "masked by db._log)",
+    "pmtool.hosts.touch": "no free text (a checked session id, a pid, "
+                          "timestamps)",
+    "pmtool.hosts.claim": "no free text (session id refused unless "
+                          "shaped like one: check_session_id; event data "
+                          "masked by db._log)",
+    "pmtool.hosts.release": "no free text (event data masked by db._log)",
+    "pmtool.hosts.log_forced": "event data only (masked by db._log)",
+    "pmtool.hosts.set_settings": "no free text (an enum and numbers, "
+                                 "through prefs.set_pref)",
     "pmtool.milestones.add_milestone": "name, goal (writer)",
     "pmtool.milestones.update_milestone": "name, goal (writer)",
     "pmtool.milestones.close_milestone": "no free text",
@@ -145,6 +154,12 @@ WRITERS = {
     "pmtool.models.update_model": "the same fields refused (identifiers)",
     "pmtool.models.set_key_state": "no free text (a 4-character hint)",
     "pmtool.models.delete_model": "no free text",
+    "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
+                               "squads and a model name: identifiers, "
+                               "refused)",
+    "pmtool.routing.update_rule": "the same fields refused (identifiers)",
+    "pmtool.routing.remove_rule": "no free text",
+    "pmtool.routing.move_rule": "no free text (positions)",
 }
 MODULES = sorted({k.rsplit(".", 1)[0] for k in WRITERS})
 

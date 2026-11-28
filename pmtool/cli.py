@@ -34,6 +34,7 @@ import argparse
 import importlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -77,10 +78,13 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message):
         # argparse repeats what was typed; a secret under a mistyped flag
         # must not reach the terminal (see pmtool.usage_mask)
-        raise _UsageError(usage_mask.clean(message),
+        raise _UsageError(usage_mask.clean(message,
+                                           getattr(self, "_pm_argv", None)),
                           self.format_usage().strip())
 
     def parse_known_args(self, args=None, namespace=None):
+        # the arguments as typed, so a usage error finds a value whole
+        self._pm_argv = list(sys.argv[1:] if args is None else args)
         # Before Python 3.12, argparse fills an optional positional
         # (nargs="?" or "*") with nothing when an option comes between it
         # and the positional before it, so `pm comment add SLUG --author
@@ -192,8 +196,25 @@ def detect_project(path):
     return configured_project(root) or folder_project(root)
 
 
+# A repository config file that may hold ``pm.project`` has a ``[pm]``
+# section (any case); without one, git isn't asked. (``git config --local``
+# doesn't follow includes, so an include can't set it either.)
+_MAY_SET_PROJECT = re.compile(r"(?im)^\s*\[\s*pm\b")
+
+
 def configured_project(root):
-    """The repo's ``pm.project`` git config value (cleaned), or None."""
+    """The repo's ``pm.project`` git config value (cleaned), or None. The
+    repository's config file is read first: when it has no ``[pm]``
+    section, there is no value and git isn't run."""
+    common = gitops.common_dir(root)
+    if common:
+        try:
+            with open(os.path.join(common, "config"), errors="replace") as f:
+                text = f.read()
+        except OSError:
+            text = None
+        if text is not None and not _MAY_SET_PROJECT.search(text):
+            return None
     try:
         value = gitops.run_git(root, "config", "--local", "--get",
                                PROJECT_CONFIG, check=False)
@@ -206,8 +227,7 @@ def folder_project(root):
     """The project name the repo's folder gives (ignoring ``pm.project``)."""
     name = os.path.basename(root)
     try:
-        common = gitops.run_git(root, "rev-parse", "--path-format=absolute",
-                                "--git-common-dir")
+        common = gitops.common_dir(root)
     except GitError:
         common = ""
     if common:
@@ -289,6 +309,10 @@ def fmt_task(t, status=False, sprint=False):
         bits.append("squad: " + t["squad"])
     if t.get("labels"):
         bits.append("labels: " + ",".join(t["labels"]))
+    if t.get("size"):
+        bits.append("size: " + t["size"])
+    if t.get("model"):
+        bits.append("model: " + t["model"])
     bits += relations.short_bits(t)
     return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
                                   "; ".join(bits))
@@ -308,6 +332,14 @@ def fmt_task_full(t):
         lines.append("  squad: %s" % t["squad"])
     if t.get("labels"):
         lines.append("  labels: %s" % ", ".join(t["labels"]))
+    if t.get("size"):
+        lines.append("  size: %s" % t["size"])
+    if t.get("routed_model"):  # pmtool.routing (pm task show)
+        lines.append("  model: %s (%s)" % (t["routed_model"],
+                                           t.get("routed_why") or
+                                           t.get("routed_by")))
+    elif t.get("model"):
+        lines.append("  model: %s (set on this task)" % t["model"])
     lines += relations.text_lines(t)
     if t.get("detail"):
         lines.append("  detail: %s" % t["detail"])
@@ -459,13 +491,18 @@ def cmd_task_add(ctx, args):
         f = task_templates.apply(task_templates.get(args.template, ctx.repo),
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
+    # source "request:<id>": filed for a request (--request N, or by its
+    # assistant); pm request close N --sprint links those (request_goal)
+    from pmtool.request_goal import task_source
+    source = task_source(ctx.conn, ctx.project, args.request)
     writer = text_mask.cli_writer()
-    from pmtool.request_goal import env_source  # filed by a request's assistant
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
                     owner=f["owner"], depends_on=deps, sprint=sprint,
                     squad=_squad_opt(args.squad), labels=f["labels"],
-                    source=env_source(ctx.project), writer=writer)
+                    source=source, writer=writer,
+                    model=args.model or f.get("model"),
+                    size=args.size or f.get("size"))
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -505,6 +542,11 @@ def cmd_task_show(ctx, args):
     from pmtool import runs, runs_cli
     run_list = runs.list_runs(ctx.conn, ctx.project, t["slug"])
     run_summary = runs.summary(ctx.conn, ctx.project, t["slug"])
+    from pmtool import routing
+    r = routing.decide(routing.load(ctx.conn, ctx.project), t)
+    t = dict(t, routed_model=r["model"], routed_by=r["by"],
+             routed_rule=r["rule"], routed_why=r["why"],
+             route_warnings=r["warnings"])
     out = dict(t)
     out["events"] = events
     out["runs"] = run_list
@@ -586,6 +628,9 @@ def cmd_task_update(ctx, args):
         fields["notes"] = _appended(t["notes"], args.append_notes)
     if args.squad is not None:
         fields["squad"] = _squad_opt(args.squad)
+    for k in ("model", "size"):  # "" or "-" clears (pmtool.routing)
+        if getattr(args, k) is not None:
+            fields[k] = getattr(args, k)
     if args.deps is not None:
         deps = _split_deps([args.deps])
         _check_deps_exist(ctx, deps)
@@ -658,6 +703,13 @@ def register_task(sub):
     a.add_argument("--label", action="append", default=[], metavar="NAME",
                    help="label (repeatable, or a,b)")
     a.add_argument("--parent", metavar="SLUG", help="make it a sub-task")
+    a.add_argument("--request", metavar="N", help="filed for request N (a "
+                   "goal the PM plans: pm request close N --sprint links it)")
+    a.add_argument("--model", metavar="NAME",
+                   help="run its worker on this registered model (overrides "
+                        "the routing rules; see pm route)")
+    a.add_argument("--size", metavar="S|M|L", help="task size, for routing "
+                   "rules")
 
     l = add_command(tsub, "list", cmd_task_list, "list tasks")
     l.add_argument("--status", choices=db.STATUSES)
@@ -715,6 +767,11 @@ def register_task(sub):
                    help="remove a label (repeatable)")
     u.add_argument("--parent", metavar="SLUG|-",
                    help="make it a sub-task of SLUG; - for top level")
+    u.add_argument("--model", metavar="NAME|-",
+                   help="run its worker on this registered model (overrides "
+                        "the routing rules); - or \"\" routes by the rules")
+    u.add_argument("--size", metavar="S|M|L|-",
+                   help="task size, for routing rules; - or \"\" clears it")
     up = u.add_mutually_exclusive_group()  # the manual order
     up.add_argument("--before", metavar="OTHER",
                     help="place it just before task OTHER (manual order)")
@@ -947,6 +1004,8 @@ def cmd_next(ctx, args):
                 and _in_squad_filter(t, squad) and t["owner"] != "you"
                 and db.has_labels(t, labels)]
         waits = db._integration_waits(ctx.conn, ctx.project, held)
+        from pmtool import routing  # routed_model, routed_by: 4 statements
+        routing.annotate(ctx.conn, ctx.project, tasks)
     waiting = {t["slug"]: waits[t["id"]] for t in held if waits[t["id"]]}
     text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
     if sprint is not None:
@@ -1192,7 +1251,22 @@ def cmd_status(ctx, args):
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
     _add_knowledge(ctx, data, data["exists"], lines)
+    _add_pm_role(ctx, data, data["exists"], lines)
     return data, "\n".join(lines)
+
+
+def _add_pm_role(ctx, data, exists, lines):
+    """``pm_role`` (pmtool.hosts.status: who is the PM, the preferred
+    host, the connected sessions) and its line (docs/hosts.md); left out
+    when hosts are off (a test or temp database) or the project is new,
+    so those outputs are as before."""
+    from pmtool import hosts
+    if exists and hosts.active():
+        try:
+            data["pm_role"] = hosts.status(ctx.conn, ctx.project)
+        except sqlite3.Error:
+            return
+        lines.append(hosts.fmt_line(data["pm_role"]))
 
 
 def _add_knowledge(ctx, data, exists, lines):
@@ -1326,6 +1400,7 @@ def cmd_orient(ctx, args):
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
     _add_knowledge(ctx, data["project"], proj is not None, lines)
+    _add_pm_role(ctx, data["project"], proj is not None, lines)
     return data, "\n".join(lines)
 
 
@@ -1853,10 +1928,19 @@ def _add_globals(p, suppress):
                    **kw)
 
 
+_COMMON_PARENT = []
+
+
 def _common_parent():
-    p = _Parser(add_help=False)
-    _add_globals(p, suppress=True)
-    return p
+    """The parent parser that gives every subcommand the global options.
+    One per process: argparse only reads a parent (its actions are shared
+    by the children, and no subcommand sets a default for them), and
+    building one per subcommand was about 40% of a full build."""
+    if not _COMMON_PARENT:
+        p = _Parser(add_help=False)
+        _add_globals(p, suppress=True)
+        _COMMON_PARENT.append(p)
+    return _COMMON_PARENT[0]
 
 
 def add_command(subparsers, name, func, help=None):
@@ -1979,8 +2063,19 @@ def build_parser(argv=None, plugins=True, lazy=False):
 def _register_all(sub, argv, plugins):
     for register in REGISTRARS:
         register(sub)
+    stubs = {}
+    if isinstance(sub, lazy_parser.LazySubparsers) and argv is not None:
+        # A lazy build imports only the modules of the command it runs;
+        # the others' commands are stubs from the index (pmtool.cli_index).
+        from pmtool import cli_index
+        _, command = lazy_parser.next_command(list(argv), _TOP_VALUE_OPTS)
+        stubs = cli_index.stubs_for(command, PLUGINS)
     for mod in PLUGINS:
-        importlib.import_module(mod).register(sub)
+        if mod in stubs:
+            for name, help in stubs[mod]:
+                sub.add_stub(name, help)
+        else:
+            importlib.import_module(mod).register(sub)
     if plugins:
         _mount_plugins(sub, argv)
 
@@ -2043,14 +2138,19 @@ def main(argv=None):
         argv = sys.argv[1:]
     argv = list(argv)
     off = _plugins_off(argv)
-    try:
-        return _main(argv, plugins=not off)
-    finally:
-        _flush_plugin_events(argv)
+    # Git answers that can't change during this command are asked once
+    # (gitops.invocation_cache lists them); the next command asks again.
+    with gitops.invocation_cache():
+        try:
+            return _main(argv, plugins=not off)
+        finally:
+            _flush_plugin_events(argv)
 
 
 def _main(argv, plugins=True):
+    from pmtool import pm_gate  # the PM-only commands (docs/hosts.md)
     as_json = "--json" in argv
+    argv, force_pm = pm_gate.take_force_flag(argv)
     try:
         parser = build_parser(argv, plugins=plugins, lazy=True)
         args = parser.parse_args(argv)
@@ -2064,6 +2164,7 @@ def _main(argv, plugins=True):
         return e.code if isinstance(e.code, int) else 0
     ctx = Context(args)
     try:
+        pm_gate.check(ctx, args, force=force_pm)
         data, text = args.func(ctx, args)
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:

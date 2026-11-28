@@ -35,7 +35,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 PM = os.path.join(ROOT, "bin", "pm")
-REAL_DB = os.path.realpath(os.path.expanduser("~/.claude/pm/pm.db"))
+REAL_DB = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
+    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))  # the real DB, new and old home
 FAKE_CLAUDE = os.path.join(ROOT, "scripts", "qa", "s11_secrets_fake_claude.py")
 PROJECT = "demo"
 AGENT_NAME = "qa-s11-security"
@@ -226,7 +227,7 @@ class World:
                   os.path.join(self.tmp, "bin")):
             os.makedirs(d, exist_ok=True)
         self.db = os.path.join(self.home, "pm.db")
-        if os.path.realpath(self.db) == REAL_DB:
+        if os.path.realpath(self.db) in REAL_DB:
             raise RuntimeError("refusing to use the real DB")
         env = {k: v for k, v in os.environ.items()
                if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS",

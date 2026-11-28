@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import http.client
 import io
 import json
@@ -10,6 +11,50 @@ import unittest
 from unittest import mock
 
 from pmtool import cli, db, server
+
+
+class _Handlers:
+    """Counts a BoardServer's request threads still running."""
+
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.active = 0
+
+    def wait_idle(self, timeout):
+        with self.cv:
+            self.cv.wait_for(lambda: self.active == 0, timeout)
+
+
+def _track_handlers(srv):
+    """Wrap ``srv``'s per-request thread start (counted before the thread
+    starts, so none is missed) and body; returns the counter."""
+    h = _Handlers()
+    process_request = srv.process_request
+    process_request_thread = srv.process_request_thread
+
+    def counted(request, client_address):
+        with h.cv:
+            h.active += 1
+        try:
+            process_request(request, client_address)
+        except BaseException:
+            with h.cv:
+                h.active -= 1
+                h.cv.notify_all()
+            raise
+
+    # The same name, so threads still read "(process_request_thread)".
+    @functools.wraps(process_request_thread)
+    def body(request, client_address):
+        try:
+            process_request_thread(request, client_address)
+        finally:
+            with h.cv:
+                h.active -= 1
+                h.cv.notify_all()
+    srv.process_request = counted
+    srv.process_request_thread = body
+    return h
 
 
 class ServerTestCase(unittest.TestCase):
@@ -33,6 +78,7 @@ class ServerTestCase(unittest.TestCase):
         self.srv.quiet = True
         self.port = self.srv.port
         self.host = "127.0.0.1:%d" % self.port
+        handlers = _track_handlers(self.srv)
         t = threading.Thread(target=self.srv.serve_forever, args=(0.05,),
                              daemon=True)
         t.start()
@@ -41,6 +87,10 @@ class ServerTestCase(unittest.TestCase):
             self.srv.shutdown()
             self.srv.server_close()
             t.join(5)
+            # Request threads are daemons the server doesn't join: one can
+            # still be working after its reply (the plugin check reads the
+            # DB), and its files would land in the temp dir being removed.
+            handlers.wait_idle(10)
         self.addCleanup(stop)
 
     # ------------------------------------------------------------ helpers

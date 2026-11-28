@@ -1,4 +1,4 @@
-"""``pm prefs get|set|unset``: read and write board preferences.
+"""``pm prefs get|list|set|unset``: read and write board preferences.
 
 See :mod:`pmtool.prefs` for how prefs are stored. Without ``--global`` a
 command acts on the current project's prefs (``get`` shows the merged
@@ -33,19 +33,24 @@ def _parse_value(raw):
 
 
 def cmd_prefs_get(ctx, args):
+    # One named key is always shown; the full list leaves pm's internal
+    # keys (launch claims) out unless --all.
+    key = getattr(args, "key", None)  # `pm prefs list` has none
+    every = bool(args.all or key is not None)
     if args.global_:
-        view = prefs.prefs_view(ctx.conn, None)
+        view = prefs.prefs_view(ctx.conn, None, include_internal=every)
     else:
-        view = prefs.prefs_view(ctx.conn, ctx.project)
-    if args.key is not None:
-        prefs.check_key(args.key)
-        value = view["prefs"].get(args.key)
-        source = ("project" if args.key in view["overrides"] else
-                  "global" if args.key in view["global"] else None)
-        data = {"project": view["project"], "key": args.key,
+        view = prefs.prefs_view(ctx.conn, ctx.project,
+                                include_internal=every)
+    if key is not None:
+        prefs.check_key(key)
+        value = view["prefs"].get(key)
+        source = ("project" if key in view["overrides"] else
+                  "global" if key in view["global"] else None)
+        data = {"project": view["project"], "key": key,
                 "value": value, "source": source}
-        return data, ("%s (unset)" % args.key if source is None
-                      else "%s = %s  (%s)" % (args.key, _fmt(value), source))
+        return data, ("%s (unset)" % key if source is None
+                      else "%s = %s  (%s)" % (key, _fmt(value), source))
     lines = []
     for k in sorted(view["prefs"]):
         src = "project" if k in view["overrides"] else "global"
@@ -53,7 +58,33 @@ def cmd_prefs_get(ctx, args):
     return view, "\n".join(lines) or "no prefs set"
 
 
+# Prefs that decide who is the PM (pmtool.hosts) and pm's own launch
+# claims (pmtool.launch_claim): an agent never writes them with `pm prefs`.
+AGENT_REFUSED = {
+    "hosts.": "%s chooses the project's PM, which is the user's choice: "
+              "ask the user to set it with `pm pm set` in a terminal, or on "
+              "the board (Settings > Project > Preferred PM)",
+    "launch.": "%s is a launch claim pm writes while it starts a squad lead "
+               "or a worker (one launch at a time); agents don't change it. "
+               "If a launch looks stuck, tell the user: they can run `pm "
+               "prefs unset KEY` in a terminal",
+}
+
+
+def _agent_refusal(key):
+    """The refusal text for an agent writing ``key``, or None."""
+    for prefix, text in AGENT_REFUSED.items():
+        if key.startswith(prefix):
+            from pmtool import hosts
+            if hosts.detect()["role"] != "user":
+                return text % key
+    return None
+
+
 def _writable(ctx, key):
+    refused = _agent_refusal(key)
+    if refused:
+        raise cli.PMError(refused)
     try:
         root = gitops.repo_root(ctx.repo)
     except (cli.PMError, gitops.GitError, OSError):
@@ -100,7 +131,16 @@ def register(subparsers):
     g = cli.add_command(psub, "get", cmd_prefs_get,
                         "show prefs (merged: global, then the project's)")
     g.add_argument("key", nargs="?", help="one key (default: all)")
+    g.add_argument("--all", action="store_true",
+                   help="also pm's internal keys (launch.*: launch claims)")
     scope_flag(g)
+
+    ls = cli.add_command(psub, "list", cmd_prefs_get,
+                         "list the prefs (merged: global, then the "
+                         "project's), like `pm prefs get` with no key")
+    ls.add_argument("--all", action="store_true",
+                    help="also pm's internal keys (launch.*: launch claims)")
+    scope_flag(ls)
 
     s = cli.add_command(psub, "set", cmd_prefs_set,
                         "set a pref (VALUE is JSON; other text is a string)")

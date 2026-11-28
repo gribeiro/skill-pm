@@ -66,7 +66,8 @@ pm task add <slug> "<what is wrong>" --priority P0 --label qa --label bug \
 
 ## 7. This repo (claude-pm): board and CLI
 
-Never touch the real DB (`~/.claude/pm/pm.db`) or the user's live board on
+Never touch the real DB (`~/.servicepm/pm.db`, or the old `~/.claude/pm/pm.db`
+not yet migrated) or the user's live board on
 port 8765: always set `PM_DB` to a temporary file and serve the board on a
 free port.
 

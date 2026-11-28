@@ -4,7 +4,8 @@ The QA squad's own tests (scope: `tests/qa/**`, `scripts/qa/**`,
 `docs/qa/**`). They check delivered done definitions end to end, against
 throwaway data only: every test sets its own `PM_DB`, `PM_HOME`, `HOME` and
 `PM_SECRETS=file` in a temp dir and serves the board on a free port. They
-never open the real DB (`~/.claude/pm/pm.db`), the Keychain or the live
+never open the real DB (`~/.servicepm/pm.db`, or `~/.claude/pm/pm.db`
+before `pm home migrate`), the Keychain or the live
 board on port 8765, and never call a model (the request assistant is
 `tests/fake_assistant.py` or a missing binary).
 

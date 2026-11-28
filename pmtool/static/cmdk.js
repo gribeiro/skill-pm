@@ -240,7 +240,7 @@ export function openCmdk() {
   tgt.textContent = t ? "Selected task: " + name(t) : "";
   input.value = "";
   active = -1;
-  dialog.showModal();
+  dialog.showModal(); input.setAttribute("aria-expanded", "true");
   refresh();
   input.focus();
 }
@@ -273,7 +273,7 @@ export function closeCmdk() {
   shown = [];
   clearTimeout(sayTimer);
   if (dialog.open) dialog.close();
-  list.replaceChildren();
+  list.replaceChildren(); input.setAttribute("aria-expanded", "false");
   restore(c);
   return c;
 }
@@ -302,11 +302,13 @@ function setActive(i, scroll) {
   } else input.removeAttribute("aria-activedescendant");
 }
 
-// Rebuild the rows for the box's text, keeping the row the user was on.
-function refresh() {
+// Rebuild the rows for the box's text. A board render (a poll) keeps the
+// row the user was on; typed (the query changed) highlights the top match,
+// so Enter runs what is shown first (recents only order the empty list).
+function refresh(typed) {
   if (!ctx) return;
   if (ctx.task && !findTask(ctx.task.id)) { ctx.task = null; $("cmdk-target").hidden = true; }
-  var keep = shown[active] && shown[active].key, q = input.value;
+  var keep = typed !== true && shown[active] && shown[active].key, q = input.value;
   var groups = rank(collect(ctx), q, loadRecent());
   var tag = !!q.trim();
   shown = [];
@@ -365,7 +367,7 @@ export function bindCmdk() {
   btn.title = "Command menu (" + (mac ? "Cmd+K" : "Ctrl+K") + ")";
   btn.addEventListener("click", openCmdk);
   $("cmdk-close").addEventListener("click", closeCmdk);
-  input.addEventListener("input", refresh);
+  input.addEventListener("input", function () { refresh(true); });
   dialog.addEventListener("keydown", onKey);
   dialog.addEventListener("cancel", function (e) { e.preventDefault(); closeCmdk(); });
   dialog.addEventListener("close", function () { if (ctx) closeCmdk(); });

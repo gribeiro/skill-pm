@@ -21,6 +21,7 @@ from unittest import mock
 from pmtool import db, kb, plugin_trust, project_rename, runs, text_mask
 from pmtool.plugins import kernel as kernel_mod
 from pmtool.plugins import state as state_mod
+from tests import migration_rows
 from tests.test_cli import CLITestCase
 from tests.test_plugin_board import BoardPluginTestCase
 from tests.test_plugin_support import REAL_BUILTIN_DIR
@@ -120,17 +121,16 @@ class TestMigration(unittest.TestCase):
                 self.assertEqual(db.migrate(old), 11)
                 db.upsert_project(old, "legacy", goal="g")
                 db.add_task(old, "legacy", "t1", "Task one", detail="d")
-            before = {t: [tuple(r) for r in old.execute(
-                "SELECT * FROM %s ORDER BY rowid" % t)]
-                for t in ("projects", "tasks", "events")}
+            before = [migration_rows.take(old, t)
+                      for t in ("projects", "tasks", "events")]
             old.close()
             conn = db.connect(path)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
                                  .fetchone()[0], len(db.MIGRATIONS))
-                for t, rows in before.items():
-                    self.assertEqual([tuple(r) for r in conn.execute(
-                        "SELECT * FROM %s ORDER BY rowid" % t)], rows, t)
+                for snap in before:
+                    self.assertEqual(migration_rows.now(conn, snap),
+                                     snap.rows, snap.table)
                 # Running the step again (a half-applied copy) is harmless.
                 conn.executescript(db.MIGRATIONS[idx])
                 self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))

@@ -125,11 +125,24 @@ after all, it appends v8; it never edits v7.
   that show as a blank or a line break (tab, LF, VT, FF, CR), and
   combining marks that sit on a key character (`a` + U+0301; a decomposed accent
   in ordinary text is kept); compatibility forms folded (NFKC: full-width
-  letters), `\uXXXX` and `%XX` escapes of key characters decoded and
-  backslash-newline continuations joined; what it finds is masked in the
-  original text (the whole span, invisible characters included). Plain
-  ASCII text with no escapes and no control characters skips it. Both maskers stay linear (a
-  300 KB single token is a test).
+  letters), `\uXXXX`, `\xXX` and `%XX` escapes of key characters and
+  quotes decoded, the HTML entities of quotes (`&quot;`, `&#34;`,
+  `&#x22;`, `&apos;`, `&#39;`) read as quotes and backslash-newline
+  continuations joined; what it finds is masked in the original text (the
+  whole span, invisible characters included). Plain ASCII text with no
+  escapes, no `&` and no control characters skips it. Both maskers stay
+  linear (a 300 KB single token is a test).
+- **The value after a secret's name** (`password=`, `--token v`,
+  `<password>`, `curl -u user:`, `.netrc`, `-pVALUE`...) is read by one
+  reader (`mask_rules.Values`), whatever the rule: a quoted value runs to
+  its closing quote (escapes honoured, on its line, any length); an
+  unquoted one to the next blank or line end (`.env`, YAML and
+  `--password=` take `& , ; | ( ) < > { } [ ]` and quotes unquoted),
+  before a following `&name=` or `;name=`, without the closing
+  punctuation it ends on. It is judged on its first 256 characters and
+  masked whole. `tests/test_mask_grammar.py` enumerates names x forms x
+  quotes x values x insertions x contexts, URL passwords, provider keys
+  joined to words, and usage errors.
 - **What masking can't catch.** Masking is a safety net against
   accidents (an agent pasting what it read), not a barrier against an
   agent hiding a secret on purpose. Out of reach: a key encoded (base64,
@@ -140,23 +153,42 @@ after all, it appends v8; it never edits v7.
   password); a key split by a visible blank (a space, NBSP, U+3000, the
   Braille blank, U+2028: it reads as two words) or by a character shown
   as a box (U+FFFC, U+FFFD); a YAML value on the line after its name or
-  after a tag (`!!str v`), `mysql -pVALUE`, `sshpass -p v`, a flag whose
+  after a tag (`!!str v`), a `-p` value (`mysql -pVALUE`, `docker login
+  -p v`) without upper and lower case and a digit (`-p` is also `pm -p
+  PROJECT` and `ssh -p PORT`), a flag whose
   name holds no secret word (`gh secret set NAME --body v`), a type
   between the name and `=` (`PASSWORD string = "v"`), an unquoted value
   after a blank (`ENV NAME v`, `password v` in prose) or a backquoted
   one (`` password `v` ``, as Markdown writes code), generic names such
   as `auth=`, `auth_key=`, `session_key=`, `bearer=`, `pin=` or a cookie
-  name, names that run words together in upper case (`DBPASS`); an
-  unquoted value cut by `&`, `;` or a blank, a value with one `.` that
-  reads as a dotted name, one starting with `/`, `.`, `~`, `%` or `{`,
-  holding an example word (`example`, `your`), under 12 characters, or
-  made of lower-case words; a hex or UUID secret under a name that
-  describes it (Vault's AppRole `secret_id: <uuid>` is kept, as
-  `secret_id` usually names an id); a URL password with no scheme
-  (`app:pw@host`); a lowercased AWS key id in free text (only identifiers
-  catch it), or one in an identifier, joined to other characters, whose
-  16 characters after the prefix hold no digit (about 4% of real ids; so
-  that `asiapacificrollout` stays a slug); file names in a branch's diff;
+  name, names that run words together in upper case (`DBPASS`) or have
+  more than 8 words before the secret word (or a word over 40
+  characters); an unquoted value holding a blank, or `&name=` / `;name=`
+  (read as the next setting: `?token=v&next=x`), one that reads as code
+  (`getpass()`, `os.environ["X"]`: a name, then brackets that close at
+  its end) or as a regex (`[A-Za-z0-9]{24,}`), one starting with a
+  bracket and holding no digit (`(Home/Docs)`), its last character when
+  that is closing punctuation (`, ; . ) ] } >` or a quote, kept as the
+  sentence's), a value with one `.` that reads as a dotted name, one
+  starting with `/`, `.`, `~`, `$`, `%`, `{` or `<` (a path or a
+  template, also in a URL password), holding an example word (`example`,
+  `your`), under 12 characters, or made of lower-case words; a hex or
+  UUID secret, or ordinary words run together (`MinLength12Chars`),
+  under a name that describes it (Vault's AppRole `secret_id: <uuid>`
+  and `passwordPolicy: MinLength12Chars` are kept, as such names
+  usually hold an id or a setting; a generated value of letters and
+  digits reads as words about 1 time in 400 at 16 characters, 1 in
+  30,000 at 24); a URL password with no scheme (`app:pw@host`), over
+  1024 characters, holding a quote, `<`, `>` or a backquote and not
+  looking generated, or holding `@` and a host-like word right before a
+  quote or the end (`a@b"c@host`: cut there); a key joined to a letter
+  or digit (`OLDghp_...`; `_`, `-`, `.` and other joiners are fine), a
+  lowercased AWS key id in free text (only identifiers catch it), or one
+  in an identifier, joined to other characters, whose 16 characters
+  after the prefix hold no digit (about 4% of real ids; so that
+  `asiapacificrollout` stays a slug); an argument in a usage error that
+  argparse rewrites beyond quoting it (`pm` masks by position the
+  arguments as typed); file names in a branch's diff;
   other files in the repo. `pm doctor secrets` finds what got in
   before (it scans text and identifier columns; `--fix` masks text and
   leaves identifiers, which it tells you to rename).
@@ -372,6 +404,8 @@ Read-then-write paths and what was done about each (the audit of task `db-atomic
 | `pm merge`, the merge train, squad merges | Safe: every merge holds the `flock` merge lock on its target ref (`merge_train.merge_lock`), and the train re-checks each branch in git under it; marking a merged task `done` twice logs nothing the second time. |
 | `squads.add_squad`, `db.add_task`, `kb` entries | Safe: a duplicate name or slug fails on the table's unique key (`IntegrityError` or the explicit check, both a `ValueError` or `sqlite3.Error`, nothing written). |
 | `kb.add_attempt` numbering | Safe: the number is computed inside the one `INSERT ... SELECT COALESCE(MAX(seq), 0) + 1`; a single statement holds the write lock from its read to its write, and `UNIQUE (entry_id, seq)` backs it up. |
+| `hosts.claim`, `hosts.release` (v14) | Built so: the role is read and written in one `write_tx`, the write conditional on the holder read (`ON CONFLICT (project) DO NOTHING`, `UPDATE ... WHERE session_id = ?`), events only on a win. `tests/test_hosts_race.py` races 12 processes for a free role and for a stale one: one winner per round. The heartbeat (`hosts.touch`) is one upsert that decides nothing, with a 200 ms busy cap. |
+| `routing.add_rule`, `update_rule`, `remove_rule`, `move_rule` (v15) | Built so: each reads the project's rules and renumbers them inside one `write_tx`, so two edits at once never leave two rules with one number. |
 | `squads.update_squad`, `comments`, `views`, `inbox`, `milestones`, `sprint_updates` | Left: last write wins on the fields given, which is what an edit means; nothing there is a claim. |
 
 ## Connection settings
@@ -457,6 +491,8 @@ insert and commit, measured on the 10× copy).
 | triage queue (v9) | `triage` | `pmtool/triage.py` (`add_item`, `list_items`, `accept`, `decline`, `duplicate`, `snooze`, `reopen`; `db.delete_task` clears items' links to the task, counted as `triage_items`) |
 | manual order (v10) | `tasks.rank` | `pmtool/ranking.py` (`move`, `move_before`, `move_after`, `move_to_top`, `move_to_bottom`; a REAL per project, midpoint inserts, a rebalance when a gap gets too small; `db.add_task` puts a new task at the bottom of its priority group) |
 | knowledge base (v12) | `kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history` | `pmtool/kb.py` (see below; design in `docs/kb/design.md`) |
+| host sessions and the PM role (v14) | `host_sessions`, `pm_roles` (+ prefs `hosts.preferred_pm`, `hosts.connected_minutes`, `hosts.pm_stale_minutes`) | `pmtool/hosts.py` (`detect`, `touch`, `claim`, `release`, `status`, `settings`, `set_settings`; the PM-only gate in `pmtool/pm_gate.py`; design in `docs/hosts.md`) |
+| model routing (v15) | `tasks.model`, `tasks.size`, `route_rules` | `pmtool/routing.py` (`add_rule`, `update_rule`, `remove_rule`, `move_rule`, `list_rules`, `decide`, `annotate`, `route_task`; design in `docs/routing.md`) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`

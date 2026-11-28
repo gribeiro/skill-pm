@@ -27,7 +27,8 @@ PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
                   "archive_after_days")
 BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge", "auto_push")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
-               "notes", "depends_on", "sprint", "squad", "labels")
+               "notes", "depends_on", "sprint", "squad", "labels", "model",
+               "size")
 # Task labels: see clean_labels().
 MAX_LABELS = 8
 MAX_LABEL_LEN = 32
@@ -547,6 +548,59 @@ MIGRATIONS = [
     # event of the project. Additive only and idempotent.
     """
     CREATE INDEX IF NOT EXISTS idx_events_kind ON events(project, kind, id);
+    """,
+    # v14: connected host sessions and the PM role (host-presence-pm-role;
+    # docs/hosts.md). host_sessions: one row per host session that ran pm
+    # in a project (heartbeat, at most once a minute); pm_roles: who is
+    # the PM of a project. The preferred PM is a project pref
+    # (hosts.preferred_pm), so projects is unchanged. Additive only and
+    # idempotent: existing rows are untouched, and with no role row the
+    # first eligible session claims the role (docs/hosts.md).
+    """
+    CREATE TABLE IF NOT EXISTS host_sessions (
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        host TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        pid INTEGER,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        demoted_at TEXT,
+        PRIMARY KEY (project, host, session_id)
+    );
+    CREATE TABLE IF NOT EXISTS pm_roles (
+        project TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE,
+        host TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        pid INTEGER,
+        since TEXT NOT NULL,
+        how TEXT NOT NULL
+    );
+    """,
+    # v15: model routing (task-model-routing; docs/routing.md). Additive
+    # only: tasks.model (a registered model name that overrides the rules;
+    # NULL = route by the rules) and tasks.size (S, M or L; NULL = not
+    # set), and route_rules, a project's ordered rules (position from 1;
+    # each condition is a JSON list, "any of"; an empty list is no
+    # condition). Existing tasks get NULL for both: they route exactly as
+    # before (the project's or squad's worker_model).
+    """
+    ALTER TABLE tasks ADD COLUMN model TEXT;
+    ALTER TABLE tasks ADD COLUMN size TEXT
+        CHECK (size IS NULL OR size IN ('S','M','L'));
+    CREATE TABLE IF NOT EXISTS route_rules (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        labels TEXT NOT NULL DEFAULT '[]',
+        priorities TEXT NOT NULL DEFAULT '[]',
+        sizes TEXT NOT NULL DEFAULT '[]',
+        squads TEXT NOT NULL DEFAULT '[]',
+        model TEXT NOT NULL,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_route_rules_project
+        ON route_rules(project, position);
     """,
 ]
 
@@ -1176,13 +1230,18 @@ def rename_project(conn, old, new, paths=()):
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
              owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
-             source=None, via=None, writer=None):
+             source=None, via=None, writer=None, model=None, size=None):
     """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
     is recorded in the ``task_add`` event; so is ``via``, the event kind
     logged with it that tells the same step (``"triage_accept"``), so the
     Activity feed shows one row for the two. ``writer``: who wrote the
-    title and detail (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    title and detail (:mod:`pmtool.text_mask`; None: an agent, masked).
+    ``model`` (a registered, enabled model; it overrides the routing
+    rules) and ``size`` (S, M or L): see :mod:`pmtool.routing`."""
+    from pmtool import routing  # routing imports db
     slug = _clean_slug(slug)
+    model = routing.check_task_model(conn, model)
+    size = routing.clean_size(size)
     title = text_mask.prepare(conn, writer, title)
     detail = text_mask.prepare(conn, writer, detail)
     labels = clean_labels(labels)
@@ -1204,12 +1263,17 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
     from pmtool import ranking  # v10: the bottom of its priority group
     with conn:
         try:
+            # model and size (v15) only when set: NULL is their default.
+            extra = [(k, v) for k, v in (("model", model), ("size", size))
+                     if v is not None]
             conn.execute(
                 "INSERT INTO tasks (id, project, slug, title, detail, status,"
-                " priority, owner, sprint, squad, labels, created, updated)"
-                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?)",
+                " priority, owner, sprint, squad, labels, created, updated%s)"
+                " VALUES (?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?%s)"
+                % ("".join(", " + k for k, _ in extra), ", ?" * len(extra)),
                 (tid, project, slug, title, detail or "", priority, owner,
-                 sprint, squad, json.dumps(labels), ts, ts),
+                 sprint, squad, json.dumps(labels), ts, ts)
+                + tuple(v for _, v in extra),
             )
             ranking.place_new(conn, project, tid, priority)
         except sqlite3.IntegrityError as e:
@@ -1219,6 +1283,10 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
         data = {"slug": slug, "title": title, "priority": priority,
                 "owner": owner, "depends_on": deps, "sprint": sprint,
                 "squad": squad, "labels": labels}
+        if model:
+            data["model"] = model
+        if size:
+            data["size"] = size
         if source:
             data["source"] = source
         if via:
@@ -1327,6 +1395,17 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
         fields["squad"] = _check_squad(conn, project, fields["squad"])
     if "sprint" in fields and fields["sprint"] != current["sprint"]:
         fields["sprint"] = _check_task_sprint(conn, project, fields["sprint"])
+    if "model" in fields or "size" in fields:
+        from pmtool import routing  # routing imports db
+        if "size" in fields:
+            fields["size"] = routing.clean_size(fields["size"])
+        if "model" in fields:
+            v = fields["model"].strip() if isinstance(fields["model"],
+                                                      str) else fields["model"]
+            # An unchanged name is kept even if it was disabled since.
+            fields["model"] = (current.get("model") if v and
+                               v == current.get("model") else
+                               routing.check_task_model(conn, v))
 
     if expect_status is None and not _task_changes(current, fields):
         return current  # nothing to write: no lock taken

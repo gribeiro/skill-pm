@@ -25,11 +25,13 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
+- **Model routing:** rules in Settings > Models pick each task's model by label, priority, size or squad, a model set on one task wins, and `pm route` says why.
 - **QA at sprint end:** with `pm project set --qa`, a permanent QA squad tests what each sprint delivered and files the bugs it finds.
 - **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: recurring problems with every attempt, why it was tried, what it should do and what it did (failures too), plus plain wiki pages you can read and edit.
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.
 - **Secret masking:** API keys, tokens and passwords that agents write are masked before they are stored.
 - **Antigravity support:** the same skill and board work in Antigravity as in Claude Code.
+- **One PM when several AI hosts are connected:** you pick which host (Claude Code, Codex, Antigravity) is a project's PM in Settings > Project; another host takes over only while it isn't connected, and the others work as workers or observers.
 
 ## Install
 
@@ -39,7 +41,7 @@ cd service-pm
 ./install.sh
 ```
 
-This links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity, and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to install for one host only. It is safe to run again. Start a new Claude Code or Antigravity session to pick up the skill.
+This installs ServicePM once, as `~/.servicepm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/servicepm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links (your data stays). It is safe to run again. Start a new session in each host to pick up the skill.
 
 You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. Squads and Ask the PM also need the `claude` CLI on your `PATH`.
 
@@ -62,10 +64,18 @@ pm serve --ensure    # start the board (or find the running one) and print its a
 
 When the goal is done, or nothing is ready, the PM gives a final report. Run `/pm` again later to carry on.
 
+## One install, several hosts
+
+You can use ServicePM from Claude Code, Codex and Antigravity on the same machine, even on the same project at the same time. They share one install and one database, and nothing runs in the background.
+
+- **Where the data lives:** in `~/.servicepm`, for every host, so a task one host planned is the same task the others see. `pm home status` says where it is. Data from an older version is in `~/.claude/pm` until you move it (see below).
+- **Who is the PM:** one session per project plans, merges and closes sprints. You pick the host in Settings > Project > Preferred PM (or run `pm pm set --preferred codex` in a terminal); with no choice, the first host to start `/pm` gets it. A `/pm` in another host is told who the PM is and offers to work on a task you name, or to watch and review. If the PM runs no `pm` command for an hour, the next host to start `/pm` takes over; the preferred host takes the role back when it returns. `pm pm status` says who it is.
+- **Which model a task runs on:** a model set on the task itself wins; otherwise the routing rules in Settings > Models (for example "label `ui` → sonnet"), in order; otherwise the project's worker model. `pm route <task>` says which and why, and what each host runs it as. Codex and Antigravity can run a registered model as a sub-agent only when it has a name in that host ([Model routing](README_AGENTS.md#model-routing)); otherwise the PM starts it with `pm worker launch`.
+
 ## Where your data lives
 
-- Everything is in one folder, `~/.servicepm`, shared by Claude Code, Codex and Antigravity: one SQLite file, `pm.db`, plus logs and state (set `PM_DB` to use another database). `pm home status` says where it is.
-- Data from before is in `~/.claude/pm` until you run `pm home migrate` (try `--dry-run` first), which copies it over and leaves the old folder as it was.
+- Everything is in one folder, `~/.servicepm`: one SQLite file, `pm.db`, plus logs and state (set `PM_DB` to use another database).
+- Data from before is in `~/.claude/pm` until you run `pm home migrate` (try `--dry-run` first, and stop the board and any workers): it copies everything over and checks the copy, and the old folder stays in place, read-only.
 - Each worker gets its own git worktree under `~/projects/.pm-worktrees/<project>/`, on a `pm/<task>` branch, so your own checkout and uncommitted changes are left alone.
 - API keys for other models are kept in the macOS Keychain (or a private file next to the database elsewhere), never in the database.
 
@@ -91,7 +101,9 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [README_AGENTS.md](README_AGENTS.md): the full reference for agents and contributors. Start here.
 - [`skills/pm/SKILL.md`](skills/pm/SKILL.md): how the PM behaves (the source of truth).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to add a feature without touching shared files.
-- [`docs/storage.md`](docs/storage.md): the database tables and the functions each board feature uses.
+- [`docs/storage.md`](docs/storage.md): the database tables and the functions each board feature uses, and where pm's files live.
+- [`docs/hosts.md`](docs/hosts.md): several hosts on one project: how the PM is chosen and who may run what.
+- [`docs/routing.md`](docs/routing.md): which model each task runs on, and why.
 - [`docs/kb/design.md`](docs/kb/design.md): the knowledge base's design and the paper behind it.
 - [`docs/kb/guide.md`](docs/kb/guide.md): how to use the knowledge base: writing good entries, how briefs use them, masking, turning it off.
 - [`docs/plugins/`](docs/plugins/): the plugin system: `design.md`, `authoring.md` (how to write one) and `core-wiring.md`.

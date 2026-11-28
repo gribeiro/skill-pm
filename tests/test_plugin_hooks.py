@@ -322,6 +322,75 @@ def setup(api):
         self.assertIn("plugin hangs failed in event comment: TimeoutError: "
                       "timed out after 0.2s", self.read_log())
 
+    def wait_calls(self, n, seconds=10):
+        deadline = time.monotonic() + seconds
+        while len(self.calls()) < n and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return self.calls()
+
+    def test_a_timed_out_hook_cannot_reach_the_next_store(self):
+        """A timed-out hook thread keeps running. It must not open the
+        store PM_DB names later (the next test's) nor write through a
+        connection it opened before the timeout."""
+        self.plugin("late", self.rec_code() + """
+def try_(tag, fn):
+    try:
+        fn()
+        rec(tag + " ok")
+    except Exception as e:
+        rec("%s %s: %s" % (tag, type(e).__name__, e))
+
+def opened_late(h, e):
+    time.sleep(0.6)
+    try_("open", lambda: h.conn)
+
+def opened_early(h, e):
+    conn = h.conn
+    time.sleep(0.6)
+    def write():
+        conn.execute("INSERT INTO prefs (scope, key, value, updated) "
+                     "VALUES ('global', 'late.write', '1', 'x')")
+        conn.commit()
+    try_("write", write)
+
+def setup(api):
+    api.on_event("comment", opened_late, timeout=0.2)
+    api.on_event("comment", opened_early, timeout=0.2)
+""", provides={"hooks": ["event:comment"]})
+        k = self.load("late")
+        db.log_event(self.conn, "demo", "comment", None, {})
+        out = boot.flush_events("cli", kernel=k)
+        self.assertEqual(out["failures"], 2)
+        # The next test: another store.
+        nxt = os.path.join(self.tmp, "next", "pm.db")
+        with mock.patch.dict(os.environ, {"PM_DB": nxt}):
+            got = sorted(self.wait_calls(2))
+        self.assertEqual(len(got), 2, got)
+        self.assertTrue(got[0].startswith("open HookCancelled:"), got)
+        self.assertTrue(got[1].startswith("write DatabaseError: not "
+                                          "authorized"), got)
+        self.assertFalse(os.path.exists(nxt))
+        self.assertIsNone(self.conn.execute(
+            "SELECT 1 FROM prefs WHERE key = 'late.write'").fetchone())
+
+    def test_a_hook_in_time_uses_the_store_of_its_call(self):
+        self.plugin("ontime", self.rec_code() + """
+def hook(h, e):
+    h.conn.execute("INSERT INTO prefs (scope, key, value, updated) "
+                   "VALUES ('global', 'ontime', '1', 'x')")
+    h.conn.commit()
+    rec("done")
+
+def setup(api):
+    api.on_event("comment", hook, timeout=5)
+""", provides={"hooks": ["event:comment"]})
+        k = self.load("ontime")
+        db.log_event(self.conn, "demo", "comment", None, {})
+        self.assertEqual(boot.flush_events("cli", kernel=k)["failures"], 0)
+        self.assertEqual(self.calls(), ["done"])
+        self.assertIsNotNone(self.conn.execute(
+            "SELECT 1 FROM prefs WHERE key = 'ontime'").fetchone())
+
     def test_boot_wrappers_never_raise(self):
         with mock.patch.object(hooks, "flush_events",
                                side_effect=RuntimeError("bug")):

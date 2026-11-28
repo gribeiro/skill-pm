@@ -374,7 +374,7 @@ running `pm plugin enable`, `pm hooks add` or `pm prefs set` because it
 seemed helpful, or a web page posting to the board. They do not stop a
 determined local process running as the user, which can:
 
-- edit `~/.claude/pm/pm.db` with `sqlite3` (the enable records and
+- edit the real database (`~/.servicepm/pm.db`) with `sqlite3` (the enable records and
   trust-gated settings are ordinary rows), or edit a plugin's files and
   re-pin nothing (the digest check catches that one: the plugin stops
   mounting until re-enabled);
@@ -487,7 +487,11 @@ Python hooks get timeouts by running in a daemon thread and
 `thread.join(timeout)`. A timed-out thread can't be killed; it keeps running
 until it returns or the process exits, but pm no longer waits for it. That's
 why `HookContext.conn` is opened lazily *inside* the hook thread (sqlite3
-connections are bound to their thread). Command hooks (subprocesses, from
+connections are bound to their thread). The store's path is resolved when
+the hook is called, and on a timeout the guard cancels the hook's context:
+`hctx.conn` then raises `HookCancelled`, and a connection the hook already
+opened is refused every new statement (an authorizer), so a late hook
+writes nothing and never opens a store `PM_DB` names later. Command hooks (subprocesses, from
 the bridge) are killed with their process group like `gitops._kill_group`.
 
 `PM_NO_PLUGINS=1` skips discovery entirely. `pm plugin ...` commands never

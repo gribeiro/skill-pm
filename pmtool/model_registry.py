@@ -94,6 +94,37 @@ def _check_options(options):
     return options
 
 
+HOST_NAMES = {"claude-code": "Claude Code", "codex": "Codex",
+              "antigravity": "Antigravity"}
+
+
+def check_host_alias(alias):
+    """``options.host_alias`` cleaned: ``{host kind: that host's name for
+    the model}`` (docs/routing.md), empty names dropped. ValueError for an
+    unknown host or a name that isn't one (1-64 letters, digits, ``.``,
+    ``_``, ``:``, ``-``); :class:`text_mask.SecretLike` for a name that
+    looks like a secret. The messages name the host ("the name in
+    Codex"), so the board puts them under that field."""
+    from pmtool import routing, text_mask
+    if not isinstance(alias, dict):
+        raise ValueError("host_alias must be an object of host to name, "
+                         "such as {\"codex\": \"gpt-5-codex\"}")
+    out = {}
+    for host, name in alias.items():
+        if host not in routing.HOSTS:
+            raise ValueError("host_alias: unknown host %r (one of %s)"
+                             % (host, ", ".join(routing.HOSTS)))
+        if name is None or (isinstance(name, str) and not name.strip()):
+            continue
+        what = "name in %s" % HOST_NAMES[host]
+        if not isinstance(name, str) or \
+                not routing._ALIAS_RE.match(name.strip()):
+            raise ValueError("the %s must be 1 to 64 letters, digits, '.',"
+                             " '_', ':' or '-'" % what)
+        out[host] = text_mask.check_identifier(what, name.strip())
+    return out
+
+
 def _check_base_url(url):
     if not url:
         return url
@@ -111,6 +142,12 @@ def _fields(fields):
     fields = {k: v for k, v in fields.items() if v is not None}
     if "options" in fields:
         _check_options(fields["options"])
+        if "host_alias" in fields["options"]:
+            opts = dict(fields["options"])
+            alias = check_host_alias(opts.pop("host_alias"))
+            if alias:
+                opts["host_alias"] = alias
+            fields["options"] = opts
     if "base_url" in fields:
         if not isinstance(fields["base_url"], str):
             raise ValueError("model base_url must be a string")

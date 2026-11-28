@@ -10,6 +10,7 @@ Usage:
   scripts/run_tests.py test_cli.CLITest.test_version -v
   scripts/run_tests.py --retry-failed 1   # rerun a failed class once, alone
   scripts/run_tests.py --flaky             # the tests that passed on a retry
+  scripts/run_tests.py --list              # the test ids a full run runs
 
 Each test class runs in its own child process with its own TMPDIR, PM_DB,
 PM_HOME and working directory, so tests can't share temp paths, the
@@ -45,6 +46,17 @@ TESTS = ROOT / "tests"
 TIMES = Path(tempfile.gettempdir()) / "claude-pm-test-times.json"
 FLAKY_LOG = TIMES.with_name("claude-pm-flaky.log")
 UNIT_TIMEOUT = 900
+# A unit of several modules (``--serial`` runs every module in one unit,
+# and named modules share one) gets this much per module on top: a loaded
+# machine took more than 900 s for the whole serial suite.
+PER_MODULE_TIMEOUT = 120
+
+
+def unit_timeout(names):
+    """Seconds a unit running ``names`` may take: UNIT_TIMEOUT for one
+    module, PER_MODULE_TIMEOUT per module when that is more."""
+    modules = {n.split(".")[0] for n in names}
+    return max(UNIT_TIMEOUT, PER_MODULE_TIMEOUT * len(modules))
 
 
 def setup_path():
@@ -219,7 +231,9 @@ def child_main(out_path, names, verbosity):
 
 def run_unit(names, verbosity, base_tmp, label, live=False):
     """Run `names` in a fresh child process; return (label, data, output).
-    With `live`, the child writes straight to this terminal."""
+    With `live`, the child writes straight to this terminal. While a
+    :class:`ForkServer` is running (the parallel pass), the child is forked
+    from it instead of started from scratch."""
     work = Path(tempfile.mkdtemp(prefix="unit-", dir=base_tmp))
     tmp = work / "tmp"
     tmp.mkdir()
@@ -229,19 +243,14 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
                PM_DB=str(work / "pm.db"), PM_HOME=str(work / "home"))
     cmd = [sys.executable, str(Path(__file__).resolve()), "--child", str(out),
            "--verbosity", str(verbosity), *names]
+    timeout = unit_timeout(names)
     t0 = time.monotonic()
-    try:
-        pipe = None if live else subprocess.PIPE
-        proc = subprocess.run(cmd, cwd=str(work), env=env, timeout=UNIT_TIMEOUT,
-                              stdout=pipe,
-                              stderr=None if live else subprocess.STDOUT,
-                              text=True, errors="replace",
-                              stdin=subprocess.DEVNULL)
-        output, rc = proc.stdout or "", proc.returncode
-    except subprocess.TimeoutExpired as e:
-        output = (e.stdout or "") if isinstance(e.stdout, str) else ""
-        output += f"\n[run_tests] timed out after {UNIT_TIMEOUT}s"
-        rc = -1
+    forked = None if live or _FORK is None else _FORK.run(
+        cmd[1:], str(work), env, str(work / "output.log"), timeout)
+    if forked is not None:
+        output, rc = forked
+    else:
+        output, rc = _spawn_unit(cmd, work, env, live, timeout)
     elapsed = time.monotonic() - t0
     data = None
     try:
@@ -257,6 +266,262 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
     data["wall"] = elapsed
     shutil.rmtree(work, ignore_errors=True)
     return label, data, output
+
+
+def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):
+    """Run the child command ``cmd`` as a new process: (output, rc)."""
+    try:
+        pipe = None if live else subprocess.PIPE
+        proc = subprocess.run(cmd, cwd=str(work), env=env, timeout=timeout,
+                              stdout=pipe,
+                              stderr=None if live else subprocess.STDOUT,
+                              text=True, errors="replace",
+                              stdin=subprocess.DEVNULL)
+        return proc.stdout or "", proc.returncode
+    except subprocess.TimeoutExpired as e:
+        output = (e.stdout or "") if isinstance(e.stdout, str) else ""
+        return output + f"\n[run_tests] timed out after {timeout}s", -1
+
+
+# --- fork server -----------------------------------------------------------
+#
+# Starting a child from scratch costs a Python start-up plus importing
+# unittest and pmtool (its CLI modules and the board server): about a third
+# of a CPU-second each, a tenth of a full run's CPU time. The fork server is
+# one process that imports those once and forks a child per work item; each
+# child then sets the environment, cwd, stdio and argv a spawned child gets,
+# runs child_main() and exits the way the interpreter would (threads joined,
+# atexit handlers run). Only modules every child imports anyway are loaded
+# first (the test modules themselves are imported in the child), and
+# --serial runs all of them in one process, so a test can't tell. Retries
+# still start a child from scratch. If the server can't start, fork, or
+# dies, the items fall back to spawned children.
+
+_FORK = None
+
+# Imported once in the fork server: the stdlib parts of unittest and of
+# the test helpers, and pmtool with every CLI module (cli.PLUGINS, which
+# includes the board server).
+PRELOAD = ("unittest", "unittest.mock", "http.client", "json", "sqlite3",
+           "subprocess", "tempfile", "threading", "pmtool.cli", "pmtool.db")
+
+
+def _no_fork_reason():
+    if os.environ.get("PM_TEST_FORK", "1").strip() in ("0", "no", "false"):
+        return "PM_TEST_FORK=0"
+    if not hasattr(os, "fork") or not hasattr(os, "waitstatus_to_exitcode"):
+        return "no os.fork on this Python"
+    return None
+
+
+class ForkServer:
+    """Parent-side handle on the fork server (``--fork-server``). Thread
+    safe: run() may be called from the pool's threads at once."""
+
+    def __init__(self):
+        import threading
+        self.lock = threading.Lock()
+        self.waiting = {}   # id -> [Event, rc]
+        self.next_id = 0
+        self.proc = None    # started by the first run()
+        self.alive = True
+
+    def _start(self):
+        """Start the server (with self.lock held); False if it can't."""
+        import threading
+        try:
+            self.proc = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()),
+                 "--fork-server"], cwd=str(ROOT), stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, bufsize=1)
+        except OSError:
+            self.alive = False
+            return False
+        if self.proc.stdout.readline().strip() != "ready":
+            self.alive = False
+            self._stop()
+            return False
+        threading.Thread(target=self._read, daemon=True).start()
+        return True
+
+    def _read(self):
+        for line in self.proc.stdout:
+            parts = line.split()
+            if len(parts) == 3 and parts[0] == "done":
+                with self.lock:
+                    w = self.waiting.get(int(parts[1]))
+                if w is not None:
+                    w[1] = int(parts[2])
+                    w[0].set()
+        with self.lock:   # the server is gone: wake everyone waiting
+            self.alive = False
+            for w in self.waiting.values():
+                w[0].set()
+
+    def _send(self, msg):
+        try:
+            self.proc.stdin.write(json.dumps(msg) + "\n")
+            self.proc.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def run(self, argv, cwd, env, log, timeout=UNIT_TIMEOUT):
+        """Run the child command line ``argv`` (run_tests.py's own
+        arguments) forked from the server: (output, rc), or None if the
+        server isn't available (the caller spawns the child instead)."""
+        import threading
+        with self.lock:
+            if not self.alive or (self.proc is None and not self._start()):
+                return None
+            self.next_id += 1
+            uid = self.next_id
+            w = self.waiting[uid] = [threading.Event(), None]
+            sent = self._send({"run": uid, "argv": argv, "cwd": cwd,
+                               "env": env, "log": log})
+        if not sent:
+            with self.lock:
+                self.waiting.pop(uid, None)
+            return None
+        timed_out = not w[0].wait(timeout)
+        if timed_out:
+            with self.lock:
+                self._send({"kill": uid})
+            w[0].wait(30)
+        with self.lock:
+            self.waiting.pop(uid, None)
+        if w[1] is None and not timed_out:
+            return None   # the server died before forking: spawn instead
+        try:
+            with open(log, errors="replace") as f:
+                output = f.read()
+        except OSError:
+            output = ""
+        if timed_out:
+            return output + f"\n[run_tests] timed out after {timeout}s", -1
+        return output, w[1]
+
+    def close(self):
+        with self.lock:
+            self.alive = False
+            self._stop()
+
+    def _stop(self):
+        if self.proc is None:
+            return
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+
+def fork_server_main():
+    """The fork server: preload, say "ready", then fork a child per "run"
+    request on stdin and report "done ID RC" on stdout."""
+    import select
+    import signal
+    import threading
+    setup_path()
+    try:
+        for mod in PRELOAD:
+            importlib.import_module(mod)
+        from pmtool import cli
+        for mod in cli.PLUGINS:
+            importlib.import_module(mod)
+    except Exception:
+        pass   # a child that needs a broken module reports it itself
+    if threading.active_count() != 1:
+        print("no: threads", flush=True)   # forking with threads is unsafe
+        return 1
+    print("ready", flush=True)
+    children = {}   # pid -> id
+    ids = {}        # id -> pid
+    buf = b""
+    stdin = sys.stdin.fileno()
+    eof = False
+    while not eof or children:
+        if not eof:
+            r, _, _ = select.select([stdin], [], [], 0.01 if children else None)
+            if r:
+                chunk = os.read(stdin, 65536)
+                eof = not chunk
+                buf += chunk
+        else:
+            time.sleep(0.01)
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            msg = json.loads(line)
+            if "kill" in msg:
+                pid = ids.get(msg["kill"])
+                if pid:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                continue
+            pid = os.fork()
+            if pid == 0:
+                _forked_child(msg)   # never returns
+            children[pid] = msg["run"]
+            ids[msg["run"]] = pid
+        while children:
+            try:
+                pid, status = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if pid == 0:
+                break
+            uid = children.pop(pid, None)
+            if uid is not None:
+                ids.pop(uid, None)
+                print("done %d %d" % (uid, os.waitstatus_to_exitcode(status)),
+                      flush=True)
+    return 0
+
+
+def _forked_child(msg):
+    """In a child forked by the fork server: become what ``python
+    run_tests.py --child ...`` would be, run, exit."""
+    rc = 1
+    try:
+        os.chdir(msg["cwd"])
+        os.environ.clear()
+        os.environ.update(msg["env"])
+        tempfile.tempdir = None   # gettempdir() reads the new TMPDIR
+        null = os.open(os.devnull, os.O_RDONLY)
+        log = os.open(msg["log"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        os.dup2(null, 0)
+        os.dup2(log, 1)
+        os.dup2(log, 2)
+        os.close(null)
+        os.close(log)
+        sys.argv = [str(Path(__file__).resolve())] + msg["argv"][1:]
+        try:
+            rc = main(msg["argv"][1:])
+        except SystemExit as e:
+            rc = e.code if isinstance(e.code, int) else (0 if e.code is None
+                                                          else 1)
+        except BaseException:
+            import traceback
+            traceback.print_exc()
+            rc = 1
+        # As the interpreter exits: join non-daemon threads, run atexit.
+        import threading
+        import atexit
+        shutdown = getattr(threading, "_shutdown", None)
+        if shutdown is not None:
+            shutdown()
+        atexit._run_exitfuncs()
+        sys.stdout.flush()
+        sys.stderr.flush()
+    finally:
+        os._exit(rc)
 
 
 def load_times():
@@ -300,14 +565,25 @@ def main(argv=None):
                          "and exit")
     ap.add_argument("--flaky-clear", action="store_true",
                     help="empty the flaky log (once its tests are filed)")
+    ap.add_argument("--list", action="store_true",
+                    help="print the sorted ids of the tests a full run "
+                         "runs (with --qa: and the QA suites) and exit")
     ap.add_argument("--child", help=argparse.SUPPRESS)
+    ap.add_argument("--fork-server", action="store_true",
+                    help=argparse.SUPPRESS)
     ap.add_argument("--verbosity", type=int, default=1, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
 
     if args.child:
         return child_main(args.child, args.names, args.verbosity)
+    if args.fork_server:
+        return fork_server_main()
     if args.flaky or args.flaky_clear:
         return flaky_command(args.flaky_clear)
+    if args.list:
+        for test_id in list_ids(args.qa):
+            print(test_id)
+        return 0
 
     names = [n[len("tests."):] if n.startswith("tests.") else n
              for n in (Path(n).stem if n.endswith(".py") else n
@@ -328,6 +604,9 @@ def main(argv=None):
             units = [(label, unit_names) for label, unit_names, _ in
                      plan(discover_units(args.qa), load_times(), jobs)]
         results = []
+        global _FORK
+        if len(units) > 1 and _no_fork_reason() is None:
+            _FORK = ForkServer()
         with cf.ThreadPoolExecutor(max_workers=jobs) as pool:
             futs = [pool.submit(run_unit, unit_names, verbosity, base_tmp,
                                 label, len(units) == 1)
@@ -341,12 +620,26 @@ def main(argv=None):
                                      f"({data['run']} tests, "
                                      f"{data['wall']:.1f}s)\n")
                     sys.stdout.flush()
+        if _FORK is not None:   # retries start their child from scratch
+            _FORK.close()
+            _FORK = None
         flaky = retry_failed(results, dict(units), args.retry_failed,
                              verbosity, base_tmp)
     finally:
+        if _FORK is not None:
+            _FORK.close()
+            _FORK = None
         shutil.rmtree(base_tmp, ignore_errors=True)
     wall = time.monotonic() - t0
     return report(results, wall, jobs, args, names, flaky)
+
+
+def list_ids(qa=False):
+    """Sorted ids of every test a full run runs (the --serial suite, which
+    tests/test_run_tests_discovery.py checks the parallel plan matches)."""
+    setup_path()
+    suite = unittest.TestLoader().loadTestsFromNames(test_modules(qa))
+    return sorted(t.id() for t in iter_tests(suite))
 
 
 def is_bad(data):

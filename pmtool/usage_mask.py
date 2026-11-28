@@ -14,6 +14,15 @@ message still says what went wrong, and replaces with ``[masked]``:
 - any other value that looks generated (:func:`mask_rules.random_value`,
   the masker's own test): under an unknown flag it has no telling name.
 
+When the parser passes the arguments it was given (``argv``: ``pm``'s
+parser does), values are found by position, as typed, not by the pieces
+the message splits them into (a value holding ``,`` ``(`` a quote or a
+blank, or starting with ``-``): every argument in a value position after
+an unrecognised flag (one the message lists) or a secret-named one is
+``[masked]`` unless it is safe (a number, a boolean, ``$VAR``, under 3
+characters); any other argument is judged whole, as above. The value is
+found in the message as typed or as argparse quotes it (``repr``).
+
 :func:`elide` is the second half alone, for the errors a command's handler
 raises (``no task 'VALUE'``, ``no model 'VALUE'``): whatever the masker
 masks, and any value that looks generated, become ``[masked]``; ordinary
@@ -47,13 +56,91 @@ def _hide(value, secret):
     return mask_rules.random_value(value)
 
 
-def clean(message):
+def _is_flag(arg):
+    return arg.startswith("-") and len(arg) > 1 and not _NUMBER.match(arg)
+
+
+def _unrecognised(msg):
+    """The text after ``unrecognized arguments:`` (or '')."""
+    k = msg.find("unrecognized arguments:")
+    return msg[k:] if k != -1 else ""
+
+
+def _positional_values(msg, argv):
+    """The arguments of ``argv`` to hide from ``msg``: see the module
+    docstring."""
+    unknown = _unrecognised(msg)
+    hide = []
+    after = None          # the flag a value follows: "hide" or "judge"
+    for arg in argv:
+        if not isinstance(arg, str) or not arg:
+            after = None
+            continue
+        if _is_flag(arg):
+            name, eq, value = arg.partition("=")
+            pos = "hide" if (_secret_flag(name) or
+                             _listed(unknown, name)) else "judge"
+            if eq:
+                if pos == "hide" and not mask_rules.safe(value) or \
+                        mask_rules.random_value(value):
+                    hide.append(value)
+                after = None
+            else:
+                after = pos
+            continue
+        if after == "hide" and not mask_rules.safe(arg) or \
+                mask_rules.random_value(arg) or \
+                text_mask.findings(arg):
+            hide.append(arg)
+        after = None
+    return hide
+
+
+_EDGE = " '\"=,()[]:"
+
+
+def _listed(text, word):
+    """Is ``word`` in ``text`` as a word of its own?"""
+    i = text.find(word) if word else -1
+    while i != -1:
+        j = i + len(word)
+        if (i == 0 or text[i - 1] in _EDGE) and \
+                (j == len(text) or text[j] in _EDGE + "."):
+            return True
+        i = text.find(word, i + 1)
+    return False
+
+
+def _occurrences(msg, value):
+    """Spans of ``value`` in ``msg``, as typed or as argparse quotes it
+    (``repr``), standing as a word of its own, before any ``(choose
+    from ...)``."""
+    end = msg.find(" (choose from ")
+    end = len(msg) if end == -1 else end
+    out = []
+    for form in {value, repr(value)[1:-1]}:
+        i = msg.find(form, 0, end)
+        while i != -1:
+            j = i + len(form)
+            if (i == 0 or msg[i - 1] in _EDGE) and \
+                    (j == len(msg) or msg[j] in _EDGE + "."):
+                out.append((i, j))
+            i = msg.find(form, i + 1, end)
+    return out
+
+
+def clean(message, argv=None):
     """``message`` (an argparse error) with argument values that may be
-    secrets replaced by ``[masked]``; see the module docstring."""
+    secrets replaced by ``[masked]``; ``argv``: the arguments the parser
+    was given, when known. See the module docstring."""
     if not message or not isinstance(message, str):
         return message
     msg = text_mask.mask_text(message)
     cuts = []
+    if argv:
+        for value in sorted(set(_positional_values(msg, argv)), key=len,
+                            reverse=True):
+            cuts += _occurrences(msg, value)
     # "argument --api-token: invalid int value: 'v'": the value is quoted
     head = re.match(r"argument (\S+?): ", msg)
     if head and _secret_flag(head.group(1).split("/")[-1]):
@@ -78,7 +165,10 @@ def clean(message):
         return msg
     out, pos = [], 0
     for s, e in sorted(set(cuts)):
-        if s < pos:
+        if e <= pos:
+            continue
+        if s < pos:           # overlapping cuts: one [masked]
+            pos = e
             continue
         out.append(msg[pos:s])
         out.append(MASK)

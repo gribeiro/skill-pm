@@ -17,6 +17,15 @@ from tests.test_server import ServerTestCase
 GOAL = {"title": "Offline mode", "outline": ["Cache data"]}
 
 
+def old_plan(conn, project, rid, sprint):
+    """A plan whose tasks are all gone, written as the PM's plan message
+    is stored (``pm request close`` refuses a plan with no task now, but
+    plans in the data with none still load)."""
+    rs.add_message(conn, project, rid, json.dumps(
+        {"kind": "plan", "sprint": sprint, "tasks": [], "new_sprint": True,
+         "status": "planned"}), author="pm", via="close")
+
+
 class SprintDeleteCLI(CLICase):
     def setUp(self):
         super().setUp()
@@ -42,7 +51,7 @@ class SprintDeleteCLI(CLICase):
             self.ok(*self.P, "sprint", "add", sprint)
         for slug in tasks:
             self.ok(*self.P, "task", "add", slug, "Do " + slug, "--sprint",
-                    sprint, "--label", "from-user")
+                    sprint, "--label", "from-user", "--request", str(rid))
         self.pj("request", "close", str(rid), "--status", "planned",
                 "--sprint", sprint)
         return rid
@@ -71,7 +80,9 @@ class SprintDeleteCLI(CLICase):
                          ("sprint_delete", "Empty"))
 
     def test_a_plan_naming_it_needs_force(self):
-        rid = self.goal_planned(tasks=())
+        rid = self.goal_planned()
+        # Its task dropped since: the sprint is empty, the plan names it.
+        self.ok(*self.P, "task", "drop", "cache", "--yes")
         err = self.fail_(*self.P, "sprint", "delete", "Offline mode")
         self.assertIn("request #%d was planned into it; use --force" % rid, err)
         out = self.ok(*self.P, "sprint", "delete", "Offline mode", "--force")
@@ -128,7 +139,7 @@ class SprintDeleteAPI(ServerTestCase):
         db.update_task(conn, "alpha", "api", sprint="Busy")
         db.add_sprint(conn, "alpha", "Planned into")
         r = rs.add_request(conn, "alpha", "offline")
-        request_goal.record_plan(conn, "alpha", r["id"], "Planned into")
+        old_plan(conn, "alpha", r["id"], "Planned into")
         conn.close()
 
     def test_routes(self):
@@ -173,7 +184,7 @@ class SprintDeleteInChrome(unittest.TestCase):
             db.add_sprint(conn, "demo", "Spare")
             db.add_sprint(conn, "demo", "Offline mode")
             r = rs.add_request(conn, "demo", "offline")
-            request_goal.record_plan(conn, "demo", r["id"], "Offline mode")
+            old_plan(conn, "demo", r["id"], "Offline mode")
         cls.b = Browser(cls, n_tasks=10, prepare=prepare)
 
     def pick(self, name):

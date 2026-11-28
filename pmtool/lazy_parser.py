@@ -112,6 +112,22 @@ class LazyParser(_Recorder):
         return None
 
 
+class IndexStub(LazyParser):
+    """A command added from ``pmtool.cli_index`` without importing its
+    module: a name and a help line only. Anything that would change it or
+    look inside it (a plugin adding ``pm <it> <new>``) needs the real
+    registration: :class:`NeedFull`."""
+
+    def __init__(self, name, help):
+        super().__init__(name, None, help)
+
+    def _need_full(self, *args, **kwargs):
+        raise NeedFull(self.name)
+
+    add_argument = add_argument_group = add_mutually_exclusive_group = \
+        add_subparsers = set_defaults = get_default = subparsers = _need_full
+
+
 class LazySubparsers:
     """A recorded ``add_subparsers()``: its commands by name."""
 
@@ -129,6 +145,12 @@ class LazySubparsers:
 
     def add(self, name, func, help):
         p = LazyParser(name, func, help)
+        self.commands[name] = p
+        return p
+
+    def add_stub(self, name, help):
+        """A command whose module isn't imported (:class:`IndexStub`)."""
+        p = IndexStub(name, help)
         self.commands[name] = p
         return p
 
