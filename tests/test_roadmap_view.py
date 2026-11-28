@@ -120,7 +120,42 @@ class RoadmapChrome(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cls.fake_owner()
         cls.b = Browser(cls, n_tasks=16, prepare=lambda c: seed(c, cls.VISION))
+
+    @classmethod
+    def fake_owner(cls):
+        """POST .../run starts tests/fake_owner.py, never a real claude
+        (roadmap-owner-run's fake, as tests/test_roadmap_run.py sets it)."""
+        import os
+        import shutil
+        import sys
+        import tempfile
+        from unittest import mock
+        from tests.test_roadmap import MARKERS
+        from tests.test_roadmap_run import FAKE, killpg
+        from pmtool import squad_runtime
+        tmp = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, tmp, True)
+        os.makedirs(os.path.join(tmp, "bin"))
+        fake = os.path.join(tmp, "bin", "claude")
+        with open(FAKE) as src, open(fake, "w") as dst:
+            dst.write("#!%s\n" % sys.executable + src.read().split("\n", 1)[1])
+        os.chmod(fake, 0o755)
+        env = mock.patch.dict(os.environ, {"PM_HOME": os.path.join(tmp, "home"), "PM_CLAUDE_BIN": fake,
+                                           "FAKE_OWNER_MODE": "", "FAKE_OWNER_DELAY": "1"})
+        env.start()
+        cls.addClassCleanup(env.stop)
+        for k in MARKERS:
+            os.environ.pop(k, None)
+
+        def kill_runs():
+            for pid, proc in list(squad_runtime._CHILDREN.items()):
+                if proc.poll() is None:
+                    killpg(pid)
+                proc.wait(timeout=10)
+                squad_runtime._CHILDREN.pop(pid, None)
+        cls.addClassCleanup(kill_runs)
 
     def conn(self):
         from pmtool import db
@@ -224,6 +259,24 @@ class TestDialogueInChrome(RoadmapChrome):
         # This server may have no run to start (before roadmap-owner-run):
         # the page says so instead of failing.
         b.wait("!document.querySelector('.rm-unavailable').hidden || !document.getElementById('rm-retry')", 5)
+
+
+class TestOwnerRunInChrome(RoadmapChrome):
+    VISION = False
+
+    def test_plan_future_sprints_runs_the_owner(self):
+        """With the owner run's route (roadmap-owner-run) and its fake:
+        "Plan future sprints" starts it, the page shows it working, then
+        its goals and reply arrive with the poll."""
+        from pmtool import roadmap as rm
+        rm.set_vision(self.conn(), PROJECT, "Phones first, then offline.", by=rm.YOU)
+        b = self.load()
+        self.click("#rm-plan")
+        b.wait("document.querySelectorAll('.rm-group[data-group=proposed] .rm-item').length >= 2", 30)
+        b.wait("[...document.querySelectorAll('#rm-dialogue .rm-msg[data-author=owner]')].length >= 1", 30)
+        self.assertTrue(all(i["proposed_by"] == "owner" for i in self.roadmap()["items"]))
+        b.wait("!document.querySelector('#rm-run .rm-run-status')", 30)  # idle again
+        b.shot("roadmap-owner-ran-1440")
 
 
 class TestReviewInChrome(RoadmapChrome):
