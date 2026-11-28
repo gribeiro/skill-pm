@@ -121,5 +121,55 @@ def serve_then_migrate():
         b.cleanup()
 
 
+def install_relative_home():
+    b = lib.InstallBox()
+    try:
+        show("install.sh with HOME=home (relative, cwd = the temp root)",
+             b.run(home="home", cwd=b.tmp))
+        for h in lib.TARGETS:
+            t = b.target(h)
+            print("%-12s link %-40s resolves: %s" % (
+                h, os.readlink(t) if os.path.islink(t) else "-",
+                os.path.exists(t)))
+        print("stubs refused:", b.refused())
+    finally:
+        b.cleanup()
+
+
+def count_commands():
+    b = lib.Box()
+    try:
+        argvs = lib.command_argvs(b)
+        print(len(argvs), "leaf commands, e.g.", argvs[:5])
+    finally:
+        b.cleanup()
+
+
+class _Tee:
+    def __init__(self, *fs):
+        self.fs = fs
+
+    def write(self, s):
+        for f in self.fs:
+            f.write(s)
+
+    def flush(self):
+        for f in self.fs:
+            f.flush()
+
+
 if __name__ == "__main__":
-    globals()[sys.argv[1]]()
+    name = sys.argv[1]
+    logs = os.path.join(lib.ROOT, "docs", "qa", "sprint-15",
+                        "standalone-logs")
+    os.makedirs(logs, exist_ok=True)
+    with open(os.path.join(logs, name + ".txt"), "w") as f:
+        sys.stdout = _Tee(sys.__stdout__, f)
+        print("# s15_standalone_probe.py %s (temp HOME; main %s)\n" % (
+            name, os.popen("git -C %s rev-parse --short main" % lib.ROOT)
+            .read().strip()))
+        try:
+            globals()[name]()
+        finally:
+            sys.stdout.flush()
+            sys.stdout = sys.__stdout__

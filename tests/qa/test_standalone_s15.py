@@ -1223,6 +1223,19 @@ class PmOnlyGate(RoleCase):
                                                        "S1"])
         self.assertFalse(refused(err))
 
+    def test_successor_by_copied_pid_is_the_documented_limit(self):
+        """docs/hosts.md: a new Claude Code session id with the holder's
+        CLAUDE_PID is its successor. pm pm status --json shows the PM's
+        pid, so another session can copy it and take an active PM's role
+        without --force (recorded as a limit; triaged)."""
+        self.run_as({}, ["pm", "release"])
+        pm = lib.claude(lib.sid("cpm"), pid=os.getpid())
+        self.assertTrue(self.claim(pm)[1]["won"])
+        pid = self.status(lib.claude(lib.sid("o")))["pm"]["pid"]
+        self.assertEqual(pid, os.getpid())
+        code, r = self.claim(lib.claude(lib.sid("thief"), pid=pid))
+        self.assertEqual((r["won"], r["how"]), (True, "successor"))
+
     @unittest.expectedFailure  # BUG_PM_HOSTS
     def test_pm_hosts_0_does_not_open_the_gate_on_the_default_home(self):
         """On the default home (HOME only, as on the real database) hosts

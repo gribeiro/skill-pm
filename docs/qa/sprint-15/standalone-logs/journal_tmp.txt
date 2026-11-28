@@ -1,0 +1,23 @@
+# s15_standalone_probe.py journal_tmp (temp HOME; main 72e1335)
+
+== kill in first journal write -> -9
+
+['.migration.lock', 'migration.json.tmp-64851']
+== status -> 0
+Data: ~/.claude/pm (in the old home inside Claude Code's folder; a migration is available)
+  database: ~/.claude/pm/pm.db
+  chosen because: the old home holds the database (not migrated yet)
+Migration available to ~/.servicepm: stop `pm serve`, squad leads and workers, then run `pm home migrate --dry-run` and `pm home migrate`.
+pm runs from: /Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s15-standalone
+
+== migrate again -> 2
+pm: error: not migrating: the destination /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-nek0n17u/user/.servicepm is not empty ([masked]): pick an empty folder with --to PATH
+
+== task list -> 0
+[P1] t0  Task 0  (pm; backlog)
+[P1] t1  Task 1  (pm; backlog)
+[P1] t2  Task 2  (pm; backlog)
+[P1] t3  Task 3  (pm; backlog)
+[P1] t4  Task 4  (pm; backlog)
+[P1] t5  Task 5  (pm; backlog)
+
