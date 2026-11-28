@@ -20,3 +20,5 @@
 - Knowledge page: Markdown tables show as real tables (text cells only,
   scrolling sideways on a narrow screen), and `**bold**` can run over a
   line break.
+- `pm task lint`'s summary line names what the flagged tasks need: a done
+  definition or blanks, a spike's `Deliverable:` line, or both.

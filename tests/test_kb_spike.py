@@ -132,6 +132,20 @@ class TestParsing(SpikeCase):
                 "Do it. Done when it works.")
         self.assertEqual(self.j(*self.P, "task", "lint", "plain")["tasks"][0]
                          ["problems"], [])
+        # Only the Deliverable line missing: the summary says that, not "a
+        # done definition or blanks".
+        self.ok(*self.P, "task", "add", "nodel", "No deliverable", "--label",
+                "spike", "--detail", "Answer it.\n\n## Done when\n\n- written")
+        rc, out, _ = self.run_pm(*self.P, "task", "lint", "nodel", "plain")
+        self.assertEqual(rc, 1)
+        self.assertEqual(out.splitlines()[-1],
+                         "1 of 2 tasks needs a 'Deliverable: path/to/doc.md' "
+                         "line (pm task update SLUG --detail ...)")
+        rc, out, _ = self.run_pm(*self.P, "task", "lint", "nodel", "raw")
+        self.assertEqual(out.splitlines()[-1],
+                         "2 of 2 tasks need a done definition or blanks filled"
+                         " in or a 'Deliverable: path/to/doc.md' line (pm task"
+                         " update SLUG --detail ...)")
 
 
 class TestMerge(SpikeCase):
