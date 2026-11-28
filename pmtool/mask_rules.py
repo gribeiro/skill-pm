@@ -19,7 +19,8 @@ QA's Sprint 11 attack on the masking:
   value="v"``, and inside escaped JSON) whose value is a secret
   (:func:`assigned_secret`; every value read by one reader,
   :class:`Values`: a quoted value runs to its closing quote, an unquoted
-  one to the next blank, any length), and two private-key body lines alone (``sed -n
+  one to the next blank, any length), ``curl -uUSER:PW``, ``mysql
+  -pPW``, and two private-key body lines alone (``sed -n
   4,5p key.pem``). ``tests/test_mask_grammar.py`` enumerates the forms.
 * :func:`normalised`: the text as the rules see it a second time, with
   invisible characters (:func:`invisible`: format characters, Unicode's
@@ -238,10 +239,15 @@ XML_ATTR = re.compile(r"(?i)\b(?:name|key|id|property)[ \t]{0,4}=[ \t]{0,4}"
 # name<TAB>value (a tab-separated line: config dumps, spreadsheets)
 KV_TAB = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])" + _NAME + _NAME_QUOTE +
                     r" *\t[ \t]*" + _ANY_VALUE)
-# curl -u user:password, --user user:password (also --proxy-user)
-CURL_USER = re.compile(r"(?<![A-Za-z0-9_.\-])(?:-u|--user|--proxy-user)"
-                       r"(?:[ \t]+|=)[\"']?"
+# curl -u user:password, -uuser:password (curl takes it joined), --user
+# user:password (also --proxy-user)
+CURL_USER = re.compile(r"(?<![A-Za-z0-9_.\-])(?:-u(?:[ \t]+|=)?|"
+                       r"--(?:proxy-)?user(?:[ \t]+|=))[\"']?"
                        r"[^\s:\"'@]{1,256}:(?P<v>)")
+# mysql -pPASSWORD (joined, as mysql and sshpass take it), docker login
+# -p PASSWORD: '-p' is not a secret's name (pm -p PROJECT, ssh -p PORT),
+# so the value also needs upper and lower case and a digit
+SHORT_P = re.compile(r"(?<![A-Za-z0-9_.\-])-p[ \t]*(?P<v>)(?=[^\s\-])")
 # A ~/.netrc entry: machine h login u password p (on one line or several)
 NETRC = re.compile(r"(?i)\blogin[ \t]+\S+\s+"
                    r"(?:account[ \t]+\S+\s+)?"
@@ -526,8 +532,8 @@ def _assigned(rxs, t):
             after = m.groupdict().get("after") or ""
             # judged as it reads: an invisible character inside a date or
             # a dotted name doesn't make it random
-            if any(assigned_secret(after, normalised_text(v))
-                   for v in span[3]):
+            if any(assigned_secret(after, normalised_text(v)) and
+                   (rx is not SHORT_P or _mixed(v)) for v in span[3]):
                 out.append(span[:2] + ("password",))
                 pos = max(pos, span[1])
             else:
@@ -561,6 +567,7 @@ def extra(t):
         ((XML_ELEM, XML_ATTR) if "<" in t else ()) + \
         ((KV_TAB,) if "\t" in t else ()) + \
         ((CURL_USER,) if "-u" in t else ()) + \
+        ((SHORT_P,) if "-p" in t else ()) + \
         ((NETRC,) if "ogin" in t.lower() else ())
     if rxs:
         out += _assigned(rxs, t)

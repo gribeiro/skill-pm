@@ -124,5 +124,31 @@ class LongValues(AgentPm):
                                       [v[-24:]], "notes"), [])
 
 
+# ---------------------------------------- qa-bug-curl-u-joined-password
+
+class JoinedFlags(AgentPm):
+    """qa-bug-curl-u-joined-password-kept: curl -uUSER:PASSWORD; also
+    mysql/sshpass -pPASSWORD and docker login -p PASSWORD."""
+
+    def test_qa_step(self):
+        v = rand("s14-curl-joined", 24)
+        masked_in_both(self, "curl -uadmin:" + v, [v])
+        self.assertEqual(self.planted("curl -uadmin:" + v, [v]), [])
+
+    def test_p_flags(self):
+        v = rand("s14-p-joined", 24)
+        for text in ("mysql -uroot -p" + v + " app",
+                     "sshpass -p" + v + " ssh h",
+                     "docker login -u me -p " + v + " registry"):
+            masked_in_both(self, text, [v])
+
+    def test_ordinary_flags_kept(self):
+        for text in ("ssh -p2222 host", "docker run -p 8080:80 img",
+                     "mkdir -p /run/secrets/db", "git add -p",
+                     "pytest -pno:cacheprovider", "curl -u admin: https://x",
+                     "python -m pytest -p pytest_cov"):
+            self.assertEqual(text_mask.mask_text(text), text)
+
+
 if __name__ == "__main__":
     unittest.main()
