@@ -1558,10 +1558,25 @@ def _check_task_sprint(conn, project, sprint):
     return s["name"]
 
 
+class ResolvedSprint(str):
+    """A sprint name already looked up (:func:`resolve_sprint`): passed as
+    a ``sprint`` selector, :func:`sprint_scope` takes it as is."""
+
+
+def resolve_sprint(conn, project, sprint=None):
+    """``sprint`` as a selector that needs no more lookups: ``"*"`` for
+    all tasks, else a :class:`ResolvedSprint` (one read, here), so a
+    caller that hands one selector to several readers looks it up once."""
+    name = sprint_scope(conn, project, sprint)
+    return "*" if name is None else ResolvedSprint(name)
+
+
 def sprint_scope(conn, project, sprint=None):
     """The sprint name a ``sprint`` selector means, or None for all tasks."""
     if sprint == "*":
         return None
+    if isinstance(sprint, ResolvedSprint):
+        return str(sprint)
     if sprint is None:
         s = active_sprint(conn, project)
         return s["name"] if s else None
@@ -1745,6 +1760,7 @@ def _retro(conn, project, sprint, tasks):
     # not just the events since the sprint started.
     history = status_history(conn, task_ids=[t["id"] for t in tasks])
     from pmtool import runs  # runs imports db
+    by_task = runs.runs_by_task(conn, project, [t["id"] for t in tasks])
     done, carried, rework, blocked, cycles = [], [], [], [], []
     duplicates = []  # done as a duplicate (v8): closed, but not delivered
     for t in tasks:
@@ -1752,7 +1768,7 @@ def _retro(conn, project, sprint, tasks):
             duplicates.append(t["slug"])
             continue
         # Same rule as pm stats: more than one worker run is rework.
-        if runs.summary(conn, project, t["slug"])["rework"] > 0:
+        if runs._summary(by_task.get(t["id"], []))["rework"] > 0:
             rework.append(t["slug"])
         evs = events[t["id"]]
         (done if t["status"] == "done" else carried).append(t["slug"])

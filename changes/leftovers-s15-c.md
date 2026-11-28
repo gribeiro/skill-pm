@@ -23,3 +23,6 @@
 - `pm task lint`'s summary line names what the flagged tasks need: a done
   definition or blanks, a spike's `Deliverable:` line, or both.
 - Squads page summary: "1 needs you" (was "1 need you").
+- `pm stats` and the sprint retro read every task's runs in one query
+  instead of two per task, and `/api/squads?sprint=` looks its sprint up
+  once instead of three times.
