@@ -1052,11 +1052,13 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
     else:
         nxt = ""
     undo_m = _latest(msgs, "undo")
-    if phase in ("done", "sent", "closed") and (goal or plan) and \
-            req["status"] != "declined":
+    withdrawn = bool(undo_m and undo_m["data"].get("withdrawn"))
+    if phase in ("done", "sent", "closed") and (goal or plan) and (
+            req["status"] != "declined" or withdrawn):
         nxt = request_goal.next_text(goal, plan,
                                      undo_m["data"] if undo_m else None,
-                                     request_goal.undone_after_plan(msgs))
+                                     request_goal.undone_after_plan(msgs),
+                                     closed=req["status"] == "declined")
     n_tasks = sum(1 for t in tasks if t["exists"])
     waiting = None
     if phase not in ("running", "waiting") and \

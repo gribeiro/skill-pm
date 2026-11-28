@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from pmtool import assistant, db, request_goal, requests_store as rs
+from tests import test_board_leftovers_4 as leftovers_4
 from tests.test_request_assistant import CLICase
 
 
@@ -165,6 +166,53 @@ class GoalCloseSprintNoTasks(GoalCase):
         self.assertEqual(code, 2, out)
         self.assertIn("(c1, tied to it, is in another sprint)", err)
         self.unchanged(rid)
+
+
+class GoalWithdrawWording(GoalCase):
+    """qa-bug-goal-withdraw-wording: a goal withdrawn before the PM said
+    anything says it was withdrawn, and the feed words it so."""
+
+    def feed(self, rid):
+        evs = self.conn().execute(
+            "SELECT id, kind, data FROM events WHERE kind LIKE 'request_%'"
+            " AND json_extract(data, '$.request') = ? ORDER BY id",
+            (rid,)).fetchall()
+        rows = leftovers_4.run_feed([
+            leftovers_4.ev(i, k, json.loads(d)) for i, k, d in evs])
+        return [r[2] for r in rows if r[1]]
+
+    def test_withdrawn_before_the_pm_replied(self):
+        rid = self.goal("G")
+        assistant.undo(self.conn(), "demo", rid)
+        v = self.pj("request", "show", str(rid))
+        self.assertEqual((v["request"]["status"], v["label"], v["pm_waiting"]),
+                         ("declined", "Withdrawn", None))
+        self.assertEqual(v["next"], request_goal.WITHDRAWN_CLOSED)
+        self.assertNotIn("next check", v["next"])
+        if leftovers_4.NODE:
+            said = self.feed(rid)
+            self.assertIn("You withdrew the goal of request %d" % rid, said)
+            self.assertFalse([s for s in said if "undid the tasks" in s
+                              or "closed" in s], said)
+
+    def test_withdrawn_after_an_ack_still_tells_the_pm(self):
+        rid = self.goal("G")
+        self.ok(*self.P, "request", "ack", str(rid))
+        assistant.undo(self.conn(), "demo", rid)
+        v = self.pj("request", "show", str(rid))
+        self.assertEqual(v["next"], request_goal.WITHDRAWN_NEXT)
+        self.assertIsNotNone(v["pm_waiting"])
+
+    def test_an_old_withdrawal_reads_as_one_too(self):
+        # Written before "withdrawn" came first in the message.
+        rows = leftovers_4.run_feed([leftovers_4.ev(
+            1, "request_message", {"request": 3, "author": "you",
+                                   "message": 1, "preview":
+                                   '{"kind": "undo", "removed": [], "kept": '
+                                   '[], "withdrawn": "G"}'})]) \
+            if leftovers_4.NODE else []
+        if rows:
+            self.assertEqual(rows[0][2], "You withdrew the goal of request 3")
 
 
 if __name__ == "__main__":

@@ -57,6 +57,9 @@ NEXT = ("The PM plans it on its next check: a new sprint with its tasks, "
         "filed.")
 WITHDRAWN_NEXT = ("You withdrew it; the PM sees that on its next check and "
                   "plans nothing for it.")
+# Withdrawn before the PM said anything: closed, nothing waits on the PM.
+WITHDRAWN_CLOSED = ("You withdrew it before the PM planned it, so nothing "
+                    "was planned. Ask again if you change your mind.")
 UNDONE_DELETED = ("You undid the plan, and %s, made for it and left "
                   "empty, was deleted. The request waits on the PM again.")
 UNDONE_KEPT = ("You undid the plan and its tasks were removed; %s stays (it "
@@ -309,12 +312,14 @@ def label(phase, req, goal, plan, msgs):
     return None
 
 
-def next_text(goal, plan, undo=None, undone=False):
+def next_text(goal, plan, undo=None, undone=False, closed=False):
     """The request's next line. ``undo``: the latest Undo's data;
-    ``undone``: it came after the plan (:func:`undone_after_plan`)."""
+    ``undone``: it came after the plan (:func:`undone_after_plan`);
+    ``closed``: the request is declined (a goal withdrawn before the PM
+    said anything is closed at once, :func:`withdraw`)."""
     from pmtool.sprint_label import sprint_label
     if (undo or {}).get("withdrawn"):
-        return WITHDRAWN_NEXT
+        return WITHDRAWN_CLOSED if closed else WITHDRAWN_NEXT
     if plan and (undo or {}).get("sprint_deleted") == plan.get("sprint"):
         return UNDONE_DELETED % sprint_label(plan["sprint"], lower=True)
     if plan and undone and not (undo or {}).get("kept"):
@@ -340,10 +345,15 @@ def withdraw(conn, project, req, goal, msgs, say):
     no word from the PM yet it is simply withdrawn (``declined``, no longer
     waiting); once the PM has replied it stays open, so the PM hears of it
     (``waiting_reason``: the user withdrew the goal)."""
-    out = {"removed": [], "kept": [], "withdrawn": goal["title"]}
+    # "withdrawn" first: the event's preview shows it, so the Activity feed
+    # words the row as a withdrawal (static/feed-rows.js).
+    out = {"withdrawn": goal["title"], "removed": [], "kept": []}
     say(conn, project, req["id"], "you", dict({"kind": "undo"}, **out))
     if not any(m["author"] == "pm" for m in msgs):
-        rs.update_request(conn, project, req["id"], status="declined")
+        # Its request_update carries withdrawn: the feed's row is the
+        # withdrawal above, not a second "Request N closed".
+        rs.update_request(conn, project, req["id"], status="declined",
+                          extra={"withdrawn": True})
     return out
 
 
