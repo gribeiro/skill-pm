@@ -86,6 +86,8 @@ PM_ONLY_ARGV = {
         ("route", "rule", "update", "1", "--model", "fast"),
         ("route", "rule", "remove", "1"),
         ("route", "rule", "move", "1", "--down")],
+    "pmtool.roadmap_cli.cmd_planned": [("roadmap", "planned", "1",
+                                        "--sprint", "Sprint 2")],
 }
 
 # What a session that isn't the PM still does as a worker or observer
