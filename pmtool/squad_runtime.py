@@ -826,6 +826,8 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=()):
     from pmtool import worker_runtime
     wrap = [sys.executable, "-I", worker_runtime.WRAP, exit_file, "-", "--",
             resolved] + argv[1:]
+    # The squad this lead may merge into (pmtool/pm_gate.py, docs/hosts.md).
+    env["PM_SQUAD"] = sq["name"]
     pid = _spawn(wrap, cwd, log, err, env)
     ts = db.now()
     runs.append({"kind": kind, "pid": pid, "started": ts,

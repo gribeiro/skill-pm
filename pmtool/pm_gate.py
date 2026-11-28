@@ -1,0 +1,203 @@
+"""The PM-only commands, in one table the dispatcher consults
+(``cli._main`` calls :func:`check` before every command; design in
+``docs/hosts.md``, "Who may run what").
+
+:data:`PM_ONLY` maps a command's handler (``module.function``, so it holds
+whatever builds the parser) to a rule: who besides the PM session may run
+it. :func:`check` also records the host session's heartbeat
+(:func:`pmtool.hosts.touch`) and prints a demotion notice the session
+hasn't seen. It never refuses the user (no agent marker), and with hosts
+off (:func:`pmtool.hosts.active`: a test or temp database) it does
+nothing at all.
+
+``--force-pm`` (:func:`take_force_flag`, stripped from argv before the
+parser sees it) lets a host session that is not the PM run a PM-only
+command anyway, when the user's instruction allows it; it is logged
+(``pm_force``). It does nothing for pm's own agents (leads, workers, the
+request assistant): no user is there to allow it. Standard library only.
+"""
+
+from pmtool import hosts
+
+FORCE_FLAG = "--force-pm"
+
+PM = "pm"                  # the PM session only
+PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
+MERGE = "merge"            # leads: only --into squad/<their squad>
+
+# handler -> (rule, the command as people type it, only when ...)
+PM_ONLY = {
+    "pmtool.cli.cmd_merge": (MERGE, "pm merge", None),
+    "pmtool.squad_merge.cmd_integrate": (PM, "pm squad integrate", None),
+    "pmtool.cli.cmd_sprint_start": (PM, "pm sprint start", None),
+    "pmtool.sprint_update_cli.cmd_sprint_close": (PM, "pm sprint close",
+                                                None),
+    "pmtool.squad_runtime.cmd_launch": (PM, "pm squad launch", None),
+    "pmtool.squad_runtime.cmd_resume": (PM, "pm squad resume", None),
+    "pmtool.squad_runtime.cmd_stop": (PM, "pm squad stop", None),
+    "pmtool.request_cli.cmd_reply": (PM, "pm request reply", None),
+    "pmtool.request_cli.cmd_ack": (PM, "pm request ack", None),
+    "pmtool.request_cli.cmd_close": (PM, "pm request close", None),
+    "pmtool.runs_cli.cmd_run_start": (PM_OR_LEAD, "pm run start", None),
+    "pmtool.runs_cli.cmd_run_finish": (PM_OR_LEAD, "pm run finish", None),
+    "pmtool.worker_runtime.cmd_launch": (PM_OR_LEAD, "pm worker launch",
+                                         None),
+    "pmtool.worker_runtime.cmd_stop": (PM_OR_LEAD, "pm worker stop", None),
+    "pmtool.cli.cmd_recover": (PM_OR_LEAD, "pm recover --apply", "apply"),
+}
+
+# Commands that never touch the database for the heartbeat: `pm home`
+# must run while a home migration is unfinished.
+NO_HEARTBEAT = ("pmtool.home_cli.",)
+
+
+class Refused(ValueError):
+    """A PM-only command refused for this session (exit 2, as any
+    ValueError)."""
+
+
+def take_force_flag(argv):
+    """``(argv without --force-pm, given)``: only tokens before a ``--``
+    separator count, so a text argument after one is left alone."""
+    out, given, literal = [], False, False
+    for a in argv:
+        if not literal and a == "--":
+            literal = True
+        elif not literal and a == FORCE_FLAG:
+            given = True
+            continue
+        out.append(a)
+    return out, given
+
+
+def handler_name(func):
+    return "%s.%s" % (getattr(func, "__module__", "?"),
+                      getattr(func, "__name__", "?"))
+
+
+def rule_for(args):
+    """``(rule, command)`` when ``args`` is a PM-only command as given
+    (a dry run, or ``pm recover`` without ``--apply``, is not), else
+    None."""
+    spec = PM_ONLY.get(handler_name(getattr(args, "func", None)))
+    if spec is None:
+        return None
+    rule, command, only_when = spec
+    if getattr(args, "dry_run", False):
+        return None
+    if only_when and not getattr(args, only_when, False):
+        return None
+    return rule, command
+
+
+def _project(ctx):
+    try:
+        return ctx.project
+    except Exception:
+        return None
+
+
+def check(ctx, args, force=False, environ=None):
+    """Before a command runs: the heartbeat, a demotion notice, and the
+    PM-only gate. Raises :class:`Refused`; anything else that goes wrong
+    here lets the command run (it must not stop work)."""
+    rule = rule_for(args)
+    if force and rule is None:
+        raise Refused("%s only applies to PM-only commands (pm merge, pm "
+                      "sprint start/close, pm squad launch/resume/stop, pm "
+                      "request reply/ack/close, pm run start/finish, pm "
+                      "worker launch/stop, pm recover --apply, pm squad "
+                      "integrate)" % FORCE_FLAG)
+    if not hosts.active(environ):
+        return None
+    actor = hosts.detect(environ)
+    if actor["role"] == "user":
+        return None  # the user is never recorded, never refused
+    try:
+        return _check(ctx, args, rule, actor, force)
+    except Refused:
+        raise
+    except Exception as e:  # a broken gate must not stop work
+        hosts.warn("couldn't check the PM role (%s: %s); running the command"
+                   " anyway" % (type(e).__name__, e))
+        return None
+
+
+def _check(ctx, args, rule, actor, force):
+    name = handler_name(getattr(args, "func", None))
+    if actor["role"] == "host" and not name.startswith(NO_HEARTBEAT):
+        project = _project(ctx)
+        if project:
+            notice = hosts.touch(ctx.conn, project, actor)
+            if notice:
+                hosts.warn(hosts.fmt_notice(project, notice))
+    if rule is None:
+        return None
+    rule, command = rule
+    if actor["role"] != "host":
+        return _delegate(args, rule, command, actor)
+    project = _project(ctx)
+    if not project or ctx.conn.execute(
+            "SELECT 1 FROM projects WHERE name = ?",
+            (project,)).fetchone() is None:
+        return None  # nothing to coordinate (the command reports it)
+    role = hosts.get_role(ctx.conn, project)
+    if role and role["host"] == actor["host"] and \
+            role["session"] == actor["session"]:
+        return "pm"
+    if not actor["session"]:
+        if role is None:
+            return None  # anonymous, and nobody is the PM: as before
+        reason = ("this %s session has no session id (%s is not set), so "
+                  "it can't be the PM" % (hosts.LABELS[actor["host"]],
+                                          hosts.SESSION_ENVS[actor["host"]]))
+    else:
+        res = hosts.claim(ctx.conn, project, actor, implicit=True)
+        if res["won"]:
+            hosts.warn("this session is now the PM of %s (%s)%s" % (
+                project, hosts._HOW.get(res["how"], res["how"]),
+                "; %s is no longer the PM" % hosts.label(
+                    res["replaced"]["host"], res["replaced"]["session"])
+                if res["replaced"] else ""))
+            return "claimed"
+        role = res["pm"] or role
+        reason = res["reason"]
+    if force:
+        hosts.log_forced(ctx.conn, project, actor, command, role)
+        hosts.warn("%s: running it although this session is not the PM "
+                   "(%s; logged)" % (FORCE_FLAG, reason))
+        return "forced"
+    raise Refused(
+        "`%s` is for the PM of %s, and this session is not the PM: %s. Work "
+        "as a worker or observer (read state, comment, file triage), or tell"
+        " the user; `pm pm status` shows who is the PM. The user can change "
+        "it (Settings > Project > Preferred PM, or `pm pm release` in a "
+        "terminal). If the user told you to run this anyway, add %s (it is "
+        "logged)." % (command, project, reason, FORCE_FLAG))
+
+
+def _delegate(args, rule, command, actor):
+    """A process pm started: a lead may run its squad's share, nobody
+    else (no --force-pm: no user is there to allow it)."""
+    who = {"lead": "a squad lead", "worker": "a pm worker run",
+           "assistant": "the request assistant"}[actor["role"]]
+    if actor["role"] == "lead":
+        if rule == PM_OR_LEAD:
+            return "lead"
+        if rule == MERGE:
+            into = getattr(args, "into", None) or ""
+            mine = actor.get("squad")
+            if into.startswith("squad/") and not getattr(args, "prepare",
+                                                         False) and \
+                    (mine is None or into == "squad/" + mine):
+                return "lead"
+            if into.startswith("squad/") and mine:
+                raise Refused("`pm merge --into %s` is refused: this squad "
+                              "lead merges only into squad/%s" % (into, mine))
+            raise Refused("`pm merge` into the base branch is for the PM: "
+                          "%s merges with `pm merge SLUG --into squad/NAME`"
+                          " and the supervisor integrates" % who)
+    raise Refused("`%s` is for the PM, and this is %s: report to the PM "
+                  "instead (a comment on the task, or an escalation task)"
+                  % (command, who))
+

@@ -548,6 +548,33 @@ MIGRATIONS = [
     """
     CREATE INDEX IF NOT EXISTS idx_events_kind ON events(project, kind, id);
     """,
+    # v14: connected host sessions and the PM role (host-presence-pm-role;
+    # docs/hosts.md). host_sessions: one row per host session that ran pm
+    # in a project (heartbeat, at most once a minute); pm_roles: who is
+    # the PM of a project. The preferred PM is a project pref
+    # (hosts.preferred_pm), so projects is unchanged. Additive only and
+    # idempotent: existing rows are untouched, and with no role row the
+    # first eligible session claims the role (docs/hosts.md).
+    """
+    CREATE TABLE IF NOT EXISTS host_sessions (
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        host TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        pid INTEGER,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        demoted_at TEXT,
+        PRIMARY KEY (project, host, session_id)
+    );
+    CREATE TABLE IF NOT EXISTS pm_roles (
+        project TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE,
+        host TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        pid INTEGER,
+        since TEXT NOT NULL,
+        how TEXT NOT NULL
+    );
+    """,
 ]
 
 

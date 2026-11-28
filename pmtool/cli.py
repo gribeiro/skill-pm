@@ -1185,7 +1185,22 @@ def cmd_status(ctx, args):
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
     _add_knowledge(ctx, data, data["exists"], lines)
+    _add_pm_role(ctx, data, data["exists"], lines)
     return data, "\n".join(lines)
+
+
+def _add_pm_role(ctx, data, exists, lines):
+    """``pm_role`` (pmtool.hosts.status: who is the PM, the preferred
+    host, the connected sessions; None when hosts are off or the project
+    is new) and its line (docs/hosts.md)."""
+    from pmtool import hosts
+    data["pm_role"] = None
+    if exists and hosts.active():
+        try:
+            data["pm_role"] = hosts.status(ctx.conn, ctx.project)
+        except sqlite3.Error:
+            return
+        lines.append(hosts.fmt_line(data["pm_role"]))
 
 
 def _add_knowledge(ctx, data, exists, lines):
@@ -1319,6 +1334,7 @@ def cmd_orient(ctx, args):
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
     _add_knowledge(ctx, data["project"], proj is not None, lines)
+    _add_pm_role(ctx, data["project"], proj is not None, lines)
     return data, "\n".join(lines)
 
 
@@ -2015,7 +2031,9 @@ def main(argv=None):
 
 
 def _main(argv, plugins=True):
+    from pmtool import pm_gate  # the PM-only commands (docs/hosts.md)
     as_json = "--json" in argv
+    argv, force_pm = pm_gate.take_force_flag(argv)
     try:
         parser = build_parser(argv, plugins=plugins)
         args = parser.parse_args(argv)
@@ -2025,6 +2043,7 @@ def _main(argv, plugins=True):
         return e.code if isinstance(e.code, int) else 0
     ctx = Context(args)
     try:
+        pm_gate.check(ctx, args, force=force_pm)
         data, text = args.func(ctx, args)
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
