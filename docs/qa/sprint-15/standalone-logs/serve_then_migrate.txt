@@ -1,0 +1,16 @@
+# s15_standalone_probe.py serve_then_migrate (temp HOME; main 72e1335)
+
+serve said: pm: serving the local board at http://127.0.0.1:60412/ (Ctrl-C to stop)
+/user/.claude/pm ['pm.db', 'state.json']
+serve.json: None pid 64950
+== migrate while serving -> 0
+Locked /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-y4y7wcbc/user/.claude/pm/pm.db; journal at /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-y4y7wcbc/user/.servicepm/migration.json.
+Copied and verified the database (27 tables, 22 rows).
+Copied 1 entries (122 bytes); left 1 behind.
+Rewrote stored paths: 0 in the database, 0 state files.
+Froze /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-y4y7wcbc/user/.claude/pm/pm.db: writes to it now fail with a message naming the new database.
+Done: pm now uses ~/.servicepm/pm.db.
+The old home ~/.claude/pm is left as it was, with moved.json pointing here; its database refuses writes. To undo: `pm home migrate --rollback`.
+
+serve alive after: True
+

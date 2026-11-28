@@ -60,6 +60,7 @@ with a reminder; then it fails and its last text is shown. Standard
 library only.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -70,7 +71,7 @@ import time
 import uuid
 
 from pmtool import db, gitlinks, prefs, requests_store as rs
-from pmtool import request_goal, request_waiting
+from pmtool import request_goal, request_waiting, state_file
 from pmtool import squad_runtime as sr
 from pmtool import text_mask, transcript_mask
 from pmtool import worker_runtime as wr
@@ -214,20 +215,54 @@ def _dir(project):
 
 
 def read_state(project, rid):
-    try:
-        with open(os.path.join(_dir(project), "%d.json" % rid)) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    """The request's state file, or ``{}``. Only the final file is read
+    (never a writer's temp file); a miss or a torn read is tried once
+    more, as a writer on a filesystem without an atomic rename may be
+    mid-way, before it counts as no state."""
+    return state_file.read_json(os.path.join(_dir(project), "%d.json" % rid))
 
 
 def write_state(project, rid, data):
-    path = os.path.join(_dir(project), "%d.json" % rid)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-    os.replace(path + ".tmp", path)
+    """Write the request's state file: a temp file with a name of its own
+    in the same folder, then ``os.replace``, so writers in other
+    processes or threads (``pm request show``, the runner, the board
+    server) never move each other's temp file away, and a reader sees
+    the old file or the new one."""
+    state_file.write_json(os.path.join(_dir(project), "%d.json" % rid), data)
+
+
+_HELD = threading.local()  # the (project, rid) state locks this thread holds
+
+
+@contextlib.contextmanager
+def _state_lock(project, rid):
+    """An ``flock`` on the request's state file, for a read-change-write
+    of it that another process (the board server, a ``pm request``
+    command) may run at the same time. Re-entrant within a thread (a
+    reconcile that resumes the run spawns under the lock it holds; a
+    second ``flock`` on a new descriptor would wait for itself). Nothing
+    where ``fcntl`` is missing."""
+    held = getattr(_HELD, "keys", None)
+    if held is None:
+        held = _HELD.keys = set()
+    key = (project, rid)
+    if key in held:
+        yield
+        return
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - not on macOS or Linux
+        yield
+        return
+    os.makedirs(_dir(project), exist_ok=True)
+    with open(os.path.join(_dir(project), "%d.lock" % rid), "a") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        held.add(key)
+        try:
+            yield
+        finally:
+            held.discard(key)
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 def _last_run(st):
@@ -424,6 +459,7 @@ def record_questions(conn, project, rid, data):
     return {"message": m["id"], "round": n + 1}
 
 
+@db.atomic  # task_slugs is read, extended and written back
 def record_result(conn, project, rid, data):
     req = rs.get_request(conn, project, rid)
     res = clean_result(conn, project, req, data)
@@ -478,7 +514,16 @@ def _fail(conn, project, rid, reason, text="", detail=""):
 
 def _spawn(conn, project, rid, kind, prompt, sid, resume, hint, db_path):
     """Start one run (``start``/``retry``: a new session; ``answers``/
-    ``nudge``: ``--resume`` of the stored one). Failures are recorded."""
+    ``nudge``: ``--resume`` of the stored one). Failures are recorded.
+    The state is read, changed and written under its lock, so a run
+    another process adds at the same time isn't lost."""
+    with _state_lock(project, rid):
+        _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
+                      db_path)
+
+
+def _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
+                  db_path):
     cfg = settings(conn, project)
     st = read_state(project, rid)
     log, err = _log_paths(project, rid, sid)
@@ -659,56 +704,66 @@ def total_cost(st):
 
 
 def reconcile(conn, project, rid, hint=None, db_path=None):
-    """Notice that the request's run ended and record how. Idempotent."""
-    with _LOCK:
-        req = rs.get_request(conn, project, rid)
-        st = read_state(project, rid)
-        run = _last_run(st)
-        if not run or run.get("done"):
-            return
-        if _running(run):
-            return
-        ex = _exit_info(run)
-        code = ex.get("returncode")
-        summary, _ = _segment(run)
-        run.update(done=True, ended=ex.get("ended") or db.now(), exit=code,
-                   signal=ex.get("signal"), stop=sr.stop_reason(summary))
-        cost, _ = total_cost(st)
-        write_state(project, rid, st)
-        msgs = [m for m in _messages(conn, project, rid)
-                if m["id"] > run.get("mark", 0)]
-        outcome = [m for m in msgs if m["kind"] in OUTCOMES]
-        if cost is not None:
-            rs.update_request(conn, project, rid, cost_usd=cost)
-        if outcome:
-            rs.update_request(conn, project, rid, pid=None)
-            return
-        stop = run["stop"]
-        if stop == "max_turns":
-            reason = "turns"
-        elif stop == "budget":
-            reason = "budget"
-        elif summary is None:
-            reason = "crash" if code not in (None, 0) or ex.get("signal") \
-                or _err_tail(run["err"]).strip() else "lost"
-        elif stop is not None:
-            reason = "crash"
-        else:
-            reason = "malformed"
-        text = _last_text(run["log"], run.get("offset"))
-        if reason == "malformed" and run.get("kind") != "nudge":
-            _resume(conn, project, rid, "nudge", nudge_message(project, rid),
-                    hint, db_path)
-            return
-        lines = [exit_line(ex)]
-        if reason == "turns":
-            lines.append("turn cap: %d turns" % run.get("max_turns", 0))
-        elif reason == "budget":
-            lines.append("budget cap: $%s" % run.get("budget_usd"))
-        tail = _err_tail(run["err"]).strip("\n")
-        if tail:
-            lines.append(tail)
-        _fail(conn, project, rid, reason, text, "\n".join(lines))
+    """Notice that the request's run ended and record how. Idempotent,
+    also across processes: the run is settled under the state file's lock,
+    so when the board and a ``pm request`` command notice the same end,
+    one records it and the other finds it settled by another process."""
+    rs.get_request(conn, project, rid)  # KeyError for an unknown request
+    run = _last_run(read_state(project, rid))
+    if not run or run.get("done") or _running(run):
+        return  # the common case, without taking the lock
+    with _LOCK, _state_lock(project, rid):
+        _reconcile(conn, project, rid, hint, db_path)
+
+
+def _reconcile(conn, project, rid, hint, db_path):
+    st = read_state(project, rid)  # again, under the lock
+    run = _last_run(st)
+    if not run or run.get("done"):
+        return  # settled by another process
+    if _running(run):
+        return
+    ex = _exit_info(run)
+    code = ex.get("returncode")
+    summary, _ = _segment(run)
+    run.update(done=True, ended=ex.get("ended") or db.now(), exit=code,
+               signal=ex.get("signal"), stop=sr.stop_reason(summary))
+    cost, _ = total_cost(st)
+    write_state(project, rid, st)
+    msgs = [m for m in _messages(conn, project, rid)
+            if m["id"] > run.get("mark", 0)]
+    outcome = [m for m in msgs if m["kind"] in OUTCOMES]
+    if cost is not None:
+        rs.update_request(conn, project, rid, cost_usd=cost)
+    if outcome:
+        rs.update_request(conn, project, rid, pid=None)
+        return
+    stop = run["stop"]
+    if stop == "max_turns":
+        reason = "turns"
+    elif stop == "budget":
+        reason = "budget"
+    elif summary is None:
+        reason = "crash" if code not in (None, 0) or ex.get("signal") \
+            or _err_tail(run["err"]).strip() else "lost"
+    elif stop is not None:
+        reason = "crash"
+    else:
+        reason = "malformed"
+    text = _last_text(run["log"], run.get("offset"))
+    if reason == "malformed" and run.get("kind") != "nudge":
+        _resume(conn, project, rid, "nudge", nudge_message(project, rid),
+                hint, db_path)
+        return
+    lines = [exit_line(ex)]
+    if reason == "turns":
+        lines.append("turn cap: %d turns" % run.get("max_turns", 0))
+    elif reason == "budget":
+        lines.append("budget cap: $%s" % run.get("budget_usd"))
+    tail = _err_tail(run["err"]).strip("\n")
+    if tail:
+        lines.append(tail)
+    _fail(conn, project, rid, reason, text, "\n".join(lines))
 
 
 def nudge_message(project, rid):
@@ -1021,11 +1076,13 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
     else:
         nxt = ""
     undo_m = _latest(msgs, "undo")
-    if phase in ("done", "sent", "closed") and (goal or plan) and \
-            req["status"] != "declined":
+    withdrawn = bool(undo_m and undo_m["data"].get("withdrawn"))
+    if phase in ("done", "sent", "closed") and (goal or plan) and (
+            req["status"] != "declined" or withdrawn):
         nxt = request_goal.next_text(goal, plan,
                                      undo_m["data"] if undo_m else None,
-                                     request_goal.undone_after_plan(msgs))
+                                     request_goal.undone_after_plan(msgs),
+                                     closed=req["status"] == "declined")
     n_tasks = sum(1 for t in tasks if t["exists"])
     waiting = None
     if phase not in ("running", "waiting") and \

@@ -1,0 +1,811 @@
+{
+  "format": "pm-kb-import",
+  "version": 1,
+  "project": "servicepm",
+  "source": "ServicePM's own history to e3a28f7 (docs/qa, CONTRIBUTING.md, changes/, docs/, git log), gathered by the kb-docs-seed task. Attempt dates and commits are the commits'; an outcome with checked_by qa cites a QA report, and its commit and date are the report's.",
+  "entries": [
+    {
+      "slug": "secret-masking-forms-keep-slipping",
+      "kind": "problem",
+      "title": "Secret masking: QA finds new forms that slip past it, pass after pass",
+      "tags": [
+        "masking",
+        "security",
+        "qa"
+      ],
+      "links": [
+        "mask-agent-text-on-board",
+        "mask-gaps-s11",
+        "mask-gaps-s12",
+        "mask-gaps-s13"
+      ],
+      "summary": "The masker (pmtool/text_mask.py, mask_rules.py) is a list of known shapes plus assignment rules. Each fix added the forms QA had just reported, and each QA pass then found variants of the same families nobody had enumerated: other separators and flag forms, quoting and escaping, name suffixes, URL punctuation, invisible and control characters. Root cause: the forms are a combinatorial space (name x separator x quoting x value x insertion x context) and fixes were driven by QA's sample of it. A generated grammar test (tests/test_mask_grammar.py) found families QA hadn't, but Sprint 14 QA still filed 9 new bugs. Evidence: QA security reports of Sprints 11 to 14 and the fix commits; all of it happened on 2026-11-27, hours apart. Before adding a form, add it to the grammar's dimensions; see also secret-over-masking for the opposite fault.",
+      "attempts": [
+        {
+          "key": "s10-mask-at-write",
+          "author": "worker",
+          "commit": "48173d58a3ad5bb7d8d98206caecbda7b8e7ff2e",
+          "date": "2026-11-27T06:05:12Z",
+          "change": "Mask secrets in agent text before it is stored (text_mask at storage time for the listed paths).",
+          "rationale": "Agents paste command output and logs into tasks; masking at write time keeps keys out of the DB and the board.",
+          "predicted": "changes/mask-agent-text-on-board.md: agent-written secrets on the listed paths become [masked]; env-var lines, SHAs, UUIDs and hashes are kept.",
+          "task": "mask-agent-text-on-board",
+          "outcome": {
+            "status": "failed",
+            "observed": "docs/qa/sprint-11.md:101: fail: the listed paths pass, but agent text leaked through 30 plants in 16 bugs outside them (docs/qa/sprint-11/security.md:233).",
+            "checked_by": "qa",
+            "commit": "d386d92ea2229019a83cf7d3aa6ab91fac98cca6",
+            "date": "2026-11-27T06:57:38Z"
+          }
+        },
+        {
+          "key": "s11-per-form",
+          "author": "worker",
+          "commit": "b8f273af7c54f3b616bc6125edd1f60d44fbc015",
+          "date": "2026-11-27T07:56:32Z",
+          "change": "One shared mask_rules.py: AWS secret keys, URL passwords, password= with a random-looking value, 10+ provider formats, a second look that strips zero-width characters (90165d5); refuse secrets in identifiers (11d0721).",
+          "rationale": "Close each of the 18 Sprint 11 bugs where it was found.",
+          "predicted": "Every Sprint 11 masking bug passes its re-test; ordinary text is still not over-masked (the task's done definition).",
+          "task": "mask-gaps-s11",
+          "outcome": {
+            "status": "mixed",
+            "observed": "docs/qa/sprint-12/security.md:42: pass (13 sub-tasks, 150 tests); :186-192 file 7 new bugs: --password=, DB_PASS=, <password>, =>, := get past the new rule (P1); U+034F and combining marks split a key; / or @ in a URL password; whsec_ and gldt- tokens.",
+            "checked_by": "qa",
+            "commit": "548eeaca140f22ac03996b30ed1a00f5a27cae97",
+            "date": "2026-11-27T10:56:16Z"
+          }
+        },
+        {
+          "key": "s12-per-form",
+          "author": "worker",
+          "commit": "a699f726bc3fe2198730d1ca7b684f91b8851943",
+          "date": "2026-11-27T18:34:48Z",
+          "change": "Per-bug fixes: whsec_ and gl*- tokens (a617fd2), URL passwords with / and @ (5dd01fe), every default-ignorable code point and combining marks (db7a5af), more password forms (16a2071).",
+          "rationale": "Close the 7 Sprint 12 bugs.",
+          "predicted": "The 7 Sprint 12 bugs pass their re-tests.",
+          "task": "mask-gaps-s12",
+          "outcome": {
+            "status": "mixed",
+            "observed": "docs/qa/sprint-13/security.md:47-53: the 7 pass (:47: 'other forms still get past the rule'); :146-152 file 7 new: escaped JSON (P1), URL passwords with # ? ] or an empty user (P1), a quoted value cut at & ; , |, PASSWORD2= / curl -u / .netrc, control characters, whsec base64, a joined AWS id.",
+            "checked_by": "qa",
+            "commit": "8a9db0ee43ccad4a6c29a1ff109afbe072c35cd9",
+            "date": "2026-11-27T19:07:32Z"
+          }
+        },
+        {
+          "key": "s13-per-form",
+          "author": "worker",
+          "commit": "09c7b8d5b733023e9c9b9fe18f60d0b0164a9957",
+          "date": "2026-11-27T20:20:39Z",
+          "change": "One commit per Sprint 13 bug (5310abf, f6a3279, 6bb76c5, eef8ef6, 3ac8791, 9729260, 2f09af8).",
+          "rationale": "Close the 7 Sprint 13 bugs.",
+          "predicted": "The 7 Sprint 13 bugs pass their re-tests.",
+          "task": "mask-gaps-s13",
+          "outcome": {
+            "status": "mixed",
+            "observed": "QA Sprint 14 (branch squad/qa, docs/qa/sprint-14/security.md):58-64: each passes, mostly 'N of M new variants' (URL passwords 5 of 8); the failed variants are new bugs (:114-122).",
+            "checked_by": "qa",
+            "commit": "b83895ad0f609c9b23da03e157a182baf35dec11",
+            "date": "2026-11-27T22:52:45Z"
+          }
+        },
+        {
+          "key": "s13-grammar",
+          "author": "worker",
+          "commit": "1d79d7b0c315d284c4491014bec2d79d64142325",
+          "date": "2026-11-27T20:06:40Z",
+          "change": "tests/test_mask_grammar.py: a generated test over a small grammar (name forms x separators and code/config forms x quoting and escaping x value shapes x invisible/control insertions x context), pairwise plus a seeded sample, about 22,000 combinations (combinations() gives 21,842: 9,171 to mask, 12,671 to keep), each checked against the rule.",
+          "rationale": "Stop finding forms one QA pass at a time: enumerate the space instead of sampling it.",
+          "predicted": "None written down beyond the intent.",
+          "task": "mask-gaps-s13",
+          "outcome": {
+            "status": "mixed",
+            "observed": "As a finder it worked: three families QA had not reported (1d79d7b: subscripts os.environ[\"NAME\"] = v, call arguments define('NAME', 'v'), a blank before a quoted value) and over-masks (secret-over-masking). It did not end the cycle: QA Sprint 14 (branch squad/qa, docs/qa/sprint-14/security.md):107-122 files 9 new bugs (an unquoted password with a stop character, URL @ then a symbol, over 256 characters, curl -uUSER:PW), and QA's own generated passwords (:67-87) still get unquoted values past.",
+            "checked_by": "qa",
+            "commit": "b83895ad0f609c9b23da03e157a182baf35dec11",
+            "date": "2026-11-27T22:52:45Z"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "secret-over-masking",
+      "kind": "problem",
+      "title": "Secret masking destroys ordinary values (over-masking)",
+      "tags": [
+        "masking",
+        "security",
+        "qa"
+      ],
+      "links": [
+        "mask-agent-text-on-board",
+        "mask-gaps-s11",
+        "mask-gaps-s12",
+        "mask-gaps-s13"
+      ],
+      "summary": "Masking happens at write time, so a false positive loses the value for good ([masked] can't be undone). Each rule that widened what counts as a secret name or a random-looking value also caught ordinary text: wrapped base64, dates, short SHAs and UUIDs after a name containing token/secret, camelCase names like passwordPolicy. Root cause: the keep-side cases (what must survive) were tested less than the mask-side cases, and each new name rule was not re-run against the earlier keep guards. Evidence: QA security reports Sprints 11 to 14 and the grammar test's commit. Keep cases belong in the grammar (tests/test_mask_grammar.py) and in the s12 guards (test_keep_*), and a name-rule change should run both.",
+      "attempts": [
+        {
+          "key": "s10-keep-list",
+          "author": "worker",
+          "commit": "48173d58a3ad5bb7d8d98206caecbda7b8e7ff2e",
+          "date": "2026-11-27T06:05:12Z",
+          "change": "No generic NAME=value rule; keep env-var lines (PM_DB=/tmp/x), SHAs, UUIDs and hashes.",
+          "rationale": "Agent text is full of paths, hashes and settings that must survive.",
+          "predicted": "changes/mask-agent-text-on-board.md: env-var lines, git SHAs, UUIDs and hashes are kept.",
+          "task": "mask-agent-text-on-board",
+          "outcome": {
+            "status": "failed",
+            "observed": "docs/qa/sprint-11/security.md:250: 7 lines of base64 wrapped at 76 columns replaced by [masked] (qa-bug-overmask-wrapped-base64); :293 the missing NAME=value rule was filed for a decision.",
+            "checked_by": "qa",
+            "commit": "d386d92ea2229019a83cf7d3aa6ab91fac98cca6",
+            "date": "2026-11-27T06:57:38Z"
+          }
+        },
+        {
+          "key": "s11-whole-words",
+          "author": "worker",
+          "commit": "b8f273af7c54f3b616bc6125edd1f60d44fbc015",
+          "date": "2026-11-27T07:56:32Z",
+          "change": "MIME base64 (76 per line) no longer read as key material (3cc012e); secret names matched as whole words only, not tokenizer, secretary, design (a88c5bc).",
+          "rationale": "Fix the Sprint 11 over-mask and keep the new assignment rule from catching words that contain a secret word.",
+          "predicted": "Ordinary text is still not over-masked (mask-gaps-s11's done definition).",
+          "task": "mask-gaps-s11",
+          "outcome": {
+            "status": "mixed",
+            "observed": "The base64 case passes (docs/qa/sprint-12/security.md:42), but the new assignment rule over-masks: :190 qa-bug-overmask-values-after-secret-names: ISO timestamps, short SHAs and UUIDs after a token/secret name are masked for good.",
+            "checked_by": "qa",
+            "commit": "548eeaca140f22ac03996b30ed1a00f5a27cae97",
+            "date": "2026-11-27T10:56:16Z"
+          }
+        },
+        {
+          "key": "s12-one-rule",
+          "author": "worker",
+          "commit": "16a2071138bc1214db5f88e2e15e9bf57567fda5",
+          "date": "2026-11-27T18:20:40Z",
+          "change": "One rule: an ISO date or time and a hex string under 16 characters are never random; a hex string or UUID is a secret only when the name ends with the secret word.",
+          "rationale": "Mask more password forms without masking values after secret names.",
+          "predicted": "qa-bug-overmask-values-after-secret-names passes; token_expires_at: <time> and secret_id: <uuid> are kept.",
+          "task": "mask-gaps-s12",
+          "outcome": {
+            "status": "mixed",
+            "observed": "docs/qa/sprint-13/security.md:110: 'No over-mask found in task text.' The next attempt's generated test then found over-masks QA had not (an invisible or control character inside a date or short SHA made it look random), so QA's pass was incomplete.",
+            "checked_by": "qa",
+            "commit": "8a9db0ee43ccad4a6c29a1ff109afbe072c35cd9",
+            "date": "2026-11-27T19:07:32Z"
+          }
+        },
+        {
+          "key": "s13-grammar-keep",
+          "author": "worker",
+          "commit": "1d79d7b0c315d284c4491014bec2d79d64142325",
+          "date": "2026-11-27T20:06:40Z",
+          "change": "The grammar test checks the keep side byte for byte (12,671 of 21,842 combinations must be kept); fixes: values judged as the second look reads them, a name right after an invisible character left to the second look, the header rule no longer takes a date, code or path after api-key for a credential.",
+          "rationale": "Enumerate the keep cases instead of guessing them.",
+          "predicted": "Every keep combination is stored byte for byte.",
+          "task": "mask-gaps-s13",
+          "outcome": {
+            "status": "mixed",
+            "observed": "The grammar's own over-masks are fixed (1d79d7b). But mask-gaps-s13's name-suffix fix (6bb76c5 and siblings) brought a regression: QA Sprint 14 (branch squad/qa, docs/qa/sprint-14/security.md):122-129 qa-bug-overmask-word-value-after-meta-name: Sprint 12's guard passwordPolicy: MinLength12Chars is now masked, and test_security_s12.TextMasking.test_keep_camel_word_value fails on main (:41).",
+            "checked_by": "qa",
+            "commit": "b83895ad0f609c9b23da03e157a182baf35dec11",
+            "date": "2026-11-27T22:52:45Z"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "tests-fail-inside-agent-session",
+      "kind": "problem",
+      "title": "Tests that fail only when an agent runs the suite (inherited marker variables)",
+      "tags": [
+        "test",
+        "plugins",
+        "masking",
+        "hosts"
+      ],
+      "links": [
+        "leftovers-s15-b"
+      ],
+      "summary": "Plugin trust (plugin_trust.trust_problem) and masking (text_mask.agent_env) treat the process as an agent when CLAUDECODE, PM_AGENT, ANTIGRAVITY_AGENT or CODEX_THREAD_ID is set, and pm sets PM_AGENT=1 for every lead, worker and assistant it starts (54f1458). A test that drives a user-only path (pm plugin add, user-writer masking) inherits the runner's markers and fails only when an agent runs the suite, which is almost always here. Root cause: each test kept its own hard-coded list of variables to drop, so every new host marker needed the same edit in many files. Evidence: two recorded failures (ca4cea2, b6a8fad) and one preventive sweep (118a4ea). Use plugin_trust.AGENT_ENVS (9c7313a) rather than a list; several tests still hard-code the names (e.g. tests/test_kb.py AGENT_VARS, tests/test_plugin_example.py).",
+      "attempts": [
+        {
+          "key": "drop-claudecode",
+          "author": "worker",
+          "commit": "b30686656b837caedcaf479813626c72a95fdaa8",
+          "date": "2026-11-26T23:06:25Z",
+          "change": "tests/test_plugin_example.py drops CLAUDECODE from the environment before running pm plugin add.",
+          "rationale": "pm plugin add refuses under CLAUDECODE, and the suite runs inside Claude Code.",
+          "predicted": "The example-plugin test passes from a Claude Code session.",
+          "task": "plugins-example",
+          "outcome": {
+            "status": "failed",
+            "observed": "ca4cea2 (the next attempt): the test still failed when a squad lead or worker ran the suite, because it inherited PM_AGENT; reported by the design squad."
+          }
+        },
+        {
+          "key": "drop-pm-agent",
+          "author": "worker",
+          "commit": "ca4cea29f3bafde3f7c04a02ce5e2c868b27965e",
+          "date": "2026-11-27T00:15:57Z",
+          "change": "Add PM_AGENT to the variables the example-plugin test drops.",
+          "rationale": "Leads and workers export PM_AGENT=1 to their children.",
+          "predicted": "pm test started from an agent session passes.",
+          "task": "design-xs-plugin-example-pm-agent",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-9.md:149-152 (design-xs-plugin-example-pm-agent): test_plugin_example.py drops CLAUDECODE and PM_AGENT; pm test on the branch, started from an agent session, passes.",
+            "checked_by": "qa",
+            "commit": "1f9a6febb740bcd0af20b7a723aa2e7bc86c1e87",
+            "date": "2026-11-27T03:25:30Z"
+          }
+        },
+        {
+          "key": "antigravity-pop",
+          "author": "worker",
+          "commit": "b6a8fada479dfa25335966fd626fe12dee4ce974",
+          "date": "2026-11-27T19:45:39Z",
+          "change": "tests/test_antigravity.py pops CLAUDECODE before checking that ANTIGRAVITY_AGENT is refused.",
+          "rationale": "test_plugin_trust_refuses_antigravity_agent failed inside Claude Code: trust_problem() reported CLAUDECODE first (commit message).",
+          "predicted": "The Antigravity trust test passes from a Claude Code session.",
+          "outcome": {
+            "status": "unknown",
+            "observed": "Committed straight to main (no task) 14 s after the Antigravity merge (PR #1, 1826ef5); no later failure of this test is recorded, but nothing re-checked it either."
+          }
+        },
+        {
+          "key": "codex-sweep",
+          "author": "worker",
+          "commit": "118a4ea187c229e9610c3d9d31a573a302c724c7",
+          "date": "2026-11-27T21:30:45Z",
+          "change": "Add CODEX_THREAD_ID to the hard-coded drop lists of 8 test files while adding Codex as a host (PR #2, 8a2fb98; no task).",
+          "rationale": "Same failure expected under Codex as under the other hosts.",
+          "predicted": "None stated (preventive).",
+          "outcome": {
+            "status": "unknown",
+            "observed": "Preventive: no failure was recorded first or after. It shows the cost of the root cause: one new marker, 8 files."
+          }
+        },
+        {
+          "key": "one-tuple",
+          "author": "worker",
+          "commit": "9c7313a795ac6a6485dc453d2c7999aa59a3d6ab",
+          "date": "2026-11-27T23:24:46Z",
+          "change": "One tuple, plugin_trust.AGENT_ENVS, read by trust and masking; tests/test_agent_markers.py checks the two agree.",
+          "rationale": "A fifth host should be one edit, and trust and masking must not drift apart (QA Sprint 14 docs drift, triage #64).",
+          "predicted": "Trust and masking name the same four markers; test_agent_markers passes.",
+          "task": "leftovers-s15-b",
+          "outcome": {
+            "status": "unknown",
+            "observed": "Not re-checked after it: QA Sprint 14's host report (docs/qa/sprint-14/hosts.md:47 on branch squad/qa, all four markers pass) tested 8606b5e, before this commit, and its docs drift is what led to it. The product side is one tuple now, but tests still keep their own lists (test_plugin_example.py, test_plugin_wiring.py, test_antigravity.py, test_kb.py AGENT_VARS), so the test-side root cause remains."
+          }
+        }
+      ]
+    },
+    {
+      "slug": "header-overflow-untested-widths",
+      "kind": "problem",
+      "title": "Board header overflows at widths nobody measured",
+      "tags": [
+        "board",
+        "header",
+        "layout"
+      ],
+      "links": [
+        "header-tablet-widths",
+        "board-leftovers-4",
+        "qa-fixes-s11-a",
+        "board-fixes-s13",
+        "kb-board-page"
+      ],
+      "summary": "Each header change was measured at a few named widths (390, 1024, 1440; later 1280, 1366, 1600) and every range between them later broke: 641-1023 px overflowed by up to 300 px, the Inbox word disagreed with Triage at 1280-1439, the phone row overflowed with a plugin link at 390 and with nothing at 320-389. Second cause: the demo data hid it (Triage items hide the Hello link, so Sprint 12's check passed: docs/qa/sprint-13/board.md:164). Evidence: QA reports of Sprints 11 to 14 and the changes/ fragments; strong. Rule since: sweep every breakpoint boundary and the gaps between, with worst-case counts and both with and without optional items, and measure; docs/design/direction.md, Header. Sweeps are slow: see chrome-sweep-cost.",
+      "attempts": [
+        {
+          "key": "design-header-named-widths",
+          "author": "worker",
+          "commit": "b5bdc2c1ae97c3750bda09f2e914fc511dd22c3e",
+          "date": "2026-11-27T01:26:27Z",
+          "change": "Header redesign: one row, measured at 1024 and 1440 (mouse) and 390 (phone); 52a65dd claimed one row 'at 641-1279 px'.",
+          "rationale": "The design squad's one-row rule.",
+          "predicted": "b5bdc2c: 'Mouse (1024, 1440) and phone (390) layouts measure identical before and after.'",
+          "task": "design-touch-header",
+          "outcome": {
+            "status": "failed",
+            "observed": "changes/header-tablet-widths.md:3: from 641 to 1023 px the header ran up to 300 px past the window; the widths between the measured ones were never checked."
+          }
+        },
+        {
+          "key": "leftovers-4-641",
+          "author": "worker",
+          "commit": "f3bb9c1b353981c5d949866c5542f1ee8949acab",
+          "date": "2026-11-27T05:30:39Z",
+          "change": "Pickers narrow instead of wrapping (b7ced62); Triage shows its word from 1440 like Inbox and Requests (55d64c7). Its Chrome test sweeps 1024, 1280, 1366, 1440, 1600.",
+          "rationale": "One row at every width on touch and mouse.",
+          "predicted": "b7ced62: 'the row no longer wraps from 641 px'.",
+          "task": "board-leftovers-4",
+          "outcome": {
+            "status": "failed",
+            "observed": "Overflow at 768 px remained (triage #41, then header-tablet-widths); docs/qa/sprint-11/board-core.md:130 qa-bug-header-inbox-word-1280: with a mouse at 1280-1439 Inbox keeps its word while Triage doesn't.",
+            "checked_by": "qa",
+            "commit": "94296ebe93cd95b905245b8ea32b8f1cd55e345f",
+            "date": "2026-11-27T07:15:20Z"
+          }
+        },
+        {
+          "key": "tablet-sweep",
+          "author": "worker",
+          "commit": "015f430a2b79ce9b944d9a653f2fe147993144d2",
+          "date": "2026-11-27T06:43:49Z",
+          "change": "From 641 to 1023 px the pickers fold into the Filters disclosure (1414dd5); tests/test_header_tablet_widths.py sweeps 641, 660, 700, 740, 767, 768, 800, 820, 860, 900, 960, 1000, 1023.",
+          "rationale": "Measure every step between the breakpoints, not two of them.",
+          "predicted": "One row, no overflow, at every swept width, mouse and touch.",
+          "task": "header-tablet-widths",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-12.md:99: 641/700/768/820/900/1023 x mouse/touch x light/dark x 6 pages (144 cases) with worst-case counts and long names: one row, no overflow.",
+            "checked_by": "qa",
+            "commit": "755334c4145be5d270f81821769e1317cab993d9",
+            "date": "2026-11-27T15:02:20Z"
+          }
+        },
+        {
+          "key": "inbox-word-1280",
+          "author": "worker",
+          "commit": "50a0db3862cd5322264d440a02c87823c166c859",
+          "date": "2026-11-27T07:25:45Z",
+          "change": "Inbox hides its word below 1440 like Triage and Requests (c6a59c8), checked at 1280/1366/1439/1440/1600.",
+          "rationale": "All three words or none.",
+          "predicted": "The three words agree at every width.",
+          "task": "qa-fixes-s11-a",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-12.md:125: pass (fixed) at 1280/1366/1439/1440 mouse, 1440/1599/1600 touch, both themes.",
+            "checked_by": "qa",
+            "commit": "755334c4145be5d270f81821769e1317cab993d9",
+            "date": "2026-11-27T15:02:20Z"
+          }
+        },
+        {
+          "key": "plugin-link-sweep",
+          "author": "worker",
+          "commit": "2f4b40a95c9c73168d26c3e79e8af19ea83cf865",
+          "date": "2026-11-27T09:27:09Z",
+          "change": "Plugin header link (board.navLink) shows only where it fits; tests/test_board_leftovers_6.py sweeps 390 to 1920, with one phone width (390) on the demo project.",
+          "rationale": "A plugin link never pushes the row onto a second line.",
+          "predicted": "No overflow at the swept widths.",
+          "task": "board-leftovers-6",
+          "outcome": {
+            "status": "failed",
+            "observed": "docs/qa/sprint-13.md:111: at 390 px in a project without Triage items the Hello link makes the header 25 px wider than the screen (qa-bug-phone-header-overflows-with-plugin-link, P1); the demo's Triage items had hidden it.",
+            "checked_by": "qa",
+            "commit": "d78528b867e06d643f558de106c3cce53ad22dd0",
+            "date": "2026-11-27T21:04:28Z"
+          }
+        },
+        {
+          "key": "phone-sweep",
+          "author": "worker",
+          "commit": "7f4ccb36b5b500d3d5ea04ec94556350aedf6da8",
+          "date": "2026-11-27T20:33:26Z",
+          "change": "At 640 px and below a plugin link is a Filters row, never in the header row; fit() uses clientWidth (06700f4); 641-phone-header-narrow.css for 320-389; tests/test_board_fixes_s13.py sweeps 320, 360, 390, 414, 480, 560, 600, 640 x mouse/touch/mobile x solo/demo.",
+          "rationale": "Sweeping 320-640 also showed the row overflowing below 390 with no link (up to 45 px at 320): sweep the whole phone range, with and without Triage items.",
+          "predicted": "No header item past the screen at any phone width.",
+          "task": "board-fixes-s13",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-14/board.md:73 on branch squad/qa: PhoneHeader pass, no header item past the screen, page 390 wide (QA checked 390 only; the 320-640 sweep is the worker's test).",
+            "checked_by": "qa",
+            "commit": "b83895ad0f609c9b23da03e157a182baf35dec11",
+            "date": "2026-11-27T22:52:45Z"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "flaky-serve-tests-port-and-identity",
+      "kind": "problem",
+      "title": "pm serve tests flake under parallel load: port and process-identity races",
+      "tags": [
+        "test",
+        "flaky",
+        "serve"
+      ],
+      "links": [
+        "flaky-tests-2",
+        "merge-shows-flaky"
+      ],
+      "summary": "Since the suite runs in parallel processes (tests-faster, 4f248c6), tests that need a free port took one by binding port 0 and closing it; macOS hands ports out in order, so the next process got the same one (comment in tests/test_serve_ensure.py free_port). Two of the flakes were real pm serve bugs: _is_serve_process matched 'serve' anywhere in the command line, so a test runner named test_serve_* was taken for the server and sent SIGTERM; _spawn accepted any healthy server on the port, not the one it started (both fixed in ab45136). A third flake was a third bug: running_server() forgot a busy server after one missed health check (1846378). Evidence: the fix commits' messages and QA Sprints 10 to 12; strong. Lesson: investigate a flake as a possible product race before retrying it. Rule: CONTRIBUTING.md, Tests row.",
+      "attempts": [
+        {
+          "key": "bind-zero-rule",
+          "author": "worker",
+          "commit": "d2037b8f8d6654267158e464d0cbb421f04ab4cd",
+          "date": "2026-11-26T21:01:37Z",
+          "change": "CONTRIBUTING.md's first test rule: no fixed port, 'bind port 0'.",
+          "rationale": "Parallel test classes must not collide on ports.",
+          "predicted": "Tests can run side by side.",
+          "task": "conflict-free-lists",
+          "outcome": {
+            "status": "failed",
+            "observed": "flaky-tests-2 (ab45136) replaced it: binding 0 and closing hands the next process the same port; its brief counts the flaky tests among about six merges falsely rejected."
+          }
+        },
+        {
+          "key": "ports-and-pids",
+          "author": "worker",
+          "commit": "87ef55da95176b2bc56b7c1fe876f689c8730780",
+          "date": "2026-11-27T04:38:23Z",
+          "change": "Test ports from a random free run in 20000-32000 (free_port), bind 0 only when the socket is kept; _is_serve_process checks the real command, _spawn requires the started pid; wait on conditions, not sleeps; run_tests.py --retry-failed with a FLAKY banner (ab45136).",
+          "rationale": "Isolate ports and process identity instead of a longer sleep.",
+          "predicted": "The six named flaky tests pass 30 times in a row under load.",
+          "task": "flaky-tests-2",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-10.md:75: pass (caveat): the six tests 5x each under load (70 OK), not the worker's 30x.",
+            "checked_by": "qa",
+            "commit": "13296b1410539ddd34407ad82f7a3e231b8fd4b6",
+            "date": "2026-11-27T05:57:36Z"
+          }
+        },
+        {
+          "key": "flaky-visible",
+          "author": "worker",
+          "commit": "823dbd75c2056a58a132eab151f13eb2d987d311",
+          "date": "2026-11-27T05:08:45Z",
+          "change": "pm merge prints FLAKY lines and files each flaky test in triage, one item per test, bumped per merge (4b1780e).",
+          "rationale": "A retried pass should not hide a race; make it a tracked item.",
+          "predicted": "Each flaky test shows in pm merge --json and appears once in triage.",
+          "task": "merge-shows-flaky",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-11.md:95: pass: flaky in --json, one triage item per test bumped per merge, batch, --into, squad integrate.",
+            "checked_by": "qa",
+            "commit": "8cef3036d36e3394ffafe63f0c55b190d760c043",
+            "date": "2026-11-27T08:40:49Z"
+          }
+        },
+        {
+          "key": "health-check-miss",
+          "author": "worker",
+          "commit": "18463788f016cc09399310e512f437de3157332c",
+          "date": "2026-11-27T07:34:37Z",
+          "change": "running_server() keeps the state of a live server that misses one 1 s health check instead of removing it.",
+          "rationale": "The flaky test_serve_stale restart test saw 8766 instead of its port: --ensure had started a second server (commit message).",
+          "predicted": "The test passes under CPU load.",
+          "task": "flaky-serve-stale-restart",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-12.md:135: the test 10x in one process and 10x with a busy loop per CPU: all OK. No port flake is recorded after it (absence of evidence).",
+            "checked_by": "qa",
+            "commit": "755334c4145be5d270f81821769e1317cab993d9",
+            "date": "2026-11-27T15:02:20Z"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "merge-conflicts-on-shared-lists",
+      "kind": "problem",
+      "title": "Parallel branches conflict on shared lists",
+      "tags": [
+        "git",
+        "merge",
+        "convention"
+      ],
+      "links": [
+        "conflict-free-lists",
+        "readme-split-humans-agents"
+      ],
+      "summary": "Workers build in parallel branches merged one after another; a line appended to a shared list (CHANGELOG, module and import lists, server dispatch, the end of app.css, cli.PLUGINS, README tables) conflicts with every other branch that appended there, and the hand resolutions cause damage (6fef895: four @media blocks lost their closing brace in earlier resolutions). Each fix removed one kind of list and the conflicts moved to the next shared file. Evidence: merges whose result differs from both parents (git show --cc, a proxy for hand-resolved conflicts), counted by kb-docs-seed: before 128c240, 54 of 127 merges (CHANGELOG 40, README 27); 128c240..5a08ea7, 105 of 247 (README 87, CHANGELOG 2, app.css, app.js and index.html 0); since 5a08ea7, 15 of 35, 14 touching README_AGENTS.md. Rule: CONTRIBUTING.md, 'Adding a feature without touching shared files'.",
+      "attempts": [
+        {
+          "key": "split-app-js",
+          "author": "worker",
+          "commit": "71e2a737694f256120a6a0f20ba364bb411b14df",
+          "date": "2026-11-26T05:19:42Z",
+          "change": "Split the 1002-line app.js into ES modules (ba3557a).",
+          "rationale": "So board tasks can edit separate files and run in parallel.",
+          "predicted": "Board branches stop conflicting in app.js.",
+          "task": "board-split-app-js",
+          "outcome": {
+            "status": "failed",
+            "observed": "The conflict moved to the module lists: e86bf80 'keep needs.js and stale.js', 8f733a0 'keep runs.js and stale.js', 7bc1acc 'keep both deps.js and filter.js in MODULES', all within an hour of the split."
+          }
+        },
+        {
+          "key": "conflict-free-lists",
+          "author": "worker",
+          "commit": "128c240812fec34ff824a4ff474b8a9124399e48",
+          "date": "2026-11-26T21:13:24Z",
+          "change": "Features are discovered from new files: changes/ fragments (2a3940f), feature({...}) modules with a generated /modules.js and numbered static/css/NNN-*.css (6fef895), routes/ with @route and *_cli.py discovery (6e6d437), eventKind, contrast comments, CONTRIBUTING.md and tests/test_parallel_features.py (d2037b8).",
+          "rationale": "Remove the shared lists instead of resolving them.",
+          "predicted": "test_parallel_features: two features on two branches merge with zero conflicts; README rows 'in sorted position ... so two branches rarely touch adjacent lines' (CONTRIBUTING at 128c240).",
+          "task": "conflict-free-lists",
+          "outcome": {
+            "status": "mixed",
+            "observed": "The removed lists stopped conflicting: in the 247 merges to 5a08ea7, CHANGELOG 2 (both migrations to fragments), app.css/app.js/index.html 0 (git show --cc count). The 'rarely' prediction failed: README.md 87, SKILL.md 25, cli.py 21 (e.g. 0d5c9ee, 9d0abae 'README rows of both'); the share of hand-resolved merges stayed about 43%. docs/qa/sprint-9.md:57 passes the task on behaviour only."
+          }
+        },
+        {
+          "key": "readme-split",
+          "author": "worker",
+          "commit": "5a08ea73911516d06ebddd675c227b640c544be4",
+          "date": "2026-11-27T21:02:06Z",
+          "change": "README.md becomes a short page for people (at most 200 lines, no command tables); the reference moves to README_AGENTS.md (dc8b475).",
+          "rationale": "The README was the most conflicted file; see readme-became-agent-reference.",
+          "predicted": "None stated for conflicts.",
+          "task": "readme-split-humans-agents",
+          "outcome": {
+            "status": "mixed",
+            "observed": "README.md conflicts dropped (3 of 15 hand-resolved merges since), but 14 of the 15 touch README_AGENTS.md (e.g. c24327c 'keep both shortcut bullets', 6ea8499, 6c240a0); CONTRIBUTING still treats it as a shared file. Counted by kb-docs-seed with git show --cc on 5a08ea7..e3a28f7."
+          }
+        }
+      ]
+    },
+    {
+      "slug": "headless-lead-ends-turn",
+      "kind": "problem",
+      "title": "Headless squad leads end their turn while background workers run",
+      "tags": [
+        "squads",
+        "agents",
+        "lead"
+      ],
+      "links": [
+        "liveness-ps-failure",
+        "lead-foreground-workers"
+      ],
+      "summary": "A squad lead is a headless claude -p session: it exits when its turn ends, and nothing re-invokes it when a background agent finishes, so workers started with run_in_background died with the lead, leaving tasks in_progress with uncommitted work (docs/squads-spike.md, 'What real runs showed', about line 376). The spike had claimed the opposite (section 3: background subagents keep the -p process alive). A prompt rule to wait cannot work, because waiting needs a re-invocation that never comes; only foreground Agent calls keep the turn open. Evidence: the spike's own correction and the lead logs (outside the repo); QA checked only the prompt text. Why one early run behaved differently was never established. The interactive PM still uses background workers (skills/pm/SKILL.md).",
+      "attempts": [
+        {
+          "key": "spike-background",
+          "author": "worker",
+          "commit": "bc2e2f956d83811cf8029213a36c4a2ddb64b18b",
+          "date": "2026-11-26T04:31:28Z",
+          "change": "Design squad leads on background subagents.",
+          "rationale": "The spike observed one run where background subagents kept the -p process alive.",
+          "predicted": "docs/squads-spike.md section 3: 'That is the behaviour a squad lead needs.'",
+          "task": "squad-spike",
+          "outcome": {
+            "status": "failed",
+            "observed": "docs/squads-spike.md, 'What real runs showed': the lead's session ended with its turn, nothing re-invoked it, and the workers died with it; corrected in 7fd2c85."
+          }
+        },
+        {
+          "key": "never-end-turn",
+          "author": "worker",
+          "commit": "424e3382f0612fa12542e179b36bba0b729b0131",
+          "date": "2026-11-27T00:24:43Z",
+          "change": "LEAD_RULES in the lead's --append-system-prompt: 'Never end your turn while one of your workers (a background agent) is running', plus a cut-off resume message and a SKILL.md bullet (3851fa5).",
+          "rationale": "Tell the lead to wait for each completion notification.",
+          "predicted": "Leads stop ending their turn with workers running.",
+          "task": "liveness-ps-failure",
+          "outcome": {
+            "status": "failed",
+            "observed": "It recurred: the lead-foreground-workers task (1f49176, changes/lead-foreground-workers.md) records that a headless session ends with its turn and nothing re-invokes it, so waiting is impossible; the PM's brief counted three times (design, QA). Not in a QA report."
+          }
+        },
+        {
+          "key": "foreground-agents",
+          "author": "worker",
+          "commit": "6800a9c415d29f61514283c7286c2d4b4f0461cd",
+          "date": "2026-11-27T02:30:21Z",
+          "change": "Leads start all parallel workers as separate Agent calls in ONE message, never run_in_background (FOREGROUND_RULE in squad_runtime.py; SKILL.md squad-lead mode); a lead that exits with tasks in progress is reported as stop_reason ended_early (1f49176).",
+          "rationale": "A foreground call keeps the lead's turn open until the workers return, and parallel calls in one message still run in parallel.",
+          "predicted": "Leads finish their sprint without dropping workers; early exits are visible in pm squad ps.",
+          "task": "lead-foreground-workers",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-10.md:74: pass (prompts, ended_early, SKILL.md rule: text checks). Real runs: QA squad leads of Sprints 9 to 13 made every Agent call with run_in_background false and ended 'QA of Sprint N is finished' (lead logs outside the repo, read by kb-docs-seed).",
+            "checked_by": "qa",
+            "commit": "13296b1410539ddd34407ad82f7a3e231b8fd4b6",
+            "date": "2026-11-27T05:57:36Z"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "rejected-merge-picked-up-from-main",
+      "kind": "problem",
+      "title": "A merge later rolled back on main was merged into worker branches",
+      "tags": [
+        "git",
+        "merge"
+      ],
+      "links": [
+        "merge-off-main"
+      ],
+      "summary": "pm merge used to merge into the base in the main checkout, run the tests for minutes, and roll back on failure. A worker running git merge main in that window took in the doomed merge. Verifiable case: 7d21991 'Merge pm/merge-off-main' was rolled back off main (main went 9c2d0f8 -> c104ac6 -> 65d2d92, the same merge again), and its only child is ccff3d0, 'Merge branch main into pm/plugins-core-wiring'. The fix's own first merge was a victim. Root cause: the base pointed at an untested merge while it was tested. Evidence: the commit graph (strong for this case; the PM's brief mentions two earlier ones the history no longer shows) and QA Sprint 9.",
+      "attempts": [
+        {
+          "key": "merge-then-rollback",
+          "author": "pm",
+          "commit": "7d219915a47e39aac2d69d296363ab899735cf0b",
+          "date": "2026-11-26T22:26:10Z",
+          "change": "Merge into the base in the main checkout, test, roll back on failure (the behaviour before merge-off-main).",
+          "rationale": "A failed merge leaves no trace on main.",
+          "predicted": "Main never keeps a failed merge.",
+          "task": "merge-off-main",
+          "outcome": {
+            "status": "failed",
+            "observed": "Main kept it only for minutes, but long enough: ccff3d0 merged 7d21991 into pm/plugins-core-wiring before the rollback; c104ac6 says the test 'failed two merges under load'."
+          }
+        },
+        {
+          "key": "temp-worktree",
+          "author": "worker",
+          "commit": "65d2d92c52e3368b023e4ae75b5df8105f912b74",
+          "date": "2026-11-26T22:28:52Z",
+          "change": "Build the merge in a temporary detached worktree, run test_cmd there, fast-forward the base only once it passes; opt out with merge.test_in_checkout (877e82f). Same for --into and squad integrate.",
+          "rationale": "The base never points at an untested or rejected merge a worker could pick up.",
+          "predicted": "pm merge with a failing test leaves the base's sha unchanged.",
+          "task": "merge-off-main",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-9.md:98: merge-off-main pass; docs/qa/sprint-9/cli.md:59: pm merge bad whose test fails leaves main's sha. No later orphan merge in the history (kb-docs-seed checked every Merge pm/ commit against main's first-parent line).",
+            "checked_by": "qa",
+            "commit": "1f9a6febb740bcd0af20b7a723aa2e7bc86c1e87",
+            "date": "2026-11-27T03:25:30Z"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "board-requests-hidden-from-pm",
+      "kind": "problem",
+      "title": "Board requests hidden from the PM by a list filter",
+      "tags": [
+        "requests",
+        "pm"
+      ],
+      "links": [
+        "the-pm-can-miss-board-requests-the-assistant-alr",
+        "cli-fixes-s12"
+      ],
+      "summary": "The PM finds the user's board requests through a list, and the list's filter decided what it saw: pm request list --open showed status new only, and a request whose assistant had filed tasks went straight to planned, so the PM never saw it (requests 2-4 waited about an hour, triage #33). Later the list stopped at 50. Root cause: 'needs the PM' was derived from a status, not from whether the PM had answered. Since 4f4bb8a a request waits on the PM until a PM message is newer than the rest of its thread, and pm status reports requests_waiting. Evidence: 4f4bb8a's message and QA Sprints 11 and 13; strong.",
+      "attempts": [
+        {
+          "key": "open-filter",
+          "author": "worker",
+          "commit": "98c8db455ac4e5caa21f7e9d388f2fbf6b1982c0",
+          "date": "2026-11-26T22:04:30Z",
+          "change": "SKILL.md: the PM checks pm request list --open --json.",
+          "rationale": "Open requests are the ones the PM must act on.",
+          "predicted": "The PM sees every request that needs it.",
+          "task": "board-request-assistant",
+          "outcome": {
+            "status": "failed",
+            "observed": "4f4bb8a's message: a request whose assistant filed tasks went straight to 'planned', so --open (status new only) never showed it to the PM."
+          }
+        },
+        {
+          "key": "requests-waiting",
+          "author": "worker",
+          "commit": "9361fefcebb41d59c7c86aa72efad84150ef6d86",
+          "date": "2026-11-27T05:05:52Z",
+          "change": "A request waits on the PM, whatever its status, until a PM message is newer than the rest of its thread (pmtool/request_waiting.py); pm request ack; --open lists every waiting request with why; pm status and pm orient report requests_waiting (4f4bb8a).",
+          "rationale": "Derive 'needs the PM' from the thread, not the status.",
+          "predicted": "Filed, answered and failed requests stay visible until the PM replies, acks or closes them.",
+          "task": "the-pm-can-miss-board-requests-the-assistant-alr",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-11.md:87: pass: filed-tasks, answered and failed requests stay waiting on the PM until reply/ack/close; pm status/orient report them.",
+            "checked_by": "qa",
+            "commit": "8cef3036d36e3394ffafe63f0c55b190d760c043",
+            "date": "2026-11-27T08:40:49Z"
+          }
+        },
+        {
+          "key": "list-cap",
+          "author": "worker",
+          "commit": "53e8080993f99819d186c0b584d170fa1a04bd7d",
+          "date": "2026-11-27T18:30:08Z",
+          "change": "pm request list no longer stops at 50 (qa-bug-request-list-stops-at-50).",
+          "rationale": "A long backlog of requests must not hide the oldest.",
+          "predicted": "52 requests list 52.",
+          "task": "cli-fixes-s12",
+          "outcome": {
+            "status": "worked",
+            "observed": "docs/qa/sprint-13.md:120: pass: 52 requests, --json 52 and more: 0; regression matrix 0/1/50/51/120.",
+            "checked_by": "qa",
+            "commit": "d78528b867e06d643f558de106c3cce53ad22dd0",
+            "date": "2026-11-27T21:04:28Z"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "readme-became-agent-reference",
+      "kind": "problem",
+      "title": "The README grew into an agent reference people couldn't read",
+      "tags": [
+        "docs",
+        "readme"
+      ],
+      "links": [
+        "docs-consolidate",
+        "readme-split-humans-agents"
+      ],
+      "summary": "Every feature appended rows to README.md, which was both the user's page and the complete command reference: 38 lines at 220cd3a, 444 at 128c240, 750 before dc8b475. It was also the most conflicted file (merge-conflicts-on-shared-lists). Restructuring didn't stop the growth because the cause was the two audiences in one file. Now README.md is for people (at most 200 lines, no command or API tables, tests/test_readme.py) and README_AGENTS.md is the reference; add rows there, in sorted position. Evidence: line counts at each commit (wc -l); no QA report covers it.",
+      "attempts": [
+        {
+          "key": "consolidate",
+          "author": "worker",
+          "commit": "16731f46c3959d03880cf12412faa960060ee0f5",
+          "date": "2026-11-26T08:36:49Z",
+          "change": "Restructure the README after 45 merges of one-line additions; tests/test_readme.py checks every subcommand is named and no table cell is over 300 characters (506625d).",
+          "rationale": "A consolidated structure keeps it readable as features are added.",
+          "predicted": "The README stays readable.",
+          "task": "docs-consolidate",
+          "outcome": {
+            "status": "failed",
+            "observed": "It went from 127 to 373 lines in that commit and kept growing to 750 lines (dc8b475^); the readme-split task's brief: a person cannot see quickly what the product is."
+          }
+        },
+        {
+          "key": "split",
+          "author": "worker",
+          "commit": "5a08ea73911516d06ebddd675c227b640c544be4",
+          "date": "2026-11-27T21:02:06Z",
+          "change": "README.md for people, README_AGENTS.md for agents; MAX_README_LINES = 200, no command or API table rows in README.md, every relative link resolves (dc8b475).",
+          "rationale": "Separate the audiences, and cap the people's page in a test.",
+          "predicted": "README.md stays short as features are added.",
+          "task": "readme-split-humans-agents",
+          "outcome": {
+            "status": "worked",
+            "observed": "README.md is 98 lines at e3a28f7, 19 merges after the split (wc -l, kb-docs-seed); the conflicts moved to README_AGENTS.md (merge-conflicts-on-shared-lists, attempt 3)."
+          }
+        }
+      ]
+    },
+    {
+      "slug": "conv-where-new-code-goes",
+      "title": "Where new code goes: a feature is new files",
+      "tags": [
+        "convention",
+        "project-wide"
+      ],
+      "summary": "A feature is a set of new files; don't edit the shared lists. The table is in CONTRIBUTING.md.",
+      "body": "Read CONTRIBUTING.md, 'Adding a feature without touching shared files', before writing code: it is the authoritative table. The short version:\n\n- changelog: changes/<task-slug>.md, never CHANGELOG.md\n- board JS: pmtool/static/<feature>.js ending with feature({...}); never app.js or index.html's <head>\n- CSS: pmtool/static/css/<NNN>-<feature>.css (200 or more), never app.css; colours are light-dark() tokens\n- API: pmtool/routes/<feature>.py with @route; never server.py's dispatch\n- CLI: pmtool/<feature>_cli.py with register(subparsers); never cli.PLUGINS\n- event kinds: eventKind() in your module; shortcuts: static/shortcuts/<NNN>-<feature>.html; command menu: registerCommand()\n- tests: tests/test_<feature>.py, reading served files through tests/board_files.py\n- docs: rows in README_AGENTS.md in sorted position inside your area's section; README.md gets at most one plain line per feature\n\nWhy: every shared list conflicted with every parallel branch (merge-conflicts-on-shared-lists). README_AGENTS.md is still shared and still conflicts; keep edits small and in sorted position. JS files are capped at 400 lines by a test. No new DB migration unless the task says so (docs/storage.md lists the tables and functions that exist).",
+      "kind": "page"
+    },
+    {
+      "slug": "conv-safety-real-db-board-keychain",
+      "title": "Safety: never touch the real database, the live board or the Keychain",
+      "tags": [
+        "convention",
+        "project-wide",
+        "safety"
+      ],
+      "summary": "Every pm command, test and server an agent runs uses a temp PM_DB; the user's board on 8765 and the Keychain are off limits.",
+      "body": "The rules, and where they are written:\n\n- Set PM_DB to a temp file for every pm command, test and server you run; the real store is ~/.servicepm/pm.db, and the old ~/.claude/pm/pm.db until pm home migrate moved it (README_AGENTS.md, Database and home; CONTRIBUTING.md first paragraph). scripts/check.sh and scripts/run_tests.py give each test process its own PM_DB, PM_HOME and TMPDIR.\n- The user's board runs on port 8765 (pm serve's default): never stop or restart it; run your own server on another port and stop it when done.\n- API keys live in the macOS Keychain (service claude-pm) unless PM_SECRETS=file or PM_DB points at a non-default database (README_AGENTS.md, 'Where keys live'): with a temp PM_DB, pm uses a secrets.json next to it, so tests never reach the Keychain.\n- Plugins: pm plugin add/enable refuse under an agent marker (README_AGENTS.md, Plugins); don't work around it.\n- Agents write to the task store only through pm, never the board's HTTP API (CONTRIBUTING.md): pm masks agent text, the API stores it as the user's.\n- Workers don't write in the main checkout: work in your worktree; pm merge refuses a dirty checkout, and the PM never stashes or resets the user's changes (skills/pm/SKILL.md).\n- The session scratchpad is shared by every worker: put your files in a folder named after your task slug. Generic names (shots/, check2.log) were overwritten by other workers on 2026-11-26, once giving a misleading test result (the PM's worker brief; not in the repo).\n\nThe PM's worker brief (brief-common) restates these for each run; it is the authority for workers.",
+      "kind": "page"
+    },
+    {
+      "slug": "conv-running-the-checks",
+      "title": "Running the checks: check.sh, one module, and the Chrome tests",
+      "tags": [
+        "convention",
+        "project-wide",
+        "test"
+      ],
+      "summary": "scripts/check.sh before committing; one module while iterating; Chrome checks are skipped unless PM_BROWSER_TESTS=1.",
+      "body": "Authoritative: README_AGENTS.md, Development (scripts/check.sh, scripts/run_tests.py).\n\n- While iterating run only your module: python3 scripts/run_tests.py test_<feature> (or a class or one test).\n- Before committing: scripts/check.sh (compile, changelog check, unit tests in parallel, CLI smoke). On a shared machine use CHECK_JOBS=4 and don't loop it. Read its real exit code: don't pipe it through tail.\n- A failure in a module you didn't touch may be load: rerun that module alone before concluding anything, and report it. check.sh reruns a failed class once and prints a FLAKY banner when only the retry passed; a FLAKY line is a race to report, not noise (flaky-serve-tests-port-and-identity: three were real pm serve bugs).\n- Chrome layout tests (width sweeps, header, Simple view) are skipped unless PM_BROWSER_TESTS=1 is set and Chrome is found, so a green check.sh says nothing about layout. Run your module with PM_BROWSER_TESTS=1 when you change the board's layout; they are slow (chrome-sweep-cost).\n- To look at the board yourself: scripts/board_shots.py (stdlib CDP client, seed() demo DB, headless Chrome); look at the screenshots, light and dark, at 390, 1024 and 1440.\n- Tests may not share ports, temp paths or the cwd (CONTRIBUTING.md, Tests row); drop agent markers with plugin_trust.AGENT_ENVS when a test drives a user-only path (tests-fail-inside-agent-session).",
+      "kind": "page"
+    },
+    {
+      "slug": "conv-header-and-search-row",
+      "title": "Board header and search row: the width rules",
+      "tags": [
+        "convention",
+        "board",
+        "header",
+        "layout"
+      ],
+      "summary": "One header row with no overflow at every width; measure across the whole range with worst-case data. Rules: docs/design/direction.md, Header.",
+      "body": "Authoritative: docs/design/direction.md, 'Header' and the table 'What the header row shows, by width'. In short:\n\n- One row, never wider than the window, at every width: 1024 px and up with a mouse, the 641-1023 tablet range (pickers fold into Filters), and phones (640 and less, phone.js).\n- Room is made with CSS only and every accessible name stays: words go at the breakpoints (1600, 1440, 1280), all three of Inbox/Triage/Requests or none.\n- A new header item must fit 1024 px on / with the needs, inbox and triage counts showing: measure, don't guess.\n- A plugin link (board.navLink) shows only where it fits with 16 px to spare; at 640 and below it is a Filters row.\n- The search row (board only) is one line from 840 px (900 on touch) and two lines by design from 641 to 839 (899 on touch).\n\nHow to check: sweep the boundaries and the gaps between them (e.g. 320-640, 641-1023, 1279/1280, 1439/1440, 1599/1600), mouse and touch, light and dark, with worst-case counts and long names, and both with and without optional items (Triage items hide the Hello link). Every range nobody measured broke once (header-overflow-untested-widths).",
+      "kind": "page"
+    }
+  ]
+}

@@ -39,11 +39,11 @@
     <button type="button" class="cmdk-open" id="cmdk-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" aria-label="Command menu" title="Command menu (Ctrl+K)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 4.5 6.5 8 3 11.5M8.5 11.5H13"/></svg><span class="cmdk-open-text">Command menu</span></button>
     <span class="live" id="live" data-state="connecting" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">connecting</span></span>
     <div class="theme-switch" id="theme-switch" role="group" aria-labelledby="theme-label">
-      <span class="theme-label" id="theme-label">Theme</span>
+      <span class="theme-label" id="theme-label">Mode</span>
       <span class="theme-opts">
-        <button type="button" data-theme-choice="system" aria-pressed="true" aria-label="System theme" title="System theme (follow the OS)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="9" rx="1"/><path d="M5.5 14h5M8 11.5V14"/></svg><span class="theme-text">System</span></button>
-        <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.06 1.06M11.54 11.54l1.06 1.06M3.4 12.6l1.06-1.06M11.54 4.46l1.06-1.06"/></svg><span class="theme-text">Light</span></button>
-        <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark theme" title="Dark theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1z"/></svg><span class="theme-text">Dark</span></button>
+        <button type="button" data-theme-choice="system" aria-pressed="true" aria-label="System mode" title="System mode (follow the computer's light or dark setting)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="9" rx="1"/><path d="M5.5 14h5M8 11.5V14"/></svg><span class="theme-text">System</span></button>
+        <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light mode" title="Light mode"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.06 1.06M11.54 11.54l1.06 1.06M3.4 12.6l1.06-1.06M11.54 4.46l1.06-1.06"/></svg><span class="theme-text">Light</span></button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1z"/></svg><span class="theme-text">Dark</span></button>
       </span>
     </div>
   </div>
@@ -221,7 +221,7 @@
   <div class="cmdk">
     <h2 class="sr-only" id="cmdk-title">Command menu</h2>
     <div class="cmdk-bar">
-      <input type="text" id="cmdk-q" role="combobox" aria-label="Search tasks and commands" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Type a command or a task" autocomplete="off" spellcheck="false">
+      <input type="text" id="cmdk-q" role="combobox" aria-label="Search tasks and commands" aria-expanded="false" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Type a command or a task" autocomplete="off" spellcheck="false">
       <button type="button" class="icon" id="cmdk-close" aria-label="Close command menu">&times;</button>
     </div>
     <p class="cmdk-target" id="cmdk-target" hidden></p>

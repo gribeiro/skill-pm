@@ -22,9 +22,12 @@ def _status_events(conn, project):
 cycle_seconds = db.cycle_seconds
 
 
-def task_stats(conn, project, task, status_events):
-    rs = runs.list_runs(conn, project, task["slug"])
-    s = runs.summary(conn, project, task["slug"])
+def task_stats(conn, project, task, status_events, task_runs=None):
+    """One task's stats; ``task_runs``: its runs when the caller read them
+    for every task at once (:func:`runs.runs_by_task`)."""
+    rs = (runs.list_runs(conn, project, task["slug"]) if task_runs is None
+          else task_runs)
+    s = runs._summary(rs)
     outcomes = {o: 0 for o in OUTCOMES}
     for r in rs:
         if r["finished"] is not None and r["outcome"] in outcomes:
@@ -91,7 +94,9 @@ def stats(conn, project, sprint=None):
     else:
         sprints = db.list_sprints(conn, project)
     sevents = _status_events(conn, project)
-    tstats = [task_stats(conn, project, t, sevents.get(t["id"], []))
+    by_task = runs.runs_by_task(conn, project)  # one read, not one per task
+    tstats = [task_stats(conn, project, t, sevents.get(t["id"], []),
+                         by_task.get(t["id"], []))
               for t in all_tasks]
 
     groups = []

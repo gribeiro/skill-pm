@@ -1,0 +1,64 @@
+/* theme
+   id: cyanotype
+   name: Cyanotype
+   author: ServicePM
+   licence: ServicePM (original)
+   description: A drafting table: white lines on Prussian blue in dark, blue
+     ink on whiteprint paper in light, with technical lettering, square
+     corners and flat, drawn edges.
+*/
+:root[data-theme-name="cyanotype"] {
+  /* Neutrals: the blueprint sheet / whiteprint paper. */
+  --bg: light-dark(#f1f5fa, #0c2849);
+  --lane: light-dark(#e1e9f3, #10315a);
+  --lane-drop: light-dark(#cfe0f4, #164a7a);
+  --card: light-dark(#fbfcfe, #153a69);
+  --fg: light-dark(#0c2849, #f0f6ff);
+  --muted: light-dark(#3d5b80, #b2c9e8);
+  --line: light-dark(#c4d4e7, #2c5689);
+  --border: light-dark(#5f80a9, #7090c0);
+  /* Accent: drafting blue / pale cyan. */
+  --accent: light-dark(#0b52a3, #9ddcff);
+  --accent-fg: light-dark(#ffffff, #0a2645);
+  --accent-soft: light-dark(#dbe7f6, #1d4a7e);
+  /* In progress: a teal pencil on whiteprint (was olive-gold, which read
+     as a stain on the paper), the yellow pencil on the blueprint. */
+  --focus: light-dark(#00707a, #f5e663);
+  /* Status and priority: markup colours, red, orange, magenta. */
+  --p0: light-dark(#b81f2b, #ffa3a3);
+  --p1: light-dark(#a04600, #ffbb80);
+  --p2: light-dark(#3d5b80, #b2c9e8);
+  --blocked: light-dark(#b81f2b, #ffa3a3);
+  --you: light-dark(#9a2477, #ffb0e8);
+  --you-soft: light-dark(#f6e0ef, #3d2c5f);
+  --error: light-dark(#b81f2b, #ffa3a3);
+  --error-soft: light-dark(#f9e0e1, #43305a);
+  --live: light-dark(#14693a, #9df0ae);
+  --warn: light-dark(#a04600, #ffbb80);
+  --progress-soft: light-dark(#dcf0f1, #2c4458);
+  --amber-soft: light-dark(#f8e6d6, #3a3d5a);
+
+  /* Type: DIN-style lettering for headings (DIN Alternate on macOS,
+     Bahnschrift on Windows), system sans for the body. */
+  --font-heading: "DIN Alternate", "DIN Next", Bahnschrift, "D-DIN", "Barlow Semi Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --font-mono: "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --tracking-caps: 0.1em;
+  --tracking-tight: 0em;
+
+  /* Shape: ruled, square. */
+  --radius-xs: 0;
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 3px;
+  --radius-pill: 2px;
+
+  /* Elevation: no blur; floating sheets sit offset like stacked drawings. */
+  --shadow-1: none;
+  --shadow-2: none;
+  --shadow-3: 4px 4px 0 light-dark(rgb(12 40 73 / 0.14), rgb(3 14 30 / 0.55));
+  --shadow-4: 6px 6px 0 light-dark(rgb(12 40 73 / 0.16), rgb(3 14 30 / 0.6));
+  --sheet-shadow: -6px 0 0 light-dark(rgb(12 40 73 / 0.1), rgb(3 14 30 / 0.5));
+  --selection: light-dark(rgb(11 82 163 / 0.22), rgb(157 220 255 / 0.3));
+  --backdrop: light-dark(rgb(12 40 73 / 0.3), rgb(3 14 30 / 0.6));
+}

@@ -27,13 +27,37 @@ def fmt_summary(s):
                s["total_seconds"]))
 
 
+def routed_extra(ctx, t):
+    """``(routed decision, run_start extra)``: what routing chose for task
+    ``t`` (pmtool.routing), recorded on the run next to the model used."""
+    from pmtool import routing
+    r = routing.decide(routing.load(ctx.conn, ctx.project), t)
+    extra = {"routed_model": r["model"],
+             "routed_by": r["by"] if r["rule"] is None
+             else "rule %d" % r["rule"]}
+    return r, extra
+
+
 def cmd_run_start(ctx, args):
     t = cli._get_task(ctx, args.slug)
+    routed, extra = routed_extra(ctx, t)
+    if args.model is None:  # the routed model (pm route SLUG says why)
+        args.model = routed["model"]
     from pmtool.plugins import boot
     boot.before_run_start(ctx, t, args)  # PMError on a plugin veto
     out = runs.start_run(ctx.conn, ctx.project, t["slug"], model=args.model,
-                         note=args.note, force=args.force)
-    text = "started run #%d on %s" % (out["run"], t["slug"])
+                         note=args.note, force=args.force, extra=extra)
+    out = dict(out, routed_model=extra["routed_model"],
+               routed_by=extra["routed_by"], route_warnings=routed["warnings"])
+    text = "started run #%d on %s (model %s" % (out["run"], t["slug"],
+                                                args.model)
+    if args.model != routed["model"]:
+        text += "; routed to %s, %s" % (routed["model"], routed["why"])
+    else:
+        text += ", %s" % routed["why"]
+    text += ")"
+    for w in routed["warnings"]:
+        text += "\nwarning: " + w
     if out["abandoned"]:
         text = ("abandoned run #%d; " % out["abandoned"]["run"]) + text
     if args.transcript:
@@ -190,7 +214,8 @@ def register(subparsers):
     s = cli.add_command(rsub, "start", cmd_run_start,
                         "record that a worker started on a task")
     s.add_argument("slug")
-    s.add_argument("--model", help="worker model")
+    s.add_argument("--model", help="the model the worker runs on (default: "
+                   "the task's routed model, see pm route SLUG)")
     s.add_argument("--note", help="free text, e.g. what the run is for")
     s.add_argument("--force", action="store_true",
                    help="abandon an unfinished run first")

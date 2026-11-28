@@ -97,7 +97,9 @@ class TestCmdkScript(unittest.TestCase):
 
     def test_survives_a_poll(self):
         self.assertIn("new MutationObserver(function () { if (ctx) refresh(); }).observe(boardEl", self.js)
-        self.assertIn("var keep = shown[active] && shown[active].key", self.js)
+        self.assertIn("var keep = typed !== true && shown[active] && shown[active].key", self.js)
+        # Typing highlights the top match (fixes-s14); only a render keeps the row.
+        self.assertIn('input.addEventListener("input", function () { refresh(true); });', self.js)
 
     def test_recent_rows_are_a_pref(self):
         # The same in every browser (prefs.js), not localStorage.
@@ -163,7 +165,7 @@ out.query = groups(withTask, "board", []);
 out.slug = groups(withTask, "api", []);
 out.miss = groups(withTask, "qqqq", []);
 out.cmdFirst = groups([{key: "task:t", text: "t08-dark-theme Dark theme tokens", group: "Open task"},
-                       {key: "cmd:theme:dark", text: "Use the dark theme", group: "Theme"}], "dark", []);
+                       {key: "cmd:theme:dark", text: "Mode: Dark mode appearance light dark", group: "Mode"}], "dark", []);
 out.boost = groups([{key: "x", text: "Show sprint S1", group: "Sprint"},
                     {key: "y", text: "Show sprint S2", group: "Sprint"}], "show", ["y"]);
 out.taskRow = none.filter(i => i.key === "task:a")[0];

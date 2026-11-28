@@ -14,6 +14,7 @@ from unittest import mock
 
 from pmtool import db, prefs, project_rename, ranking
 from tests import board_files
+from tests import migration_rows
 from tests.test_cli import CLITestCase
 from tests.test_server import ServerTestCase
 
@@ -69,17 +70,15 @@ class TestMigrationV10(unittest.TestCase):
                 today = [t["slug"] for t in db.list_tasks(old, "legacy")]
                 ready = [t["slug"] for t in db.ready_tasks(old, "legacy")]
             events = old.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-            before = [dict(r) for r in old.execute(
-                "SELECT * FROM tasks ORDER BY id")]
+            before = migration_rows.take(old, "tasks", order="id")
             old.close()
 
             conn = db.connect(path)
             try:
                 self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))
-                after = [dict(r) for r in conn.execute(
-                    "SELECT * FROM tasks ORDER BY id")]
-                self.assertEqual([{k: v for k, v in r.items() if k != "rank"}
-                                  for r in after], before)
+                self.assertIn("rank", migration_rows.added(conn, before))
+                self.assertEqual(migration_rows.now(conn, before),
+                                 before.rows)
                 # Nothing moves: rank order is today's (priority, created).
                 self.assertEqual(order(conn, "legacy"), today)
                 self.assertEqual(order(conn, "other"), ["solo"])

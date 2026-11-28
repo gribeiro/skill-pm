@@ -2,7 +2,8 @@
 // menu button) opens a modal <dialog> with one search box over the loaded
 // tasks (slug, title) and the commands: move the selected task to a lane, set
 // its priority or owner, switch sprint or project, go to Board or Squads,
-// show or hide Activity, change the theme, show the shortcuts.
+// show or hide Activity, change the mode (the themes: theme-commands.js),
+// show the shortcuts.
 //   - the "selected task" is the one whose card (or needs-you / Activity row,
 //     or open detail sheet) had focus when the menu opened;
 //   - an ARIA combobox: focus stays in the box, Up/Down pick a row
@@ -200,13 +201,15 @@ registerCommand(function (c) {
   });
 });
 
-// theme.js's buttons (a classic script): clicking one applies and saves it.
+// The mode, theme.js's buttons (a classic script): clicking one applies and
+// saves it. (The themes themselves: theme-commands.js.)
 registerCommand(function () {
-  return ["system", "light", "dark"].map(function (v) {
-    var b = document.querySelector('[data-theme-choice="' + v + '"]');
+  return [["system", "System", "Following the computer's light or dark mode"], ["light", "Light", "Using light mode"],
+          ["dark", "Dark", "Using dark mode"]].map(function (m) {
+    var b = document.querySelector('[data-theme-choice="' + m[0] + '"]');
     if (!b || b.getAttribute("aria-pressed") === "true") return null;
-    return { id: "theme:" + v, title: "Use the " + v + " theme", group: "Theme", keywords: "theme appearance colours colors mode",
-             run: function () { b.click(); announce("Using the " + v + " theme"); } };
+    return { id: "theme:" + m[0], title: "Mode: " + m[1], group: "Mode", keywords: "mode appearance light dark night day colour scheme theme",
+             run: function () { b.click(); announce(m[2]); } };
   });
 });
 
@@ -237,7 +240,7 @@ export function openCmdk() {
   tgt.textContent = t ? "Selected task: " + name(t) : "";
   input.value = "";
   active = -1;
-  dialog.showModal();
+  dialog.showModal(); input.setAttribute("aria-expanded", "true");
   refresh();
   input.focus();
 }
@@ -270,7 +273,7 @@ export function closeCmdk() {
   shown = [];
   clearTimeout(sayTimer);
   if (dialog.open) dialog.close();
-  list.replaceChildren();
+  list.replaceChildren(); input.setAttribute("aria-expanded", "false");
   restore(c);
   return c;
 }
@@ -299,11 +302,13 @@ function setActive(i, scroll) {
   } else input.removeAttribute("aria-activedescendant");
 }
 
-// Rebuild the rows for the box's text, keeping the row the user was on.
-function refresh() {
+// Rebuild the rows for the box's text. A board render (a poll) keeps the
+// row the user was on; typed (the query changed) highlights the top match,
+// so Enter runs what is shown first (recents only order the empty list).
+function refresh(typed) {
   if (!ctx) return;
   if (ctx.task && !findTask(ctx.task.id)) { ctx.task = null; $("cmdk-target").hidden = true; }
-  var keep = shown[active] && shown[active].key, q = input.value;
+  var keep = typed !== true && shown[active] && shown[active].key, q = input.value;
   var groups = rank(collect(ctx), q, loadRecent());
   var tag = !!q.trim();
   shown = [];
@@ -362,7 +367,7 @@ export function bindCmdk() {
   btn.title = "Command menu (" + (mac ? "Cmd+K" : "Ctrl+K") + ")";
   btn.addEventListener("click", openCmdk);
   $("cmdk-close").addEventListener("click", closeCmdk);
-  input.addEventListener("input", refresh);
+  input.addEventListener("input", function () { refresh(true); });
   dialog.addEventListener("keydown", onKey);
   dialog.addEventListener("cancel", function (e) { e.preventDefault(); closeCmdk(); });
   dialog.addEventListener("close", function () { if (ctx) closeCmdk(); });

@@ -67,8 +67,11 @@ class TestParse(unittest.TestCase):
             ("unclosed", "---\ndescription: d\n", "no closing '---'"),
             ("not key value", "---\ndescription d\n---\nDone when x\n",
              "expected 'key: value'"),
-            ("unknown key", "---\ndescription: d\nsize: L\n---\nDone when x",
-             "unknown key 'size'"),
+            # (size is a key since task-model-routing)
+            ("unknown key", "---\ndescription: d\ncolour: L\n---\nDone when x",
+             "unknown key 'colour'"),
+            ("bad size", "---\ndescription: d\nsize: XL\n---\nDone when x",
+             "invalid size"),
             ("twice", "---\ndescription: d\ndescription: e\n---\nDone when x",
              "given twice"),
             ("no description", "---\npriority: P1\n---\nDone when x",

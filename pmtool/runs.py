@@ -10,6 +10,7 @@ is, or its compacted copy (:mod:`pmtool.transcripts`); a ``transcript``
 in the ``run_start`` data counts too. Standard library only.
 """
 
+import json
 from datetime import datetime, timezone
 
 from pmtool import db, text_mask
@@ -57,6 +58,8 @@ def _pair(events):
                          "started": e["ts"], "finished": None,
                          "outcome": None, "seconds": None,
                          "model": d.get("model"), "note": d.get("note"),
+                         "routed_model": d.get("routed_model"),
+                         "routed_by": d.get("routed_by"),
                          "verdict": None,
                          "transcript": d.get("transcript"), "archive": None})
             continue
@@ -85,11 +88,37 @@ def _pair(events):
 
 def list_runs(conn, project, slug):
     """``[{run, started, finished, outcome, seconds, model, verdict,
-    note, transcript, archive}]`` for the task, oldest first.
+    note, transcript, archive, routed_model, routed_by}]`` for the task,
+    oldest first. ``model`` is the model the run used; ``routed_model``
+    and ``routed_by`` what routing chose when it started (None for runs
+    from before routing; see :mod:`pmtool.routing`).
     ``finished``, ``outcome`` and ``seconds`` are None while a run is open;
     ``transcript`` / ``archive`` are paths or None."""
     t = _task(conn, project, slug)
     return _pair(_run_events(conn, t["id"]))
+
+
+def runs_by_task(conn, project, task_ids=None):
+    """``{task_id: list_runs(...)}`` for every task of ``project`` with a
+    run (or only ``task_ids``), in one statement: what ``pm stats`` and
+    the sprint retro read, instead of :func:`list_runs` per task. A task
+    with no run is absent: use ``.get(tid, [])``."""
+    kinds = (START, FINISH, TRANSCRIPT)
+    rows = conn.execute(
+        "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?)"
+        " AND task_id IS NOT NULL ORDER BY id", (project,) + kinds)
+    by = {}
+    want = set(task_ids) if task_ids is not None else None
+    for r in rows.fetchall():
+        if want is not None and r["task_id"] not in want:
+            continue
+        d = dict(r)
+        try:
+            d["data"] = json.loads(d["data"]) if d["data"] else {}
+        except ValueError:
+            d["data"] = {"raw": d["data"]}
+        by.setdefault(d["task_id"], []).append(d)
+    return {tid: _pair(evs) for tid, evs in by.items()}
 
 
 def _summary(runs):
@@ -122,24 +151,30 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
     ``abandoned`` is the finish data logged for an open run (``force``).
     ``extra``: more event data (``pm worker launch`` adds ``runner``,
     ``pid``, ``transcript``, ...); it can't replace ``run``, ``model`` or
-    ``note``."""
+    ``note``.
+
+    The open-run check, the abandon and the start are one write
+    transaction (:func:`db.write_tx`): of two concurrent starts on a task,
+    one starts the run and the other sees it open and is refused."""
     t = _task(conn, project, slug)
     note = text_mask.prepare(conn, text_mask.AGENT, note)  # agents only
-    runs = list_runs(conn, project, t["slug"])
-    abandoned = None
-    open_run = _open_run(runs)
-    if open_run is not None:
-        if not force:
-            raise ValueError(
-                "task %r has an unfinished run #%d (started %s); finish it "
-                "with `pm run finish` or pass --force to abandon it"
-                % (t["slug"], open_run["run"], open_run["started"]))
-        abandoned = _finish(conn, project, t, open_run, "abandoned",
-                            "abandoned by a forced new start")
-    n = 1 + sum(1 for e in _run_events(conn, t["id"]) if e["kind"] == START)
-    data = dict(extra or {})
-    data.update({"run": n, "model": model, "note": note})
-    db.log_event(conn, project, START, t["id"], data)
+    with db.write_tx(conn):
+        runs = list_runs(conn, project, t["slug"])
+        abandoned = None
+        open_run = _open_run(runs)
+        if open_run is not None:
+            if not force:
+                raise ValueError(
+                    "task %r has an unfinished run #%d (started %s); finish "
+                    "it with `pm run finish` or pass --force to abandon it"
+                    % (t["slug"], open_run["run"], open_run["started"]))
+            abandoned = _finish(conn, project, t, open_run, "abandoned",
+                                "abandoned by a forced new start")
+        n = 1 + sum(1 for e in _run_events(conn, t["id"])
+                    if e["kind"] == START)
+        data = dict(extra or {})
+        data.update({"run": n, "model": model, "note": note})
+        db.log_event(conn, project, START, t["id"], data)
     return {"run": n, "model": model, "note": note, "abandoned": abandoned}
 
 
@@ -153,11 +188,12 @@ def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
                          % (outcome, ", ".join(OUTCOMES)))
     t = _task(conn, project, slug)
     verdict = text_mask.prepare(conn, text_mask.AGENT, verdict)  # agents
-    open_run = _open_run(list_runs(conn, project, t["slug"]))
-    if open_run is None:
-        raise ValueError("task %r has no open run; start one with "
-                         "`pm run start`" % t["slug"])
-    data = _finish(conn, project, t, open_run, outcome, verdict)
+    with db.write_tx(conn):  # one finish per run, even when two race
+        open_run = _open_run(list_runs(conn, project, t["slug"]))
+        if open_run is None:
+            raise ValueError("task %r has no open run; start one with "
+                             "`pm run start`" % t["slug"])
+        data = _finish(conn, project, t, open_run, outcome, verdict)
     if archive and open_run.get("transcript"):
         from pmtool import transcripts
         data = dict(data, archive=transcripts.archive_run(

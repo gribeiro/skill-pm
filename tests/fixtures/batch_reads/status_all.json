@@ -1,0 +1,317 @@
+rc=0
+{
+  "all": true,
+  "archived": 7,
+  "duplicates": 1,
+  "escalations": [
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:40:00Z",
+      "depends_on": [
+        "t036",
+        "t037"
+      ],
+      "detail": "Detail of task 38",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t038",
+      "labels": [
+        "docs",
+        "ui"
+      ],
+      "model": null,
+      "notes": "Escalated",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P2",
+      "progress": null,
+      "project": "alpha",
+      "rank": 12288.0,
+      "related": [],
+      "size": null,
+      "slug": "t038",
+      "sprint": null,
+      "squad": null,
+      "status": "blocked",
+      "title": "Task 38",
+      "updated": "2026-02-26T12:51:00Z"
+    }
+  ],
+  "needs_you": [
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:10:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 23",
+      "duplicate_of": "t003",
+      "duplicates": [],
+      "id": "alpha--t023",
+      "labels": [
+        "urgent"
+      ],
+      "model": null,
+      "notes": "Duplicate of t003",
+      "owner": "you",
+      "parent": null,
+      "priority": "P1",
+      "progress": null,
+      "project": "alpha",
+      "rank": 3071.5,
+      "related": [],
+      "size": null,
+      "slug": "t023",
+      "sprint": null,
+      "squad": null,
+      "status": "blocked",
+      "title": "Task 23",
+      "updated": "2026-02-26T12:13:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:30:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 33",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t033",
+      "labels": [
+        "docs",
+        "ui"
+      ],
+      "model": null,
+      "notes": "",
+      "owner": "you",
+      "parent": null,
+      "priority": "P1",
+      "progress": null,
+      "project": "alpha",
+      "rank": 3071.984375,
+      "related": [],
+      "size": null,
+      "slug": "t033",
+      "sprint": "s2",
+      "squad": "core",
+      "status": "blocked",
+      "title": "Task 33",
+      "updated": "2026-02-26T12:37:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:28:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 32",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t032",
+      "labels": [
+        "docs",
+        "ui"
+      ],
+      "model": null,
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P0",
+      "progress": null,
+      "project": "alpha",
+      "rank": 2044.0,
+      "related": [],
+      "size": null,
+      "slug": "t032",
+      "sprint": null,
+      "squad": null,
+      "status": "review",
+      "title": "Task 32",
+      "updated": "2026-02-26T12:33:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:18:00Z",
+      "depends_on": [
+        "t026"
+      ],
+      "detail": "Detail of task 27",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t027",
+      "labels": [
+        "ui",
+        "urgent"
+      ],
+      "model": null,
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P1",
+      "progress": null,
+      "project": "alpha",
+      "rank": 3071.875,
+      "related": [],
+      "size": null,
+      "slug": "t027",
+      "sprint": "s2",
+      "squad": "core",
+      "status": "review",
+      "title": "Task 27",
+      "updated": "2026-02-26T12:23:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:38:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 37",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t037",
+      "labels": [
+        "api",
+        "docs"
+      ],
+      "model": null,
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P1",
+      "progress": null,
+      "project": "alpha",
+      "rank": 3071.99609375,
+      "related": [],
+      "size": null,
+      "slug": "t037",
+      "sprint": "s2",
+      "squad": "web",
+      "status": "review",
+      "title": "Task 37",
+      "updated": "2026-02-26T12:47:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:08:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 22",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t022",
+      "labels": [
+        "api",
+        "urgent"
+      ],
+      "model": null,
+      "notes": "",
+      "owner": "pm",
+      "parent": null,
+      "priority": "P2",
+      "progress": null,
+      "project": "alpha",
+      "rank": 8192.0,
+      "related": [
+        "t021"
+      ],
+      "size": null,
+      "slug": "t022",
+      "sprint": "s2",
+      "squad": "web",
+      "status": "review",
+      "title": "Task 22",
+      "updated": "2026-02-26T12:09:00Z"
+    },
+    {
+      "branch": "",
+      "children": [],
+      "created": "2026-01-20T13:42:00Z",
+      "depends_on": [],
+      "detail": "Detail of task 39",
+      "duplicate_of": null,
+      "duplicates": [],
+      "id": "alpha--t039",
+      "labels": [
+        "docs",
+        "ui"
+      ],
+      "model": null,
+      "notes": "Waiting on a decision",
+      "owner": "you",
+      "parent": null,
+      "priority": "P1",
+      "progress": null,
+      "project": "alpha",
+      "rank": 3071.998046875,
+      "related": [],
+      "size": null,
+      "slug": "t039",
+      "sprint": "s2",
+      "squad": "core",
+      "status": "backlog",
+      "title": "Task 39",
+      "updated": "2026-02-26T12:49:00Z"
+    }
+  ],
+  "order": [
+    "blocked",
+    "review",
+    "in_progress",
+    "backlog",
+    "done"
+  ],
+  "projects": [
+    {
+      "archived": 7,
+      "counts": {
+        "backlog": 19,
+        "blocked": 3,
+        "done": 4,
+        "in_progress": 4,
+        "review": 4
+      },
+      "duplicates": 1,
+      "name": "alpha",
+      "needs_you": 7,
+      "open_total": 30,
+      "ready": [
+        "t012",
+        "t016",
+        "t028",
+        "t019",
+        "t006",
+        "t018",
+        "t034"
+      ],
+      "ready_to_close": [
+        "t001"
+      ]
+    },
+    {
+      "archived": 0,
+      "counts": {
+        "backlog": 1,
+        "blocked": 0,
+        "done": 1,
+        "in_progress": 0,
+        "review": 0
+      },
+      "duplicates": 0,
+      "name": "beta",
+      "needs_you": 0,
+      "open_total": 1,
+      "ready": [
+        "write-docs"
+      ],
+      "ready_to_close": []
+    }
+  ],
+  "quiet": [],
+  "totals": {
+    "backlog": 20,
+    "blocked": 3,
+    "done": 5,
+    "in_progress": 4,
+    "review": 4
+  }
+}

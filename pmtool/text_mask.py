@@ -113,10 +113,25 @@ WRITERS = {
     "pmtool.kb.remove_entry": "no free text (the user only)",
     "pmtool.kb.restore_entry": "no free text (the user only)",
     "pmtool.kb.purge_entry": "no free text (the user only)",
+    "pmtool.kb_import.apply": "title, summary, body, change, rationale, "
+                              "predicted, observed always masked (written "
+                              "as an agent's through kb.add_entry, "
+                              "add_attempt, record_outcome); slugs, tags, "
+                              "keys, files, task claims and the model "
+                              "refused (identifiers)",
     "pmtool.kb_brief.log_brief": "event data only (slugs and counts; "
                                  "masked by db._log)",
     "pmtool.kb_brief.log_read": "event data only (a slug and provenance; "
                                 "masked by db._log)",
+    "pmtool.hosts.touch": "no free text (a checked session id, a pid, "
+                          "timestamps)",
+    "pmtool.hosts.claim": "no free text (session id refused unless "
+                          "shaped like one: check_session_id; event data "
+                          "masked by db._log)",
+    "pmtool.hosts.release": "no free text (event data masked by db._log)",
+    "pmtool.hosts.log_forced": "event data only (masked by db._log)",
+    "pmtool.hosts.set_settings": "no free text (an enum and numbers, "
+                                 "through prefs.set_pref)",
     "pmtool.milestones.add_milestone": "name, goal (writer)",
     "pmtool.milestones.update_milestone": "name, goal (writer)",
     "pmtool.milestones.close_milestone": "no free text",
@@ -139,6 +154,12 @@ WRITERS = {
     "pmtool.models.update_model": "the same fields refused (identifiers)",
     "pmtool.models.set_key_state": "no free text (a 4-character hint)",
     "pmtool.models.delete_model": "no free text",
+    "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
+                               "squads and a model name: identifiers, "
+                               "refused)",
+    "pmtool.routing.update_rule": "the same fields refused (identifiers)",
+    "pmtool.routing.remove_rule": "no free text",
+    "pmtool.routing.move_rule": "no free text (positions)",
 }
 MODULES = sorted({k.rsplit(".", 1)[0] for k in WRITERS})
 
@@ -399,18 +420,17 @@ AGENT_AUTHORS = ("pm", "worker", "assistant", "qa")
 
 
 def agent_env():
-    """Is an agent running this process (``PM_AGENT``, ``CLAUDECODE`` or
-    ``ANTIGRAVITY_AGENT`` set)?"""
-    return bool(os.environ.get("PM_AGENT")
-                or os.environ.get("CLAUDECODE")
-                or os.environ.get("ANTIGRAVITY_AGENT")
-                or os.environ.get("CODEX_THREAD_ID"))
+    """Is an agent running this process (one of
+    :data:`pmtool.plugin_trust.AGENT_ENVS` set: ``PM_AGENT``,
+    ``CLAUDECODE``, ``ANTIGRAVITY_AGENT`` or ``CODEX_THREAD_ID``)?"""
+    from pmtool.plugin_trust import AGENT_ENVS
+    return any(os.environ.get(name) for name in AGENT_ENVS)
 
 
 def cli_writer(author=None, stdin=None):
     """Who is writing through ``pm``: :data:`USER` only for a person at a
-    terminal (stdin is a TTY, no ``PM_AGENT``/``CLAUDECODE``/
-    ``ANTIGRAVITY_AGENT``) writing as themselves (no author, or ``you``);
+    terminal (stdin is a TTY, no agent marker: :func:`agent_env`)
+    writing as themselves (no author, or ``you``);
     :data:`AGENT` otherwise (an agent's tool calls have no TTY)."""
     if author in AGENT_AUTHORS or agent_env():
         return AGENT

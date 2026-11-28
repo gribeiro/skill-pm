@@ -2,10 +2,11 @@
 // (settings-model-form.js holds its behaviour). buildModelForm(box, h)
 // appends the form to `box` and returns its nodes; `h` holds the handlers
 // (sync, submit, test(fetchList), saveKey, keyEnter, replace, cancelReplace,
-// removeKey, close, say). The API key field is type=password,
+// removeKey, close, say). Every provider gets the "Name in each host" boxes
+// (f.alias[host kind]). The API key field is type=password,
 // autocomplete=off and has no name, so no native submit could carry it.
 import { el, feature } from "/core.js";
-import { PROVIDER_LABEL } from "/settings-models.js";
+import { HOSTS, PROVIDER_LABEL } from "/settings-models.js";
 
 var PRESETS = [["OpenAI", "openai", "https://api.openai.com/v1"],
                ["Ollama", "openai-compatible", "http://localhost:11434/v1"],
@@ -131,6 +132,24 @@ export function buildModelForm(box, h) {
   f.options.spellcheck = false;
   wrap.options = field("options", "Other options (JSON)", f.options, "Stored in plain text: never put a key here.");
 
+  // Name in each host (options.host_alias, docs/routing.md): for every
+  // provider, one optional box per host.
+  var hosts = el("fieldset", "mf-hosts");
+  hosts.append(el("legend", null, "Name in each host"));
+  var hostHelp = el("p", "muted small settings-help", "The name this model has in that host's own sub-agent tool; " +
+    "leave empty if the host can't run it. In Claude Code, a model with the agent runner needs none: its model id is the name.");
+  hostHelp.id = "mf-hosts-help";
+  hosts.setAttribute("aria-describedby", hostHelp.id);
+  hosts.append(hostHelp);
+  f.alias = {};
+  HOSTS.forEach(function (hk) {
+    f.alias[hk[0]] = text(true);
+    var w = field("alias-" + hk[0], hk[1], f.alias[hk[0]]);
+    w.dataset.field = "host_alias." + hk[0];
+    hosts.append(w);
+  });
+  wrap.hosts = hosts;
+
   var on = el("label", "mf-check");
   f.enabled = el("input");
   f.enabled.type = "checkbox";
@@ -146,7 +165,7 @@ export function buildModelForm(box, h) {
   var acts = el("div", "row mf-actions");
   acts.append(test, btn("Close", h.close), save);  // primary last (direction.md)
   card.append(wrap.name, wrap.model_id, wrap.base_url, wrap.envbox, wrap.api_key_env, keybox,
-              wrap.command, wrap.runner, wrap.options, on, general, acts, result);
+              wrap.command, wrap.runner, wrap.options, hosts, on, general, acts, result);
   // Typing in a field clears its error.
   card.addEventListener("input", function (e) {
     var w = e.target.closest ? e.target.closest(".settings-field") : null;

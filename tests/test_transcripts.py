@@ -13,6 +13,7 @@ from unittest import mock
 
 from pmtool import cli, db, runs, transcript_mask, transcripts
 from pmtool.transcript_mask import mask
+from tests.transcript_outside import outside_file, traversal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures", "transcripts")
@@ -256,8 +257,8 @@ class TestPaths(Tmp):
         f.close()
 
     def test_outside_and_traversal(self):
-        outside = os.path.join(ROOT, "README.md")
-        for path in (outside, self.dir + "/../../../../../../etc/passwd",
+        outside = outside_file()
+        for path in (outside, traversal(self.dir),
                      "/etc/passwd", "~/.ssh/id_rsa", ""):
             with self.subTest(path=path):
                 with self.assertRaises(ValueError):
@@ -267,7 +268,7 @@ class TestPaths(Tmp):
 
     def test_symlink_out_of_a_root(self):
         link = os.path.join(self.dir, "link.jsonl")
-        os.symlink(os.path.join(ROOT, "README.md"), link)
+        os.symlink(outside_file(), link)
         self.assertEqual(transcripts.open_checked(link), (None, "outside"))
         page = transcripts.read(link)
         self.assertFalse(page["ok"])
@@ -306,8 +307,7 @@ class TestRuns(Tmp):
         r = runs.list_runs(self.conn, "alpha", "api")[0]
         self.assertEqual((r["transcript"], r["archive"]), (real, None))
         with self.assertRaises(ValueError):
-            transcripts.record(self.conn, "alpha", "api",
-                               os.path.join(ROOT, "README.md"))
+            transcripts.record(self.conn, "alpha", "api", outside_file())
 
     def test_start_data_transcript_counts(self):
         # pm worker launch puts `transcript` in the run_start data.
@@ -441,7 +441,7 @@ class TestCLI(Tmp):
         self.assertNotIn("archived", out)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "transcripts")))
         code, _ = self.pm("run", "attach", "api", "--transcript",
-                          os.path.join(ROOT, "README.md"))
+                          outside_file())
         self.assertEqual(code, 2)
 
 

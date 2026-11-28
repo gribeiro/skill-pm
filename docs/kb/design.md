@@ -156,7 +156,7 @@ Schema v12 (`db.MIGRATIONS[11]`; additive, `IF NOT EXISTS`). The paper's
 | attempt: modification and rationale `a_ij`, `files` | `kb_attempts`: `seq` (1, 2, ... per entry), `change`, `rationale`, `files` |
 | predicted outcome | `kb_attempts.predicted` (free text, written with the attempt) |
 | observed outcome (`fixed`, `missed`, `passed/total`) | `kb_outcomes`: `status` (`worked`, `failed`, `mixed`, `unknown`) and `observed` (the evidence); a correction is a new row with `corrects` = the row it corrects |
-| provenance `p_ij` (domain, benchmark, policy, round) | on every attempt, outcome and history row: `writer` (user/agent), `author` (you, pm, worker, lead, assistant, qa, agent), `host` (terminal, claude-code, codex, antigravity, pm-agent, script), `task`, `run`, `model`, `commit_sha`, `created` |
+| provenance `p_ij` (domain, benchmark, policy, round) | on every attempt, outcome and history row: `writer` (user/agent), `author` (you, pm, worker, lead, assistant, qa, agent), `host` (terminal, claude-code, codex, antigravity, pm-agent, script, board, import), `task`, `run`, `model`, `commit_sha`, `created` (for host `import`, the file's claims, `created` included: [guide.md](guide.md), Importing) |
 | `aliases` (merged entries) | not done (section 8) |
 | (none) | `kb_links` (entry to task slugs) and `kb_history` (every add, edit, link, unlink, remove and restore of an entry, with `before` and `after`) |
 
@@ -258,10 +258,27 @@ the Settings toggle turns it back on). The pieces:
   built-in with commands wakes the CLI; `tests/test_plugin_builtin.py`
   `TestCliCost`), and a disabled plugin's command would just vanish
   ("invalid choice") instead of saying the knowledge base is off.
-- **The plugin owns the board side**: today two read-only routes
-  (`GET /api/x/kb/<project>` and `.../<slug>`), which exist only while it
-  is mounted; the board page comes in the next task. `--no-plugins` and
+- **The plugin owns the board side**: its routes under `/api/x/kb/`
+  (reads, and the user's writes: add, edit, attempts, outcomes, remove,
+  restore, link, unlink; README_AGENTS.md, JSON API) and its board
+  modules (`static/kb.js` and helpers): the page `/kb`, its header link,
+  the task sheet's Knowledge section. They exist only while it is
+  mounted, and the per-project routes are 404 where it is off; the page,
+  the link, `G` then `K` (registered by the core module
+  `pmtool/static/kb-events.js`, which the plugin turns on and off with its
+  page, so `pm plugin doctor` sees no key clash) and the section follow
+  `GET /api/x/kb`, which says where it is on. `--no-plugins` and
   `PM_NO_PLUGINS` turn the knowledge base off for that run too.
+- **The board page** is for reading first, a wiki for agents that the
+  user can read: the list (search, kind, tag, removed), an entry with its
+  attempt timeline (section 7: the whole entry, failed attempts
+  included, predicted next to observed, self-reported outcomes told apart
+  from those the PM or the user recorded by their provenance), and the
+  user's edits (no edit of an attempt or outcome: a correction is a new
+  outcome). Agent text is rendered as text nodes with a few plain-text
+  conventions (paragraphs, lists, code blocks, `code`, http(s) links,
+  task slugs), never as HTML. What the user writes there has host
+  `board`.
 - `kb.enabled()` is what brief injection checks (`pmtool/kb_brief.py`,
   section 7): off means nothing injected.
 
@@ -348,10 +365,30 @@ didn't test it, and never compared it with retrieval (section 1). So:
   title word in a summary); then pages tagged `convention`,
   `conventions` or `project-wide` (`page`). Ties keep the most recently
   updated first. Removed entries never appear.
+- **Conventions get a share.** Ranked last, convention pages rarely fit
+  once the base had about 20 entries, so the safety page (never the real
+  database, board or Keychain) seldom reached a brief. When a brief
+  selects, `CONVENTION_SHARE` (15%) of its room goes first to the pages
+  tagged `convention`, `conventions` or `project-wide`, in order of
+  relevance: tagged `safety` first, then a tag of the reader's role
+  (`ROLE_TAGS`: `test` for a worker or QA, `merge` and `git` for a lead
+  or the PM), then the rank above. The share grows to fit the first of
+  them when that page is at most a third of the room (so the safety page
+  reaches a worker's brief whatever else matches; a lead's 8,000
+  characters leave about 4,000 of room, where it takes its turn). The
+  rest of the room is filled as above, conventions taking their places
+  in that same relevance order. Conventions that still don't fit are
+  named in a **"Conventions not included here"** line with their titles,
+  after the "left out" line: every selected brief at least names them.
+  On a copy of this project's base (the seed in `docs/kb/seed/` plus the
+  three spike pages, 19 entries) the safety page reached none of four
+  briefs (two tasks, worker and lead) before, and all four after.
 - **Whole entries or nothing.** Each entry goes in as `pm kb show`
   renders it (diagnosis or page, every attempt with rationale,
   prediction, outcomes and provenance, failed ones included), or is left
-  out; smaller ones ranked after it can still go in. The brief never goes
+  out; smaller ones ranked after it can still go in. The one exception is
+  a page longer than `kb.BRIEF_PAGE_CHARS` (6,000 characters, a spike's
+  whole write-up): it goes in its brief form (section 12). The brief never goes
   over its limit (the limit counts the whole text: frame, entries and
   instructions).
 - **The "left out" line** names the matching entries that didn't fit and
@@ -382,9 +419,9 @@ written.
 
 | Where | How it is matched | Notes |
 |---|---|---|
-| `pm worker launch` | the task, its run | appended to the brief file under `## Knowledge base (pm kb brief)`; skipped when the PM's brief already has that heading; a dry run logs nothing; `kb_chars` in `--json` |
+| `pm worker launch` | the task, its run | appended to the brief file under `## Knowledge base (pm kb brief)`; skipped when the PM's brief already has that heading; built after the launch's checks (runner found, plugin vetoes), so a dry run or a refused launch logs no `kb_brief`; `kb_chars` in `--json` |
 | Squad leads (`pm squad launch`/`resume`) | the squad's open tasks and goal | appended to `--append-system-prompt` after `LEAD_RULES` |
-| QA task (`pm sprint close` with QA on, `pm qa plan`) | the delivered tasks | appended to the task's detail when it is created |
+| QA task (`pm sprint close` with QA on, `pm qa plan`) | the delivered tasks | appended to the task's detail when it is created, so its heading says "a snapshot from DATE, when SPRINT closed" and tells QA to run `pm kb brief --task SLUG --for qa` for the current state |
 | Request assistant | the request's text | between `{{KB_START}}` and `{{KB_END}}` in `templates/assistant_prompt.md` |
 | Workers the PM starts with its host's agent tool | the task | `skills/pm/SKILL.md` step 3: paste `pm kb brief --task SLUG --json`'s `text` after `pm run start` |
 
@@ -514,11 +551,14 @@ Reads are logged too, for the evaluation (section 10, item 5):
 | `kb_read` | an agent ran `pm kb show`: `entry`, `author`, `writer`, `task`/`run` from the worker variables (left out when they don't check out); nothing for the user |
 
 Attempt text is not copied into events (the tables hold the record).
-`pmtool/static/kb-events.js` gives each write kind an Activity-feed
-sentence with `board: false` (no refetch); `pmtool/static/kb-reads.js`
+`pmtool/static/kb-events.js` gives `kb_add`, `kb_attempt` and
+`kb_outcome` an Activity-feed sentence with `board: false` (no refetch),
+each row a link to the entry while the page is on the board; `kb_edit`,
+`kb_link`, `kb_unlink`, `kb_remove`, `kb_restore` and `kb_purge` are
+quiet (the PM's decision, kb-board-page); `pmtool/static/kb-reads.js`
 registers `kb_brief` and `kb_read` quiet (no feed row, no refetch), and
-`tests/test_feed_quiet.py`'s allowlist names them with the reason. The
-Inbox scans the newest 5,000 events of its window (`inbox_feed.SCAN_MAX`);
+`tests/test_feed_quiet.py`'s allowlist names all of them with the reason.
+The Inbox scans the newest 5,000 events of its window (`inbox_feed.SCAN_MAX`);
 `kb_%` events are left out of that scan, as `inbox_%` are, so a busy
 knowledge base can't push real items out (a test floods it).
 
@@ -578,7 +618,100 @@ The store's open questions, as the PM decided them (kb-briefs):
 
 - **The PM agent** may edit entries but not remove or merge them;
   removal stays the user's.
-- **Feed**: the write kinds keep their Activity-feed sentences for now
-  (the board page task may make some quiet); the read kinds are quiet.
+- **Feed**: `kb_add`, `kb_attempt` and `kb_outcome` show in the Activity
+  feed (each a link to the entry); the other write kinds and the read
+  kinds are quiet (kb-board-page).
 - **Reads are logged** (`kb_brief`, `kb_read`, section 8).
 - **The Inbox** leaves `kb_%` events out of its scan.
+
+## 12. Spike results
+
+A spike is a task that answers a question before building (the `spike`
+template). Its result used to be a doc on a branch or in `docs/`, which
+the user had to find; now it is a page of the knowledge base, linked to
+the task (`pmtool/kb_spike.py`).
+
+**What a spike is to pm.** A task with the label `spike` (the template
+sets it; the title prefix "Spike:" alone doesn't count). Its detail names
+the write-up with a `Deliverable: docs/spikes/NAME.md` line (or, for
+older tasks, the first `.md` path that starts a line of its
+"Deliverable" section; a path mentioned in the middle of a sentence there
+doesn't count), and
+`pm task lint` flags a spike without one. The write-up has a `Decision:`
+(or `Recommendation:`) line, or a "Decision" heading: the answer in one
+paragraph, which becomes the page's summary.
+
+**The mechanism: pm saves it when the task finishes.** Workers that the
+PM starts can't write to the real database, and a step a worker has to
+remember is a step that gets skipped, so the worker only writes the doc
+and pm does the rest at the two places a task finishes:
+
+- `pm merge` (one task, a train, or into a squad branch) reads the doc
+  from the merge commit, so the page is what was merged, and records that
+  commit;
+- `pm task move SLUG done` reads it from the base branch, then from the
+  task's branch (a spike whose doc was never merged).
+
+A board move to Done does the same as `pm task move SLUG done`, after the
+move has succeeded (the task route, `POST /api/tasks/<project>/<slug>`,
+and a drag to the Done lane, `POST .../rank`; the answer carries
+`kb_spike` as the CLI's `--json` does). None of these paths blocks: when there is no deliverable line, no doc,
+no decision line, a doc over the page limit, or a slug taken by an entry
+that isn't this spike's page, the result is a `warning:` line with the
+exact command to add the page by hand, `pm kb spike SLUG --from FILE
+--decision "..."`. The same command, with `--all` (every done task
+labelled `spike`) and `--dry-run`, is the backfill; there a spike whose
+doc can't be read but which already has its page (tagged `spike` and
+linked to the task) is reported as having it, not as a warning.
+
+**The page.** Kind `page`, tag `spike`, linked to the task; its slug is
+the spike page already linked to the task, else the task's slug
+(`--entry` picks another); title the task's; summary the decision
+paragraph; body the doc as written, then a rule and `Source: \`PATH\` at
+commit SHA, from spike task SLUG.` The file's text is masked when read,
+as git data is, whoever runs it. Provenance: author `pm` (`you` at a
+terminal, `worker` in a worker run), the task, its last run and the
+commit. A second finish (a re-run, or the backfill after the merge) edits
+the page, so `kb_history` keeps the old text; it compares the write-up
+without its `Source:` line, so the same doc read at another commit
+writes nothing. A page the user removed is not touched (restore it
+first), and one the user purged is not added again without `--force`
+(the `kb_purge` event is the record).
+
+**Long write-ups.** A page body was capped at 16,384 characters like every
+other text; the spikes so far are 22,000 to 32,000 (`docs/db-spike.md`
+27,000). The options were:
+
+| Option | For | Against |
+|---|---|---|
+| Raise the cap for pages, briefs carry a shorter form | one copy, stored whole; `pm kb show`, search and the board have all of it; no migration | briefs need a rule for what to carry |
+| Split into linked pages | no cap change | entry-to-entry links don't exist (section 9); a reader has to follow parts; the brief would pick parts by their words |
+| Decision and reasoning in the entry, the full text read from the repo file at the recorded commit | no cap change, no migration | the knowledge base then depends on the repo and on git at read time; the user's copy isn't in the knowledge base; the board needs a git route |
+| Decision and reasoning in the entry, the full text in a new column or table | the entry stays as briefs carry it | a migration (and `secret_columns`, `project_rename`, `doctor secrets` and the column tests); two texts to keep in step |
+
+Chosen: the first. A page's body holds up to `kb.MAX_PAGE_BODY` = 48,000
+characters (a problem's stays 16,384); 48,000 still fits one board
+request (the server takes 64 KB) when the user edits the page there. The
+board shows the whole write-up with the same safe text renderer. What an
+agent's brief carries from a page longer than `kb.BRIEF_PAGE_CHARS` =
+6,000 is its **brief form** (`kb.brief_body`): the summary (the decision),
+the part before the page's first `##` heading and the whole `##`
+sections that fit in 6,000 characters, those headed Decision,
+Recommendation, Why, Reasoning, Conclusion, Answer, Summary or Result
+first and the rest in order, printed in the page's order; then a line
+naming the sections left out and `pm kb show SLUG`. So a brief carries
+the decision and the reasoning (for `docs/db-spike.md`: the decision, its
+setting and "Why", 5,750 characters), and a 27,000-character page can't
+crowd out the entries linked to a task. The small-base estimate counts a
+long page at 6,000 at most. A `kb_edit` event keeps a changed text longer
+than 16,384 characters as its length only (`kb_history` has the text), so
+events stay small.
+
+**For the user.** The Knowledge page's **Spikes** button lists the
+spike results (the `spike` tag); a spike page heads its summary
+"Decision" and its body "Full write-up", and its task link opens the
+task. A spike task's sheet starts its Knowledge section with "Spike
+result": the page as a link and its decision line, or what will make one.
+`pm kb list --tag spike` lists them; the Activity feed shows the page's
+`kb_add`.
+

@@ -1,0 +1,59 @@
+/* theme
+   id: gruvbox
+   name: Gruvbox
+   author: ServicePM
+   licence: MIT
+   credit: based on gruvbox by Pavel Pertsev (morhetz),
+     https://github.com/morhetz/gruvbox, palette from colors/gruvbox.vim
+     (MIT/X11 per README and package.json, commit ef8864b, read 2026-11-27)
+   description: Gruvbox's warm retro browns with a yellow accent; light and dark
+     are the official versions (bright colours on dark, faded on light).
+*/
+:root[data-theme-name="gruvbox"] {
+  /* Both versions are official: dark uses the bright accents, light the
+     faded ones, as gruvbox does. P1 and stopped use yellow (orange is
+     too close to red). */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
+     Light: border #928374>#897a6b, accent #b57614>#885600, p1
+     #b57614>#885600, live #79740e>#686300, warn #b57614>#905b00. Dark: muted
+     #bdae93>#c3b499, focus #83a598>#8fb2a4, p0 #fb4934>#ff9a88, p2
+     #a89984>#c3b39e, blocked #fb4934>#ff7965, you #d3869b>#e294a9, error
+     #fb4934>#ff7965. */
+  --bg: light-dark(#f2e5bc, #1d2021);
+  --lane: light-dark(#ebdbb2, #282828);
+  --lane-drop: light-dark(#dfc58f, #5c4d2a);
+  --card: light-dark(#fbf1c7, #3c3836);
+  --fg: light-dark(#3c3836, #ebdbb2);
+  --muted: light-dark(#665c54, #c3b499);
+  /* Line dark is bg2 (#504945): the sprint bar's backlog track, which
+     review and in progress meet at 3:1 (#635a52 gave 2.9:1). */
+  --line: light-dark(#ccc0a2, #504945);
+  --border: light-dark(#897a6b, #928374);
+  --accent: light-dark(#885600, #fabd2f);
+  --accent-fg: light-dark(#fbf1c7, #1d2021);
+  --accent-soft: light-dark(#f2e1b0, #524629);
+  --focus: light-dark(#076678, #8fb2a4);
+  --p0: light-dark(#9d0006, #ff9a88);
+  --p1: light-dark(#885600, #fabd2f);
+  --p2: light-dark(#665c54, #c3b39e);
+  --blocked: light-dark(#9d0006, #ff7965);
+  --you: light-dark(#8f3f71, #e294a9);
+  --you-soft: light-dark(#eddabc, #4a3b3f);
+  --error: light-dark(#9d0006, #ff7965);
+  --error-soft: light-dark(#efd2ae, #522f2a);
+  --live: light-dark(#686300, #b8bb26);
+  --warn: light-dark(#905b00, #fabd2f);
+  --progress-soft: light-dark(#dbdfbd, #3a413e);
+  --amber-soft: light-dark(#f2e1b0, #524629);
+
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 10px;
+  --shadow-1: 0 1px 2px light-dark(rgb(60 56 54 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(60 56 54 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(60 56 54 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(60 56 54 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(60 56 54 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(60 56 54 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(60 56 54 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(60 56 54 / 0.18), rgb(0 0 0 / 0.5));
+}

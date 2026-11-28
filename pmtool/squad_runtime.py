@@ -27,7 +27,7 @@ import sys
 import time
 import uuid
 
-from pmtool import cli, db, squads, transcript_mask
+from pmtool import cli, db, squads, state_file, transcript_mask
 
 DEFAULT_MAX_TURNS = 400
 # How a headless lead must run its workers: a `claude -p` session ends
@@ -125,22 +125,15 @@ def _state_file(project, name):
 
 def read_json(path):
     """The JSON object in ``path``, or ``{}`` (missing, unreadable, not an
-    object)."""
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    object); only the final file is read, a miss tried once more
+    (:mod:`pmtool.state_file`)."""
+    return state_file.read_json(path)
 
 
 def write_json(path, data):
-    """Write ``data`` to ``path`` atomically (temp file, then rename)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-    os.replace(tmp, path)
+    """Write ``data`` to ``path`` atomically, through a temp file of this
+    write's own (:mod:`pmtool.state_file`)."""
+    state_file.write_json(path, data)
 
 
 def read_state(project, name):
@@ -676,11 +669,28 @@ EXIT_TOTALS = ("turns", "denials", "cost_usd", "segments", "stop_reason")
 
 def _mark_exited(ctx, sq, st, kind="squad_exit", totals=None):
     """Set a squad whose lead is gone to stopped and log ``kind`` with the
-    last ``result`` segment and the session totals (as ``pm squad ps``)."""
+    last ``result`` segment and the session totals (as ``pm squad ps``).
+
+    ``squad_exit`` (a dead lead noticed by ``pm squad ps``, a launch, the
+    board) is a claim: it is written only if the squad is still running
+    the lead ``sq`` names, checked under the write lock, so when two
+    processes notice the same exit one logs it, and a lead launched
+    meanwhile is not marked stopped. ``squad_stop`` always writes."""
     log = lead_log(ctx.project, sq, st)
     if totals is None:
         totals = session_totals(log)
     result = totals["last"]
+    with db.write_tx(ctx.conn):
+        if kind == "squad_exit":
+            now = squads.get_squad(ctx.conn, ctx.project, sq["name"])
+            if now is None or now["status"] != "running" or \
+                    now.get("lead_pid") != sq.get("lead_pid"):
+                return result  # settled by another process
+        _log_exit(ctx, sq, st, kind, totals, result)
+    return result
+
+
+def _log_exit(ctx, sq, st, kind, totals, result):
     squads.update_squad(ctx.conn, ctx.project, sq["name"], status="stopped")
     data = {"squad": sq["name"], "session": sq.get("lead_session"),
             "pid": sq.get("lead_pid"), "result": result}
@@ -693,7 +703,6 @@ def _mark_exited(ctx, sq, st, kind="squad_exit", totals=None):
         data["exit"] = {k: ex.get(k) for k in ("returncode", "signal",
                                                "signals_received", "ended")}
     db.log_event(ctx.conn, ctx.project, kind, None, data)
-    return result
 
 
 BUSY_TEXT = ("couldn't check whether squad %r's lead (pid %s) is still "
@@ -810,6 +819,8 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=()):
     from pmtool import worker_runtime
     wrap = [sys.executable, "-I", worker_runtime.WRAP, exit_file, "-", "--",
             resolved] + argv[1:]
+    # The squad this lead may merge into (pmtool/pm_gate.py, docs/hosts.md).
+    env["PM_SQUAD"] = sq["name"]
     pid = _spawn(wrap, cwd, log, err, env)
     ts = db.now()
     runs.append({"kind": kind, "pid": pid, "started": ts,
@@ -870,8 +881,43 @@ def cmd_launch(ctx, args):
     goal = (args.goal or sq.get("goal") or "").strip()
     if not goal:
         raise ValueError("no goal: pass --goal TEXT (the squad has none)")
-    if not args.dry_run:
-        _refuse_if_running(ctx, sq)
+    if args.dry_run:
+        return _launch(ctx, sq, args, goal)
+    _refuse_if_running(ctx, sq)
+    with _claim(ctx, sq):
+        return _launch(ctx, sq, args, goal)
+
+
+def _claim(ctx, sq):
+    """The "starting" claim on squad ``sq`` (``pmtool.launch_claim``),
+    held from after the running check to after the lead is recorded: of
+    two launches or resumes at once, one starts a lead and the other is
+    refused before it builds a brief or logs anything.
+
+    "Still free" means no lead was recorded since ``sq``, the row the
+    running check looked at, was read. (Reading the row again here let a
+    launch that read it before another one recorded its lead and released
+    its claim pass with that lead in its snapshot: two leads. The status
+    isn't compared: the running check may itself mark a dead lead
+    stopped.)"""
+    from pmtool import launch_claim
+    name = sq["name"]
+    seen = dict(sq)
+
+    def still_free(conn):
+        now = squads.get_squad(conn, ctx.project, name) or {}
+        if now.get("lead_pid") != seen.get("lead_pid") or \
+                now.get("lead_session") != seen.get("lead_session"):
+            return ("squad %r was launched by another pm process meanwhile "
+                    "(pid %s, session %s); nothing was started. Check `pm "
+                    "squad ps`" % (name, now.get("lead_pid"),
+                                   now.get("lead_session")))
+        return None
+    return launch_claim.held(ctx.conn, ctx.project, "squad", name,
+                             still_free)
+
+
+def _launch(ctx, sq, args, goal):
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
     sid = str(uuid.uuid4())
@@ -888,8 +934,14 @@ def cmd_resume(ctx, args):
     if not sid:
         raise cli.PMError("squad %r has no lead session to resume; use "
                           "`pm squad launch`" % sq["name"])
-    if not args.dry_run:
-        _refuse_if_running(ctx, sq)
+    if args.dry_run:
+        return _resume(ctx, sq, args, sid)
+    _refuse_if_running(ctx, sq)
+    with _claim(ctx, sq):
+        return _resume(ctx, sq, args, sid)
+
+
+def _resume(ctx, sq, args, sid):
     st = read_state(ctx.project, sq["name"])
     opts, allowed, notes = _opts(ctx, sq, args, base=st)
     msg = ((args.message or "").strip()
@@ -902,8 +954,29 @@ def cmd_resume(ctx, args):
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes)
 
 
+def routing_rules(ctx, tasks):
+    """The lead's routing line: each open task's routed model and why
+    (``pmtool.routing``), and how to start its worker on it."""
+    from pmtool import routing
+    if not tasks:
+        return ""
+    route = routing.load(ctx.conn, ctx.project)
+    picks = []
+    for t in tasks:
+        d = routing.decide(route, t)
+        picks.append("%s -> %s (%s)" % (t["slug"], d["model"], d["why"]))
+    return (" Start each worker on its task's routed model: %s. In Claude "
+            "Code pass it as the Agent tool's model when `pm route SLUG` "
+            "says the host has it; otherwise use `pm worker launch SLUG` "
+            "for a model with its own runner, or the default, and say so "
+            "in the run note. `pm next --squad %s --json` carries "
+            "routed_model for tasks added later."
+            % ("; ".join(picks), tasks[0].get("squad") or "NAME"))
+
+
 def lead_rules(ctx, sq, goal, dry_run=False):
-    """The lead's system-prompt rules: :data:`LEAD_RULES`, plus the
+    """The lead's system-prompt rules: :data:`LEAD_RULES`, the routed
+    model of each open task of the squad (:func:`routing_rules`), plus the
     knowledge base's brief for the squad's open tasks and goal when the
     knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
     logs no ``kb_brief``)."""
@@ -911,6 +984,7 @@ def lead_rules(ctx, sq, goal, dry_run=False):
     rules = LEAD_RULES.format(name=sq["name"])
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t.get("squad") == sq["name"] and t["status"] != "done"]
+    rules += routing_rules(ctx, tasks)
     kctx = kb_brief.context(
         tasks=[t["slug"] for t in tasks],
         labels=[x for t in tasks for x in t.get("labels") or []],

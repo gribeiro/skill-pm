@@ -47,12 +47,31 @@ ACTIONS = ("add", "edit", "remove", "restore", "link", "unlink")
 # are agent roles. "agent" is an agent that didn't say which.
 AUTHORS = ("you", "pm", "worker", "lead", "assistant", "qa", "agent")
 AGENT_AUTHORS = AUTHORS[1:]
-# The host the writing process ran in (from the environment).
+# The host the writing process ran in (from the environment; "board" for
+# the user's edits on the board, plugins/builtin/kb; "import" for rows
+# `pm kb import` copied from a file, whose author, task, commit and date
+# are what the file claims: pmtool/kb_import.py).
 HOSTS = ("terminal", "claude-code", "codex", "antigravity", "pm-agent",
-         "script")
+         "script", "board", "import")
+IMPORT_HOST = "import"
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?$")
 MAX_TITLE = 200
 MAX_SUMMARY = 4000
 MAX_TEXT = storage.MAX_BODY        # body, change, rationale, ...
+# A page's body may be longer: a spike's whole write-up is stored as its
+# page (pmtool/kb_spike.py). 48,000 characters still fits one board request
+# (server.MAX_BODY, 64 KB) when the user edits it there.
+MAX_PAGE_BODY = 48000
+# Briefs carry a longer page in its brief form (:func:`brief_body`): the
+# summary and the page's whole sections that fit in this many characters,
+# decision and reasoning first, and a line naming what was left out.
+BRIEF_PAGE_CHARS = 6000
+# Sections a brief keeps first from a long page (their heading starts so).
+BRIEF_FIRST = ("decision", "recommendation", "why", "reasoning",
+               "conclusion", "answer", "summary", "result")
+# Event data keeps a changed field's text only up to this long (the
+# entry's history has the whole text).
+EVENT_TEXT_MAX = MAX_TEXT
 MAX_TAGS = 16
 MAX_FILES = 50
 MAX_FILE_LEN = 300
@@ -101,13 +120,11 @@ def detect_host(writer, environ=None):
     (``CLAUDECODE``), ``pm-agent`` (only ``PM_AGENT``: a process pm
     started), else ``terminal`` for the user and ``script`` for anything
     else (no terminal, no agent variable)."""
+    from pmtool import plugin_trust  # the one marker -> host mapping
     env = os.environ if environ is None else environ
-    if env.get("CODEX_THREAD_ID"):
-        return "codex"
-    if env.get("ANTIGRAVITY_AGENT"):
-        return "antigravity"
-    if env.get("CLAUDECODE"):
-        return "claude-code"
+    kind = plugin_trust.host_kind(env)
+    if kind:
+        return kind
     if env.get("PM_AGENT"):
         return "pm-agent"
     return "terminal" if writer == text_mask.USER else "script"
@@ -160,7 +177,10 @@ def clean_provenance(conn, project, prov):
         task = None
     else:
         task = db._clean_slug(task)
-        if db.get_task(conn, project, task) is None:
+        # An imported row keeps the task its file names even when this
+        # project has no such task (it is a claim, shown as imported).
+        if db.get_task(conn, project, task) is None and \
+                host != IMPORT_HOST:
             raise KeyError("no task %r in project %r" % (task, project))
     run = p.get("run")
     if run in ("", None):
@@ -268,6 +288,11 @@ def _text(conn, writer, field, value, max_len=MAX_TEXT, allow_empty=True):
     v = storage.clean_body(field, value if value is not None else "",
                            max_len=max_len, allow_empty=allow_empty)
     return text_mask.prepare(conn, writer, v)
+
+
+def max_body(kind):
+    """The longest body an entry of ``kind`` may have."""
+    return MAX_PAGE_BODY if kind == "page" else MAX_TEXT
 
 
 def _title(conn, writer, value):
@@ -580,11 +605,13 @@ def _check_task(conn, project, task):
 
 
 def add_entry(conn, project, slug, title, kind="problem", summary="",
-              body="", tags=(), tasks=(), writer=None, prov=None):
+              body="", tags=(), tasks=(), writer=None, prov=None,
+              event=None):
     """Add an entry: a recurring problem (``summary``: the diagnosis) or a
     page (``body``: the page). ``tasks``: task slugs to link. ``writer``
     (:mod:`pmtool.text_mask`) and ``prov`` (:func:`provenance`, or None
-    for just the writer) are recorded. Returns :func:`get_entry`.
+    for just the writer) are recorded; ``event``: extra event data (the
+    import's file, :mod:`pmtool.kb_import`). Returns :func:`get_entry`.
     ValueError if the slug is taken (also by a removed entry)."""
     slug = db._clean_slug(slug)
     kind = check_kind(kind)
@@ -592,7 +619,7 @@ def add_entry(conn, project, slug, title, kind="problem", summary="",
     w = p["writer"]
     fields = {"kind": kind, "title": _title(conn, w, title),
               "summary": _text(conn, w, "summary", summary, MAX_SUMMARY),
-              "body": _text(conn, w, "body", body),
+              "body": _text(conn, w, "body", body, max_body(kind)),
               "tags": clean_tags(tags)}
     links = sorted({_check_task(conn, project, t) for t in tasks or ()})
     if db.get_project(conn, project) is None:
@@ -616,8 +643,8 @@ def add_entry(conn, project, slug, title, kind="problem", summary="",
             conn.execute("INSERT INTO kb_links (entry_id, task, created)"
                          " VALUES (?, ?, ?)", (eid, t, ts))
         _record(conn, eid, "add", {}, dict(fields, tasks=links), p, ts)
-        db._log(conn, project, "kb_add", None, _ev(p, {
-            "entry": slug, "kind": kind, "title": fields["title"]}))
+        db._log(conn, project, "kb_add", None, _ev(p, dict(
+            event or {}, entry=slug, kind=kind, title=fields["title"])))
     return get_entry(conn, project, slug)
 
 
@@ -640,10 +667,15 @@ def edit_entry(conn, project, slug, title=None, summary=None, body=None,
         new["title"] = _title(conn, w, title)
     if summary is not None:
         new["summary"] = _text(conn, w, "summary", summary, MAX_SUMMARY)
-    if body is not None:
-        new["body"] = _text(conn, w, "body", body)
     if kind is not None:
         new["kind"] = check_kind(kind)
+    kind_after = new.get("kind", cur["kind"])
+    if body is not None:
+        new["body"] = _text(conn, w, "body", body, max_body(kind_after))
+    elif len(cur["body"]) > max_body(kind_after):
+        raise ValueError("body is too long for a %s (%d characters; max %d):"
+                         " shorten it first" % (kind_after, len(cur["body"]),
+                                                max_body(kind_after)))
     if add_tags or remove_tags:
         drop = set(clean_tags(remove_tags))
         new["tags"] = clean_tags([t for t in cur["tags"] if t not in drop]
@@ -661,11 +693,20 @@ def edit_entry(conn, project, slug, title=None, summary=None, body=None,
                          % sets, vals + [ts, row["id"]])
             _record(conn, row["id"], "edit", before, after, p, ts)
             db._log(conn, project, "kb_edit", None, _ev(p, {
-                "entry": slug, "fields": changed, "before": before,
-                "after": after}))
+                "entry": slug, "fields": changed,
+                "before": _short(before), "after": _short(after)}))
     e = get_entry(conn, project, slug)
     e["changed"] = changed
     return e
+
+
+def _short(fields):
+    """Event data for changed fields: a text longer than
+    :data:`EVENT_TEXT_MAX` is replaced by its length (events stay small;
+    ``kb_history`` keeps the whole text)."""
+    return {k: ("(%d characters; `pm kb show --history` has the text)"
+                % len(v) if isinstance(v, str) and len(v) > EVENT_TEXT_MAX
+                else v) for k, v in fields.items()}
 
 
 def _touch(conn, entry_id, ts):
@@ -682,14 +723,32 @@ def _live(conn, project, slug):
     return row
 
 
+def _created(p, created):
+    """The timestamp of a new row: pm's clock, or for an imported row
+    (host ``import``) the date its file claims (``YYYY-MM-DD`` or
+    ``YYYY-MM-DDTHH:MM:SSZ``)."""
+    if created is None:
+        return db.now()
+    if p["host"] != IMPORT_HOST:
+        raise ValueError("only an imported row (host import) takes a date "
+                         "from its file")
+    if not isinstance(created, str) or not _DATE_RE.match(created):
+        raise ValueError("date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ, "
+                         "got %r" % (created,))
+    return created
+
+
 def add_attempt(conn, project, slug, change, rationale="", predicted="",
-                files=(), outcome=None, observed="", writer=None, prov=None):
+                files=(), outcome=None, observed="", writer=None, prov=None,
+                created=None, event=None):
     """Append an attempt to entry ``slug`` (number ``seq``: 1, 2, ... per
     entry). ``predicted``: what it should do, written before it is
     checked. With ``outcome`` (a status) its outcome is recorded too, as
-    :func:`record_outcome` would. Returns the attempt (``{seq, change,
-    rationale, predicted, files, provenance, created, outcome,
-    outcomes}``)."""
+    :func:`record_outcome` would. ``created`` (imported rows only: the
+    date the file claims) and ``event`` (extra event data, e.g. the
+    import's key) are for :mod:`pmtool.kb_import`. Returns the attempt
+    (``{seq, change, rationale, predicted, files, provenance, created,
+    outcome, outcomes}``)."""
     slug = db._clean_slug(slug)
     row = _live(conn, project, slug)
     p = _prov(conn, project, writer, prov)
@@ -701,7 +760,8 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
     if outcome is not None:
         check_status(outcome)
         observed = _text(conn, w, "observed", observed)
-    ts = db.now()
+    ts = _created(p, created)
+    now = db.now()
     with conn:
         # One statement: the next number is read under the write lock, so
         # two agents appending at once get 1 and 2, never the same.
@@ -717,8 +777,8 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
         if outcome is not None:
             _insert_outcome(conn, cur.lastrowid, outcome, observed, None, p,
                             ts)
-        _touch(conn, row["id"], ts)
-        data = {"entry": slug, "attempt": seq}
+        _touch(conn, row["id"], now)
+        data = dict(event or {}, entry=slug, attempt=seq)
         if outcome is not None:
             data["status"] = outcome
         db._log(conn, project, "kb_attempt", None, _ev(p, data))
@@ -744,13 +804,14 @@ def _seq(value):
 
 
 def record_outcome(conn, project, slug, attempt, status, observed="",
-                   correct=False, writer=None, prov=None):
+                   correct=False, writer=None, prov=None, created=None,
+                   event=None):
     """Record what attempt number ``attempt`` of entry ``slug`` did:
     ``status`` (worked, failed, mixed, unknown) and ``observed`` (the
     evidence). Once only: a second call is a ValueError unless
     ``correct``, which adds a new outcome that names the current one
-    (``corrects``) and becomes current; the old one stays. Returns the
-    attempt."""
+    (``corrects``) and becomes current; the old one stays. ``created``
+    and ``event`` as for :func:`add_attempt`. Returns the attempt."""
     slug = db._clean_slug(slug)
     row = _live(conn, project, slug)
     n = _seq(attempt)
@@ -772,12 +833,12 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
     if last is None and correct:
         raise ValueError("attempt %d of %r has no outcome to correct yet"
                          % (n, slug))
-    ts = db.now()
+    ts = _created(p, created)
     with conn:
         _insert_outcome(conn, a["id"], status, observed,
                         last["id"] if last is not None else None, p, ts)
-        _touch(conn, row["id"], ts)
-        data = {"entry": slug, "attempt": n, "status": status}
+        _touch(conn, row["id"], db.now())
+        data = dict(event or {}, entry=slug, attempt=n, status=status)
         if last is not None:
             data["corrects"] = last["status"]
         db._log(conn, project, "kb_outcome", None, _ev(p, data))
@@ -881,7 +942,8 @@ def _who(prov):
     if not prov:
         return "unknown"
     s = prov["author"]
-    bits = [prov["host"]]
+    # An imported row: the author, task and commit are the file's claims.
+    bits = ["imported" if prov["host"] == IMPORT_HOST else prov["host"]]
     if prov.get("task"):
         bits.append("task " + prov["task"] + (" run %d" % prov["run"]
                                                if prov.get("run") else ""))
@@ -909,6 +971,18 @@ def self_reported(outcome):
     return (outcome.get("provenance") or {}).get("author") not in CHECKED_BY
 
 
+def check_label(outcome):
+    """How an outcome's checking is labelled: "checked at review",
+    "self-reported", or for an imported outcome what its file says
+    ("the file says qa checked it", "not checked at review"; the provenance already says "imported")."""
+    p = outcome.get("provenance") or {}
+    if p.get("host") == IMPORT_HOST:
+        if self_reported(outcome):
+            return "not checked at review"
+        return "the file says %s checked it" % p["author"]
+    return "self-reported" if self_reported(outcome) else "checked at review"
+
+
 def _status_word(a):
     o = a.get("outcome")
     if not o:
@@ -920,12 +994,62 @@ def _status_word(a):
     return word
 
 
-def entry_markdown(entry, history=False):
+_SECTION_RE = re.compile(r"^##\s+(.*?)\s*#*\s*$")
+
+
+def _sections(body):
+    """``body`` split at its ``## `` headings (outside code fences):
+    ``[(heading or None for the part before the first, text)]``."""
+    parts, cur, head, fence = [], [], None, False
+    for line in body.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        m = None if fence else _SECTION_RE.match(line)
+        if m:
+            if cur or head is not None:
+                parts.append((head, "\n".join(cur)))
+            head, cur = m.group(1), [line]
+        else:
+            cur.append(line)
+    parts.append((head, "\n".join(cur)))
+    return [(h, t) for h, t in parts if t.strip()]
+
+
+def brief_body(body, limit=BRIEF_PAGE_CHARS):
+    """A long page's brief form: ``(text, left_out)``. ``text`` is the
+    part before the first ``##`` heading and the whole sections that fit
+    in ``limit`` characters, those headed like a decision or its reasons
+    (:data:`BRIEF_FIRST`) chosen first, the others in order, all in the
+    page's order; ``left_out`` the headings of the sections left out.
+    A body within ``limit`` is returned whole."""
+    body = body.strip()
+    if len(body) <= limit:
+        return body, []
+    parts = _sections(body)
+    keep, used = set(), 0
+    first = [i for i, (h, _) in enumerate(parts)
+             if h is None or h.lower().lstrip("0123456789. ")
+             .startswith(BRIEF_FIRST)]
+    rest = [i for i in range(len(parts)) if i not in first]
+    for i in first + rest:
+        n = len(parts[i][1]) + 2
+        if used + n <= limit:
+            keep.add(i)
+            used += n
+    text = "\n\n".join(parts[i][1].strip() for i in sorted(keep))
+    left = [h or "(the opening)" for i, (h, _) in enumerate(parts)
+            if i not in keep]
+    return text, left
+
+
+def entry_markdown(entry, history=False, brief=False):
     """An entry (:func:`get_entry`) as a Markdown document: title, facts,
     summary or body, then every attempt in order with its rationale,
     prediction, outcome(s) and provenance; failed attempts included.
     ``history``: the change history at the end (needs the entry fetched
-    with ``with_history``)."""
+    with ``with_history``). ``brief``: a page longer than
+    :data:`BRIEF_PAGE_CHARS` in its brief form (:func:`brief_body`), with
+    a line naming what was left out and how to read it (briefs use it)."""
     e = entry
     out = ["# %s" % e["title"], ""]
     facts = ["`%s`" % e["slug"], e["kind"]]
@@ -943,8 +1067,20 @@ def entry_markdown(entry, history=False):
         out += ["## %s" % ("Diagnosis" if e["kind"] == "problem"
                            else "Summary"), "", _quote(e["summary"]), ""]
     if e.get("body"):
-        out += ["## %s" % ("Page" if e["kind"] == "page" else "Notes"), "",
-                _quote(e["body"]), ""]
+        body, left = _quote(e["body"]), []
+        if brief and e["kind"] == "page":
+            body, left = brief_body(body)
+        out += ["## %s" % ("Page" if e["kind"] == "page" else "Notes"), ""]
+        if body:
+            out += [body, ""]
+        if left:
+            whole = len(_quote(e["body"]))
+            out += ["(Left out of this brief: %d of the page's %d characters,"
+                    " the section%s %s. Read the whole page with `pm kb show"
+                    " %s`.)" % (whole - len(body), whole,
+                                "" if len(left) == 1 else "s",
+                                ", ".join('"%s"' % h for h in left),
+                                e["slug"]), ""]
     if e["attempts"]:
         c = e["counts"]
         out += ["## Attempts", "",
@@ -974,9 +1110,8 @@ def entry_markdown(entry, history=False):
             line = "- **%s:** %s" % (label, o["status"])
             if o["observed"]:
                 line += ". " + _quote(o["observed"])
-            line += " (%s, %s%s)" % (_who(o["provenance"]), o["created"],
-                                     "; self-reported" if self_reported(o)
-                                     else "; checked at review")
+            line += " (%s, %s; %s)" % (_who(o["provenance"]), o["created"],
+                                       check_label(o))
             out.append(line)
         out.append("")
     if history and e.get("history"):

@@ -10,7 +10,8 @@ replies, acknowledges or closes it.
 ``close N --status planned --sprint NAME`` ties a goal request (a big
 goal the assistant handed over: :mod:`pmtool.request_goal`) to the sprint
 the PM planned it into, with its tasks (``--task``, or the sprint's tasks
-filed since the request).
+tied to the request: filed by its assistant or with ``pm task add ...
+--request N``; with none, the close is refused).
 ``ask`` and ``result`` are for the assistant only: they take JSON
 (``--file F``, ``--file -`` for stdin, or ``--data JSON``) validated
 against the board's schemas. Standard library only.
@@ -197,35 +198,41 @@ def cmd_ack(ctx, args):
 def cmd_close(ctx, args):
     rid = _id(args.id)
     ctx.require_project()
-    req = rs.get_request(ctx.conn, ctx.project, rid, messages=True)
-    slugs, named = list(req["task_slugs"]), []
-    for s in args.task:
-        t = cli._get_task(ctx, s)
-        if t["slug"] not in named:
-            named.append(t["slug"])
-    plan = None
-    if args.sprint is not None:
-        if args.status != "planned":
-            raise ValueError("--sprint goes with --status planned")
-        # The plan message stops the request waiting too (via "close").
-        plan = request_goal.record_plan(ctx.conn, ctx.project, rid,
-                                        args.sprint, named)
-        named = plan["tasks"]
-    slugs += [x for x in named if x not in slugs]
-    if plan is None and request_waiting.is_waiting(dict(req, status="new"),
-                                                   req["messages"]):
-        # Closing is an answer too: say so in the thread, so the request
-        # stops waiting on the PM and the user sees it was heard.
-        rs.add_message(ctx.conn, ctx.project, rid, "Closed as %s%s." % (
-            args.status, " (tasks: %s)" % ", ".join(slugs) if slugs else ""),
-            author="pm", via="close")
-    # via="close": the close logs its request_update (its feed row and
-    # Inbox item) even when the status stays the same, e.g. closing as
-    # planned a request the assistant already planned.
-    rs.update_request(ctx.conn, ctx.project, rid, status=args.status,
-                      task_slugs=slugs, via="close", extra={
-                          "sprint": plan["sprint"], "tasks": plan["tasks"]}
-                      if plan else None)
+    # task_slugs is read, extended and written back: one write
+    # transaction, so a close can't drop the tasks of a result filed
+    # at the same moment (or the other way round).
+    with db.write_tx(ctx.conn):
+        req = rs.get_request(ctx.conn, ctx.project, rid, messages=True)
+        slugs, named = list(req["task_slugs"]), []
+        for s in args.task:
+            t = cli._get_task(ctx, s)
+            if t["slug"] not in named:
+                named.append(t["slug"])
+        plan = None
+        if args.sprint is not None:
+            if args.status != "planned":
+                raise ValueError("--sprint goes with --status planned")
+            # The plan message stops the request waiting too (via "close").
+            plan = request_goal.record_plan(ctx.conn, ctx.project, rid,
+                                            args.sprint, named)
+            named = plan["tasks"]
+        slugs += [x for x in named if x not in slugs]
+        if plan is None and request_waiting.is_waiting(
+                dict(req, status="new"), req["messages"]):
+            # Closing is an answer too: say so in the thread, so the
+            # request stops waiting on the PM and the user sees it was
+            # heard.
+            rs.add_message(ctx.conn, ctx.project, rid, "Closed as %s%s." % (
+                args.status,
+                " (tasks: %s)" % ", ".join(slugs) if slugs else ""),
+                author="pm", via="close")
+        # via="close": the close logs its request_update (its feed row and
+        # Inbox item) even when the status stays the same, e.g. closing as
+        # planned a request the assistant already planned.
+        rs.update_request(ctx.conn, ctx.project, rid, status=args.status,
+                          task_slugs=slugs, via="close", extra={
+                              "sprint": plan["sprint"],
+                              "tasks": plan["tasks"]} if plan else None)
     v = _view(ctx, rid)
     if plan:
         return v, "closed request #%d as planned: %s, %s" % (
@@ -308,7 +315,7 @@ def register(sub):
     c.add_argument("--sprint", metavar="NAME",
                    help="with --status planned: the sprint a goal request "
                         "was planned into (its tasks: --task, or the "
-                        "sprint's tasks filed since the request)")
+                        "sprint's tasks filed with pm task add --request N)")
     k = cli.add_command(rsub, "ask", cmd_ask, "assistant only: ask the user "
                                               "multiple-choice questions")
     k.add_argument("id")

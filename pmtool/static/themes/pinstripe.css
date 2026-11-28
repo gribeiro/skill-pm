@@ -1,0 +1,68 @@
+/* theme
+   id: pinstripe
+   name: Pinstripe
+   author: ServicePM
+   licence: ServicePM (original)
+   description: Dense and businesslike: cool greys, a corporate blue, small
+     tight type and near-square corners, to fit the most on one screen.
+*/
+:root[data-theme-name="pinstripe"] {
+  /* Neutrals: cool grey. */
+  --bg: light-dark(#eef0f3, #121519);
+  --lane: light-dark(#e1e4e9, #181c22);
+  --lane-drop: light-dark(#d5e1f1, #1c2d42);
+  --card: light-dark(#ffffff, #20252c);
+  --fg: light-dark(#14181e, #e3e7ec);
+  --muted: light-dark(#535b67, #9ba3af);
+  --line: light-dark(#d2d7de, #2e343d);
+  --border: light-dark(#727b88, #6a737f);
+  /* Accent: corporate blue. */
+  --accent: light-dark(#1c4f93, #8cb3f2);
+  --accent-fg: light-dark(#ffffff, #0b1a33);
+  --accent-soft: light-dark(#dee6f3, #1f2c43);
+  --focus: light-dark(#00718a, #4fd0e2);
+  /* Status and priority. */
+  --p0: light-dark(#b02a2a, #f28b82);
+  --p1: light-dark(#835600, #e0b05a);
+  --p2: light-dark(#535b67, #9ba3af);
+  --blocked: light-dark(#b02a2a, #f28b82);
+  --you: light-dark(#6c3db0, #c4a3f5);
+  --you-soft: light-dark(#ece5f7, #2f2843);
+  --error: light-dark(#b02a2a, #f28b82);
+  --error-soft: light-dark(#f8e1e1, #3c2325);
+  --live: light-dark(#1b6a44, #6fd39a);
+  --warn: light-dark(#835600, #e0b05a);
+  --progress-soft: light-dark(#dbeff3, #15313a);
+  --amber-soft: light-dark(#f4e8d2, #372e1d);
+
+  /* Type: the platform's UI face, at the smallest sizes the bounds allow. */
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-mono: "SF Mono", SFMono-Regular, "Cascadia Mono", Consolas, "Roboto Mono", "DejaVu Sans Mono", monospace;
+  --text-3xs: 10px;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 16px;
+  --text-xl: 17px;
+  --text-2xl: 19px;
+  --leading: 1.35;
+  --leading-tight: 1.15;
+  --tracking-tight: -0.01em;
+  --tracking-caps: 0.04em;
+
+  /* Shape: near-square. */
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-pill: 3px;
+
+  /* Elevation: crisp, short. */
+  --shadow-1: 0 1px 1px light-dark(rgb(20 24 30 / 0.08), rgb(0 0 0 / 0.4));
+  --shadow-2: 0 1px 2px light-dark(rgb(20 24 30 / 0.08), rgb(0 0 0 / 0.4)), 0 3px 8px light-dark(rgb(20 24 30 / 0.06), rgb(0 0 0 / 0.3));
+  --shadow-3: 0 2px 4px light-dark(rgb(20 24 30 / 0.1), rgb(0 0 0 / 0.45)), 0 8px 20px light-dark(rgb(20 24 30 / 0.12), rgb(0 0 0 / 0.45));
+  --shadow-4: 0 4px 8px light-dark(rgb(20 24 30 / 0.12), rgb(0 0 0 / 0.45)), 0 16px 40px light-dark(rgb(20 24 30 / 0.2), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -6px 0 20px light-dark(rgb(20 24 30 / 0.16), rgb(0 0 0 / 0.5));
+}

@@ -100,7 +100,7 @@ manifest's `name`.
 
 `<pm home>` follows the rule `server.state_dir()` already uses: `$PM_HOME`
 if set, else the directory holding the DB (`db.db_path().parent`,
-`~/.claude/pm` by default). So with a test `PM_DB`, plugins live next to
+`~/.servicepm` by default; `pmtool/home.py` resolves it). So with a test `PM_DB`, plugins live next to
 the test DB. Plugin data (caches, files a plugin writes) goes in
 `<pm home>/plugin-data/<name>/`, never inside the plugin directory, so the
 plugin's digest stays stable. `api.data_dir` creates it on first use.
@@ -288,21 +288,25 @@ them) but applies to user plugins too. Built-ins are not hashed.
 
 `pmtool/plugin_trust.py`, `trust_problem()`, in this order:
 
-1. `CLAUDECODE` set: refused (a Claude Code session is running pm).
+1. A host agent marker set (`plugin_trust.HOST_AGENT_ENVS`: `CLAUDECODE`,
+   `ANTIGRAVITY_AGENT` or `CODEX_THREAD_ID`): refused (a Claude Code,
+   Antigravity or Codex session is running pm). Secret masking reads the
+   same markers (`plugin_trust.AGENT_ENVS`, `text_mask.agent_env`).
 2. `PM_AGENT` set: refused. `squad_runtime.lead_env` puts `PM_AGENT=1`
    into the environment of every agent process pm starts (squad leads,
    `pm worker` runs, the request assistant: all three build their env
    with it), and their children inherit it. It exists because those
-   environments drop `CLAUDECODE` (so the child isn't mistaken for the
+   environments drop the host markers (so the child isn't mistaken for the
    parent Claude session), which left "no terminal" as the only signal.
 3. Otherwise stdin **and** stdout must both be terminals.
    `PM_PLUGIN_TRUST=1` skips this step only when pm is not using the real
    database: `PM_DB` is set and names another file (compared with
    `os.path.samefile`, so a symlink or hard link to the real DB counts as
    the real DB), and pm's home (`PM_HOME`, else the DB's directory: where
-   user plugins are installed) isn't `~/.claude/pm`. The real DB is
-   `~/.claude/pm/pm.db` under both `$HOME` and the home directory from the
-   password database. So tests and temp databases can grant trust from a
+   user plugins are installed) isn't the real home. The real DB is
+   `~/.servicepm/pm.db`, the old `~/.claude/pm/pm.db`, or where `pm home
+   migrate --to` moved it (`home.default_db_paths`), under both `$HOME` and
+   the home directory from the password database. So tests and temp databases can grant trust from a
    script, and the real database can never get trust granted without a
    terminal, whatever the environment says.
 
@@ -370,11 +374,12 @@ running `pm plugin enable`, `pm hooks add` or `pm prefs set` because it
 seemed helpful, or a web page posting to the board. They do not stop a
 determined local process running as the user, which can:
 
-- edit `~/.claude/pm/pm.db` with `sqlite3` (the enable records and
+- edit the real database (`~/.servicepm/pm.db`) with `sqlite3` (the enable records and
   trust-gated settings are ordinary rows), or edit a plugin's files and
   re-pin nothing (the digest check catches that one: the plugin stops
   mounting until re-enabled);
-- unset `PM_AGENT` and `CLAUDECODE` (which is why step 3 exists);
+- unset `PM_AGENT` and the host markers (`CLAUDECODE`,
+  `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID`), which is why step 3 exists;
 - give `pm` a pseudo-terminal (`script -q /dev/null pm plugin enable X`
   makes stdin and stdout terminals), or edit `~/.zshrc` and wait;
 - edit pm's own code.
@@ -482,7 +487,11 @@ Python hooks get timeouts by running in a daemon thread and
 `thread.join(timeout)`. A timed-out thread can't be killed; it keeps running
 until it returns or the process exits, but pm no longer waits for it. That's
 why `HookContext.conn` is opened lazily *inside* the hook thread (sqlite3
-connections are bound to their thread). Command hooks (subprocesses, from
+connections are bound to their thread). The store's path is resolved when
+the hook is called, and on a timeout the guard cancels the hook's context:
+`hctx.conn` then raises `HookCancelled`, and a connection the hook already
+opened is refused every new statement (an authorizer), so a late hook
+writes nothing and never opens a store `PM_DB` names later. Command hooks (subprocesses, from
 the bridge) are killed with their process group like `gitops._kill_group`.
 
 `PM_NO_PLUGINS=1` skips discovery entirely. `pm plugin ...` commands never
@@ -978,10 +987,11 @@ pm plugin doctor [--log]
   `PM_NO_PLUGINS=1` it only resolves, without importing anything.
 - Trust gate (rule 4, open question 9: trust is granted by the user
   only): `add` and `enable` (and the bridge's `pm hooks add`) refuse when
-  `CLAUDECODE` or `PM_AGENT` is set, or stdin or stdout is not a terminal.
-  There is no flag to skip it. `PM_PLUGIN_TRUST=1` skips the terminal
-  check only on a non-default `PM_DB` (tests, temp databases); it never
-  overrides `CLAUDECODE` or `PM_AGENT` (`plugin_trust.trust_problem`,
+  `CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID` or `PM_AGENT` is
+  set, or stdin or stdout is not a terminal. There is no flag to skip it.
+  `PM_PLUGIN_TRUST=1` skips the terminal check only on a non-default
+  `PM_DB` (tests, temp databases); it never overrides those markers
+  (`plugin_trust.trust_problem`,
   section 5). `enable` also moves the plugin's trust-gated settings from
   their old keys and says so.
 - `pm plugin ...` never mounts plugins (`cli._mount_plugins` skips it), so

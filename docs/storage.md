@@ -125,11 +125,24 @@ after all, it appends v8; it never edits v7.
   that show as a blank or a line break (tab, LF, VT, FF, CR), and
   combining marks that sit on a key character (`a` + U+0301; a decomposed accent
   in ordinary text is kept); compatibility forms folded (NFKC: full-width
-  letters), `\uXXXX` and `%XX` escapes of key characters decoded and
-  backslash-newline continuations joined; what it finds is masked in the
-  original text (the whole span, invisible characters included). Plain
-  ASCII text with no escapes and no control characters skips it. Both maskers stay linear (a
-  300 KB single token is a test).
+  letters), `\uXXXX`, `\xXX` and `%XX` escapes of key characters and
+  quotes decoded, the HTML entities of quotes (`&quot;`, `&#34;`,
+  `&#x22;`, `&apos;`, `&#39;`) read as quotes and backslash-newline
+  continuations joined; what it finds is masked in the original text (the
+  whole span, invisible characters included). Plain ASCII text with no
+  escapes, no `&` and no control characters skips it. Both maskers stay
+  linear (a 300 KB single token is a test).
+- **The value after a secret's name** (`password=`, `--token v`,
+  `<password>`, `curl -u user:`, `.netrc`, `-pVALUE`...) is read by one
+  reader (`mask_rules.Values`), whatever the rule: a quoted value runs to
+  its closing quote (escapes honoured, on its line, any length); an
+  unquoted one to the next blank or line end (`.env`, YAML and
+  `--password=` take `& , ; | ( ) < > { } [ ]` and quotes unquoted),
+  before a following `&name=` or `;name=`, without the closing
+  punctuation it ends on. It is judged on its first 256 characters and
+  masked whole. `tests/test_mask_grammar.py` enumerates names x forms x
+  quotes x values x insertions x contexts, URL passwords, provider keys
+  joined to words, and usage errors.
 - **What masking can't catch.** Masking is a safety net against
   accidents (an agent pasting what it read), not a barrier against an
   agent hiding a secret on purpose. Out of reach: a key encoded (base64,
@@ -140,23 +153,42 @@ after all, it appends v8; it never edits v7.
   password); a key split by a visible blank (a space, NBSP, U+3000, the
   Braille blank, U+2028: it reads as two words) or by a character shown
   as a box (U+FFFC, U+FFFD); a YAML value on the line after its name or
-  after a tag (`!!str v`), `mysql -pVALUE`, `sshpass -p v`, a flag whose
+  after a tag (`!!str v`), a `-p` value (`mysql -pVALUE`, `docker login
+  -p v`) without upper and lower case and a digit (`-p` is also `pm -p
+  PROJECT` and `ssh -p PORT`), a flag whose
   name holds no secret word (`gh secret set NAME --body v`), a type
   between the name and `=` (`PASSWORD string = "v"`), an unquoted value
   after a blank (`ENV NAME v`, `password v` in prose) or a backquoted
   one (`` password `v` ``, as Markdown writes code), generic names such
   as `auth=`, `auth_key=`, `session_key=`, `bearer=`, `pin=` or a cookie
-  name, names that run words together in upper case (`DBPASS`); an
-  unquoted value cut by `&`, `;` or a blank, a value with one `.` that
-  reads as a dotted name, one starting with `/`, `.`, `~`, `%` or `{`,
-  holding an example word (`example`, `your`), under 12 characters, or
-  made of lower-case words; a hex or UUID secret under a name that
-  describes it (Vault's AppRole `secret_id: <uuid>` is kept, as
-  `secret_id` usually names an id); a URL password with no scheme
-  (`app:pw@host`); a lowercased AWS key id in free text (only identifiers
-  catch it), or one in an identifier, joined to other characters, whose
-  16 characters after the prefix hold no digit (about 4% of real ids; so
-  that `asiapacificrollout` stays a slug); file names in a branch's diff;
+  name, names that run words together in upper case (`DBPASS`) or have
+  more than 8 words before the secret word (or a word over 40
+  characters); an unquoted value holding a blank, or `&name=` / `;name=`
+  (read as the next setting: `?token=v&next=x`), one that reads as code
+  (`getpass()`, `os.environ["X"]`: a name, then brackets that close at
+  its end) or as a regex (`[A-Za-z0-9]{24,}`), one starting with a
+  bracket and holding no digit (`(Home/Docs)`), its last character when
+  that is closing punctuation (`, ; . ) ] } >` or a quote, kept as the
+  sentence's), a value with one `.` that reads as a dotted name, one
+  starting with `/`, `.`, `~`, `$`, `%`, `{` or `<` (a path or a
+  template, also in a URL password), holding an example word (`example`,
+  `your`), under 12 characters, or made of lower-case words; a hex or
+  UUID secret, or ordinary words run together (`MinLength12Chars`),
+  under a name that describes it (Vault's AppRole `secret_id: <uuid>`
+  and `passwordPolicy: MinLength12Chars` are kept, as such names
+  usually hold an id or a setting; a generated value of letters and
+  digits reads as words about 1 time in 400 at 16 characters, 1 in
+  30,000 at 24); a URL password with no scheme (`app:pw@host`), over
+  1024 characters, holding a quote, `<`, `>` or a backquote and not
+  looking generated, or holding `@` and a host-like word right before a
+  quote or the end (`a@b"c@host`: cut there); a key joined to a letter
+  or digit (`OLDghp_...`; `_`, `-`, `.` and other joiners are fine), a
+  lowercased AWS key id in free text (only identifiers catch it), or one
+  in an identifier, joined to other characters, whose 16 characters
+  after the prefix hold no digit (about 4% of real ids; so that
+  `asiapacificrollout` stays a slug); an argument in a usage error that
+  argparse rewrites beyond quoting it (`pm` masks by position the
+  arguments as typed); file names in a branch's diff;
   other files in the repo. `pm doctor secrets` finds what got in
   before (it scans text and identifier columns; `--fix` masks text and
   leaves identifiers, which it tells you to rename).
@@ -164,6 +196,284 @@ after all, it appends v8; it never edits v7.
 - `pm task drop` (`db.delete_task`) removes the task's comments, task
   favourites and inbox rows; its `task_delete` event counts them
   (`comments`, `favourites`, `inbox_items`).
+- A write that depends on something it read first (a claim, a
+  "only one may be active" rule, a list read and written back) runs the
+  read and the write in one `db.write_tx`: next section.
+
+## Where pm's files live
+
+One install and one database serve every host (Claude Code, Codex,
+Antigravity): the ServicePM home, `~/.servicepm`. No service runs in the
+background; every `pm` process finds the home itself.
+
+```
+~/.servicepm/
+  app -> <your checkout>   install.sh's link: the one install (skills, bin/pm)
+  pm.db                    the database (WAL: pm.db-wal, pm.db-shm)
+  secrets.json             API keys when not in the Keychain (0600)
+  serve.json, serve.log    the board server (pm serve)
+  squads/ workers/ requests/   leads', workers' and the request assistant's state and logs
+  transcripts/             archived run transcripts
+  plugins/ plugin-data/    user plugins and their data
+  templates/               your task templates
+  backups/                 database copies (pm project rename)
+  merge-*.lock             merge locks
+  migrated.json            written last by pm home migrate
+```
+
+Worktrees are not here: they stay under `~/projects/.pm-worktrees/`.
+
+### Resolution order
+
+`pmtool/home.py` is the one resolver: `db.db_path()`, `paths.pm_home()`
+(so `squad_runtime.state_dir()`, `server.state_dir()`, plugin folders,
+templates, transcripts), the secrets store's choice of backend and plugin
+trust's "real database" all go through `home.resolve()`. First match wins
+(`tests/test_home.py`, `ResolveTest`):
+
+1. `PM_DB`: the database file. The other files go in `PM_HOME` if set, else
+   the database's folder (so a test's temp `PM_DB` keeps every file next to
+   it, as before).
+2. `PM_HOME`: the home, and the database `PM_HOME/pm.db`.
+3. `~/.servicepm` when it holds `migrated.json` or `pm.db`.
+4. `~/.claude/pm` (the old home): when it holds `moved.json`, the folder
+   that names; else, when it holds `pm.db`, the old home itself.
+5. `~/.servicepm`, for a fresh install.
+
+`pm home status [--json]` shows the answer and why (`source`). The Keychain
+service stays `claude-pm`: it names no path, so nothing in the Keychain
+moves; the Keychain is used for any of `home.default_db_paths()` (the new
+home's, the old home's or a `--to` destination's database), the file
+backend for anything else, as before.
+
+**Never two databases.** A migration in progress must not let one process
+write to the old database and another to the new one:
+
+- While the destination holds `migration.json` (the journal) and no
+  `migrated.json`, or the old home's `moved.json` says `migrating`, steps 3
+  and 4 raise `home.MigrationInProgress`: every command but `pm home`
+  refuses with "a ServicePM home migration ... has started and not
+  finished" and writes to neither side.
+- `db.connect` refuses a database whose folder holds a `moved.json` naming
+  it (`home.check_db_file`): `PM_DB` set to the old file, a squad lead or
+  board started with it, gets `DatabaseMoved` ("was moved to ...").
+- An older `pm` knows none of this and can't follow a pointer, so the
+  migration leaves the old database in place (an older pm would otherwise
+  create a new empty one there) with triggers on every table that abort
+  any write with "ServicePM moved this database to ...". SQLite checks the
+  schema on every statement, so this stops connections opened before the
+  migration too. Reads still work there (stale data); writes can't.
+- The migration holds `BEGIN EXCLUSIVE` on the old database from before
+  the journal is written until the triggers are committed, so a writer
+  that resolved the old home just before waits, then hits the triggers.
+
+`tests/test_home.py`, `ConcurrentTest`, races writer processes against a
+migration (each write lands in exactly one database and none is lost) and
+checks that six processes started mid-migration all refuse.
+
+A database or home on a network drive or in a file-sync folder (iCloud
+Drive, Dropbox, OneDrive, Google Drive; by path, and on macOS by the
+volume's `statfs` flags, on Linux by `/proc/self/mounts`) gets a warning
+from `pm home status` and, once a day per folder (a `.location-warned`
+stamp), from `db.connect` on stderr, never under `--json`; `pm home
+migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
+
+### Moving to the ServicePM home
+
+`pm home migrate [--dry-run] [--to PATH] [--no-backups]` (`pmtool/home_migrate.py`)
+moves `~/.claude/pm` to `~/.servicepm` (or `PATH`). Checks first, all
+read-only (nothing is written or logged until they pass, and they run
+again under the locks): no `pm serve` recorded and alive, no squad lead,
+`pm worker` run or request assistant alive, no merge lock held; the
+destination empty (the installer's `app` link and rolled-back folders
+don't count) or holding this migration's journal, not in or around the old
+home, not on a network drive or in a sync folder; free space for the copy
+plus 10 % and 16 MB. Then, each step recorded in the journal:
+
+| step | does |
+|---|---|
+| `lock` | `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing") |
+| `journal` | `migration.json` in the destination, `moved.json` (`migrating`) in the old home |
+| `copy_db` | SQLite backup API from a read snapshot to `pm.db.partial` |
+| `verify` | `integrity_check`, `user_version`, rows and SHA-256 per table equal the source |
+| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, lock or temp files |
+| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the copied `.json` state files and transcript-archive headers |
+| `place_db` | `pm.db.partial` renamed to `pm.db` |
+| `freeze` | the old database's write-refusing triggers, committed (the lock ends) |
+| `marker` | `migrated.json`, atomically (temp file, fsync, rename): pm now uses the new home |
+| `done` | `moved.json` says `done`; the journal is removed |
+
+Stored paths: every text column of every table is scanned for the old
+home (as given and with symlinks resolved). A JSON value (`events.data`:
+`run_start`'s `transcript`, `brief_file`, `exit_file`; `run_transcript`'s
+`archive`; `project_rename`'s and `pm doctor`'s `backup` and `journal`;
+`prefs.value`: the plugin enable records' `path`; `models.options`) has
+each string that is a path under the old home rewritten; a value that is
+a whole path is rewritten; a mention inside free text (task notes,
+comments, bodies) is left as written and counted in the dry run.
+`worktree` paths point under `~/projects/.pm-worktrees`, not the home, and
+are unchanged.
+
+An interrupted migration (killed or failed after any step) resumes with
+`pm home migrate` (it copies again from the untouched old database; after
+`marker` it only finishes step 10, since pm may have written to the new
+one) or is undone with `pm home migrate --rollback`: the journal is written
+first, the marker set aside, the entries the migration created moved into
+`<dest>/rolled-back-<time>/` (never deleted), the triggers dropped, the
+pointer removed and the journal last. A finished migration can be rolled
+back the same way while the new database has no events newer than the
+migration's own; after that it refuses. `FaultTest` kills the process after
+every step (`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
+
+## Making a claim atomic
+
+Several processes write to one database at once: the PM, workers, squad
+leads, the request assistant, the board server, plugin hooks. Python's
+`sqlite3` starts a transaction only at the first INSERT/UPDATE/DELETE, so a
+function that reads a row, decides, and then writes in `with conn:` can be
+overtaken between the read and the write. Two processes then both "win":
+the spike (`docs/db-spike.md`, "Atomic claims") had more than one winner
+in 95 of 100 rounds with 6 racers. Postgres at READ COMMITTED would have
+the same bug.
+
+`db.write_tx(conn)` is the only way to write a claim:
+
+- It runs `BEGIN IMMEDIATE`, so the write lock is held (waiting up to the
+  busy timeout) **before** the block reads anything. It commits when the
+  block ends and rolls back when it raises.
+- Nesting: inside a transaction that is already open (an outer `write_tx`,
+  or one the caller began) the block is a savepoint of it. An error rolls
+  back only the block's writes, and the outermost transaction commits.
+  On a `db.connect()` connection (`db.Connection`), a `with conn:` block
+  inside a `write_tx` is a savepoint too, so store functions that commit
+  in `with conn:` (`db.log_event`, `db.add_task`, ...) can be called
+  inside one and stay part of it. On a plain `sqlite3.connect()`
+  connection they would commit early: use `db.connect()`.
+- `@db.atomic` runs a whole `fn(conn, ...)` in one.
+- Keep the block short and local: no subprocesses, network or slow file
+  work, and no second connection that writes, which would wait on this
+  one's lock. Do the slow work (masking big text, hashing, spawning)
+  before it.
+
+The pattern:
+
+```python
+with db.write_tx(conn):
+    n = conn.execute(
+        "UPDATE hosts SET role = 'pm', updated = ? WHERE project = ?"
+        " AND role IS NULL", (db.now(), project)).rowcount
+    # or: INSERT ... ON CONFLICT (key) DO UPDATE ... WHERE <still free>
+    if n != 1:
+        raise db.Conflict("someone else holds it")   # or return False
+    db._log(conn, project, "pm_claim", None, {...})  # only on a win
+```
+
+1. Make the write conditional on the state you expect (`WHERE status =
+   'backlog'`, `WHERE role IS NULL`, `ON CONFLICT ... DO UPDATE ...
+   WHERE`), or read the row inside the block and check it there.
+2. Check `rowcount` (or the re-read) to know whether you won.
+3. Log the event inside the block, and only on a win: a losing racer
+   logs nothing.
+
+`db.update_task(..., expect_status="backlog")` is this pattern for a task:
+it changes the task only if its status is still the expected one, and
+raises `db.Conflict` (a `ValueError`: `pm` exits 2, the board answers 400)
+with nothing written otherwise. `runs.start_run` and `runs.finish_run`
+check for an open run inside one, so of two concurrent `pm run start` on a
+task one starts the run and the other is refused.
+`tests/test_db_atomic.py` races 12 processes for 100 rounds: one winner of
+each per round, and one `run_start` and one `status` event per task.
+
+Read-then-write paths and what was done about each (the audit of task `db-atomic-writes`):
+
+| Path | Verdict |
+|---|---|
+| `db.update_task` | Converted: re-reads and compares inside `write_tx` (the event's `from` is the row it replaced); `expect_status=` makes it a claim. A no-op still takes no lock. |
+| `runs.start_run`, `runs.finish_run` | Converted: open-run check and write in one `write_tx` (a forced start's abandon and start commit together). |
+| `db.start_sprint`, `close_sprint`, `add_sprint` | Converted (`@db.atomic`): only one sprint can become active; a sprint is closed (carried tasks, retro, event) once; the name-clash check holds. |
+| `triage.accept`, `decline`, `duplicate`, `snooze`, `reopen` | Converted (`@db.atomic`): two accepts made two tasks from one item; two declines or duplicates logged twice (and added the comment twice). |
+| `ranking.move` | Converted: ranks are read and written under one lock, so two moves can't slot into the same gap. `place_new` already runs after its INSERT, inside `add_task`'s transaction. |
+| `requests_store.update_request` | Converted (`@db.atomic`): the change set and its event are computed from the row under the lock. |
+| `assistant.record_result`, `pm request close` | Converted: `task_slugs` is read, extended and written back in one `write_tx`, so a result and a close at once keep both lists of tasks. |
+| `assistant.reconcile` | Converted, with a file lock: its "run ended" state is in a JSON file, so the check and the settle run under an `flock` on the request's `<id>.lock` (and the in-process lock). When the board and a `pm request` command notice the same end, one records it (one failure message, one nudge) and the other finds it settled by another process. |
+| `assistant.answer`, `retry`, `undo`, `record_questions` | Left: `answer`, `retry` and `undo` are board-only and serialised by the server's in-process lock; `record_questions` is called only by the request's own assistant session, one call at a time. |
+| `prefs.set_pref` | Converted (`@db.atomic`): two equal sets logged two `pref_set`. `unset_pref` is one `DELETE` with `rowcount`: already atomic. |
+| plugin enable/disable (`plugins/state.py`) | Converted: the enabled records and disabled lists are JSON read-modify-writes; two at once lost one. |
+| `squad_runtime._mark_exited` (`squad_exit`) | Converted: a claim on "still running this lead pid", so two processes noticing a dead lead log one `squad_exit`, and a lead launched meanwhile is not marked stopped. `squad_stop` always writes, as before. |
+| `pm squad launch` / `resume`, `pm worker launch` | Converted, with a "starting" claim (`pmtool/launch_claim.py`): a write lock can't be held across a spawn, so after the "already running" check a launch writes a claim in one `write_tx` (a `prefs` row `launch.squad.<name>` or `launch.worker.<slug>`, no event), only if no fresh claim is held and no lead or run was recorded since it looked. The loser exits 2 naming the holder's pid, before it builds a brief, creates a worktree or logs anything; the winner spawns, records and releases (also on failure). A claim whose process died, or older than 120 s, is stale and replaced. `tests/test_launch_claim.py` races 12 processes on the claim and 6 real `pm` launches of one squad and one worker. |
+| `pm merge`, the merge train, squad merges | Safe: every merge holds the `flock` merge lock on its target ref (`merge_train.merge_lock`), and the train re-checks each branch in git under it; marking a merged task `done` twice logs nothing the second time. |
+| `squads.add_squad`, `db.add_task`, `kb` entries | Safe: a duplicate name or slug fails on the table's unique key (`IntegrityError` or the explicit check, both a `ValueError` or `sqlite3.Error`, nothing written). |
+| `kb.add_attempt` numbering | Safe: the number is computed inside the one `INSERT ... SELECT COALESCE(MAX(seq), 0) + 1`; a single statement holds the write lock from its read to its write, and `UNIQUE (entry_id, seq)` backs it up. |
+| `hosts.claim`, `hosts.release` (v14) | Built so: the role is read and written in one `write_tx`, the write conditional on the holder read (`ON CONFLICT (project) DO NOTHING`, `UPDATE ... WHERE session_id = ?`), events only on a win. `tests/test_hosts_race.py` races 12 processes for a free role and for a stale one: one winner per round. The heartbeat (`hosts.touch`) is one upsert that decides nothing, with a 200 ms busy cap. |
+| `routing.add_rule`, `update_rule`, `remove_rule`, `move_rule` (v15) | Built so: each reads the project's rules and renumbers them inside one `write_tx`, so two edits at once never leave two rules with one number. |
+| `squads.update_squad`, `comments`, `views`, `inbox`, `milestones`, `sprint_updates` | Left: last write wins on the fields given, which is what an edit means; nothing there is a claim. |
+
+## Connection settings
+
+`db.connect` sets these on every connection (`tests/test_db_contention.py`
+reads them back):
+
+| Setting | Value | Why |
+|---|---|---|
+| `journal_mode` | `WAL` | Readers (the board's poll) never block the writer and the writer never blocks them; the spike measured 2.4 to 3.6 times the throughput of the rollback journal. It is stored in the file. |
+| busy timeout | `db.BUSY_TIMEOUT_S` = 10 s | How long a write waits for the write lock before `database is locked`. Writers collide constantly (the spike counted 8k to 34k collisions in 8 s with the timeout at 0) and 10 s absorbs all of them; 1 s already let some through with 24 writers. |
+| `synchronous` | `NORMAL`, only when the journal is WAL | With WAL, NORMAL can lose the last commits on a power cut but can't corrupt the file, and it skips an fsync per commit. Without WAL (an in-memory database, a file system that refuses WAL) it stays at the default, FULL, where NORMAL would not be safe. |
+| `foreign_keys` | `ON` | The schema's `REFERENCES ... ON DELETE CASCADE` only work with it. |
+| isolation | Python's default (a deferred `BEGIN` before the first write) | Not changed globally: `db.write_tx` takes the lock early where a write depends on a read (previous section). |
+| `PRAGMA optimize` | `db.optimize(conn)`: `analysis_limit = 400`, `optimize = 0x10002`, busy timeout 100 ms | Keeps the query planner's statistics fresh: it runs `ANALYZE` (sampling 400 rows per index, a few ms) only on tables whose statistics are missing or stale, usually nothing. The board server runs it on a request's connection as it closes, once an hour of the server's life (`db.OPTIMIZE_EVERY_S`; the first hour is skipped, so short-lived test servers never do). It never raises, never waits more than 100 ms for the lock, and is skipped inside a transaction. `pm` commands don't run it: each is short and many run at once. |
+
+Measured with `scripts/spike/db_bench.py contend --writers 12 --seconds 8`
+(a polling board server alongside), 3 runs each, interleaved, on a machine
+at load average 40 to 46 on 10 cores: before (main: synchronous FULL, no
+`write_tx`) 518 / 458 / 276 writes/s, p95 97 / 135 / 211 ms; the new
+`write_tx` code with the old pragmas (`--variant current`) 418 / 448 /
+419 writes/s, p95 137 / 121 / 149 ms; everything as shipped now
+(`--variant shipped`) 523 / 400 / 296 writes/s, p95 126 / 150 / 204 ms.
+No busy errors in any run. As in the spike, the differences are inside the
+machine's noise: neither `synchronous = NORMAL` nor `BEGIN IMMEDIATE` in
+`update_task` shows a separable effect here. NORMAL is kept for the fewer
+fsyncs, which matter more on slower disks than this one.
+
+## Reading many tasks
+
+The board's refresh, `/api/squads`, `pm status`, `pm next` and `pm task
+list` read every task of a project. They take a fixed number of SQL
+statements whatever the number of tasks (task `db-batch-task-reads`;
+`docs/db-spike.md`, follow-ups 3 to 5):
+
+- `db.list_tasks` reads the rows, then the deps, sub-tasks and relations
+  of all of them in one query each (`db._task_dicts`,
+  `relations.decorate_many`): four statements, where it took three per
+  task. Ids go in as one parameter, `x IN (SELECT value FROM
+  json_each(?))` (`db.id_list`, `db.IN_IDS`), so there is no limit on how
+  many.
+- `db.ready_tasks(..., tasks=)` reuses dicts the caller already has, and
+  the integration-branch check (`db.waiting_on_integration`) is three
+  queries for all the tasks (`db._integration_waits`).
+- Archived tasks are only counted where they are left out
+  (`archive.unarchived`: their ids and done times, never their deps or
+  links). The board fetches them once per scope (`archived=only`) and
+  again only when `archived_sig` (`/api/tasks?sig=1`,
+  `archive.signature`) changes; each refresh asks for `archived=0`.
+- **One snapshot.** `db.read_tx(conn)` wraps several reads in a deferred
+  `BEGIN`: under WAL every SELECT in it sees the database as of its first
+  read, so a write committed between two of them (a status move between
+  reading the tasks and reading their deps) is seen entirely or not at
+  all. It takes no lock and never blocks a writer. Inside a transaction
+  that is already open it does nothing. `list_tasks` and `get_task` use
+  it, and so do the routes and commands above around all their reads.
+  Keep writes out of it.
+- Don't add a query per task to these paths: compute what you need for
+  all the tasks at once. `tests/test_batch_reads.py` counts the
+  statements on a board of 50 and of 200 tasks and fails, naming the
+  query that repeated, when a call takes more for the bigger board (or
+  the refresh more than 15).
+
+Index v13, `idx_events_kind (project, kind, id)`, serves the reads of one
+kind of event: `db.push_paused` (two probes of it), `db.status_history`,
+`archive.last_done`, the squad-integration check and the Activity feed's
+first page. It costs about 10 µs more per event insert (42 to 52 µs per
+insert and commit, measured on the 10× copy).
 
 ## Tables and modules
 
@@ -181,6 +491,8 @@ after all, it appends v8; it never edits v7.
 | triage queue (v9) | `triage` | `pmtool/triage.py` (`add_item`, `list_items`, `accept`, `decline`, `duplicate`, `snooze`, `reopen`; `db.delete_task` clears items' links to the task, counted as `triage_items`) |
 | manual order (v10) | `tasks.rank` | `pmtool/ranking.py` (`move`, `move_before`, `move_after`, `move_to_top`, `move_to_bottom`; a REAL per project, midpoint inserts, a rebalance when a gap gets too small; `db.add_task` puts a new task at the bottom of its priority group) |
 | knowledge base (v12) | `kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history` | `pmtool/kb.py` (see below; design in `docs/kb/design.md`) |
+| host sessions and the PM role (v14) | `host_sessions`, `pm_roles` (+ prefs `hosts.preferred_pm`, `hosts.connected_minutes`, `hosts.pm_stale_minutes`) | `pmtool/hosts.py` (`detect`, `touch`, `claim`, `release`, `status`, `settings`, `set_settings`; the PM-only gate in `pmtool/pm_gate.py`; design in `docs/hosts.md`) |
+| model routing (v15) | `tasks.model`, `tasks.size`, `route_rules` | `pmtool/routing.py` (`add_rule`, `update_rule`, `remove_rule`, `move_rule`, `list_rules`, `decide`, `annotate`, `route_task`; design in `docs/routing.md`) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -351,7 +663,9 @@ outcomes are append-only: no function updates them.
 - `link_task`, `unlink_task(conn, project, slug, task, writer=None, prov=None)`
 - The user only (`kb.NotYours`, a ValueError, for an agent): `remove_entry`, `restore_entry`, `purge_entry` (a removed entry, for good)
 - `provenance(conn, project, writer=None, author=None, task=None, run=None, model=None, commit=None)` builds `prov` from the arguments and the worker variables, validated; `enabled(conn, project)` / `off_reason(...)`: the built-in plugin `kb` is on for the project
-- Reads: `get_entry(conn, project, slug, with_history=False)`, `list_entries(conn, project, kind=None, tag=None, task=None, removed=False)`, `search(conn, project, query, kind=None, limit=20)`, `history`, `entry_markdown(entry, history=False)`, `export_markdown(conn, project, slugs=None, history=False)`
+- Reads: `get_entry(conn, project, slug, with_history=False)`, `list_entries(conn, project, kind=None, tag=None, task=None, removed=False)`, `search(conn, project, query, kind=None, limit=20)`, `history`, `entry_markdown(entry, history=False, brief=False)` (`brief`: a long page in its brief form, `brief_body(body)`), `export_markdown(conn, project, slugs=None, history=False)`
+- Sizes: a body holds `MAX_TEXT` (16,384) characters, a page's `MAX_PAGE_BODY` (48,000; `max_body(kind)`)
+- Spike results (`pmtool/kb_spike.py`, through `add_entry`/`edit_entry`/`link_task`): `save(conn, project, task, text, path, sha, decision_text=None, entry=None, writer=None, author=None, run=None, dry_run=False, force=False)`, `sync(conn, project, task, root, revs, ...)`, `after_finish(ctx, task, revs, data, lines)` (`pm merge`, `pm task move ... done`)
 - Events: `kb_add`, `kb_edit`, `kb_attempt`, `kb_outcome`, `kb_link`, `kb_unlink`, `kb_remove`, `kb_restore`, `kb_purge` (no task id; data has `entry`, `author`, `writer`)
 
 ## Not here

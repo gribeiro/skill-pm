@@ -1,0 +1,731 @@
+"""Connected host sessions and the PM role (design: ``docs/hosts.md``).
+
+Several AI hosts (Claude Code, Codex, Antigravity) can run ``/pm`` on the
+same project at once. No service runs in the background, so every ``pm``
+command a host session runs leaves a heartbeat (:func:`touch`, at most
+once a minute per session), and the PM role is a row per project
+(``pm_roles``) that a session claims (:func:`claim`) atomically.
+
+Who is who (:func:`detect`):
+
+- ``user``: no agent marker (the user at a terminal, or a script). Never
+  recorded, never refused.
+- ``host``: a host session, by its marker (``plugin_trust.HOST_KINDS``) and
+  its id: ``CLAUDE_CODE_SESSION_ID``, ``CODEX_THREAD_ID`` or
+  ``ANTIGRAVITY_CONVERSATION_ID`` (:data:`SESSION_ENVS`), checked with
+  ``text_mask.check_session_id``. A host session with no usable id is
+  anonymous: it is not recorded and can't hold the role.
+- ``subagent``: a host session that names its parent in
+  ``PM_PARENT_SESSION=<host>:<id>`` (:data:`PARENT_ENV`; a Codex or
+  Antigravity PM's sub-agents, which have ids of their own), once
+  :func:`resolve` found that parent recorded in the project. It refreshes
+  the parent's heartbeat, is listed under it, never claims, and may run
+  what a ``pm worker`` run may (``docs/hosts.md``, "Sub-agents").
+- ``lead``, ``worker``, ``assistant``: processes pm started (``PM_AGENT``):
+  a squad lead, a ``pm worker`` run (``PM_WORKER_TASK``), the request
+  assistant (``PM_REQUEST``). They act for the PM that started them, are
+  not recorded and never claim.
+
+The rules for the role (:func:`decide`): with a preferred host kind set
+(the project pref :data:`PREF_PREFERRED`, default ``any``), a session of
+that kind gets the role, demoting a fallback that holds it; another kind
+gets it only while no session of the preferred kind is connected. Among
+equals, the first claim wins; a holder loses the role only when someone
+claims it after its heartbeat went stale (:data:`PREF_STALE`, default 60
+minutes), its process ended, or the claim is forced. Standard library
+only.
+"""
+
+import json
+import os
+import sqlite3
+import sys
+import time
+from datetime import datetime, timezone
+
+from pmtool import db, plugin_trust, text_mask
+
+KINDS = ("claude-code", "codex", "antigravity")
+PREFERRED = ("any",) + KINDS
+LABELS = {"claude-code": "Claude Code", "codex": "Codex",
+          "antigravity": "Antigravity", "any": "any host"}
+# The variable that holds a host session's id, per host kind.
+SESSION_ENVS = {"claude-code": "CLAUDE_CODE_SESSION_ID",
+                "codex": "CODEX_THREAD_ID",
+                "antigravity": "ANTIGRAVITY_CONVERSATION_ID"}
+# The host's own process id, where the host exports one: a liveness and
+# continuity hint for the holder (never its identity).
+PID_ENVS = {"claude-code": "CLAUDE_PID"}
+SQUAD_ENV = "PM_SQUAD"          # set by `pm squad launch` for its lead
+PARENT_ENV = "PM_PARENT_SESSION"  # <host>:<id> of the session that started
+#                                  this one (set by the skill: docs/hosts.md)
+SUB_SEP = "/"   # a sub-agent's row: "<parent id>/<its id>" (ids have no /)
+ENABLE_ENV = "PM_HOSTS"         # 1: on, 0: off, unset: on the real DB
+
+PREF_PREFERRED = "hosts.preferred_pm"
+PREF_CONNECTED = "hosts.connected_minutes"
+PREF_STALE = "hosts.pm_stale_minutes"
+CONNECTED_MINUTES = 10
+PM_STALE_MINUTES = 60
+MINUTES_RANGE = (1, 1440)
+HEARTBEAT_EVERY_S = 60          # a session's row is written at most this often
+HEARTBEAT_BUSY_MS = 200         # a heartbeat never waits longer for the lock
+EXPIRE_HOURS = 24               # rows not seen for this long are deleted
+
+_clock = time.time              # tests patch this
+
+
+# ---------------------------------------------------------------- time
+
+def _iso(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+
+
+def _secs(ts):
+    try:
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def now():
+    return _iso(_clock())
+
+
+def ago(ts):
+    """``"3 min ago"`` for timestamp ``ts``."""
+    s = _secs(ts)
+    if s is None:
+        return "?"
+    d = max(0, int(_clock() - s))
+    if d < 60:
+        return "%d s ago" % d
+    if d < 3600:
+        return "%d min ago" % (d // 60)
+    if d < 172800:
+        return "%d h ago" % (d // 3600)
+    return "%d days ago" % (d // 86400)
+
+
+# ---------------------------------------------------------------- who
+
+def active(environ=None):
+    """Are hosts recorded and the role enforced for this process? On for
+    pm's real database; off for a test or temp database (``PM_DB``
+    elsewhere), so the suite and agents' own test runs record nothing;
+    ``PM_HOSTS=1`` turns it on there, ``PM_HOSTS=0`` off anywhere."""
+    env = os.environ if environ is None else environ
+    flag = (env.get(ENABLE_ENV) or "").strip()
+    if flag == "1":
+        return True
+    if flag == "0":
+        return False
+    try:
+        return plugin_trust.real_state() is not None
+    except Exception:
+        return False
+
+
+def detect(environ=None):
+    """Who runs this process: ``{"role", "host", "session", "pid",
+    "squad"}``; ``role`` is ``user``, ``host``, ``lead``, ``worker`` or
+    ``assistant`` (module docstring)."""
+    env = os.environ if environ is None else environ
+    kind = plugin_trust.host_kind(env)
+    out = {"role": "user", "host": kind, "session": None, "pid": None,
+           "squad": None}
+    if env.get(plugin_trust.AGENT_ENV):
+        if env.get("PM_WORKER_TASK"):
+            out["role"] = "worker"
+        elif env.get("PM_REQUEST"):
+            out["role"] = "assistant"
+        else:
+            out["role"] = "lead"
+            out["squad"] = (env.get(SQUAD_ENV) or "").strip() or None
+        return out
+    if kind is None:
+        return out
+    out["role"] = "host"
+    try:
+        out["session"] = text_mask.check_session_id(
+            "session id", env.get(SESSION_ENVS[kind]))
+    except ValueError:
+        out["session"] = None  # not shaped like an id: anonymous
+    pid = (env.get(PID_ENVS.get(kind, "")) or "").strip()
+    if pid.isdigit() and 0 < int(pid) < 2 ** 31:
+        out["pid"] = int(pid)
+    raw = (env.get(PARENT_ENV) or "").strip()
+    if raw:
+        out["parent"] = parse_parent(raw, kind)
+    return out
+
+
+def parse_parent(raw, kind):
+    """``PM_PARENT_SESSION``'s ``<host>:<id>`` for a session of host
+    ``kind``: ``{host, session}``, or ``{error}`` when it isn't one (a
+    bad shape, another host kind, an id that isn't one)."""
+    host, sep, sid = raw.partition(":")
+    if not sep or host not in KINDS:
+        return {"error": "%s must be <host>:<session id> with host one of "
+                         "%s" % (PARENT_ENV, ", ".join(KINDS))}
+    if host != kind:
+        return {"error": "%s names a %s session, and this is a %s session"
+                         % (PARENT_ENV, LABELS[host], LABELS[kind])}
+    try:
+        sid = text_mask.check_session_id("%s's id" % PARENT_ENV, sid)
+    except ValueError as e:
+        return {"error": str(e)}
+    if not sid:
+        return {"error": "%s has no session id after %s:" % (PARENT_ENV,
+                                                            host)}
+    return {"host": host, "session": sid}
+
+
+def resolve(conn, project, actor):
+    """``actor`` as it acts in ``project``: a host session whose
+    ``PM_PARENT_SESSION`` names a session of the same host kind recorded
+    in ``project`` (not itself) becomes ``role: "subagent"`` with that
+    ``parent``; any other parent claim is dropped and its reason kept in
+    ``parent_error``. Everyone else is returned as is."""
+    p = actor.get("parent")
+    if actor.get("role") != "host" or not p:
+        return actor
+    out = dict(actor, parent=None)
+    if "error" in p:
+        out["parent_error"] = p["error"]
+        return out
+    if p["session"] == actor.get("session"):
+        out["parent_error"] = "%s names this session itself" % PARENT_ENV
+        return out
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM host_sessions WHERE project = ? AND host = ? AND"
+            " session_id = ?", (project, p["host"], p["session"])).fetchone()
+    except sqlite3.Error:
+        row = None
+    if row is None:
+        out["parent_error"] = ("%s names %s, which ran no pm command in %s "
+                               "lately" % (PARENT_ENV, label(p["host"],
+                                                             p["session"]),
+                                           project))
+        return out
+    return dict(actor, role="subagent", parent=p)
+
+
+def detect_in(conn, project):
+    """:func:`detect` then :func:`resolve` in ``project`` (when given)."""
+    actor = detect()
+    return resolve(conn, project, actor) if project else actor
+
+
+def label(host, session=None):
+    """``Claude Code session 1a2b3c4d``."""
+    name = LABELS.get(host, host or "?")
+    return "%s session %s" % (name, short(session)) if session else name
+
+
+def short(session):
+    return (session or "")[:8]
+
+
+def _alive(pid):
+    """False only when ``pid`` surely names no process."""
+    if not pid:
+        return True
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError, OverflowError):
+        return True
+    return True
+
+
+# ---------------------------------------------------------------- settings
+
+def _minutes(value, default):
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    lo, hi = MINUTES_RANGE
+    return value if lo <= value <= hi else default
+
+
+def settings(conn, project):
+    """``{preferred, connected_minutes, pm_stale_minutes}`` of a project
+    (prefs; an unknown or missing value is the default)."""
+    rows = {r["key"]: r["value"] for r in conn.execute(
+        "SELECT key, value FROM prefs WHERE key IN (?, ?, ?) AND"
+        " ((scope = 'project' AND project = ?) OR scope = 'global')"
+        " ORDER BY scope = 'project'",
+        (PREF_PREFERRED, PREF_CONNECTED, PREF_STALE, project))}
+    vals = {}
+    for k, v in rows.items():
+        try:
+            vals[k] = json.loads(v)
+        except (TypeError, ValueError):
+            pass
+    pref = vals.get(PREF_PREFERRED)
+    return {"preferred": pref if pref in PREFERRED else "any",
+            "connected_minutes": _minutes(vals.get(PREF_CONNECTED),
+                                          CONNECTED_MINUTES),
+            "pm_stale_minutes": _minutes(vals.get(PREF_STALE),
+                                         PM_STALE_MINUTES)}
+
+
+def set_settings(conn, project, preferred=None, connected_minutes=None,
+                 pm_stale_minutes=None):
+    """Change a project's settings (the user's: ``pm pm set``, the board's
+    Settings > Project). Returns :func:`settings`. ValueError for a bad
+    value, KeyError for an unknown project."""
+    from pmtool import prefs
+    if db.get_project(conn, project) is None:
+        raise KeyError("unknown project %r" % project)
+    if preferred is not None and preferred not in PREFERRED:
+        raise ValueError("preferred PM must be one of: %s"
+                         % ", ".join(PREFERRED))
+    lo, hi = MINUTES_RANGE
+    for name, v in (("connected minutes", connected_minutes),
+                    ("stale minutes", pm_stale_minutes)):
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int)
+                              or not lo <= v <= hi):
+            raise ValueError("%s must be a whole number from %d to %d"
+                             % (name, lo, hi))
+    if preferred is not None:
+        prefs.set_pref(conn, "project", PREF_PREFERRED, preferred, project)
+    if connected_minutes is not None:
+        prefs.set_pref(conn, "project", PREF_CONNECTED, connected_minutes,
+                       project)
+    if pm_stale_minutes is not None:
+        prefs.set_pref(conn, "project", PREF_STALE, pm_stale_minutes,
+                       project)
+    return settings(conn, project)
+
+
+# ---------------------------------------------------------------- reads
+
+def get_role(conn, project):
+    """The PM of ``project``: ``{host, session, pid, since, how,
+    last_seen}`` (``last_seen`` from its heartbeat, else ``since``), or
+    None."""
+    r = conn.execute(
+        "SELECT r.host, r.session_id, r.pid, r.since, r.how, s.last_seen"
+        " FROM pm_roles r LEFT JOIN host_sessions s ON s.project = r.project"
+        " AND s.host = r.host AND s.session_id = r.session_id"
+        " WHERE r.project = ?", (project,)).fetchone()
+    if r is None:
+        return None
+    return {"host": r["host"], "session": r["session_id"], "pid": r["pid"],
+            "since": r["since"], "how": r["how"],
+            "last_seen": max(r["last_seen"] or "", r["since"])}
+
+
+def list_sessions(conn, project, include_stale=False):
+    """Host sessions of ``project``, most recently seen first: ``{host,
+    session, first_seen, last_seen, connected, is_pm}``. Only connected
+    ones (seen within the project's connected window) unless
+    ``include_stale``."""
+    cfg = settings(conn, project)
+    cut = _iso(_clock() - cfg["connected_minutes"] * 60)
+    role = get_role(conn, project)
+    out, subs = [], {}
+    for r in conn.execute(
+            "SELECT host, session_id, first_seen, last_seen FROM"
+            " host_sessions WHERE project = ? ORDER BY last_seen DESC,"
+            " host, session_id", (project,)):
+        connected = r["last_seen"] >= cut
+        if not connected and not include_stale:
+            continue
+        if SUB_SEP in r["session_id"]:  # a sub-agent: under its parent
+            parent, _, own = r["session_id"].partition(SUB_SEP)
+            subs.setdefault((r["host"], parent), []).append(
+                {"session": own, "first_seen": r["first_seen"],
+                 "last_seen": r["last_seen"], "connected": connected})
+            continue
+        out.append({"host": r["host"], "session": r["session_id"],
+                    "first_seen": r["first_seen"],
+                    "last_seen": r["last_seen"], "connected": connected,
+                    "is_pm": bool(role and role["host"] == r["host"]
+                                  and role["session"] == r["session_id"])})
+    for s in out:
+        s["subagents"] = subs.get((s["host"], s["session"]), [])
+    return out
+
+
+def _connected_kind(conn, project, kind, minutes, but=None):
+    cut = _iso(_clock() - minutes * 60)
+    for r in conn.execute(
+            "SELECT session_id FROM host_sessions WHERE project = ? AND"
+            " host = ? AND last_seen >= ?", (project, kind, cut)):
+        if r["session_id"] != but:
+            return True
+    return False
+
+
+def status(conn, project, actor=None):
+    """What ``pm pm status`` and ``pm orient``/``pm status`` show:
+    ``{project, pm, preferred, connected_minutes, pm_stale_minutes,
+    stale, you, connected}``. ``you`` is this process's place
+    (:func:`whoami`)."""
+    cfg = settings(conn, project)
+    role = get_role(conn, project)
+    out = dict(cfg, project=project, pm=role, stale=False,
+               connected=list_sessions(conn, project))
+    if role:
+        age = _clock() - (_secs(role["last_seen"]) or 0)
+        out["stale"] = age > cfg["pm_stale_minutes"] * 60
+        role["label"] = label(role["host"], role["session"])
+        role["last_seen_ago"] = ago(role["last_seen"])
+    out["you"] = whoami(role, actor if actor is not None else
+                        resolve(conn, project, detect()))
+    return out
+
+
+def whoami(role, actor):
+    """``{role, is_pm, host, session}``: this process's place."""
+    is_pm = bool(role and actor["role"] == "host" and actor["session"]
+                 and role["host"] == actor["host"]
+                 and role["session"] == actor["session"])
+    return {"role": actor["role"], "is_pm": is_pm, "host": actor["host"],
+            "session": actor["session"], "squad": actor.get("squad"),
+            "parent": actor.get("parent"),
+            "parent_error": actor.get("parent_error")}
+
+
+def fmt_line(st):
+    """One line for ``pm orient`` and ``pm status``."""
+    pref = LABELS.get(st["preferred"], st["preferred"])
+    if not st["pm"]:
+        return ("PM: nobody yet (the first host session to run a PM-only "
+                "command or `pm pm claim` takes it; preferred: %s)" % pref)
+    r = st["pm"]
+    you = " (this session)" if st["you"]["is_pm"] else ""
+    return ("PM: %s%s since %s, last seen %s%s; preferred: %s"
+            % (r["label"], you, r["since"], r["last_seen_ago"],
+               " (stale: the next claim replaces it)" if st["stale"] else "",
+               pref))
+
+
+# ---------------------------------------------------------------- heartbeat
+
+def touch(conn, project, actor):
+    """Record that host session ``actor`` ran a command in ``project``:
+    at most once per :data:`HEARTBEAT_EVERY_S` (the row is read first and
+    written only when older), waiting at most :data:`HEARTBEAT_BUSY_MS`
+    for the write lock; rows unseen for :data:`EXPIRE_HOURS` are deleted
+    then. Returns the demotion notice the session has not been told yet
+    (``{"demoted_at", "pm"}``, cleared by this call), or None. Never
+    raises: a heartbeat must not fail a command."""
+    if actor.get("role") == "subagent":
+        try:
+            return _touch_sub(conn, project, actor)
+        except Exception:
+            try:
+                if conn.in_transaction:
+                    conn.rollback()
+            except Exception:
+                pass
+            return None
+    if actor.get("role") != "host" or not actor.get("session"):
+        return None
+    try:
+        return _touch(conn, project, actor)
+    except Exception:
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def _touch(conn, project, actor):
+    key = (project, actor["host"], actor["session"])
+    row = conn.execute(
+        "SELECT last_seen, demoted_at, pid FROM host_sessions WHERE"
+        " project = ? AND host = ? AND session_id = ?", key).fetchone()
+    t = _clock()
+    ts = _iso(t)
+    notice = None
+    if row is not None and row["demoted_at"]:
+        notice = {"demoted_at": row["demoted_at"],
+                  "pm": get_role(conn, project), "host": actor["host"],
+                  "preferred": settings(conn, project)["preferred"]}
+    elif row is not None and row["pid"] == actor.get("pid") and \
+            (_secs(row["last_seen"]) or 0) > t - HEARTBEAT_EVERY_S:
+        return None  # seen recently: no write
+    if row is None and conn.execute("SELECT 1 FROM projects WHERE name = ?",
+                                    (project,)).fetchone() is None:
+        return None  # not a project yet: nothing to record it under
+    busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    conn.execute("PRAGMA busy_timeout = %d" % HEARTBEAT_BUSY_MS)
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO host_sessions (project, host, session_id, pid,"
+                " first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (project, host, session_id) DO UPDATE SET"
+                " last_seen = excluded.last_seen, pid = excluded.pid,"
+                " demoted_at = NULL",
+                key + (actor.get("pid"), ts, ts))
+            conn.execute(
+                "DELETE FROM host_sessions WHERE project = ? AND"
+                " last_seen < ? AND NOT EXISTS (SELECT 1 FROM pm_roles r"
+                " WHERE r.project = host_sessions.project AND r.host ="
+                " host_sessions.host AND r.session_id ="
+                " host_sessions.session_id)",
+                (project, _iso(t - EXPIRE_HOURS * 3600)))
+    except sqlite3.Error:
+        return None  # busy or read-only: skip this heartbeat
+    finally:
+        conn.execute("PRAGMA busy_timeout = %d" % busy)
+    return notice
+
+
+def _touch_sub(conn, project, actor):
+    """A sub-agent's heartbeat: its parent's ``last_seen`` (nothing else
+    of the parent's row: its pid and its demotion notice stay its own) and
+    the sub-agent's own row, ``<parent id>/<its id>``, each written at
+    most once per :data:`HEARTBEAT_EVERY_S`. No notice: a demotion is the
+    parent's to hear."""
+    p = actor["parent"]
+    t = _clock()
+    ts, cut = _iso(t), _iso(t - HEARTBEAT_EVERY_S)
+    keys = [(project, p["host"], p["session"])]
+    if actor.get("session"):
+        keys.append((project, actor["host"],
+                     p["session"] + SUB_SEP + actor["session"]))
+    due = []
+    for k in keys:
+        r = conn.execute("SELECT last_seen FROM host_sessions WHERE"
+                         " project = ? AND host = ? AND session_id = ?",
+                         k).fetchone()
+        if r is None or r["last_seen"] < cut:
+            due.append(k)
+    if not due:
+        return None
+    busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    conn.execute("PRAGMA busy_timeout = %d" % HEARTBEAT_BUSY_MS)
+    try:
+        with conn:
+            for k in due:
+                if k == keys[0]:
+                    conn.execute(
+                        "UPDATE host_sessions SET last_seen = ? WHERE"
+                        " project = ? AND host = ? AND session_id = ? AND"
+                        " last_seen < ?", (ts,) + k + (ts,))
+                else:
+                    conn.execute(
+                        "INSERT INTO host_sessions (project, host,"
+                        " session_id, pid, first_seen, last_seen) VALUES"
+                        " (?, ?, ?, NULL, ?, ?) ON CONFLICT (project, host,"
+                        " session_id) DO UPDATE SET last_seen ="
+                        " excluded.last_seen", k + (ts, ts))
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.execute("PRAGMA busy_timeout = %d" % busy)
+    return None
+
+
+def fmt_notice(project, notice):
+    pm = notice.get("pm")
+    who = label(pm["host"], pm["session"]) if pm else "nobody"
+    host = notice.get("host")
+    if host and host == notice.get("preferred") and \
+            (pm is None or pm["host"] != host):
+        # The preferred host was replaced while it was quiet: it takes the
+        # role back by claiming (docs/hosts.md, "Claims").
+        return ("this session is no longer the PM of %s: %s took the role "
+                "at %s%s while this session was quiet. %s is the preferred "
+                "PM host: run `pm pm claim` to take the role back." % (
+                    project, who, notice["demoted_at"],
+                    " (%s)" % _HOW.get(pm["how"], pm["how"]) if pm else "",
+                    LABELS[host]))
+    return ("this session is no longer the PM of %s: %s took the role at %s"
+            "%s. Act as a worker or observer: PM-only commands (pm merge, "
+            "pm sprint start/close, pm squad launch, pm request reply/close, "
+            "pm run start, ...) are refused for this session; `pm pm status`"
+            " shows who is the PM." % (
+                project, who, notice["demoted_at"],
+                " (%s)" % _HOW.get(pm["how"], pm["how"]) if pm else ""))
+
+
+# ---------------------------------------------------------------- the role
+
+_HOW = {"first": "the first host to claim it", "preferred": "the preferred PM",
+        "stale": "the PM before it had gone quiet",
+        "ended": "the PM before it had exited",
+        "successor": "a new session of the same host process",
+        "forced": "a forced claim"}
+
+
+def decide(role, me, preferred, preferred_connected, stale_s, t=None,
+           force=False):
+    """Can host session ``me`` (``{host, session, pid}``) take the role
+    now? ``role``: the current holder or None. Returns ``(how, None)`` on
+    a yes (:data:`_HOW`'s keys; ``held`` when it holds it already) or
+    ``(None, reason)``. Pure: the caller reads the facts under the write
+    lock."""
+    t = _clock() if t is None else t
+    pref_set = preferred != "any"
+    mine = me["host"] == preferred
+    blocked = pref_set and not mine and preferred_connected
+    if role is None:
+        if blocked:
+            return None, ("the preferred PM host (%s) is connected: it takes"
+                          " the role when it claims" % LABELS[preferred])
+        return ("preferred" if pref_set and mine else "first"), None
+    if role["host"] == me["host"] and role["session"] == me["session"]:
+        return "held", None
+    if pref_set and mine and role["host"] != preferred:
+        return "preferred", None
+    if me.get("pid") and role.get("pid") == me["pid"] and \
+            role["host"] == me["host"]:
+        return "successor", None
+    quiet = t - (_secs(role["last_seen"]) or 0) > stale_s
+    ended = not _alive(role.get("pid"))
+    if (quiet or ended) and not blocked:
+        return ("ended" if ended else "stale"), None
+    if force:
+        return "forced", None
+    held = "%s holds it since %s (last seen %s)" % (
+        label(role["host"], role["session"]), role["since"],
+        ago(role["last_seen"]))
+    if blocked and (quiet or ended):
+        held += "; the preferred PM host (%s) is connected" % \
+            LABELS[preferred]
+    return None, held
+
+
+def claim(conn, project, actor, implicit=False, force=False):
+    """Make host session ``actor`` the PM of ``project`` if :func:`decide`
+    allows it, atomically: the facts are read and the role written in one
+    ``db.write_tx``, the write is conditional on the holder read, and the
+    events (``pm_claim``, and ``pm_demote`` for a holder it replaced) are
+    logged only on a win. Returns ``{won, how, pm, replaced, reason}``.
+    ValueError for a session with no id, KeyError for an unknown project.
+    """
+    if actor.get("role") != "host":
+        raise ValueError("only a host session (Claude Code, Codex, "
+                         "Antigravity) can be the PM")
+    if not actor.get("session"):
+        raise ValueError(
+            "this %s session has no session id (%s is not set), so pm can't"
+            " tell it apart from another one: it can't be the PM"
+            % (LABELS[actor["host"]], SESSION_ENVS[actor["host"]]))
+    sid = text_mask.check_session_id("session id", actor["session"])
+    host, pid = actor["host"], actor.get("pid")
+    with db.write_tx(conn):
+        if conn.execute("SELECT 1 FROM projects WHERE name = ?",
+                        (project,)).fetchone() is None:
+            raise KeyError("unknown project %r" % project)
+        t = _clock()
+        ts = _iso(t)
+        conn.execute(
+            "INSERT INTO host_sessions (project, host, session_id, pid,"
+            " first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (project, host, session_id) DO UPDATE SET"
+            " last_seen = excluded.last_seen, pid = excluded.pid",
+            (project, host, sid, pid, ts, ts))
+        cfg = settings(conn, project)
+        role = get_role(conn, project)
+        pref = cfg["preferred"]
+        pref_conn = pref != "any" and host != pref and _connected_kind(
+            conn, project, pref, cfg["connected_minutes"])
+        how, reason = decide(role, {"host": host, "session": sid,
+                                    "pid": pid}, pref, pref_conn,
+                             cfg["pm_stale_minutes"] * 60, t, force)
+        if how is None:
+            return {"won": False, "how": None, "pm": role, "replaced": None,
+                    "reason": reason}
+        if how == "held":
+            return {"won": True, "how": "held", "pm": role, "replaced": None,
+                    "reason": None}
+        if role is None:
+            n = conn.execute(
+                "INSERT INTO pm_roles (project, host, session_id, pid, since,"
+                " how) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project)"
+                " DO NOTHING", (project, host, sid, pid, ts, how)).rowcount
+        else:
+            n = conn.execute(
+                "UPDATE pm_roles SET host = ?, session_id = ?, pid = ?,"
+                " since = ?, how = ? WHERE project = ? AND host = ? AND"
+                " session_id = ?", (host, sid, pid, ts, how, project,
+                                    role["host"], role["session"])).rowcount
+        if n != 1:  # can't happen under the lock; never two winners anyway
+            return {"won": False, "how": None, "pm": get_role(conn, project),
+                    "replaced": None, "reason": "another session claimed it"
+                                                " a moment ago"}
+        conn.execute("UPDATE host_sessions SET demoted_at = NULL WHERE"
+                     " project = ? AND host = ? AND session_id = ?",
+                     (project, host, sid))
+        replaced = None
+        if role is not None:
+            replaced = {"host": role["host"], "session": role["session"]}
+            conn.execute(
+                "UPDATE host_sessions SET demoted_at = ? WHERE project = ?"
+                " AND host = ? AND session_id = ?",
+                (ts, project, role["host"], role["session"]))
+            db._log(conn, project, "pm_demote", None, {
+                "host": role["host"], "session": role["session"],
+                "by_host": host, "by_session": sid, "why": how})
+        db._log(conn, project, "pm_claim", None, {
+            "host": host, "session": sid, "how": how,
+            "implicit": bool(implicit), "replaced": replaced})
+        return {"won": True, "how": how, "pm": get_role(conn, project),
+                "replaced": replaced, "reason": None}
+
+
+def release(conn, project, actor, force=False):
+    """Give up the role. The holder releases its own; the user (no agent
+    marker) releases whoever holds it; another session only with
+    ``force``. Returns ``{released, pm}`` (``pm``: who held it). Logs
+    ``pm_release`` when it released something."""
+    with db.write_tx(conn):
+        role = get_role(conn, project)
+        if role is None:
+            return {"released": False, "pm": None}
+        mine = actor.get("role") == "host" and actor.get("session") and \
+            role["host"] == actor["host"] and \
+            role["session"] == actor["session"]
+        by = "self" if mine else "you" if actor.get("role") == "user" else \
+            "forced" if force else None
+        if by is None:
+            raise ValueError(
+                "this session is not the PM of %s (%s holds it): only that "
+                "session or the user can release it; pass --force only if "
+                "the user told you to" % (project,
+                                          label(role["host"],
+                                                role["session"])))
+        n = conn.execute(
+            "DELETE FROM pm_roles WHERE project = ? AND host = ? AND"
+            " session_id = ?", (project, role["host"], role["session"])
+        ).rowcount
+        if n != 1:
+            return {"released": False, "pm": None}
+        if by != "self":
+            conn.execute(
+                "UPDATE host_sessions SET demoted_at = ? WHERE project = ?"
+                " AND host = ? AND session_id = ?",
+                (now(), project, role["host"], role["session"]))
+        data = {"host": role["host"], "session": role["session"], "by": by}
+        if by == "forced":
+            data.update(by_host=actor.get("host"),
+                        by_session=actor.get("session"))
+        db._log(conn, project, "pm_release", None, data)
+        return {"released": True, "pm": role}
+
+
+def log_forced(conn, project, actor, command, role):
+    """A PM-only command a non-PM session ran with ``--force-pm``."""
+    db.log_event(conn, project, "pm_force", None, {
+        "host": actor.get("host"), "session": actor.get("session"),
+        "command": command,
+        "pm_host": role["host"] if role else None,
+        "pm_session": role["session"] if role else None})
+
+
+def warn(text):
+    sys.stderr.write("pm: %s\n" % text)

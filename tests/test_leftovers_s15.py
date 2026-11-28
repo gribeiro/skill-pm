@@ -260,7 +260,9 @@ class TestSimpleViewHiddenControlsInChrome(unittest.TestCase):
         self.assertTrue(self.shown("#requests-panel"))
         b.key("Escape")
         b.wait("document.getElementById('requests-panel').hidden")
-        self.assertEqual(b.js("document.activeElement.id"), "simple-toggle")
+        # The header's Ask the PM button stands in for Requests
+        # (leftovers-s15-b: simple-view.js's anchorFor()).
+        self.assertEqual(b.js("document.activeElement.id"), "ask-head")
 
     def test_tablet_anchors_to_the_header_button(self):
         b = self.b
@@ -559,7 +561,8 @@ class TestUndoPlanSprintStays(_tra.CLICase):
                 json.dumps({"goal": {"title": "Offline mode", "outline": ["Cache data"]}}))
         if self.conn().execute("SELECT 1 FROM sprints WHERE name = ?", (sprint,)).fetchone() is None:
             self.ok(*self.P, "sprint", "add", sprint)
-        self.ok(*self.P, "task", "add", "cache", "Do cache", "--sprint", sprint, "--label", "from-user")
+        self.ok(*self.P, "task", "add", "cache", "Do cache", "--sprint", sprint, "--label", "from-user",
+                "--request", str(rid))
         self.pj("request", "close", str(rid), "--status", "planned", "--sprint", sprint)
         return rid
 

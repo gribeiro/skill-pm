@@ -388,7 +388,12 @@ def cmd_launch(ctx, args):
     if t.get("owner") == "you":
         raise cli.PMError("task %s is owned by you (the user is holding it)"
                           % slug)
-    name = args.model or proj.get("worker_model") or "opus"
+    # The task's routed model (pmtool.routing) unless --model says another;
+    # the run records both.
+    from pmtool import runs_cli
+    routed, route_extra = runs_cli.routed_extra(ctx, t)
+    name = args.model or routed["model"] or proj.get("worker_model") or \
+        "opus"
     m = model_registry.get(ctx.conn, name)
     if not m["enabled"]:
         raise cli.PMError("model %r is disabled (pm model enable %s)"
@@ -413,18 +418,6 @@ def cmd_launch(ctx, args):
             "`pm run finish` or pass --force to abandon it"
             % (slug, open_runs[-1]["run"], open_runs[-1]["started"]))
     n = len(run_list) + 1
-    # The knowledge base's brief for this task and run, under its own
-    # heading (nothing when the plugin is off, the base is empty, or the
-    # PM already pasted `pm kb brief`). A dry run logs no kb_brief.
-    from pmtool import kb_brief
-    knowledge = kb_brief.for_prompt(
-        ctx.conn, ctx.project, "worker", task=slug, run=n,
-        no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
-        log=not args.dry_run)
-    with_kb = kb_brief.inject(brief, knowledge)
-    kb_chars = len(with_kb) - len(brief)
-    brief = with_kb
-
     root = gitops.main_worktree(ctx.repo_root())
     base = cli._base_branch(ctx, root)
     branch = t["branch"] or "pm/" + slug
@@ -434,8 +427,6 @@ def cmd_launch(ctx, args):
     brief_file = os.path.join(rdir, "brief.md")
     transcript = os.path.join(rdir, "transcript.log")
     exit_file = os.path.join(rdir, "exit.json")
-    argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, brief,
-                               max_turns)
     extra = {"PM_WORKER_TASK": slug, "PM_WORKER_RUN": str(n),
              "PM_WORKER_BRIEF": brief_file,
              "PM_WORKER_MODEL": m.get("model_id") or m["name"]}
@@ -446,13 +437,38 @@ def cmd_launch(ctx, args):
     if fmt not in ("stream-json", "text"):
         raise ValueError("model %r options.format must be \"stream-json\" "
                          "or \"text\"" % m["name"])
-    info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
-            "argv": shown, "cwd": wt, "worktree": wt, "branch": branch,
-            "base": base, "brief_file": brief_file, "transcript": transcript,
-            "stdin": stdin, "env_set": env_set, "env_dropped": dropped,
-            "has_key": has_key, "format": fmt, "kb_chars": kb_chars}
-    exe = shutil.which(argv[0])
+    # The runner's executable (argv[0] doesn't depend on the brief).
+    argv0 = build(ctx, m, kind, slug, wt, brief_file, brief, max_turns)[0][0]
+    exe = shutil.which(argv0)
+
+    # The knowledge base's brief for this task and run, under its own
+    # heading (nothing when the plugin is off, the base is empty, or the
+    # PM already pasted `pm kb brief`). It is built (and its kb_brief event
+    # logged) only once the launch's checks have passed, so a dry run or a
+    # launch refused below logs none.
+    from pmtool import kb_brief
+
+    def with_knowledge(log):
+        knowledge = kb_brief.for_prompt(
+            ctx.conn, ctx.project, "worker", task=slug, run=n,
+            no_plugins=bool(getattr(ctx.args, "no_plugins", False)), log=log)
+        return kb_brief.inject(brief, knowledge)
+
+    def describe(full, wt):
+        argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, full,
+                                   max_turns)
+        info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
+                "routed_model": route_extra["routed_model"],
+                "routed_by": route_extra["routed_by"],
+                "argv": shown, "cwd": wt, "worktree": wt, "branch": branch,
+                "base": base, "brief_file": brief_file,
+                "transcript": transcript, "stdin": stdin, "env_set": env_set,
+                "env_dropped": dropped, "has_key": has_key, "format": fmt,
+                "kb_chars": len(full) - len(brief)}
+        return argv, shown, stdin, info
+
     if args.dry_run:
+        argv, shown, stdin, info = describe(with_knowledge(False), wt)
         info["dry_run"] = True
         info["exe_found"] = exe is not None
         lines = ["argv: " + shlex.join(shown),
@@ -471,56 +487,72 @@ def cmd_launch(ctx, args):
                                     ", or set " + m["api_key_env"]
                                     if m.get("api_key_env") else ""))
         if exe is None:
-            lines.append("note: runner executable %r not found" % argv[0])
+            lines.append("note: runner executable %r not found" % argv0)
         return info, "\n".join(lines)
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
-                          "%s, runner %s)" % (argv[0], m["name"], kind))
-    # Plugin vetoes (before_run_start hooks), as for `pm run start`.
-    from types import SimpleNamespace
-    from pmtool.plugins import boot
-    boot.before_run_start(ctx, t, SimpleNamespace(
-        model=m["name"], note=args.note, force=args.force))
+                          "%s, runner %s)" % (argv0, m["name"], kind))
+    # The "starting" claim (pmtool.launch_claim): of two launches at once,
+    # one goes on to the worktree, the brief and the spawn; the other is
+    # refused here, before it creates or logs anything.
+    from pmtool import launch_claim
 
-    made = gitops.ensure_worktree(root, branch, wt, base)
-    wt = made["path"]
-    if wt != info["cwd"]:
-        argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file,
-                                   brief, max_turns)
-        info.update(argv=shown, cwd=wt, worktree=wt)
-    os.makedirs(rdir, exist_ok=True)
-    with open(brief_file, "w", encoding="utf-8") as f:
-        f.write(brief)
-    wrap = [sys.executable, "-I", WRAP, exit_file,
-            brief_file if stdin == "brief" else "-", "--", exe] + argv[1:]
-    try:
-        pid = sr._spawn(wrap, wt, transcript, transcript, env)
-    finally:
-        env = None
-    if t["status"] != "in_progress" or t["owner"] != "worker" or \
-            t["branch"] != branch:
-        db.update_task(ctx.conn, ctx.project, slug, status="in_progress",
-                       owner="worker", branch=branch)
-    rec = {"runner": kind, "pid": pid, "transcript": transcript,
-           "brief_file": brief_file, "worktree": wt, "format": fmt,
-           "argv": shown, "env_set": env_set}
-    started = runs.start_run(ctx.conn, ctx.project, slug, model=m["name"],
-                             note=args.note or "pm worker launch (%s)" % kind,
-                             force=args.force, extra=rec)
-    st = {"slug": slug, "run": started["run"], "model": m["name"],
-          "runner": kind, "pid": pid, "status": "running",
-          "started": db.now(), "transcript": transcript,
-          "brief_file": brief_file, "exit_file": exit_file, "worktree": wt,
-          "branch": branch, "argv": shown, "env_set": env_set,
-          "format": fmt, "max_turns": max_turns}
-    write_state(ctx.project, slug, st)
-    info.update(pid=pid, run=started["run"],
-                created_worktree=made["created_worktree"],
-                created_branch=made["created_branch"])
-    return info, ("launched worker %s on %s: pid %d, run #%d, runner %s\n"
-                  "  worktree: %s\n  transcript: %s"
-                  % (slug, m["name"], pid, started["run"], kind, wt,
-                     transcript))
+    def still_free(conn):
+        now = runs.list_runs(conn, ctx.project, slug)
+        if len(now) != len(run_list):
+            return ("a worker for %s was launched by another pm process "
+                    "meanwhile (run #%d); nothing was started. Check `pm "
+                    "worker ps`" % (slug, now[-1]["run"]))
+        return None
+    with launch_claim.held(ctx.conn, ctx.project, "worker", slug,
+                           still_free):
+        # Plugin vetoes (before_run_start hooks), as for `pm run start`.
+        from types import SimpleNamespace
+        from pmtool.plugins import boot
+        boot.before_run_start(ctx, t, SimpleNamespace(
+            model=m["name"], note=args.note, force=args.force))
+
+        made = gitops.ensure_worktree(root, branch, wt, base)
+        wt = made["path"]
+        full = with_knowledge(True)
+        argv, shown, stdin, info = describe(full, wt)
+        os.makedirs(rdir, exist_ok=True)
+        with open(brief_file, "w", encoding="utf-8") as f:
+            f.write(full)
+        wrap = [sys.executable, "-I", WRAP, exit_file,
+                brief_file if stdin == "brief" else "-", "--",
+                exe] + argv[1:]
+        try:
+            pid = sr._spawn(wrap, wt, transcript, transcript, env)
+        finally:
+            env = None
+        if t["status"] != "in_progress" or t["owner"] != "worker" or \
+                t["branch"] != branch:
+            db.update_task(ctx.conn, ctx.project, slug,
+                           status="in_progress", owner="worker",
+                           branch=branch)
+        rec = {"runner": kind, "pid": pid, "transcript": transcript,
+               "brief_file": brief_file, "worktree": wt, "format": fmt,
+               "argv": shown, "env_set": env_set}
+        rec.update(route_extra)
+        started = runs.start_run(
+            ctx.conn, ctx.project, slug, model=m["name"],
+            note=args.note or "pm worker launch (%s)" % kind,
+            force=args.force, extra=rec)
+        st = {"slug": slug, "run": started["run"], "model": m["name"],
+              "runner": kind, "pid": pid, "status": "running",
+              "started": db.now(), "transcript": transcript,
+              "brief_file": brief_file, "exit_file": exit_file,
+              "worktree": wt, "branch": branch, "argv": shown,
+              "env_set": env_set, "format": fmt, "max_turns": max_turns}
+        write_state(ctx.project, slug, st)
+        info.update(pid=pid, run=started["run"],
+                    created_worktree=made["created_worktree"],
+                    created_branch=made["created_branch"])
+        return info, ("launched worker %s on %s: pid %d, run #%d, runner %s\n"
+                      "  worktree: %s\n  transcript: %s"
+                      % (slug, m["name"], pid, started["run"], kind, wt,
+                         transcript))
 
 
 ROW_KEYS = ("slug", "run", "model", "runner", "status", "pid", "alive",

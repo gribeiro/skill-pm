@@ -1,0 +1,65 @@
+/* theme
+   id: monokai
+   name: Monokai
+   author: ServicePM
+   licence: none stated (colour values only)
+   credit: based on the original Monokai colour scheme by Wimer Hazenberg
+     (2006), values from the original Monokai.tmTheme as archived at
+     https://web.archive.org/web/20071214014707/http://www.monokai.nl:80/blog/wp-content/asdev/Monokai.tmTheme
+     (copy: https://gist.github.com/ntwb/7316a3b610ede7e4fd51871fb00bf3f3,
+     read 2026-11-27); not Monokai Pro
+   description: The original Monokai's olive-black with cyan, pink, orange and
+     green; the light version is designed (Monokai has no official light
+     theme); flat, square corners.
+*/
+:root[data-theme-name="monokai"] {
+  /* Monokai has no official light theme: light is designed on warm
+     paper greys with darkened Monokai hues. Bg dark is a derived step
+     below #272822. Done is cyan, review and stopped orange (yellow is
+     too close to green), in progress purple. */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
+     Light: muted #75715e>#6c6856, accent #66d9ef>#007282, focus
+     #ae81ff>#8354ce, p0 #f92672>#e00062, p1 #fd971f>#995700, blocked
+     #f92672>#cd0058, you #fd971f>#a55e00, error #f92672>#cd0058, live
+     #a6e22e>#507200, warn #fd971f>#a45d00. Dark: muted #75715e>#b9b5a0,
+     border #75715e>#8b8773, focus #ae81ff>#b995ff, p0 #f92672>#ff96ab, p1
+     #fd971f>#ff9e38, p2 #75715e>#b9b5a0, blocked #f92672>#ff7e9b, error
+     #f92672>#ff7e9b. */
+  --bg: light-dark(#f4f3ec, #1e1f1c);
+  --lane: light-dark(#e8e7df, #272822);
+  --lane-drop: light-dark(#cbe4e3, #375455);
+  --card: light-dark(#ffffff, #3e3d32);
+  --fg: light-dark(#272822, #f8f8f2);
+  --muted: light-dark(#6c6856, #b9b5a0);
+  /* Line light is paler so the sprint bar's backlog track sets off
+     review and in progress at 3:1 (#c1bfb7 gave 2.7:1). */
+  --line: light-dark(#d8d6ce, #575446);
+  --border: light-dark(#75715e, #8b8773);
+  --accent: light-dark(#007282, #66d9ef);
+  --accent-fg: light-dark(#ffffff, #1e1f1c);
+  --accent-soft: light-dark(#ebfafd, #344b4b);
+  --focus: light-dark(#8354ce, #b995ff);
+  --p0: light-dark(#e00062, #ff96ab);
+  --p1: light-dark(#995700, #ff9e38);
+  --p2: light-dark(#75715e, #b9b5a0);
+  --blocked: light-dark(#cd0058, #ff7e9b);
+  --you: light-dark(#a55e00, #fd971f);
+  --you-soft: light-dark(#fff1e2, #523e21);
+  --error: light-dark(#cd0058, #ff7e9b);
+  --error-soft: light-dark(#fee3ed, #512832);
+  --live: light-dark(#507200, #a6e22e);
+  --warn: light-dark(#a45d00, #fd971f);
+  --progress-soft: light-dark(#f4efff, #423a4e);
+  --amber-soft: light-dark(#fff1e2, #523e21);
+
+  --radius-xs: 0px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 3px;
+  --radius-xl: 4px;
+  --shadow-1: none;
+  --shadow-2: 0 0 0 1px light-dark(rgb(39 40 34 / 0.08), rgb(0 0 0 / 0.4));
+  --shadow-3: 0 4px 12px light-dark(rgb(39 40 34 / 0.14), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 8px 24px light-dark(rgb(39 40 34 / 0.18), rgb(0 0 0 / 0.55));
+  --sheet-shadow: -6px 0 20px light-dark(rgb(39 40 34 / 0.16), rgb(0 0 0 / 0.5));
+}

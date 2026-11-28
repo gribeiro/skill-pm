@@ -18,17 +18,17 @@ import time
 import unittest
 from unittest import mock
 
-from pmtool import db, kb, project_rename, runs, text_mask
+from pmtool import db, kb, plugin_trust, project_rename, runs, text_mask
 from pmtool.plugins import kernel as kernel_mod
 from pmtool.plugins import state as state_mod
+from tests import migration_rows
 from tests.test_cli import CLITestCase
 from tests.test_plugin_board import BoardPluginTestCase
 from tests.test_plugin_support import REAL_BUILTIN_DIR
 from tests.test_text_mask import planted
 
-AGENT_VARS = ("PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT",
-              "CODEX_THREAD_ID", "PM_WORKER_TASK", "PM_WORKER_RUN",
-              "PM_WORKER_MODEL", "PM_NO_PLUGINS")
+AGENT_VARS = plugin_trust.AGENT_ENVS + (
+    "PM_WORKER_TASK", "PM_WORKER_RUN", "PM_WORKER_MODEL", "PM_NO_PLUGINS")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -121,17 +121,16 @@ class TestMigration(unittest.TestCase):
                 self.assertEqual(db.migrate(old), 11)
                 db.upsert_project(old, "legacy", goal="g")
                 db.add_task(old, "legacy", "t1", "Task one", detail="d")
-            before = {t: [tuple(r) for r in old.execute(
-                "SELECT * FROM %s ORDER BY rowid" % t)]
-                for t in ("projects", "tasks", "events")}
+            before = [migration_rows.take(old, t)
+                      for t in ("projects", "tasks", "events")]
             old.close()
             conn = db.connect(path)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
                                  .fetchone()[0], len(db.MIGRATIONS))
-                for t, rows in before.items():
-                    self.assertEqual([tuple(r) for r in conn.execute(
-                        "SELECT * FROM %s ORDER BY rowid" % t)], rows, t)
+                for snap in before:
+                    self.assertEqual(migration_rows.now(conn, snap),
+                                     snap.rows, snap.table)
                 # Running the step again (a half-applied copy) is harmless.
                 conn.executescript(db.MIGRATIONS[idx])
                 self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))
@@ -473,9 +472,10 @@ class TestPluginOff(KBTestCase):
         m = json.loads((ROOT / "pmtool/plugins/builtin/kb/pm-plugin.json")
                        .read_text(encoding="utf-8"))
         self.assertTrue(m["default_enabled"])
-        # No CLI provides: a plain pm command builds no plugin kernel.
+        # No CLI provides: a plain pm command builds no plugin kernel (the
+        # board page added board-only ones: kb-board-page).
         self.assertEqual(sorted(k for k, v in m["provides"].items() if v),
-                         ["routes"])
+                         ["css", "pages", "routes", "static"])
 
     def test_off_for_one_project_says_so_and_keeps_the_data(self):
         self.problem()

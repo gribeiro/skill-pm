@@ -1,0 +1,63 @@
+/* theme
+   id: floe
+   name: Floe
+   author: ServicePM
+   licence: ServicePM (original)
+   description: Glacier white and ice-blue lanes with an ice-cyan accent,
+     geometric headings, knife-edge corners and a frosted rim on every
+     raised surface; polar night in dark.
+*/
+:root[data-theme-name="floe"] {
+  /* Neutrals: glacier white over ice-blue lanes; polar night in dark. */
+  --bg: light-dark(#f2f8fb, #071016);
+  --lane: light-dark(#dcedf3, #0c1a22);
+  --lane-drop: light-dark(#c2e6ef, #11414f);
+  --card: light-dark(#ffffff, #132630);
+  --fg: light-dark(#0e1c25, #dbe9f1);
+  --muted: light-dark(#4b606f, #8fa7b6);
+  --line: light-dark(#c6dde6, #1f3742);
+  --border: light-dark(#6d7a83, #5e7686);
+  /* Accent: ice cyan, also tinting the selected rows. */
+  --accent: light-dark(#006e86, #62d4e8);
+  --accent-fg: light-dark(#ffffff, #032830);
+  --accent-soft: light-dark(#cdeaf2, #0f3a47);
+  --focus: light-dark(#2b55c4, #93a9ff);
+  /* Status and priority. */
+  --p0: light-dark(#b0243a, #ff8a96);
+  --p1: light-dark(#7f5900, #e6c36b);
+  --p2: light-dark(#4b606f, #8fa7b6);
+  --blocked: light-dark(#b0243a, #ff8a96);
+  --you: light-dark(#953a8c, #eeaae0);
+  --you-soft: light-dark(#f5e3f1, #3a2440);
+  --error: light-dark(#b0243a, #ff8a96);
+  --error-soft: light-dark(#f9e1e5, #3c2029);
+  --live: light-dark(#13694f, #6fe0b6);
+  --warn: light-dark(#7f5900, #e6c36b);
+  --progress-soft: light-dark(#e2e8fa, #1a2547);
+  --amber-soft: light-dark(#f2ead3, #322c1b);
+
+  /* Type: a geometric heading (Avenir Next where it exists), medium weight,
+     caps tracked wide; airy line spacing. */
+  --font-heading: "Avenir Next", Avenir, "Century Gothic", "Segoe UI Variable Display", "Segoe UI", "Nimbus Sans", Arial, sans-serif;
+  --weight-semibold: 500;
+  --tracking-caps: 0.1em;
+  --leading: 1.5;
+
+  /* Shape: knife edges on cards, lanes and dialogs; the pills stay round,
+     like pebbles of ice against the slabs. */
+  --radius-xs: 0;
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 4px;
+
+  /* Elevation: a thin frosted rim (cyan in light, ice in dark) under a
+     cold blue-grey shadow, so raised surfaces read as sheets of ice. */
+  --shadow-1: 0 0 0 1px light-dark(rgb(0 110 134 / 0.10), rgb(98 212 232 / 0.10)), 0 1px 2px light-dark(rgb(14 40 60 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 0 0 1px light-dark(rgb(0 110 134 / 0.12), rgb(98 212 232 / 0.12)), 0 6px 18px light-dark(rgb(0 70 100 / 0.12), rgb(0 0 0 / 0.45));
+  --shadow-3: 0 0 0 1px light-dark(rgb(0 110 134 / 0.14), rgb(98 212 232 / 0.14)), 0 16px 36px light-dark(rgb(0 70 100 / 0.18), rgb(0 0 0 / 0.55));
+  --shadow-4: 0 0 0 1px light-dark(rgb(0 110 134 / 0.16), rgb(98 212 232 / 0.16)), 0 28px 64px light-dark(rgb(0 70 100 / 0.26), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -1px 0 0 light-dark(rgb(0 110 134 / 0.18), rgb(98 212 232 / 0.16)), -12px 0 36px light-dark(rgb(0 70 100 / 0.18), rgb(0 0 0 / 0.5));
+  --selection: light-dark(rgb(0 110 134 / 0.2), rgb(98 212 232 / 0.25));
+  --backdrop: light-dark(rgb(14 34 48 / 0.32), rgb(0 4 8 / 0.6));
+}

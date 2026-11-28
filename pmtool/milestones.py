@@ -180,7 +180,14 @@ def progress(conn, project, name=None, today=None):
     if not rows:
         return [] if name is None else None
     sprints = db.list_sprints(conn, project)
-    tasks = db.list_tasks(conn, project)
+    # Only what is counted (sprint, status, closed as a duplicate), not
+    # every task's deps and links (db.list_tasks): pm status shows this.
+    tasks = [{"sprint": r[0], "status": r[1], "duplicate_of": r[2]}
+             for r in conn.execute(
+                 "SELECT t.sprint, t.status, EXISTS (SELECT 1 FROM"
+                 " task_relations r WHERE r.task_id = t.id AND r.kind ="
+                 " 'duplicate') FROM tasks t WHERE t.project = ?",
+                 (project,))]
     out = []
     for m in rows:
         mine = [s for s in sprints if s.get("milestone_id") == m["id"]]

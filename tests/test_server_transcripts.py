@@ -8,6 +8,7 @@ import urllib.parse
 
 from pmtool import db, runs, transcripts
 from tests.test_server import ServerTestCase
+from tests.transcript_outside import outside_file
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures", "transcripts")
@@ -93,10 +94,10 @@ class TestTranscriptAPI(ServerTestCase):
 
     def test_recorded_symlink_out_of_the_roots_is_refused(self):
         os.unlink(self.src)
-        os.symlink(os.path.join(ROOT, "README.md"), self.src)
+        os.symlink(outside_file(), self.src)
         d = self.get("/api/transcript/alpha/api")
         self.assertEqual((d["state"], d["reason"]), ("missing", "outside"))
-        self.assertNotIn("claude-pm", json.dumps(d["items"]))
+        self.assertEqual(d["items"], [])
 
     def test_a_recorded_path_outside_the_roots_is_refused(self):
         conn = db.connect()
@@ -104,7 +105,7 @@ class TestTranscriptAPI(ServerTestCase):
         runs.start_run(conn, "alpha", "ui")
         # Written straight to the DB, past `pm run attach`'s own check.
         db.log_event(conn, "alpha", runs.TRANSCRIPT, t["id"], {
-            "run": 1, "transcript": os.path.join(ROOT, "README.md")})
+            "run": 1, "transcript": outside_file()})
         conn.close()
         d = self.get("/api/transcript/alpha/ui")
         self.assertEqual((d["state"], d["reason"]), ("missing", "outside"))

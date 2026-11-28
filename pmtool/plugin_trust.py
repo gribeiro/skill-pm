@@ -6,8 +6,10 @@ what code runs. :func:`trust_problem` is the one check, used by ``pm
 plugin add|enable`` (``plugin_cli.trust_check``) and the hooks-bridge's
 ``pm hooks add``. It returns why not, or None:
 
-1. A host agent marker in :data:`HOST_AGENT_ENVS` identifies a Claude
-   Code, Antigravity or Codex session.
+1. A host agent marker in :data:`HOST_AGENT_ENVS` (``CLAUDECODE``,
+   ``ANTIGRAVITY_AGENT``, ``CODEX_THREAD_ID``) identifies a Claude Code,
+   Antigravity or Codex session. :data:`AGENT_ENVS` is those plus
+   ``PM_AGENT``; :func:`pmtool.text_mask.agent_env` reads the same tuple.
 2. ``PM_AGENT`` (:data:`AGENT_ENV`) is set: pm started this process tree
    for an agent (``squad_runtime.lead_env`` sets it for squad leads,
    ``pm worker`` runs and the request assistant, and their children
@@ -16,7 +18,7 @@ plugin add|enable`` (``plugin_cli.trust_check``) and the hooks-bridge's
    (:data:`TRUST_ENV`) skips this only when pm is *not* using the real
    database and home (:func:`real_state` is None): ``PM_DB`` names another
    file, and pm's home (``PM_HOME``, else the DB's directory) is not
-   ``~/.claude/pm``. So tests and temp
+   the real one (``~/.servicepm``, ``~/.claude/pm``). So tests and temp
    databases can grant trust from a script; the real database never can
    without a terminal.
 
@@ -44,7 +46,27 @@ except ImportError:  # not POSIX
 
 AGENT_ENV = "PM_AGENT"
 HOST_AGENT_ENVS = ("CLAUDECODE", "ANTIGRAVITY_AGENT", "CODEX_THREAD_ID")
+# Every variable that says an agent runs this process: the one source of
+# truth for plugin trust and for secret masking (text_mask.agent_env).
+AGENT_ENVS = (AGENT_ENV,) + HOST_AGENT_ENVS
 TRUST_ENV = "PM_PLUGIN_TRUST"
+# Which host a marker means, in the order they are checked (a Codex shell
+# started from Claude Code has both; the innermost host is named first).
+# The one mapping for the knowledge base's provenance (kb.detect_host) and
+# the connected hosts (pmtool.hosts).
+HOST_KINDS = (("CODEX_THREAD_ID", "codex"),
+              ("ANTIGRAVITY_AGENT", "antigravity"),
+              ("CLAUDECODE", "claude-code"))
+
+
+def host_kind(environ=None):
+    """``codex``, ``antigravity`` or ``claude-code`` from the host markers
+    in ``environ`` (default ``os.environ``), else None."""
+    env = os.environ if environ is None else environ
+    for name, kind in HOST_KINDS:
+        if env.get(name):
+            return kind
+    return None
 
 
 # ---------------------------------------------------------------- real DB
@@ -61,8 +83,16 @@ def _homes():
 
 
 def default_db_paths():
-    """Where pm's real database lives (``db.db_path`` without ``PM_DB``)."""
-    return [os.path.join(h, ".claude", "pm", "pm.db") for h in _homes()]
+    """Where pm's real database lives, for ``$HOME`` and the password
+    database's home: ``home.default_db_paths`` (the ServicePM home, the old
+    ``~/.claude/pm`` and a migration's destination)."""
+    from pmtool import home
+    out = []
+    for h in _homes():
+        for p in home.default_db_paths(dict(os.environ, HOME=h)):
+            if p not in out:
+                out.append(p)
+    return out
 
 
 def _same(a, b):
@@ -78,7 +108,7 @@ def real_state():
     """None when pm is using a non-default database and home (a test or a
     temp DB), else the path of the real one it is using. The home is
     ``paths.pm_home()``, where user plugins are installed: a temp DB in
-    ``~/.claude/pm`` (or ``PM_HOME`` set to it) still counts as real."""
+    the real home (or ``PM_HOME`` set to it) still counts as real."""
     from pmtool import db
     path = os.path.abspath(str(db.db_path()))
     if not os.environ.get("PM_DB") or any(_same(path, d)

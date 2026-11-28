@@ -1,0 +1,68 @@
+/* theme
+   id: nord
+   name: Nord
+   author: ServicePM
+   licence: MIT
+   credit: based on the Nord palette by Sven Greb (Arctic Ice Studio),
+     https://www.nordtheme.com, palette from
+     https://github.com/nordtheme/nord/blob/develop/src/nord.css (MIT,
+     commit 1cef716, read 2026-11-27)
+   description: Nord's Polar Night greys with a Frost blue accent in dark; the
+     light version, designed from the Snow Storm whites (Nord has no
+     official light theme), darkens the Frost and Aurora colours to read.
+*/
+:root[data-theme-name="nord"] {
+  /* Nord has no official light theme: light is designed from Snow Storm
+     (nord4-6) with darker Frost/Aurora shades. Lane dark is a derived step
+     between nord0 and nord1. Accent is nord10 and in progress nord7, as
+     nord8 and nord9 are too close to nord10 to tell apart (ΔE).
+     P1 and stopped use nord13: nord12 is too close to nord11. */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI;
+     --accent further, darker still, to tell done from backlog (ΔE). Light:
+     border #7b88a1>#727e97, accent #5e81ac>#375981, focus #8fbcbb>#497474,
+     p0 #bf616a>#a74c56, p1 #ebcb8b>#7a5d1c, blocked #bf616a>#9f454f, you
+     #b48ead>#84607d, error #bf616a>#9f454f, live #a3be8c>#51693b, warn
+     #ebcb8b>#816424. Dark: border #4c566a>#828da3, accent #5e81ac>#96bbe9,
+     focus #8fbcbb>#a3d1d0, p0 #bf616a>#ff9ca3, p1 #ebcb8b>#eccc8c, blocked
+     #bf616a>#fd99a0, you #b48ead>#dab3d3, error #bf616a>#fd99a0.
+     Light, since theme-shots-qa: the darkened Frost and Aurora shades
+     above read muted (greyed) on Snow Storm, so they were made more
+     saturated at the same contrast: accent #2b5d94, in progress #1a6e7c,
+     P0 #a8323f, blocked and error #a02d3a, review #8a4a80, P1 and stopped
+     #7b5608, running #3f6825. */
+  --bg: light-dark(#e5e9f0, #2e3440);
+  --lane: light-dark(#d8dee9, #353c4a);
+  --lane-drop: light-dark(#bdcadc, #3f4d62);
+  --card: light-dark(#f8f9fb, #3b4252);
+  --fg: light-dark(#2e3440, #eceff4);
+  --muted: light-dark(#4c566a, #d8dee9);
+  --line: light-dark(#c0c6d2, #434b5d);
+  --border: light-dark(#727e97, #828da3);
+  --accent: light-dark(#2b5d94, #96bbe9);
+  --accent-fg: light-dark(#f8f9fb, #2e3440);
+  --accent-soft: light-dark(#e4e9f1, #3d4a5e);
+  --focus: light-dark(#1a6e7c, #a3d1d0);
+  --p0: light-dark(#a8323f, #ff9ca3);
+  --p1: light-dark(#7b5608, #eccc8c);
+  --p2: light-dark(#4c566a, #d8dee9);
+  --blocked: light-dark(#a02d3a, #fd99a0);
+  --you: light-dark(#8a4a80, #dab3d3);
+  --you-soft: light-dark(#efebf1, #4e4c5e);
+  --error: light-dark(#a02d3a, #fd99a0);
+  --error-soft: light-dark(#f1e5e8, #514350);
+  --live: light-dark(#3f6825, #a3be8c);
+  --warn: light-dark(#7b5608, #ebcb8b);
+  --progress-soft: light-dark(#eaf1f3, #475661);
+  --amber-soft: light-dark(#f6f3ec, #595957);
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --shadow-1: 0 1px 2px light-dark(rgb(46 52 64 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(46 52 64 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(46 52 64 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(46 52 64 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(46 52 64 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(46 52 64 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(46 52 64 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(46 52 64 / 0.18), rgb(0 0 0 / 0.5));
+}

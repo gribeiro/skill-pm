@@ -3,11 +3,12 @@
 
 Measurements behind docs/db-spike.md. Standard library only. Every command
 works on a database path you give it and refuses the real store
-(~/.claude/pm/pm.db); nothing here is imported by pmtool or the tests.
+(home.default_db_paths: ~/.servicepm/pm.db, ~/.claude/pm/pm.db); nothing here is imported by pmtool or the tests.
 
     db_bench.py stats DB                 sizes, row counts, growth per sprint
     db_bench.py scale SRC DST K          DST = SRC with every task cloned K times
-    db_bench.py queries DB [--project P] board refresh + pm status: time,
+    db_bench.py queries DB [--project P] [--later DAYS]
+                                         board refresh + pm status: time,
                                          SQL statements, query plans
     db_bench.py contend --writers N --seconds S --variant V [--think-ms T]
                         [--poll-ms M] [--heartbeat] [--out FILE]
@@ -15,8 +16,9 @@ works on a database path you give it and refuses the real store
     db_bench.py claim --racers N --rounds R --pattern current|guarded
                                          N processes claim the same task
 
-Variants (applied to pmtool.db.connect in every process): current (as
-shipped: WAL, timeout 10 s, deferred implicit BEGIN, synchronous FULL),
+Variants (applied to pmtool.db.connect in every process): shipped (the
+checkout's own db.connect, unchanged), current (as shipped when the spike
+ran: WAL, timeout 10 s, deferred implicit BEGIN, synchronous FULL),
 delete (rollback journal instead of WAL), normal (+ synchronous=NORMAL),
 immediate (+ BEGIN IMMEDIATE), t1 / t0 (current with a 1 s / 0 s busy
 timeout, to see how much waiting there is at all).
@@ -41,20 +43,23 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-REAL = (pathlib.Path.home() / ".claude" / "pm" / "pm.db").resolve()
+from pmtool import home  # noqa: E402
+
+REALS = [pathlib.Path(p).resolve() for p in home.default_db_paths()]
 PROJECT = "bench"
 
 
 def guard(path):
     p = pathlib.Path(path).expanduser().resolve()
-    if p == REAL:
-        sys.exit("refusing to touch the real store %s" % REAL)
+    if p in REALS:
+        sys.exit("refusing to touch the real store %s" % p)
     return p
 
 
 # ------------------------------------------------------------ variants
 
 VARIANTS = {
+    "shipped": None,  # pmtool.db.connect as it is in this checkout
     "current": dict(journal="wal", timeout=10, sync=None, immediate=False),
     "delete": dict(journal="delete", timeout=10, sync=None, immediate=False),
     "normal": dict(journal="wal", timeout=10, sync="NORMAL", immediate=False),
@@ -68,6 +73,8 @@ VARIANTS = {
 def apply_variant(name, trace=None):
     from pmtool import db
     v = VARIANTS[name]
+    if v is None:
+        return db
 
     def connect(path=None):
         p = pathlib.Path(path).expanduser() if path is not None \
@@ -219,6 +226,15 @@ def cmd_queries(a):
     os.environ["PM_DB"] = str(p)
     seen = []
     stmts = {}
+    if a.later:
+        # As if --later days had passed: done tasks older than the
+        # project's period are archived (pmtool.archive).
+        from datetime import datetime, timedelta, timezone
+        from pmtool import archive
+        real = archive._now
+        archive._now = lambda now: (
+            datetime.now(timezone.utc) + timedelta(days=a.later)
+            if now is None else real(now))
 
     def trace(sql):
         seen.append(sql)
@@ -229,8 +245,15 @@ def cmd_queries(a):
     calls = [
         ("poll: /api/events?since (no news)",
          "/api/events?project=%s&since=999999999&skip=" % proj),
-        ("refresh: /api/tasks?archived=1",
+        ("/api/tasks?archived=1 (the refresh before db-batch-task-reads)",
          "/api/tasks?project=%s&archived=1" % proj),
+        # What poll.js asks on a refresh since db-batch-task-reads; the
+        # archived tasks (archived=only) only once per scope and when
+        # archived_sig changes.
+        ("refresh: /api/tasks?archived=0&sig=1",
+         "/api/tasks?project=%s&archived=0&sig=1" % proj),
+        ("once: /api/tasks?archived=only&sig=1",
+         "/api/tasks?project=%s&archived=only&sig=1" % proj),
         ("refresh: /api/sprints", "/api/sprints?project=%s" % proj),
         ("refresh: /api/squads", "/api/squads?project=%s" % proj),
         ("refresh: /api/events?limit=1",
@@ -556,6 +579,8 @@ def main():
     s.add_argument("--project", default="servicepm")
     s.add_argument("--repeat", type=int, default=5)
     s.add_argument("--variant", default="current", choices=VARIANTS)
+    s.add_argument("--later", type=float, default=0,
+                   help="measure as if DAYS had passed (archived tasks)")
     s = sub.add_parser("contend")
     s.add_argument("--writers", type=int, default=6)
     s.add_argument("--seconds", type=float, default=10)

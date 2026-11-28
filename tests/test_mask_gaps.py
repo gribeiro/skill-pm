@@ -536,15 +536,20 @@ class Performance(unittest.TestCase):
 
     RUNS = 3
 
-    def timed(self, fn, text):
+    def timed(self, fn, text, good_enough=None):
         """The best CPU time (this process only, so a loaded machine or a
-        parallel test run does not count) of a few runs."""
+        parallel test run does not count) of a few runs. With
+        ``good_enough(best)``, stops as soon as it holds: more runs can
+        only lower the best, so the verdict is the same as after all of
+        them (the big input's runs are most of this test's time)."""
         best = None
         for _ in range(self.RUNS):
             t = time.process_time()
             fn(text)
             d = time.process_time() - t
             best = d if best is None else min(best, d)
+            if good_enough is not None and good_enough(best):
+                break
         return best
 
     def test_large_single_tokens(self):
@@ -566,7 +571,10 @@ class Performance(unittest.TestCase):
             for mname, mask in MASKERS:
                 with self.subTest(input=name, masker=mname):
                     a = self.timed(mask, small)
-                    b = self.timed(mask, big)
+                    # Both checks below hold for the best of the runs iff
+                    # they hold for some run: stop at the first that passes.
+                    b = self.timed(mask, big, lambda best: best < min(
+                        2.0, max(a, 0.02) * 10))
                     self.assertLess(b, 2.0)
                     # 4x the input: about 4x the time; quadratic is 16x.
                     # The floor keeps timer noise on a fast run from

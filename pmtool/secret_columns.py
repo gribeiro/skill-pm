@@ -40,8 +40,10 @@ _TASK = (IDENT, "project--slug (db._clean_slug)")
 _PROV = {
     "writer": (OPAQUE, "enum (user, agent)"),
     "author": (OPAQUE, "enum (kb.AUTHORS)"),
-    "host": (OPAQUE, "enum (kb.HOSTS)"),
-    "task": (IDENT, "a task slug (kb.clean_provenance: db._clean_slug)"),
+    "host": (OPAQUE, "enum (kb.HOSTS; import: claims from a file, "
+                     "kb_import.apply)"),
+    "task": (IDENT, "a task slug (kb.clean_provenance: db._clean_slug; "
+                    "an imported row may name a task the project lacks)"),
     "run": (OPAQUE, "number"),
     "model": (IDENT, "kb.clean_provenance (check_identifier)"),
     "commit_sha": (OPAQUE, "7-40 hex characters (kb.clean_provenance)"),
@@ -62,6 +64,13 @@ COLUMNS = {
         "ref": (IDENT, "a task slug or view id (views._resolve)"),
         "task_id": _TASK, "view_id": _ID, "position": (OPAQUE, "number"),
         "created": _TS},
+    "host_sessions": {
+        "project": _PROJECT,
+        "host": (OPAQUE, "enum (hosts.KINDS, from plugin_trust.HOST_KINDS)"),
+        "session_id": (IDENT, "a session id (hosts.detect, hosts.claim: "
+                              "text_mask.check_session_id)"),
+        "pid": (OPAQUE, "number"), "first_seen": _TS, "last_seen": _TS,
+        "demoted_at": _TS},
     "inbox_seen": {
         "project": _PROJECT, "last_seen": _TS,
         "last_event_id": _ID},
@@ -72,9 +81,12 @@ COLUMNS = {
         "updated": _TS},
     "kb_attempts": dict(_PROV, **{
         "id": _ID, "entry_id": _ID, "seq": (OPAQUE, "number"),
-        "change": (TEXT, "kb.add_attempt (writer)"),
-        "rationale": (TEXT, "kb.add_attempt (writer)"),
-        "predicted": (TEXT, "kb.add_attempt (writer)"),
+        "change": (TEXT, "kb.add_attempt (writer; pm kb import writes "
+                       "as an agent: kb_import.apply)"),
+        "rationale": (TEXT, "kb.add_attempt (writer; pm kb import writes "
+                       "as an agent: kb_import.apply)"),
+        "predicted": (TEXT, "kb.add_attempt (writer; pm kb import writes "
+                       "as an agent: kb_import.apply)"),
         "files": (IDENT, "kb.clean_files (check_identifier)"),
         "created": _TS}),
     "kb_entries": {
@@ -101,7 +113,8 @@ COLUMNS = {
     "kb_outcomes": dict(_PROV, **{
         "id": _ID, "attempt_id": _ID,
         "status": (OPAQUE, "enum (kb.STATUSES)"),
-        "observed": (TEXT, "kb.add_attempt, record_outcome (writer)"),
+        "observed": (TEXT, "kb.add_attempt, record_outcome (writer; pm kb "
+                           "import writes as an agent: kb_import.apply)"),
         "corrects": _ID, "created": _TS}),
     "milestones": {
         "id": _ID, "project": _PROJECT,
@@ -122,6 +135,13 @@ COLUMNS = {
         "key_hint": (OPAQUE, "last 4 characters of the stored key, by "
                              "design"),
         "created": _TS, "updated": _TS},
+    "pm_roles": {
+        "project": _PROJECT,
+        "host": (OPAQUE, "enum (hosts.KINDS)"),
+        "session_id": (IDENT, "a session id (hosts.claim: "
+                              "text_mask.check_session_id)"),
+        "pid": (OPAQUE, "number"), "since": _TS,
+        "how": (OPAQUE, "enum (hosts._HOW)")},
     "prefs": {
         "scope": (OPAQUE, "enum"), "project": _PROJECT,
         "key": (IDENT, "prefs.check_key"),
@@ -166,6 +186,15 @@ COLUMNS = {
         "started": _TS, "closed": _TS,
         "retro": (IDENT, "slugs and counts (db._retro)"),
         "created": _TS, "updated": _TS, "milestone_id": _ID},
+    "route_rules": {
+        "id": _ID, "project": _PROJECT, "position": (OPAQUE, "number"),
+        "labels": (IDENT, "db.clean_label (routing._clean_values)"),
+        "priorities": (IDENT, "enum values (routing._clean_values)"),
+        "sizes": (IDENT, "enum values (routing.clean_size)"),
+        "squads": (IDENT, "squad names that exist "
+                          "(routing._clean_values: check_identifier)"),
+        "model": (IDENT, "a registered model name (models.check_name)"),
+        "created": _TS, "updated": _TS},
     "squads": {
         "id": _ID, "project": _PROJECT,
         "name": (IDENT, "squads._clean_name"),
@@ -192,7 +221,10 @@ COLUMNS = {
         "created": _TS, "updated": _TS,
         "sprint": (IDENT, "a sprint name"), "squad": (IDENT, "a squad name"),
         "labels": (IDENT, "db.clean_label"),
-        "parent": (IDENT, "a task slug"), "rank": (OPAQUE, "number")},
+        "parent": (IDENT, "a task slug"), "rank": (OPAQUE, "number"),
+        "model": (IDENT, "a registered model name (routing."
+                         "check_task_model: models.check_name)"),
+        "size": (OPAQUE, "enum (routing.SIZES)")},
     "triage": {
         "id": _ID, "project": _PROJECT,
         "title": (TEXT, "triage.add_item (writer)"),
@@ -222,7 +254,9 @@ JSON = {("events", "data"), ("request_messages", "body"),
         ("requests", "task_slugs"), ("squads", "scope"),
         ("sprints", "retro"), ("kb_entries", "tags"),
         ("kb_attempts", "files"), ("kb_history", "before"),
-        ("kb_history", "after")}
+        ("kb_history", "after"), ("route_rules", "labels"),
+        ("route_rules", "priorities"), ("route_rules", "sizes"),
+        ("route_rules", "squads")}
 
 # Read from git, shown on the board and in pm output: masked on read.
 EXTERNAL = {
@@ -231,7 +265,7 @@ EXTERNAL = {
     "merge commit subjects (git links)": "pmtool.gitlinks._fill",
     "branch commit list (pm review)": "pmtool.gitops.review",
     "git branch names (pm orient)": "pmtool.gitops.orient",
-    "task template files (.pm/templates, ~/.claude/pm/templates)":
+    "task template files (.pm/templates, <pm home>/templates)":
         "pmtool.task_templates.parse",
 }
 

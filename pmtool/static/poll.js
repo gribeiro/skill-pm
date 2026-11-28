@@ -79,9 +79,11 @@ export function refresh(events) {
   var tq = q + (p && squad !== ALL && state.view === "board" ? "&squad=" + enc(squad) : "");
   var needBaseline = state.latestId === null;
   return Promise.all([
-    // Archived tasks too (each has `archived`): archive.js hides them from
-    // the lanes, while links, search and the command menu still find them.
-    api("GET", "/api/tasks" + tq + (tq ? "&" : "?") + "archived=1").catch(function (err) {
+    // The tasks that aren't archived, plus the archived ones that
+    // archive-cache.js keeps (fetched once per scope, then on change).
+    api("GET", "/api/tasks" + tq + (tq ? "&" : "?") + "archived=0&sig=1").then(function (data) {
+      return ui.withArchived ? ui.withArchived(tq, data, gen) : data;
+    }).catch(function (err) {
       // Unknown squad in the URL: show that instead of an empty board.
       if (err.status === 404 && tq !== q) return { tasks: [], missing: err.message };
       throw err;

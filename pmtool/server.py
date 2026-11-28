@@ -32,7 +32,7 @@ and records it in ``<state dir>/serve.json``; ``--stop`` and ``--status``
 act on that record. ``--ensure`` restarts a server whose ``build`` differs
 from the code on disk (or that has none), so a server started before a merge
 doesn't keep running old Python against new static files. The state dir is ``$PM_HOME`` if set, else the
-directory holding the database (``~/.claude/pm`` by default).
+directory holding the database (``pmtool.home``: ``~/.servicepm`` by default).
 
 Page routes: ``/``, ``/squads`` (squad overview), ``/squad/<name>`` (one
 squad's lanes) and ``/settings[/<section>]`` all serve ``index.html``;
@@ -56,7 +56,7 @@ import time
 import urllib.parse
 import webbrowser
 
-from pmtool import board_assets, cli, db, paths, routes
+from pmtool import board_assets, cli, db, paths, routes, state_file
 from pmtool.routes import HTTPError
 # Re-exported for older callers and tests.
 from pmtool.routes.core import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT  # noqa: F401
@@ -530,9 +530,11 @@ def _state_path():
 
 
 def read_state():
+    """serve.json's object, None when there is none, ``{}`` when it can't
+    be read (treated as stale). Only the final file is read
+    (:mod:`pmtool.state_file`)."""
     try:
-        with open(_state_path()) as f:
-            state = json.load(f)
+        state = state_file.load_json(_state_path())
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
@@ -541,13 +543,9 @@ def read_state():
 
 
 def _write_state(state):
-    path = _state_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(state, f, indent=2, sort_keys=True)
-        f.write("\n")
-    os.replace(tmp, path)
+    """Write serve.json through a temp file of this write's own: two
+    ``pm serve`` processes starting at once never rename each other's."""
+    state_file.write_json(_state_path(), state, newline=True)
 
 
 def _remove_state():

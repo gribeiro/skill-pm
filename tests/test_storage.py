@@ -13,6 +13,7 @@ from unittest import mock
 
 from pmtool import (comments, db, inbox, models, prefs, requests_store,
                     sprint_updates, views)
+from tests import migration_rows
 from tests.test_cli import CLITestCase
 from tests.test_server import ServerTestCase
 
@@ -80,21 +81,15 @@ class TestMigrationV7(unittest.TestCase):
                                depends_on=["t0"])
                 db.add_sprint(old, "legacy", "S1")
             events = old.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-            tasks_before = [dict(r) for r in old.execute(
-                "SELECT * FROM tasks ORDER BY id")]
+            tasks_before = migration_rows.take(old, "tasks", order="id")
             old.close()
 
             conn = db.connect(path)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
                                  .fetchone()[0], len(db.MIGRATIONS))
-                # Columns added after v7 (v8: parent, v10: rank) aren't
-                # compared.
-                tasks_after = [{k: r[k] for k in r.keys()
-                                if k not in ("parent", "rank")}
-                               for r in conn.execute(
-                                   "SELECT * FROM tasks ORDER BY id")]
-                self.assertEqual(tasks_after, tasks_before)
+                self.assertEqual(migration_rows.now(conn, tasks_before),
+                                 tasks_before.rows)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM events")
                                  .fetchone()[0], events)
                 self.assertEqual(db.get_task(conn, "legacy", "t1")

@@ -147,7 +147,7 @@ function paintButton() {
   count.hidden = !n;
   count.textContent = n ? String(n) : "";
   btn.classList.toggle("is-working", working);
-  btn.setAttribute("aria-label", "Requests" + (n ? ", " + n + " need you" : "") + (working ? ", assistant working" : ""));
+  btn.setAttribute("aria-label", "Requests" + (n ? ", " + needYou(n) : "") + (working ? ", assistant working" : ""));
   // On a phone the header has no room: the Ask the PM button carries the
   // count; so does the header's Ask the PM button in Simple view, which
   // hides this one (simple-ask.js).
@@ -163,7 +163,13 @@ function paintAsk(b, n) {
   if (!c) { c = el("span", "count"); b.append(c); }
   c.hidden = !n;
   c.textContent = n ? String(n) : "";
-  b.setAttribute("aria-label", "Ask the PM" + (n ? ", " + n + " request" + (n === 1 ? "" : "s") + " need you" : ""));
+  b.setAttribute("aria-label", "Ask the PM" + (n ? ", " + needYou(n, "request") : ""));
+}
+
+// "1 needs you", "3 need you"; with a noun, "1 request needs you",
+// "3 requests need you".
+export function needYou(n, noun) {
+  return n + (noun ? " " + noun + (n === 1 ? "" : "s") : "") + (n === 1 ? " needs you" : " need you");
 }
 
 function paintList() {
@@ -216,7 +222,7 @@ export function requestRows() { return rows; }
 // feed-rows.js decides which of these events get a feed row at all.
 var SAID = { questions: "The PM assistant asked you about request ", result: "The PM assistant finished request ",
              failed: "The PM assistant failed on request ", answers: "You answered the questions on request ",
-             undo: "You undid the tasks of request " };
+             undo: "You undid the tasks of request ", withdraw: "You withdrew the goal of request " };
 eventKind("request_update", { sentence: function (d) {
   if (requestUpdateText(d)) return requestUpdateText(d);
   return [(d.changes && d.changes.reply ? "The PM replied to request " : "Assistant run updated on request ") + d.request];

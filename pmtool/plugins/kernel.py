@@ -556,7 +556,8 @@ class Kernel:
             return plugin
         return self.plugins.get(plugin)
 
-    def guard(self, plugin, point, fn, *args, timeout=None, **kwargs):
+    def guard(self, plugin, point, fn, *args, timeout=None, on_timeout=None,
+              **kwargs):
         """Call ``fn(*args, **kwargs)`` for ``plugin`` (a Plugin or a
         name) at ``point`` (``"setup"``, ``"command hello"``, ...).
         Returns ``(True, result)``, or ``(False, exception)`` after
@@ -564,7 +565,9 @@ class Kernel:
         ``Exception`` and ``SystemExit``, not ``KeyboardInterrupt``. With
         ``timeout`` (seconds) ``fn`` runs in a daemon thread; if it is not
         done in time the result is ``(False, TimeoutError)`` and the thread
-        is left to finish on its own. (A before-hook that *raises*
+        is left to finish on its own; ``on_timeout()`` is called first, to
+        make what the thread still does harmless (hooks cancel their
+        :class:`~pmtool.plugins.api.HookContext`). (A before-hook that *raises*
         ``Veto`` comes back as ``(False, Veto)``; callers that accept a
         raised Veto check for it.)"""
         if timeout is None:
@@ -589,6 +592,11 @@ class Kernel:
         t.start()
         t.join(timeout)
         if t.is_alive():
+            if on_timeout is not None:
+                try:
+                    on_timeout()
+                except Exception as err:  # noqa: BLE001 - logged, not raised
+                    self.log("plugin %s: on_timeout failed: %s" % (name, err))
             e = TimeoutError("timed out after %gs" % timeout)
             self._failed_at(plugin, point, e, tb=False)
             return False, e

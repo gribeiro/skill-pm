@@ -54,7 +54,7 @@ Hello, Ada! 1 new task(s) greeted in servicepm.
   directory instead of copying it (handy while developing); `--replace`
   overwrites an installed copy.
 - `<pm home>` is `$PM_HOME`, else the directory holding the DB
-  (`~/.claude/pm` by default).
+  (`~/.servicepm` by default; `pm home status` shows it).
 - The enable record pins a digest of the plugin's files. After editing an
   installed (or linked) plugin it shows as `changed` and stops loading
   until you run `pm plugin enable NAME` again.
@@ -144,10 +144,31 @@ Things to know:
   `board.api`, which sends the token; a script or agent calling it with
   `curl` is refused with 403, as for the board's own routes.
 - **Hooks run with a timeout** in a separate thread; a hook that is still
-  running when the timeout is reached is no longer waited for.
+  running when the timeout is reached is no longer waited for, and from
+  then on `hctx.conn` raises `HookCancelled` and refuses every statement.
 - **Keep files out of the plugin directory**: write to `api.data_dir`.
   Writing into the plugin directory changes its digest and the plugin
   stops loading until it is re-enabled.
+- **`conn` is a raw SQLite connection.** `ctx.conn` (a command),
+  `hctx.conn` (a hook) and `req.conn` (a route) are standard-library
+  `sqlite3` connections (`db.connect()`'s `db.Connection`, with rows as
+  `sqlite3.Row`) on the one database every `pm` process and the board
+  share. You can rely on: the WAL journal (readers never block the
+  writer), a busy timeout of 10 s (`db.BUSY_TIMEOUT_S`: a write waits
+  that long for the write lock), foreign keys on, and the schema already
+  migrated. Prefer the `api.*` calls and the storage functions of
+  `docs/storage.md` to raw SQL: the tables can change between releases,
+  the functions are what stays. When you must read and then write (a
+  claim, a counter), do both inside `db.write_tx(conn)`, which takes the
+  write lock before the block reads; for several reads that must agree,
+  use `db.read_tx(conn)` (one snapshot); see `docs/storage.md`, "Making a
+  claim atomic". Don't: hold a transaction open across slow work (a
+  subprocess, network, a long loop: every other writer waits behind it,
+  and a hook's timeout doesn't release it), change the schema (`CREATE`,
+  `ALTER`, `DROP`, `PRAGMA user_version`: keep your own data in
+  `api.data_dir` or the plugin settings), change the connection's
+  settings (`PRAGMA journal_mode`, `busy_timeout`, `foreign_keys`), or
+  close a connection you were given (pm closes it).
 - **Depend on the API, not on pm internals.** `PluginAPI`, `HookContext`,
   `Request`, `Veto`, the `ctx` of a command and the storage functions of
   `docs/storage.md` are what stays stable; importing other `pmtool`
@@ -261,10 +282,13 @@ board.navLink({ title: "Hello", href: "/hello" });
   is hidden and "Go to TITLE" in the command menu is the way there. On a
   crowded row (1024-1599 px on the board) expect it to be hidden.
 
-Two built-in plugins are complete examples of board modules:
-`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph) and
+Three built-in plugins are complete examples of board modules:
+`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph),
 `pmtool/plugins/builtin/gitlinks/` (the cards' git chips and the task
-sheet's Code section).
+sheet's Code section) and `pmtool/plugins/builtin/kb/` (the knowledge
+base: a page with its header link, write routes, and the task sheet's
+Knowledge section; a main module that imports helper modules with
+relative paths).
 
 ## 6. Testing a plugin
 
@@ -287,11 +311,12 @@ Tests never touch the real database or your installed plugins: point
 into the temp user dir, enables it with `pmtool.plugins.state.enable`,
 runs `cli.main([...])` in process, checks the hook after a `pm task add`,
 calls the route on a real server, and runs the install steps with the real
-`bin/pm`. For that last part, set `PM_PLUGIN_TRUST=1` and remove
-`CLAUDECODE` and `PM_AGENT` from the environment: `PM_PLUGIN_TRUST=1`
-replaces the terminal check of `pm plugin add|enable` (for tests and your
-own scripts, and only when `PM_DB` is not your real database) but never
-overrides `CLAUDECODE` or `PM_AGENT` (`pmtool/plugin_trust.py`).
+`bin/pm`. For that last part, set `PM_PLUGIN_TRUST=1` and remove the agent
+markers `CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID` and `PM_AGENT`
+from the environment: `PM_PLUGIN_TRUST=1` replaces the terminal check of
+`pm plugin add|enable` (for tests and your own scripts, and only when
+`PM_DB` is not your real database) but never overrides an agent marker
+(`plugin_trust.AGENT_ENVS` in `pmtool/plugin_trust.py`).
 `tests/test_plugin_example_freeze.py` does the same for the `freeze`
 example (`examples/plugins/freeze/`, a vetoing `before_merge` hook with
 project settings; design section 11).
@@ -304,8 +329,9 @@ importing it in place writes `__pycache__` into your source tree.
 - Nothing runs until you add **and** enable it. A plugin directory in a
   repository (`<repo>/.pm/plugins/<name>/`) only shows up as `available`;
   cloning or checking out code never runs a plugin.
-- `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` or
-  `PM_AGENT` is set or stdin or stdout is not a terminal, so an agent with `Bash(pm *)` can't install
+- `pm plugin add` and `pm plugin enable` refuse when an agent marker
+  (`CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID` or `PM_AGENT`) is
+  set or stdin or stdout is not a terminal, so an agent with `Bash(pm *)` can't install
   or enable code on your behalf. There is no flag to skip it; run the
   command yourself (in Claude Code, prefix it with `!`). `disable`,
   `remove`, `list`, `info` and `doctor` always work.

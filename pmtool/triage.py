@@ -134,11 +134,19 @@ def _dict(conn, row, now=None):
             now or datetime.now(timezone.utc)):
         d["status"] = "new"
         d["woke"] = True
+    # list_items joins the two tasks' title and status in (``_j_*``).
+    joined = {k: d.pop(k) for k in list(d) if k.startswith("_j_")}
     for col, key in (("from_task", "from_task"), ("task_id", "task")):
         tid = d.pop(col)
         d[key] = _slug_of(project, tid) if tid else None
-        r = conn.execute("SELECT title, status FROM tasks WHERE id = ?",
-                         (tid,)).fetchone() if tid else None
+        if "_j_%s_title" % col in joined:
+            r = ({"title": joined["_j_%s_title" % col],
+                  "status": joined["_j_%s_status" % col]}
+                 if tid and joined["_j_%s_status" % col] is not None
+                 else None)
+        else:
+            r = conn.execute("SELECT title, status FROM tasks WHERE id = ?",
+                             (tid,)).fetchone() if tid else None
         d[key + "_title"] = r["title"] if r else None
         d[key + "_status"] = r["status"] if r else None
     return d
@@ -197,8 +205,13 @@ def list_items(conn, project, status="new"):
     else:
         check_choice("status", status, STATUSES)
     now = datetime.now(timezone.utc)
-    rows = conn.execute("SELECT * FROM triage WHERE project = ? ORDER BY id",
-                        (project,)).fetchall()
+    # The linked tasks' title and status joined in, not one query each.
+    rows = conn.execute(
+        "SELECT tr.*, f.title AS _j_from_task_title, f.status AS"
+        " _j_from_task_status, t.title AS _j_task_id_title, t.status AS"
+        " _j_task_id_status FROM triage tr LEFT JOIN tasks f ON f.id ="
+        " tr.from_task LEFT JOIN tasks t ON t.id = tr.task_id WHERE"
+        " tr.project = ? ORDER BY tr.id", (project,)).fetchall()
     out = [_dict(conn, r, now) for r in rows]
     if status is not None:
         out = [d for d in out if d["status"] == status]
@@ -264,6 +277,7 @@ def _free_slug(conn, project, base):
     return slug
 
 
+@db.atomic
 def accept(conn, project, item_id, slug=None, title=None, detail=None,
            priority=None, sprint=None, labels=None, parent=None, by="pm",
            writer=None):
@@ -319,6 +333,7 @@ def accept(conn, project, item_id, slug=None, title=None, detail=None,
             "task": db.get_task(conn, project, t["slug"])}
 
 
+@db.atomic
 def decline(conn, project, item_id, reason, by="pm", writer=None):
     """Decline the item; ``reason`` is required. Returns the item.
     ``writer``: who wrote the reason (:mod:`pmtool.text_mask`)."""
@@ -335,6 +350,7 @@ def decline(conn, project, item_id, reason, by="pm", writer=None):
     return get_item(conn, project, item["id"])
 
 
+@db.atomic
 def duplicate(conn, project, item_id, task_slug, by="pm", writer=None):
     """Mark the item a duplicate of task ``task_slug``. While that task is
     open (not done), the item's detail is added to it as a comment by
@@ -412,6 +428,7 @@ def parse_until(conn, project, text, now=None):
     return _fmt_ts(dt)
 
 
+@db.atomic
 def snooze(conn, project, item_id, until, by="pm"):
     """Snooze the item until ``until`` (see :func:`parse_until`; a stored
     value from it is accepted as is). Returns the item."""
@@ -426,6 +443,7 @@ def snooze(conn, project, item_id, until, by="pm"):
     return get_item(conn, project, item["id"])
 
 
+@db.atomic
 def reopen(conn, project, item_id, by="pm"):
     """Put the item back to ``new``. An accepted item whose task still
     exists can't be reopened (work on the task, or drop it first)."""

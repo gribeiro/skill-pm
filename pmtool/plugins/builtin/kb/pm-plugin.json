@@ -1,16 +1,28 @@
 {
   "manifest": 1,
   "name": "kb",
-  "version": "1.0.0",
-  "description": "The project's knowledge base for agents: recurring problems with every attempt, its rationale, predicted and observed outcome and provenance, and wiki pages (pm kb).",
+  "version": "1.1.0",
+  "description": "The project's knowledge base for agents: recurring problems with every attempt and its outcome, and wiki pages (pm kb, the board's Knowledge base page).",
   "pm": ">=0.2.0",
   "api": 1,
   "entry": "plugin.py",
   "default_enabled": true,
   "provides": {
     "routes": [
+      {"method": "GET", "path": ""},
       {"method": "GET", "path": "{project}"},
-      {"method": "GET", "path": "{project}/{slug}"}
-    ]
+      {"method": "GET", "path": "{project}/{slug}"},
+      {"method": "POST", "path": "{project}"},
+      {"method": "PUT", "path": "{project}/{slug}"},
+      {"method": "POST", "path": "{project}/{slug}/attempts"},
+      {"method": "POST", "path": "{project}/{slug}/attempts/{seq}/outcome"},
+      {"method": "POST", "path": "{project}/{slug}/remove"},
+      {"method": "POST", "path": "{project}/{slug}/restore"},
+      {"method": "POST", "path": "{project}/{slug}/link"},
+      {"method": "POST", "path": "{project}/{slug}/unlink"}
+    ],
+    "static": ["kb.js", "kb-text.js", "kb-list.js", "kb-entry.js", "kb-attempts.js", "kb-forms.js", "kb-sheet.js", "kb-spike.js"],
+    "css": ["kb.css"],
+    "pages": ["/kb"]
   }
 }

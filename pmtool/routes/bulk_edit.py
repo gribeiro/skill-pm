@@ -11,12 +11,12 @@ say) is reported in ``refused`` and the others are still written. Every
 
 import secrets
 
-from pmtool import cli, db
+from pmtool import cli, db, routing
 from pmtool.routes import HTTPError, route
 from pmtool.routes.tasks import apply_edit, check_edit
 
 MAX_SLUGS = 200
-SCALARS = ("status", "priority", "owner", "sprint")
+SCALARS = ("status", "priority", "owner", "sprint", "model", "size")
 LABEL_KEYS = ("labels_add", "labels_remove")
 CHANGES = SCALARS + LABEL_KEYS
 
@@ -40,6 +40,10 @@ def _changes(conn, project, raw):
         try:
             if k == "sprint":
                 db._check_task_sprint(conn, project, v or None)
+            elif k == "model":  # "" = route by the rules
+                routing.check_task_model(conn, v)
+            elif k == "size":
+                routing.clean_size(v)
             else:
                 db._check_enum(k, v)
         except (KeyError, ValueError) as e:
@@ -91,8 +95,8 @@ def _body_for(task, changes):
 
 
 @route("POST", "tasks/batch", doc="""{project, slugs: [...] (at most 200),
-       changes: {status?, priority?, owner?, sprint?, labels_add?,
-       labels_remove?}}: each task as ``POST /api/tasks/<project>/<slug>``
+       changes: {status?, priority?, owner?, sprint?, model?, size?,
+       labels_add?, labels_remove?}} (``model`` / ``size`` "" clears): each task as ``POST /api/tasks/<project>/<slug>``
        (not all-or-nothing); ``{batch, updated: [task], refused: [{slug,
        error}]}``; its ``board_edit`` events share the ``batch`` id. Bad
        changes -> 400, unknown project -> 404""")

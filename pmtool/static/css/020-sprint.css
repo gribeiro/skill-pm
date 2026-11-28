@@ -27,6 +27,9 @@
 /* contrast: focus on card ui: --status-progress, sprint bar segment and key */
 /* contrast: you on card ui: --status-review, sprint bar segment and key */
 /* contrast: accent on card ui: --status-done, sprint bar segment and key */
+/* contrast: focus on line ui: in progress where it meets the backlog track */
+/* contrast: you on line ui: review where it meets the backlog track */
+/* contrast: accent on line ui: done where it meets the backlog track */
 /* contrast: blocked on card ui: --status-blocked, sprint bar stripes */
 .seg.done, .key.done .swatch { background: var(--status-done); }
 .seg.review, .key.review .swatch { background: var(--status-review); }

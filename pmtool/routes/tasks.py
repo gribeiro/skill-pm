@@ -7,19 +7,22 @@ from pmtool.routes import HTTPError, route
 from pmtool.routes.core import int_param, require_task
 from pmtool.routes.squads import squad_tasks
 
-EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
+EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels",
+                   "model", "size")
 CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
                  "sprint", "parent", "template")
 TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
 
-@route("GET", "tasks", query="project=&status=&squad=&archived=",
+@route("GET", "tasks", query="project=&status=&squad=&archived=&sig=",
        doc="""``squad`` needs ``project``; a squad name, or
        ``(supervisor)`` for tasks in no squad; ``archived`` 0 (default:
        archived tasks left out), 1 (included) or ``only``; each task has
        ``comment_count`` and ``archived`` (``pmtool.archive``), and
-       ``archived_count`` is the number of archived tasks in scope""")
+       ``archived_count`` is the number of archived tasks in scope;
+       ``sig=1`` adds ``archived_sig``, a fingerprint of those archived
+       tasks (``archive.signature``), whatever ``archived`` sends""")
 def list_tasks(req):
     conn, query = req.conn, req.query
     project = query.get("project") or None
@@ -29,15 +32,47 @@ def list_tasks(req):
     if mode not in archive.MODES:
         raise HTTPError(400, "archived must be one of %s"
                         % ", ".join(archive.MODES))
-    if project and db.get_project(conn, project) is None:
-        raise HTTPError(404, "unknown project %r" % project)
-    data = {"project": project, "status": status,
-            "tasks": db.list_tasks(conn, project, status)}
+    # One snapshot (docs/storage.md, "Reading many tasks"): the tasks,
+    # their archived flags and comment counts as of one moment.
+    with db.read_tx(conn):
+        if project and db.get_project(conn, project) is None:
+            raise HTTPError(404, "unknown project %r" % project)
+        if mode == "0":
+            return _unarchived(conn, project, status, squad,
+                               query.get("sig") == "1")
+        data = {"project": project, "status": status,
+                "tasks": db.list_tasks(conn, project, status)}
+        if squad is not None:
+            data.update(squad_tasks(conn, project, squad, data["tasks"]))
+        data["tasks"], data["archived_count"] = archive.select(
+            conn, data["tasks"], mode)
+        comments.add_counts(conn, data["tasks"])
+        if query.get("sig") == "1":
+            data["archived_sig"] = archive.signature(
+                [t for t in data["tasks"] if t["archived"]])
+    return data
+
+
+def _unarchived(conn, project, status, squad, sig):
+    """``archived=0`` (the board's refresh): the archived tasks are only
+    counted (``archive.unarchived``), never built. ``sig``: also
+    ``archived_sig``, the :func:`archive.signature` of the archived tasks
+    in scope, so the board can keep the ones it fetched with
+    ``archived=only`` until they change."""
+    tasks, arch = archive.unarchived(conn, project, status)
+    data = {"project": project, "status": status, "tasks": tasks}
     if squad is not None:
-        data.update(squad_tasks(conn, project, squad, data["tasks"]))
-    data["tasks"], data["archived_count"] = archive.select(
-        conn, data["tasks"], mode)
-    comments.add_counts(conn, data["tasks"])
+        data.update(squad_tasks(conn, project, squad, tasks + arch))
+        keep = {t["id"] for t in data["tasks"]}
+        data["tasks"] = [t for t in tasks if t["id"] in keep]
+        arch = [t for t in arch if t["id"] in keep]
+    data["archived_count"] = len(arch)
+    if sig:
+        relations.decorate_many(conn, arch)
+        comments.add_counts(conn, data["tasks"] + arch)
+        data["archived_sig"] = archive.signature(arch)
+    else:
+        comments.add_counts(conn, data["tasks"])
     return data
 
 
@@ -65,11 +100,29 @@ def get_task(req):
 
 
 @route("POST", "tasks/<project>/<slug>", doc="""{status, priority, owner,
-       notes, sprint, labels}; ``sprint`` "" = no sprint, unknown/closed ->
-       400; ``labels`` a list of names (the whole new set; invalid -> 400)""")
+       notes, sprint, labels, model, size}; ``sprint`` "" = no sprint,
+       unknown/closed -> 400; ``labels`` a list of names (the whole new set;
+       invalid -> 400); ``model`` a registered, enabled model or "" (route
+       by the rules), ``size`` S, M, L or "" (``pmtool.routing``);
+       a spike moved to done also saves its knowledge base page and the
+       answer has ``kb_spike`` (as ``pm task move --json``)""")
 def edit_task(req):
     project, slug = req.params["project"], req.params["slug"]
-    return apply_edit(req.conn, project, slug, check_edit(req.body))
+    body = check_edit(req.body)
+    was = require_task(req.conn, project, slug)["status"]
+    after = apply_edit(req.conn, project, slug, body)
+    return finished_spike(req, project, after, was)
+
+
+def finished_spike(req, project, task, was):
+    """``task`` (a dict), with ``kb_spike`` when a board move just
+    finished a spike (``pmtool.kb_spike.after_board_move``)."""
+    from pmtool import kb_spike
+    res = kb_spike.after_board_move(req.conn, project, task, was,
+                                    getattr(req.server, "repo_hint", None))
+    if res is not None:
+        task = dict(task, kb_spike=res)
+    return task
 
 
 def check_edit(body):
@@ -206,7 +259,8 @@ def _create(req):
         t = db.add_task(conn, project, slug, f["title"], detail=f["detail"],
                         priority=f["priority"], owner=f["owner"],
                         labels=f["labels"], sprint=sprint,
-                        source="local-board", writer=text_mask.USER)
+                        source="local-board", writer=text_mask.USER,
+                        model=f.get("model"), size=f.get("size"))
     except ValueError as e:
         # A race with another writer (the slug was just taken).
         if "already exists" in str(e):

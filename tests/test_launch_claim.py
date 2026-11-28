@@ -1,0 +1,311 @@
+"""Launch claims (``pmtool.launch_claim``): two ``pm squad launch`` /
+``resume`` or ``pm worker launch`` at once start one process.
+
+The claim itself is raced by 12 processes for ``PM_RACE_ROUNDS`` rounds
+(default 50), as ``tests/test_db_atomic.py`` does; then real ``pm``
+processes race to launch the same squad and the same task's worker
+against the fake runners of ``tests/test_squad_runtime.py`` and
+``tests/test_worker_runtime.py`` (no real claude is ever started)."""
+
+import json
+import multiprocessing
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from pmtool import db, launch_claim, squad_runtime, squads
+from tests.test_squad_runtime import SquadRuntimeCase
+from tests.test_worker_runtime import WorkerCase
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PM = os.path.join(ROOT, "bin", "pm")
+RACERS = 12
+ROUNDS = int(os.environ.get("PM_RACE_ROUNDS") or 50)
+BARRIER_TIMEOUT = 120
+
+
+def claim_racer(rid, path, rounds, barrier, out):
+    """Each round all racers claim squad ``s<round>`` at once; a winner
+    records a lead (as a launch does after its spawn), then releases."""
+    os.environ["PM_DB"] = path
+    conn = db.connect(path)
+    won, errors = [], []
+    try:
+        for r in range(rounds):
+            name = "s%03d" % r
+            barrier.wait(BARRIER_TIMEOUT)
+            seen = squads.get_squad(conn, "race", name)
+            if seen["status"] == "running":
+                continue  # the launch's own "already running" check
+
+            def still_free(c, seen=seen, name=name):
+                now = squads.get_squad(c, "race", name)
+                return None if now["lead_pid"] == seen["lead_pid"] else \
+                    "launched meanwhile"
+            try:
+                with launch_claim.held(conn, "race", "squad", name,
+                                       still_free):
+                    squads.update_squad(conn, "race", name, status="running",
+                                        lead_session="r%d" % rid,
+                                        lead_pid=10000 + rid)
+                    db.log_event(conn, "race", "squad_launch", None,
+                                 {"squad": name, "racer": rid})
+                won.append(r)
+            except db.Conflict:
+                pass
+            except Exception as e:  # noqa: BLE001 - reported to the parent
+                errors.append("%d: %s: %s" % (r, type(e).__name__, e))
+    finally:
+        conn.close()
+        with open(out, "w") as f:
+            json.dump({"won": won, "errors": errors}, f)
+
+
+class ClaimTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.path = os.path.join(tmp.name, "pm.db")
+        self.conn = db.connect(self.path)
+        self.addCleanup(self.conn.close)
+        db.upsert_project(self.conn, "p", goal="g")
+
+    def rows(self):
+        return self.conn.execute("SELECT key, value FROM prefs").fetchall()
+
+    def test_second_claim_is_refused_naming_the_holder(self):
+        c = launch_claim.claim(self.conn, "p", "squad", "api")
+        with self.assertRaises(db.Conflict) as cm:
+            launch_claim.claim(self.conn, "p", "squad", "api")
+        msg = str(cm.exception)
+        self.assertIn("squad 'api' is being launched by another pm process "
+                      "(pid %d, since %s)" % (os.getpid(), c["started"]), msg)
+        self.assertIn("nothing was started", msg)
+        # Another squad, or a worker of the same name, is independent.
+        launch_claim.claim(self.conn, "p", "squad", "web")
+        launch_claim.claim(self.conn, "p", "worker", "api")
+        launch_claim.release(self.conn, c)
+        launch_claim.claim(self.conn, "p", "squad", "api")
+
+    def test_release_drops_only_its_own_claim_and_logs_nothing(self):
+        before = self.conn.execute("SELECT COUNT(*) FROM events").fetchone()
+        with launch_claim.held(self.conn, "p", "worker", "t1") as c:
+            self.assertEqual([k for k, _ in self.rows()],
+                             ["launch.worker.t1"])
+            # Taken over as stale by someone else: our release leaves theirs.
+            other = dict(json.loads(self.rows()[0][1]), token="theirs")
+            self.conn.execute("UPDATE prefs SET value = ?",
+                              (json.dumps(other),))
+            self.conn.commit()
+        self.assertEqual(len(self.rows()), 1)
+        self.conn.execute("DELETE FROM prefs")
+        self.conn.commit()
+        with self.assertRaises(RuntimeError):
+            with launch_claim.held(self.conn, "p", "worker", "t1"):
+                raise RuntimeError("spawn failed")
+        self.assertEqual(self.rows(), [])  # released on failure
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM events").fetchone(), before)
+        self.assertEqual(c["key"], "launch.worker.t1")
+
+    def test_refusal_from_still_free_writes_nothing(self):
+        with self.assertRaises(db.Conflict) as cm:
+            launch_claim.claim(self.conn, "p", "squad", "api",
+                               lambda conn: "launched meanwhile (pid 9)")
+        self.assertEqual(str(cm.exception), "launched meanwhile (pid 9)")
+        self.assertEqual(self.rows(), [])
+
+    def test_stale_claims_expire(self):
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        c = launch_claim.claim(self.conn, "p", "squad", "api")
+        # Its process died between claiming and recording.
+        self.conn.execute("UPDATE prefs SET value = json_set(value, '$.pid',"
+                          " ?)", (dead.pid,))
+        self.conn.commit()
+        c2 = launch_claim.claim(self.conn, "p", "squad", "api")
+        self.assertNotEqual(c2["token"], c["token"])
+        # Too old, even with a live process (or on another host).
+        old = time.time() - launch_claim.TTL_S - 1
+        self.conn.execute("UPDATE prefs SET value = json_set(value, '$.t', ?,"
+                          " '$.host', 'elsewhere')", (old,))
+        self.conn.commit()
+        launch_claim.claim(self.conn, "p", "squad", "api")
+        # A fresh claim from another host counts (its pid can't be checked).
+        self.conn.execute("UPDATE prefs SET value = json_set(value, '$.host',"
+                          " 'elsewhere', '$.pid', ?)", (dead.pid,))
+        self.conn.commit()
+        with self.assertRaises(db.Conflict):
+            launch_claim.claim(self.conn, "p", "squad", "api")
+
+    def test_long_or_odd_names_get_a_valid_key(self):
+        k = launch_claim.key("worker", "x" * 80)
+        self.assertLessEqual(len(k), 64)
+        self.assertTrue(k.startswith("launch.worker."))
+
+    def test_racing_processes_have_one_winner_per_round(self):
+        conn = self.conn
+        db.upsert_project(conn, "race", goal="race")
+        for r in range(ROUNDS):
+            squads.add_squad(conn, "race", "s%03d" % r)
+        ctx = multiprocessing.get_context("spawn")
+        barrier = ctx.Barrier(RACERS)
+        outs = [os.path.join(self.tmp, "racer%d.json" % i)
+                for i in range(RACERS)]
+        procs = [ctx.Process(target=claim_racer,
+                             args=(i, self.path, ROUNDS, barrier, outs[i]))
+                 for i in range(RACERS)]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join(BARRIER_TIMEOUT * 2)
+        results = []
+        for p, out in zip(procs, outs):
+            self.assertEqual(p.exitcode, 0)
+            with open(out) as f:
+                results.append(json.load(f))
+        self.assertEqual([e for r in results for e in r["errors"]], [])
+        wins = sorted(r for res in results for r in res["won"])
+        self.assertEqual(wins, list(range(ROUNDS)))  # one per round
+        launches = conn.execute("SELECT COUNT(*) FROM events WHERE kind = "
+                                "'squad_launch'").fetchone()[0]
+        self.assertEqual(launches, ROUNDS)
+        self.assertEqual(self.rows(), [])  # every winner released
+
+
+def race(argvs, env=None):
+    """Start one ``bin/pm`` per argv at once; ``[(rc, out, err)]``."""
+    procs = [subprocess.Popen([sys.executable, PM] + list(a),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, env=env)
+             for a in argvs]
+    outs = [p.communicate(timeout=120) for p in procs]
+    return [(p.returncode,) + o for p, o in zip(procs, outs)]
+
+
+LOSER_TEXTS = ("is already running", "is being launched by another pm "
+               "process", "was launched by another pm process meanwhile",
+               # ps timed out on a busy machine: refused, nothing started
+               "nothing was started, try again")
+
+
+class _Race:
+    N = 6
+
+    def check_one_winner(self, results):
+        won = [json.loads(out) for rc, out, err in results if rc == 0]
+        rcs = [rc for rc, out, err in results]
+        for rc, out, err in results:
+            if rc != 0:
+                self.assertTrue(any(t in err for t in LOSER_TEXTS), err)
+                self.assertNotIn("Traceback", err)
+        self.assertEqual(len(won), 1, results)
+        self.assertEqual(sorted(rcs), [0] + [2] * (self.N - 1), results)
+        return won[0]
+
+    def reap(self, pid):
+        """Kill a lead started by another process and wait until it is
+        gone (its parent, the racing pm, has exited, so init reaps it)."""
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and squad_runtime.pid_exists(pid):
+            time.sleep(0.05)
+
+
+class SquadLaunchRaceTest(_Race, SquadRuntimeCase):
+    def test_concurrent_launches_and_resumes_start_one_lead(self):
+        args = ["--json", "-p", "demo", "--repo", self.repo, "squad"]
+        counts = {}
+        for verb in ("launch", "resume", "launch"):
+            counts[verb] = counts.get(verb, 0) + 1
+            res = race([args + [verb, "api"]] * self.N)
+            d = self.check_one_winner(res)
+            self.addCleanup(self.reap, d["pid"])
+            self.wait_for(lambda: len(self.records()) >= 1)
+            time.sleep(0.3)  # a second lead, if any, would record by now
+            self.assertEqual(len(self.records()), 1, self.records())
+            self.assertEqual(len(self.events("squad_" + verb)),
+                             counts[verb])
+            self.assertEqual(self.prefs(), [])
+            self.reap(d["pid"])
+            self.pm("squad", "stop", "api")
+            os.remove(self.record)
+
+    def test_a_failed_spawn_releases_the_claim(self):
+        with mock.patch.dict(os.environ,
+                             {"PM_CLAUDE_BIN": "/nonexistent/claude"}):
+            self.pfail("squad", "launch", "api")
+        self.assertEqual(self.prefs(), [])
+        self.launch()  # nothing left behind blocks the next launch
+
+    def prefs(self):
+        conn = db.connect()
+        try:
+            return conn.execute("SELECT key FROM prefs WHERE key LIKE "
+                                "'launch.%'").fetchall()
+        finally:
+            conn.close()
+
+
+class SquadLaunchSnapshotTest(SquadRuntimeCase):
+    """The claim's "nothing launched meanwhile" check compares with the row
+    the running check read, not one read again just before claiming: a
+    launch that recorded its lead and released its claim between the two
+    reads was in the second snapshot, and the late launch started a second
+    lead (SquadLaunchRaceTest: 2 winners in 6 of 80 runs under load)."""
+
+    def test_a_lead_recorded_after_the_running_check_refuses(self):
+        real = squad_runtime._refuse_if_running
+
+        def check_then_another_launch_lands(ctx, sq):
+            real(ctx, sq)
+            # Another pm launched, recorded its lead and released its
+            # claim: right after this one's running check.
+            squads.update_squad(ctx.conn, ctx.project, sq["name"],
+                                status="running", lead_pid=os.getpid(),
+                                lead_session="theirs")
+        with mock.patch.object(squad_runtime, "_refuse_if_running",
+                               check_then_another_launch_lands):
+            _, err = self.pfail("squad", "launch", "api")
+        self.assertIn("was launched by another pm process meanwhile", err)
+        self.assertEqual(self.records(), [])
+        self.assertEqual(self.events("squad_launch"), [])
+
+    def test_marking_a_dead_lead_stopped_is_not_a_launch(self):
+        d = self.launch()
+        self.reap(d["pid"])
+        squad_runtime._CHILDREN.pop(d["pid"], None)
+        os.remove(self.record)
+        # The running check finds the lead dead and marks it stopped.
+        d2 = self.pj("squad", "launch", "api")
+        self.pids.append(d2["pid"])
+        self.wait_for(lambda: self.records())
+        self.assertEqual(len(self.records()), 1)
+
+    reap = _Race.reap
+
+
+class WorkerLaunchRaceTest(_Race, WorkerCase):
+    def test_concurrent_launches_start_one_worker(self):
+        os.environ["FAKE_MODE"] = "wait"
+        res = race([["--json", "-p", "demo", "--repo", self.repo, "worker",
+                     "launch", "t1", "--brief", self.brief]] * self.N)
+        d = self.check_one_winner(res)
+        self.addCleanup(self.reap, d["pid"])
+        self.wait_for(lambda: len(self.records()) >= 1)
+        time.sleep(0.3)
+        self.assertEqual(len(self.records()), 1, self.records())
+        self.assertEqual(len(self.events("run_start")), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
