@@ -160,6 +160,11 @@ free port.
       - since Sprint 14, the four modules of the Sprint 14 section below
         (`test_cli_sprint14.py`, `test_board_s14.py`, `test_hosts_s14.py`,
         `test_security_s14.py`) and `test_board_scroll_bottom.py`;
+      - since Sprint 15, the six modules of the Sprint 15 section below
+        (`test_board_themes_s15.py`, `test_kb_s16.py`,
+        `test_board_kb_s16.py`, `test_standalone_s15.py`, `test_cli_s15.py`,
+        `test_security_s15.py`); `scripts/qa/s15_strict.py` checks every
+        expected failure of the last two still fails on its assertion;
       - **write token** (since mask-gaps-s11-b, merged 2e6bb7b): every board
         API write (any method but GET under `/api/`, plugin routes too) needs
         the page's token in `X-PM-Token`, else 403 with
@@ -256,3 +261,85 @@ free port.
       everywhere. The masker's documented exemptions (a value starting
       with `/`, `.` or `~`; a dotted name) are limits by PM decision: skip
       and count them, don't file them.
+
+## 9. Since Sprint 15
+
+- [ ] **Themes** (`tests/qa/test_board_themes_s15.py`, helpers
+      `scripts/qa/s15_board_lib.py`; `python3 scripts/qa/s15_board_lib.py
+      tests`): every theme in the **pinned** modes (Light on an OS in dark,
+      Dark on an OS in light) and System on both, not only System (the
+      product's `scripts/theme_audit.py` emulates the OS only), at 390,
+      1024 and 1440 on the board and Settings > Board; what a theme should
+      look like comes from its file, never from the page; measure after
+      the colour transitions end (`document.getAnimations()`), or a switch
+      reads a mix of two themes; first paint on reload per theme and mode;
+      `python3 scripts/qa/s15_board_lib.py contrast`; check **sprint
+      health** colours with the other status groups (lanes, P0/P1/P2,
+      danger); the gallery's Esc with focus outside the gallery; the Mode
+      vs Theme wording in the UI, READMEs and docs. A new theme file needs
+      no new test, but re-run the module.
+- [ ] **Chrome with a temp HOME:** on macOS start QA's Chrome with
+      `--use-mock-keychain --password-store=basic` (else it hangs on its
+      first navigation). The product's `board_shots.Chrome` has no such
+      flag yet (triage #82): running `scripts/theme_audit.py` then needs
+      the real HOME, a recorded deviation; keep PM_HOME, PM_DB temp and
+      `PM_SECRETS=file`. Screenshots go to a temp dir unless
+      `QA_SHOTS_DIR` is set (both Sprint 15 browser modules).
+- [ ] **Knowledge base** (`tests/qa/test_kb_s16.py`,
+      `tests/qa/test_board_kb_s16.py`, helpers `scripts/qa/s16_kb_lib.py`):
+      every `pm kb` command with and without `--json` and its error paths;
+      an agent marker of every host (`plugin_trust.AGENT_ENVS`, never a
+      private list) can't remove, restore, purge, write as "you" or turn
+      the knowledge base off; a brief that pm injects (worker launch, the
+      QA task at sprint close, a squad lead, the request assistant) keeps
+      every piece of agent text, **titles included**, inside its fence,
+      and its tail is pm's own lines; planted keys masked in every field;
+      the Knowledge page at three widths and both themes, injection
+      rendered as text, keyboard (G then K), the CLI and the board
+      labelling outcomes the same way; spike pages at merge.
+- [ ] **Home migration** (`tests/qa/test_standalone_s15.py`, helpers
+      `scripts/qa/s15_standalone_lib.py`, `s15_migrate_kill.py`): `pm home
+      status`, `migrate --dry-run`, refusals, a real migration, SIGKILL
+      after every step and inside every atomic write, writers racing it,
+      two migrations at once, `--rollback` (also after writes that log no
+      event), every other command refusing mid-migration, a foreground and
+      a detached `pm serve`. Only in the box's temp root (`guard`); never
+      `~/.servicepm` or `~/.claude/pm`, and `PM_SECRETS=file` even when
+      `pm home` needs PM_DB unset.
+- [ ] **install.sh with stubs** (`test_standalone_s15.py`
+      `InstallFlags`): stub `mkdir`/`ln`/`mv`/`rm` first in PATH that refuse
+      any path outside the temp root; every flag set, bad, relative and
+      symlinked HOMEs, `--uninstall`; the real home's install folders only
+      `lstat`-ed, before and after.
+- [ ] **PM role** (`test_standalone_s15.py`): `pm pm claim/release/set`
+      by the user, the PM, another session of each host, a sub-agent
+      (`PM_PARENT_SESSION`), a lead and a worker; claim races; preferred
+      host and the idle window (back-date `last_seen` in the temp DB);
+      every PM-only command (`pm_gate.PM_ONLY`) refused for others;
+      `PM_HOSTS` and other gate switches on the default home; `hosts.*` and
+      `launch.*` prefs as an agent.
+- [ ] **Model routing** (`test_standalone_s15.py`): task model and size,
+      rules (order, first match, every condition kind, update, remove,
+      bad rules), skipped models warned, `pm route` per host, rule writes
+      gated, `pm run start` and `pm worker launch --dry-run` use the routed
+      model. Board parts (host alias form, bulk model buttons) still need
+      a browser check.
+- [ ] **Races** (`tests/qa/test_cli_s15.py`, `scripts/qa/s15_cli_lib.py`):
+      for any read-then-write path a sprint adds, race 6+ `bin/pm`
+      processes under `s15_cli_lib.CpuLoad` (bounded, killed) with the QA
+      fake runner; exactly one winner, losers exit 2, the event log grows
+      only by the winner's events, no claim left.
+- [ ] **CLI index and lazy parser** (`test_cli_s15.py`): `-h` of every
+      command and subcommand, usage errors for every option kind, edge
+      command lines and a plugin's own parser hooks identical with the lazy
+      parser and a full build; `cli_index.build()` equals
+      `pmtool/cli_index.json`. A new command or plugin needs no new test,
+      but re-run the module. Usage errors keep ordinary values and mask
+      generated ones (`UsageMaskByPosition`).
+- [ ] **Masking convergence pass** (`tests/qa/test_security_s15.py`;
+      `python3 scripts/qa/s15_strict.py`): re-run the adversarial generator
+      larger each time, with values that don't force a digit and several
+      lengths (12-32), and new forms (secret names, block and next-line
+      values, URL ends); count kept values **by cause**, not only
+      pass/fail, and give a converged / not converged verdict with the
+      kept rate next to the last sprint's.
