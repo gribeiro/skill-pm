@@ -23,3 +23,7 @@
   serves. `pm next` and `pm --help` take about 0.15 CPU-seconds instead
   of 0.29, `pm status` 0.20 instead of 0.28. A new `*_cli.py` needs no
   index edit; `python3 -m pmtool.cli_index --write` brings it up to date.
+- Squads: two `pm squad launch` or `resume` at once could both start a
+  lead when one finished launching between the other's running check and
+  its claim. The claim now compares with the squad as the running check
+  saw it.

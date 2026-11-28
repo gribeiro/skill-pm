@@ -884,23 +884,30 @@ def cmd_launch(ctx, args):
     if args.dry_run:
         return _launch(ctx, sq, args, goal)
     _refuse_if_running(ctx, sq)
-    with _claim(ctx, sq["name"]):
+    with _claim(ctx, sq):
         return _launch(ctx, sq, args, goal)
 
 
-def _claim(ctx, name):
-    """The "starting" claim on squad ``name`` (``pmtool.launch_claim``),
+def _claim(ctx, sq):
+    """The "starting" claim on squad ``sq`` (``pmtool.launch_claim``),
     held from after the running check to after the lead is recorded: of
     two launches or resumes at once, one starts a lead and the other is
-    refused before it builds a brief or logs anything."""
+    refused before it builds a brief or logs anything.
+
+    "Still free" means no lead was recorded since ``sq``, the row the
+    running check looked at, was read. (Reading the row again here let a
+    launch that read it before another one recorded its lead and released
+    its claim pass with that lead in its snapshot: two leads. The status
+    isn't compared: the running check may itself mark a dead lead
+    stopped.)"""
     from pmtool import launch_claim
-    seen = squads.get_squad(ctx.conn, ctx.project, name) or {}
+    name = sq["name"]
+    seen = dict(sq)
 
     def still_free(conn):
         now = squads.get_squad(conn, ctx.project, name) or {}
         if now.get("lead_pid") != seen.get("lead_pid") or \
-                now.get("lead_session") != seen.get("lead_session") or \
-                now.get("status") != seen.get("status"):
+                now.get("lead_session") != seen.get("lead_session"):
             return ("squad %r was launched by another pm process meanwhile "
                     "(pid %s, session %s); nothing was started. Check `pm "
                     "squad ps`" % (name, now.get("lead_pid"),
@@ -930,7 +937,7 @@ def cmd_resume(ctx, args):
     if args.dry_run:
         return _resume(ctx, sq, args, sid)
     _refuse_if_running(ctx, sq)
-    with _claim(ctx, sq["name"]):
+    with _claim(ctx, sq):
         return _resume(ctx, sq, args, sid)
 
 

@@ -256,6 +256,44 @@ class SquadLaunchRaceTest(_Race, SquadRuntimeCase):
             conn.close()
 
 
+class SquadLaunchSnapshotTest(SquadRuntimeCase):
+    """The claim's "nothing launched meanwhile" check compares with the row
+    the running check read, not one read again just before claiming: a
+    launch that recorded its lead and released its claim between the two
+    reads was in the second snapshot, and the late launch started a second
+    lead (SquadLaunchRaceTest: 2 winners in 6 of 80 runs under load)."""
+
+    def test_a_lead_recorded_after_the_running_check_refuses(self):
+        real = squad_runtime._refuse_if_running
+
+        def check_then_another_launch_lands(ctx, sq):
+            real(ctx, sq)
+            # Another pm launched, recorded its lead and released its
+            # claim: right after this one's running check.
+            squads.update_squad(ctx.conn, ctx.project, sq["name"],
+                                status="running", lead_pid=os.getpid(),
+                                lead_session="theirs")
+        with mock.patch.object(squad_runtime, "_refuse_if_running",
+                               check_then_another_launch_lands):
+            _, err = self.pfail("squad", "launch", "api")
+        self.assertIn("was launched by another pm process meanwhile", err)
+        self.assertEqual(self.records(), [])
+        self.assertEqual(self.events("squad_launch"), [])
+
+    def test_marking_a_dead_lead_stopped_is_not_a_launch(self):
+        d = self.launch()
+        self.reap(d["pid"])
+        squad_runtime._CHILDREN.pop(d["pid"], None)
+        os.remove(self.record)
+        # The running check finds the lead dead and marks it stopped.
+        d2 = self.pj("squad", "launch", "api")
+        self.pids.append(d2["pid"])
+        self.wait_for(lambda: self.records())
+        self.assertEqual(len(self.records()), 1)
+
+    reap = _Race.reap
+
+
 class WorkerLaunchRaceTest(_Race, WorkerCase):
     def test_concurrent_launches_start_one_worker(self):
         os.environ["FAKE_MODE"] = "wait"
