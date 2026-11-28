@@ -18,9 +18,12 @@ When the parser passes the arguments it was given (``argv``: ``pm``'s
 parser does), values are found by position, as typed, not by the pieces
 the message splits them into (a value holding ``,`` ``(`` a quote or a
 blank, or starting with ``-``): every argument in a value position after
-an unrecognised flag (one the message lists) or a secret-named one is
-``[masked]`` unless it is safe (a number, a boolean, ``$VAR``, under 3
-characters); any other argument is judged whole, as above. The value is
+a secret-named flag is ``[masked]`` unless it is safe (a number, a
+boolean, ``$VAR``, under 3 characters); after an unrecognised flag (one
+the message lists) unless it is ordinary (safe, or words, a slug, a path,
+a date: ``mask_rules.plain``), so ``--sprint 'Sprint 15'`` stays and
+``--sprint hunter22x`` goes; any other argument is judged whole, as
+above. The value is
 found in the message as typed or as argparse quotes it (``repr``).
 
 :func:`elide` is the second half alone, for the errors a command's handler
@@ -56,6 +59,15 @@ def _hide(value, secret):
     return mask_rules.random_value(value)
 
 
+def _ordinary(value):
+    """Is ``value`` (typed under an unknown flag) plainly what a person
+    types: a number, a boolean, a word or words, a slug, a path, a date
+    (:func:`mask_rules.plain`)? ``Sprint 15``, ``qa-s15-cli-security``,
+    ``Fix the login page`` are; ``hunter22x`` and ``Q7xk2...`` are not."""
+    return (mask_rules.safe(value) or mask_rules.plain(value) or
+            mask_rules.word_value(value))
+
+
 def _is_flag(arg):
     return arg.startswith("-") and len(arg) > 1 and not _NUMBER.match(arg)
 
@@ -78,22 +90,31 @@ def _positional_values(msg, argv):
             continue
         if _is_flag(arg):
             name, eq, value = arg.partition("=")
-            pos = "hide" if (_secret_flag(name) or
-                             _listed(unknown, name)) else "judge"
+            pos = "secret" if _secret_flag(name) else \
+                "unknown" if _listed(unknown, name) else "judge"
             if eq:
-                if pos == "hide" and not mask_rules.safe(value) or \
-                        mask_rules.random_value(value):
+                if _hide_at(pos, value):
                     hide.append(value)
                 after = None
             else:
                 after = pos
             continue
-        if after == "hide" and not mask_rules.safe(arg) or \
-                mask_rules.random_value(arg) or \
-                text_mask.findings(arg):
+        if _hide_at(after, arg) or text_mask.findings(arg):
             hide.append(arg)
         after = None
     return hide
+
+
+def _hide_at(pos, value):
+    """Should ``value`` go, typed after a secret-named flag (``pos``
+    "secret": unless safe), an unrecognised one ("unknown": unless
+    ordinary) or anywhere else (when it is a secret by the masker's
+    judge, :func:`mask_rules.secret_value`)?"""
+    if pos == "secret":
+        return not mask_rules.safe(value)
+    if pos == "unknown":
+        return not _ordinary(value)
+    return mask_rules.secret_value(value)
 
 
 _EDGE = " '\"=,()[]:"
