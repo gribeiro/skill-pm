@@ -206,8 +206,10 @@ export function eventParts(ev, taskTitle) {
               d.preview ? ": " + clip(d.preview, TEXT_MAX) : ""];
     case "comment_edit": return ["Comment edited on ", T];
     case "comment_delete": return ["Comment deleted on ", T];
+    // sprint-updates.js registers this kind's sentence; this is its fallback.
     case "sprint_update":
-      return [plain(d.sprint) + " update: " + plain(d.health) +
+      return [plain(d.sprint) + " update: " +
+              ({ "on-track": "On track", "at-risk": "At risk", "off-track": "Off track" }[d.health] || plain(d.health)) +
               (d.preview ? " (" + clip(d.preview, TEXT_MAX) + ")" : "")];
     case "sprint_update_delete": return [plain(d.sprint) + " update deleted"];
     case "view_add": return ["View " + plain(d.name) + " saved"];

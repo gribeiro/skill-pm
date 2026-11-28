@@ -240,9 +240,9 @@ class ThemeFiles(unittest.TestCase):
         self.assertIn("the Ask the PM button that stands in for", css.split("*/", 1)[0])
 
     # Found by this QA: docs/design/direction.md (the Header section and its
-    # width table) still calls the header's System / Light / Dark switch "the
-    # theme switch", six times, against README_AGENTS.md's rule (the mode is
-    # light or dark; the theme is the named look).
+    # width table) still names the header's System / Light / Dark switch
+    # after the theme, six times, against README_AGENTS.md's rule (the mode
+    # is light or dark; the theme is the named look): it is the mode switch.
     # qa-bug-direction-md-calls-mode-switch-theme-swit.
     def test_direction_md_says_mode_switch(self):
         hits = lib.wording_hits(["docs/design/direction.md"])

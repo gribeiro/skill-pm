@@ -18,7 +18,7 @@ dialog#detail[open] { animation: slide var(--dur-slow) var(--ease-out); }
 button.icon { font-size: var(--text-2xl); line-height: 1; padding: var(--space-0) var(--space-2); min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 /* In dialogs the close button is a 28 px square (before the touch sizes). */
 :where(dialog) button.icon { min-width: 28px; min-height: 28px; padding: 0; }
-/* Target sizes: close buttons, Dismiss, chips and the theme switch are at least 24x24 px, and
+/* Target sizes: close buttons, Dismiss, chips and the mode switch are at least 24x24 px, and
    44x44 px on phones and touch screens (after their base rules, so it wins). */
 @media (max-width: 640px), (pointer: coarse) {
   button.icon, #notice-close, .chip { min-width: 44px; min-height: 44px; }

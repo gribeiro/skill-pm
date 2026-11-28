@@ -27,7 +27,7 @@ import sys
 import time
 import uuid
 
-from pmtool import cli, db, squads, state_file, transcript_mask
+from pmtool import cli, db, squads, state_file, transcript_mask, usage_mask
 
 DEFAULT_MAX_TURNS = 400
 # How a headless lead must run its workers: a `claude -p` session ends
@@ -720,7 +720,8 @@ def _refuse_if_running(ctx, sq):
             raise cli.PMError(
                 "squad %r is already running (pid %s, session %s); stop it "
                 "with `pm squad stop %s`" % (sq["name"], sq["lead_pid"],
-                                             sq.get("lead_session"),
+                                             usage_mask.own(
+                                                 sq.get("lead_session")),
                                              sq["name"]))
         _mark_exited(ctx, sq, st)
 

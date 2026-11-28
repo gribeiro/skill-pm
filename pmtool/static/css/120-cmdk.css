@@ -1,10 +1,10 @@
 /* Command menu (cmdk.js): Cmd/Ctrl+K or the header button opens a modal
    dialog near the top: a search box (combobox), the rows in groups (listbox)
    and a key hint. The button is an icon (its name in aria-label). The
-   header row has no room for it at mid widths (it would push the theme
+   header row has no room for it at mid widths (it would push the mode
    switch to a second row at 1024 px), so there it shows on touch screens
    only (keyboards have Cmd/Ctrl+K); on a phone it is a "Command menu" row in
-   the Filters disclosure, like the theme switch. 24 px targets; 44 px rows
+   the Filters disclosure, like the mode switch. 24 px targets; 44 px rows
    on phones and touch screens. */
 .cmdk-open { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 24px; min-height: 24px; padding: var(--space-1) var(--space-1-5); flex: none; }
 .cmdk-open svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
