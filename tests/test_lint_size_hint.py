@@ -25,7 +25,7 @@ class LintSizeHint(Base):
         rc, out, err = self.lint("small", "sized", "big")
         self.assertEqual(rc, 0, err)  # a suggestion never fails the lint
         lines = out.strip().splitlines()
-        self.assertEqual(lines[0], "3 tasks OK: each has a done definition "
+        self.assertEqual(lines[-1], "3 tasks OK: each has a done definition "
                          "and no unfilled blanks")
         self.assertIn("small: no size (suggested S from detail 34 "
                       "characters, 0 sub-tasks, 0 files named; a suggestion "
@@ -50,6 +50,8 @@ class LintSizeHint(Base):
         self.assertEqual(rc, 1)
         self.assertIn("vague: no done definition", out)
         self.assertIn("vague: no size (suggested S", out)
+        self.assertTrue(out.strip().splitlines()[-1].startswith(
+            "1 of 1 task needs"))  # the summary stays last
 
 
 if __name__ == "__main__":

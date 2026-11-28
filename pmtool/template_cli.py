@@ -92,27 +92,30 @@ def cmd_task_lint(ctx, args):
                      "suggested_size": sug and {"size": sug["size"],
                                                 "why": sug["why"]}})
     bad = [r for r in rows if r["problems"]]
-    if bad:
-        ctx.exit_code = 1
-        text = "\n".join("%s: %s" % (r["slug"], "; ".join(r["problems"]))
-                         for r in bad)
-        what = [w for k, w in (
-            ("brief", "a done definition or blanks filled in"),
-            ("spike", "a 'Deliverable: path/to/doc.md' line")) if k in needs]
-        text += ("\n%d of %d task%s need%s %s (pm task update SLUG --detail "
-                 "...)" % (len(bad), len(rows), "" if len(rows) == 1 else "s",
-                           "s" if len(bad) == 1 else "", " or ".join(what)))
-    else:
-        text = ("%d task%s OK: each has a done definition and no unfilled "
-                "blanks" % (len(rows), "" if len(rows) == 1 else "s"))
+    # The size suggestions come before the closing summary line, which
+    # stays last.
     sizes = ["%s: no size (suggested %s from %s; a suggestion only, set it "
              "with pm task update %s --size %s)" % (
                  r["slug"], r["suggested_size"]["size"],
                  r["suggested_size"]["why"], r["slug"],
                  r["suggested_size"]["size"])
              for r in rows if r["suggested_size"]]
-    if sizes:
-        text += "\n" + "\n".join(sizes)
+    if bad:
+        ctx.exit_code = 1
+        lines = ["%s: %s" % (r["slug"], "; ".join(r["problems"]))
+                 for r in bad] + sizes
+        what = [w for k, w in (
+            ("brief", "a done definition or blanks filled in"),
+            ("spike", "a 'Deliverable: path/to/doc.md' line")) if k in needs]
+        lines.append("%d of %d task%s need%s %s (pm task update SLUG "
+                     "--detail ...)" % (
+                         len(bad), len(rows), "" if len(rows) == 1 else "s",
+                         "s" if len(bad) == 1 else "", " or ".join(what)))
+    else:
+        lines = sizes + ["%d task%s OK: each has a done definition and no "
+                         "unfilled blanks" % (len(rows), "" if len(rows) == 1
+                                              else "s")]
+    text = "\n".join(lines)
     return {"ok": not bad, "tasks": rows}, text
 
 
