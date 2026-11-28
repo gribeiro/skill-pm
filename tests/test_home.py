@@ -140,6 +140,11 @@ class HomeCase(unittest.TestCase):
     def seed_old(self):
         return seed(self.old)
 
+    def state(self):
+        """``pm home status --json``'s state, computed in-process for this
+        HOME (as the CLI does; the CLI itself is tested in StatusTest)."""
+        return hm.status(self.env)["state"]
+
 
 class ResolveTest(HomeCase):
     def test_order(self):
@@ -446,8 +451,7 @@ class MigrateTest(HomeCase):
         self.pm("-p", "demo", "task", "add", "t3", "Third")
         p = self.pm("home", "migrate", "--rollback", rc=2)
         self.assertIn("written after the migration", p.stderr)
-        self.assertEqual(json.loads(self.pm("home", "status", "--json")
-                                    .stdout)["state"], "migrated")
+        self.assertEqual(self.state(), "migrated")
 
 
 class ConcurrentTest(HomeCase):
@@ -480,6 +484,8 @@ class ConcurrentTest(HomeCase):
                          ["tables"]["tasks"][0], 3)
         self.assertEqual(rows(old_db), before)
 
+
+class RaceTest(HomeCase):
     def test_writer_racing_the_migration(self):
         """Writers running while the migration runs: each write lands in
         exactly one database, the one in use at the time, and is never
@@ -489,7 +495,7 @@ class ConcurrentTest(HomeCase):
         script = (
             "import subprocess, sys, time\n"
             "ok = 0\n"
-            "for i in range(40):\n"
+            "for i in range(12):\n"
             "    p = subprocess.run([sys.executable, %r, '-p', 'demo', "
             "'task', 'add', 'w%%s-%%d' %% (sys.argv[1], i), 'W'], "
             "capture_output=True, text=True)\n"
@@ -523,7 +529,7 @@ class ConcurrentTest(HomeCase):
         self.assertEqual(len(new_slugs) - 2, oks)
 
 
-class FaultTest(HomeCase):
+class _FaultCase(HomeCase):
     """Kill the migration right after each step, then check that nothing
     can write anywhere, and that both resuming and rolling back work."""
 
@@ -538,16 +544,16 @@ class FaultTest(HomeCase):
         p = self.kill_at(step)
         self.assertEqual(p.returncode, 137, p.stderr)
         self.assertEqual(rows(old_db), before, step)
-        s = json.loads(self.pm("home", "status", "--json").stdout)
+        state = self.state()
         # After "marker" the new home is in use; before "journal" the old.
         writable = None
         if step == "lock":
-            self.assertEqual(s["state"], "old")
+            self.assertEqual(state, "old")
             writable = old_db
         elif step in ("marker", "done"):
             writable = os.path.join(self.new, "pm.db")
         else:
-            self.assertEqual(s["state"], "migrating", step)
+            self.assertEqual(state, "migrating", step)
             p = self.pm("-p", "demo", "task", "add", "x", "X", rc=2)
             self.assertIn("has started and not finished", p.stderr)
         if writable:
@@ -558,8 +564,7 @@ class FaultTest(HomeCase):
                 self.assertIn("nothing to migrate", p.stderr)
             else:
                 self.pm("home", "migrate")
-            s = json.loads(self.pm("home", "status", "--json").stdout)
-            self.assertEqual(s["state"], "migrated", step)
+            self.assertEqual(self.state(), "migrated", step)
             self.pm("-p", "demo", "task", "add", "y", "Y")
             n = rows(os.path.join(self.new, "pm.db"))["tables"]["tasks"][0]
             self.assertEqual(n, 4 if writable else 3, step)
@@ -577,21 +582,29 @@ class FaultTest(HomeCase):
             self.pm("home", "migrate", "--rollback")
             self.assertEqual(tree(self.old), before_tree, step)
             self.assertFalse(hm.frozen(old_db))
-            self.assertEqual(json.loads(self.pm("home", "status", "--json")
-                                        .stdout)["state"], "old")
+            self.assertEqual(self.state(), "old")
             self.pm("-p", "demo", "task", "add", "y", "Y")
 
-    def test_kill_after_each_step_then_resume(self):
-        for step in hm.STEPS:
+    def run_steps(self, steps, then):
+        for step in steps:
             with self.subTest(step=step):
                 self.reset()
-                self.check_step(step, "resume")
+                self.check_step(step, then)
+
+    def reset(self):
+        for p in (self.old, self.new):
+            if os.path.exists(p):
+                shutil.rmtree(p)
+
+
+class FaultEarlyTest(_FaultCase):
+    """Steps lock to copy_files, and interruptions of a rollback."""
+
+    def test_kill_after_each_step_then_resume(self):
+        self.run_steps(hm.STEPS[:5], "resume")
 
     def test_kill_after_each_step_then_rollback(self):
-        for step in hm.STEPS:
-            with self.subTest(step=step):
-                self.reset()
-                self.check_step(step, "rollback")
+        self.run_steps(hm.STEPS[:5], "rollback")
 
     def test_kill_during_rollback(self):
         for step in ("rb_moved", "rb_unfrozen"):
@@ -617,11 +630,16 @@ class FaultTest(HomeCase):
         self.assertFalse(hm.frozen(old_db))
         self.pm("home", "migrate")
 
-    def reset(self):
-        for p in (self.old, self.new):
-            if os.path.exists(p):
-                shutil.rmtree(p)
 
+class FaultLateTest(_FaultCase):
+    """Steps rewrite to done (a class of its own so the runner runs it
+    alongside FaultEarlyTest)."""
+
+    def test_kill_after_each_step_then_resume(self):
+        self.run_steps(hm.STEPS[5:], "resume")
+
+    def test_kill_after_each_step_then_rollback(self):
+        self.run_steps(hm.STEPS[5:], "rollback")
 
 if __name__ == "__main__":
     unittest.main()

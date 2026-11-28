@@ -31,7 +31,6 @@ class _InstallCase(unittest.TestCase):
         return skill, agy, pm
 
 
-
 class InstallTest(_InstallCase):
     def test_creates_links_and_is_idempotent(self):
         out = self.install()
