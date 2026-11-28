@@ -579,28 +579,19 @@ class TestArchivedSignature(BoardCase):
         self.assertEqual(self.sig(), sig)
 
 
-POLL_STATE = """
-export var ALL = "", SUPERVISOR = "(supervisor)";
-export var state = {view: "board", squad: "", project: "demo", gen: 1};
-export var ui = {};
-export function enc(s) { return encodeURIComponent(s); }
-export function needsProject() { return false; }
-export function eventKindSpec() { return null; }
-export function offBoard() { return false; }
-export function squadRow() { return null; }
-"""
-POLL_API = """
+CORE_STUB = """
+export var state = {gen: 1};
 export var calls = [], replies = {};
+export function feature() {}
 export function api(method, path) {
   calls.push(path);
   var r = replies[path];
   return r instanceof Error ? Promise.reject(r) : Promise.resolve(JSON.parse(JSON.stringify(r)));
 }
-export function setLive() {}
 """
 POLL_RUN = r"""
-import { withArchived } from "./poll.mjs";
-import { calls, replies } from "./api.mjs";
+import { withArchived } from "./cache.mjs";
+import { calls, replies } from "./core.mjs";
 const T = (id, pri, created, extra) => Object.assign({id: "demo--" + id, slug: id, project: "demo", priority: pri, created: created}, extra || {});
 const out = {};
 const q = "?project=demo", only = "/api/tasks" + q + "&archived=only&sig=1";
@@ -635,18 +626,20 @@ class TestBoardKeepsArchivedTasks(unittest.TestCase):
     def test_refresh_wiring(self):
         poll = board_files.read("poll.js")
         self.assertIn('"archived=0&sig=1").then(function (data) {\n'
-                      '      return withArchived(tq, data, gen);', poll)
+                      '      return ui.withArchived ? ui.withArchived(tq, '
+                      'data, gen) : data;', poll)
         self.assertNotIn("archived=1", poll)
+        self.assertIn('ui: { withArchived: withArchived }',
+                      board_files.read("archive-cache.js"))
 
     @unittest.skipUnless(NODE, "node is not installed")
     def test_with_archived(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
-        poll = board_files.read("poll.js") \
-            .replace('from "/api.js"', 'from "./api.mjs"') \
-            .replace('from "/state.js"', 'from "./state.mjs"')
-        for name, text in (("poll.mjs", poll), ("state.mjs", POLL_STATE),
-                           ("api.mjs", POLL_API), ("run.mjs", POLL_RUN)):
+        cache = board_files.read("archive-cache.js") \
+            .replace('from "/core.js"', 'from "./core.mjs"')
+        for name, text in (("cache.mjs", cache), ("core.mjs", CORE_STUB),
+                           ("run.mjs", POLL_RUN)):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
                 f.write(text)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")],

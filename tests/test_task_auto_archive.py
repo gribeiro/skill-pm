@@ -220,9 +220,9 @@ class ArchiveBoardFilesTest(unittest.TestCase):
         self.assertIn('feature({ name: "archive", order: 340', js)
         # Archived tasks are loaded once per scope, not on every refresh
         # (db-batch-task-reads; tests/test_batch_reads.py runs it).
-        poll = board_files.read("poll.js")
-        self.assertIn("archived=0&sig=1", poll)
-        self.assertIn("archived=only&sig=1", poll)
+        self.assertIn("archived=0&sig=1", board_files.read("poll.js"))
+        self.assertIn("archived=only&sig=1",
+                      board_files.read("archive-cache.js"))
         board = board_files.read("board.js")
         self.assertIn("inSprint.filter(archiveListed)", board)
         self.assertIn("archiveNote()", board)
