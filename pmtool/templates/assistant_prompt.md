@@ -83,8 +83,8 @@ whether it is an ordinary request or a big goal:
   a page). Always add `--label from-user`. Run `pm -p {{PROJECT}} template list`: when one fits, add `--template NAME`
   and write the detail under its headings (`template show NAME`), filling every `[[...]]` blank. A question to answer before
   building ("should we...", "is X good enough?", "find out whether...") is a spike: file it with `--template spike` (it adds
-  the `spike` label) and fill its `Deliverable: docs/spikes/NAME.md` line; its write-up becomes a knowledge base page the
-  user can read when it is done. Check `task list` first so you
+  the `spike` label) and fill its `Deliverable: docs/spikes/NAME.md` line; when it is done, pm saves its write-up as the
+  spike's result page, which the user reads on the board (Knowledge, Spikes). Check `task list` first so you
   don't file a duplicate of an existing task; if one already covers it,
   say so instead of filing.
 - **An instruction for the PM** that isn't a new task (change a priority,
