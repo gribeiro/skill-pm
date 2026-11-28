@@ -296,7 +296,7 @@ class TestMigration15(unittest.TestCase):
         conn = db.connect(path)
         self.addCleanup(conn.close)
         self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0],
-                         15)
+                         len(db.MIGRATIONS))
         t = db.get_task(conn, "legacy", "t1")
         self.assertEqual((t["model"], t["size"], t["labels"]),
                          (None, None, ["ui"]))
