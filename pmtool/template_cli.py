@@ -10,12 +10,15 @@ from one.
 no done definition or still has unfilled ``[[...]]`` blanks, and exits 1
 when any does, so the PM can run it before it starts a worker. A sub-task
 without a done definition of its own passes when its parent has one.
+A spike (label ``spike``) also needs a ``Deliverable: path/to/doc.md``
+line: the doc ``pm merge`` saves as its knowledge base page
+(:func:`pmtool.kb_spike.lint`).
 """
 
 import os
 import shlex
 
-from pmtool import cli, db, task_templates
+from pmtool import cli, db, kb_spike, task_templates
 
 
 def _q(path):
@@ -78,7 +81,8 @@ def cmd_task_lint(ctx, args):
                   if t.get("parent") else None)
         rows.append({"slug": t["slug"], "title": t["title"],
                      "status": t["status"], "problems": task_templates.lint(
-                         t["detail"], parent["detail"] if parent else None)})
+                         t["detail"], parent["detail"] if parent else None)
+                     + kb_spike.lint(t)})
     bad = [r for r in rows if r["problems"]]
     if bad:
         ctx.exit_code = 1

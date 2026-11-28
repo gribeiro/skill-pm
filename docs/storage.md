@@ -502,7 +502,9 @@ outcomes are append-only: no function updates them.
 - `link_task`, `unlink_task(conn, project, slug, task, writer=None, prov=None)`
 - The user only (`kb.NotYours`, a ValueError, for an agent): `remove_entry`, `restore_entry`, `purge_entry` (a removed entry, for good)
 - `provenance(conn, project, writer=None, author=None, task=None, run=None, model=None, commit=None)` builds `prov` from the arguments and the worker variables, validated; `enabled(conn, project)` / `off_reason(...)`: the built-in plugin `kb` is on for the project
-- Reads: `get_entry(conn, project, slug, with_history=False)`, `list_entries(conn, project, kind=None, tag=None, task=None, removed=False)`, `search(conn, project, query, kind=None, limit=20)`, `history`, `entry_markdown(entry, history=False)`, `export_markdown(conn, project, slugs=None, history=False)`
+- Reads: `get_entry(conn, project, slug, with_history=False)`, `list_entries(conn, project, kind=None, tag=None, task=None, removed=False)`, `search(conn, project, query, kind=None, limit=20)`, `history`, `entry_markdown(entry, history=False, brief=False)` (`brief`: a long page in its brief form, `brief_body(body)`), `export_markdown(conn, project, slugs=None, history=False)`
+- Sizes: a body holds `MAX_TEXT` (16,384) characters, a page's `MAX_PAGE_BODY` (48,000; `max_body(kind)`)
+- Spike results (`pmtool/kb_spike.py`, through `add_entry`/`edit_entry`/`link_task`): `save(conn, project, task, text, path, sha, decision_text=None, entry=None, writer=None, author=None, run=None, dry_run=False, force=False)`, `sync(conn, project, task, root, revs, ...)`, `after_finish(ctx, task, revs, data, lines)` (`pm merge`, `pm task move ... done`)
 - Events: `kb_add`, `kb_edit`, `kb_attempt`, `kb_outcome`, `kb_link`, `kb_unlink`, `kb_remove`, `kb_restore`, `kb_purge` (no task id; data has `entry`, `author`, `writer`)
 
 ## Not here

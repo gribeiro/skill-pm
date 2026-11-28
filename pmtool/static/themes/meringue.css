@@ -1,0 +1,58 @@
+/* theme
+   id: meringue
+   name: Meringue
+   author: ServicePM
+   licence: ServicePM (original)
+   description: Soft pastels, round corners and cloud-like shadows; mint,
+     lilac and rose on cream, or on dusky plum in dark.
+*/
+:root[data-theme-name="meringue"] {
+  /* Neutrals: cream page, lilac lanes, white cards. */
+  --bg: light-dark(#fbf7f9, #1c1922);
+  --lane: light-dark(#f0eaf4, #24202c);
+  --lane-drop: light-dark(#d9efe8, #263b3b);
+  --card: light-dark(#ffffff, #2e2938);
+  --fg: light-dark(#2d2837, #f2edf7);
+  --muted: light-dark(#675e74, #b7adc6);
+  --line: light-dark(#e5dcec, #3d3649);
+  --border: light-dark(#857a99, #807596);
+  /* Accent: mint. */
+  --accent: light-dark(#21736a, #92e2d2);
+  --accent-fg: light-dark(#ffffff, #0f2f29);
+  --accent-soft: light-dark(#dcf1ec, #243a3a);
+  --focus: light-dark(#4a5bc4, #aab7ff);
+  /* Status and priority: rose, apricot, periwinkle. */
+  --p0: light-dark(#bb2f3c, #ff9d9c);
+  --p1: light-dark(#8a5a08, #f2cd8b);
+  --p2: light-dark(#675e74, #b7adc6);
+  --blocked: light-dark(#bb2f3c, #ff9d9c);
+  --you: light-dark(#a83679, #eaaaf2);
+  --you-soft: light-dark(#fae3ef, #43283b);
+  --error: light-dark(#bb2f3c, #ff9d9c);
+  --error-soft: light-dark(#fde4e3, #45272b);
+  --live: light-dark(#2a6c3d, #a8e3a3);
+  --warn: light-dark(#8a5a08, #f2cd8b);
+  --progress-soft: light-dark(#e6e9fb, #2b3050);
+  --amber-soft: light-dark(#fbeed5, #403424);
+
+  /* Type: a soft geometric sans where there is one. */
+  --font-body: "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", "Nunito Sans", Ubuntu, "Noto Sans", sans-serif;
+  --leading: 1.5;
+  --tracking-tight: 0em;
+  --tracking-caps: 0.05em;
+
+  /* Shape: as round as the bounds allow. */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* Elevation: wide, faint, lilac-tinted. */
+  --shadow-1: 0 2px 8px light-dark(rgb(92 64 128 / 0.07), rgb(0 0 0 / 0.3));
+  --shadow-2: 0 4px 18px light-dark(rgb(92 64 128 / 0.09), rgb(0 0 0 / 0.35));
+  --shadow-3: 0 10px 36px light-dark(rgb(92 64 128 / 0.14), rgb(0 0 0 / 0.45));
+  --shadow-4: 0 20px 70px light-dark(rgb(92 64 128 / 0.2), rgb(0 0 0 / 0.55));
+  --sheet-shadow: -16px 0 56px light-dark(rgb(92 64 128 / 0.16), rgb(0 0 0 / 0.5));
+  --backdrop: light-dark(rgb(60 40 90 / 0.22), rgb(10 5 20 / 0.55));
+}

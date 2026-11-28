@@ -3,12 +3,14 @@
 // the task (GET /api/x/kb/<project>?task=SLUG), each a link to the entry on
 // the knowledge base page (the sheet closes first) with an Unlink button,
 // and "Link an entry": a picker of the project's other entries and Link.
-// Refetched when a kb_* event arrives while the sheet shows the task.
-// A helper module (no mount).
+// A spike task's result page comes first, as "Spike result" with its
+// decision line (kb-spike.js). Refetched when a kb_* event arrives while the
+// sheet shows the task. A helper module (no mount).
 import { el, state } from "/core.js";
 import { announce } from "/keys.js";
 import { closeDetail } from "/detail.js";
 import { button, tally } from "./kb-list.js";
+import { spikeBlock, spikePage } from "./kb-spike.js";
 
 var cur = null;    // {box, t, ctx, seq}
 
@@ -49,20 +51,28 @@ function draw(c, focusK) {
     return;
   }
   var out = [];
-  if (!c.linked.length) out.push(el("p", "muted small", "No knowledge base entries are linked to this task."));
-  else {
+  function link(text, e, cls) {
+    var a = el("a", cls, text);
+    a.href = c.ctx.url(e.slug);
+    a.dataset.k = "open:" + e.slug;
+    a.addEventListener("click", function (ev) {
+      if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      closeDetail();
+      c.ctx.go(c.ctx.url(e.slug));
+    });
+    return a;
+  }
+  var page = spikePage(c.t, c.linked), block = spikeBlock(c.t, page, link);
+  if (block) out.push(block);
+  var others = c.linked.filter(function (e) { return e !== page; });
+  if (!others.length) {
+    if (!page) out.push(el("p", "muted small", "No knowledge base entries are linked to this task."));
+  } else {
     var ul = el("ul", "kb-sheet-list");
-    c.linked.forEach(function (e) {
+    others.forEach(function (e) {
       var li = el("li");
-      var a = el("a", "kb-sheet-entry", e.title);
-      a.href = c.ctx.url(e.slug);
-      a.dataset.k = "open:" + e.slug;
-      a.addEventListener("click", function (ev) {
-        if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-        ev.preventDefault();
-        closeDetail();
-        c.ctx.go(c.ctx.url(e.slug));
-      });
+      var a = link(e.title, e, "kb-sheet-entry");
       var t = tally(e.counts, e.attempts);
       var un = button("Unlink", "quiet kb-unlink", "unlink:" + e.slug, "Unlink " + e.title + " from this task");
       un.addEventListener("click", function () { setLink(c, e, false, un); });

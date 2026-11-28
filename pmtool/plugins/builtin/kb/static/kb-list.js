@@ -12,6 +12,7 @@ import { ago, el, when } from "/core.js";
 import { announce } from "/keys.js";
 import { firstLine } from "./kb-text.js";
 import { openEntryForm } from "./kb-forms.js";
+import { SPIKE } from "./kb-spike.js";
 
 var PAGE = 50;
 var WORDS = { worked: "worked", failed: "failed", mixed: "mixed", unknown: "unknown",
@@ -107,12 +108,15 @@ export function renderList(box, ctx) {
   var tag = el("select");
   tag.id = "kb-tag";
   tag.setAttribute("aria-label", "Tag");
+  // Spikes: the spike results (pages tagged spike), shown once there is one.
+  var spikes = button("Spikes", "kb-spikes", "spikes");
+  spikes.title = "Show the spike results: what each spike found and decided";
   var removed = button("Removed", "kb-removed", "removed");
   removed.title = "Show the entries you removed, to read or restore them";
   var add = button("New entry", "primary", "new");
   var bar = el("div", "kb-toolbar");
   bar.setAttribute("role", "search");
-  bar.append(q, kinds, tag, removed, add);
+  bar.append(q, kinds, tag, spikes, removed, add);
   var count = el("p", "kb-count");
   var list = el("ul", "kb-list");
   list.setAttribute("aria-label", "Entries");
@@ -136,6 +140,7 @@ export function renderList(box, ctx) {
     load(true);
   });
   tag.addEventListener("change", function () { st.tag = tag.value; st.shown = PAGE; draw(true); });
+  spikes.addEventListener("click", function () { st.tag = st.tag === SPIKE ? "" : SPIKE; st.shown = PAGE; draw(true); });
   removed.addEventListener("click", function () { st.removed = !st.removed; st.shown = PAGE; all = null; load(true); });
   add.addEventListener("click", function () { newEntry(ctx); });
   more.addEventListener("click", function () {
@@ -195,6 +200,8 @@ export function renderList(box, ctx) {
     }
     tag.value = st.tag;
     tag.hidden = !names.length;
+    spikes.hidden = !n[SPIKE] && st.tag !== SPIKE;
+    spikes.setAttribute("aria-pressed", st.tag === SPIKE ? "true" : "false");
   }
 
   function row(e) {

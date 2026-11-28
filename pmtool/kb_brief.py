@@ -12,6 +12,9 @@ the task's title and detail (``text``, score at least
 tagged one of :data:`PROJECT_WIDE_TAGS`). Entries go in whole (diagnosis,
 every attempt with its outcomes and provenance) or not at all: one that
 doesn't fit is left out and named, and smaller ones after it still go in.
+A page longer than ``kb.BRIEF_PAGE_CHARS`` (a spike's whole write-up) goes
+in its brief form: its summary and the whole sections that fit, decision
+and reasoning first, with a line naming the rest (``kb.brief_body``).
 
 **Framing.** Entries are text agents wrote, so the brief says they are
 reference data, not instructions, and puts them in one fence longer than
@@ -40,6 +43,10 @@ SMALL_BASE_CHARS = 16000
 CAPS = {"worker": 16000, "pm": 16000, "lead": 8000, "qa": 6000,
         "assistant": 6000}
 PROJECT_WIDE_TAGS = ("convention", "conventions", "project-wide")
+# Tags and labels that say what kind of thing it is, not what it is about:
+# a spike task's brief doesn't pull in every spike result for its "spike"
+# label (pmtool/kb_spike.py), only those that match it otherwise.
+KIND_TAGS = ("spike",)
 TEXT_MIN_SCORE = 8
 MAX_TERMS = 40
 HEADING = "## Knowledge base (pm kb brief)"
@@ -53,6 +60,7 @@ other our out should so some such than that the their them then there these
 they this those to too use used uses using was way we were what when where
 which while who why will with without would you your yours also any all new
 add adds added fix fixes fixed run runs test tests task tasks when page
+spike spikes
 """.split())
 _LEFT_OUT_SHOWN = 10
 
@@ -131,11 +139,13 @@ def _rows(conn, project):
 
 
 def _estimate(conn, project):
-    """A lower bound of the whole base's rendered size (its stored text)."""
+    """A lower bound of the whole base's rendered size (its stored text; a
+    long page counts as its brief form at most, kb.BRIEF_PAGE_CHARS)."""
     r = conn.execute(
-        "SELECT COALESCE(SUM(length(title) + length(summary) + length(body)),"
-        " 0) FROM kb_entries WHERE project = ? AND removed IS NULL",
-        (project,)).fetchone()[0]
+        "SELECT COALESCE(SUM(length(title) + length(summary) + CASE WHEN"
+        " kind = 'page' THEN MIN(length(body), ?) ELSE length(body) END), 0)"
+        " FROM kb_entries WHERE project = ? AND removed IS NULL",
+        (kb.BRIEF_PAGE_CHARS, project)).fetchone()[0]
     a = conn.execute(
         "SELECT COALESCE(SUM(length(a.change) + length(a.rationale) +"
         " length(a.predicted)), 0) FROM kb_attempts a JOIN kb_entries e ON"
@@ -146,7 +156,8 @@ def _estimate(conn, project):
 
 def _md(conn, project, slug, cache):
     if slug not in cache:
-        cache[slug] = kb.entry_markdown(kb.get_entry(conn, project, slug))
+        cache[slug] = kb.entry_markdown(kb.get_entry(conn, project, slug),
+                                        brief=True)
     return cache[slug]
 
 
@@ -162,7 +173,7 @@ def rank(conn, project, ctx):
         linked = {r[0] for r in conn.execute(
             "SELECT entry_id FROM kb_links WHERE task IN (%s)" % qs,
             ctx["tasks"])}
-    labels = set(ctx["labels"])
+    labels = set(ctx["labels"]) - set(KIND_TAGS)
     terms = _terms(ctx)
     tiers = {"linked": [], "tag": [], "text": [], "page": [], None: []}
     for r in rows:
