@@ -12,7 +12,7 @@ from unittest import mock
 
 from pmtool import text_mask
 from tests.test_cli import CLITestCase
-from tests.test_mask_gaps import B64, MASKERS, rand
+from tests.test_mask_gaps import B64, MASKERS, UPPER, rand
 
 PW, SEC, TOK = "pass" + "word", "sec" + "ret", "tok" + "en"
 
@@ -216,6 +216,36 @@ class WhsecSlash(AgentPm):
     def test_path_kept(self):
         text = "docs at wh" + "sec_/webhooks/signing/overview/index"
         self.assertEqual(text_mask.mask_text(text), text)
+
+
+# ---------------------------------------- qa-bug-aws-id-joined-by-underscore
+
+class JoinedKeys(AgentPm):
+    """qa-bug-aws-id-joined-by-underscore-in-task-text, and every provider
+    key joined to a word by '_' (OLD_ghp_..., npm_..._old)."""
+
+    def akia(self, tag):
+        return "AK" + "IA" + "Q7" + rand(tag, 14, UPPER)
+
+    def test_qa_steps(self):
+        k = self.akia("s14-akia-us")
+        masked_in_both(self, "old key: rotate_" + k, [k[4:]])
+        k2 = self.akia("s14-akia-suffix")
+        masked_in_both(self, "id " + k2 + "_old", [k2[4:]])
+        self.assertEqual(self.planted("old key: rotate_" + k, [k[4:]]), [])
+
+    def test_other_keys_joined(self):
+        for key in ("gh" + "p_" + rand("s14-ghp", 36),
+                    "np" + "m_" + rand("s14-npm", 36),
+                    "h" + "f_" + rand("s14-hf", 34),
+                    "sk" + "_live_" + rand("s14-sk", 24)):
+            for text in ("OLD_" + key, key + "_old", "x_" + key + "_2"):
+                masked_in_both(self, text, [key[4:20]])
+
+    def test_words_kept(self):
+        for text in ("asia_pacific_rollout_2026", "ASIAPACIFICROLLOUT2026",
+                     "skill_sk-list-of-things", "risk-sk-analysis"):
+            self.assertEqual(text_mask.mask_text(text), text)
 
 
 if __name__ == "__main__":

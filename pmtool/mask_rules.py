@@ -42,31 +42,40 @@ import bisect
 import re
 import unicodedata
 
+# A key may be joined to a word by '_', '-', '.' or anything but a letter
+# or digit (rotate_AKIA..., OLD_ghp_..., ghp_..._old): no letter or digit
+# just before or after it, where ``\b`` would refuse '_'. _B2 goes after
+# a key's first two characters (``"sk" + _B2``: no letter or digit before
+# the ``sk``), so the regex engine still looks for those first.
+_B2 = r"(?<![A-Za-z0-9]..)"
+_E = r"(?![A-Za-z0-9])"
 TOKEN_KINDS = (
-    ("Stripe key", r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}"),
+    ("Stripe key", r"(?:sk|rk)" + _B2 + r"_(?:live|test)_[A-Za-z0-9]{24,}"),
     # Stripe's are letters and digits; Svix's (Clerk, Resend...) base64,
     # with + / and = padding (one starting with / needs both cases: not a
     # path)
     ("Stripe webhook secret",
-     r"\bwhsec_(?:[A-Za-z0-9+]|"
+     r"wh" + _B2 + r"sec_(?:[A-Za-z0-9+]|"
      r"/(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z]))"
      r"[A-Za-z0-9+/]{23,}={0,2}"),
     # personal, deploy, runner, pipeline trigger, feed, incoming mail,
     # agent, OAuth app, SCIM, CI job and feature flag tokens; an upper-case
     # letter or digit in the first 20 (a lower-case slug such as
     # glrt-runner-for-the-docs is a name, not a token)
-    ("GitLab token", r"\bgl(?:pat|dt|rt|ptt|ft|imt|agent|oas|soat|cbt|ffct)"
+    ("GitLab token", r"gl" + _B2 +
+                     r"(?:pat|dt|rt|ptt|ft|imt|agent|oas|soat|cbt|ffct)"
                      r"-(?=[a-z_\-]{0,19}[A-Z0-9])[A-Za-z0-9_\-]{20,}"),
-    ("Slack token", r"\bxapp-\d-[A-Za-z0-9\-]{20,}"
+    ("Slack token", r"xa" + _B2 + r"pp-\d-[A-Za-z0-9\-]{20,}"
                     r"|https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/"
                     r"B[A-Z0-9]{6,}/[A-Za-z0-9]{20,}"),
-    ("Google OAuth token", r"\bya29\.[0-9A-Za-z_\-]{20,}"),
-    ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
-    ("PyPI token", r"\bpypi-AgE[A-Za-z0-9_\-]{50,}"),
-    ("SendGrid key", r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b"),
-    ("Twilio key", r"\bSK[0-9a-f]{32}\b"),
-    ("DigitalOcean token", r"\bdo[opr]_v1_[a-f0-9]{64}\b"),
-    ("Hugging Face token", r"\bhf_[A-Za-z0-9]{34,}\b"),
+    ("Google OAuth token", r"ya" + _B2 + r"29\.[0-9A-Za-z_\-]{20,}"),
+    ("npm token", r"np" + _B2 + r"m_[A-Za-z0-9]{36}" + _E),
+    ("PyPI token", r"py" + _B2 + r"pi-AgE[A-Za-z0-9_\-]{50,}"),
+    ("SendGrid key", r"SG" + _B2 +
+                     r"\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}" + _E),
+    ("Twilio key", r"SK" + _B2 + r"[0-9a-f]{32}" + _E),
+    ("DigitalOcean token", r"do" + _B2 + r"[opr]_v1_[a-f0-9]{64}" + _E),
+    ("Hugging Face token", r"hf" + _B2 + r"_[A-Za-z0-9]{34,}" + _E),
 )
 
 SAFE_VALUE = re.compile(r"(?i)^(?:[-+]?\d+(?:\.\d+)?|true|false|null|none|"
@@ -143,7 +152,7 @@ def random_value(v):
 _B64_40 = r"[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])"
 AWS_NAMED = re.compile(r"(?i)(?<![A-Za-z0-9_])aws_?secret_?(?:access_?)?key"
                        r"[\"']?\s{0,4}[:=]\s{0,4}[\"']?(" + _B64_40 + r")")
-AWS_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+AWS_ID = re.compile(r"A(?<![A-Z0-9]A)(?:KIA|SIA)[0-9A-Z]{16}(?![A-Z0-9])")
 _AWS_NEAR = re.compile(r"(?<![A-Za-z0-9/+=])" + _B64_40)
 AWS_WINDOW = 300
 
