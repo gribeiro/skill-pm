@@ -19,7 +19,7 @@ focus rings, reduced motion). What it lacks is a system: each feature picked
 its own values, so the surfaces do not read as one product.
 
 **Everything has an outline.** Cards, priority badges, chips, run badges,
-the Move button, lane tabs, filter chips, the theme switch, inputs: each is a
+the Move button, lane tabs, filter chips, the mode switch, inputs: each is a
 box drawn with the 3:1 `--border`. A card is a box holding four or five more
 boxes (`before/desk-light.png`, lanes). The eye finds no resting place, and
 the hierarchy (card, then title, then meta) is flattened by equal-weight
@@ -48,7 +48,7 @@ task) reuse the side sheet's shadow, which is offset 8 px to the left, so a
 centred dialog looks lit from the right. Backdrops are pure black at 35 %,
 heavy on the sage page.
 
-**Colour is spent where it does not mean anything.** The theme switch's
+**Colour is spent where it does not mean anything.** The mode switch's
 pressed button and the current Board/Squads tab both use the accent, so the
 header's loudest element is the theme setting. On a phone in dark, the
 current lane tab is a bright mint block (`before/phone-dark.png`) brighter
@@ -357,12 +357,12 @@ also a fill.
 
 **Header.** One row at 1024 px and up: mark, views, (on /squads the
 summary line), pickers, Needs you, the quiet page buttons (Inbox, Triage,
-Requests, Activity, Settings, command), live, theme. Views and the theme
+Requests, Activity, Settings, command), live, mode. Views and the mode
 switch are segmented quiet buttons; the current view takes
 `--accent-soft`. Controls share one height (`--control-h`). Room is made
 with CSS only and every accessible name stays: below 1440 px the wordmark
 and the Requests, Triage and Inbox words go (all three words or none);
-below 1280 px the Project label, "Show ", the live word, the command button and the theme switch go, and the
+below 1280 px the Project label, "Show ", the live word, the command button and the mode switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
 1599 px "Show closed" is "closed"; the /squads summary wraps onto two
@@ -378,12 +378,12 @@ On touch screens wider than a phone (`(pointer: coarse) and (min-width:
 641px)`) every header control is 44 px and the command button shows, so
 the header gives way one width step earlier than with a mouse: from 1440
 to 1599 px the wordmark and the Requests and Triage words go too; from 1280 to 1599 px
-the Project label, "Show " and the live and Inbox words go (the theme
+the Project label, "Show " and the live and Inbox words go (the mode
 switch stays), and below 1280 px, on top of the mouse mid-width rules, the
 gaps go to 6 px, the Project and Squad pickers cap at 8rem and Sprint at
 120 px, and Inbox, Triage and Requests are square 44 px icon buttons with
 their count as a corner badge (as on the crowded phone row). The views and
-Triage get 44 px targets (the views group is 48 px tall, like the theme
+Triage get 44 px targets (the views group is 48 px tall, like the mode
 switch). One row at 1024, 1280, 1440 and 1600 px with three-digit counts,
 Triage's new count and a Requests count (`css/490-touch-header.css`,
 checked by `tests/test_board_leftovers_4.py`); shots in `shots/touch/`.
@@ -391,7 +391,7 @@ checked by `tests/test_board_leftovers_4.py`); shots in `shots/touch/`.
 From 641 to 1023 px (tablets, narrow windows; either pointer) the
 header is still one row and never wider than the window, and the phone's
 Filters disclosure is its overflow: one rule, not a breakpoint per
-control. The Project, Squad and Sprint pickers, Show closed and the theme
+control. The Project, Squad and Sprint pickers, Show closed and the mode
 switch always fold into it in this range; the row keeps the mark, the
 views, Needs you (`--icon-person` and its count), Filters (funnel, word,
 and the count of non-default picks: squad, sprint), the page buttons as
@@ -402,7 +402,7 @@ Triage while it has no new items; each stays in the row on its own page,
 and Requests stays (a live count; its panel hangs from the header).
 Opened, the disclosure is a band under the row: the folded page links
 with their words, then the pickers side by side with their labels, Show
-closed, and the theme switch at the end; the search row stays where it
+closed, and the mode switch at the end; the search row stays where it
 is. A long name in a picker ends in an ellipsis (`text-overflow` on the
 native select; Safari clips it instead). One row with no overflow from
 641 to 1023 px on `/`, a squad's board, `/squads`, `/inbox`, `/triage`
@@ -422,11 +422,11 @@ itself (`css/540-insights.css`):
 | 1600 px and up | everything with its words | (touch, 1600-1699) the Insights link |
 | 1440-1599 | everything; "Show closed" reads "closed"; touch: no wordmark, no Requests, Triage, Inbox or live words, no Project label | the Insights link; (touch) words |
 | 1280-1439 | the mark without the wordmark, no Requests, Triage or Inbox words, "closed"; touch also drops the live word and the Project label | only words; the Insights link |
-| 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, theme switch (mouse: command button), the Insights link |
-| 768-1023 | mark, views (with Insights; touch: not at 768-799), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, theme switch |
+| 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, mode switch (mouse: command button), the Insights link |
+| 768-1023 | mark, views (with Insights; touch: not at 768-799), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, mode switch |
 | 641-767 | mark, views (with Insights), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
-| 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, theme switch; Requests is on the Ask the PM button |
-| Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, Insights, command button, theme switch, plugin buttons |
+| 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, mode switch; Requests is on the Ask the PM button |
+| Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, Insights, command button, mode switch, plugin buttons |
 | Simple view on, 641-1023 | mark, views, Filters, "Ask the PM" (with the Requests count; 641-767 its icon and count), "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
 | Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage; the floating Ask the PM button stays |
 

@@ -169,7 +169,9 @@ registerCommand(function (c) {
 });
 
 registerCommand(function () {
-  var onBoard = state.view !== "squads" && state.squad === ALL, act = $("activity-toggle");
+  // The board is the "board" view of every squad: Squads, Triage, Settings
+  // and the pages (Inbox, Insights, ...) are not, so they offer Go to Board.
+  var onBoard = state.view === "board" && state.squad === ALL, act = $("activity-toggle");
   var out = [
     { id: "go:board", title: "Go to Board", group: "Go to", keywords: "view lanes", when: function () { return !onBoard; },
       run: function () { click("nav-board"); } },

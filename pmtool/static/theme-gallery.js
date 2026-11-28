@@ -191,7 +191,23 @@ function onKey(e) {
   }
 }
 
+// Esc while the pointer rests on a card ends the preview wherever focus is
+// (the line under the cards says so); the grid's onKey handles it on a
+// card. The card stays the one hovered, so the preview does not restart
+// until the pointer moves to another card. A dialog or menu keeps its Esc.
+var docKey = false;
+function onDocKey(e) {
+  if (e.key !== "Escape" || e.defaultPrevented || !previewed() || !grid || !grid.isConnected) return;
+  var t = e.target && e.target.closest ? e.target : null;
+  if (t && (cardOf(t) || t.closest("dialog[open], [role=menu], [role=listbox]"))) return;
+  var still = hovered;
+  stopTrying();
+  hovered = still;
+  e.preventDefault();
+}
+
 function wire() {
+  if (!docKey) { docKey = true; document.addEventListener("keydown", onDocKey); }
   grid.addEventListener("keydown", onKey);
   grid.addEventListener("click", function (e) { pick(cardOf(e.target)); });
   grid.addEventListener("pointerover", function (e) {
