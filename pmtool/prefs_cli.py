@@ -53,7 +53,33 @@ def cmd_prefs_get(ctx, args):
     return view, "\n".join(lines) or "no prefs set"
 
 
+# Prefs that decide who is the PM (pmtool.hosts) and pm's own launch
+# claims (pmtool.launch_claim): an agent never writes them with `pm prefs`.
+AGENT_REFUSED = {
+    "hosts.": "%s chooses the project's PM, which is the user's choice: "
+              "ask the user to set it with `pm pm set` in a terminal, or on "
+              "the board (Settings > Project > Preferred PM)",
+    "launch.": "%s is a launch claim pm writes while it starts a squad lead "
+               "or a worker (one launch at a time); agents don't change it. "
+               "If a launch looks stuck, tell the user: they can run `pm "
+               "prefs unset KEY` in a terminal",
+}
+
+
+def _agent_refusal(key):
+    """The refusal text for an agent writing ``key``, or None."""
+    for prefix, text in AGENT_REFUSED.items():
+        if key.startswith(prefix):
+            from pmtool import hosts
+            if hosts.detect()["role"] != "user":
+                return text % key
+    return None
+
+
 def _writable(ctx, key):
+    refused = _agent_refusal(key)
+    if refused:
+        raise cli.PMError(refused)
     try:
         root = gitops.repo_root(ctx.repo)
     except (cli.PMError, gitops.GitError, OSError):

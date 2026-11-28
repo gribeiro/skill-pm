@@ -33,7 +33,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 PM = os.path.join(ROOT, "bin", "pm")
-REAL_DB = os.path.realpath(os.path.expanduser("~/.claude/pm/pm.db"))
+REAL_DB = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
+    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))  # the real DB, new and old home
 HELLO = os.path.join(ROOT, "examples", "plugins", "hello")
 PLANTED_KEY = "sk-qa-PLANTED-s9-7f3a9c2e1b5d"
 
@@ -60,7 +61,7 @@ class S9Case(unittest.TestCase):
         self.home = os.path.join(self.tmp, "pmhome")
         os.makedirs(self.home)
         self.db = os.path.join(self.home, "pm.db")
-        self.assertNotEqual(os.path.realpath(self.db), REAL_DB)
+        self.assertNotIn(os.path.realpath(self.db), REAL_DB)
         self.userhome = os.path.join(self.tmp, "home")
         os.makedirs(self.userhome)
         self.env = {k: v for k, v in os.environ.items()

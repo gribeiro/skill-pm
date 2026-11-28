@@ -359,7 +359,8 @@ def _touch(conn, project, actor):
     notice = None
     if row is not None and row["demoted_at"]:
         notice = {"demoted_at": row["demoted_at"],
-                  "pm": get_role(conn, project)}
+                  "pm": get_role(conn, project), "host": actor["host"],
+                  "preferred": settings(conn, project)["preferred"]}
     elif row is not None and row["pid"] == actor.get("pid") and \
             (_secs(row["last_seen"]) or 0) > t - HEARTBEAT_EVERY_S:
         return None  # seen recently: no write
@@ -394,6 +395,17 @@ def _touch(conn, project, actor):
 def fmt_notice(project, notice):
     pm = notice.get("pm")
     who = label(pm["host"], pm["session"]) if pm else "nobody"
+    host = notice.get("host")
+    if host and host == notice.get("preferred") and \
+            (pm is None or pm["host"] != host):
+        # The preferred host was replaced while it was quiet: it takes the
+        # role back by claiming (docs/hosts.md, "Claims").
+        return ("this session is no longer the PM of %s: %s took the role "
+                "at %s%s while this session was quiet. %s is the preferred "
+                "PM host: run `pm pm claim` to take the role back." % (
+                    project, who, notice["demoted_at"],
+                    " (%s)" % _HOW.get(pm["how"], pm["how"]) if pm else "",
+                    LABELS[host]))
     return ("this session is no longer the PM of %s: %s took the role at %s"
             "%s. Act as a worker or observer: PM-only commands (pm merge, "
             "pm sprint start/close, pm squad launch, pm request reply/close, "

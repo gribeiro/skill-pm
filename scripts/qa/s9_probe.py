@@ -14,11 +14,12 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PM = os.path.join(ROOT, "bin", "pm")
-REAL = os.path.realpath(os.path.expanduser("~/.claude/pm/pm.db"))
+REAL = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
+    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))  # the real DB, new and old home
 
 
 def env_for(db):
-    if os.path.realpath(db) == REAL:
+    if os.path.realpath(db) in REAL:
         sys.exit("refusing to touch the real DB")
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS")}

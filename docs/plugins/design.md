@@ -374,7 +374,7 @@ running `pm plugin enable`, `pm hooks add` or `pm prefs set` because it
 seemed helpful, or a web page posting to the board. They do not stop a
 determined local process running as the user, which can:
 
-- edit `~/.claude/pm/pm.db` with `sqlite3` (the enable records and
+- edit the real database (`~/.servicepm/pm.db`) with `sqlite3` (the enable records and
   trust-gated settings are ordinary rows), or edit a plugin's files and
   re-pin nothing (the digest check catches that one: the plugin stops
   mounting until re-enabled);

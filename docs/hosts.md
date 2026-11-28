@@ -52,8 +52,17 @@ alive, which falls back to the staleness rule below: the safe direction.
 Code `Agent` sub-agent runs in its parent's process and sees the parent's
 `CLAUDE_CODE_SESSION_ID`: to pm it *is* the PM session (its brief, not pm,
 keeps it from merging). Codex sub-agents have their own thread ids, so to
-pm they are other Codex sessions (they show in the Connected list; they
-can't run PM-only commands while the PM is active, which they never need).
+pm they are other Codex sessions: they can't run PM-only commands while
+the PM is active, which they never need, and their commands don't refresh
+the PM's heartbeat (see "Windows" below).
+
+What the user sees with a Codex PM running three sub-agents: Settings >
+Project > Connected lists four rows, "Codex session 1a2b3c4d" with the PM
+badge (the PM's own thread) and three more "Codex session ..." rows, one
+per sub-agent that ran `pm` in the last 10 minutes, each with its own
+"seen N min ago"; `pm host list` prints the same. The sub-agents' rows
+drop out of the list 10 minutes after their last `pm` command and are
+deleted after 24 hours. Nothing needs doing about them.
 Processes pm itself starts carry `PM_AGENT` and a cleaned environment:
 squad leads (`pm squad launch` also sets `PM_SQUAD=<name>`), `pm worker`
 runs (`PM_WORKER_TASK`) and the request assistant (`PM_REQUEST`). They are
@@ -83,6 +92,7 @@ handlers.
 | `pm worker launch`, `pm worker stop` | A | A | R | A | R | R |
 | `pm recover --apply` | A | A | R | A | R | R |
 | `pm route rule add`, `update`, `remove`, `move` (the routing rules: [routing.md](routing.md)) | A | A | R | R | R | R |
+| `pm pm set`; `pm prefs set\|unset` of a `hosts.*` or `launch.*` key (not PM-only commands: refused for every agent, the PM too) | A | R | R | R | R | R |
 | everything else (`pm status`, `pm task ...`, `pm route SLUG`, `pm route rule list`, `pm request result`, `pm recover`, `pm comment`, ...) | A | A | A | A | A | A |
 
 Where the list comes from (callers in the code, not the task's list):
@@ -131,7 +141,10 @@ replaced holder) only on a win.
 - **Demotion is visible.** The demoted session's row gets `demoted_at`;
   its next `pm` command, whatever it is, prints "this session is no longer
   the PM of P: <who> took the role at <time> (<why>)" on stderr, once, and
-  its PM-only commands are refused from then on.
+  its PM-only commands are refused from then on. When the demoted session
+  is of the preferred host (it was replaced while quiet), the notice says
+  so instead and that `pm pm claim` takes the role back; the skill then
+  claims (`how: preferred`) and carries on.
 - **A stale PM is never stripped eagerly.** A PM that runs no command for
   a while keeps the role until someone *else* claims after the window.
 - **The user** releases the role with `pm pm release` (any holder) and
@@ -243,8 +256,10 @@ workers running when this lands:
 
 - A Codex PM's sub-agents can't be tied to it (their thread ids are their
   own); they count as other Codex sessions.
-- An agent can still write the prefs directly (`pm prefs set
-  hosts.preferred_pm codex`); the skill tells the PM not to use `pm prefs`,
-  and `pm pm set` refuses agents.
+- `pm prefs set|unset` refuses agents the `hosts.*` keys (pointing at
+  `pm pm set`) and pm's launch claims, `launch.*`
+  (`pmtool/prefs_cli.py`, `AGENT_REFUSED`). The board's `PUT /api/prefs`
+  is the user's and isn't affected; an agent must not call the board's
+  API anyway (skills/pm/SKILL.md).
 - Several machines sharing one database are out of scope (one machine,
   docs/db-spike.md).
