@@ -7,7 +7,8 @@ from pmtool.routes import HTTPError, route
 from pmtool.routes.core import int_param, require_task
 from pmtool.routes.squads import squad_tasks
 
-EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels")
+EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels",
+                   "model", "size")
 CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
                  "sprint", "parent", "template")
 TASK_EVENTS_LIMIT = 20
@@ -99,8 +100,10 @@ def get_task(req):
 
 
 @route("POST", "tasks/<project>/<slug>", doc="""{status, priority, owner,
-       notes, sprint, labels}; ``sprint`` "" = no sprint, unknown/closed ->
-       400; ``labels`` a list of names (the whole new set; invalid -> 400);
+       notes, sprint, labels, model, size}; ``sprint`` "" = no sprint,
+       unknown/closed -> 400; ``labels`` a list of names (the whole new set;
+       invalid -> 400); ``model`` a registered, enabled model or "" (route
+       by the rules), ``size`` S, M, L or "" (``pmtool.routing``);
        a spike moved to done also saves its knowledge base page and the
        answer has ``kb_spike`` (as ``pm task move --json``)""")
 def edit_task(req):
@@ -256,7 +259,8 @@ def _create(req):
         t = db.add_task(conn, project, slug, f["title"], detail=f["detail"],
                         priority=f["priority"], owner=f["owner"],
                         labels=f["labels"], sprint=sprint,
-                        source="local-board", writer=text_mask.USER)
+                        source="local-board", writer=text_mask.USER,
+                        model=f.get("model"), size=f.get("size"))
     except ValueError as e:
         # A race with another writer (the slug was just taken).
         if "already exists" in str(e):

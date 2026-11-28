@@ -40,6 +40,7 @@ rc=0
     "api",
     "docs"
   ],
+  "model": null,
   "notes": "",
   "owner": "pm",
   "parent": null,
@@ -48,6 +49,11 @@ rc=0
   "project": "alpha",
   "rank": 3056.0,
   "related": [],
+  "route_warnings": [],
+  "routed_by": "squad",
+  "routed_model": "opus",
+  "routed_rule": null,
+  "routed_why": "squad web default",
   "run_summary": {
     "open": false,
     "rework": 0,
@@ -55,6 +61,7 @@ rc=0
     "total_seconds": 0
   },
   "runs": [],
+  "size": null,
   "slug": "t013",
   "sprint": "s2",
   "squad": "web",

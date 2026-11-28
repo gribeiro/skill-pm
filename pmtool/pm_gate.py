@@ -44,6 +44,9 @@ PM_ONLY = {
                                          None),
     "pmtool.worker_runtime.cmd_stop": (PM_OR_LEAD, "pm worker stop", None),
     "pmtool.cli.cmd_recover": (PM_OR_LEAD, "pm recover --apply", "apply"),
+    # Routing rules are project settings: the user or the PM.
+    "pmtool.route_cli.cmd_route": (PM, "pm route rule add/update/remove/"
+                                       "move", "rule_write"),
 }
 
 # Commands that never touch the database for the heartbeat: `pm home`

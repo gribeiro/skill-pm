@@ -89,6 +89,7 @@ TABLES = {
     "inbox_seen": {"project": PROJECT, "last_event_id": KEEP},
     "prefs": {"project": PROJECT},
     "requests": {"project": PROJECT, "session_id": KEEP},
+    "route_rules": {"project": PROJECT},
     "request_messages": {"request_id": KEEP},
     "models": {"model_id": KEEP},
     "sqlite_sequence": {},

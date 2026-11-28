@@ -78,7 +78,9 @@ class TestMigrationV10(unittest.TestCase):
                 self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))
                 after = [dict(r) for r in conn.execute(
                     "SELECT * FROM tasks ORDER BY id")]
-                self.assertEqual([{k: v for k, v in r.items() if k != "rank"}
+                # (v15's model and size aren't compared either.)
+                self.assertEqual([{k: v for k, v in r.items()
+                                   if k not in ("rank", "model", "size")}
                                   for r in after], before)
                 # Nothing moves: rank order is today's (priority, created).
                 self.assertEqual(order(conn, "legacy"), today)

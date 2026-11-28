@@ -20,7 +20,9 @@ markdown body::
 
 The front matter is strict ``key: value`` lines (no YAML): ``description``
 is required; ``title_prefix``, ``priority`` (P0-P2), ``owner`` (pm, worker,
-you) and ``labels`` (comma-separated) are optional. The body is the detail
+you), ``labels`` (comma-separated), ``size`` (S, M, L) and ``model`` (a
+registered model name, checked when a task is made from it; see
+:mod:`pmtool.routing`) are optional. The body is the detail
 skeleton: ``[[...]]`` marks a blank to fill in, and it must have a done
 definition (a "Done when" section).
 
@@ -45,7 +47,8 @@ BUILTIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 SUBDIR = os.path.join("templates", "tasks")
 PROJECT_SUBDIR = os.path.join(".pm", "templates", "tasks")
 ORIGINS = ("built-in", "user", "project")
-KEYS = ("description", "title_prefix", "priority", "owner", "labels")
+KEYS = ("description", "title_prefix", "priority", "owner", "labels",
+        "size", "model")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 MAX_BYTES = 64 * 1024
 
@@ -108,6 +111,14 @@ def parse(text, name, origin="user", path=None):
         labels = db.clean_labels(fields.get("labels") or "")
     except ValueError as e:
         fail("labels: %s" % e)
+    from pmtool import models, routing  # routing imports db
+    try:
+        size = routing.clean_size(fields.get("size") or None)
+        model = fields.get("model") or None
+        if model:
+            models.check_name(model)
+    except ValueError as e:
+        fail(str(e))
     if not body.strip():
         fail("the body (the detail skeleton after the front matter) is "
              "empty")
@@ -122,7 +133,8 @@ def parse(text, name, origin="user", path=None):
             "title_prefix": mask(fields.get("title_prefix", "")),
             "priority": fields.get("priority") or None,
             "owner": fields.get("owner") or None,
-            "labels": labels, "body": body + "\n",
+            "labels": labels, "size": size, "model": model,
+            "body": body + "\n",
             "headings": headings(body)}
 
 
@@ -302,7 +314,8 @@ def apply(tpl, title, detail="", priority=None, owner=None, labels=()):
       first blank section, the rest of the skeleton kept for the PM or the
       worker to fill in;
     * priority, owner: the given value, else the template's, else P1 / pm;
-    * labels: the template's plus the given ones.
+    * labels: the template's plus the given ones;
+    * size, model: the template's (the caller's flags win).
     """
     title = " ".join((title or "").split())
     prefix = tpl.get("title_prefix") or ""
@@ -317,7 +330,8 @@ def apply(tpl, title, detail="", priority=None, owner=None, labels=()):
             "priority": priority or tpl.get("priority") or "P1",
             "owner": owner or tpl.get("owner") or "pm",
             "labels": db.clean_labels(list(tpl.get("labels") or [])
-                                      + list(labels or []))}
+                                      + list(labels or [])),
+            "size": tpl.get("size"), "model": tpl.get("model")}
 
 
 # ---------------------------------------------------------------- lint

@@ -388,7 +388,12 @@ def cmd_launch(ctx, args):
     if t.get("owner") == "you":
         raise cli.PMError("task %s is owned by you (the user is holding it)"
                           % slug)
-    name = args.model or proj.get("worker_model") or "opus"
+    # The task's routed model (pmtool.routing) unless --model says another;
+    # the run records both.
+    from pmtool import runs_cli
+    routed, route_extra = runs_cli.routed_extra(ctx, t)
+    name = args.model or routed["model"] or proj.get("worker_model") or \
+        "opus"
     m = model_registry.get(ctx.conn, name)
     if not m["enabled"]:
         raise cli.PMError("model %r is disabled (pm model enable %s)"
@@ -453,6 +458,8 @@ def cmd_launch(ctx, args):
         argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, full,
                                    max_turns)
         info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
+                "routed_model": route_extra["routed_model"],
+                "routed_by": route_extra["routed_by"],
                 "argv": shown, "cwd": wt, "worktree": wt, "branch": branch,
                 "base": base, "brief_file": brief_file,
                 "transcript": transcript, "stdin": stdin, "env_set": env_set,
@@ -527,6 +534,7 @@ def cmd_launch(ctx, args):
         rec = {"runner": kind, "pid": pid, "transcript": transcript,
                "brief_file": brief_file, "worktree": wt, "format": fmt,
                "argv": shown, "env_set": env_set}
+        rec.update(route_extra)
         started = runs.start_run(
             ctx.conn, ctx.project, slug, model=m["name"],
             note=args.note or "pm worker launch (%s)" % kind,

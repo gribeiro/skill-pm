@@ -1,0 +1,38 @@
+/* Model routing (task-model-routing): the task sheet's Model section
+   (task-model.js) and the routing rules in Settings > Models
+   (settings-routing.js). Structural only: tokens from app.css. */
+/* contrast: warn on card text: a skipped rule or task model, on the sheet and in Settings */
+/* contrast: fg on card text: the routed model line */
+
+/* ---- the task sheet */
+.route-sec .route-row { flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; }
+.route-field { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
+.route-field select { min-height: 24px; max-width: 100%; }
+.route-sec p { margin: var(--space-1-5) 0 0; }
+.route-why { color: var(--fg); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.route-warn { color: var(--warn); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+
+/* ---- Settings > Models: routing rules */
+.route-rules { margin-top: var(--space-6); padding-top: var(--space-4); border-top: var(--border-width) solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.route-rules-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.route-rules .settings-intro { margin: 0; }
+.route-rule-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.route-rule { border: var(--border-width) solid var(--line); border-radius: var(--radius); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
+.route-rule.is-skipped .route-text { color: var(--muted); }
+.route-rule-head { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
+.route-num { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; flex: none; }
+.route-text { overflow-wrap: anywhere; min-width: 0; }
+.route-rule p { margin: 0; }
+.route-actions, .route-form-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-2); align-items: center; }
+.route-form-actions { justify-content: flex-end; }
+.route-empty { padding: var(--space-2) 0; }
+.route-default { margin: 0; }
+.route-rules > #route-add { align-self: flex-start; }
+.route-checks { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); align-items: center; min-width: 0; }
+.route-checks legend { padding: 0; margin-bottom: var(--space-1); font-weight: var(--weight-medium); width: 100%; }
+.route-check { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; }
+.route-form .settings-field input[type="text"], .route-form select { max-width: 100%; }
+
+@media (pointer: coarse) {
+  .route-field select, .route-check { min-height: 44px; }
+}

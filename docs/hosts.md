@@ -82,7 +82,8 @@ handlers.
 | `pm run start`, `pm run finish` | A | A | R | A | R | R |
 | `pm worker launch`, `pm worker stop` | A | A | R | A | R | R |
 | `pm recover --apply` | A | A | R | A | R | R |
-| everything else (`pm status`, `pm task ...`, `pm request result`, `pm recover`, `pm comment`, ...) | A | A | A | A | A | A |
+| `pm route rule add`, `update`, `remove`, `move` (the routing rules: [routing.md](routing.md)) | A | A | R | R | R | R |
+| everything else (`pm status`, `pm task ...`, `pm route SLUG`, `pm route rule list`, `pm request result`, `pm recover`, `pm comment`, ...) | A | A | A | A | A | A |
 
 Where the list comes from (callers in the code, not the task's list):
 the PM's steps in `skills/pm/SKILL.md`; the lead's rules there (it merges
