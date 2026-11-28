@@ -460,8 +460,8 @@ keeps what the table's "Simple view on" rows say; the search row keeps the
 search box, the count and Clear (an active filter stays in sight) and the
 button; main's column keeps the crumb, the sprint strip's head line and the
 lanes, not the needs-you strip, burn-up, sprint updates or the Activity
-rail. Two choices the PM made: a needs-you card keeps its 3 px `--you` left
-edge (the one signal Simple view keeps besides the priority). It is not an
+rail. Two choices the PM made: a needs-you card keeps its `--you` left
+edge (3 px; the one signal Simple view keeps besides the priority). It is not an
 owner stripe: `.card.you` marks every card that needs you (`needsYou()` in
 `state.js`: owner you, in Review, or blocked on you), so a card owned by
 you keeps it while its owner chip is hidden, and so does a card in Review
