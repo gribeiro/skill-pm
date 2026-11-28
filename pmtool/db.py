@@ -819,9 +819,16 @@ OPTIMIZE_ANALYSIS_LIMIT = 400  # rows ANALYZE samples per index
 def connect(path=None):
     """Open the store (default :func:`db_path`) and migrate it. WAL
     journal, ``synchronous = NORMAL`` (under WAL only), foreign keys on,
-    a busy timeout of :data:`BUSY_TIMEOUT_S`; a :class:`Connection`."""
-    from pmtool import home
+    a busy timeout of :data:`BUSY_TIMEOUT_S`; a :class:`Connection`.
+
+    Refused before anything is opened or created: the user's real
+    database from code that is not the installed app
+    (:mod:`pmtool.install_guard`), and a database ``pm home migrate``
+    moved away. A database newer than this code is refused by
+    :func:`migrate` (:class:`SchemaTooNew`)."""
+    from pmtool import home, install_guard
     p = pathlib.Path(path).expanduser() if path is not None else db_path()
+    install_guard.check(p)  # a checkout's code on the real data: refuse
     home.check_db_file(p)  # moved by `pm home migrate`: refuse it
     p.parent.mkdir(parents=True, exist_ok=True)
     if path is None:
@@ -835,7 +842,11 @@ def connect(path=None):
         # Safe with WAL: a power cut can lose the last commits, never
         # corrupt the file. Without WAL it keeps the default (FULL).
         conn.execute("PRAGMA synchronous = NORMAL")
-    migrate(conn)
+    try:
+        migrate(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
@@ -902,8 +913,13 @@ def migrate(conn):
     at once (the board server and a test, two ``pm`` commands) one applies
     each step and the others find it applied. Reading the version first
     and then running the step let two of them run the same ``ALTER
-    TABLE`` ("duplicate column name", "table ... already exists")."""
+    TABLE`` ("duplicate column name", "table ... already exists").
+
+    A database at a version this code doesn't know (newer than
+    ``len(MIGRATIONS)``: a newer pm upgraded it) raises
+    :class:`SchemaTooNew` instead of being used."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
+    _check_not_newer(conn, version)
     while version < len(MIGRATIONS):
         with write_tx(conn):
             version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -918,6 +934,29 @@ def migrate(conn):
             version += 1
             conn.execute("PRAGMA user_version = %d" % version)
     return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+class SchemaTooNew(ValueError):
+    """The database's schema is newer than this code knows."""
+
+
+def _check_not_newer(conn, version):
+    if version <= len(MIGRATIONS):
+        return
+    from pmtool import install_guard
+    name = "this database"
+    try:
+        row = conn.execute("PRAGMA database_list").fetchone()
+        if row is not None and row[2]:
+            name = row[2]
+    except sqlite3.Error:
+        pass
+    raise SchemaTooNew(
+        "%s is at schema version %d, newer than this pm knows (%d): a newer "
+        "pm upgraded it. This pm runs from %s; update it (git pull, or pm "
+        "merge in the installed checkout) or use the newer one. A board "
+        "started before the upgrade needs a restart"
+        % (name, version, len(MIGRATIONS), install_guard.running_checkout()))
 
 
 def _statements(script):
