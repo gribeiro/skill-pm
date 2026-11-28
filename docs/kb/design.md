@@ -365,6 +365,24 @@ didn't test it, and never compared it with retrieval (section 1). So:
   title word in a summary); then pages tagged `convention`,
   `conventions` or `project-wide` (`page`). Ties keep the most recently
   updated first. Removed entries never appear.
+- **Conventions get a share.** Ranked last, convention pages rarely fit
+  once the base had about 20 entries, so the safety page (never the real
+  database, board or Keychain) seldom reached a brief. When a brief
+  selects, `CONVENTION_SHARE` (15%) of its room goes first to the pages
+  tagged `convention`, `conventions` or `project-wide`, in order of
+  relevance: tagged `safety` first, then a tag of the reader's role
+  (`ROLE_TAGS`: `test` for a worker or QA, `merge` and `git` for a lead
+  or the PM), then the rank above. The share grows to fit the first of
+  them when that page is at most a third of the room (so the safety page
+  reaches a worker's brief whatever else matches; a lead's 8,000
+  characters leave about 4,000 of room, where it takes its turn). The
+  rest of the room is filled as above, conventions taking their places
+  in that same relevance order. Conventions that still don't fit are
+  named in a **"Conventions not included here"** line with their titles,
+  after the "left out" line: every selected brief at least names them.
+  On a copy of this project's base (the seed in `docs/kb/seed/` plus the
+  three spike pages, 19 entries) the safety page reached none of four
+  briefs (two tasks, worker and lead) before, and all four after.
 - **Whole entries or nothing.** Each entry goes in as `pm kb show`
   renders it (diagnosis or page, every attempt with rationale,
   prediction, outcomes and provenance, failed ones included), or is left

@@ -26,3 +26,6 @@
 - `pm stats` and the sprint retro read every task's runs in one query
   instead of two per task, and `/api/squads?sprint=` looks its sprint up
   once instead of three times.
+- Knowledge base briefs that must select give convention pages a share
+  of the room first (the safety page before the others, then those that
+  fit the reader's role), and name the ones left out with their titles.
