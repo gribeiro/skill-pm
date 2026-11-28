@@ -120,11 +120,19 @@ def manifest(css):
     if not m:
         return {}
     out = {}
+    base = None   # the fields' indent: the first line's
     for line in m.group(1).splitlines():
-        f = FIELD_RE.match(line)
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if base is None:
+            base = indent
+        # A line indented past the fields continues the previous value,
+        # even when it reads like a field ("https://...", "note: ...").
+        f = None if (out and indent > base) else FIELD_RE.match(line)
         if f:
             out[f.group(1)] = f.group(2)
-        elif line.strip() and out:
+        elif out:
             # A continuation line of the previous field.
             last = list(out)[-1]
             out[last] = (out[last] + " " + line.strip()).strip()

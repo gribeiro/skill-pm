@@ -219,6 +219,9 @@ class TestSimpleViewInChrome(unittest.TestCase):
         return self.b.js("document.documentElement.hasAttribute('data-simple')")
 
     def click(self, sel):
+        # In view first: the theme gallery put Settings > Board's switches
+        # below a 900 px window, where a click at the centre missed them.
+        self.b.js("document.querySelector(%r).scrollIntoView({block: 'center'}), 1" % sel)
         x, y = self.b.center(sel)
         self.b.click(x, y)
 

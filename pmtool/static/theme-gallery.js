@@ -22,10 +22,13 @@ import { endPreview, onPreview, previewTheme, previewed, themeInUse } from "/the
 var HOVER_MS = 450, FOCUS_MS = 300;   // how long a card is rested on before its preview
 var grid = null, status = null, cards = [], timer = null, hovered = null;
 
-// The credit without its URL ("Nord by Arctic Ice Studio"), else the author.
+// The credit's first clause, up to its first URL or "palette from ..."
+// ("Based on the Nord palette by Sven Greb (Arctic Ice Studio)"), else the
+// author. The card's title has the whole credit.
 function creditText(r) {
-  var c = String(r.credit || "").replace(/,?\s*(?:https?:\/\/|www\.)\S+/g, "").replace(/[\s,;:]+$/, "").trim();
-  return c || "By " + r.author;
+  var c = String(r.credit || "").split(/(?:https?:\/\/|www\.)/)[0]
+    .replace(/,\s*(?:palette|values|latin subset)\b[\s\S]*$/i, "").replace(/[\s,;:(]+$/, "").trim();
+  return c ? c.charAt(0).toUpperCase() + c.slice(1) : "By " + r.author;
 }
 
 function bar(cls) { return el("span", "tg-m-" + cls); }
@@ -54,13 +57,42 @@ function card(pri, mark) {
   return c;
 }
 
+// A theme's bundled fonts (r.fonts, the families of its @font-face rules)
+// are fetched only once its card is on screen: until then the card's stacks
+// skip them, showing the fallback the theme names next. Opening the gallery
+// no longer fetches every theme's font files.
+var seen = null;
+function onScreen() {
+  if (!seen) seen = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var full = e.target.tpFonts || {};
+      Object.keys(full).forEach(function (k) { e.target.style.setProperty("--tp-" + k, full[k]); });
+      seen.unobserve(e.target);
+    });
+  });
+  return seen;
+}
+
+function unbundled(stack, fams) {
+  var rest = stack.split(",").filter(function (f) { return fams.indexOf(f.trim().replace(/^["']|["']$/g, "")) < 0; });
+  return rest.join(",").trim() || stack;
+}
+
 // The theme's colours (both modes), fonts and corners, as --tp-* on the card.
 function paint(node, r) {
   var p = r.preview || {}, lt = p.light || {}, dk = p.dark || {}, style = p.style || {};
+  var fams = window.IntersectionObserver ? r.fonts || [] : [], full = {};
   Object.keys(lt).forEach(function (k) {
     node.style.setProperty("--tp-" + k, "light-dark(" + lt[k] + ", " + (dk[k] || lt[k]) + ")");
   });
-  Object.keys(style).forEach(function (k) { if (style[k]) node.style.setProperty("--tp-" + k, style[k]); });
+  Object.keys(style).forEach(function (k) {
+    var v = style[k];
+    if (!v) return;
+    if (fams.length && k.indexOf("font-") === 0 && unbundled(v, fams) !== v) { full[k] = v; v = unbundled(v, fams); }
+    node.style.setProperty("--tp-" + k, v);
+  });
+  if (Object.keys(full).length) { node.tpFonts = full; onScreen().observe(node); }
 }
 
 function build(r) {
@@ -181,6 +213,7 @@ function wire() {
 }
 
 function fill(list) {
+  if (seen) seen.disconnect();
   cards = list.map(build);
   grid.replaceChildren.apply(grid, cards);
   grid.setAttribute("aria-busy", "false");

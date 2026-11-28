@@ -2,8 +2,8 @@
 """Check one board theme against the theme contract (docs/design/themes.md).
 
 Usage:
-    scripts/theme_check.py ID [--no-browser] [--jobs N]
-    scripts/theme_check.py --all [--no-browser] [--jobs N]
+    scripts/theme_check.py ID [--no-browser] [--no-pages] [--jobs N]
+    scripts/theme_check.py --all [--no-browser] [--no-pages] [--jobs N]
 
 Runs, for ``pmtool/static/themes/<ID>.css`` (``default`` is app.css):
 
@@ -22,10 +22,12 @@ Set PM_SHOTS_DIR to keep the sweeps' screenshots. Standard library only.
 """
 
 import argparse
+import concurrent.futures
 import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -45,6 +47,17 @@ LAYOUT_SWEEPS = (
     "test_board_leftovers_5.TestSearchRowInChrome",
     "test_board_fixes_s12.TestSearchRowLongLabelInChrome",
     "test_leftovers_s13.TestSearchRowEveryFilterInChrome",
+    # Added after the themes were built (theme-shots-qa): Simple view, its
+    # Ask button, the phone row from 320 px with a plugin link, the
+    # pickers, and the Knowledge page.
+    "test_simple_view.TestSimpleViewInChrome",
+    "test_simple_ask.TestAskButtonInChrome",
+    "test_simple_ask.TestOneRowWithSimpleViewInChrome",
+    "test_board_fixes_s13.TestPickerScrollsInChrome",
+    "test_board_fixes_s13.TestPluginLinkPhoneInChrome",
+    "test_board_fixes_s13.TestGroupNamesInChrome",
+    "test_kb_board.TestKBPageInChrome",
+    "test_kb_board.TestKBEmptyInChrome",
 )
 
 
@@ -53,12 +66,30 @@ def run(cmd, env=None):
     return subprocess.run(cmd, cwd=str(ROOT), env=env).returncode
 
 
+def browser_checks(tid, pages=True):
+    """One theme's Chrome checks, its output captured: (theme, failed steps, log)."""
+    env = dict(os.environ, PM_THEME=tid, PM_BROWSER_TESTS="1")
+    out, failed = [], []
+    steps = [("layout sweeps", [sys.executable, "scripts/run_tests.py"] + list(LAYOUT_SWEEPS))]
+    if pages:
+        steps.append(("pages", [sys.executable, "scripts/theme_audit.py", "--theme", tid]))
+    for name, cmd in steps:
+        with tempfile.TemporaryFile("w+") as f:
+            code = subprocess.run(cmd, cwd=str(ROOT), env=env, stdout=f, stderr=subprocess.STDOUT).returncode
+            f.seek(0)
+            out.append("$ PM_THEME=%s %s\n%s" % (tid, " ".join(cmd[1:]), f.read()))
+        if code:
+            failed.append("%s: %s" % (tid, name))
+    return tid, failed, "\n".join(out)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("id", nargs="?", help="theme id (a file in pmtool/static/themes/, or default)")
     ap.add_argument("--all", action="store_true", help="every theme")
     ap.add_argument("--no-browser", action="store_true", help="skip the Chrome layout sweeps")
-    ap.add_argument("--jobs", type=int, default=2, help="parallel test processes (default 2)")
+    ap.add_argument("--no-pages", action="store_true", help="skip the rendered-page audit (scripts/theme_audit.py)")
+    ap.add_argument("--jobs", type=int, default=2, help="themes checked at once with --all (default 2)")
     args = ap.parse_args(argv)
     known = [themes.DEFAULT_ID] + themes.theme_ids()
     if args.all == bool(args.id):
@@ -80,10 +111,15 @@ def main(argv=None):
     if run(cmd):
         failed.append("contrast")
     if not args.no_browser:
-        env = dict(os.environ, PM_THEME="all" if args.all else args.id, PM_BROWSER_TESTS="1")
-        sweeps = ["test_theme_layout"] if args.all else list(LAYOUT_SWEEPS)
-        if run([sys.executable, "scripts/run_tests.py", "--jobs", str(args.jobs)] + sweeps, env):
-            failed.append("layout sweeps")
+        # Each theme in its own processes (the sweeps share no state, and
+        # one theme's Chrome checks are serial), --jobs themes at a time.
+        with concurrent.futures.ThreadPoolExecutor(max(1, args.jobs)) as pool:
+            futs = [pool.submit(browser_checks, tid, not args.no_pages) for tid in ids]
+            for fut in concurrent.futures.as_completed(futs):
+                tid, bad, log = fut.result()
+                print(log, flush=True)
+                print("theme %s: %s" % (tid, "FAILED (%s)" % ", ".join(bad) if bad else "ok"), flush=True)
+                failed += bad
     print("theme check: " + ("FAILED (%s)" % ", ".join(failed) if failed else "ok"))
     return 1 if failed else 0
 

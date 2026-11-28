@@ -4,7 +4,7 @@
    author: ServicePM
    licence: MIT
    credit: based on gruvbox by Pavel Pertsev (morhetz),
-     <https://github.com/morhetz/gruvbox>, palette from colors/gruvbox.vim
+     https://github.com/morhetz/gruvbox, palette from colors/gruvbox.vim
      (MIT/X11 per README and package.json, commit ef8864b, read 2026-11-27)
    description: Gruvbox's warm retro browns with a yellow accent; light and dark
      are the official versions (bright colours on dark, faded on light).
@@ -25,7 +25,9 @@
   --card: light-dark(#fbf1c7, #3c3836);
   --fg: light-dark(#3c3836, #ebdbb2);
   --muted: light-dark(#665c54, #c3b499);
-  --line: light-dark(#ccc0a2, #635a52);
+  /* Line dark is bg2 (#504945): the sprint bar's backlog track, which
+     review and in progress meet at 3:1 (#635a52 gave 2.9:1). */
+  --line: light-dark(#ccc0a2, #504945);
   --border: light-dark(#897a6b, #928374);
   --accent: light-dark(#885600, #fabd2f);
   --accent-fg: light-dark(#fbf1c7, #1d2021);

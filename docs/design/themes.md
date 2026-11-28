@@ -63,8 +63,9 @@ parallel and keeps the layout tests meaningful.
 
 ### The manifest
 
-`key: value` lines in the `/* theme ... */` comment; an indented line
-continues the previous value.
+`key: value` lines in the `/* theme ... */` comment; a line indented
+further than the fields continues the previous value, even when it starts
+with a word and a colon (a URL, "note: ..."), so write URLs bare.
 
 | Field | Required | What |
 |---|---|---|
@@ -227,11 +228,30 @@ It runs, in order:
    `tests/test_theme_layout.py` (no horizontal overflow on Board, Squads,
    Inbox, Insights, Triage and Settings at 390 to 1600 px, the header on one
    row from 641 px, 44 px header and card targets on touch screens, the
-   search row's line count), plus the existing header, search-row, tag and
-   phone sweeps listed in `LAYOUT_SWEEPS` in `scripts/theme_check.py`.
+   search row's line count), plus the existing header, search-row, tag,
+   phone, Simple view, Ask button, plugin-link and Knowledge page sweeps
+   listed in `LAYOUT_SWEEPS` in `scripts/theme_check.py`;
 
-`--no-browser` skips step 3; `--all` checks every theme;
-`PM_SHOTS_DIR=<dir>` keeps the screenshots. `PM_THEME=<id>` works with any
+4. `scripts/theme_audit.py --theme <id>`: the theme's real pages in both
+   modes (board, hover, task sheet, peek, bulk bar, command menu,
+   shortcuts, toast, Ask the PM, Simple view, each Settings section, Inbox,
+   Triage, Insights, Squads, the Knowledge page and an entry, a plugin
+   page), measured from computed styles: every visible text against the
+   background really behind it (4.5:1, large text 3:1, placeholders
+   4.5:1; disabled controls under 3:1 are warnings, as WCAG exempts them), the focus ring of each kind of
+   focusable drawn and 3:1 against its surroundings, chart marks and the
+   logo 3:1, pressed / selected / current states different from their
+   siblings. The contrast check reads token pairs; this reads what is on
+   screen, where tokens mix (a soft fill under translucent text, a hover
+   row, a state that two equal tokens would hide).
+
+`--no-browser` skips steps 3 and 4, `--no-pages` step 4; `--all` checks
+every theme, each in its own processes, `--jobs N` at a time (a theme's
+Chrome checks take about 15 minutes); `PM_SHOTS_DIR=<dir>` keeps the
+screenshots. To see every theme side by side: `scripts/board_shots.py
+--out <dir> --themes all` (each theme in both modes at 390 and 1440 px on
+the board, task sheet, Settings, Inbox and Insights, plus one contact
+sheet per page kind and size). `PM_THEME=<id>` works with any
 Chrome test that uses the page driver in `tests/test_board_leftovers_3.py`
 (`tests/theme_env.py` sets the pick before each page's first paint), so
 `PM_THEME=<id> PM_BROWSER_TESTS=1 python3 scripts/run_tests.py <module>`
@@ -290,7 +310,12 @@ save those bytes but needs the theme known before `<head>` is parsed (the
 server cannot know a per-device pick) or a script-inserted stylesheet,
 which risks a flash and makes every switch a fetch; not worth 50 KB on
 localhost. Fonts are declared by every theme but fetched only for the one
-in use.
+in use, and in the gallery only for the cards that have been on screen
+(`theme-gallery.js` leaves a bundled family out of a card's stack until
+the card scrolls into view). Measured opening Settings > Board with the
+cache off (median of 5): before, all 4 font files (108 KB) at every width,
+settled in 560-670 ms; after, none at 390 px (414 ms), one (39 KB) at 768
+and 1024 px (490-520 ms), two (73 KB) at 1440 px (590 ms).
 
 **Saving the pick** (like the mode): this device's pick in localStorage
 (`pm-theme-name`, written only by `theme.js`), and each pick also saved as

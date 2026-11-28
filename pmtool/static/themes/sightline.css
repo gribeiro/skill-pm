@@ -31,7 +31,9 @@
   --card: light-dark(#ffffff, #000000);
   --fg: light-dark(#000000, #ffffff);
   --muted: light-dark(#333333, #d6d6d6);
-  --line: light-dark(#adadad, #6e6e6e);
+  /* Line dark: the sprint bar's backlog track must set off in progress
+     at 3:1 (#6e6e6e gave 2.5:1); borders stay strong (--border). */
+  --line: light-dark(#adadad, #525252);
   --border: light-dark(#1a1a1a, #e0e0e0);
   /* Accent: deep green / bright mint, 7:1 as text. */
   --accent: light-dark(#004a23, #7dffaa);

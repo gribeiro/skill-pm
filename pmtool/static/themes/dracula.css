@@ -4,11 +4,12 @@
    author: ServicePM
    licence: MIT
    credit: based on the Dracula palette by Zeno Rocha and the Dracula Theme
-     contributors, <https://draculatheme.com/spec> (Dracula Classic and
+     contributors, https://draculatheme.com/spec (Dracula Classic and
      Alucard Classic, read 2026-11-27; MIT,
-     <https://github.com/dracula/dracula-theme> commit 8d33e54)
+     https://github.com/dracula/dracula-theme commit 8d33e54)
    description: Dracula's dark purple-grey with its purple accent and pink, cyan
-     and green statuses; light is the official Alucard Classic palette.
+     and green statuses; light is the official Alucard Classic palette, with
+     review a cooler pink so it stands apart from blocked.
 */
 :root[data-theme-name="dracula"] {
   /* Dark is Dracula Classic, light is the official Alucard Classic.
@@ -38,8 +39,11 @@
   --p1: light-dark(#7c6606, #f1fa8c);
   --p2: light-dark(#565035, #9caee4);
   --blocked: light-dark(#c33122, #ff817a);
-  --you: light-dark(#a3144d, #ff85ca);
-  --you-soft: light-dark(#f3e0e8, #533a53);
+  /* Review, light: Alucard's pink #a3144d sat next to blocked red on the
+     sprint bar (ΔE 20); a cooler magenta #a21f7a, nearer Dracula's own
+     pink hue, reads apart from it (ΔE over 25). */
+  --you: light-dark(#a21f7a, #ff85ca);
+  --you-soft: light-dark(#f5e1ee, #533a53);
   --error: light-dark(#c33122, #ff817a);
   --error-soft: light-dark(#f8e5e3, #53333c);
   --live: light-dark(#14710a, #50fa7b);

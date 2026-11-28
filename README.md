@@ -21,7 +21,7 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
   - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras (an Ask the PM button stays in the header); press it again to get the full board back.
-  - **Themes:** a gallery in Settings > Board of looks for the whole board, each in light and dark mode; rest on one to try it on the page before you pick it.
+  - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark, in the header) is separate: it picks the theme's light or dark version. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.

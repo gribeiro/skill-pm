@@ -5,8 +5,8 @@
    licence: none stated (colour values only)
    credit: based on the original Monokai colour scheme by Wimer Hazenberg
      (2006), values from the original Monokai.tmTheme as archived at
-     <https://web.archive.org/web/20071214014707/http://www.monokai.nl:80/blog/wp-content/asdev/Monokai.tmTheme>
-     (copy: <https://gist.github.com/ntwb/7316a3b610ede7e4fd51871fb00bf3f3>,
+     https://web.archive.org/web/20071214014707/http://www.monokai.nl:80/blog/wp-content/asdev/Monokai.tmTheme
+     (copy: https://gist.github.com/ntwb/7316a3b610ede7e4fd51871fb00bf3f3,
      read 2026-11-27); not Monokai Pro
    description: The original Monokai's olive-black with cyan, pink, orange and
      green; the light version is designed (Monokai has no official light
@@ -31,7 +31,9 @@
   --card: light-dark(#ffffff, #3e3d32);
   --fg: light-dark(#272822, #f8f8f2);
   --muted: light-dark(#6c6856, #b9b5a0);
-  --line: light-dark(#c1bfb7, #575446);
+  /* Line light is paler so the sprint bar's backlog track sets off
+     review and in progress at 3:1 (#c1bfb7 gave 2.7:1). */
+  --line: light-dark(#d8d6ce, #575446);
   --border: light-dark(#75715e, #8b8773);
   --accent: light-dark(#007282, #66d9ef);
   --accent-fg: light-dark(#ffffff, #1e1f1c);

@@ -4,6 +4,9 @@
 Usage:
     scripts/board_shots.py --out DIR [--tasks N | --db PATH]
                            [--path /squads ...] [--project NAME]
+    scripts/board_shots.py --out DIR --themes all|ID,ID [--pages P,P]
+                           [--no-sheets] [--sheet-format png|jpeg]
+    scripts/board_shots.py --out DIR --sheets-only [--sheet-format ...]
 
 By default it seeds a throwaway DB with demo data (``--tasks``, default 40);
 ``--db PATH`` instead copies that DB to a temp file and serves the copy, so
@@ -23,6 +26,21 @@ Chrome is looked up at ``$CHROME`` (if set, only there), then the standard
 macOS location, then ``google-chrome``/``chromium`` on PATH; when it is not
 found the script exits with code 2. Chrome, the server and all temp files are
 cleaned up on exit, including on errors and Ctrl-C.
+
+With ``--themes`` it shoots every listed theme (``all``: the default and
+every file in pmtool/static/themes/) in both modes at both sizes, one
+folder per theme, for the page kinds in ``--pages`` (default: board, the
+task sheet, Settings > Board, Inbox, Insights):
+
+    DIR/<theme>/<page>-desk-light.png ... <page>-phone-dark.png
+
+and then composes one contact sheet per page kind and size, every theme
+in light and dark side by side with its name, with the same headless
+Chrome (an HTML grid of the PNGs, screenshotted):
+
+    DIR/contact-<page>-desk.png  DIR/contact-<page>-phone.png
+
+``--sheets-only`` composes the sheets again from shots already in DIR.
 
 Standard library only. Not part of scripts/check.sh.
 """
@@ -581,6 +599,160 @@ def take_shots(cdp, base, paths, out, project=None, log=print):
     return written
 
 
+# ---------------------------------------------------------------- themes
+
+# Page kinds for --themes: name -> (path, what to do once it is rendered).
+def _open_sheet(cdp):
+    """Open the first card's task sheet, as a click on its title does."""
+    cdp.evaluate("document.querySelector('#board .card .card-title').click(), 1")
+    end = time.monotonic() + 10
+    while not cdp.evaluate("document.getElementById('detail').open"):
+        if time.monotonic() > end:
+            raise ShotError("the task sheet did not open")
+        time.sleep(0.05)
+    wait_rendered(cdp)
+
+
+THEME_PAGES = {
+    "board": ("/", None),
+    "sheet": ("/", _open_sheet),
+    "settings": ("/settings/board", None),
+    "inbox": ("/inbox", None),
+    "insights": ("/insights", None),
+}
+# This device's pick, set before each document's first paint (theme.js
+# reads it), like tests/theme_env.py; the theme comes from sessionStorage
+# so one injected script serves every theme.
+PICK_THEME_JS = ("try { var t = sessionStorage.getItem('shots-theme');"
+                 " if (t) localStorage.setItem('pm-theme-name', t); } catch (e) {}")
+
+
+def theme_list(spec):
+    """``all`` or ``id,id``: the theme ids to shoot, checked."""
+    from pmtool import themes
+    known = [themes.DEFAULT_ID] + themes.theme_ids()
+    if spec == "all":
+        return known
+    ids = [t.strip() for t in spec.split(",") if t.strip()]
+    bad = [t for t in ids if t not in known]
+    if bad or not ids:
+        raise ShotError("--themes: no theme %s (themes: %s)"
+                        % (", ".join(bad) or "given", ", ".join(known)))
+    return ids
+
+
+def take_theme_shots(cdp, base, out, theme_ids, pages, project=DEMO_PROJECT,
+                     log=print):
+    """Every theme x page x viewport x mode, into ``out/<theme>/``."""
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    cdp.call("Page.addScriptToEvaluateOnNewDocument", source=PICK_THEME_JS)
+    cdp.call("Page.navigate", url=base)
+    wait_rendered(cdp)
+    written = []
+    for tid in theme_ids:
+        folder = pathlib.Path(out) / tid
+        folder.mkdir(parents=True, exist_ok=True)
+        cdp.evaluate("sessionStorage.setItem('shots-theme', %s), 1" % json.dumps(tid))
+        for page in pages:
+            path, then = THEME_PAGES[page]
+            url = page_url(base, path, project)
+            for name, w, h, scale, mobile in VIEWPORTS:
+                cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
+                         deviceScaleFactor=scale, mobile=mobile)
+                cdp.call("Emulation.setTouchEmulationEnabled", enabled=mobile)
+                for mode in THEMES:
+                    cdp.call("Emulation.setEmulatedMedia", features=[
+                        {"name": "prefers-color-scheme", "value": mode}])
+                    cdp.call("Page.navigate", url=url)
+                    wait_rendered(cdp)
+                    got = cdp.evaluate("document.documentElement.getAttribute('data-theme-name') || 'default'")
+                    if got != tid:
+                        raise ShotError("%s: the page shows theme %s" % (tid, got))
+                    if then:
+                        then(cdp)
+                    data = cdp.call("Page.captureScreenshot", format="png",
+                                    fromSurface=True)["data"]
+                    dest = folder / ("%s-%s-%s.png" % (page, name, mode))
+                    dest.write_bytes(base64.b64decode(data))
+                    written.append(dest)
+        log("%s: %d shots in %s" % (tid, len(pages) * len(VIEWPORTS) * len(THEMES), folder))
+    return written
+
+
+def theme_names():
+    from pmtool import themes
+    out = {themes.DEFAULT_ID: themes.DEFAULT_MANIFEST["name"]}
+    for tid in themes.theme_ids():
+        out[tid] = themes.manifest(themes.read(tid)).get("name", tid)
+    return out
+
+
+def sheet_html(out, theme_ids, page, view, names):
+    """The contact sheet's page: a grid of ``out/<theme>/<page>-<view>-<mode>.png``
+    with each theme's name and mode. Returns (html, columns, width)."""
+    import html as h
+    cols, width = (4, 2400) if view == "desk" else (8, 2400)
+    cells = []
+    for tid in theme_ids:
+        for mode in THEMES:
+            img = pathlib.Path(out).resolve() / tid / ("%s-%s-%s.png" % (page, view, mode))
+            if not img.is_file():
+                continue
+            cells.append('<figure><img src="%s" alt=""><figcaption><b>%s</b> <span>%s</span>'
+                         '<i>%s</i></figcaption></figure>' % (
+                             img.as_uri(), h.escape(names.get(tid, tid)), h.escape(tid), mode))
+    title = "%s, %s: every theme in light and dark" % (page, "1440 x 900" if view == "desk" else "390 x 844")
+    page_html = ("<!doctype html><meta charset=utf-8><title>%s</title><style>"
+                 "body{margin:0;padding:24px;background:#1b1d21;color:#eef0f3;"
+                 "font:15px/1.4 system-ui,sans-serif}h1{font-size:24px;margin:0 0 16px;font-weight:600}"
+                 ".grid{display:grid;grid-template-columns:repeat(%d,1fr);gap:20px 14px}"
+                 "figure{margin:0}img{width:100%%;display:block;border-radius:4px;box-shadow:0 0 0 1px #3a3d44}"
+                 "figcaption{margin-top:6px}span{color:#9aa1ad;font:13px ui-monospace,monospace;margin-left:4px}"
+                 "i{float:right;font-style:normal;color:#9aa1ad;font-size:12px;text-transform:uppercase;"
+                 "letter-spacing:.08em}</style><h1>%s</h1><div class=grid>%s</div>"
+                 % (h.escape(title), cols, h.escape(title), "".join(cells)))
+    return page_html, cols, width, len(cells)
+
+
+def compose_sheets(cdp, out, theme_ids, pages, fmt="png", log=print):
+    """One contact sheet per page kind and size, from the shots in ``out``."""
+    names = theme_names()
+    written = []
+    cdp.call("Page.enable")
+    cdp.call("Emulation.setEmulatedMedia", features=[])
+    cdp.call("Emulation.setTouchEmulationEnabled", enabled=False)
+    for page in pages:
+        for view in [v[0] for v in VIEWPORTS]:
+            page_html, cols, width, n = sheet_html(out, theme_ids, page, view, names)
+            if not n:
+                continue
+            src = pathlib.Path(out) / (".contact-%s-%s.html" % (page, view))
+            src.write_text(page_html, encoding="utf-8")
+            cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=200,
+                     deviceScaleFactor=1, mobile=False)
+            cdp.call("Page.navigate", url=src.resolve().as_uri())
+            end = time.monotonic() + 30
+            while not cdp.evaluate("document.readyState === 'complete' && [...document.images].every(i => i.complete)"):
+                if time.monotonic() > end:
+                    raise ShotError("contact sheet %s: images did not load" % src)
+                time.sleep(0.1)
+            height = int(cdp.evaluate("document.documentElement.scrollHeight"))
+            cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=height,
+                     deviceScaleFactor=1, mobile=False)
+            time.sleep(0.3)
+            opts = {"format": fmt, "fromSurface": True}
+            if fmt == "jpeg":
+                opts["quality"] = 70
+            data = cdp.call("Page.captureScreenshot", **opts)["data"]
+            dest = pathlib.Path(out) / ("contact-%s-%s.%s" % (page, view, "jpg" if fmt == "jpeg" else "png"))
+            dest.write_bytes(base64.b64decode(data))
+            src.unlink()
+            log("%s  %dx%d  (%d shots)" % (dest, width, height, n))
+            written.append(dest)
+    return written
+
+
 # ---------------------------------------------------------------- main
 
 def parse_args(argv=None):
@@ -596,7 +768,22 @@ def parse_args(argv=None):
     ap.add_argument("--path", action="append", default=[], metavar="PATH",
                     help="also shoot this page, e.g. /squads (repeatable)")
     ap.add_argument("--project", help="project to show")
+    ap.add_argument("--themes", metavar="all|ID,ID",
+                    help="shoot these themes (one folder each) and compose contact sheets")
+    ap.add_argument("--pages", default=",".join(THEME_PAGES), metavar="P,P",
+                    help="with --themes: page kinds (%s)" % ", ".join(THEME_PAGES))
+    ap.add_argument("--no-sheets", action="store_true", help="with --themes: no contact sheets")
+    ap.add_argument("--sheets-only", action="store_true",
+                    help="compose the contact sheets from the theme shots already in --out")
+    ap.add_argument("--sheet-format", choices=("png", "jpeg"), default="png",
+                    help="contact sheet format (default png; jpeg is about a tenth the size)")
     args = ap.parse_args(argv)
+    args.pages = [p.strip() for p in args.pages.split(",") if p.strip()]
+    bad = [p for p in args.pages if p not in THEME_PAGES]
+    if bad:
+        ap.error("--pages: no page kind %s (kinds: %s)" % (", ".join(bad), ", ".join(THEME_PAGES)))
+    if (args.themes or args.sheets_only) and args.path:
+        ap.error("--path is for the plain shots, not --themes")
     if args.tasks < 1:
         ap.error("--tasks must be at least 1")
     for p in args.path:
@@ -617,6 +804,9 @@ def run(args):
     out = pathlib.Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     paths = ["/"] + [p for p in args.path if p != "/"]
+    theme_ids = None
+    if args.themes or args.sheets_only:
+        theme_ids = theme_list(args.themes or "all")
 
     from pmtool import server  # after sys.path is set up
 
@@ -634,6 +824,17 @@ def run(args):
                     raise ShotError("no project %r in the DB" % args.project)
             finally:
                 conn.close()
+
+        if args.sheets_only:
+            profile = pathlib.Path(tmp) / "chrome-profile"
+            profile.mkdir()
+            chrome = Chrome(chrome_bin, profile)
+            stack.callback(chrome.close)
+            chrome.wait_port()
+            ws = WebSocket(chrome.page_ws_url())
+            stack.callback(ws.close)
+            compose_sheets(CDP(ws), out, theme_ids, args.pages, args.sheet_format)
+            return 0
 
         srv = server.BoardServer("127.0.0.1", 0, db_path=db_file)
         srv.quiet = True
@@ -653,6 +854,13 @@ def run(args):
         chrome.wait_port()
         ws = WebSocket(chrome.page_ws_url())
         stack.callback(ws.close)
+        if theme_ids:
+            cdp = CDP(ws)
+            take_theme_shots(cdp, srv.url, out, theme_ids, args.pages,
+                             args.project or DEMO_PROJECT)
+            if not args.no_sheets:
+                compose_sheets(cdp, out, theme_ids, args.pages, args.sheet_format)
+            return 0
         take_shots(CDP(ws), srv.url, paths, out, args.project)
     return 0
 
