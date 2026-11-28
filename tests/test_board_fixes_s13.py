@@ -243,7 +243,7 @@ class TestPluginLinkPhoneStatic(unittest.TestCase):
         self.assertIn('var row = el("a", "plugin-nav-row");', pp)
         # The fit moved to nav-room.js (header-and-shortcut-help-leftovers).
         room = read("nav-room.js")
-        self.assertIn("if (!links.length || matches(PHONE_QUERY)) return;", room)
+        self.assertIn("if (matches(PHONE_QUERY)) {", room)
         self.assertIn("scrollWidth > screenWidth()", room)
         self.assertNotIn("scrollWidth > window.innerWidth", room)
         css = read("css/640-plugin-nav-phone.css")

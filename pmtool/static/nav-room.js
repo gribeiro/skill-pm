@@ -10,10 +10,10 @@
 // css/800-nav-room.css):
 //   labels    the Project label, "Show " and the live word (as below 1280 px)
 //   needs     Needs you as its icon and count (as below 1280 px)
+//   mode      the mode switch, last in the row (as below 1280 px with a
+//             mouse; Settings > Board and the command menu have it)
 //   words     the Inbox, Triage and Requests words (all three; as below 1440 px)
 //   activity  Activity as its icon (as from 641 to 1023 px)
-//   mode      the mode switch (as below 1280 px with a mouse; Settings >
-//             Board and the command menu have it)
 //   closed    Show closed (Settings > Board has it; the sprint strip's
 //             note says what it hides)
 //   pickers   the Project, Squad and Sprint pickers narrow (the row's last
@@ -32,7 +32,7 @@ import { feature } from "/core.js";
 import { PHONE_QUERY } from "/phone.js";
 
 export var DESKTOP_QUERY = "(min-width: 1024px)";
-export var STEPS = ["labels", "needs", "words", "activity", "mode", "closed", "pickers"];
+export var STEPS = ["labels", "needs", "mode", "words", "activity", "closed", "pickers"];
 var PICKERS = STEPS.indexOf("pickers") + 1;   // the level from which the pickers may narrow
 var SPARE = 16;           // px the row keeps free with the links
 var queued = false;
@@ -130,7 +130,13 @@ export function fitNav() {
   var links = Array.prototype.slice.call(b.querySelectorAll("nav.views > a[data-nav-fit]"));
   setLevel(b, 0);
   links.forEach(function (a) { a.classList.remove("plugin-nav-nofit"); a.classList.add("nav-nofit"); });
-  if (!links.length || matches(PHONE_QUERY)) return;   // never in a phone's row
+  if (!links.length) return;
+  if (matches(PHONE_QUERY)) {
+    // Never in a phone's row, but on its own page (a plugin's link is hidden
+    // there by css/640-plugin-nav-phone.css; Roadmap's stays, as Insights's).
+    links.forEach(function (a) { if (a.getAttribute("aria-current") === "page") a.classList.remove("nav-nofit"); });
+    return;
+  }
   var top = matches(DESKTOP_QUERY) ? STEPS.length : 0;
   var base = measure(b);
   if (base.over) return;

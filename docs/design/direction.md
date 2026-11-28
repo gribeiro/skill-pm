@@ -440,19 +440,21 @@ move. Where the row is full (the Board's, with its pickers and counts) the
 items after the spacer give way first, one step at a time and only as far
 as the links need. Each step is a look the header already has at a narrower
 width: the Project label, "Show " and the live word, then Needs you as its
-icon and count, then the Inbox, Triage and Requests words (all three), then
-Activity as its icon, then the mode switch, then Show closed (Settings >
-Board has both), and last the pickers narrowing to their 4.5rem floor. With
+icon and count, then the mode switch (last in the row), then the Inbox,
+Triage and Requests words (all three), then Activity as its icon, then Show
+closed (Settings > Board has it), and last the pickers narrowing to their 4.5rem floor. With
 the steps taken, nothing overflows, the row keeps its height and 16 px stay
 free (or the /squads summary keeps to two lines). This is measured after
 every render, resize and header change. Only when every step is taken is a
 link hidden, and then the command menu's "Go to TITLE" leads to its page.
 From 641 to 1023 px no step is taken, because the fold is the overflow.
-Measured with the widest counts, Knowledge alone needs every step but the
-pickers on the Board at 1024 px. A built-in view link added later (as a
-core view next to Board, like Board and Squads) is part of the row's base:
-measure the Board at 1024 px with the widest counts before adding one.
-Insights keeps its own rule above. A plugin
+The Roadmap link (after Board) carries `data-nav-fit` too, and so does
+any built-in view link added later. Measured with the widest counts, Roadmap
+and Knowledge together take every step on the Board at 1024 px, the pickers
+narrowing included (mouse and touch). At 1440 px with a mouse they take
+labels, Needs you and the mode switch, and from 1920 px no step. Measure the Board at
+1024 px with the widest counts before adding another view link. Insights
+keeps its own rule above. A plugin
 page hides the board's strip, lanes and filter row with one shared rule
 (`css/600-plugin-pages.css`).
 

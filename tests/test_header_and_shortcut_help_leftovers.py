@@ -26,11 +26,13 @@ WIDTHS = (1024, 1280, 1440, 1600, 1920)
 # Every view, and the header link that leads to it (None: by its address).
 VIEWS = (("/", "#nav-board"), ("/squads", "#nav-squads"), ("/insights", "#nav-insights"),
          ("/triage", ".triage-open"), ("/inbox", "#inbox-open"), ("/settings", "#settings-open"),
-         ("/kb", "a.plugin-nav"))
+         ("/kb", "a.plugin-nav"), ("/roadmap", "#nav-roadmap"))
 STATE = """(() => { const k = document.querySelector('header.top nav.views a.plugin-nav');
   const ins = document.getElementById('nav-insights'), bar = document.querySelector('header.top .bar');
   const shown = n => !!n && n.getClientRects().length > 0;
+  const rm = document.getElementById('nav-roadmap');
   return { kb: shown(k) ? Math.round(k.getBoundingClientRect().left) : null,
+           rm: shown(rm) ? Math.round(rm.getBoundingClientRect().left) : null,
            ins: shown(ins) ? Math.round(ins.getBoundingClientRect().width) : 0,
            h: Math.round(document.querySelector('header.top .bar').getBoundingClientRect().height),
            room: bar.getAttribute('data-room') || '' }; })()"""
@@ -42,7 +44,7 @@ class TestStatic(unittest.TestCase):
     def test_nav_room_module(self):
         js = read("nav-room.js")
         self.assertEqual(board_files.features()["nav-room"][:2], ("nav-room.js", 601))
-        self.assertIn('export var STEPS = ["labels", "needs", "words", "activity", "mode", "closed", "pickers"];', js)
+        self.assertIn('export var STEPS = ["labels", "needs", "mode", "words", "activity", "closed", "pickers"];', js)
         self.assertIn('export var DESKTOP_QUERY = "(min-width: 1024px)";', js)
         self.assertIn('querySelectorAll("nav.views > a[data-nav-fit]")', js)
         self.assertLessEqual(len(js.splitlines()), 400)
@@ -119,6 +121,7 @@ class _Sweep(unittest.TestCase):
                         self.simple(simple)
                         board = self.state(big)
                         self.assertIsNotNone(board["kb"], "Knowledge on the Board")
+                        self.assertIsNotNone(board["rm"], "Roadmap on the Board")
                         self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
                         if w == 1024 and big and not simple:
                             b.shot("nav-room-board-%s-1024-big" % ("touch" if touch else "mouse"))
@@ -135,6 +138,9 @@ class _Sweep(unittest.TestCase):
                             # link shows before it where it shows nowhere else.
                             shift = got["ins"] + 2 if got["ins"] and not board["ins"] else 0
                             self.assertIsNotNone(got["kb"], path)
+                            # Roadmap is right after Board: nothing before it moves.
+                            self.assertIsNotNone(got["rm"], path)
+                            self.assertLessEqual(abs(got["rm"] - board["rm"]), 2, (path, got, board))
                             self.assertLessEqual(abs(got["kb"] - shift - board["kb"]), 3, (path, got, board))
                             self.assertEqual(got["h"], board["h"], path)  # the header's height
                             self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False}, path)
@@ -150,20 +156,28 @@ class TestNavLinkEveryViewMouse(_Sweep):
 
     def test_steps_only_as_far_as_needed(self):
         b = self.b
-        # Room to spare: no step. A full row: the fewest steps, in order.
-        for w, big, room in ((1920, True, ""), (1279, False, ""), (1440, True, "labels needs"),
-                             (1280, True, "labels")):
-            with self.subTest(w=w, big=big):
+        # Room to spare: no step. A full row: the first steps, in order, and
+        # more of them on a narrower row (Roadmap and Knowledge, widest counts).
+        from_js = re.search(r"export var STEPS = (\[.*?\]);", read("nav-room.js")).group(1)
+        steps = [s.strip(' "') for s in from_js.strip("[]").split(",")]
+        taken = {}
+        for w in (1920, 1600, 1440, 1280, 1024):
+            with self.subTest(w=w):
                 b.size(w, 900)
                 b.open("/")
-                self.assertEqual(self.state(big)["room"], room)
+                room = self.state(True)["room"].split()
+                self.assertEqual(room, steps[:len(room)])
+                taken[w] = len(room)
+        self.assertEqual(taken[1920], 0)
+        self.assertEqual([taken[w] for w in (1920, 1600, 1440, 1280, 1024)],
+                         sorted(taken[w] for w in (1920, 1600, 1440, 1280, 1024)))
         # Off the Board there is room: nothing gives way.
         b.size(1024, 900)
         for path in ("/squads", "/settings", "/kb"):
             b.open(path)
             self.assertEqual(self.state(True)["room"], "", path)
         # Every accessible name stays while the words and labels are hidden.
-        b.size(1280, 900)
+        b.size(1024, 900)
         b.open("/")
         self.state(True)
         self.assertIn("Inbox", b.js("document.getElementById('inbox-open').textContent"))

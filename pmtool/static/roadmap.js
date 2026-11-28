@@ -4,7 +4,8 @@
 // remove and approve the goals; the PM creates sprints and tasks only for
 // the approved ones. This module:
 //   - registers the page and its ways in: a "Roadmap" link in the header's
-//     views after Board (where the row has room: css/800-roadmap.css), a
+//     views after Board (from 1024 px on every view, the row's later items
+//     giving way for it: nav-room.js; below, css/800-roadmap.css), a
 //     row in the phone's Filters disclosure, G then R, and "Go to Roadmap"
 //     and "Plan future sprints" in the command menu;
 //   - draws the page frame: the title, the counts, "Plan future sprints",
@@ -67,6 +68,7 @@ function build() {
   link.id = "nav-roadmap";
   link.dataset.route = "";
   link.title = "Roadmap: plan future sprints (G then R)";
+  link.dataset.navFit = "";   // the header's rule for view links (nav-room.js)
   link.setAttribute("aria-current", "false");
   var board = $("nav-board");
   if (board) board.after(link);
