@@ -366,7 +366,8 @@ below 1280 px the Project label, "Show ", the live word, the command button and 
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
 1599 px "Show closed" is "closed"; the /squads summary wraps onto two
-lines inside the row. A new header item must fit 1024 px on `/` with the needs, inbox and triage
+lines inside the row (two lines fit the controls' height, so the header
+keeps its height). A new header item must fit 1024 px on `/` with the needs, inbox and triage
 counts showing; measure, do not guess. Inbox (a tray with an arrow in),
 Triage (a check and a cross beside two lines) and Requests (a speech
 bubble with three dots) draw their icons from `header-icons.js`: one
@@ -430,11 +431,28 @@ itself (`css/540-insights.css`):
 | Simple view on, 641-1023 | mark, views, Filters, "Ask the PM" (with the Requests count; 641-767 its icon and count), "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
 | Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage; the floating Ask the PM button stays |
 
-A plugin's header link (`board.navLink`, `static/plugin-pages.js`) is a
-view link that never pushes the row onto a second line: it shows only
-where every other item keeps its size and row, nothing overflows and 16 px
-stay free with it, measured after every render and resize; elsewhere it is
-hidden and the command menu's "Go to TITLE" leads to its page. A plugin
+View links first. A plugin's header link (`board.navLink`,
+`static/plugin-pages.js`), or any view link with `data-nav-fit`, shows on
+every view in the same place from 1024 px, the Board included, and never
+pushes the row onto a second line (`static/nav-room.js`,
+`css/800-nav-room.css`). The views come right after the mark, so they do not
+move. Where the row is full (the Board's, with its pickers and counts) the
+items after the spacer give way first, one step at a time and only as far
+as the links need. Each step is a look the header already has at a narrower
+width: the Inbox, Triage and Requests words (all three), then the Project
+label, "Show " and the live word, then Needs you as its icon and count, then
+Activity as its icon, then the mode switch, then Show closed (Settings >
+Board has both), and last the pickers narrowing to their 4.5rem floor. With
+the steps taken, nothing overflows, the row keeps its height and 16 px stay
+free (or the /squads summary keeps to two lines). This is measured after
+every render, resize and header change. Only when every step is taken is a
+link hidden, and then the command menu's "Go to TITLE" leads to its page.
+From 641 to 1023 px no step is taken, because the fold is the overflow.
+Measured with the widest counts, Knowledge alone needs every step but the
+pickers on the Board at 1024 px. A built-in view link added later (as a
+core view next to Board, like Board and Squads) is part of the row's base:
+measure the Board at 1024 px with the widest counts before adding one.
+Insights keeps its own rule above. A plugin
 page hides the board's strip, lanes and filter row with one shared rule
 (`css/600-plugin-pages.css`).
 

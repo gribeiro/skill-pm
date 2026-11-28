@@ -43,9 +43,11 @@ class TestStatic(unittest.TestCase):
         self.assertRegex(html, r'title="Anywhere" -->\s*<dt><kbd>C</kbd>')
 
     def test_fit_treats_the_summary_as_the_rows_filler(self):
-        js = read("plugin-pages.js")
-        self.assertIn('c.matches("nav.views, .spacer, .summary")', js)
-        self.assertIn("lines: lines(bar)", js)
+        # Moved to nav-room.js (header-and-shortcut-help-leftovers): the
+        # summary is measured by its lines, not as a fixed-size item.
+        js = read("nav-room.js")
+        self.assertIn('var s = b.querySelector(":scope > .summary");', js)
+        self.assertIn("lines: lines(b)", js)
 
 
 def plain_key(b, k, mods=0):

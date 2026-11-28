@@ -1,0 +1,179 @@
+// PM local board: room for the header's view links (docs/design/
+// direction.md, Header, "View links first"). A link in the header's views
+// that carries data-nav-fit (every plugin's board.navLink, plugin-pages.js;
+// any later built-in view that should follow the same rule) shows on every
+// view, in the same place, from 1024 px: the views come right after the
+// mark, so nothing that gives way here moves them. Where the row is full
+// (the Board's, with its pickers and counts) the items after the spacer
+// give way first, one step at a time and only as far as the links need,
+// each step a state the header already has at a narrower width (STEPS,
+// css/800-nav-room.css):
+//   words     the Inbox, Triage and Requests words (all three; as below 1440 px)
+//   labels    the Project label, "Show " and the live word (as below 1280 px)
+//   needs     Needs you as its icon and count (as below 1280 px)
+//   activity  Activity as its icon (as from 641 to 1023 px)
+//   mode      the mode switch (as below 1280 px with a mouse; Settings >
+//             Board and the command menu have it)
+//   closed    Show closed (Settings > Board has it; the sprint strip's
+//             note says what it hides)
+//   pickers   the Project, Squad and Sprint pickers narrow (the row's last
+//             resort, down to 4.5rem; their lists show names in full); what
+//             they can still give counts as the room to spare
+// Only when every step is taken and a link still does not fit is it
+// hidden; the command menu's "Go to <title>" leads to its page. The row
+// stays one row and keeps its height; nothing overflows and 16 px stay
+// free (or the /squads summary keeps to two lines). From 641 to 1023 px
+// the fold is the header's overflow and no step is taken; on a phone the
+// links are rows of the Filters disclosure (css/640-plugin-nav-phone.css).
+// The current page's link is tried first, then the others in their order
+// in the views. Measured after every render, resize and header change;
+// the steps are taken and measured within one task, so nothing flickers.
+import { feature } from "/core.js";
+import { PHONE_QUERY } from "/phone.js";
+
+export var DESKTOP_QUERY = "(min-width: 1024px)";
+export var STEPS = ["words", "labels", "needs", "activity", "mode", "closed", "pickers"];
+var PICKERS = STEPS.indexOf("pickers") + 1;   // the level from which the pickers may narrow
+var SPARE = 16;           // px the row keeps free with the links
+var queued = false;
+
+function bar() { return document.querySelector("header.top .bar"); }
+
+function matches(q) { return !!(window.matchMedia && window.matchMedia(q).matches); }
+
+// The width the page must keep within: the layout viewport, not the page's
+// own width (on a phone's browser innerWidth grows with an overflowing row).
+function screenWidth() {
+  return Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth);
+}
+
+function spare(b) {
+  var s = b.querySelector(":scope > .spacer");
+  return s && getComputedStyle(s).display !== "none" ? s.getBoundingClientRect().width : null;
+}
+
+// The lines of /squads's summary, null when it isn't shown. It fills the row
+// instead of the spacer (css/010-header.css) and gives up room by wrapping:
+// a link may take its room while it keeps to two lines (or the lines it had).
+function lines(b) {
+  var s = b.querySelector(":scope > .summary");
+  if (!s || s.hidden || getComputedStyle(s).display === "none") return null;
+  var lh = parseFloat(getComputedStyle(s).lineHeight) || 16;
+  return Math.round(s.getBoundingClientRect().height / lh);
+}
+
+// The pickers' own widths (the select or its combobox, not the label's
+// word), and what they can still give: their widths above their floor.
+function pickers(b) {
+  var out = { w: [], give: 0 };
+  Array.prototype.forEach.call(b.querySelectorAll(":scope > label.filter:not(.closed-filter)"), function (l) {
+    var r = l.getBoundingClientRect(), w = 0;
+    if (r.width < 2) return;
+    Array.prototype.forEach.call(l.querySelectorAll(":scope > select, :scope > .combo"), function (c) {
+      w += c.getBoundingClientRect().width;
+    });
+    out.w.push(w);
+    out.give += Math.max(0, r.width - (parseFloat(getComputedStyle(l).minWidth) || r.width));
+  });
+  return out;
+}
+
+// The row's state: the vertical middle of each shown item (but the views,
+// whose width the links change), the views' top, the row's height, the
+// spare room, the summary's lines, the pickers' widths and the overflow.
+function measure(b) {
+  var views = b.querySelector("nav.views"), mids = new Map();
+  Array.prototype.forEach.call(b.children, function (c) {
+    if (c === views || c.hidden) return;
+    var r = c.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    var pos = getComputedStyle(c).position;
+    if (pos === "absolute" || pos === "fixed") return;   // popovers, visually hidden text
+    mids.set(c, (r.top + r.bottom) / 2);
+  });
+  var vr = views ? views.getBoundingClientRect() : null;
+  return { mids: mids, views: vr ? vr.top : null, mid: vr ? (vr.top + vr.bottom) / 2 : null,
+           height: b.getBoundingClientRect().height, spare: spare(b), lines: lines(b), pick: pickers(b),
+           over: document.documentElement.scrollWidth > screenWidth() };
+}
+
+function fits(base, now, level) {
+  if (now.over) return false;
+  if (base.views !== null && Math.abs(now.views - base.views) > 4) return false;
+  if (now.height > base.height + 0.5) return false;
+  var row = true;
+  now.mids.forEach(function (m, c) {
+    var was = base.mids.has(c) ? base.mids.get(c) : base.mid;
+    if (was !== null && Math.abs(m - was) > 4) row = false;
+  });
+  if (!row) return false;
+  if (now.pick.w.length !== base.pick.w.length) return false;
+  if (level < PICKERS) {
+    for (var i = 0; i < now.pick.w.length; i++) if (now.pick.w[i] < base.pick.w[i] - 0.5) return false;
+  }
+  if (now.lines !== null && base.lines !== null && now.lines > Math.max(2, base.lines)) return false;
+  if (now.spare === null || base.spare === null) return true;
+  // Once the pickers may narrow, what they can still give is room too.
+  return now.spare + (level >= PICKERS ? now.pick.give : 0) >= Math.min(SPARE, base.spare);
+}
+
+function setLevel(b, level) {
+  var v = STEPS.slice(0, level).join(" ");
+  if ((b.getAttribute("data-room") || "") === v) return;
+  if (v) b.setAttribute("data-room", v); else b.removeAttribute("data-room");
+}
+
+// Show every view link that fits, taking the fewest steps; layout reads only.
+export function fitNav() {
+  var b = bar();
+  if (!b) return;
+  var links = Array.prototype.slice.call(b.querySelectorAll("nav.views > a[data-nav-fit]"));
+  setLevel(b, 0);
+  links.forEach(function (a) { a.classList.remove("plugin-nav-nofit"); a.classList.add("nav-nofit"); });
+  if (!links.length || matches(PHONE_QUERY)) return;   // never in a phone's row
+  var top = matches(DESKTOP_QUERY) ? STEPS.length : 0;
+  var base = measure(b);
+  if (base.over) return;
+  var order = links.filter(function (a) { return a.getAttribute("aria-current") === "page"; })
+    .concat(links.filter(function (a) { return a.getAttribute("aria-current") !== "page"; }));
+  var level = 0;
+  order.forEach(function (a) {
+    a.classList.remove("nav-nofit");
+    if (!a.getClientRects().length) return;   // hidden by its own page's rules (Simple view, ...)
+    for (var l = level; l <= top; l++) {
+      setLevel(b, l);
+      if (fits(base, measure(b), l)) { level = l; return; }
+    }
+    a.classList.add("nav-nofit");
+    setLevel(b, level);
+  });
+}
+
+export function fitNavSoon() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(function () { queued = false; fitNav(); });
+}
+
+function bind() {
+  window.addEventListener("resize", fitNavSoon);
+  var head = document.querySelector("header.top");
+  if (head && window.MutationObserver) {
+    new MutationObserver(fitNavSoon).observe(head, { attributes: true, attributeFilter: ["class"] });
+    // A count or button that changes outside a board render (the Inbox,
+    // Triage and Requests counts) can take the links' room: fit again.
+    // fitNav() only sets the links' classes and the row's data-room, which
+    // this doesn't watch.
+    var b = head.querySelector(".bar");
+    if (b) new MutationObserver(fitNavSoon).observe(b, { subtree: true, childList: true, characterData: true,
+                                                        attributes: true, attributeFilter: ["hidden"] });
+  }
+  // Simple view and the theme change the row's items and fonts.
+  new MutationObserver(fitNavSoon).observe(document.documentElement, { attributes: true,
+                                                                       attributeFilter: ["data-simple", "data-theme-name"] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitNavSoon);
+}
+
+// Last after a render (renderOrder 995): every module has set its header
+// items by then (inbox.js's counts at 990).
+feature({ name: "nav-room", order: 601, renderOrder: 995, bind: bind, render: fitNav });

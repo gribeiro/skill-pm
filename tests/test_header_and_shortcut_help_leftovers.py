@@ -1,0 +1,374 @@
+"""Header and shortcuts-help leftovers (header-and-shortcut-help-leftovers):
+
+1. A plugin's header link (board.navLink; the built-in Knowledge one) shows
+   on every view, in the same place, from 1024 px: where the Board's row is
+   full, the row's later items give way first, step by step (nav-room.js
+   STEPS, css/800-nav-room.css), before a view link is hidden.
+2. /squads's summary wraps onto two lines inside the row without making
+   the header taller (it grew by 2 px in Simple view at 1024 px).
+3. The shortcuts help lists `/`, Shift+V, V and Ctrl/Cmd+B under "On the
+   board", where they work; every key under "Anywhere" works off the Board.
+
+Static checks always run; the Chrome checks need PM_BROWSER_TESTS=1 (and
+Chrome); PM_SHOTS_DIR=<dir> keeps their screenshots."""
+import re
+import time
+import unittest
+
+from tests import board_files
+from tests.test_ask_shortcut_every_view import plain_key
+from tests.test_board_leftovers_3 import BROWSER
+from tests.test_board_leftovers_4 import BIG_COUNTS, HEADER_ROWS, Browser
+
+read = board_files.read
+
+WIDTHS = (1024, 1280, 1440, 1600, 1920)
+# Every view, and the header link that leads to it (None: by its address).
+VIEWS = (("/", "#nav-board"), ("/squads", "#nav-squads"), ("/insights", "#nav-insights"),
+         ("/triage", ".triage-open"), ("/inbox", "#inbox-open"), ("/settings", "#settings-open"),
+         ("/kb", "a.plugin-nav"))
+STATE = """(() => { const k = document.querySelector('header.top nav.views a.plugin-nav');
+  const ins = document.getElementById('nav-insights'), bar = document.querySelector('header.top .bar');
+  const shown = n => !!n && n.getClientRects().length > 0;
+  return { kb: shown(k) ? Math.round(k.getBoundingClientRect().left) : null,
+           ins: shown(ins) ? Math.round(ins.getBoundingClientRect().width) : 0,
+           h: Math.round(document.querySelector('header.top .bar').getBoundingClientRect().height),
+           room: bar.getAttribute('data-room') || '' }; })()"""
+VISIBLE = "(n => !!n && n.getClientRects().length > 0)(document.querySelector(%r))"
+SIMPLE = "document.documentElement.hasAttribute('data-simple')"
+
+
+class TestStatic(unittest.TestCase):
+    def test_nav_room_module(self):
+        js = read("nav-room.js")
+        self.assertEqual(board_files.features()["nav-room"][:2], ("nav-room.js", 601))
+        self.assertIn('export var STEPS = ["words", "labels", "needs", "activity", "mode", "closed", "pickers"];', js)
+        self.assertIn('export var DESKTOP_QUERY = "(min-width: 1024px)";', js)
+        self.assertIn('querySelectorAll("nav.views > a[data-nav-fit]")', js)
+        self.assertLessEqual(len(js.splitlines()), 400)
+        pages = read("plugin-pages.js")
+        self.assertIn('a.dataset.navFit = "";', pages)
+        self.assertIn('import { fitNav, fitNavSoon } from "/nav-room.js";', pages)
+        self.assertNotIn("function fits(", pages)
+
+    def test_every_step_has_its_rule(self):
+        css = read("css/800-nav-room.css")
+        for step in ("words", "labels", "needs", "activity", "mode", "closed"):
+            self.assertIn('[data-room~="%s"]' % step, css)
+        self.assertIn("header.top .views a.nav-nofit { display: none; }", css)
+        self.assertIn("/css/800-nav-room.css", board_files.board_assets.stylesheets())
+
+    def test_summary_lines_fit_the_controls(self):
+        css = read("css/800-nav-room.css")
+        self.assertIn("header.top .bar > .summary { line-height: min(calc(var(--leading-tight) * 1em), "
+                      "calc(var(--control-h) / 2)); }", css)
+
+    def test_board_keys_are_under_on_the_board(self):
+        sections = {t: "\n".join(e) for _, t, e in board_files.board_assets.shortcut_sections()}
+        anywhere, board = sections["Anywhere"], sections["On the board"]
+        for key in ("<kbd>/</kbd>", "<kbd>Shift</kbd> + <kbd>V</kbd>", "<dt><kbd>V</kbd></dt>",
+                    "<kbd>Ctrl</kbd> + <kbd>B</kbd>"):
+            self.assertIn(key, board)
+            self.assertNotIn(key, anywhere)
+        self.assertIn("<dd>Clear the search box</dd>", board)
+        self.assertIn("<dd>Close a dialog or menu</dd>", anywhere)
+        order = [t for _, t, _ in board_files.board_assets.shortcut_sections()]
+        self.assertEqual(order[:3], ["Anywhere", "On the board", "On a card"])
+
+
+def key(b, k, code, vk, mods=0, text=None):
+    """A real key press through CDP (mods: 1 Alt, 2 Ctrl, 4 Cmd, 8 Shift)."""
+    for t in ("keyDown", "keyUp"):
+        params = dict(type=t, key=k, code=code, windowsVirtualKeyCode=vk, modifiers=mods)
+        if t == "keyDown" and text:
+            params["text"] = text
+        b.cdp.call("Input.dispatchKeyEvent", **params)
+
+
+class _Sweep(unittest.TestCase):
+    """The header on every view at every desktop width, for one pointer."""
+    touch = False
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=20)
+
+    def simple(self, on):
+        b = self.b
+        if bool(b.js(SIMPLE)) != on:
+            b.click(4, 880)
+            plain_key(b, "m")
+            b.wait(SIMPLE if on else "!" + SIMPLE, 5)
+            time.sleep(0.2)
+
+    def state(self, big):
+        b = self.b
+        if big:
+            b.js(BIG_COUNTS)
+        time.sleep(0.15)  # the fit runs on the next frame after a header change
+        return b.js(STATE)
+
+    def sweep(self):
+        b, touch = self.b, self.touch
+        for simple in (False, True):
+            for big in (False, True):
+                for w in WIDTHS:
+                    with self.subTest(simple=simple, big=big, w=w):
+                        b.size(w, 900, touch=touch)
+                        b.open("/")
+                        self.simple(simple)
+                        board = self.state(big)
+                        self.assertIsNotNone(board["kb"], "Knowledge on the Board")
+                        self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
+                        if w == 1024 and big and not simple:
+                            b.shot("nav-room-board-%s-1024-big" % ("touch" if touch else "mouse"))
+                        for path, sel in VIEWS[1:] + VIEWS[:1]:
+                            # Real mouse clicks on the header's links where they show.
+                            if b.js(VISIBLE % sel):
+                                b.click(*b.center(sel))
+                                b.wait("location.pathname === %r" % path, 5)
+                                time.sleep(0.5)
+                            else:
+                                b.open(path)
+                            got = self.state(big)
+                            # The same place on every view; on /insights the Insights
+                            # link shows before it where it shows nowhere else.
+                            shift = got["ins"] + 2 if got["ins"] and not board["ins"] else 0
+                            self.assertIsNotNone(got["kb"], path)
+                            self.assertLessEqual(abs(got["kb"] - shift - board["kb"]), 3, (path, got, board))
+                            self.assertEqual(got["h"], board["h"], path)  # the header's height
+                            self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False}, path)
+        self.simple(False)
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestNavLinkEveryViewMouse(_Sweep):
+    touch = False
+
+    def test_same_place_on_every_view(self):
+        self.sweep()
+
+    def test_steps_only_as_far_as_needed(self):
+        b = self.b
+        # Room to spare: no step. A full row: the fewest steps, in order.
+        for w, big, room in ((1920, True, ""), (1279, False, ""), (1440, True, "words"),
+                             (1280, True, "words labels")):
+            with self.subTest(w=w, big=big):
+                b.size(w, 900)
+                b.open("/")
+                self.assertEqual(self.state(big)["room"], room)
+        # Off the Board there is room: nothing gives way.
+        b.size(1024, 900)
+        for path in ("/squads", "/settings", "/kb"):
+            b.open(path)
+            self.assertEqual(self.state(True)["room"], "", path)
+        # Every accessible name stays while the words and labels are hidden.
+        b.size(1280, 900)
+        b.open("/")
+        self.state(True)
+        self.assertIn("Inbox", b.js("document.getElementById('inbox-open').textContent"))
+        self.assertIn("Needs you", b.js("document.getElementById('needs').textContent"))
+
+    def test_survives_a_poll(self):
+        from pmtool import comments, db
+        b = self.b
+        b.size(1024, 900)
+        b.open("/")
+        before = self.state(True)
+        self.assertIsNotNone(before["kb"])
+        conn = db.connect(b.db_path)
+        try:
+            slug = db.list_tasks(conn, "demo")[0]["slug"]
+            comments.add_comment(conn, "demo", slug, "A poll comes in.")
+        finally:
+            conn.close()
+        # Watch it through the re-render: the link never disappears.
+        seen = b.js("""new Promise(r => { const k = document.querySelector('a.plugin-nav'), out = [];
+          const t0 = performance.now(); (function f() { out.push(k.getClientRects().length > 0);
+            if (performance.now() - t0 < 4500) requestAnimationFrame(f); else r(out); })(); })""")
+        self.assertTrue(all(seen), "the link flickered")
+        b.js(BIG_COUNTS)
+        time.sleep(0.2)
+        self.assertEqual(b.js(STATE), before)
+        b.shot("nav-room-board-mouse-1024-after-poll")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestNavLinkEveryViewTouch(_Sweep):
+    touch = True
+
+    def test_same_place_on_every_view(self):
+        self.sweep()
+
+    def test_targets_stay_44(self):
+        b = self.b
+        for w in (1024, 1280):
+            b.size(w, 900, touch=True)
+            b.open("/")
+            self.state(True)
+            small = b.js("[...document.querySelectorAll('header.top .bar :is(button, a, select)')]"
+                         ".filter(n => n.offsetParent && n.getBoundingClientRect().width > 2"
+                         " && !n.closest('h1') && n.getBoundingClientRect().height < 43.5).map(n => n.id)")
+            self.assertEqual(small, [], w)
+
+    def test_phone_keeps_it_in_the_filters_row(self):
+        b = self.b
+        b.size(390, 844, touch=True)
+        for path in ("/", "/squads", "/kb"):
+            with self.subTest(path=path):
+                b.open(path)
+                self.assertFalse(b.js(VISIBLE % "header.top nav.views a.plugin-nav"))
+                b.click(*b.center("#filters-toggle"))
+                b.wait("document.querySelector('header.top').classList.contains('filters-open')", 5)
+                self.assertTrue(b.js(VISIBLE % "header.top a.plugin-nav-row"))
+                self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
+                if path == "/":
+                    b.shot("nav-room-phone-390-filters")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSquadsSummaryHeight(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=20)
+
+    def test_header_keeps_its_height(self):
+        b = self.b
+        for touch in (False, True):
+            for w in WIDTHS:
+                for simple in (False, True):
+                    with self.subTest(touch=touch, w=w, simple=simple):
+                        b.size(w, 900, touch=touch)
+                        b.open("/")
+                        if bool(b.js(SIMPLE)) != simple:
+                            b.click(4, 880)
+                            plain_key(b, "m")
+                            b.wait(SIMPLE if simple else "!" + SIMPLE, 5)
+                        h = b.js("document.querySelector('header.top .bar').getBoundingClientRect().height")
+                        b.click(*b.center("#nav-squads"))
+                        b.wait("location.pathname === '/squads'", 5)
+                        time.sleep(0.5)
+                        got = b.js("""(() => { const s = document.getElementById('summary');
+                          return { h: document.querySelector('header.top .bar').getBoundingClientRect().height,
+                                   lines: Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)) }; })()""")
+                        self.assertEqual(got["h"], h)
+                        self.assertLessEqual(got["lines"], 2)
+                        if w == 1024 and simple and not touch:
+                            self.assertEqual(got["lines"], 2)  # the case that grew the header
+                            b.shot("squads-simple-1024")
+        b.click(4, 880)
+        if b.js(SIMPLE):
+            plain_key(b, "m")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestShortcutsWhereTheyWork(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, n_tasks=12)
+
+    def setUp(self):
+        self.b.size(1280, 900)
+
+    def at(self, path):
+        b = self.b
+        b.open(path)
+        time.sleep(0.4)
+        b.click(4, 880)  # nothing focused
+        b.js("document.activeElement && document.activeElement.blur(), 1")
+
+    def board_keys(self):
+        """What each board-only key did: [/, Shift+V, V, Ctrl+B]."""
+        b, out = self.b, []
+        key(b, "/", "Slash", 191, text="/")
+        time.sleep(0.2)
+        out.append(b.js("document.activeElement.id === 'filter-q'"))
+        b.js("document.activeElement.blur(), 1")
+        key(b, "V", "KeyV", 86, mods=8, text="V")
+        time.sleep(0.3)
+        out.append(b.js("document.getElementById('display-btn').getAttribute('aria-expanded') === 'true'"))
+        b.key("Escape")
+        time.sleep(0.3)
+        b.click(4, 880)
+        key(b, "v", "KeyV", 86, text="v")
+        time.sleep(0.3)
+        out.append(b.js("document.getElementById('views-btn').getAttribute('aria-expanded') === 'true'"))
+        b.key("Escape")
+        time.sleep(0.3)
+        b.click(4, 880)
+        layout = "document.getElementById('board').getAttribute('data-layout') || ''"
+        was = b.js(layout)
+        key(b, "b", "KeyB", 66, mods=2)
+        time.sleep(0.4)
+        out.append(b.js(layout) != was)
+        if out[-1]:
+            key(b, "b", "KeyB", 66, mods=2)  # back to the board
+            b.wait(layout + " === %r" % was, 5)
+        return out
+
+    def test_board_keys_work_only_on_the_board(self):
+        self.at("/")
+        self.assertEqual(self.board_keys(), [True, True, True, True])
+        for path in ("/squads", "/insights", "/triage", "/inbox", "/settings", "/kb"):
+            with self.subTest(path=path):
+                self.at(path)
+                self.assertEqual(self.board_keys(), [False, False, False, False])
+                self.assertEqual(self.b.js("location.pathname"), path)
+
+    def test_anywhere_keys_work_off_the_board(self):
+        b = self.b
+        go = {"s": "/settings", "i": "/inbox", "t": "/triage", "n": "/insights", "k": "/kb"}
+        for path in ("/squads", "/settings", "/kb"):
+            with self.subTest(path=path):
+                # ? opens the help; Esc closes it.
+                self.at(path)
+                key(b, "?", "Slash", 191, mods=8, text="?")
+                b.wait("document.getElementById('shortcuts').open", 5)
+                b.key("Escape")
+                b.wait("!document.querySelector('dialog[open]')", 5)
+                time.sleep(0.3)
+                # Ctrl+K opens the command menu; again closes it.
+                key(b, "k", "KeyK", 75, mods=2)
+                b.wait("!!document.querySelector('dialog[open]')", 5)
+                key(b, "k", "KeyK", 75, mods=2)
+                b.wait("!document.querySelector('dialog[open]')", 5)
+                time.sleep(0.3)
+                # C asks the PM.
+                b.click(4, 880)
+                plain_key(b, "c")
+                b.wait("document.getElementById('ask').open", 5)
+                b.key("Escape")
+                b.wait("!document.querySelector('dialog[open]')", 5)
+                time.sleep(0.3)
+                # M turns Simple view on and off.
+                b.click(4, 880)
+                plain_key(b, "m")
+                b.wait(SIMPLE, 5)
+                plain_key(b, "m")
+                b.wait("!" + SIMPLE, 5)
+        # G then a letter goes to that page from off the Board.
+        for letter, dest in go.items():
+            with self.subTest(go=letter):
+                self.at("/squads" if dest != "/squads" else "/settings")
+                plain_key(b, "g")
+                plain_key(b, letter)
+                b.wait("location.pathname === %r" % dest, 5)
+
+    def test_help_shows_the_section(self):
+        b = self.b
+        self.at("/squads")
+        key(b, "?", "Slash", 191, mods=8, text="?")
+        b.wait("document.getElementById('shortcuts').open", 5)
+        time.sleep(0.4)
+        heads = b.js("[...document.querySelectorAll('#shortcuts h3')].map(h => h.textContent)")
+        self.assertEqual(heads[:3], ["Anywhere", "On the board", "On a card"])
+        board = b.js("""(() => { const h = [...document.querySelectorAll('#shortcuts h3')].find(h => h.textContent === 'On the board');
+          return h.nextElementSibling.textContent; })()""")
+        for word in ("Search tasks", "Display options", "Views:", "Switch between the board and the list"):
+            self.assertIn(word, board)
+        b.shot("shortcuts-help-on-the-board")
+        b.key("Escape")
+
+
+if __name__ == "__main__":
+    unittest.main()
