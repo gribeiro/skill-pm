@@ -395,6 +395,77 @@ class TestBackfilledSpike(SpikeCase):
                          ("unchanged", False, "db-postgres-spike"))
 
 
+class TestBoardMove(SpikeCase):
+    """A spike moved to Done on the board saves its page, as ``pm task move
+    SLUG done`` does: the task route and a drag to the Done lane."""
+
+    def setUp(self):
+        super().setUp()
+        import threading
+        from pmtool import server
+        from tests import server_threads
+        self.srv = server.BoardServer("127.0.0.1", 0, db_path=self.dbfile)
+        self.srv.quiet = True
+        self.srv.repo_hint = self.repo
+        requests = server_threads.track(self.srv)
+        t = threading.Thread(target=self.srv.serve_forever, args=(0.05,),
+                             daemon=True)
+        t.start()
+
+        def stop():
+            self.srv.shutdown()
+            self.srv.server_close()
+            t.join(5)
+            self.assertEqual(server_threads.join(requests), [])
+        self.addCleanup(stop)
+
+    def post(self, path, body, status=200):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=30)
+        self.addCleanup(c.close)
+        data = json.dumps(body).encode()
+        c.request("POST", path, body=data, headers={
+            "Host": "127.0.0.1:%d" % self.srv.port,
+            "Content-Type": "application/json",
+            "X-PM-Token": self.srv.write_token})
+        r = c.getresponse()
+        out = json.loads(r.read())
+        self.assertEqual(r.status, status, out)
+        return out
+
+    def test_task_route_saves_the_page(self):
+        self.spike()
+        t = self.post("/api/tasks/demo/att", {"status": "done"})
+        self.assertEqual(t["status"], "done")
+        self.assertEqual((t["kb_spike"]["action"], t["kb_spike"]["path"]),
+                         ("add", "docs/spikes/att.md"))
+        self.assertTrue(self.entry()["summary"].startswith("Decision:"))
+        # Not again for a task already done, nor for another field.
+        self.assertNotIn("kb_spike", self.post("/api/tasks/demo/att",
+                                               {"status": "done"}))
+        self.assertNotIn("kb_spike", self.post("/api/tasks/demo/att",
+                                               {"priority": "P1"}))
+
+    def test_drag_to_done_saves_the_page(self):
+        self.spike()
+        self.ok(*self.P, "task", "add", "plain", "Not a spike")
+        out = self.post("/api/tasks/demo/att/rank",
+                        {"top": True, "status": "done", "group": ["plain"]})
+        self.assertEqual([(r["task"], r["action"]) for r in out["kb_spike"]],
+                         [("att", "add")])
+        self.assertEqual(self.entry()["tags"], ["spike"])
+
+    def test_no_doc_warns_but_the_move_stands(self):
+        self.spike(doc=None)
+        t = self.post("/api/tasks/demo/att", {"status": "done"})
+        self.assertEqual(t["status"], "done")
+        self.assertTrue(t["kb_spike"]["warn"])
+        self.assertIn("pm kb spike att --from", t["kb_spike"]["text"])
+        # A non-spike task gets no key.
+        self.assertNotIn("kb_spike", self.post("/api/tasks/demo/flaky",
+                                               {"status": "done"}))
+
+
 class TestLongPages(SpikeCase):
     def long_doc(self, n):
         parts = ["# Spike: long\n\nDecision: do the long thing.\n"]

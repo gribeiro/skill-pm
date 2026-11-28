@@ -14,3 +14,6 @@
 - `pm kb spike --all` no longer warns that a spike with a linked page has
   none, and a path mentioned in passing in a spike's "Deliverable"
   section is no longer taken as its deliverable.
+- Moving a spike to Done on the board (the move menu or a drag to the Done
+  lane) now saves its knowledge base page, as `pm task move SLUG done`
+  does; the answer carries `kb_spike`.

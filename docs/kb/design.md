@@ -634,9 +634,10 @@ and pm does the rest at the two places a task finishes:
 - `pm task move SLUG done` reads it from the base branch, then from the
   task's branch (a spike whose doc was never merged).
 
-A board move to Done doesn't run it (the server's move route is shared
-code); the task's sheet then says the spike has no page yet and gives the
-command. Neither path blocks: when there is no deliverable line, no doc,
+A board move to Done does the same as `pm task move SLUG done`, after the
+move has succeeded (the task route, `POST /api/tasks/<project>/<slug>`,
+and a drag to the Done lane, `POST .../rank`; the answer carries
+`kb_spike` as the CLI's `--json` does). None of these paths blocks: when there is no deliverable line, no doc,
 no decision line, a doc over the page limit, or a slug taken by an entry
 that isn't this spike's page, the result is a `warning:` line with the
 exact command to add the page by hand, `pm kb spike SLUG --from FILE

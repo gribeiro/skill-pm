@@ -460,6 +460,45 @@ def after_finish(ctx, task, revs, data, lines):
     return res
 
 
+class _BoardCtx:
+    """What :func:`after_finish` needs of a CLI context, for the board."""
+
+    def __init__(self, conn, project, root):
+        self.conn, self.project, self._root = conn, project, root
+
+    def repo_root(self):
+        if not self._root:
+            raise ValueError("no repository found for project %r"
+                             % self.project)
+        return self._root
+
+
+def after_board_move(conn, project, task, was, repo_hint=None):
+    """For a board move (the task route, a drag to Done): when ``task``
+    (the moved task) is a spike that just became done (``was`` its status
+    before), save its page as ``pm task move SLUG done`` does and return
+    the result (what ``kb_spike`` holds in the answer), else None. Never
+    raises: the move has already succeeded."""
+    if was == "done" or (task or {}).get("status") != "done" or \
+            not is_spike(task):
+        return None
+    try:
+        from pmtool import gitlinks
+        try:
+            root = gitlinks.repo_for(conn, project, repo_hint)
+        except Exception:  # noqa: BLE001 - no repo: missing() says so
+            root = None
+        ctx = _BoardCtx(conn, project, root)
+        data = {}
+        after_finish(ctx, task, move_revs(ctx, task), data, [])
+        return data.get("kb_spike")
+    except Exception as e:  # noqa: BLE001 - reported, never fatal
+        return {"task": task["slug"], "action": "error", "warn": True,
+                "text": "knowledge base: couldn't save spike %s's page: %s. "
+                        "Add it by hand: %s" % (task["slug"], e,
+                                                hand_command(task["slug"]))}
+
+
 def move_revs(ctx, task):
     """Where ``pm task move SLUG done`` looks for the doc: the base branch,
     then the task's branch."""
