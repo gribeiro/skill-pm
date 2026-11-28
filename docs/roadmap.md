@@ -407,7 +407,7 @@ one new command (`pm roadmap propose`). No table or column changes: the
 run's bookkeeping lives in a state file, as the request assistant's does.
 
 Code: `pmtool/roadmap_run.py` (start, resume, liveness, failure),
-`pmtool/roadmap_run_cli.py` (`pm roadmap propose`),
+`pmtool/roadmap_propose.py` (`pm roadmap propose`),
 `pmtool/templates/roadmap_owner_prompt.md` (the prompt),
 `pmtool/routes/roadmap_run.py` (the route). Tests:
 `tests/test_roadmap_run.py`, with the fake `tests/fake_owner.py`.
@@ -516,3 +516,23 @@ sees it start and fail.
 State files: `<state>/roadmap/<project>.json` (runs, session, queued),
 `<state>/roadmap/<project>-<session>.jsonl` and `.err` (log and stderr),
 one `.exit.json` per run.
+
+`pm roadmap show` ends with one line about the run: `Product owner: not
+started (pm roadmap propose starts it)`, `Product owner: running since
+<time> (<activity>)` (plus `; your new message is next` when queued),
+`Product owner: done at <time> (pm roadmap propose MESSAGE answers it)` or
+`Product owner: failed: <error> (pm roadmap propose retries it)`.
+
+For board checks: `tests/fake_owner.py`, copied to `<tmp>/bin/claude` with
+`PM_CLAUDE_BIN` pointing at it, plays the owner without a model. A
+`[mode]` marker in the vision picks the scenario: none (two goals and a
+reply), `[ask]`, `[slow]` (`FAKE_OWNER_DELAY` seconds), `[hang]`,
+`[crash]`, `[silent]`, `[fixup]`, `[rogue]`.
+
+Not done: no route or command to stop a running owner (it ends on its own,
+at its turn cap, or when its process is killed: then it shows `failed`,
+reason `lost`, and can be retried).
+
+`pmtool/roadmap_propose.py` is not named `*_cli.py` on purpose: every
+`*_cli.py` is a top-level command plugin, and `propose` lives under `pm
+roadmap` (`roadmap_cli.register` adds it).

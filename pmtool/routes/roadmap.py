@@ -66,9 +66,15 @@ def _ids(body):
        position, title, goal, rationale, proposed_by, edited_by, state
        (proposed, approved, planned, removed), sprint, sprint_status,
        approved_at, planned_at, created, updated}], counts, created,
-       updated}``""")
+       updated, run}`` (``run``: the product owner run's state,
+       docs/roadmap.md section 12)""")
 def get_roadmap(req):
-    return rm.view(req.conn, _project(req))
+    from pmtool import roadmap_run
+    p = _project(req)
+    v = rm.view(req.conn, p)
+    v["run"] = roadmap_run.state(req.conn, p, hint=req.server.repo_hint,
+                                 db_path=req.server.db_path)
+    return v
 
 
 @route("PUT", "roadmap/<project>/vision", doc="""{vision}: set the vision

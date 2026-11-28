@@ -505,11 +505,13 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 | `pm roadmap item remove ID` / `pm roadmap item restore ID` | you: remove a proposed or approved goal (kept, shown as removed) / bring it back as proposed |
 | `pm roadmap item update ID [--title T] [--goal T] [--rationale T]` | change a goal: you (proposed or approved), the product owner run (proposed only) |
 | `pm roadmap planned ID --sprint NAME` | the PM: an approved goal became this sprint (PM-only; the sprint must exist and be open) |
+| `pm roadmap propose [MESSAGE] [--wait SECONDS]` | you: start the product owner run, resume it with your message (said first), or retry it after a failure; while it runs, a message queues its next turn (docs/roadmap.md, section 12) |
 | `pm roadmap say TEXT` | you or the product owner run: a message in the dialogue (`-` reads stdin) |
 | `pm roadmap show` | the vision, the dialogue, the pending questions and the goals in order with their state |
 | `pm roadmap vision TEXT` | you: set the vision (`""` clears it, `-` reads stdin) |
 
 - Who may do what comes from who runs the command, never from a flag: only you approve, unapprove, remove, restore, reorder, answer and write the vision; an agent session is refused. The product owner run may only say, ask, add goals and update proposed ones; outside `pm roadmap` it may only read (`pm status`, `pm task list|show`, `pm sprint list|show`, `pm kb search|show`, ...), so it never creates sprints or tasks (`pm_gate.OWNER_READS`). The PM may only mark approved goals planned; other agents read only.
+- The product owner run (`pm roadmap propose`, the board's `POST /api/roadmap/<project>/run`): a headless `claude -p` session started like the request assistant (same settings: `assistant.model`, `assistant.max_turns`, `assistant.budget_usd`, `assistant.enabled`; no cost cap by default), with `PM_ROADMAP=<project>`. Its prompt carries the vision, the dialogue, the goals, the sprints, recent done work, the open backlog, triage and the knowledge brief inside one reference-data fence. It proposes a goal per future sprint (each rationale starts `From your vision:` or `Suggestion:`) or asks questions, and always ends with `pm roadmap say` or `ask`. One run at a time (a launch claim); a failed run shows on the board and `propose` retries it in a new session. Event: `roadmap_run` (`action`: start, resume, retry, queued, failed). Code: `pmtool/roadmap_run.py`; prompt: `pmtool/templates/roadmap_owner_prompt.md`.
 - States: `proposed` -> `approved` -> `planned` (with the sprint's name), `unapprove` back to `proposed`, `removed` and `restore`. A planned goal can't be edited, unapproved or removed. Text is masked like task text. Events: `roadmap_vision`, `roadmap_message`, `roadmap_item` (`action`: add, update, move, remove, restore, approve, unapprove, planned).
 
 ### Models and API keys
@@ -796,6 +798,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `PUT /api/roadmap/<project>/vision` | `{vision}`: set the vision as you (`""` clears it); the roadmap |
 | `POST /api/roadmap/<project>/messages` / `POST /api/roadmap/<project>/answers` | your message in the dialogue (`{body}`) / your answers to the pending questions (`{answers: [{selected, other}]}`); 201 and `{message, roadmap}` |
 | `POST /api/roadmap/<project>/items` | `{title, goal?, rationale?, at?}`: propose a goal as you; 201 and `{item, roadmap}` |
+| `POST /api/roadmap/<project>/run` | `{}`, `{body}` or `{answers}`: start, resume (your message or answers first) or retry the product owner run; while it runs, a message queues its next turn and `{}` gets 409; 202 and `{run, roadmap}` (`run` is also in the `GET`; docs/roadmap.md section 12) |
 | `POST /api/roadmap/<project>/items/<id>` / `DELETE /api/roadmap/<project>/items/<id>` | change a goal's `title`, `goal`, `rationale` / remove it (kept as removed); `{item, roadmap}` |
 | `POST /api/roadmap/<project>/items/<id>/move` / `POST /api/roadmap/<project>/items/<id>/restore` | reorder a goal (`{to: N}` or `{by: -1\|1}`) / bring a removed one back as proposed; `{item, roadmap}` |
 | `POST /api/roadmap/<project>/approve` / `POST /api/roadmap/<project>/unapprove` | `{ids: [N, ...]}`: approve goals / take approvals back (all or none); `{items, roadmap}` |

@@ -12,6 +12,8 @@
     pm roadmap item remove ID | restore ID               (you)
     pm roadmap approve ID... | unapprove ID...           (you)
     pm roadmap planned ID --sprint NAME  (the PM; PM-only in pm_gate)
+    pm roadmap propose [MESSAGE]         (you: the product owner run;
+                                          pmtool.roadmap_propose)
 
 Who may run what comes from who the caller is (``roadmap.caller``), never
 from a flag. Every command takes ``--json``. Standard library only.
@@ -137,9 +139,14 @@ def _with(ctx, key, value, text):
 # ---------------------------------------------------------------- commands
 
 def cmd_show(ctx, args):
-    _who(ctx, "show")
+    by = _who(ctx, "show")
+    from pmtool import roadmap_propose, roadmap_run
     v = rm.view(ctx.conn, ctx.project)
-    return v, fmt_view(v)
+    # The product owner run's state (docs/roadmap.md, section 12); the run
+    # itself reads it without settling its own end.
+    v["run"] = roadmap_run.state(ctx.conn, ctx.project, hint=ctx.repo,
+                                 reconcile_first=by != rm.OWNER)
+    return v, fmt_view(v) + "\n" + roadmap_propose.fmt_run(v["run"])
 
 
 def cmd_vision(ctx, args):
@@ -316,3 +323,5 @@ def register(sub):
                          "the PM: an approved goal became this sprint")
     pl.add_argument("id")
     pl.add_argument("--sprint", required=True, metavar="NAME")
+    from pmtool import roadmap_propose
+    roadmap_propose.add_to(rsub)
