@@ -74,7 +74,17 @@
   --weight-semibold: 600;
   --weight-bold: 700;
   --tracking-tight: -0.01em;
-  --tracking-caps: 0.06em;  /* small uppercase section labels */
+  --tracking-caps: 0.06em;  /* kept for themes; no label is upper-cased since pass 2 */
+  /* Section labels (docs/design/pass-2.md): sentence case, no tracking.
+     A theme may set --label-caps to all-small-caps (with --label-tracking),
+     never uppercase: Chrome spells an upper-cased label out as its
+     accessible name ("NEEDS YOU"). */
+  --label-caps: normal;
+  --label-tracking: 0em;
+  /* Figures (counts, ages, stats, percentages): the body face with
+     tabular numbers. Mono is for what you would type or paste: slugs,
+     branches, commands, keys, model ids. */
+  --font-figures: var(--font-body);
 
   /* -- Space: a 4 px grid, with 2 and 6 px for insets inside small parts. */
   --space-0: 2px;
@@ -108,6 +118,11 @@
   --shadow-3: 0 2px 6px light-dark(rgb(22 30 25 / 0.08), rgb(0 0 0 / 0.4)), 0 12px 32px light-dark(rgb(22 30 25 / 0.16), rgb(0 0 0 / 0.5));
   --shadow-4: 0 4px 12px light-dark(rgb(22 30 25 / 0.1), rgb(0 0 0 / 0.4)), 0 24px 64px light-dark(rgb(22 30 25 / 0.22), rgb(0 0 0 / 0.6));
   --shadow: var(--shadow-1);
+  /* Elevation by what a thing is (pass 2): work items you can pick up
+     (board cards, roadmap goals) cast --shadow-1; panels that hold them or
+     report on them (strips, lists, the rail, squad cards, charts) lie flat
+     on the page, told apart by the --card surface and a --line edge. */
+  --shadow-panel: none;
   --sheet-shadow: -8px 0 32px light-dark(rgb(22 30 25 / 0.18), rgb(0 0 0 / 0.5));
   --backdrop: light-dark(rgb(20 26 22 / 0.34), rgb(0 0 0 / 0.55));
 

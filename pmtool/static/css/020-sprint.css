@@ -5,7 +5,7 @@
    outline); the stats and the retro are sub-sections under a --line rule
    with sentence-case labels, not another uppercase heading. The burn-up
    (the burnup plugin's burnup.css) is the last sub-section and spans the strip's width. */
-.sprint-strip { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.sprint-strip { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow-panel); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .sprint-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
 .sprint-head h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); margin: 0; overflow-wrap: anywhere; }
 /* contrast: muted on lane text: a planned or closed sprint's status badge */
@@ -13,17 +13,26 @@
 .sprint-status { align-self: center; display: inline-flex; align-items: center; padding: 1px var(--space-1-5); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 16px; text-transform: capitalize; letter-spacing: 0; color: var(--muted); background: var(--lane); border: 0; border-radius: var(--radius-sm); flex: none; }
 .sprint-status[data-status="active"] { color: var(--accent); background: var(--accent-soft); }
 .sprint-dates { font-size: var(--text-xs); color: var(--muted); }
-.sprint-count { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sprint-count { margin-left: auto; font-family: var(--font-figures); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #sprint-done { font-weight: var(--weight-semibold); }
 .sprint-count .muted { font-family: var(--font-body); font-size: var(--text-xs); }
 .sprint-goal { margin: 0; font-size: var(--text-sm); color: var(--muted); max-width: 80ch; overflow-wrap: anywhere; }
 .sprint-goal b { color: var(--fg); font-weight: var(--weight-semibold); }
 
-/* The bar: one track, segments in the status colours, a 2 px card-coloured
-   gap between them. */
-.sprint-bar { display: flex; height: 8px; margin-top: var(--space-1); border-radius: var(--radius-pill); background: var(--status-backlog); overflow: hidden; }
+/* The band (docs/design/pass-2.md, the pipeline): one track, segments in
+   the status colours with a 2 px card-coloured gap, in the lanes' order.
+   The track is the backlog, so the segments sit at the right end: work
+   enters on the left and Done fills in from the right, under "N/M done".
+   The DOM (and the bar's aria-label) keeps sprint.js's order; only the
+   picture follows the lanes. The legend follows the same order. */
+.sprint-bar { display: flex; justify-content: flex-end; height: 12px; margin-top: var(--space-1); border-radius: var(--radius-sm); background: var(--status-backlog); overflow: hidden; }
+.sprint-bar .seg.in_progress, .sprint-legend .key.in_progress { order: 1; }
+.sprint-bar .seg.review, .sprint-legend .key.review { order: 2; }
+.sprint-bar .seg.blocked, .sprint-legend .key.blocked { order: 3; }
+.sprint-bar .seg.done, .sprint-legend .key.done { order: 4; }
+.sprint-legend .key.backlog, .sprint-legend .key.carried { order: 0; }
 .sprint-bar .seg { height: 100%; min-width: 3px; }
-.sprint-bar .seg + .seg { border-left: 2px solid var(--card); }
+.sprint-bar .seg { border-left: 2px solid var(--card); }
 /* contrast: focus on card ui: --status-progress, sprint bar segment and key */
 /* contrast: you on card ui: --status-review, sprint bar segment and key */
 /* contrast: accent on card ui: --status-done, sprint bar segment and key */
@@ -43,7 +52,7 @@
 /* contrast: muted on card text: the legend, stat labels and their notes */
 .sprint-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .sprint-legend li { display: inline-flex; align-items: center; gap: var(--space-1-5); }
-.sprint-legend b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.sprint-legend b { font-family: var(--font-figures); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .sprint-legend .swatch { width: 8px; height: 8px; border-radius: var(--radius-xs); flex: none; }
 
 /* Stats and retro: one row under a rule, each a sentence-case label and
@@ -53,7 +62,7 @@
 .sprint-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); flex: 0 1 auto; min-width: 0; }
 .sprint-stats h3 { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: none; letter-spacing: 0; color: var(--fg); margin: 0; }
 .sprint-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
-.sprint-stat-list b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sprint-stat-list b { font-family: var(--font-figures); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* Burn-up (the burnup plugin's burnup.css has the graph itself, including
    the started and completed line colours a test pins): here only the

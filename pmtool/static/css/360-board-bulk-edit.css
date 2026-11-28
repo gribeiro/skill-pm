@@ -28,7 +28,7 @@
 
 /* The drag image: the card with a count chip. Rendered off screen for a moment. */
 .bulk-ghost { position: fixed; top: -1000px; left: -1000px; pointer-events: none; }
-.bulk-badge { position: absolute; top: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2)); min-width: 22px; height: 22px; padding: 0 var(--space-1-5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-2); font: var(--weight-semibold) var(--text-xs)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.bulk-badge { position: absolute; top: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2)); min-width: 22px; height: 22px; padding: 0 var(--space-1-5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-2); font: var(--weight-semibold) var(--text-xs)/1 var(--font-figures); font-variant-numeric: tabular-nums; }
 
 /* The bar, fixed at the bottom; the undo toast and the "new events" chip
    move above it, and the lanes get room to scroll their last card clear. */

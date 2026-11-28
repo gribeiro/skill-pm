@@ -128,6 +128,7 @@ and so may `--p2` and `--muted`, and `--p1` and `--warn`.
 | `--font-body` | system UI stack | a font stack ending in a generic family (`sans-serif`, `serif`, `monospace`, `system-ui`, `ui-sans-serif`, `ui-serif`, `ui-monospace`, `ui-rounded`, ...) |
 | `--font-mono` | ui-monospace stack | same; counts, ages and stats use it with `tabular-nums`, so keep it monospaced |
 | `--font-heading` | unset: headings inherit `--font-body` | same; applies to `h1`-`h3`: the brand name, lane, strip and sheet titles, section labels and card titles |
+| `--font-figures` | `--font-body` | same; counts, ages, stats and percentages, with `tabular-nums` (mono is kept for slugs, branches, commands and keys) |
 | `--radius-xs` | 2 px (legend swatches) | 0-4 px |
 | `--radius-sm` | 4 px (badges, menu rows, kbd) | 0-8 px |
 | `--radius-md` | 6 px (controls, cards; `--radius` aliases it) | 0-12 px |
@@ -145,7 +146,9 @@ and so may `--p2` and `--muted`, and `--p1` and `--warn`.
 | `--leading` | 1.45 | 1.3-1.6 |
 | `--leading-tight` | 1.25 | 1.15-1.35 |
 | `--tracking-tight` | -0.01em | -0.02em-0em |
-| `--tracking-caps` | 0.06em (small uppercase labels) | 0em-0.1em |
+| `--tracking-caps` | 0.06em (kept for themes; no label is upper-cased since [pass 2](pass-2.md)) | 0em-0.1em |
+| `--label-caps` | `normal`: section labels in sentence case | `normal` or `all-small-caps`; never uppercase (Chrome spells an upper-cased label out as its accessible name) |
+| `--label-tracking` | 0em (section labels) | 0em-0.1em; give small caps 0.04-0.08em |
 | `--weight-regular` `--weight-medium` `--weight-semibold` `--weight-bold` | 400 500 600 700 | 300-500, 400-600, 500-700, 600-800 |
 | `--shadow-1` `--shadow-2` `--shadow-3` `--shadow-4` | elevation 1-4 (direction.md, Elevation) | box-shadow lists whose colours use `light-dark()` (dark surfaces need deeper shadows), or `none` for a flat theme |
 | `--sheet-shadow` | the side sheet's shadow | same |

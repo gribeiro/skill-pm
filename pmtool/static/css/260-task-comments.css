@@ -14,7 +14,7 @@
 .thread .th-event { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: var(--space-0) var(--space-2); color: var(--muted); padding-left: var(--space-3); }
 .thread .th-event b { color: var(--fg); font-weight: var(--weight-semibold); }
 .thread .ev-text { overflow-wrap: anywhere; }
-.thread time { color: var(--muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.thread time { color: var(--muted); font-family: var(--font-figures); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .thread .th-event[data-tone="alert"] { border-left: 3px solid var(--error); padding-left: calc(var(--space-3) - 3px); color: var(--error); }
 .thread .th-empty { padding-left: var(--space-3); }
 
