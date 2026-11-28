@@ -108,11 +108,11 @@ def check(ctx, args, force=False, environ=None):
                       "request reply/ack/close, pm run start/finish, pm "
                       "worker launch/stop, pm recover --apply, pm squad "
                       "integrate)" % FORCE_FLAG)
-    if not hosts.active(environ):
-        return None
     actor = hosts.detect(environ)
     if actor["role"] == "user":
         return None  # the user is never recorded, never refused
+    if not hosts.active(environ):
+        return None
     try:
         return _check(ctx, args, rule, actor, force)
     except Refused:

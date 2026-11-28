@@ -1191,10 +1191,10 @@ def cmd_status(ctx, args):
 
 def _add_pm_role(ctx, data, exists, lines):
     """``pm_role`` (pmtool.hosts.status: who is the PM, the preferred
-    host, the connected sessions; None when hosts are off or the project
-    is new) and its line (docs/hosts.md)."""
+    host, the connected sessions) and its line (docs/hosts.md); left out
+    when hosts are off (a test or temp database) or the project is new,
+    so those outputs are as before."""
     from pmtool import hosts
-    data["pm_role"] = None
     if exists and hosts.active():
         try:
             data["pm_role"] = hosts.status(ctx.conn, ctx.project)
