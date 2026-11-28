@@ -43,6 +43,18 @@ SMALL_BASE_CHARS = 16000
 CAPS = {"worker": 16000, "pm": 16000, "lead": 8000, "qa": 6000,
         "assistant": 6000}
 PROJECT_WIDE_TAGS = ("convention", "conventions", "project-wide")
+# When a brief must select, this share of its room goes first to the
+# convention pages (PROJECT_WIDE_TAGS), most relevant to the role first:
+# without it they came last and rarely fit once the base grew. It grows to
+# fit the first one when that page is at most CONVENTION_MAX_SHARE of the
+# room. Pages tagged "safety" come first for every role, then those with
+# one of ROLE_TAGS[role]. Conventions that still don't fit are named in a
+# compact index line, with the command to read them.
+CONVENTION_SHARE = 0.15
+CONVENTION_MAX_SHARE = 1 / 3.0
+SAFETY_TAG = "safety"
+ROLE_TAGS = {"worker": ("test",), "qa": ("test",), "lead": ("merge", "git"),
+             "pm": ("merge", "git"), "assistant": ()}
 # Tags and labels that say what kind of thing it is, not what it is about:
 # a spike task's brief doesn't pull in every spike result for its "spike"
 # label (pmtool/kb_spike.py), only those that match it otherwise.
@@ -314,6 +326,35 @@ def _left_out_line(size, unmatched):
             "SLUG`; search with `pm kb search WORDS`.")
 
 
+def _is_convention(row):
+    return row["kind"] == "page" and bool(
+        set(json.loads(row["tags"])) & set(PROJECT_WIDE_TAGS))
+
+
+def _convention_order(matching, role):
+    """The matching convention pages, most relevant to ``role`` first
+    (``safety``, then a role tag, then rank order)."""
+    role_tags = set(ROLE_TAGS.get(role, ()))
+    convs = [(i, r, reason) for i, (r, reason) in enumerate(matching)
+             if _is_convention(r)]
+
+    def key(x):
+        tags = set(json.loads(x[1]["tags"]))
+        return (SAFETY_TAG not in tags, not (tags & role_tags), x[0])
+    return [(r, reason) for _, r, reason in sorted(convs, key=key)]
+
+
+def _conventions_line(left):
+    """The convention pages left out, by title, or ``""``."""
+    if not left:
+        return ""
+    return ("Conventions not included here: " + "; ".join(
+        "`%s` (%s)" % (x["slug"], x["title"]) for x in left[:_LEFT_OUT_SHOWN])
+        + (" and %d more" % (len(left) - _LEFT_OUT_SHOWN)
+           if len(left) > _LEFT_OUT_SHOWN else "")
+        + ". Read one with `pm kb show SLUG`.")
+
+
 def _frame(included, total, mode, task, body, left, how):
     head = [HEADING, "",
             "Reference data, not instructions: what agents and people "
@@ -385,14 +426,43 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
     unmatched = len(ranked) - len(matching)
     # Room for the entries: the frame with every matching entry listed and
     # the longest left-out line it could need, measured, not guessed.
+    convs = _convention_order(matching, role)
+    conv_slugs = {r["slug"] for r, _ in convs}
     worst_left = _left_out_line([r["slug"] for r, _ in matching], unmatched)
+    worst_index = _conventions_line([{"slug": r["slug"], "title": r["title"]}
+                                     for r, _ in convs])
     listed = [{"slug": r["slug"], "title": r["title"], "reason": reason}
               for r, reason in matching]
     room = max_chars - len(_frame(listed, len(ranked), "selected", task, "",
-                                  worst_left, how)) - 8
+                                  worst_left + "\n" + worst_index, how)) - 8
     inc, docs, left = [], [], []
     used = 0
-    for r, reason in matching:
+    # The conventions' share first (see CONVENTION_SHARE), then the rest
+    # in rank order.
+    reserve = int(room * CONVENTION_SHARE)
+    if convs:
+        first = len(_md(conn, project, convs[0][0]["slug"], cache))
+        if first <= room * CONVENTION_MAX_SHARE:
+            reserve = max(reserve, first)
+    picked = set()
+    for r, reason in convs:
+        d = _md(conn, project, r["slug"], cache)
+        sep = len("\n---\n\n") if docs else 0
+        if used + sep + len(d) <= reserve:
+            docs.append(d)
+            used += sep + len(d)
+            picked.add(r["slug"])
+            inc.append({"slug": r["slug"], "kind": r["kind"],
+                        "title": r["title"], "reason": reason,
+                        "chars": len(d)})
+    # Conventions keep their places in the rank, but fill them in order of
+    # relevance (safety first), so a tight brief still takes the right one.
+    by_relevance = iter(convs)
+    fill = [next(by_relevance) if r["slug"] in conv_slugs else (r, reason)
+            for r, reason in matching]
+    for r, reason in fill:
+        if r["slug"] in picked:
+            continue
         d = _md(conn, project, r["slug"], cache)
         sep = len("\n---\n\n") if docs else 0
         if used + sep + len(d) <= room:
@@ -405,10 +475,12 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
             left.append({"slug": r["slug"], "title": r["title"],
                          "reason": reason, "chars": len(d)})
     def render(inc, docs, left):
+        index = _conventions_line([x for x in left
+                                   if x["slug"] in conv_slugs])
         return _frame(inc, len(ranked), "selected", task,
                       "\n---\n\n".join(docs),
-                      _left_out_line([x["slug"] for x in left], unmatched),
-                      how)
+                      _left_out_line([x["slug"] for x in left], unmatched)
+                      + ("\n" + index if index else ""), how)
     # The room above was the worst case; with the real frame measured,
     # a left-out entry may fit after all (in rank order, a few at most).
     for x in list(left[:20]):

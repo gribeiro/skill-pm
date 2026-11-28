@@ -10,6 +10,7 @@ is, or its compacted copy (:mod:`pmtool.transcripts`); a ``transcript``
 in the ``run_start`` data counts too. Standard library only.
 """
 
+import json
 from datetime import datetime, timezone
 
 from pmtool import db, text_mask
@@ -90,6 +91,29 @@ def list_runs(conn, project, slug):
     ``transcript`` / ``archive`` are paths or None."""
     t = _task(conn, project, slug)
     return _pair(_run_events(conn, t["id"]))
+
+
+def runs_by_task(conn, project, task_ids=None):
+    """``{task_id: list_runs(...)}`` for every task of ``project`` with a
+    run (or only ``task_ids``), in one statement: what ``pm stats`` and
+    the sprint retro read, instead of :func:`list_runs` per task. A task
+    with no run is absent: use ``.get(tid, [])``."""
+    kinds = (START, FINISH, TRANSCRIPT)
+    rows = conn.execute(
+        "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?)"
+        " AND task_id IS NOT NULL ORDER BY id", (project,) + kinds)
+    by = {}
+    want = set(task_ids) if task_ids is not None else None
+    for r in rows.fetchall():
+        if want is not None and r["task_id"] not in want:
+            continue
+        d = dict(r)
+        try:
+            d["data"] = json.loads(d["data"]) if d["data"] else {}
+        except ValueError:
+            d["data"] = {"raw": d["data"]}
+        by.setdefault(d["task_id"], []).append(d)
+    return {tid: _pair(evs) for tid, evs in by.items()}
 
 
 def _summary(runs):

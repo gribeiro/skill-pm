@@ -561,7 +561,8 @@ class TestUndoPlanSprintStays(_tra.CLICase):
                 json.dumps({"goal": {"title": "Offline mode", "outline": ["Cache data"]}}))
         if self.conn().execute("SELECT 1 FROM sprints WHERE name = ?", (sprint,)).fetchone() is None:
             self.ok(*self.P, "sprint", "add", sprint)
-        self.ok(*self.P, "task", "add", "cache", "Do cache", "--sprint", sprint, "--label", "from-user")
+        self.ok(*self.P, "task", "add", "cache", "Do cache", "--sprint", sprint, "--label", "from-user",
+                "--request", str(rid))
         self.pj("request", "close", str(rid), "--status", "planned", "--sprint", sprint)
         return rid
 

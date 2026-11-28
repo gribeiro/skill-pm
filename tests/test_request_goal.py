@@ -55,8 +55,8 @@ class GoalCLI(CLICase):
         prev = None
         for slug in tasks:
             argv = [*self.P, "task", "add", slug, "Do " + slug, "--sprint",
-                    sprint, "--label", "from-user", "--detail",
-                    "Build it. Done when the test passes."]
+                    sprint, "--request", str(rid), "--label", "from-user",
+                    "--detail", "Build it. Done when the test passes."]
             if prev:
                 argv += ["--dep", prev]
             self.ok(*argv)
@@ -217,11 +217,11 @@ class GoalCLI(CLICase):
         rid = self.add("x", "--no-assistant")
         self.result(rid, {"goal": GOAL})
         self.ok(*self.P, "task", "add", "cache", "Cache", "--sprint", "Later",
-                "--label", "from-user")
+                "--label", "from-user", "--request", str(rid))
         self.ok(*self.P, "task", "add", "elsewhere", "Not in it")
         v = self.pj("request", "close", str(rid), "--status", "planned",
                     "--sprint", "Later")
-        # Only the sprint's tasks filed since the request.
+        # Only the sprint's tasks tied to the request.
         self.assertEqual(v["plan"]["task_slugs"], ["cache"])
         self.assertFalse(v["plan"]["new_sprint"])
         self.assertIn("existing", self.ok(*self.P, "request", "show",
@@ -366,7 +366,7 @@ class GoalWording(FeedTestCase):
             "picked this up yet" % rid), i["summary"])
         for s in ("cache", "queue"):
             db.add_task(self.conn, P, s, s, sprint="Offline mode",
-                        labels=["from-user"])
+                        labels=["from-user"], source="request:%d" % rid)
         plan = request_goal.record_plan(self.conn, P, rid, "Offline mode")
         rs.update_request(self.conn, P, rid, status="planned", via="close",
                           task_slugs=plan["tasks"],
@@ -475,7 +475,8 @@ class BoardAndSkill(unittest.TestCase):
                      skill.index("## 1. What to do")]
         for text in ("pm request show <id> --json", "pm request ack <id>",
                      'pm sprint add "<name>" --goal "<goal.title>"',
-                     '--sprint "<name>" --label from-user',
+                     '--sprint "<name>" --request <id> --label from-user',
+                     "never other tasks in the sprint",
                      "--dep <earlier-slug>",
                      "Don't start it ahead of the active sprint",
                      'pm request close <id> --status planned --sprint '
@@ -513,6 +514,7 @@ class GoalInChrome(unittest.TestCase):
                                 ("offline-queue", "Queue edits made offline")):
                 db.add_task(conn, "demo", slug, title, sprint="Offline mode",
                             labels=["from-user"],
+                            source="request:%d" % r["id"],
                             detail="Build it. Done when the test passes.")
             plan = request_goal.record_plan(conn, "demo", r["id"],
                                             "Offline mode")

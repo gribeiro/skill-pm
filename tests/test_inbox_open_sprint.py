@@ -20,7 +20,8 @@ def plan(conn, project, body="Make it work offline", sprint="Offline mode"):
     r = rs.add_request(conn, project, body)
     assistant.record_result(conn, project, r["id"], {"goal": GOAL})
     db.add_task(conn, project, "cache-" + str(r["id"]), "Cache data",
-                sprint=sprint, labels=["from-user"])
+                sprint=sprint, labels=["from-user"],
+                source="request:%d" % r["id"])
     p = request_goal.record_plan(conn, project, r["id"], sprint)
     rs.update_request(conn, project, r["id"], status="planned", via="close",
                       task_slugs=p["tasks"],

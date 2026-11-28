@@ -84,8 +84,18 @@ class TestParsing(SpikeCase):
         self.assertEqual(d(DETAIL), "docs/spikes/att.md")
         self.assertEqual(d("- **Deliverable:** `docs/x.md`, short"),
                          "docs/x.md")
-        self.assertEqual(d("## Deliverable\n\nA short doc at docs/y.md with"
-                           " options.\n\n## Done when\n\n- x"), "docs/y.md")
+        # The section fallback takes a path that starts a line, never one
+        # mentioned in the middle of a sentence.
+        self.assertIsNone(d("## Deliverable\n\nA short doc at docs/y.md with"
+                            " options.\n\n## Done when\n\n- x"))
+        for line, want in (("- docs/y.md: the write-up", "docs/y.md"),
+                           ("1. `docs/spikes/z.md`", "docs/spikes/z.md"),
+                           ("> **docs/q.md**", "docs/q.md"),
+                           ("docs/r.md, with the options", "docs/r.md")):
+            self.assertEqual(d("## Deliverables\n\nWrite it up.\n" + line +
+                               "\n\n## Done when\n\n- docs/no.md"), want)
+        self.assertIsNone(d("## Deliverable\n\nWrite it up.\n\n## Done "
+                            "when\n\n- docs/no.md"))
         self.assertIsNone(d("Deliverable: [[docs/spikes/NAME.md]]"))
         self.assertIsNone(d("Deliverable: ../../etc/x.md"))
         self.assertIsNone(d("Deliverable: /abs/x.md"))
@@ -122,6 +132,20 @@ class TestParsing(SpikeCase):
                 "Do it. Done when it works.")
         self.assertEqual(self.j(*self.P, "task", "lint", "plain")["tasks"][0]
                          ["problems"], [])
+        # Only the Deliverable line missing: the summary says that, not "a
+        # done definition or blanks".
+        self.ok(*self.P, "task", "add", "nodel", "No deliverable", "--label",
+                "spike", "--detail", "Answer it.\n\n## Done when\n\n- written")
+        rc, out, _ = self.run_pm(*self.P, "task", "lint", "nodel", "plain")
+        self.assertEqual(rc, 1)
+        self.assertEqual(out.splitlines()[-1],
+                         "1 of 2 tasks needs a 'Deliverable: path/to/doc.md' "
+                         "line (pm task update SLUG --detail ...)")
+        rc, out, _ = self.run_pm(*self.P, "task", "lint", "nodel", "raw")
+        self.assertEqual(out.splitlines()[-1],
+                         "2 of 2 tasks need a done definition or blanks filled"
+                         " in or a 'Deliverable: path/to/doc.md' line (pm task"
+                         " update SLUG --detail ...)")
 
 
 class TestMerge(SpikeCase):
@@ -332,6 +356,128 @@ class TestMoveAndBackfill(SpikeCase):
         self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
         self.spike()
         self.assertNotIn("kb_spike", self.merge())
+
+
+# An older spike's detail, as on the real board's db-postgres-spike: no
+# Deliverable line, and the Deliverable section names another spike's doc
+# in passing. Its page was saved by hand from the write-up and linked.
+OLD_DETAIL = """## Question
+
+Is SQLite good enough, or should we migrate to Postgres?
+
+## Deliverable
+
+A written recommendation committed on the branch, in the same shape as
+the attachments spike's write-up (docs/spikes/attachments.md): the
+decision first, then why, the options and the follow-up tasks.
+
+## Done when
+
+- The recommendation is merged."""
+
+
+class TestBackfilledSpike(SpikeCase):
+    def backfilled(self, detail):
+        self.ok(*self.P, "task", "add", "db-postgres-spike", "Spike: Postgres?",
+                "--label", "spike", "--detail", detail)
+        self.ok(*self.P, "task", "move", "db-postgres-spike", "done")
+        path = os.path.join(self.tmp, "db-spike.md")
+        with open(path, "w") as f:
+            f.write(DOC)
+        self.ok(*self.P, "kb", "spike", "db-postgres-spike", "--from", path)
+        e = self.entry("db-postgres-spike")
+        self.assertIn("spike", e["tags"])
+
+    def test_prose_mention_is_not_the_deliverable(self):
+        self.assertIsNone(kb_spike.deliverable(OLD_DETAIL))
+        self.backfilled(OLD_DETAIL)
+        rc, out, _ = self.run_pm(*self.P, "kb", "spike", "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("warning", out)
+        self.assertNotIn("attachments.md", out)
+        self.assertIn("spike db-postgres-spike has its page db-postgres-spike",
+                      out)
+
+    def test_linked_page_counts_when_the_deliverable_is_not_in_main(self):
+        self.backfilled("Deliverable: docs/db-spike.md\n\nDone when merged.")
+        rc, out, _ = self.run_pm(*self.P, "kb", "spike", "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("warning", out)
+        self.assertIn("its deliverable docs/db-spike.md isn't in main", out)
+        r = self.j(*self.P, "kb", "spike", "--all")["results"][0]
+        self.assertEqual((r["action"], r["warn"], r["entry"]),
+                         ("unchanged", False, "db-postgres-spike"))
+
+
+class TestBoardMove(SpikeCase):
+    """A spike moved to Done on the board saves its page, as ``pm task move
+    SLUG done`` does: the task route and a drag to the Done lane."""
+
+    def setUp(self):
+        super().setUp()
+        import threading
+        from pmtool import server
+        from tests import server_threads
+        self.srv = server.BoardServer("127.0.0.1", 0, db_path=self.dbfile)
+        self.srv.quiet = True
+        self.srv.repo_hint = self.repo
+        requests = server_threads.track(self.srv)
+        t = threading.Thread(target=self.srv.serve_forever, args=(0.05,),
+                             daemon=True)
+        t.start()
+
+        def stop():
+            self.srv.shutdown()
+            self.srv.server_close()
+            t.join(5)
+            self.assertEqual(server_threads.join(requests), [])
+        self.addCleanup(stop)
+
+    def post(self, path, body, status=200):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=30)
+        self.addCleanup(c.close)
+        data = json.dumps(body).encode()
+        c.request("POST", path, body=data, headers={
+            "Host": "127.0.0.1:%d" % self.srv.port,
+            "Content-Type": "application/json",
+            "X-PM-Token": self.srv.write_token})
+        r = c.getresponse()
+        out = json.loads(r.read())
+        self.assertEqual(r.status, status, out)
+        return out
+
+    def test_task_route_saves_the_page(self):
+        self.spike()
+        t = self.post("/api/tasks/demo/att", {"status": "done"})
+        self.assertEqual(t["status"], "done")
+        self.assertEqual((t["kb_spike"]["action"], t["kb_spike"]["path"]),
+                         ("add", "docs/spikes/att.md"))
+        self.assertTrue(self.entry()["summary"].startswith("Decision:"))
+        # Not again for a task already done, nor for another field.
+        self.assertNotIn("kb_spike", self.post("/api/tasks/demo/att",
+                                               {"status": "done"}))
+        self.assertNotIn("kb_spike", self.post("/api/tasks/demo/att",
+                                               {"priority": "P1"}))
+
+    def test_drag_to_done_saves_the_page(self):
+        self.spike()
+        self.ok(*self.P, "task", "add", "plain", "Not a spike")
+        out = self.post("/api/tasks/demo/att/rank",
+                        {"top": True, "status": "done", "group": ["plain"]})
+        self.assertEqual([(r["task"], r["action"]) for r in out["kb_spike"]],
+                         [("att", "add")])
+        self.assertEqual(self.entry()["tags"], ["spike"])
+
+    def test_no_doc_warns_but_the_move_stands(self):
+        self.spike(doc=None)
+        t = self.post("/api/tasks/demo/att", {"status": "done"})
+        self.assertEqual(t["status"], "done")
+        self.assertTrue(t["kb_spike"]["warn"])
+        self.assertIn("pm kb spike att --from", t["kb_spike"]["text"])
+        # A non-spike task gets no key.
+        self.assertNotIn("kb_spike", self.post("/api/tasks/demo/flaky",
+                                               {"status": "done"}))
 
 
 class TestLongPages(SpikeCase):

@@ -465,6 +465,8 @@ def board_rows(conn, project, sprint="*"):
     """
     with db.read_tx(conn):  # one snapshot for every row
         records = {s["name"]: s for s in list_squads(conn, project)}
+        # Looked up once; rollup and ready_tasks take it as is.
+        sprint = db.resolve_sprint(conn, project, sprint)
         scope = db.sprint_scope(conn, project, sprint)
         tasks = db.list_tasks(conn, project)
         rows = rollup(conn, project, sprint=sprint, ttl=LIVENESS_TTL,
