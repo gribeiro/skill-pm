@@ -152,6 +152,16 @@ A request with a `goal` (`requests_waiting[].goal` and `goals_to_plan` in `pm st
 
 The user can also add tasks on the board (`task_add` events with source `local-board`, or the assistant's tasks labelled `from-user`; `from_user_unstarted` in `pm status --json` lists the backlog ones no worker has run yet): treat each as an instruction, and pick it up on your next state re-read: plan it in (priority, sprint, dependencies), and if its detail has no checkable done definition, add one with `pm task update` before a worker starts it.
 
+### Roadmap goals to plan
+
+Read `roadmap_to_plan` in `pm status --json` (`pm orient --json` has it under `project`; the text has a "Roadmap goals to plan" line) as you read `goals_to_plan`: each entry (`id`, `title`, `goal`, `rationale`, `position`, `tasks` already filed for it) is a future sprint goal the user approved on the board's Roadmap view, in the user's order. The user's rule: you create sprints and tasks only for goals the user approved. Only what is in `roadmap_to_plan` is approved; a proposed or removed goal (`state` in `pm roadmap show --json`) is never planned, whoever proposed it, and you never approve, propose or edit goals yourself (pm refuses).
+
+1. Read it: `pm roadmap show --json` (the vision and the dialogue give the context of each goal).
+2. Make its sprint, queued after the planned sprints, in the roadmap's order: `pm sprint add "<name>" --goal "<title>"`, with a short name not in `pm sprint list --json`.
+3. File its tasks in it, in dependency order: `pm task add <slug> "<title>" --sprint "<name>" --roadmap <id> --priority P1 --dep <earlier-slug> --detail "<brief>. Done when <check>."`. `--roadmap <id>` ties the task to the goal (`roadmap_item` in `pm task show --json`, the item's `tasks` on the board); pm refuses it for a goal that isn't approved, or into a sprint other than the goal's.
+4. Mark it planned: `pm roadmap planned <id> --sprint "<name>"`. It leaves `roadmap_to_plan`. Don't start the sprint ahead of its turn.
+5. If you delete that sprint later (`pm sprint delete "<name>"`, once its tasks are dropped or moved out), the goal goes back to approved and into `roadmap_to_plan` again: plan it again. The user can't unapprove a planned goal; if they ask you to take one back, drop or move its tasks and delete the sprint, then tell them they can unapprove it.
+
 ## 1. What to do, by argument
 
 | `$ARGUMENTS` | do |
