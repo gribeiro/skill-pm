@@ -87,16 +87,25 @@ def _from_user(conn, project, hint, data):
 def _roadmap_to_plan(conn, project, hint, data):
     """Approved roadmap goals waiting on the PM: not acknowledged (``pm
     roadmap ack``), or acknowledged more than
-    :data:`pmtool.roadmap.ACK_FRESH_MINUTES` ago and still not planned. A
-    few statements. A freshly acknowledged goal drops out, or ``pm request
+    :data:`pmtool.roadmap.ACK_FRESH_MINUTES` ago and still not planned,
+    read from the database by every caller (``pm status`` passes its own
+    ``roadmap_to_plan``, read in the same command). One statement when no
+    goal is approved. A freshly acknowledged goal drops out, or ``pm request
     wait`` would return at once until it is planned."""
     from pmtool import roadmap_handoff
-    # Always read here, never another command's data: an acknowledgement
-    # goes stale with time, and the rule must be the same for every caller.
-    return [{k: g[k] for k in ("id", "title", "position", "approved_at",
-                               "pm_waiting", "pm_ack")}
-            for g in roadmap_handoff.unacknowledged(
-                request_waiting.roadmap_to_plan(conn, project))]
+    if data and isinstance(data.get("roadmap_to_plan"), list):
+        # pm status read it from the database a moment ago, in this same
+        # command (roadmap_handoff.to_plan, with pm_waiting).
+        items = data["roadmap_to_plan"]
+    elif conn.execute("SELECT 1 FROM roadmap_items WHERE project = ? AND"
+                      " state = 'approved' LIMIT 1",
+                      (project,)).fetchone() is None:
+        return []  # the usual case: one statement
+    else:
+        items = request_waiting.roadmap_to_plan(conn, project)
+    return [{k: g.get(k) for k in ("id", "title", "position", "approved_at",
+                                   "pm_waiting", "pm_ack")}
+            for g in roadmap_handoff.unacknowledged(items)]
 
 
 # (key, function(conn, project, hint, data) -> list), in report order.
