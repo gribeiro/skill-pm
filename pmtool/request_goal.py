@@ -51,11 +51,15 @@ TITLE_MAX, OUTCOME_MAX, ITEM_MAX = 120, 1000, 300
 OUTLINE_MOST, CONSTRAINTS_MOST = 15, 10
 REASON = "goal to plan as a sprint"
 WITHDRAWN = "the user withdrew the goal"
-NEXT = ("The PM plans it on its next check: a new sprint with its tasks, "
-        "queued after the active sprint unless you said it's urgent. It "
-        "replies here, and the sprint and its tasks show here once they're "
+# When the PM reads a request: it checks every couple of minutes while
+# a PM session runs (pm request wait, skills/pm/SKILL.md), and nothing reads
+# it while none runs. Every "when" the user is told uses these words.
+SOON = "within a few minutes while a PM session is running"
+NEXT = ("The PM replies here " + SOON + ", then plans it: a new sprint "
+        "with its tasks, queued after the active sprint unless you said "
+        "it's urgent. The sprint and its tasks show here once they're "
         "filed.")
-WITHDRAWN_NEXT = ("You withdrew it; the PM sees that on its next check and "
+WITHDRAWN_NEXT = ("You withdrew it; the PM sees that " + SOON + " and "
                   "plans nothing for it.")
 # Withdrawn before the PM said anything: closed, nothing waits on the PM.
 WITHDRAWN_CLOSED = ("You withdrew it before the PM planned it, so nothing "

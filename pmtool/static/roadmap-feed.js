@@ -19,12 +19,14 @@ eventKind("roadmap_message", { board: false, sentence: function (d) {
 
 var VERBS = {
   add: "proposed", update: "edited", move: "moved", remove: "removed", restore: "restored",
-  approve: "approved", unapprove: "took back the approval of", planned: "planned"
+  approve: "approved", unapprove: "took back the approval of", planned: "planned",
+  unplan: "put back to approved"
 };
 
 eventKind("roadmap_item", { board: false, sentence: function (d) {
   var text = who(d.by) + " " + (VERBS[d.action] || d.action) + " the roadmap goal “" + d.title + "”";
   if (d.action === "planned" && d.sprint) text += " as sprint " + d.sprint;
+  if (d.action === "unplan" && d.sprint) text += " (its sprint " + d.sprint + " was deleted)";
   if (d.action === "move" && d.to) text += " to place " + d.to;
   return [text];
 } });

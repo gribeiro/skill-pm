@@ -65,8 +65,9 @@ def _ids(body):
        questions (the round waiting on you, or null), items: [{id,
        position, title, goal, rationale, proposed_by, edited_by, state
        (proposed, approved, planned, removed), sprint, sprint_status,
-       approved_at, planned_at, created, updated}], counts, created,
-       updated}``""")
+       tasks (the slugs filed for it with pm task add --roadmap ID),
+       task_count, approved_at, planned_at, created, updated}], counts,
+       created, updated}``""")
 def get_roadmap(req):
     return rm.view(req.conn, _project(req))
 

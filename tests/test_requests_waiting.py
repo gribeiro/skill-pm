@@ -190,7 +190,7 @@ class InboxText(FeedTestCase):
 class BoardAndSkill(unittest.TestCase):
     def test_board_wording(self):
         # While it waits: its wait lines (request-wait.js, pinned in
-        # tests/test_request_wait.py); once replied: "The PM replied after
+        # tests/test_request_wait_board.py); once replied: "The PM replied after
         # N min" in the status and the rows.
         view = board_files.read("ask-view.js")
         self.assertIn('replied: "The PM replied"', view)

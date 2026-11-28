@@ -110,17 +110,17 @@ FAIL_SHORT = {"missing": "claude not found", "start": "couldn't start",
               "crash": "the assistant crashed",
               "turns": "turn limit reached", "budget": "budget cap reached",
               "malformed": "no usable answer", "lost": "the assistant stopped"}
-SAVED = ("Your request is saved for the PM as you wrote it; it picks it up "
-         "on its next check.")
+SAVED = ("Your request is saved for the PM as you wrote it; the PM picks "
+         "it up " + request_goal.SOON + ".")
 NEXT = {
-    "tasks": "The PM reviews the new tasks on its next check of the board "
-             "and plans them into a sprint; no work starts before that.",
-    "instructions": "The PM reads this as an instruction from you on its "
-                    "next check and replies here.",
-    "answer": "The PM sees it on its next check too. Ask something else "
-              "if you need more.",
+    "tasks": "The PM reviews the new tasks " + request_goal.SOON + " and "
+             "plans them into a sprint; no work starts before that.",
+    "instructions": "The PM reads this as an instruction from you "
+                    + request_goal.SOON + ", and replies here.",
+    "answer": "The PM sees it too, " + request_goal.SOON + ". Ask "
+              "something else if you need more.",
     "failed": SAVED + " Or retry the assistant.",
-    "sent": "The PM reads it on its next check and replies here.",
+    "sent": "The PM reads it " + request_goal.SOON + ", and replies here.",
     "goal": request_goal.NEXT,
     "waiting": "Answer the questions to continue; nothing reaches the PM "
                "until then.",
@@ -1157,8 +1157,9 @@ def waiting_views(conn, project, hint=None, db_path=None):
     """Every request waiting on the PM (oldest first, no limit), as views.
     Requests the assistant owns are read first, so a run that just ended
     is noticed (and may start waiting). The commands that show them
-    (``pm status``, ``pm orient``, ``pm request list --open``) all read
-    them here, so this is where the PM session's check is recorded
+    (``pm status``, ``pm orient``, ``pm request list --open``, and those
+    leading with ``needs_pm`` and ``pm request wait``, through
+    :func:`waiting_summary`) all read them here, so this is where the PM session's check is recorded
     (:func:`pmtool.request_waiting.note_pm_check`: only for the PM
     session, at most once a minute)."""
     for r in rs.list_requests(conn, project, "working"):

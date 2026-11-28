@@ -492,9 +492,18 @@ def cmd_task_add(ctx, args):
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
     # source "request:<id>": filed for a request (--request N, or by its
-    # assistant); pm request close N --sprint links those (request_goal)
+    # assistant); pm request close N --sprint links those (request_goal).
+    # source "roadmap:<id>": filed for an approved roadmap goal
+    # (--roadmap ID, pmtool.roadmap_handoff).
     from pmtool.request_goal import task_source
-    source = task_source(ctx.conn, ctx.project, args.request)
+    if args.roadmap is not None:
+        if args.request is not None:
+            raise ValueError("give --request or --roadmap, not both")
+        from pmtool import roadmap_handoff
+        source = roadmap_handoff.task_source(ctx.conn, ctx.project,
+                                             args.roadmap, sprint)
+    else:
+        source = task_source(ctx.conn, ctx.project, args.request)
     writer = text_mask.cli_writer()
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
@@ -557,7 +566,11 @@ def cmd_task_show(ctx, args):
         t, db.get_project(ctx.conn, ctx.project),
         db.status_history(ctx.conn, task_ids=[t["id"]]).get(t["id"], []))
     out.update(arch)
+    from pmtool import roadmap_handoff
+    out["roadmap_item"] = roadmap_handoff.task_link(ctx.conn, ctx.project, t)
     text = fmt_task_full(t)
+    if out["roadmap_item"]:
+        text += "\n" + roadmap_handoff.fmt_link(out["roadmap_item"])
     if arch["archived"]:
         text += ("\n  archived: done %s, over %d days ago (hidden from pm "
                  "status and the board's Done lane; nothing is deleted)"
@@ -705,6 +718,9 @@ def register_task(sub):
     a.add_argument("--parent", metavar="SLUG", help="make it a sub-task")
     a.add_argument("--request", metavar="N", help="filed for request N (a "
                    "goal the PM plans: pm request close N --sprint links it)")
+    a.add_argument("--roadmap", metavar="ID", help="filed for approved "
+                   "roadmap goal ID (pm roadmap planned ID --sprint NAME "
+                   "then marks the goal planned)")
     a.add_argument("--model", metavar="NAME",
                    help="run its worker on this registered model (overrides "
                         "the routing rules; see pm route)")
@@ -1248,6 +1264,8 @@ def cmd_status(ctx, args):
         lines.append(_fmt_requests_waiting(data["requests_waiting"]))
     if data["goals_to_plan"]:
         lines.append(_fmt_goals(data["goals_to_plan"]))
+    if data["roadmap_to_plan"]:
+        lines.append(_fmt_roadmap(data["roadmap_to_plan"]))
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
     _add_knowledge(ctx, data, data["exists"], lines)
@@ -1285,7 +1303,9 @@ def _add_requests_waiting(ctx, data, exists):
     """``requests_waiting`` (and its alias ``requests_waiting_on_pm``):
     requests from the board the PM hasn't replied to, whatever their
     status (pmtool.request_waiting); ``goals_to_plan``: goal requests not
-    planned into a sprint yet, acknowledged or not (pmtool.request_goal)."""
+    planned into a sprint yet, acknowledged or not (pmtool.request_goal);
+    ``roadmap_to_plan``: roadmap goals the user approved that the PM has
+    not planned yet, in order (pmtool.roadmap_handoff)."""
     w, fresh, goals = {"count": 0, "ids": [], "requests": []}, [], []
     if exists:
         from pmtool import assistant, request_waiting
@@ -1295,6 +1315,13 @@ def _add_requests_waiting(ctx, data, exists):
     data["requests_waiting"] = data["requests_waiting_on_pm"] = w
     data["from_user_unstarted"] = fresh
     data["goals_to_plan"] = goals
+    from pmtool import roadmap_handoff
+    roadmap_handoff.add_status(ctx.conn, ctx.project, data, exists)
+
+
+def _fmt_roadmap(items):
+    from pmtool import roadmap_handoff
+    return roadmap_handoff.fmt_line(items)
 
 
 def _fmt_goals(goals):
@@ -1396,6 +1423,8 @@ def cmd_orient(ctx, args):
                 data["project"]["requests_waiting"]))
         if data["project"]["goals_to_plan"]:
             lines.append(_fmt_goals(data["project"]["goals_to_plan"]))
+        if data["project"]["roadmap_to_plan"]:
+            lines.append(_fmt_roadmap(data["project"]["roadmap_to_plan"]))
         if data["project"]["from_user_unstarted"]:
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
@@ -2170,6 +2199,10 @@ def _main(argv, plugins=True):
     try:
         pm_gate.check(ctx, args, force=force_pm)
         data, text = args.func(ctx, args)
+        # What waits on the PM leads the commands it runs between steps.
+        from pmtool import needs_pm
+        data, text = needs_pm.decorate(ctx, args, data, text,
+                                       pm_gate.handler_name(args.func))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
         return _fail(_err_text(e), ctx.json)

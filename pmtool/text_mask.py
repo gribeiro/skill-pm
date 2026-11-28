@@ -172,6 +172,7 @@ WRITERS = {
     "pmtool.roadmap.approve": "no free text",
     "pmtool.roadmap.unapprove": "no free text",
     "pmtool.roadmap.mark_planned": "no free text (a sprint that exists)",
+    "pmtool.roadmap.unplan_sprint": "no free text (a sprint being deleted)",
     "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
                                "squads and a model name: identifiers, "
                                "refused)",

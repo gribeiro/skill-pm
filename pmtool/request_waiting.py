@@ -283,3 +283,14 @@ def unstarted_from_user(conn, project):
         out.append({"slug": t["slug"], "title": t["title"],
                     "sprint": t["sprint"], "priority": t["priority"]})
     return out
+
+
+def roadmap_to_plan(conn, project):
+    """The roadmap goals the user approved that the PM has not planned yet
+    (``roadmap_to_plan`` in ``pm status --json``;
+    :func:`pmtool.roadmap_handoff.to_plan`): they wait on the PM as goal
+    requests do, so a count of what waits on the PM adds ``len()`` of
+    this."""
+    from pmtool import roadmap_handoff
+    require_project(conn, project)
+    return roadmap_handoff.to_plan(conn, project)
