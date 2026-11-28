@@ -4,10 +4,12 @@
 // or the shared default; this module saves each pick as the global pref
 // "board.theme-name" (prefs.js), follows that pref when it changes
 // elsewhere, lists the themes (GET /api/themes, one per file in
-// static/themes/) and adds a "Use the <name> theme" command per theme.
-// The theme picker builds on the exports:
+// static/themes/). The gallery (theme-gallery.js, Settings > Board) and
+// the command menu's "Theme: ..." rows (theme-commands.js) build on the
+// exports:
 //   listThemes()        Promise of [{id, name, author, licence, credit,
-//                       description, fonts, preview: {light, dark}}], the
+//                       description, fonts, preview: {light, dark,
+//                       style}}], the
 //                       default first (fetched once per page);
 //   currentTheme()      the id in use ("default" for the default);
 //   chooseTheme(id)     apply and save a pick (this device, and the shared
@@ -16,8 +18,6 @@
 //                       another browser.
 import { api } from "/api.js";
 import { feature } from "/core.js";
-import { registerCommand } from "/cmdk.js";
-import { announce } from "/keys.js";
 import { getPref, onPref, prefsReady, setPref } from "/prefs.js";
 
 export var THEME_NAME_PREF = "board.theme-name";
@@ -78,17 +78,6 @@ function nameOf(id) {
   return r ? r.name : id;
 }
 
-registerCommand(function () {
-  if (!known) return [];
-  var now = currentTheme();
-  return known.map(function (r) {
-    if (r.id === now) return null;
-    return { id: "theme-name:" + r.id, title: "Use the " + r.name + " theme", group: "Theme",
-             keywords: "theme colours colors fonts palette look " + r.id + (r.id === DEFAULT_THEME ? " default" : ""),
-             run: function () { chooseTheme(r.id); announce("Using the " + r.name + " theme"); } };
-  });
-});
-
 function bindThemeName() {
   var t = T();
   if (!t) return;
@@ -106,7 +95,7 @@ function bindThemeName() {
     else t.sharedName(saved);
     dropUnknown();
   });
-  listThemes().catch(function () { /* the list is for the commands; the theme still applies */ });
+  listThemes().catch(function () { /* the list is for the gallery and commands; the theme still applies */ });
 }
 
 export { nameOf as themeName };
