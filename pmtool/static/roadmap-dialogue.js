@@ -210,7 +210,7 @@ function pick(form, e) {
 }
 
 function paintQuestions(d) {
-  var pq = d.questions, sig = pq ? state.project + "/" + pq.message + "/" + pq.round : "";
+  var pq = d.questions, sig = pq ? [state.project, pq.message, pq.round].join("/") : "";
   if (sig === qSig) return;
   var had = qBox.contains(document.activeElement);
   qSig = sig;

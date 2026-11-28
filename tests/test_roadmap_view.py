@@ -380,7 +380,7 @@ class TestHeaderInChrome(RoadmapChrome):
         b = self.b
         shown = "(n => !!n && n.getClientRects().length > 0)(document.getElementById('nav-roadmap'))"
         for touch in (False, True):
-            for w in (641, 768, 1024, 1280, 1366, 1440, 1600, 1920):
+            for w in (641, 768, 1024, 1280, 1366, 1440, 1600, 1720, 1840, 1920):
                 for path in ("/", "/squads", "/inbox", "/insights", "/roadmap"):
                     with self.subTest(touch=touch, w=w, path=path):
                         b.size(w, 900, touch=touch)
@@ -388,8 +388,16 @@ class TestHeaderInChrome(RoadmapChrome):
                         b.js(BIG_COUNTS)
                         time.sleep(0.1)
                         self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
-                        if path == "/roadmap":
-                            self.assertTrue(b.js(shown))
+                        # In the row where it fits (css/800-roadmap.css), and on its own page.
+                        self.assertEqual(b.js(shown), path == "/roadmap" or w >= (1840 if touch else 1720))
+        # Simple view leaves room for it from 1024 px.
+        b.size(1024, 900)
+        b.open("/?project=" + PROJECT)
+        b.js("document.documentElement.setAttribute('data-simple', ''), 1")
+        b.js(BIG_COUNTS)
+        self.assertTrue(b.js(shown))
+        self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
+        b.js("document.documentElement.removeAttribute('data-simple'), 1")
         b.size(390, 844, touch=True)
         for path in ("/", "/roadmap"):
             b.open(path + "?project=" + PROJECT)

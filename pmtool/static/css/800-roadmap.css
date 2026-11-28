@@ -8,10 +8,13 @@
    a ring, proposed ones dashed (and the line itself is dashed where the
    proposals start); the words say it too ("Now", "Planned", "Waiting for
    the PM to plan", the group titles).
-   The Roadmap link joins the header's views after Board. It shows where
-   the row has room for it with the widest counts (measured, roadmap-view):
-   from 641 to 1023 px, where the pickers fold into Filters, and from
-   1600 px; from 1024 to 1599 px the row is full, so there it shows only on
+   The Roadmap link joins the header's views after Board. It shows only
+   where every other header item keeps its size and row with the widest
+   counts (measured on every view, mouse and touch, roadmap-view): with
+   Simple view off from 1720 px (1840 on touch screens), with Simple view on
+   from 1024 px. Below that the Board's row is full (from 1024 px the link narrows the
+   Project, Squad and Sprint pickers; from 641 to 1023 px it overflows or
+   wraps /squads's summary past two lines), so there it shows only on
    /roadmap itself. On a phone it is a row of the Filters disclosure. G then
    R and the command menu lead here at every width. */
 /* contrast: fg on card text: goal titles, the vision, messages */
@@ -37,10 +40,12 @@ html.view-roadmap #squad-wrap,
 html.view-roadmap #closed-wrap,
 html.view-roadmap .new-task-fab { display: none !important; }
 
-@media (min-width: 1024px) and (max-width: 1599px),
-       (pointer: coarse) and (min-width: 1024px) and (max-width: 1699px),
-       (pointer: coarse) and (min-width: 768px) and (max-width: 799px) {
-  header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
+@media (min-width: 641px) and (max-width: 1719px),
+       (pointer: coarse) and (min-width: 641px) and (max-width: 1839px) {
+  :root:not([data-simple]) header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1023px) {
+  :root[data-simple] header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
 }
 header.top #nav-roadmap { white-space: nowrap; }
 
