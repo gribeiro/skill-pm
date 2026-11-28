@@ -149,15 +149,32 @@ AWS_WINDOW = 300
 # ']' (postgres://app:ab/cd@db/x, mongodb://app:ab@cd@h). The user name
 # may be empty (redis://:pw@host) or an e-mail address
 # (smtp://me@example.com:pw@smtp.example.com).
+# The host must end the authority: a path, query or fragment, a blank, a
+# quote or bracket that ends the URL in text, the end, or prose
+# punctuation before a blank or the end (postgres://a:b@db.example.com.);
+# so in a:pw@abc!x@db.example.com the '@abc' is part of the password, '!'
+# not being an end. User and password: up to 1024 characters (a bound
+# for linear time, far past any real one); the password may hold any
+# character but a blank (see _url_password).
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
-                      r"[^\s:/?#\[\]\"'<>]{0,256}:"
-                      r"([^\s\"'<>]{1,256}?)"
+                      r"[^\s:/?#\[\]\"'<>]{0,1024}:"
+                      r"(\S{1,1024}?)"
                       r"@(?=(?:[A-Za-z0-9.\-]{1,253}|"
                       r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])"
-                      r"(?::[0-9]{1,5})?(?![A-Za-z0-9.\-:@\[\]]))")
+                      r"(?::[0-9]{1,5})?"
+                      r"(?:[/?#\s\"'<>`]|\Z|[.,;:!?)\]]+(?:[\s\"'<>`]|\Z)))")
 # http://localhost:8080/@user is a port and a path, not a password (also
-# http://host:8080?next=a@b, http://host:8080#a@b).
-_PORT_PATH = re.compile(r"[0-9]{1,5}[/?#]")
+# http://host:8080?next=a@b, http://host:8080#a@b, "http://host:8080",
+# "a@b").
+_PORT_PATH = re.compile(r"[0-9]{1,5}[/?#\"'<>`]")
+# A password holding a quote, '<', '>' or '`' must look generated: they
+# also end a URL in text and HTML ("https://x:y","b":"c@d.com").
+_URL_ENDS = re.compile(r"[\"'<>`]")
+
+
+def _url_password(v):
+    return not placeholder(v) and not _PORT_PATH.match(v) and (
+        _URL_ENDS.search(v) is None or random_value(v))
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
 # ``api.key``) or in camelCase (``dbPassword``, ``passwordValue``,
@@ -555,8 +572,7 @@ def extra(t):
                     out.append(n.span() + ("AWS secret key",))
     if "://" in t:
         out += [m.span(1) + ("URL password",) for m in URL_CRED.finditer(t)
-                if not placeholder(m.group(1)) and
-                not _PORT_PATH.match(m.group(1))]
+                if _url_password(m.group(1))]
     if "=" in t:
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and

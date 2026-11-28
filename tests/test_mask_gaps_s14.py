@@ -58,6 +58,33 @@ class AgentPm(CLITestCase):
         return [p for p in probes if p in dump or p in shown]
 
 
+# ---------------------------------------- qa-bug-url-password-at-then-symbol
+
+class UrlAtThenSymbol(unittest.TestCase):
+    """qa-bug-url-password-at-then-symbol-kept: a password holding '@'
+    then a symbol is masked to the real host."""
+
+    def test_qa_steps(self):
+        u = rand("s14-url-bang", 20)
+        masked_in_both(self, "postgres://app:" + u[:6] + "@" + u[6:] +
+                       "!x@db.example.com/app", [u[:6], u[6:]])
+        u = rand("s14-url-pct", 20)
+        masked_in_both(self, "redis://:" + u[:8] + "@" + u[8:] +
+                       "%@cache.example.com:6379", [u[:8], u[8:]])
+        u = rand("s14-url-star", 20)
+        masked_in_both(self, "mongodb://app:" + u[:8] + "@" + u[8:] +
+                       "*z@mongo.example.com/db", [u[:8], u[8:]])
+
+    def test_prose_after_the_host(self):
+        u = rand("s14-url-prose", 20)
+        for tail in (".", "!", ").", ":5432.", ":5432, then"):
+            masked_in_both(self, "use postgres://app:" + u +
+                           "@db.example.com" + tail, [u])
+        self.assertEqual(
+            text_mask.mask_text("see http://localhost:8080/@user."),
+            "see http://localhost:8080/@user.")
+
+
 # ---------------------------------------- qa-bug-unquoted-password-...
 
 class UnquotedStopChar(AgentPm):
