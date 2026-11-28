@@ -47,9 +47,10 @@ ACTIONS = ("add", "edit", "remove", "restore", "link", "unlink")
 # are agent roles. "agent" is an agent that didn't say which.
 AUTHORS = ("you", "pm", "worker", "lead", "assistant", "qa", "agent")
 AGENT_AUTHORS = AUTHORS[1:]
-# The host the writing process ran in (from the environment).
+# The host the writing process ran in (from the environment; "board" for
+# the user's edits on the board, plugins/builtin/kb).
 HOSTS = ("terminal", "claude-code", "codex", "antigravity", "pm-agent",
-         "script")
+         "script", "board")
 MAX_TITLE = 200
 MAX_SUMMARY = 4000
 MAX_TEXT = storage.MAX_BODY        # body, change, rationale, ...
