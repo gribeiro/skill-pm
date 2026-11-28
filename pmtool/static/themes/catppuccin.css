@@ -1,0 +1,58 @@
+/* theme
+   id: catppuccin
+   name: Catppuccin
+   author: ServicePM
+   licence: MIT
+   credit: based on Catppuccin by the Catppuccin org,
+     <https://catppuccin.com>, palette from
+     <https://github.com/catppuccin/palette> palette.json (MIT, commit
+     07d02aa, read 2026-11-27)
+   description: Catppuccin Latte (light) and Mocha (dark), both official, with the
+     mauve accent, pastel statuses, rounded headings and soft corners.
+*/
+:root[data-theme-name="catppuccin"] {
+  /* Light is the official Latte flavour, dark the official Mocha.
+     Review and stopped use peach, as mauve is the accent. */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
+     Light: muted #6c6f85>#5d6076, border #8c8fa1>#7b7e90, accent
+     #8839ef>#802de5, focus #1e66f5>#0c56e4, p0 #d20f39>#c50032, p1
+     #df8e1d>#8c5500, p2 #6c6f85>#5d6076, blocked #d20f39>#c10031, you
+     #fe640b>#b04100, error #d20f39>#c10031, live #40a02b>#1c7300, warn
+     #fe640b>#b64400. */
+  --bg: light-dark(#e6e9ef, #181825);
+  --lane: light-dark(#dce0e8, #1e1e2e);
+  --lane-drop: light-dark(#cabbea, #494060);
+  --card: light-dark(#eff1f5, #313244);
+  --fg: light-dark(#4c4f69, #cdd6f4);
+  --muted: light-dark(#5d6076, #a6adc8);
+  --line: light-dark(#c2c5cf, #54576c);
+  --border: light-dark(#7b7e90, #7f849c);
+  --accent: light-dark(#802de5, #cba6f7);
+  --accent-fg: light-dark(#eff1f5, #181825);
+  --accent-soft: light-dark(#e2d9f4, #413956);
+  --focus: light-dark(#0c56e4, #89b4fa);
+  --p0: light-dark(#c50032, #f38ba8);
+  --p1: light-dark(#8c5500, #f9e2af);
+  --p2: light-dark(#5d6076, #a6adc8);
+  --blocked: light-dark(#c10031, #f38ba8);
+  --you: light-dark(#b04100, #fab387);
+  --you-soft: light-dark(#f1dfd7, #4a3c40);
+  --error: light-dark(#c10031, #f38ba8);
+  --error-soft: light-dark(#ebd4dd, #493446);
+  --live: light-dark(#1c7300, #a6e3a1);
+  --warn: light-dark(#b64400, #fab387);
+  --progress-soft: light-dark(#d4dff5, #333c57);
+  --amber-soft: light-dark(#ede4d9, #4a4548);
+
+  --font-heading: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --shadow-1: 0 1px 2px light-dark(rgb(76 79 105 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(76 79 105 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(76 79 105 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(76 79 105 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(76 79 105 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(76 79 105 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(76 79 105 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(76 79 105 / 0.18), rgb(0 0 0 / 0.5));
+}

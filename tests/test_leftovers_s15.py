@@ -260,7 +260,9 @@ class TestSimpleViewHiddenControlsInChrome(unittest.TestCase):
         self.assertTrue(self.shown("#requests-panel"))
         b.key("Escape")
         b.wait("document.getElementById('requests-panel').hidden")
-        self.assertEqual(b.js("document.activeElement.id"), "simple-toggle")
+        # The header's Ask the PM button stands in for Requests
+        # (leftovers-s15-b: simple-view.js's anchorFor()).
+        self.assertEqual(b.js("document.activeElement.id"), "ask-head")
 
     def test_tablet_anchors_to_the_header_button(self):
         b = self.b
