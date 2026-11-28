@@ -31,6 +31,9 @@ class TestSquadsEscalationsMarkup(unittest.TestCase):
         self.assertIn("waiting on the supervisor PM", self.js)
         self.assertIn('"Escalations"', self.js)
         self.assertRegex(self.js, r'plural\(esc, "escalation"\)')
+        # "1 needs you", "2 need you" (not "1 need you").
+        self.assertIn('needs + (needs === 1 ? " needs you" : " need you")',
+                      self.js)
         # List items open the task's sheet like the running tasks do.
         self.assertIn("openDetail(task.id)", self.js)
 

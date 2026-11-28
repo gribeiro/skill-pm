@@ -30,6 +30,7 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.
 - **Secret masking:** API keys, tokens and passwords that agents write are masked before they are stored.
 - **Antigravity support:** the same skill and board work in Antigravity as in Claude Code.
+- **One PM when several AI hosts are connected:** you pick which host (Claude Code, Codex, Antigravity) is a project's PM in Settings > Project; another host takes over only while it isn't connected, and the others work as workers or observers.
 
 ## Install
 

@@ -250,12 +250,31 @@ class TestKeyStaysSecretInBrowser(unittest.TestCase):
             time.sleep(0.05)
         self.fail("timed out: " + expr)
 
-    def click(self, sel):
-        xy = self.js("(() => { const n = document.querySelector(%s);"
-                     " n.scrollIntoView({block: 'center'});"
-                     " const r = n.getBoundingClientRect();"
-                     " return [r.x + r.width / 2, r.y + r.height / 2]; })()"
-                     % json.dumps(sel))
+    def click(self, sel, timeout=10):
+        # The point is read in one CDP call and clicked in the next; a
+        # re-render in between (the model list updates after Save) moves
+        # the target and the click lands elsewhere. Click only once the
+        # target is enabled, is what's under its centre (or its label),
+        # and is in the same place on two reads in a row.
+        expr = ("(() => { const n = document.querySelector(%s);"
+                " if (!n || n.disabled) return null;"
+                " n.scrollIntoView({block: 'center'});"
+                " const r = n.getBoundingClientRect();"
+                " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                " const hit = document.elementFromPoint(x, y);"
+                " const ok = hit && (hit === n || n.contains(hit) ||"
+                " [...(n.labels || [])].some(l => l.contains(hit)));"
+                " return ok ? [x, y] : null; })()" % json.dumps(sel))
+        end = time.monotonic() + timeout
+        last = None
+        while True:
+            xy = self.js(expr)
+            if xy and xy == last:
+                break
+            if time.monotonic() > end:
+                self.fail("not clickable: " + sel)
+            last = xy
+            time.sleep(0.05)
         for kind in ("mousePressed", "mouseReleased"):
             self.cdp.call("Input.dispatchMouseEvent", type=kind, x=xy[0],
                           y=xy[1], button="left", clickCount=1)

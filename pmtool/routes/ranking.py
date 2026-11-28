@@ -6,7 +6,7 @@ body); events carry ``source: "local-board"``."""
 from pmtool import archive, cli, db, ranking
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_task
-from pmtool.routes.tasks import apply_edit
+from pmtool.routes.tasks import apply_edit, finished_spike
 
 POSITIONS = ("before", "after", "top", "bottom")
 FIELDS = POSITIONS + ("status", "group")
@@ -47,7 +47,8 @@ def _check(body):
        lane first, so a drag to a position in another lane is one request;
        ``group`` (slugs) follow it in that order (a multi-card drag).
        Unknown task -> 404; bad position -> 400 with ``field``. Returns
-       ``{tasks, moved, rebalanced}``""")
+       ``{tasks, moved, rebalanced}``, plus ``kb_spike`` (a list, as ``pm
+       task move --json``'s) when spikes were moved to done""")
 def rank_task(req):
     project, slug, body = req.params["project"], req.params["slug"], req.body
     conn = req.conn
@@ -71,14 +72,22 @@ def rank_task(req):
     if len(set(slugs)) != len(slugs):
         raise HTTPError(400, "a task is listed twice", field="group")
     status = body.get("status")
+    finished = []
     if status is not None:
         for s in slugs:
-            if db.get_task(conn, project, s)["status"] != status:
-                apply_edit(conn, project, s, {"status": status})
+            was = db.get_task(conn, project, s)["status"]
+            if was != status:
+                finished.append((apply_edit(conn, project, s,
+                                            {"status": status}), was))
     kw = {where: other if other is not None else True}
     try:
         out = ranking.move(conn, project, slugs, source="local-board", **kw)
     except (KeyError, ValueError) as e:
         raise HTTPError(400, cli._err_text(e), field=where) from None
     archive.mark(conn, out["tasks"])
+    # Spikes dragged to Done save their pages, after the move succeeded.
+    saved = [finished_spike(req, project, t, was).get("kb_spike")
+             for t, was in finished]
+    if any(saved):
+        out["kb_spike"] = [r for r in saved if r]
     return out

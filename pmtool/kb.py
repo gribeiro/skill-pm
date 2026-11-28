@@ -120,13 +120,11 @@ def detect_host(writer, environ=None):
     (``CLAUDECODE``), ``pm-agent`` (only ``PM_AGENT``: a process pm
     started), else ``terminal`` for the user and ``script`` for anything
     else (no terminal, no agent variable)."""
+    from pmtool import plugin_trust  # the one marker -> host mapping
     env = os.environ if environ is None else environ
-    if env.get("CODEX_THREAD_ID"):
-        return "codex"
-    if env.get("ANTIGRAVITY_AGENT"):
-        return "antigravity"
-    if env.get("CLAUDECODE"):
-        return "claude-code"
+    kind = plugin_trust.host_kind(env)
+    if kind:
+        return kind
     if env.get("PM_AGENT"):
         return "pm-agent"
     return "terminal" if writer == text_mask.USER else "script"

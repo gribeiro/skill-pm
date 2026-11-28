@@ -548,6 +548,33 @@ MIGRATIONS = [
     """
     CREATE INDEX IF NOT EXISTS idx_events_kind ON events(project, kind, id);
     """,
+    # v14: connected host sessions and the PM role (host-presence-pm-role;
+    # docs/hosts.md). host_sessions: one row per host session that ran pm
+    # in a project (heartbeat, at most once a minute); pm_roles: who is
+    # the PM of a project. The preferred PM is a project pref
+    # (hosts.preferred_pm), so projects is unchanged. Additive only and
+    # idempotent: existing rows are untouched, and with no role row the
+    # first eligible session claims the role (docs/hosts.md).
+    """
+    CREATE TABLE IF NOT EXISTS host_sessions (
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        host TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        pid INTEGER,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        demoted_at TEXT,
+        PRIMARY KEY (project, host, session_id)
+    );
+    CREATE TABLE IF NOT EXISTS pm_roles (
+        project TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE,
+        host TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        pid INTEGER,
+        since TEXT NOT NULL,
+        how TEXT NOT NULL
+    );
+    """,
 ]
 
 
@@ -731,13 +758,29 @@ def connect(path=None):
                            factory=Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+    mode = _set_wal(conn)
     if str(mode).lower() == "wal":
         # Safe with WAL: a power cut can lose the last commits, never
         # corrupt the file. Without WAL it keeps the default (FULL).
         conn.execute("PRAGMA synchronous = NORMAL")
     migrate(conn)
     return conn
+
+
+def _set_wal(conn):
+    """``PRAGMA journal_mode = WAL``; returns the mode. On a new file that
+    several processes open at once, the switch can fail at once with
+    "database is locked" (SQLite doesn't call the busy handler there, it
+    would deadlock), so it waits as a write would: up to the busy timeout,
+    until the switch goes through or another process has made it."""
+    deadline = time.monotonic() + BUSY_TIMEOUT_S
+    while True:
+        try:
+            return conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.005)
 
 
 _optimized = {"at": None}
@@ -780,27 +823,43 @@ def optimize(conn, every=None):
 
 def migrate(conn):
     """Apply pending MIGRATIONS. An entry is SQL, or ``(sql, fn)`` where
-    ``fn(conn)`` runs in the same transaction after the SQL."""
+    ``fn(conn)`` runs in the same transaction after the SQL.
+
+    Each step is one :func:`write_tx` that re-reads ``user_version`` under
+    the write lock, so when several processes open a new or old database
+    at once (the board server and a test, two ``pm`` commands) one applies
+    each step and the others find it applied. Reading the version first
+    and then running the step let two of them run the same ``ALTER
+    TABLE`` ("duplicate column name", "table ... already exists")."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    for i in range(version, len(MIGRATIONS)):
-        target = i + 1
-        step = MIGRATIONS[i]
-        if isinstance(step, str):
-            conn.executescript(
-                "BEGIN;\n" + step
-                + "\nPRAGMA user_version = %d;\nCOMMIT;" % target
-            )
-            continue
-        sql, fn = step
-        conn.executescript("BEGIN;\n" + sql)
-        try:
-            fn(conn)
-            conn.execute("PRAGMA user_version = %d" % target)
-            conn.execute("COMMIT")
-        except BaseException:
-            conn.execute("ROLLBACK")
-            raise
+    while version < len(MIGRATIONS):
+        with write_tx(conn):
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version >= len(MIGRATIONS):
+                break
+            step = MIGRATIONS[version]
+            sql, fn = (step, None) if isinstance(step, str) else step
+            for stmt in _statements(sql):
+                conn.execute(stmt)
+            if fn is not None:
+                fn(conn)
+            version += 1
+            conn.execute("PRAGMA user_version = %d" % version)
     return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _statements(script):
+    """The statements of a migration script, one at a time
+    (``executescript`` would commit the open transaction first)."""
+    buf = ""
+    for line in script.splitlines(True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            if buf.strip():
+                yield buf.strip()
+            buf = ""
+    if buf.strip() and buf.strip() != ";":
+        yield buf.strip()
 
 
 def now():
@@ -1531,10 +1590,25 @@ def _check_task_sprint(conn, project, sprint):
     return s["name"]
 
 
+class ResolvedSprint(str):
+    """A sprint name already looked up (:func:`resolve_sprint`): passed as
+    a ``sprint`` selector, :func:`sprint_scope` takes it as is."""
+
+
+def resolve_sprint(conn, project, sprint=None):
+    """``sprint`` as a selector that needs no more lookups: ``"*"`` for
+    all tasks, else a :class:`ResolvedSprint` (one read, here), so a
+    caller that hands one selector to several readers looks it up once."""
+    name = sprint_scope(conn, project, sprint)
+    return "*" if name is None else ResolvedSprint(name)
+
+
 def sprint_scope(conn, project, sprint=None):
     """The sprint name a ``sprint`` selector means, or None for all tasks."""
     if sprint == "*":
         return None
+    if isinstance(sprint, ResolvedSprint):
+        return str(sprint)
     if sprint is None:
         s = active_sprint(conn, project)
         return s["name"] if s else None
@@ -1718,6 +1792,7 @@ def _retro(conn, project, sprint, tasks):
     # not just the events since the sprint started.
     history = status_history(conn, task_ids=[t["id"] for t in tasks])
     from pmtool import runs  # runs imports db
+    by_task = runs.runs_by_task(conn, project, [t["id"] for t in tasks])
     done, carried, rework, blocked, cycles = [], [], [], [], []
     duplicates = []  # done as a duplicate (v8): closed, but not delivered
     for t in tasks:
@@ -1725,7 +1800,7 @@ def _retro(conn, project, sprint, tasks):
             duplicates.append(t["slug"])
             continue
         # Same rule as pm stats: more than one worker run is rework.
-        if runs.summary(conn, project, t["slug"])["rework"] > 0:
+        if runs._summary(by_task.get(t["id"], []))["rework"] > 0:
             rework.append(t["slug"])
         evs = events[t["id"]]
         (done if t["status"] == "done" else carried).append(t["slug"])

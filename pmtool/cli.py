@@ -21,6 +21,13 @@ package (``plugins()``), so no shared list needs a new line. Example::
     def register(subparsers):
         p = cli.add_command(subparsers, "hello", cmd_hello, "say hello")
         p.add_argument("--loud", action="store_true")
+
+``pm`` builds real parsers only for the command being run
+(``pmtool.lazy_parser``): during registration a parser records what is
+added to it. Use :func:`add_command`, :func:`subcommands`, ``.choices``,
+``add_argument`` (and its groups), ``add_subparsers``, ``set_defaults``
+and ``get_default``; anything else (``parser._actions``, ``format_help``)
+still works but makes every call build every parser.
 """
 
 import argparse
@@ -31,8 +38,8 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import (archive, db, gitops, ranking, relations, text_mask,
-                    triage, usage_mask)
+from pmtool import (archive, db, gitops, lazy_parser, ranking, relations,
+                    text_mask, triage, usage_mask)
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -1190,7 +1197,22 @@ def cmd_status(ctx, args):
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
     _add_knowledge(ctx, data, data["exists"], lines)
+    _add_pm_role(ctx, data, data["exists"], lines)
     return data, "\n".join(lines)
+
+
+def _add_pm_role(ctx, data, exists, lines):
+    """``pm_role`` (pmtool.hosts.status: who is the PM, the preferred
+    host, the connected sessions) and its line (docs/hosts.md); left out
+    when hosts are off (a test or temp database) or the project is new,
+    so those outputs are as before."""
+    from pmtool import hosts
+    if exists and hosts.active():
+        try:
+            data["pm_role"] = hosts.status(ctx.conn, ctx.project)
+        except sqlite3.Error:
+            return
+        lines.append(hosts.fmt_line(data["pm_role"]))
 
 
 def _add_knowledge(ctx, data, exists, lines):
@@ -1324,6 +1346,7 @@ def cmd_orient(ctx, args):
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
     _add_knowledge(ctx, data["project"], proj is not None, lines)
+    _add_pm_role(ctx, data["project"], proj is not None, lines)
     return data, "\n".join(lines)
 
 
@@ -1861,8 +1884,11 @@ def add_command(subparsers, name, func, help=None):
     """Add a subcommand that also accepts the global options.
 
     ``func(ctx, args) -> (data, text)``; pass None for a command group that
-    only has nested subcommands.
+    only has nested subcommands. Under a lazy build (``pmtool.lazy_parser``)
+    the parser returned records what is added to it.
     """
+    if isinstance(subparsers, lazy_parser.LazySubparsers):
+        return subparsers.add(name, func, help)
     p = subparsers.add_parser(name, help=help, description=help,
                               parents=[_common_parent()])
     if func is not None:
@@ -1873,6 +1899,11 @@ def add_command(subparsers, name, func, help=None):
 def subcommands(subparsers, name):
     """The nested subparsers of command ``name`` (e.g. ``task``), so a
     plugin can add ``pm task <new>`` with :func:`add_command`."""
+    if isinstance(subparsers, lazy_parser.LazySubparsers):
+        found = subparsers.choices[name].subparsers()
+        if found is None:
+            raise KeyError("command %r has no subcommands" % name)
+        return found
     for a in subparsers.choices[name]._actions:
         if isinstance(a, argparse._SubParsersAction):
             return a
@@ -1935,24 +1966,44 @@ def _mount_plugins(sub, argv):
         boot.mount_cli(sub, project=project, repo_root=root)
 
 
-def build_parser(argv=None, plugins=True):
+_TOP_VALUE_OPTS = {"-p", "--project", "--repo"}
+_SUBPARSERS = {"dest": "command", "metavar": "COMMAND", "required": True}
+
+
+def build_parser(argv=None, plugins=True, lazy=False):
     """The ``pm`` parser: the built-in commands, the ``*_cli`` modules'
     and, if ``plugins``, the enabled plugins' (``argv`` says which project
-    and repo they mount for)."""
+    and repo they mount for).
+
+    ``lazy`` (what :func:`main` uses): real parsers only for the command
+    ``argv`` names, stubs for the rest (``pmtool.lazy_parser``); a parse
+    that lands on a stub sets ``lazy_parser.STUB`` and :func:`main`
+    builds everything. Without it every parser is built."""
     import pmtool
     parser = _Parser(prog="pm", description="ServicePM project manager task store.")
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
                         version="pm %s" % pmtool.__version__)
-    sub = parser.add_subparsers(dest="command", metavar="COMMAND",
-                                required=True)
+    if lazy and argv is not None:
+        rec = lazy_parser.LazySubparsers(_SUBPARSERS)
+        try:
+            _register_all(rec, argv, plugins)
+        except lazy_parser.NeedFull:
+            return build_parser(argv, plugins=plugins)
+        lazy_parser.build(rec, parser.add_subparsers(**_SUBPARSERS),
+                          list(argv), add_command, _TOP_VALUE_OPTS)
+        return parser
+    _register_all(parser.add_subparsers(**_SUBPARSERS), argv, plugins)
+    return parser
+
+
+def _register_all(sub, argv, plugins):
     for register in REGISTRARS:
         register(sub)
     for mod in PLUGINS:
         importlib.import_module(mod).register(sub)
     if plugins:
         _mount_plugins(sub, argv)
-    return parser
 
 
 # ---------------------------------------------------------------- main
@@ -2020,16 +2071,23 @@ def main(argv=None):
 
 
 def _main(argv, plugins=True):
+    from pmtool import pm_gate  # the PM-only commands (docs/hosts.md)
     as_json = "--json" in argv
+    argv, force_pm = pm_gate.take_force_flag(argv)
     try:
-        parser = build_parser(argv, plugins=plugins)
+        parser = build_parser(argv, plugins=plugins, lazy=True)
         args = parser.parse_args(argv)
+        if getattr(args, lazy_parser.STUB, False):
+            # The pre-scan misread this command line: build every parser.
+            parser = build_parser(argv, plugins=plugins)
+            args = parser.parse_args(argv)
     except _UsageError as e:
         return _fail(e.args[0], as_json, usage=e.args[1])
     except SystemExit as e:  # --help
         return e.code if isinstance(e.code, int) else 0
     ctx = Context(args)
     try:
+        pm_gate.check(ctx, args, force=force_pm)
         data, text = args.func(ctx, args)
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
