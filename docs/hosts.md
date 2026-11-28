@@ -1,0 +1,249 @@
+# Connected hosts and the PM role
+
+Several AI hosts (Claude Code, Codex, Antigravity) can run `/pm` on the same
+project at once. This page is the design of how pm knows who is connected
+and which one session is the project's PM. The user chooses the PM per
+project (Settings > Project > Preferred PM, or `pm pm set --preferred`);
+when that host isn't connected, the first connected host to claim the role
+gets it. Nothing runs in the background: every `pm` command does its own
+bookkeeping. Code: `pmtool/hosts.py` (identity, heartbeat, claims),
+`pmtool/pm_gate.py` (the PM-only commands), `pmtool/hosts_cli.py`
+(`pm pm`, `pm host`), `pmtool/routes/hosts.py` and
+`pmtool/static/hosts-pm.js` (the board). Tests: `tests/test_hosts.py`,
+`tests/test_hosts_race.py`.
+
+## Design decisions
+
+### What a session is
+
+A **host session** is a host kind plus that host's own session id:
+
+| host | marker (`plugin_trust.HOST_KINDS`) | session id |
+|---|---|---|
+| Claude Code | `CLAUDECODE` | `CLAUDE_CODE_SESSION_ID` |
+| Codex | `CODEX_THREAD_ID` | `CODEX_THREAD_ID` itself |
+| Antigravity | `ANTIGRAVITY_AGENT` | `ANTIGRAVITY_CONVERSATION_ID` |
+
+The marker-to-host mapping is the one the knowledge base uses for its
+provenance (`kb.detect_host` reads `plugin_trust.HOST_KINDS` too). The id
+goes through `text_mask.check_session_id`, like the squads' and requests'
+session ids: anything not shaped like an id, or holding a secret, is not
+used.
+
+**No id, no role.** A host session whose id variable is missing or
+malformed is *anonymous*: it isn't recorded, can't claim, and runs PM-only
+commands only while nobody holds the role (so an older host build keeps
+working as before on its own). We don't fall back to a process-based id:
+pm's parent process is the shell a Bash tool call started, a new one per
+call, so `getppid()` changes on every command; walking up to the host's
+process needs `ps` on every command (10-20 ms, and it fails in sandboxes),
+and pids are reused, so a wrong guess could hand one session's role to
+another or lock the real PM out. A wrong identity is worse than none.
+
+**The host's pid is a hint, not an identity.** Claude Code exports
+`CLAUDE_PID` (its own process). pm records it with the session and the role
+and uses it two ways: a holder whose process has ended can be replaced at
+once (`how: ended`), and a new session id with the same pid and host is the
+same Claude Code process after `/clear` or a resume, which takes the role
+over (`successor`). A reused pid only makes pm think the old holder is
+alive, which falls back to the staleness rule below: the safe direction.
+
+**Sub-agents and workers act for the session that started them.** A Claude
+Code `Agent` sub-agent runs in its parent's process and sees the parent's
+`CLAUDE_CODE_SESSION_ID`: to pm it *is* the PM session (its brief, not pm,
+keeps it from merging). Codex sub-agents have their own thread ids, so to
+pm they are other Codex sessions (they show in the Connected list; they
+can't run PM-only commands while the PM is active, which they never need).
+Processes pm itself starts carry `PM_AGENT` and a cleaned environment:
+squad leads (`pm squad launch` also sets `PM_SQUAD=<name>`), `pm worker`
+runs (`PM_WORKER_TASK`) and the request assistant (`PM_REQUEST`). They are
+never recorded and never claim; what each may run is in the table below.
+The user (no agent marker at all, at a terminal or in a script) is never
+recorded and never refused.
+
+### Who may run what
+
+Allowed (A) or refused (R). "PM" is the PM session (and its Claude Code
+sub-agents); "other" is any other host session; "lead" is a squad lead
+started by `pm squad launch` (and its sub-agents); "worker" is a `pm
+worker` run; "assistant" is the request assistant. A dry run (`--dry-run`)
+is never gated. `tests/test_hosts.py`, `WhoMayRun.test_every_cell`, runs
+every cell, and checks that the table in `pm_gate.PM_ONLY` names real
+handlers.
+
+| command | user | PM | other | lead | worker | assistant |
+|---|---|---|---|---|---|---|
+| `pm merge` (into the base branch, batches, `--prepare`) | A | A | R | R | R | R |
+| `pm merge --into squad/NAME` | A | A | R | A (its own squad) | R | R |
+| `pm squad integrate` | A | A | R | R | R | R |
+| `pm sprint start`, `pm sprint close` | A | A | R | R | R | R |
+| `pm squad launch`, `resume`, `stop` | A | A | R | R | R | R |
+| `pm request reply`, `ack`, `close` | A | A | R | R | R | R |
+| `pm run start`, `pm run finish` | A | A | R | A | R | R |
+| `pm worker launch`, `pm worker stop` | A | A | R | A | R | R |
+| `pm recover --apply` | A | A | R | A | R | R |
+| everything else (`pm status`, `pm task ...`, `pm request result`, `pm recover`, `pm comment`, ...) | A | A | A | A | A | A |
+
+Where the list comes from (callers in the code, not the task's list):
+the PM's steps in `skills/pm/SKILL.md`; the lead's rules there (it merges
+`--into squad/<name>`, records runs, recovers its own tasks, never touches
+sprints, requests or `<base>`); `assistant.py` and its prompt (the
+assistant uses `pm request ask|result` and `pm task add`, never `reply` or
+`close`); `worker_runtime.py` (`pm worker launch` starts and closes runs
+in-process, not through the `pm run` CLI, so gating `pm run start` doesn't
+touch it); `squad_runtime.py` (leads are spawned, and integrated, by the
+PM). `pm worker launch` and `pm run start/finish` stay open to leads
+because a lead runs its own workers. A lead launched before this change
+has no `PM_SQUAD`; it may merge into any `squad/*` branch, as before.
+
+Refusals say why and what to do instead. `--force-pm` (stripped by the
+dispatcher before parsing, so every command takes it and no parser
+changes) lets an *other* host session run a PM-only command when the
+user's instruction allows it; it is logged as a `pm_force` event. It does
+nothing for leads, workers and the assistant: no user is there to allow
+it. On a command that isn't PM-only it is an error.
+
+### Claims, demotion and the windows
+
+`hosts.decide` holds the rules; `hosts.claim` reads the facts and writes
+the role inside one `db.write_tx` (docs/storage.md, "Making a claim
+atomic"), with the write conditional on the holder it read
+(`INSERT ... ON CONFLICT (project) DO NOTHING`, or `UPDATE ... WHERE
+session_id = <holder read>`), and logs `pm_claim` (and `pm_demote` for a
+replaced holder) only on a win.
+
+- **No PM:** the claimant wins (`first`), unless a preferred host is set,
+  the claimant isn't it, and a session of the preferred host is
+  connected: then it waits for that one to claim.
+- **The preferred host claims** while a fallback holds the role: it takes
+  it (`preferred`); the fallback is demoted.
+- **Someone holds it, among equals:** the claimant is refused with who
+  holds it, since when and when it was last seen, unless the holder went
+  quiet (`stale`), its process ended (`ended`), the claimant is a new
+  session of the holder's process (`successor`), or the claim is forced
+  (`pm pm claim --force`, only on the user's word; `forced`).
+- **Implicit claims.** A host session that runs a PM-only command while it
+  isn't the PM makes the same claim first (`implicit: true` in the event).
+  So today's `/pm` needs no new step: the first PM-only command of the
+  only session claims the role. The skill's orient step runs `pm pm claim`
+  explicitly, so the choice is made, and refused, up front.
+- **Demotion is visible.** The demoted session's row gets `demoted_at`;
+  its next `pm` command, whatever it is, prints "this session is no longer
+  the PM of P: <who> took the role at <time> (<why>)" on stderr, once, and
+  its PM-only commands are refused from then on.
+- **A stale PM is never stripped eagerly.** A PM that runs no command for
+  a while keeps the role until someone *else* claims after the window.
+- **The user** releases the role with `pm pm release` (any holder) and
+  chooses the host with `pm pm set` or on the board. An agent can release
+  only its own role (or with `--force`, on the user's word).
+
+Windows (project prefs; `pm pm set --connected-minutes N --stale-minutes
+N`, 1 to 1440):
+
+| setting | default | means |
+|---|---|---|
+| `hosts.connected_minutes` | 10 | a host session is connected while it ran a pm command this recently (the Connected list, and "is the preferred host here?") |
+| `hosts.pm_stale_minutes` | 60 | a PM that ran no pm command for this long can be replaced by the next claim |
+
+Why 60: an interactive PM thinks for 15 minutes between commands as a
+matter of course, and ends its turn while background workers run (an hour
+is not unusual). In Claude Code its sub-agents' `pm` calls keep the PM
+session fresh; in Codex and Antigravity they don't. A window shorter than
+a worker run would hand the project to a second host while the first PM's
+workers are still out. Too long only makes a second host wait, and the
+user can release the role at any time.
+
+### The heartbeat
+
+Every `pm` command of a host session calls `hosts.touch` before the
+command runs (`pm_gate.check`, called once by the dispatcher):
+
+- It reads the session's row first and writes only when it is older than
+  `HEARTBEAT_EVERY_S` (60 s), the pid changed, or a demotion notice is
+  pending. A board, or an agent running `pm status` many times a minute,
+  writes once a minute per session.
+- The write waits at most 200 ms for the lock (`HEARTBEAT_BUSY_MS`, the
+  connection's timeout restored after) and is skipped on any error: a
+  heartbeat never fails or stalls a command.
+- With that write it deletes rows not seen for 24 hours, except the PM's.
+- Nothing is written for the user, for pm's own agents, for an anonymous
+  session, in a project that doesn't exist yet, or when hosts are off.
+- Heartbeats are not events.
+
+**Hosts are off for a test or temp database** (`hosts.active`): with
+`PM_DB` or `PM_HOME` pointing away from the real home, nothing is recorded
+and nothing gated, so the suite and agents' own test runs (often inside a
+Claude Code session) see no change. `PM_HOSTS=1` turns it on there (the
+tests do), `PM_HOSTS=0` off anywhere.
+
+Cost, measured with `tests/host_procs.run_commanders` (the contention
+test's pattern: each process opens a connection per command, heartbeats,
+reads every task of a 30-task project; 4 real writers from
+`tests/db_procs.writer` alongside; 40 commands each; machine at load
+average 25 to 34 on 10 cores; two runs each):
+
+| processes | heartbeat | command p95 (ms) | heartbeat p95 (ms) | writers' p95 (ms) | errors |
+|---|---|---|---|---|---|
+| 12 | none | 63 / 12 | - | 60 / 29 | 0 |
+| 12 | as shipped (once a minute) | 16 / 22 | 3.0 / 3.0 | 31 / 37 | 0 |
+| 12 | written on every command | 100 / 56 | 72 / 39 | 50 / 27 | 0 |
+| 24 | none | 29 / 23 | - | 107 / 174 | 0 |
+| 24 | as shipped (once a minute) | 27 / 47 | 3.5 / 4.6 | 163 / 138 | 0 |
+| 24 | written on every command | 119 / 41 | 63 / 27 | 105 / 51 | 0 |
+
+As shipped, a heartbeat is one indexed read (3 to 5 ms p95 under that
+load, mostly the machine) and one write per session per minute; the
+differences between the "none" and "as shipped" rows are within the
+machine's noise. Even written on every command, 24 processes saw no
+error, wrote 957 to 959 of 960 heartbeats, and stayed far under the 500 ms
+bound. `tests/test_hosts_race.py`, `HeartbeatCost`, keeps the worst case
+(12 processes, every command) in the suite.
+
+### Storage (migration v14)
+
+Additive and idempotent (`CREATE TABLE IF NOT EXISTS`; nothing existing
+changes): `host_sessions (project, host, session_id, pid, first_seen,
+last_seen, demoted_at)`, key `(project, host, session_id)`, and
+`pm_roles (project PRIMARY KEY, host, session_id, pid, since, how)`, both
+deleted with their project. The preferred PM and the windows are project
+prefs (`hosts.preferred_pm`, `hosts.connected_minutes`,
+`hosts.pm_stale_minutes`), so `projects` is unchanged. Columns are in
+`secret_columns.py` (session ids are identifiers), writers in
+`text_mask.WRITERS`, both tables in `project_rename.TABLES`.
+
+Events (Activity feed sentences in `hosts-pm.js`): `pm_claim` `{host,
+session, how, implicit, replaced}`, `pm_demote` `{host, session, by_host,
+by_session, why}`, `pm_release` `{host, session, by: self|you|forced}`,
+`pm_force` `{host, session, command, pm_host, pm_session}`.
+
+## A running system on upgrade
+
+Nothing needs to be set up. With the PM session, its squad leads and
+workers running when this lands:
+
+1. The next `pm` command of any of them migrates the database to v14 (two
+   new tables). No role row exists, the preferred PM is `any`.
+2. The PM session's next command (say `pm status`) records its heartbeat
+   and shows "PM: nobody yet".
+3. Its first PM-only command (`pm merge`, `pm run start`, ...) claims the
+   role implicitly and runs; stderr says "this session is now the PM".
+4. Squad leads carry `PM_AGENT`, so they are never recorded and keep
+   running `pm merge --into squad/NAME`, `pm run start|finish`, `pm worker
+   launch` and `pm recover --apply` as before (leads launched before the
+   change have no `PM_SQUAD`, so any `squad/*` target is accepted).
+5. The Agent-tool workers of a Claude Code PM share its session id; their
+   `pm comment`, `pm test`, `pm kb ...` calls refresh the PM's heartbeat.
+   `pm worker` runs and the request assistant are unaffected (their
+   commands aren't PM-only).
+6. The PM's next `/pm` (the new skill) runs `pm pm claim --json` first and
+   gets `how: "held"`.
+
+## Not covered
+
+- A Codex PM's sub-agents can't be tied to it (their thread ids are their
+  own); they count as other Codex sessions.
+- An agent can still write the prefs directly (`pm prefs set
+  hosts.preferred_pm codex`); the skill tells the PM not to use `pm prefs`,
+  and `pm pm set` refuses agents.
+- Several machines sharing one database are out of scope (one machine,
+  docs/db-spike.md).
