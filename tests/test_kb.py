@@ -383,13 +383,15 @@ class TestProvenance(KBTestCase):
                                                 "not-a-ref"))
         self.assertIn('author "you" is for the user',
                       self.pm_err(*attempt, "--author", "you"))
-        for host, var in (("codex", "CODEX_THREAD_ID"),
-                          ("antigravity", "ANTIGRAVITY_AGENT"),
-                          ("pm-agent", "PM_AGENT")):
+        # A host session counts as the PM while hosts are off (a temp
+        # database); PM_AGENT alone is a squad lead pm started.
+        for host, var, author in (("codex", "CODEX_THREAD_ID", "pm"),
+                                  ("antigravity", "ANTIGRAVITY_AGENT", "pm"),
+                                  ("pm-agent", "PM_AGENT", "lead")):
             with clean_env(**{var: "1"}):
-                a = self.pj(*attempt, "--author", "pm")
+                a = self.pj(*attempt, "--author", author)
             self.assertEqual((a["provenance"]["host"],
-                              a["provenance"]["author"]), (host, "pm"))
+                              a["provenance"]["author"]), (host, author))
         with clean_env():
             # No terminal and no agent variable: an agent's script.
             a = self.pj(*attempt)
@@ -480,7 +482,8 @@ class TestPluginOff(KBTestCase):
     def test_off_for_one_project_says_so_and_keeps_the_data(self):
         self.problem()
         db.upsert_project(self.conn, "other")
-        self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
+        with as_user():  # turning a plugin off is the user's
+            self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
         self.assertFalse(kb.enabled(self.conn, "demo"))
         self.assertTrue(kb.enabled(self.conn, "other"))
         for argv in (("kb", "list"), ("kb", "show", "merge-lock"),
@@ -567,7 +570,7 @@ class TestReadAndExport(KBTestCase):
         for line in ("# Merge lock times out",
                      "`merge-lock` · problem · tags: git · tasks: flaky",
                      "## Diagnosis", "index.lock left behind",
-                     "## Attempts", "1 attempts: 1 failed.",
+                     "## Attempts", "1 attempt: 1 failed.",
                      "### 1. failed: retry with backoff",
                      "- **Change:** retry with backoff",
                      "- **Why:** transient", "- **Predicted:** 20 of 20",
@@ -592,12 +595,14 @@ class TestReadAndExport(KBTestCase):
         a = self.pj("kb", "attempt", "merge-lock", "--change", "c")
         self.assertEqual(sorted(a), ["change", "created", "entry", "files",
                                      "outcome", "outcomes", "predicted",
-                                     "provenance", "rationale", "seq"])
+                                     "provenance", "rationale", "seq",
+                                     "status_label"])
         self.assertEqual(sorted(a["provenance"]),
                          ["author", "commit", "host", "model", "run", "task",
                           "writer"])
         o = self.pj("kb", "outcome", "merge-lock", "1", "worked")
-        self.assertEqual(sorted(o["outcome"]), ["corrects", "created", "id",
+        self.assertEqual(sorted(o["outcome"]), ["check", "corrects",
+                                                "created", "id", "label",
                                                 "observed", "provenance",
                                                 "status"])
         row = self.pj("kb", "list")["entries"][0]
