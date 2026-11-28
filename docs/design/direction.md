@@ -460,8 +460,13 @@ keeps what the table's "Simple view on" rows say; the search row keeps the
 search box, the count and Clear (an active filter stays in sight) and the
 button; main's column keeps the crumb, the sprint strip's head line and the
 lanes, not the needs-you strip, burn-up, sprint updates or the Activity
-rail. Two choices the PM made: a needs-you card keeps its `--you` left
-edge (the one signal Simple view keeps besides the priority), and under All
+rail. Two choices the PM made: a needs-you card keeps its 3 px `--you` left
+edge (the one signal Simple view keeps besides the priority). It is not an
+owner stripe: `.card.you` marks every card that needs you (`needsYou()` in
+`state.js`: owner you, in Review, or blocked on you), so a card owned by
+you keeps it while its owner chip is hidden, and so does a card in Review
+owned by a worker. The settings switch's help and the `M` shortcut say so.
+Under All
 projects the card's project tag stays hidden (the Project picker says which
 projects are shown). The shortcuts of the controls it hides
 still work: pages (`G` then a letter) open as usual; Display (`Shift+V`), Views

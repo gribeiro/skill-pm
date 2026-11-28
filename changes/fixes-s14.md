@@ -4,3 +4,4 @@
 - Requests: `pm request show` no longer fails now and then with "No such file or directory: requests/<p>/<id>.json.tmp" while the assistant writes its state: each writer writes a temp file of its own and renames it, and readers read only the final file (once more on a miss).
 - Command menu: after typing, the top match is highlighted and Enter runs it; a recently used command that still matches no longer keeps the highlight (recents order only the list before you type; a poll still keeps the row you were on).
 - Sprint and Project pickers: after Escape, a click on the same spot as the first one (the pointer not moved) reopens the list with the text selected, so typing replaces it (`static/combo-reselect.js`).
+- Simple view: the purple left edge it keeps is the needs-you edge (a card owned by you, in Review or blocked on you), not an owner stripe; the Simple view setting, the `M` shortcut and docs/design/direction.md now say so.
