@@ -22,3 +22,4 @@
   line break.
 - `pm task lint`'s summary line names what the flagged tasks need: a done
   definition or blanks, a spike's `Deliverable:` line, or both.
+- Squads page summary: "1 needs you" (was "1 need you").
