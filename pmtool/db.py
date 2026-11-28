@@ -1684,22 +1684,20 @@ def cycle_seconds(task, status_events):
     return int((b - a).total_seconds())
 
 
-_TS_FIELDS = ((0, 4), (5, 7), (8, 10), (11, 13), (14, 16), (17, 19))
+# now()'s form; \d as strptime's %Y..%S read it (any decimal digit).
+_TS_RE = re.compile(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):([0-5]\d)Z")
 
 
 def _parse_now_ts(ts):
     """A :func:`now` timestamp as an aware datetime, None if it isn't
     one. ``strptime`` is slow (the board parses one per done task), so
     the canonical form is read by hand and anything else goes to it."""
-    if isinstance(ts, str) and len(ts) == 20 and ts[4] == "-" \
-            and ts[7] == "-" and ts[10] == "T" and ts[13] == ":" \
-            and ts[16] == ":" and ts[19] == "Z":
-        fields = [ts[a:b] for a, b in _TS_FIELDS]
-        if all(f.isdigit() for f in fields) and int(fields[5]) < 60:
-            try:
-                return datetime(*map(int, fields), tzinfo=timezone.utc)
-            except ValueError:
-                return None  # e.g. February 30th: strptime refuses it too
+    m = _TS_RE.fullmatch(ts) if isinstance(ts, str) else None
+    if m:
+        try:
+            return datetime(*map(int, m.groups()), tzinfo=timezone.utc)
+        except ValueError:
+            return None  # e.g. February 30th: strptime refuses it too
     try:
         return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=timezone.utc)

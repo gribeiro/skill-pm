@@ -129,11 +129,18 @@ def archived_rows(conn, project=None, status=None, now=None):
     if project is not None:
         sql += " AND project = ?"
         args = (project,)
-    rows = [dict(r) for r in conn.execute(sql, args)]
-    for r in rows:
-        r["labels"] = db._load_labels(r["labels"])
+    cur = conn.cursor()
+    cur.row_factory = None  # plain tuples: much cheaper than sqlite3.Row
+    rows = [dict(zip(_LIGHT, r)) for r in cur.execute(sql, args)]
     ids = archived_ids(conn, rows, now)
-    return [r for r in rows if r["id"] in ids]
+    out = [r for r in rows if r["id"] in ids]
+    decoded = {}
+    for r in out:
+        raw = r["labels"]
+        if raw not in decoded:
+            decoded[raw] = db._load_labels(raw)
+        r["labels"] = list(decoded[raw])
+    return out
 
 
 def unarchived(conn, project=None, status=None, labels=None, now=None):
