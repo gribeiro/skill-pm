@@ -1070,7 +1070,12 @@ class PluginPages(Base):
                 f = H.js("({title: document.title, h: document.querySelector('.plugin-page h2').textContent,"
                          " focus: document.activeElement.id, cls: document.documentElement.classList.contains('view-plugin'),"
                          " body: document.querySelector('.plugin-page-body').innerText,"
-                         " cur: [...document.querySelectorAll('a.plugin-nav')].map(a => a.getAttribute('aria-current'))})")
+                         " cur: [...document.querySelectorAll('a.plugin-nav')].map(a => [a.getAttribute('href'), a.getAttribute('aria-current')])})")
+                # Since Sprint 15 the built-in kb plugin adds its own link
+                # ("Knowledge", kb.js); only /hello's is the current page
+                # (updated by qa-s15-tidy).
+                f["cur"] = [c for h, c in f["cur"] if (h or "").split("?")[0] == "/hello"] + \
+                    [c for h, c in f["cur"] if (h or "").split("?")[0] != "/hello" and c == "page"]
                 if not f["title"].endswith("Hello · ServicePM") or f["h"] != "Hello" or not f["cls"]:
                     probs.append("page %r" % f)
                 if f["focus"] != "plugin-page-hello":
