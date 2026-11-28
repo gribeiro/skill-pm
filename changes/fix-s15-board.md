@@ -1,0 +1,5 @@
+section: Fixed
+- Sprint health colours tell apart in every theme: `scripts/contrast_check.py` checks the health badge's On track, At risk and Off track colours (`--accent`, `--p1`, `--blocked`) at Delta E 15 in both modes, like the lanes and priorities. Gruvbox drew On track and At risk in the same yellow: P1 and At risk are now gruvbox orange (red a shade deeper in light, the At risk fill an orange tint, the selected fill a step darker in dark); Gloaming's ember P1 leans a little redder. The badge already has a shape and a word for every state, on the strip, the phone's folded strip, the update form and the history.
+- Theme gallery: Esc ends a preview started by resting the pointer on a card, wherever focus is, as the line under the cards says.
+- Command menu: a click on "Show requests to the PM" opens the Requests panel (the same click closed it again); Settings, Inbox, Insights, Triage and the other pages now offer "Go to Board" (typing it ran "Go to Inbox").
+- docs/design/direction.md calls the header's System / Light / Dark group the mode switch, not the theme switch.

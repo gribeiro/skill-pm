@@ -21,9 +21,11 @@
   --accent-fg: light-dark(#ffffff, #2a1b04);
   --accent-soft: light-dark(#f2e8d6, #3a3122);
   --focus: light-dark(#3c54c2, #9caeff);
-  /* Status and priority: rose, ember, orchid, sage. */
+  /* Status and priority: rose, ember, orchid, sage. Ember (P1, At risk)
+     leans red enough to tell apart from the honey accent (On track) by
+     Delta E 15 in both modes. */
   --p0: light-dark(#b2283d, #ff8c95);
-  --p1: light-dark(#a0461a, #f7a272);
+  --p1: light-dark(#ac3808, #fca070);
   --p2: light-dark(#5a566e, #aaa3b6);
   --blocked: light-dark(#b2283d, #ff8c95);
   --you: light-dark(#86388e, #e2a6e8);
@@ -31,7 +33,7 @@
   --error: light-dark(#b2283d, #ff8c95);
   --error-soft: light-dark(#fae3e6, #43252c);
   --live: light-dark(#2d6a3b, #a1d49c);
-  --warn: light-dark(#a0461a, #f7a272);
+  --warn: light-dark(#ac3808, #fca070);
   --progress-soft: light-dark(#e3e7fb, #262d4b);
   --amber-soft: light-dark(#f8e6d8, #3f2c22);
 

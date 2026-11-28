@@ -123,7 +123,7 @@ CONTRACT_PAIRS = [
 ]
 
 # Colours that alone tell states apart (lane and sprint-bar statuses, chart
-# marks, priority badges, squad states) differ by at least MIN_DELTA_E
+# marks, priority badges, squad states, sprint health) differ by at least MIN_DELTA_E
 # (CIEDE2000). About 2 is a just-noticeable difference side by side; these
 # are small marks (8 px swatches, 11 px badges, chart bars) read apart from
 # each other, so the floor is well clear of that. The default theme's
@@ -134,6 +134,9 @@ DISTINCT = [
      "statuses: in progress, review, blocked, done, backlog"),
     (("p0", "p1", "p2"), "priorities P0, P1, P2"),
     (("live", "warn", "error"), "squad and live states: running, stopped, failed"),
+    # The sprint health badge (css/330-sprint-updates.css): the text colour
+    # of each state it can show. Its shape and word are the cue beyond colour.
+    (("accent", "p1", "blocked"), "sprint health: on track, at risk, off track"),
 ]
 
 ROOT_RE = re.compile(r":root\s*\{([^}]*)\}")
