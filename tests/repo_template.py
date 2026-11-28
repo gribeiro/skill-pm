@@ -77,5 +77,9 @@ def init_repo_committed(path, name, text, msg, branch="main"):
 def _write_and_commit(repo, name, text, msg):
     with open(os.path.join(repo, name), "w") as f:
         f.write(text)
-    _git(repo, "add", name)
-    _git(repo, "commit", "-q", "-m", msg)
+    # No automatic maintenance: git can run it in the background after a
+    # commit, and its lock files would race with the copy of the template.
+    # (Command-line settings, so the repo's config is what init_repo makes.)
+    quiet = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+    _git(repo, *quiet, "add", name)
+    _git(repo, *quiet, "commit", "-q", "-m", msg)
