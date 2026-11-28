@@ -174,6 +174,7 @@ function bind() {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitNavSoon);
 }
 
-// Last after a render (renderOrder 995): every module has set its header
-// items by then (inbox.js's counts at 990).
-feature({ name: "nav-room", order: 601, renderOrder: 995, bind: bind, render: fitNav });
+// Late after a render (renderOrder 985): the other modules have set their
+// header items by then; inbox.js's title stays last (990), and a count it
+// changes refits through the row's observer.
+feature({ name: "nav-room", order: 601, renderOrder: 985, bind: bind, render: fitNav });
