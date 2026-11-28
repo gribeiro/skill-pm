@@ -84,8 +84,18 @@ class TestParsing(SpikeCase):
         self.assertEqual(d(DETAIL), "docs/spikes/att.md")
         self.assertEqual(d("- **Deliverable:** `docs/x.md`, short"),
                          "docs/x.md")
-        self.assertEqual(d("## Deliverable\n\nA short doc at docs/y.md with"
-                           " options.\n\n## Done when\n\n- x"), "docs/y.md")
+        # The section fallback takes a path that starts a line, never one
+        # mentioned in the middle of a sentence.
+        self.assertIsNone(d("## Deliverable\n\nA short doc at docs/y.md with"
+                            " options.\n\n## Done when\n\n- x"))
+        for line, want in (("- docs/y.md: the write-up", "docs/y.md"),
+                           ("1. `docs/spikes/z.md`", "docs/spikes/z.md"),
+                           ("> **docs/q.md**", "docs/q.md"),
+                           ("docs/r.md, with the options", "docs/r.md")):
+            self.assertEqual(d("## Deliverables\n\nWrite it up.\n" + line +
+                               "\n\n## Done when\n\n- docs/no.md"), want)
+        self.assertIsNone(d("## Deliverable\n\nWrite it up.\n\n## Done "
+                            "when\n\n- docs/no.md"))
         self.assertIsNone(d("Deliverable: [[docs/spikes/NAME.md]]"))
         self.assertIsNone(d("Deliverable: ../../etc/x.md"))
         self.assertIsNone(d("Deliverable: /abs/x.md"))
@@ -332,6 +342,57 @@ class TestMoveAndBackfill(SpikeCase):
         self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
         self.spike()
         self.assertNotIn("kb_spike", self.merge())
+
+
+# An older spike's detail, as on the real board's db-postgres-spike: no
+# Deliverable line, and the Deliverable section names another spike's doc
+# in passing. Its page was saved by hand from the write-up and linked.
+OLD_DETAIL = """## Question
+
+Is SQLite good enough, or should we migrate to Postgres?
+
+## Deliverable
+
+A written recommendation committed on the branch, in the same shape as
+the attachments spike's write-up (docs/spikes/attachments.md): the
+decision first, then why, the options and the follow-up tasks.
+
+## Done when
+
+- The recommendation is merged."""
+
+
+class TestBackfilledSpike(SpikeCase):
+    def backfilled(self, detail):
+        self.ok(*self.P, "task", "add", "db-postgres-spike", "Spike: Postgres?",
+                "--label", "spike", "--detail", detail)
+        self.ok(*self.P, "task", "move", "db-postgres-spike", "done")
+        path = os.path.join(self.tmp, "db-spike.md")
+        with open(path, "w") as f:
+            f.write(DOC)
+        self.ok(*self.P, "kb", "spike", "db-postgres-spike", "--from", path)
+        e = self.entry("db-postgres-spike")
+        self.assertIn("spike", e["tags"])
+
+    def test_prose_mention_is_not_the_deliverable(self):
+        self.assertIsNone(kb_spike.deliverable(OLD_DETAIL))
+        self.backfilled(OLD_DETAIL)
+        rc, out, _ = self.run_pm(*self.P, "kb", "spike", "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("warning", out)
+        self.assertNotIn("attachments.md", out)
+        self.assertIn("spike db-postgres-spike has its page db-postgres-spike",
+                      out)
+
+    def test_linked_page_counts_when_the_deliverable_is_not_in_main(self):
+        self.backfilled("Deliverable: docs/db-spike.md\n\nDone when merged.")
+        rc, out, _ = self.run_pm(*self.P, "kb", "spike", "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("warning", out)
+        self.assertIn("its deliverable docs/db-spike.md isn't in main", out)
+        r = self.j(*self.P, "kb", "spike", "--all")["results"][0]
+        self.assertEqual((r["action"], r["warn"], r["entry"]),
+                         ("unchanged", False, "db-postgres-spike"))
 
 
 class TestLongPages(SpikeCase):

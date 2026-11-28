@@ -616,7 +616,9 @@ the task (`pmtool/kb_spike.py`).
 **What a spike is to pm.** A task with the label `spike` (the template
 sets it; the title prefix "Spike:" alone doesn't count). Its detail names
 the write-up with a `Deliverable: docs/spikes/NAME.md` line (or, for
-older tasks, the first `.md` path in its "Deliverable" section), and
+older tasks, the first `.md` path that starts a line of its
+"Deliverable" section; a path mentioned in the middle of a sentence there
+doesn't count), and
 `pm task lint` flags a spike without one. The write-up has a `Decision:`
 (or `Recommendation:`) line, or a "Decision" heading: the answer in one
 paragraph, which becomes the page's summary.
@@ -639,7 +641,9 @@ no decision line, a doc over the page limit, or a slug taken by an entry
 that isn't this spike's page, the result is a `warning:` line with the
 exact command to add the page by hand, `pm kb spike SLUG --from FILE
 --decision "..."`. The same command, with `--all` (every done task
-labelled `spike`) and `--dry-run`, is the backfill.
+labelled `spike`) and `--dry-run`, is the backfill; there a spike whose
+doc can't be read but which already has its page (tagged `spike` and
+linked to the task) is reported as having it, not as a warning.
 
 **The page.** Kind `page`, tag `spike`, linked to the task; its slug is
 the spike page already linked to the task, else the task's slug

@@ -11,3 +11,6 @@
   name and help for the others), so every call spends about 35 to 70 ms
   less CPU; help, errors and plugin commands are unchanged
   (`pmtool/lazy_parser.py`).
+- `pm kb spike --all` no longer warns that a spike with a linked page has
+  none, and a path mentioned in passing in a spike's "Deliverable"
+  section is no longer taken as its deliverable.
