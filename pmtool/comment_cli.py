@@ -20,7 +20,6 @@ task show``, by wrapping that command's handler, so ``cli.py`` needs no
 edit. Standard library only.
 """
 
-import argparse
 import re
 import sys
 
@@ -144,13 +143,12 @@ def _show_with_comments(show):
 
 def _task_commands(sub):
     """The ``pm task`` subcommand group, or None."""
-    task = sub.choices.get("task")
-    if task is None:
+    if "task" not in sub.choices:
         return None
-    for action in task._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            return action
-    return None
+    try:
+        return cli.subcommands(sub, "task")
+    except KeyError:
+        return None
 
 
 def register(sub):
