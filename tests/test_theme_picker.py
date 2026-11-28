@@ -151,6 +151,9 @@ def press(b, key, vk):
 CHECKED = "document.querySelector('.tg-card[aria-checked=true]').dataset.themeId"
 NAME = "(document.documentElement.getAttribute('data-theme-name') || 'default')"
 SAVED = "localStorage.getItem('pm-theme-name')"
+SHOW_EVERY_CARD = """(async () => { const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  for (const c of document.querySelectorAll('.tg-card')) { c.scrollIntoView({block: 'nearest'}); await frame(); }
+  window.scrollTo(0, 0); return 1; })()"""
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
@@ -197,6 +200,9 @@ class TestGalleryInChrome(unittest.TestCase):
                     self.media(scheme)
                     self.gallery()
                     self.assertEqual(b.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+                    # A card takes its bundled font once it has been on screen
+                    # (theme-gallery.js): bring each one into view first.
+                    b.js(SHOW_EVERY_CARD)
                     got = b.js("JSON.stringify([...document.querySelectorAll('.tg-card')].map(c => [c.dataset.themeId,"
                                " getComputedStyle(c.querySelector('.tg-mini')).backgroundColor,"
                                " getComputedStyle(c.querySelector('.tg-m-btn')).backgroundColor,"

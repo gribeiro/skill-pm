@@ -219,7 +219,18 @@ class TestSimpleViewInChrome(unittest.TestCase):
         return self.b.js("document.documentElement.hasAttribute('data-simple')")
 
     def click(self, sel):
-        x, y = self.b.center(sel)
+        # In view first: the theme gallery put Settings > Board's switches
+        # below a 900 px window, where a click at the centre missed them.
+        # Twice, until it stays put: the gallery's cards take their fonts
+        # as they scroll into view, which can move what is below them.
+        last = None
+        for _ in range(10):
+            self.b.js("document.querySelector(%r).scrollIntoView({block: 'center'}), 1" % sel)
+            time.sleep(0.1)
+            x, y = self.b.center(sel)
+            if (x, y) == last:
+                break
+            last = (x, y)
         self.b.click(x, y)
 
     def test_click_strips_reload_keeps_click_restores(self):

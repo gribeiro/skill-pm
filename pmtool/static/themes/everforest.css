@@ -4,15 +4,18 @@
    author: ServicePM
    licence: MIT
    credit: based on Everforest by sainnhe,
-     <https://github.com/sainnhe/everforest>, palette from
+     https://github.com/sainnhe/everforest, palette from
      autoload/everforest.vim, medium contrast (MIT, commit 85a86eb, read
      2026-11-27)
    description: Everforest's soft green-greys with a green accent, in its official
      light and dark versions (medium contrast); softer corners.
 */
 :root[data-theme-name="everforest"] {
-  /* Both versions are official (medium background). Review, P1 and
-     stopped use yellow: purple and orange are too close to the red. */
+  /* Both versions are official (medium background). P1 and stopped use
+     yellow (orange is too close to the red); review is Everforest's
+     purple, darker in light and lighter in dark than the palette's
+     #df69ba / #d699b6 so it reads apart from blocked (it was yellow too,
+     which made the board read yellow-heavy). */
   /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
      Light: fg #5c6a72>#58666e, muted #829181>#5a6859, border
      #939f91>#788476, accent #8da101>#5d6b00, focus #3a94c5>#006f9d, p0
@@ -39,8 +42,8 @@
   --p1: light-dark(#845d00, #dcbd80);
   --p2: light-dark(#5f6d5e, #b5c2b8);
   --blocked: light-dark(#c51c27, #ff999a);
-  --you: light-dark(#8c6300, #dcbd80);
-  --you-soft: light-dark(#f9ebc5, #505049);
+  --you: light-dark(#94407e, #d8a8d0);
+  --you-soft: light-dark(#f6e4ee, #463c48);
   --error: light-dark(#c51c27, #ff999a);
   --error-soft: light-dark(#fce1d0, #524449);
   --live: light-dark(#007350, #85c294);
