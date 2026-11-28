@@ -373,10 +373,12 @@ export function bindAsk() {
   build();
   var fab = $("new-task-fab");
   if (fab) fab.addEventListener("click", function () { openAsk({ from: fab }); });
-  // `C` opens it, unless the user is typing, a dialog or a menu is open.
+  // `C` opens it on every view where asking is possible (canAsk), unless the
+  // user is typing, a dialog or a menu is open. No view check: the help lists
+  // C under "Anywhere" and the command menu offers it on every view.
   document.addEventListener("keydown", function (e) {
     if ((e.key !== "c" && e.key !== "C") || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.defaultPrevented || e.isComposing || e.repeat || state.view !== "board") return;
+    if (e.defaultPrevented || e.isComposing || e.repeat || !canAsk()) return;
     if (typing(e.target) || typing(document.activeElement)) return;
     if (document.querySelector('dialog[open], [role="menu"]:not([hidden])')) return;
     e.preventDefault();

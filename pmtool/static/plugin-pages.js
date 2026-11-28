@@ -184,11 +184,12 @@ function screenWidth() {
 }
 
 // The size and row of every shown header item but the views (whose width
-// the links change) and the spacer (which takes what is left).
+// the links change), the spacer (which takes what is left) and /squads's
+// summary line (which takes the spacer's place: see lines()).
 function layout(bar) {
   var out = [];
   Array.prototype.forEach.call(bar.children, function (c) {
-    if (c.matches("nav.views, .spacer") || c.hidden || getComputedStyle(c).display === "none") return;
+    if (c.matches("nav.views, .spacer, .summary") || c.hidden || getComputedStyle(c).display === "none") return;
     var r = c.getBoundingClientRect();
     if (r.width >= 2) out.push([c, r.width, (r.top + r.bottom) / 2]);
   });
@@ -200,6 +201,16 @@ function spare(bar) {
   return s && getComputedStyle(s).display !== "none" ? s.getBoundingClientRect().width : null;
 }
 
+// The lines of /squads's summary, null when it isn't shown. It fills the row
+// instead of the spacer (css/010-header.css) and gives up room by wrapping:
+// a link may take its room while it keeps to two lines (or the lines it had).
+function lines(bar) {
+  var s = bar.querySelector(":scope > .summary");
+  if (!s || s.hidden || getComputedStyle(s).display === "none") return null;
+  var lh = parseFloat(getComputedStyle(s).lineHeight) || 16;
+  return Math.round(s.getBoundingClientRect().height / lh);
+}
+
 function fits(bar, base) {
   if (document.documentElement.scrollWidth > screenWidth()) return false;
   var views = bar.querySelector("nav.views");
@@ -209,6 +220,8 @@ function fits(bar, base) {
   for (var i = 0; i < now.length; i++) {
     if (now[i][0] !== base.items[i][0] || now[i][1] < base.items[i][1] - 0.5 || Math.abs(now[i][2] - base.items[i][2]) > 4) return false;
   }
+  var l = lines(bar);
+  if (l !== null && base.lines !== null && l > Math.max(2, base.lines)) return false;
   var s = spare(bar);
   return s === null || base.spare === null || s >= Math.min(SPARE, base.spare);
 }
@@ -220,7 +233,7 @@ export function fit() {
   links.forEach(function (n) { n.a.classList.add("plugin-nav-nofit"); });
   if (window.matchMedia && window.matchMedia(PHONE_QUERY).matches) return; // never in a phone's row
   var views = bar.querySelector("nav.views");
-  var base = { items: layout(bar), spare: spare(bar), views: views ? views.getBoundingClientRect().top : null };
+  var base = { items: layout(bar), spare: spare(bar), lines: lines(bar), views: views ? views.getBoundingClientRect().top : null };
   var overflowBefore = document.documentElement.scrollWidth > screenWidth();
   var order = links.filter(function (n) { return n.a.getAttribute("aria-current") === "page"; })
     .concat(links.filter(function (n) { return n.a.getAttribute("aria-current") !== "page"; }));
