@@ -180,6 +180,11 @@
    "task": "gitignore",
    "field": "notes",
    "text": "Merged into main (74cf012)"
+  },
+  {
+   "task": "leftovers-s17-4",
+   "field": "detail",
+   "text": "(7) A slug like task-sk-something-long-name is masked by the sk- rule. Seen on branch pm/task-sk-something-long-name and in `pm task show task-sk-something-long-name --json`; also qa-sk-fix-the-login-page and desk-sk-move-old-notes."
   }
  ]
 }

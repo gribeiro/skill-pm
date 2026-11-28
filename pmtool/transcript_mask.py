@@ -66,9 +66,13 @@ PEM_END = re.compile(r"-----END " + _PEM_NAME)
 # (kind, pattern) of the token rules; :mod:`pmtool.text_mask` names the
 # kind of what it finds. A key may be joined to a word by '_' (see
 # mask_rules._B2); an AWS key id also to a lower-case letter (camelCase).
+# An ``sk-`` followed only by short lower-case words joined by hyphens is a
+# slug (``task-sk-something-long-name``), not a key: keys mix in digits,
+# capitals or ``_``, or run longer than a word (``_SK_SLUG``).
+_SK_SLUG = r"(?![a-z]{1,12}(?:-[a-z]{1,12})+(?![A-Za-z0-9_\-]))"
 TOKEN_KINDS = (
     ("API key", r"sk" + mask_rules._B2 +
-     r"-[A-Za-z0-9][A-Za-z0-9_\-]{15,}"),
+     r"-" + _SK_SLUG + r"[A-Za-z0-9][A-Za-z0-9_\-]{15,}"),
     ("GitHub token", r"gh" + mask_rules._B2 + r"[pousr]_[A-Za-z0-9]{20,}"
                      r"|gi(?<![A-Za-z0-9]gi)thub_pat_[A-Za-z0-9_]{20,}"),
     ("AWS key id", r"A(?<![A-Z0-9]A)(?:KIA|SIA)[0-9A-Z]{16}"

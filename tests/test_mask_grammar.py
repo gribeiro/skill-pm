@@ -514,6 +514,8 @@ TOKEN_SHAPES = (
     ("ghp", "gh" + "p_", B64[:-2], 36, ""),
     ("github_pat", "github" + "_pat_", B64[:-2] + "_", 82, ""),
     ("anthropic", "sk-" + "ant-api03-", URLSAFE, 80, ""),
+    ("openai", "sk-", B64[:-2], 48, ""),
+    ("openai proj", "sk-" + "proj-", URLSAFE, 60, ""),
     ("aws id", "AK" + "IA", UPPER_DIGITS, 16, ""),
     ("slack", "xo" + "xb-", B64[:-2] + "-", 30, ""),
     ("google", "AI" + "za", URLSAFE, 35, ""),
@@ -532,6 +534,45 @@ TOKEN_KEEP = ("the asia_pacific_rollout_2026 plan",
               "see docs/wh" + "sec_/webhooks/overview/signing/index",
               "skill_sk-list-of-things",
               "mask_rules.py:44 (Stripe webhook secret)", "risk-sk-analysis")
+
+
+# An ``sk-`` inside a hyphenated lower-case slug of ordinary words is not
+# a key (the sk- rule, transcript_mask._SK_SLUG): the words, the slug's
+# start before ``sk-`` and the text around it
+SLUG_WORDS = ("something", "long", "name", "fix", "the", "login", "page",
+              "move", "old", "notes", "a", "cleanup", "runs", "branch")
+SLUG_STARTS = ("task-", "risk-", "pm/task-", "desk-", "qa-", "")
+SLUG_AROUND = (("", ""), ("see ", " today"), ("`", "`"), ("(", ")"),
+               ("branch ", "."), ('"', '",'))
+
+
+def slug_keeps(seed=16):
+    """Texts holding an ``sk-`` slug of 2 to 6 ordinary words: kept."""
+    rng = random.Random(seed)
+    out = []
+    for start in SLUG_STARTS:
+        for before, after in SLUG_AROUND:
+            for n in range(2, 7):
+                words = [rng.choice(SLUG_WORDS) for _ in range(n)]
+                out.append(before + start + "sk-" + "-".join(words) + after)
+    return out
+
+
+def slug_masks(seed=17):
+    """(text, probe): what looks like a slug but isn't one of words (a
+    digit, a capital, '_', a word longer than a word, no hyphen): masked
+    as a key."""
+    rng = random.Random(seed)
+    out = []
+    for start in SLUG_STARTS:
+        for tail in ("something-long-name9", "Something-long-name",
+                     "something_long-name", "something-" + "q" * 20,
+                     "abcdefghijklmnopqrstuv", "proj-" + rand(
+                         "slug-proj-" + start, 24, URLSAFE)):
+            before, after = rng.choice(SLUG_AROUND)
+            out.append((before + start + "sk-" + tail + after,
+                        tail[-12:-1]))
+    return out
 
 
 def token_cases(seed=15):
@@ -576,6 +617,21 @@ class TokenGrammar(unittest.TestCase):
     def test_kept(self):
         for text in TOKEN_KEEP:
             self.assertEqual(text_mask.mask_text(text), text)
+
+    def test_sk_slugs_kept(self):
+        cases = slug_keeps()
+        self.assertGreater(len(cases), 150)
+        bad = [t for t in cases if text_mask.mask_text(t) != t
+               or str(tm.mask(t)) != t]
+        self.assertEqual(bad[:10], [], "%d of %d" % (len(bad), len(cases)))
+
+    def test_sk_not_slugs_masked(self):
+        bad = []
+        for text, probe in slug_masks():
+            for fn in (text_mask.mask_text, lambda x: str(tm.mask(x))):
+                if probe in fn(text):
+                    bad.append(fn(text))
+        self.assertEqual(bad, [])
 
 
 # ------------------------------------------------------------ usage errors
