@@ -271,6 +271,15 @@ class TestMoveAndBackfill(SpikeCase):
     def test_by_hand_dry_run_and_decision(self):
         self.ok(*self.P, "task", "add", "old-spike", "Spike: the old one",
                 "--detail", "Done when written.")
+        # Only a finished spike takes a page (qa-bug-kb-spike-any-task-
+        # absolute-path): refused before it has the label and is done.
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "old-spike")
+        self.assertEqual(rc, 2)
+        self.assertIn("old-spike is not a spike task", err)
+        self.ok(*self.P, "task", "update", "old-spike", "--add-label", "spike")
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "old-spike")
+        self.assertIn("spike old-spike isn't finished (status backlog)", err)
+        self.ok(*self.P, "task", "move", "old-spike", "done")
         path = os.path.join(self.repo, "docs", "old.md")
         os.makedirs(os.path.dirname(path))
         with open(path, "w") as f:
@@ -296,12 +305,7 @@ class TestMoveAndBackfill(SpikeCase):
         e = self.entry("old-spike")
         self.assertEqual((e["summary"], e["created_by"]["commit"]),
                          ("Decision: keep it.", sha))
-        # The task isn't labelled spike, so --all doesn't see it; labelled,
-        # its page counts as saved (no deliverable line to update it from).
-        self.assertEqual(self.j(*self.P, "kb", "spike", "--all")["results"],
-                         [])
-        self.ok(*self.P, "task", "update", "old-spike", "--add-label", "spike")
-        self.ok(*self.P, "task", "move", "old-spike", "done")
+        # Its page counts as saved (no deliverable line to update it from).
         r = self.j(*self.P, "kb", "spike", "--all")["results"]
         self.assertEqual([(x["task"], x["action"], x["warn"]) for x in r],
                          [("old-spike", "unchanged", False)])
@@ -353,7 +357,8 @@ class TestMoveAndBackfill(SpikeCase):
         self.assertEqual(self.entry("att-result")["tasks"], ["att"])
 
     def test_knowledge_base_off(self):
-        self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
+        with as_user():  # turning a plugin off is the user's
+            self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
         self.spike()
         self.assertNotIn("kb_spike", self.merge())
 

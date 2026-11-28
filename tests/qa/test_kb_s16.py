@@ -381,7 +381,7 @@ class TestProvenance(Base):
                                              agent=name, tty=True)
                 self.assertNotEqual(code, 0, out)
 
-    @unittest.expectedFailure  # qa-bug-kb-agent-can-turn-kb-off
+    # qa-bug-kb-agent-can-turn-kb-off: fixed in fix-s15-kb
     def test_agent_cannot_turn_the_knowledge_base_off(self):
         """``pm plugin disable kb --this-project`` works under an agent
         marker (the plugin design lets disable always work), and then every
@@ -440,7 +440,7 @@ class TestProvenance(Base):
                            agent="PM_AGENT", env=env)
         self.assertEqual(self.counts(), before)
 
-    @unittest.expectedFailure  # qa-bug-kb-worker-claims-checked-outcome
+    # qa-bug-kb-worker-claims-checked-outcome: fixed in fix-s15-kb
     def test_worker_cannot_mark_its_own_outcome_checked(self):
         """A worker run (PM_AGENT and PM_WORKER_TASK set by pm worker
         launch) records the outcome of its own attempt as --author pm (or
@@ -622,7 +622,7 @@ class TestBriefs(Base):
         for m in self.BODY_MARKERS:
             self.assertIn(m, inside)
 
-    @unittest.expectedFailure  # qa-bug-kb-brief-titles-outside-fence
+    # qa-bug-kb-brief-titles-outside-fence: fixed in fix-s15-kb
     def test_titles_stay_inside_the_fence(self):
         """Entry titles (agent-written, up to 200 characters) are listed
         above the fence ("- `slug` (reason): TITLE") and, for convention
@@ -634,8 +634,9 @@ class TestBriefs(Base):
         self.assertEqual(L.outside(text, ["QAINJ-TITLE", "QAINJ-CONV"]), [])
 
     def test_titles_escape_in_the_conventions_line_too(self):
-        # Evidence for the bug above: a convention page that is left out is
-        # named by title after the fence, right before "How to use it".
+        # The second place of the bug above: a convention page that is left
+        # out was named by title after the fence, right before "How to use
+        # it". Fixed in fix-s15-kb: it is named by slug only.
         for i in range(6):
             self.pm("kb", "add", "big-%d" % i, "Big %d about task" % i,
                     "--summary", "Task t1 work " + ("x" * 3900), "--link",
@@ -647,7 +648,8 @@ class TestBriefs(Base):
         doc = self.j("kb", "brief", "--task", "t1", "--for", "qa")
         self.assertEqual(doc["mode"], "selected")
         _, _, _, tail = L.fence_parts(doc["text"])
-        self.assertIn("QAINJ-CONV", tail)
+        self.assertIn("Conventions not included here: `conv-", tail)
+        self.assertNotIn("QAINJ-CONV", tail)
 
     def test_size_limits_never_cut_the_frame(self):
         self.seed_injection()
@@ -967,7 +969,7 @@ class TestSpikePages(Base):
         self.assertEqual(self.j("kb", "show", "sp-no")["summary"],
                          "Keep notes as files.")
 
-    @unittest.expectedFailure  # qa-bug-kb-spike-all-warns-page-exists
+    # qa-bug-kb-spike-all-warns-page-exists: fixed in fix-s15-kb
     def test_backfill_does_not_warn_for_a_page_saved_by_hand(self):
         self.spike("sp-no", "# Notes\n\nNo answer here.\n")
         self.pm("kb", "spike", "sp-no", "--decision", "Keep notes.")
@@ -1010,7 +1012,7 @@ class TestSpikePages(Base):
         body = self.j("kb", "show", "sp-key")["body"]
         self.assertFalse([p for p in probes if p in body])
 
-    @unittest.expectedFailure  # qa-bug-kb-spike-any-task-absolute-path
+    # qa-bug-kb-spike-any-task-absolute-path: fixed in fix-s15-kb
     def test_spike_command_needs_a_finished_spike(self):
         """pm kb spike SLUG --from FILE saves a spike page for a task that
         is no spike and isn't done, and stores the file's absolute path
@@ -1236,7 +1238,7 @@ class TestDocs(unittest.TestCase):
 
 
 class TestWording(Base):
-    @unittest.expectedFailure  # qa-bug-kb-one-attempts-plural
+    # qa-bug-kb-one-attempts-plural: fixed in fix-s15-kb
     def test_one_attempt_is_singular(self):
         self.entry()
         self.pm("kb", "attempt", "e1", "--change", "c", agent="PM_AGENT")

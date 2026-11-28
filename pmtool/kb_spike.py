@@ -172,7 +172,8 @@ def read_at(root, rev, path):
 
 def read_file(path):
     """``(text, repo_path, sha)`` of a file on disk: ``repo_path`` is its
-    path in its repository (as given outside one), ``sha`` the last commit
+    path in its repository (its base name outside one: never a
+    home-directory path, as ``pm kb import`` records), ``sha`` the last commit
     that changed it when it has no uncommitted changes, else None.
     ValueError when it can't be read."""
     full = os.path.realpath(os.path.abspath(os.path.expanduser(path)))
@@ -184,7 +185,7 @@ def read_file(path):
                          % (path, getattr(e, "strerror", None) or e))
     top = gitops.repo_root(os.path.dirname(full))
     if not top:
-        return text, path, None
+        return text, os.path.basename(full), None
     top = os.path.realpath(top)
     rel = os.path.relpath(full, top)
     sha = None
@@ -293,6 +294,15 @@ def save(conn, project, task, text, path, sha, decision_text=None,
     if not text.strip():
         return skip("%s is empty. Add it by hand: %s"
                     % (path, hand_command(slug, path)))
+    if not summary:
+        # No Decision: line, but the page exists (saved by hand with
+        # --decision): keep its decision and update the rest, so the
+        # backfill can be rerun without a warning for it.
+        _, have = find_page(conn, project, slug, entry)
+        if have is not None and not have["removed"] and \
+                have["kind"] == "page" and have["summary"] and \
+                (TAG in have["tags"] or slug in have["tasks"]):
+            summary = have["summary"]
     if not summary:
         return skip("%s has no 'Decision:' line (the answer in one "
                     "paragraph). Add one to the doc, or add the page by "
@@ -524,11 +534,26 @@ def cmd_spike(ctx, args):
         raise ValueError("pass a spike task's slug or --all (not both)")
     if args.all and (args.from_file or args.decision or args.entry):
         raise ValueError("--from, --decision and --entry go with one SLUG")
+    if args.author:
+        from pmtool import kb_review
+        kb_review.check(ctx.conn, ctx.project, args.author)
     if args.all:
         tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
                  if is_spike(t) and t["status"] == "done"]
     else:
-        tasks = [cli._get_task(ctx, args.slug)]
+        t = cli._get_task(ctx, args.slug)
+        if not is_spike(t):
+            raise ValueError(
+                "%s is not a spike task (it has no %s label): pm kb spike "
+                "saves a finished spike's write-up as its page. Label it "
+                "first (`pm task update %s --add-label %s`), or add a page "
+                "with `pm kb add SLUG TITLE --kind page`"
+                % (t["slug"], LABEL, t["slug"], LABEL))
+        if t["status"] != "done":
+            raise ValueError(
+                "spike %s isn't finished (status %s): its page is saved when "
+                "it is merged or moved to done" % (t["slug"], t["status"]))
+        tasks = [t]
     try:
         root = ctx.repo_root()
     except Exception:  # noqa: BLE001 - --from works outside a repo

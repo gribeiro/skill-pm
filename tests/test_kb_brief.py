@@ -85,8 +85,10 @@ class TestSelection(BriefCase):
         self.assertNotIn("Board flickers", b["text"])
         self.assertIn("4 of 5 entries, chosen for task merge-retry:",
                       b["text"])
-        self.assertIn("- `linked` (linked to this task): Merge retries",
-                      b["text"])
+        self.assertIn("- `linked` (linked to this task)\n", b["text"])
+        # Titles are the entries' authors' text: inside the fence only.
+        self.assertNotIn("Merge retries", b["text"][:b["text"].index(
+            "```text")])
         self.assertIn("Left out: 1 that doesn't match this task. Read one "
                       "with `pm kb show SLUG`; search with `pm kb search "
                       "WORDS`.", b["text"])
@@ -158,7 +160,8 @@ class TestSelection(BriefCase):
         self.seed()
         self.assertTrue(kb_brief.for_prompt(self.conn, "demo", "worker",
                                             task="merge-retry"))
-        self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
+        with as_user():  # turning a plugin off is the user's
+            self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
         self.assertIn("the knowledge base is off",
                       self.pm_err("kb", "brief", "--task", "merge-retry"))
         self.assertEqual(kb_brief.for_prompt(self.conn, "demo", "worker",
@@ -307,7 +310,8 @@ class TestStatusAndReminders(BriefCase):
         self.assertEqual(self.j("-p", "demo", "--repo", repo, "orient")
                          ["project"]["knowledge"], s)
         self.assertIn(line, self.ok("-p", "demo", "--repo", repo, "orient"))
-        self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
+        with as_user():  # turning a plugin off is the user's
+            self.ok("-p", "demo", "plugin", "disable", "kb", "--this-project")
         self.assertIsNone(self.pj("status")["knowledge"])
         self.assertNotIn("Knowledge base", self.pm("status"))
 

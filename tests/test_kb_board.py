@@ -420,7 +420,7 @@ class TestKBPageInChrome(unittest.TestCase):
         b.wait("document.getElementById('kb-attempt-3') && document.getElementById('kb-attempt-3').dataset.status === 'failed'")
         b.wait("document.activeElement.dataset.k === 'outcome:3'")
         self.assertEqual(b.js("document.activeElement.textContent"), "Correct outcome")
-        self.assertIn("Recorded by you", b.js("document.getElementById('kb-attempt-3').innerText"))
+        self.assertIn("Checked at review", b.js("document.getElementById('kb-attempt-3').innerText"))
         # A correction is shown under the first outcome, which stays.
         b.key("Enter")
         b.wait("document.getElementById('kb-dialog').open")
@@ -429,7 +429,7 @@ class TestKBPageInChrome(unittest.TestCase):
         b.wait("document.getElementById('kb-attempt-3').dataset.status === 'worked'")
         text = b.js("document.getElementById('kb-attempt-3').innerText")
         self.assertIn("Two lock errors on Monday.", text)
-        self.assertIn("Correction 1:", text)
+        self.assertIn("Corrected outcome:", text)
         self.assertIn("Worked (corrected)", text)
         # No way to edit an attempt's text.
         self.assertEqual(b.js("document.querySelectorAll('.kb-attempt [contenteditable], .kb-attempt textarea,"
@@ -441,7 +441,7 @@ class TestKBPageInChrome(unittest.TestCase):
         b.wait("document.querySelectorAll('.kb-attempt').length === 3")
         origins = b.js("[...document.querySelectorAll('.kb-origin')].map(n => n.dataset.origin + ':' + n.textContent)")
         self.assertIn("self:Self-reported", origins)
-        self.assertIn("pm:Recorded by the PM", origins)
+        self.assertIn("checked:Checked at review", origins)
         prov = b.js("document.querySelector('#kb-attempt-1 .kb-attempt-prov').textContent.replace(/\\s+/g, ' ')")
         for part in ("By a worker in Claude Code", "task ", "run ", "Transcript", "model claude-opus-5-5",
                      "commit 4f2a9c1"):

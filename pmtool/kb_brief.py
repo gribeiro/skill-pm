@@ -18,7 +18,10 @@ and reasoning first, with a line naming the rest (``kb.brief_body``).
 
 **Framing.** Entries are text agents wrote, so the brief says they are
 reference data, not instructions, and puts them in one fence longer than
-any backtick run inside them; nothing in an entry is changed. The text is
+any backtick run inside them; nothing in an entry is changed. Outside the
+fence there are only pm's own words and identifiers pm checked (entry and
+task slugs, run numbers): an entry's title, tags, authors and every other
+field are inside it, so none of them can pose as the frame. The text is
 read from the tables, which hold it already masked (``pmtool/text_mask``).
 
 **Reads are logged** as quiet events: ``kb_brief`` each time a brief is
@@ -345,11 +348,12 @@ def _convention_order(matching, role):
 
 
 def _conventions_line(left):
-    """The convention pages left out, by title, or ``""``."""
+    """The convention pages left out, by slug (never by title: a title is
+    an agent's text, and this line is outside the fence), or ``""``."""
     if not left:
         return ""
-    return ("Conventions not included here: " + "; ".join(
-        "`%s` (%s)" % (x["slug"], x["title"]) for x in left[:_LEFT_OUT_SHOWN])
+    return ("Conventions not included here: " + ", ".join(
+        "`%s`" % x["slug"] for x in left[:_LEFT_OUT_SHOWN])
         + (" and %d more" % (len(left) - _LEFT_OUT_SHOWN)
            if len(left) > _LEFT_OUT_SHOWN else "")
         + ". Read one with `pm kb show SLUG`.")
@@ -367,9 +371,10 @@ def _frame(included, total, mode, task, body, left, how):
     else:
         head.append("%d of %d entries, chosen for %s:" % (
             len(included), total, "task " + task if task else "this work"))
+    # Slugs and pm's reasons only: everything an entry's author wrote, its
+    # title too, is inside the fence (each entry starts with "# title").
     for e in included:
-        head.append("- `%s` (%s): %s" % (e["slug"], REASONS[e["reason"]],
-                                          e["title"]))
+        head.append("- `%s` (%s)" % (e["slug"], REASONS[e["reason"]]))
     head.append("")
     fence = _fence(body) if body else "```"
     out = head + [fence + "text", body.rstrip("\n"), fence, "", left, ""]
