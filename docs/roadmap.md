@@ -450,9 +450,147 @@ for `--request N`.
 
 ## 12. Not done here
 
-- No board UI and no owner run here (roadmap-view, roadmap-owner-run).
+- No board UI here (roadmap-view). The owner run is section 13.
 - No "the sprint has a task tied to the item" check before `planned`
   (the PM's steps file them first; a goal request's close has that
   check).
 - No history of an item's earlier text, beyond the events (which keep the
   title).
+
+## 13. The product owner run
+
+Added by `roadmap-owner-run`. Additive only: one new API route, one new
+key (`run`) in `GET /api/roadmap/<project>` and `pm roadmap show --json`,
+one new command (`pm roadmap propose`). No table or column changes: the
+run's bookkeeping lives in a state file, as the request assistant's does.
+
+Code: `pmtool/roadmap_run.py` (start, resume, liveness, failure),
+`pmtool/roadmap_propose.py` (`pm roadmap propose`),
+`pmtool/templates/roadmap_owner_prompt.md` (the prompt),
+`pmtool/routes/roadmap_run.py` (the route). Tests:
+`tests/test_roadmap_run.py`, with the fake `tests/fake_owner.py`.
+
+### What it is
+
+A headless `claude -p` session, started like the request assistant's
+(`assistant.build_argv`, `assistant.env_for`, `worker_wrap`, stream-json
+log), with `PM_ROADMAP=<project>` and `PM_AGENT=1`. Tools: Bash limited
+to `pm *`, plus Read, Glob and Grep. Settings are the request
+assistant's (`assistant.settings`: `assistant.model`,
+`assistant.max_turns`, `assistant.budget_usd`, `assistant.enabled`): no
+cost cap unless you set one. API keys are never passed in its prompt.
+Session name `roadmap-<project>`.
+
+Its prompt gives it, inside one reference-data fence (longer than any
+backtick run in the data, so nothing in it can close the fence): the
+vision, the dialogue, the goals (with state and who proposed them), the
+sprints and their goals, recent done work, the open backlog, triage, and
+the knowledge brief (`kb_brief.for_prompt`, role `assistant`). Outside
+the fence there are only pm's words and identifiers pm checked.
+
+It answers with `pm roadmap ask` (questions) or with `pm roadmap item
+add|update` (a goal per future sprint, in order, each with a rationale
+that starts with `From your vision:` or `Suggestion:`), and always ends
+with `pm roadmap say` (its reply) or `pm roadmap ask`. It can't approve,
+order, remove, plan or file anything (section 5, and `pm_gate`).
+
+### Starting and resuming
+
+| How | What it does |
+| --- | --- |
+| `POST /api/roadmap/<project>/run` | Start, resume or retry. Body: `{}`, or `{"body": "..."}` (your message, said first), or `{"answers": [...]}` (your answers to the pending round, recorded first). |
+| `pm roadmap propose [MESSAGE] [--wait SECONDS]` | The same from a terminal (you only). `MESSAGE` is said first. `--wait` polls until the run ends. |
+
+Which one runs:
+
+- No earlier session, or the last run failed: a **new session** with the
+  full prompt (`kind: "start"` or `"retry"`).
+- Otherwise: **`--resume`** of the session, with a message that carries
+  (fenced) what is new since its last turn (your messages and answers)
+  and the goals as they are now (`kind: "message"`).
+- While a run is going: with a `body` or `answers`, they are recorded and
+  the run is **queued** (`run.queued: true`): it resumes as soon as the
+  current one ends. With neither, it is refused: HTTP 409 / exit 2,
+  `the product owner is already working on the roadmap; wait for it to
+  finish`.
+
+Two starts at once: a launch claim (`launch_claim`, kind `roadmap`) lets
+only one spawn; the other gets 409. A run that ends without writing a
+message is resumed once with a reminder, then fails (`malformed`).
+
+Refused, HTTP 400 / exit 2: no vision and no message yet (`Write the
+vision first, then ask the product owner.`); the assistant turned off
+(`assistant.enabled: false`). Unknown project: 404. From the CLI, only
+you may start it (an agent, the PM or the owner run itself is refused).
+
+Response: `202 {run, roadmap}` (the message or answers first, if any).
+
+### The `run` object
+
+In `GET /api/roadmap/<project>` (and `pm roadmap show --json`) as `run`,
+and in the `POST .../run` response:
+
+```json
+{"state": "running",
+ "kind": "start",
+ "started": "2026-11-28T22:01:02Z",
+ "ended": null,
+ "activity": "Reading the project…",
+ "queued": false,
+ "error": null,
+ "reason": null,
+ "detail": "",
+ "can_retry": false,
+ "can_start": false,
+ "runs": 1,
+ "cost_usd": 0.12,
+ "turns": 7,
+ "model": null,
+ "transcript": "/…/state/roadmap/servicepm-<session>.jsonl"}
+```
+
+- `state`: `idle` (never ran, or the last run finished well), `running`,
+  or `failed` (the last run failed).
+- `error`: a plain sentence when `failed` (for example `The product owner
+  stopped with an error before finishing.`), else `null`. `reason` is its
+  code: `missing`, `start`, `crash`, `turns`, `budget`, `malformed`,
+  `lost` (as the request assistant's). `detail`: the exit line and the
+  last stderr lines, masked.
+- `can_retry`: `state == "failed"`. Retry is `POST .../run` with `{}`.
+- `can_start`: `state != "running"`.
+- `activity`: a plain line while running, else `null`.
+- `cost_usd`, `turns`: totals over the run's sessions (`null`, 0 before
+  any).
+- `transcript`: the last run's stream-json log (a path, or `null`).
+- Times are UTC `Z` strings, `null` when unknown.
+
+The state is read when the roadmap is read: a run that ended is noticed
+then (the board polls), also after a server restart. Events: the run's
+writes log the usual `roadmap_message` and `roadmap_item` events
+(`by: "owner"`); the run itself logs `roadmap_run` (`{action: start |
+resume | retry | queued | failed, kind, reason?}`) so the board's poll
+sees it start and fail.
+
+State files: `<state>/roadmap/<project>.json` (runs, session, queued),
+`<state>/roadmap/<project>-<session>.jsonl` and `.err` (log and stderr),
+one `.exit.json` per run.
+
+`pm roadmap show` ends with one line about the run: `Product owner: not
+started (pm roadmap propose starts it)`, `Product owner: running since
+<time> (<activity>)` (plus `; your new message is next` when queued),
+`Product owner: done at <time> (pm roadmap propose MESSAGE answers it)` or
+`Product owner: failed: <error> (pm roadmap propose retries it)`.
+
+For board checks: `tests/fake_owner.py`, copied to `<tmp>/bin/claude` with
+`PM_CLAUDE_BIN` pointing at it, plays the owner without a model. A
+`[mode]` marker in the vision picks the scenario: none (two goals and a
+reply), `[ask]`, `[slow]` (`FAKE_OWNER_DELAY` seconds), `[hang]`,
+`[crash]`, `[silent]`, `[fixup]`, `[rogue]`.
+
+Not done: no route or command to stop a running owner (it ends on its own,
+at its turn cap, or when its process is killed: then it shows `failed`,
+reason `lost`, and can be retried).
+
+`pmtool/roadmap_propose.py` is not named `*_cli.py` on purpose: every
+`*_cli.py` is a top-level command plugin, and `propose` lives under `pm
+roadmap` (`roadmap_cli.register` adds it).

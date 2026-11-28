@@ -556,7 +556,8 @@ class FeedNoise(Base):
 class RequestsPanel(Base):
     """A request the assistant turned into tasks (or an instruction, or a
     failure) shows "The PM hasn't picked this up yet" in the Requests
-    panel until the PM replies or closes it."""
+    panel until the PM replies or closes it (since request-wait-on-board:
+    "Waiting for the PM for N min"; the Inbox keeps the old words)."""
 
     @classmethod
     def file(cls, body):
@@ -603,7 +604,7 @@ class RequestsPanel(Base):
         row = self.row(rid)
         H.shot("s11-requests-planned-waiting-1440-light")
         self.assertTrue(row, self.panel_rows())
-        self.assertIn("The PM hasn't picked this up yet", row[0]["text"])
+        self.assertIn("Waiting for the PM for", row[0]["text"])
         self.assertIn(rid, self.pm_list_open())
         # The Inbox item says it too.
         H.goto("/inbox", "1440", "light")
@@ -614,7 +615,7 @@ class RequestsPanel(Base):
         self.open_panel()
         row = wait_until(lambda: [r for r in self.row(rid) if "The PM replied" in r["text"]],
                          timeout=15, what="The PM replied")
-        self.assertNotIn("hasn't picked", row[0]["text"])
+        self.assertNotIn("Waiting for the PM", row[0]["text"])
         self.assertNotIn(rid, self.pm_list_open())
         H.shot("s11-requests-replied-1440-light")
         self.assertNoErrors()
@@ -623,11 +624,11 @@ class RequestsPanel(Base):
         rid, v = self.file("Pause the export work [instruction]")
         self.assertEqual(v["pm_heard"], "waiting", v)
         self.open_panel()
-        self.assertIn("The PM hasn't picked this up yet", self.row(rid)[0]["text"])
+        self.assertIn("Waiting for the PM for", self.row(rid)[0]["text"])
         self.assertIn(rid, self.pm_list_open())
         qa.run_pm(H, P, "request", "close", str(rid), "--status", "answered")
         self.open_panel()
-        wait_until(lambda: [r for r in self.row(rid) if "hasn't picked" not in r["text"]],
+        wait_until(lambda: [r for r in self.row(rid) if "Waiting for the PM" not in r["text"]],
                    timeout=15, what="not waiting after close")
         self.assertNotIn(rid, self.pm_list_open())
 
@@ -636,7 +637,7 @@ class RequestsPanel(Base):
         self.assertEqual(v["phase"], "failed", v["phase"])
         self.open_panel()
         row = self.row(rid)[0]
-        self.assertIn("The PM hasn't picked this up yet", row["text"])
+        self.assertIn("Waiting for the PM for", row["text"])
         self.assertEqual(row["tone"], "failed")
         self.assertIn(rid, self.pm_list_open())
         self.assertTrue(H.js("!document.querySelector('#requests-toggle .count').hidden"))

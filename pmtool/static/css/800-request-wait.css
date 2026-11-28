@@ -1,0 +1,13 @@
+/* How long a request has waited for the PM and when the PM last checked
+   (request-wait.js): lines under a request row (Requests panel, the Ask
+   box's list) and under the Ask box's status line. Structural only; the
+   look comes from the board's tokens. */
+/* contrast: muted on card text: the wait lines */
+/* contrast: warn on card text: "No PM session is running" */
+.req-wait { display: flex; flex-direction: column; gap: var(--space-0); min-width: 0; font-size: var(--text-xs); color: var(--muted); }
+.req-wait-line { display: block; margin: 0; overflow-wrap: anywhere; }
+.req-wait-line[hidden] { display: none; }
+.req-wait.is-alert .req-wait-note { color: var(--warn); font-weight: var(--weight-semibold); border-left: 3px solid var(--warn); padding-left: var(--space-2); }
+.ask-status-wrap { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.ask-status-wrap .req-wait { padding-inline: var(--space-3); font-size: var(--text-sm); }
+.ask-status-wrap .req-wait-wait { color: var(--fg); }
