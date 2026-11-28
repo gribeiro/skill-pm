@@ -168,6 +168,131 @@ after all, it appends v8; it never edits v7.
   "only one may be active" rule, a list read and written back) runs the
   read and the write in one `db.write_tx`: next section.
 
+## Where pm's files live
+
+One install and one database serve every host (Claude Code, Codex,
+Antigravity): the ServicePM home, `~/.servicepm`. No service runs in the
+background; every `pm` process finds the home itself.
+
+```
+~/.servicepm/
+  app -> <your checkout>   install.sh's link: the one install (skills, bin/pm)
+  pm.db                    the database (WAL: pm.db-wal, pm.db-shm)
+  secrets.json             API keys when not in the Keychain (0600)
+  serve.json, serve.log    the board server (pm serve)
+  squads/ workers/ requests/   leads', workers' and the request assistant's state and logs
+  transcripts/             archived run transcripts
+  plugins/ plugin-data/    user plugins and their data
+  templates/               your task templates
+  backups/                 database copies (pm project rename)
+  merge-*.lock             merge locks
+  migrated.json            written last by pm home migrate
+```
+
+Worktrees are not here: they stay under `~/projects/.pm-worktrees/`.
+
+### Resolution order
+
+`pmtool/home.py` is the one resolver: `db.db_path()`, `paths.pm_home()`
+(so `squad_runtime.state_dir()`, `server.state_dir()`, plugin folders,
+templates, transcripts), the secrets store's choice of backend and plugin
+trust's "real database" all go through `home.resolve()`. First match wins
+(`tests/test_home.py`, `ResolveTest`):
+
+1. `PM_DB`: the database file. The other files go in `PM_HOME` if set, else
+   the database's folder (so a test's temp `PM_DB` keeps every file next to
+   it, as before).
+2. `PM_HOME`: the home, and the database `PM_HOME/pm.db`.
+3. `~/.servicepm` when it holds `migrated.json` or `pm.db`.
+4. `~/.claude/pm` (the old home): when it holds `moved.json`, the folder
+   that names; else, when it holds `pm.db`, the old home itself.
+5. `~/.servicepm`, for a fresh install.
+
+`pm home status [--json]` shows the answer and why (`source`). The Keychain
+service stays `claude-pm`: it names no path, so nothing in the Keychain
+moves; the Keychain is used for any of `home.default_db_paths()` (the new
+home's, the old home's or a `--to` destination's database), the file
+backend for anything else, as before.
+
+**Never two databases.** A migration in progress must not let one process
+write to the old database and another to the new one:
+
+- While the destination holds `migration.json` (the journal) and no
+  `migrated.json`, or the old home's `moved.json` says `migrating`, steps 3
+  and 4 raise `home.MigrationInProgress`: every command but `pm home`
+  refuses with "a ServicePM home migration ... has started and not
+  finished" and writes to neither side.
+- `db.connect` refuses a database whose folder holds a `moved.json` naming
+  it (`home.check_db_file`): `PM_DB` set to the old file, a squad lead or
+  board started with it, gets `DatabaseMoved` ("was moved to ...").
+- An older `pm` knows none of this and can't follow a pointer, so the
+  migration leaves the old database in place (an older pm would otherwise
+  create a new empty one there) with triggers on every table that abort
+  any write with "ServicePM moved this database to ...". SQLite checks the
+  schema on every statement, so this stops connections opened before the
+  migration too. Reads still work there (stale data); writes can't.
+- The migration holds `BEGIN EXCLUSIVE` on the old database from before
+  the journal is written until the triggers are committed, so a writer
+  that resolved the old home just before waits, then hits the triggers.
+
+`tests/test_home.py`, `ConcurrentTest`, races writer processes against a
+migration (each write lands in exactly one database and none is lost) and
+checks that six processes started mid-migration all refuse.
+
+A database or home on a network drive or in a file-sync folder (iCloud
+Drive, Dropbox, OneDrive, Google Drive; by path, and on macOS by the
+volume's `statfs` flags, on Linux by `/proc/self/mounts`) gets a warning
+from `pm home status` and, once a day per folder (a `.location-warned`
+stamp), from `db.connect` on stderr, never under `--json`; `pm home
+migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
+
+### Moving to the ServicePM home
+
+`pm home migrate [--dry-run] [--to PATH] [--no-backups]` (`pmtool/home_migrate.py`)
+moves `~/.claude/pm` to `~/.servicepm` (or `PATH`). Checks first, all
+read-only (nothing is written or logged until they pass, and they run
+again under the locks): no `pm serve` recorded and alive, no squad lead,
+`pm worker` run or request assistant alive, no merge lock held; the
+destination empty (the installer's `app` link and rolled-back folders
+don't count) or holding this migration's journal, not in or around the old
+home, not on a network drive or in a sync folder; free space for the copy
+plus 10 % and 16 MB. Then, each step recorded in the journal:
+
+| step | does |
+|---|---|
+| `lock` | `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing") |
+| `journal` | `migration.json` in the destination, `moved.json` (`migrating`) in the old home |
+| `copy_db` | SQLite backup API from a read snapshot to `pm.db.partial` |
+| `verify` | `integrity_check`, `user_version`, rows and SHA-256 per table equal the source |
+| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, lock or temp files |
+| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the copied `.json` state files and transcript-archive headers |
+| `place_db` | `pm.db.partial` renamed to `pm.db` |
+| `freeze` | the old database's write-refusing triggers, committed (the lock ends) |
+| `marker` | `migrated.json`, atomically (temp file, fsync, rename): pm now uses the new home |
+| `done` | `moved.json` says `done`; the journal is removed |
+
+Stored paths: every text column of every table is scanned for the old
+home (as given and with symlinks resolved). A JSON value (`events.data`:
+`run_start`'s `transcript`, `brief_file`, `exit_file`; `run_transcript`'s
+`archive`; `project_rename`'s and `pm doctor`'s `backup` and `journal`;
+`prefs.value`: the plugin enable records' `path`; `models.options`) has
+each string that is a path under the old home rewritten; a value that is
+a whole path is rewritten; a mention inside free text (task notes,
+comments, bodies) is left as written and counted in the dry run.
+`worktree` paths point under `~/projects/.pm-worktrees`, not the home, and
+are unchanged.
+
+An interrupted migration (killed or failed after any step) resumes with
+`pm home migrate` (it copies again from the untouched old database; after
+`marker` it only finishes step 10, since pm may have written to the new
+one) or is undone with `pm home migrate --rollback`: the journal is written
+first, the marker set aside, the entries the migration created moved into
+`<dest>/rolled-back-<time>/` (never deleted), the triggers dropped, the
+pointer removed and the journal last. A finished migration can be rolled
+back the same way while the new database has no events newer than the
+migration's own; after that it refuses. `FaultTest` kills the process after
+every step (`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
+
 ## Making a claim atomic
 
 Several processes write to one database at once: the PM, workers, squad

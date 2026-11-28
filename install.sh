@@ -1,35 +1,57 @@
 #!/usr/bin/env bash
-# Links skills/pm into the Claude Code and Codex skills folders, this repo into
-# ~/.gemini/config/plugins/servicepm (Antigravity), and bin/pm into
-# ~/.local/bin, so edits in this repo take effect directly. Safe to run again.
-# Pass --claude, --codex or --antigravity to install for only one host.
+# Installs ServicePM once, under its own home, and gives each host a thin
+# link to that one install:
+#   ~/.servicepm/app                    -> this checkout (the one install)
+#   ~/.claude/skills/pm                 -> ~/.servicepm/app/skills/pm (Claude Code)
+#   ~/.agents/skills/pm                 -> ~/.servicepm/app/skills/pm (Codex)
+#   ~/.gemini/config/plugins/servicepm  -> ~/.servicepm/app (Antigravity)
+#   ~/.local/bin/pm                     -> ~/.servicepm/app/bin/pm
+# The install is a link, not a copy, so edits in this checkout take effect
+# directly (run from the checkout, as before); running install.sh from
+# another checkout moves the one install there. Safe to run again.
+# Pass --claude, --codex or --antigravity to link only those hosts.
+# --uninstall removes only these links (and only when they still point at
+# the install or this checkout); pm's data (~/.servicepm, ~/.claude/pm) is
+# never touched. `pm home status` says where the data is.
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 install_codex=1
 install_claude=1
 install_antigravity=1
-if [ $# -gt 0 ]; then
-  install_codex=0
-  install_claude=0
-  install_antigravity=0
-  for arg in "$@"; do
-    case "$arg" in
-      --codex) install_codex=1 ;;
-      --claude) install_claude=1 ;;
-      --antigravity) install_antigravity=1 ;;
-      -h|--help)
-        echo "Usage: ./install.sh [--claude] [--codex] [--antigravity]"
-        echo "With no flags, installs for Claude Code, Codex and Antigravity."
-        exit 0
-        ;;
-      *)
-        echo "Unknown option: $arg (use --claude, --codex or --antigravity)" >&2
-        exit 2
-        ;;
-    esac
-  done
-fi
+uninstall=0
+hosts_given=0
+for arg in "$@"; do
+  case "$arg" in
+    --codex|--claude|--antigravity)
+      if [ "$hosts_given" -eq 0 ]; then
+        install_codex=0
+        install_claude=0
+        install_antigravity=0
+        hosts_given=1
+      fi
+      case "$arg" in
+        --codex) install_codex=1 ;;
+        --claude) install_claude=1 ;;
+        --antigravity) install_antigravity=1 ;;
+      esac
+      ;;
+    --uninstall) uninstall=1 ;;
+    -h|--help)
+      echo "Usage: ./install.sh [--claude] [--codex] [--antigravity] [--uninstall]"
+      echo "With no host flags, installs for Claude Code, Codex and Antigravity."
+      echo "The one install is ~/.servicepm/app, a link to this checkout; each host"
+      echo "gets a link to it, and ~/.local/bin/pm runs it."
+      echo "--uninstall removes those links only (with host flags: those hosts' links);"
+      echo "your data is left as it is."
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg (use --claude, --codex, --antigravity or --uninstall)" >&2
+      exit 2
+      ;;
+  esac
+done
 
 # Everything below links under $HOME: refuse an unset or empty HOME (cron,
 # env -i, some sudo or launchd setups), "/" or a path that is not a
@@ -48,6 +70,8 @@ if [ -z "${home_real//\//}" ]; then  # "/" or "//"
   exit 2
 fi
 
+app="$HOME/.servicepm/app"
+
 # link SOURCE TARGET: symlink TARGET -> SOURCE, backing up a real file/dir.
 link() {
   local src="$1" target="$2"
@@ -62,18 +86,63 @@ link() {
   echo "Linked $target -> $src"
 }
 
+# unlink_ours REL TARGET: remove TARGET if it is a link to $app/REL or to
+# $here/REL (what this script, or the one before the ServicePM home, made).
+unlink_ours() {
+  local rel="$1" target="$2" dest
+  if [ ! -L "$target" ]; then
+    return 0
+  fi
+  dest="$(readlink "$target")"
+  case "$dest" in
+    "$app${rel:+/$rel}"|"$here${rel:+/$rel}")
+      rm -f "$target"
+      echo "Removed $target"
+      ;;
+    *)
+      echo "Left $target (it points at $dest, not at this install)"
+      ;;
+  esac
+}
+
+if [ "$uninstall" -eq 1 ]; then
+  if [ "$install_codex" -eq 1 ]; then
+    unlink_ours "skills/pm" "$HOME/.agents/skills/pm"
+  fi
+  if [ "$install_claude" -eq 1 ]; then
+    unlink_ours "skills/pm" "$HOME/.claude/skills/pm"
+  fi
+  if [ "$install_antigravity" -eq 1 ]; then
+    unlink_ours "" "$HOME/.gemini/config/plugins/servicepm"
+  fi
+  if [ "$hosts_given" -eq 0 ]; then
+    unlink_ours "bin/pm" "$HOME/.local/bin/pm"
+    if [ -L "$app" ]; then
+      rm -f "$app"
+      echo "Removed $app"
+    fi
+  fi
+  echo "Your data is left as it is (\`pm home status\` says where it is)."
+  exit 0
+fi
+
+link "$here" "$app"
 if [ "$install_codex" -eq 1 ]; then
-  link "$here/skills/pm" "$HOME/.agents/skills/pm"
+  link "$app/skills/pm" "$HOME/.agents/skills/pm"
 fi
 if [ "$install_claude" -eq 1 ]; then
-  link "$here/skills/pm" "$HOME/.claude/skills/pm"
+  link "$app/skills/pm" "$HOME/.claude/skills/pm"
 fi
 if [ "$install_antigravity" -eq 1 ]; then
-  link "$here" "$HOME/.gemini/config/plugins/servicepm"
+  link "$app" "$HOME/.gemini/config/plugins/servicepm"
 fi
-link "$here/bin/pm" "$HOME/.local/bin/pm"
+link "$app/bin/pm" "$HOME/.local/bin/pm"
 
 case ":${PATH:-}:" in
   *":$HOME/.local/bin:"*) ;;
   *) echo "Note: $HOME/.local/bin is not on your PATH; add it to use \`pm\`." ;;
 esac
+# The old home (pmtool/home.py's old_home) still holding unmoved data.
+if [ -e "$HOME/.claude/pm/pm.db" ] && [ ! -e "$HOME/.claude/pm/moved.json" ]; then
+  echo "Note: your data is still in ~/.claude/pm; run \`pm home migrate --dry-run\`, then \`pm home migrate\`, to move it to ~/.servicepm."
+fi

@@ -15,8 +15,10 @@ Keys must be 1..4096 printable ASCII characters with no whitespace
 ``has_key`` and the last 4 characters (``models.set_key_state``).
 
 **Choosing a backend.** ``PM_SECRETS=file`` or ``PM_SECRETS=keychain``
-forces one. Otherwise: when the DB is not the default
-``~/.claude/pm/pm.db`` (``PM_DB`` points elsewhere: tests, temp DBs) the
+forces one. Otherwise: when the DB is not the user's real one
+(``home.default_db_paths``: ``~/.servicepm/pm.db``, the old
+``~/.claude/pm/pm.db``, or where ``pm home migrate --to`` moved it;
+``PM_DB`` points elsewhere: tests, temp DBs) the
 file backend next to that DB is used, so a test never touches the real
 Keychain; else the Keychain on macOS when ``/usr/bin/security`` exists;
 else the file backend.
@@ -363,9 +365,11 @@ def _status(r):
 
 # ---------------------------------------------------------------- choice
 
-def _default_db():
-    return os.path.abspath(os.path.expanduser(
-        os.path.join("~", ".claude", "pm", "pm.db")))
+def _is_default_db(path):
+    """The user's real database (``home.default_db_paths``: the ServicePM
+    home's, the old ``~/.claude/pm``'s, or where a migration moved it)."""
+    from pmtool import home
+    return home.is_default_db(path)
 
 
 def get_backend(db_path=None):
@@ -383,7 +387,7 @@ def get_backend(db_path=None):
     if forced:
         raise ValueError("PM_SECRETS must be 'file' or 'keychain', got %r"
                          % forced)
-    if os.path.realpath(path) != os.path.realpath(_default_db()):
+    if not _is_default_db(path):
         return file_backend
     if sys.platform == "darwin" and os.access(SECURITY, os.X_OK):
         return KeychainBackend()

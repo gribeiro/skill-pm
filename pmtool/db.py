@@ -559,10 +559,11 @@ def _backfill_ranks(conn):
 # ---------------------------------------------------------------- helpers
 
 def db_path():
-    env = os.environ.get("PM_DB")
-    if env:
-        return pathlib.Path(env).expanduser()
-    return pathlib.Path.home() / ".claude" / "pm" / "pm.db"
+    """The database file: ``PM_DB``, else ``PM_HOME/pm.db``, else the
+    ServicePM home's (:func:`pmtool.home.resolve` has the whole order;
+    it raises :class:`pmtool.home.MigrationInProgress` mid-migration)."""
+    from pmtool import home
+    return pathlib.Path(home.db_path())
 
 
 class Connection(sqlite3.Connection):
@@ -720,8 +721,12 @@ def connect(path=None):
     """Open the store (default :func:`db_path`) and migrate it. WAL
     journal, ``synchronous = NORMAL`` (under WAL only), foreign keys on,
     a busy timeout of :data:`BUSY_TIMEOUT_S`; a :class:`Connection`."""
+    from pmtool import home
     p = pathlib.Path(path).expanduser() if path is not None else db_path()
+    home.check_db_file(p)  # moved by `pm home migrate`: refuse it
     p.parent.mkdir(parents=True, exist_ok=True)
+    if path is None:
+        home.warn_location(p)  # network drive or sync folder: once a day
     conn = sqlite3.connect(str(p), timeout=BUSY_TIMEOUT_S,
                            factory=Connection)
     conn.row_factory = sqlite3.Row
