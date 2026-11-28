@@ -7,11 +7,14 @@ import multiprocessing
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 from pmtool import assistant, db, request_goal, requests_store as rs
+from tests import board_files
 from tests import request_state_procs as procs
+from tests.test_board_leftovers_3 import BROWSER, prepare as demo_extras
 from tests import test_board_leftovers_4 as leftovers_4
 from tests.test_request_assistant import CLICase
 
@@ -268,6 +271,133 @@ class RequestStateTmpFileRace(unittest.TestCase):
             self.assertEqual(os.listdir(assistant._dir("p")), [])
             self.assertEqual(assistant.read_state("p", 2), {})
             self.assertEqual(assistant.read_state("nowhere", 3), {})
+
+
+class SimpleViewKeepsOwnerStripe(unittest.TestCase):
+    """qa-bug-simple-view-keeps-owner-stripe: the 3 px edge is the needs-you
+    edge (.card.you: owner you, in Review, or blocked on you), which the PM
+    decided Simple view keeps; the docs and help text say so plainly."""
+
+    def test_decision_written_down(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "docs", "design",
+                "direction.md")) as f:
+            self.assertIn("It is not an\nowner stripe", f.read())
+        self.assertIn("keeps its purple left edge",
+                      board_files.read("settings-board.js"))
+        self.assertIn("a card that needs you keeps its purple edge",
+                      board_files.read("shortcuts/231-simple-view.html"))
+        self.assertIn('if (t.status === "review" || t.owner === "you") '
+                      'return true;', board_files.read("state.js"))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class BoardBugsInChrome(unittest.TestCase):
+    """The board bugs, with real key and mouse events at 1440x900."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_4 import Browser
+        cls.b = Browser(cls, n_tasks=30, prepare=demo_extras)
+
+    def setUp(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.js("import('/simple-view.js').then(m => m.setSimpleView(false, true))")
+        b.wait("!document.documentElement.hasAttribute('data-simple')")
+
+    def simple(self, on):
+        self.b.js("import('/simple-view.js').then(m => m.setSimpleView(%s, true))"
+                  % ("true" if on else "false"))
+        self.b.wait("%sdocument.documentElement.hasAttribute('data-simple')"
+                    % ("" if on else "!"))
+
+    # ------------------------------------------------ the combobox
+
+    def combo(self):
+        return self.b.js("(function () { var i = document.getElementById('sprint-combo');"
+                         " return [i.getAttribute('aria-expanded'), i.selectionStart, i.selectionEnd,"
+                         " i.value.length, document.activeElement === i]; })()")
+
+    def test_combobox_reclick_same_point_selects_text(self):
+        # qa-bug-combobox-reclick-same-point-no-select
+        b = self.b
+        b.wait("document.getElementById('sprint').options.length > 1")
+        for frac in (0.3, 0.5):
+            with self.subTest(frac=frac):
+                r = b.js("(function () { var r = document.getElementById('sprint-combo')"
+                         ".getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+                x, y = r[0] + r[2] * frac, r[1] + r[3] / 2
+                b.click(x, y)
+                b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'true'")
+                time.sleep(0.2)
+                b.key("Escape")
+                b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'false'")
+                time.sleep(0.3)
+                b.click(x, y)  # the same point, the pointer not moved
+                b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'true'")
+                time.sleep(0.3)
+                st = self.combo()
+                self.assertTrue(st[4], st)
+                self.assertEqual((st[1], st[2]), (0, st[3]), st)
+                b.key("Escape")
+                b.wait("document.getElementById('sprint-combo').getAttribute('aria-expanded') === 'false'")
+                b.js("document.activeElement.blur(), 1")
+
+    # ------------------------------------------------ the command menu
+
+    def cmdk(self, text):
+        b = self.b
+        b.js("document.activeElement && document.activeElement.blur(), 1")
+        b.js("document.getElementById('cmdk-open').click(), 1")
+        b.wait("document.getElementById('cmdk').open")
+        b.cdp.call("Input.insertText", text=text)
+        time.sleep(0.3)
+        return b.js("[...document.querySelectorAll('#cmdk .cmdk-item')].map(n =>"
+                    " [n.querySelector('.cmdk-label').textContent, n.getAttribute('aria-selected') === 'true'])")
+
+    def test_cmdk_enter_runs_the_top_match(self):
+        # qa-bug-cmdk-enter-runs-recent-not-top-match
+        b = self.b
+        b.js("import('/display.js').then(m => m.setDisplay({density: 'comfortable', order: 'priority'}))")
+        b.wait("import('/display.js').then(m => m.getDisplay().density === 'comfortable')")
+        try:
+            rows = self.cmdk("Use compact cards")
+            self.assertEqual(rows[0], ["Use compact cards", True], rows[:3])
+            b.key("Enter")
+            b.wait("!document.getElementById('cmdk').open")
+            rows = self.cmdk("Order by title")
+            self.assertEqual(rows[0], ["Order by title", True], rows[:3])
+            self.assertEqual([r for r in rows if r[1]], [rows[0]])
+            b.key("Enter")
+            b.wait("!document.getElementById('cmdk').open")
+            time.sleep(0.3)
+            d = b.js("import('/display.js').then(m => m.getDisplay())")
+            self.assertEqual((d["density"], d["order"]), ("compact", "title"))
+            # With nothing typed, the Recent group leads, highlighted.
+            rows = self.cmdk("")
+            self.assertTrue(rows[0][1], rows[:3])
+            self.assertEqual(b.js("document.querySelector('#cmdk .cmdk-head').textContent"), "Recent")
+            b.key("Escape")
+        finally:
+            b.js("import('/display.js').then(m => m.setDisplay(null))")
+            time.sleep(0.5)
+
+    # ------------------------------------------------ the needs-you edge
+
+    def test_needs_you_edge_kept_in_simple_view(self):
+        # qa-bug-simple-view-keeps-owner-stripe: the PM's decision.
+        b = self.b
+        edges = ("[...document.querySelectorAll('#board .card')].map(c =>"
+                 " [c.classList.contains('you'), parseFloat(getComputedStyle(c).borderLeftWidth)])")
+        for on in (False, True):
+            self.simple(on)
+            got = b.js(edges)
+            self.assertTrue(any(y for y, _ in got), got)
+            for you, w in got:
+                self.assertEqual(w > 2, you, (on, got))
+        self.simple(False)
 
 
 if __name__ == "__main__":
