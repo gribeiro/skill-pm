@@ -70,10 +70,13 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message):
         # argparse repeats what was typed; a secret under a mistyped flag
         # must not reach the terminal (see pmtool.usage_mask)
-        raise _UsageError(usage_mask.clean(message),
+        raise _UsageError(usage_mask.clean(message,
+                                           getattr(self, "_pm_argv", None)),
                           self.format_usage().strip())
 
     def parse_known_args(self, args=None, namespace=None):
+        # the arguments as typed, so a usage error finds a value whole
+        self._pm_argv = list(sys.argv[1:] if args is None else args)
         # Before Python 3.12, argparse fills an optional positional
         # (nargs="?" or "*") with nothing when an option comes between it
         # and the positional before it, so `pm comment add SLUG --author

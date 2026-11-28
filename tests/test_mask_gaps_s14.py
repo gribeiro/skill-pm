@@ -5,12 +5,15 @@ each one belongs to are enumerated in tests/test_mask_grammar.py.
 
 Every fake secret is built from parts at run time, so no file holds one.
 """
+import contextlib
+import io
+import json
 import os
 import sqlite3
 import unittest
 from unittest import mock
 
-from pmtool import mask_rules, text_mask
+from pmtool import cli, mask_rules, text_mask
 from tests.test_cli import CLITestCase
 from tests.test_mask_gaps import B64, MASKERS, UPPER, rand
 
@@ -56,6 +59,76 @@ class AgentPm(CLITestCase):
         shown = self.ok(*self.P, "task", "show", slug) + \
             self.ok(*self.P, "--json", "task", "show", slug)
         return [p for p in probes if p in dump or p in shown]
+
+
+# ---------------------------------------- qa-bug-usage-error-echoes-split...
+
+def usage_error(argv):
+    """What pm prints for a usage error in ``argv`` (stderr and the
+    --json error), parsed in process, never run."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            cli.build_parser(list(argv)).parse_args(list(argv))
+            return None
+        except cli._UsageError as e:
+            cli._fail(e.args[0], True, usage=e.args[1])
+    return out.getvalue() + err.getvalue()
+
+
+class UsageSplitOrDashValue(unittest.TestCase):
+    """qa-bug-usage-error-echoes-split-or-dash-value: a value split into
+    8-character pieces by , ( ' " or a blank, or starting with '-', is
+    masked whole: found by position in the arguments as typed."""
+
+    STEPS = (["squad", "add", "s", "--scope", "x/**", "--lead-sesion", "V"],
+             ["task", "list", "--status", "V"],
+             ["task", "add", "a", "b", "--priority", "V"],
+             ["project", "set", "--max-workers", "V"],
+             ["task", "move", "x", "V"], ["V"],
+             ["task", "add", "a", "b", "x", "x", "x", "x", "V"],
+             ["task", "add", "a", "b", "--priority=V"])
+
+    def test_split_values(self):
+        for sep in (",", "(", "'", '"', " "):
+            pieces = [rand("s14-split-%r-%d" % (sep, i), 8) for i in range(3)]
+            v = sep.join(pieces)
+            for argv in self.STEPS:
+                with self.subTest(sep=sep, argv=argv[:2]):
+                    text = usage_error([a.replace("V", v) for a in argv])
+                    self.assertIsNotNone(text)
+                    for p in pieces:
+                        self.assertNotIn(p, text)
+                    self.assertIn("[masked]", text)
+
+    def test_dash_first(self):
+        # fixed on main by leftovers-s15's usage_mask.elide in cli._fail
+        # (7937841); kept here
+        v = "-" + rand("s14-dash", 23)
+        for argv in (["task", "list", "--lead-sesion", v],
+                     ["task", "add", "a", "b", "x", "x", "x", "x", v],
+                     ["task", "add", "a", "b", "--priority=" + v]):
+            with self.subTest(argv=argv[:3]):
+                self.assertNotIn(v[1:], usage_error(argv))
+
+    def test_what_went_wrong_stays(self):
+        text = usage_error(["task", "list", "--stauts", "open"])
+        self.assertIn("unrecognized arguments: --stauts [masked]", text)
+        text = usage_error(["task", "list", "--status", "opne"])
+        self.assertIn("'opne'", text)
+        self.assertIn("'backlog'", text)
+
+    def test_through_pm(self):
+        pieces = [rand("s14-cli-split-%d" % i, 8) for i in range(3)]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            rc = cli.main(["--json", "squad", "add", "s", "--scope", "x/**",
+                           "--lead-sesion", ",".join(pieces)])
+        self.assertEqual(rc, 2)
+        for p in pieces:
+            self.assertNotIn(p, out.getvalue() + err.getvalue())
+        self.assertIn("[masked]", json.loads(out.getvalue())["error"])
 
 
 # ---------------------------------------- qa-bug-url-password-at-then-symbol
