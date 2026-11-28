@@ -21,7 +21,7 @@
       {"method": "POST", "path": "{project}/{slug}/link"},
       {"method": "POST", "path": "{project}/{slug}/unlink"}
     ],
-    "static": ["kb.js", "kb-text.js", "kb-list.js", "kb-entry.js", "kb-attempts.js", "kb-forms.js", "kb-sheet.js"],
+    "static": ["kb.js", "kb-text.js", "kb-list.js", "kb-entry.js", "kb-attempts.js", "kb-forms.js", "kb-sheet.js", "kb-spike.js"],
     "css": ["kb.css"],
     "pages": ["/kb"]
   }

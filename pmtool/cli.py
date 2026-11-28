@@ -537,12 +537,22 @@ def cmd_task_move(ctx, args):
     elif args.append_note is not None:
         fields["notes"] = _appended(t["notes"], args.append_note)
     writer = text_mask.cli_writer()
+    was = t["status"]
     t = db.update_task(ctx.conn, ctx.project, t["slug"], writer=writer,
                        **fields)
     note = args.note if args.note is not None else args.append_note
     _note(ctx, t, note)
     text_mask.cli_warn(writer, note)
-    return t, "moved " + fmt_task(t, status=True)
+    lines = ["moved " + fmt_task(t, status=True)]
+    if args.status == "done" and was != "done":
+        # A spike moved to done saves its write-up as its knowledge base
+        # page (pmtool.kb_spike; adds t["kb_spike"] for spikes only).
+        from pmtool import kb_spike
+        if kb_spike.is_spike(t):
+            t = dict(t)
+            kb_spike.after_finish(ctx, t, kb_spike.move_revs(ctx, t), t,
+                                  lines)
+    return t, "\n".join(lines)
 
 
 def _appended(notes, text):
@@ -1585,6 +1595,11 @@ def _close_run_after_merge(ctx, t, data, lines):
     data["kb_reminder"] = kb_brief.reminder(ctx.conn, ctx.project, t["slug"])
     if data["kb_reminder"]:
         lines.append("warning: " + data["kb_reminder"]["text"])
+    # A finished spike's write-up becomes its knowledge base page, read
+    # from the merged tree (pmtool.kb_spike; never refuses the merge).
+    from pmtool import kb_spike
+    kb_spike.after_finish(ctx, t, [data.get("merge_sha") or data.get("sha")],
+                          data, lines)
 
 
 def cmd_merge(ctx, args):

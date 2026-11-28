@@ -20,6 +20,8 @@
     pm kb export [ENTRY...] [--history] [--out FILE]
     pm kb import FILE [--dry-run] [--author ROLE]
     pm kb brief [--task SLUG] [--run N] [--max-chars N] [--for ROLE]
+    pm kb spike SLUG|--all [--from FILE] [--decision D] [--entry E]
+                           [--dry-run] [--force]   (pmtool/kb_spike.py)
 
 The writing commands also take the provenance options ``--author``,
 ``--task``, ``--run``, ``--model`` and ``--commit`` (defaults from the
@@ -536,6 +538,8 @@ def register(subparsers):
     im.add_argument("--author", choices=kb.AUTHORS,
                     help="who is running the import (recorded in the "
                          "events; the rows carry the file's claims)")
+    from pmtool import kb_spike
+    kb_spike.register(sub)
 
     x = cli.add_command(sub, "export", cmd_export,
                         "entries as Markdown (all live entries if none "
