@@ -22,6 +22,7 @@ UPGRADE_TESTS = (
     "tests.test_manual_order.TestMigrationV10."
     "test_v9_db_with_data_upgrades_keeping_todays_order",
     "tests.test_relations.TestMigrationV8.test_v7_db_with_data_upgrades",
+    "tests.test_roadmap.Migration.test_v15_db_with_data_upgrades_untouched",
     "tests.test_sprint_milestones.TestMigrationV11."
     "test_v10_db_with_data_upgrades_and_a_second_connect_is_a_no_op",
     "tests.test_storage.TestMigrationV7.test_v6_db_with_data_upgrades",

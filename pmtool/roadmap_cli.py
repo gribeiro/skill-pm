@@ -1,0 +1,318 @@
+"""``pm roadmap``: the project's roadmap ("Plan future sprints";
+:mod:`pmtool.roadmap`, contract in ``docs/roadmap.md``)::
+
+    pm roadmap show
+    pm roadmap vision TEXT|-             (you; "" clears it, - reads stdin)
+    pm roadmap say TEXT|-                (you, or the product owner run)
+    pm roadmap ask --file F|--data JSON  (the product owner run)
+    pm roadmap answer --file F|--data JSON   (you)
+    pm roadmap item add TITLE [--goal T] [--rationale T] [--at N]
+    pm roadmap item update ID [--title T] [--goal T] [--rationale T]
+    pm roadmap item move ID --to N | --up | --down       (you)
+    pm roadmap item remove ID | restore ID               (you)
+    pm roadmap approve ID... | unapprove ID...           (you)
+    pm roadmap planned ID --sprint NAME  (the PM; PM-only in pm_gate)
+
+Who may run what comes from who the caller is (``roadmap.caller``), never
+from a flag. Every command takes ``--json``. Standard library only.
+"""
+
+import sys
+
+from pmtool import cli, roadmap as rm, text_mask
+from pmtool.sprint_label import sprint_label
+
+
+# ---------------------------------------------------------------- text
+
+def _indent(text, pad="      "):
+    return text.replace("\n", "\n" + pad)
+
+
+def fmt_item(i, long=True):
+    state = i["state"]
+    if state == "planned":
+        state = "planned as %s" % sprint_label(i["sprint"], lower=True)
+        if i["sprint_status"] is None:
+            state += " (deleted)"
+    head = "%s #%d [%s] %s  (proposed by %s%s)" % (
+        "%2d." % i["position"] if i["position"] else "  -",
+        i["id"], state, i["title"],
+        "you" if i["proposed_by"] == rm.YOU else "the product owner",
+        "; edited by %s" % ("you" if i["edited_by"] == rm.YOU
+                            else "the product owner")
+        if i["edited_by"] and i["edited_by"] != i["proposed_by"] else "")
+    out = [head]
+    if long and i["goal"]:
+        out.append("      goal: " + _indent(i["goal"]))
+    if long and i["rationale"]:
+        out.append("      why: " + _indent(i["rationale"]))
+    return "\n".join(out)
+
+
+def fmt_message(m):
+    who = "you" if m["author"] == rm.YOU else "owner"
+    if m["kind"] == "text":
+        return ["  %s (%s): %s" % (who, m["created"], _indent(m["body"],
+                                                             "    "))]
+    d = m["data"] or {}
+    if m["kind"] == "questions":
+        out = ["  owner asked, round %s (%s):" % (d.get("round"),
+                                                 m["created"])]
+        for q in d.get("questions", []):
+            out.append("    %s: %s [%s]" % (
+                q["header"], q["question"],
+                " / ".join(o["label"] for o in q["options"])))
+        return out
+    out = []
+    for a in d.get("answers", []):
+        picked = a["selected"] + (["Other: " + a["other"]] if a["other"]
+                                  else [])
+        out.append("  you answered %s: %s" % (a["header"],
+                                              "; ".join(picked)))
+    return out
+
+
+def fmt_view(v):
+    out = ["Roadmap of %s" % v["project"]]
+    if v["vision"]:
+        out.append("Vision (updated %s):" % v["vision_updated"])
+        out.append("  " + _indent(v["vision"], "  "))
+    else:
+        out.append("Vision: none yet (pm roadmap vision TEXT, or the "
+                   "board's Roadmap view)")
+    if v["messages"]:
+        out.append("Dialogue:")
+        for m in v["messages"]:
+            out += fmt_message(m)
+    if v["questions"]:
+        out.append("Waiting on your answers to round %d (pm roadmap answer "
+                   "--data '{\"answers\": [...]}', or the board)"
+                   % v["questions"]["round"])
+    c = v["counts"]
+    live = [i for i in v["items"] if i["state"] != "removed"]
+    if live:
+        out.append("Goals, in order (%d proposed, %d approved, %d planned):"
+                   % (c["proposed"], c["approved"], c["planned"]))
+        out += [fmt_item(i) for i in live]
+    else:
+        out.append("Goals: none yet")
+    gone = [i for i in v["items"] if i["state"] == "removed"]
+    if gone:
+        out.append("Removed: " + "; ".join("#%d %s" % (i["id"], i["title"])
+                                           for i in gone))
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------- helpers
+
+def _who(ctx, action):
+    ctx.require_project()
+    c = rm.caller(ctx.conn, ctx.project)
+    return rm.check(c, ctx.project, action)
+
+
+def _text(value):
+    return sys.stdin.read() if value == "-" else value
+
+
+def _writer(by):
+    return text_mask.cli_writer() if by == rm.YOU else text_mask.AGENT
+
+
+def _input(args):
+    from pmtool import assistant
+    if args.data is not None:
+        return assistant.load_input(args.data)
+    if args.file == "-":
+        return assistant.load_input(sys.stdin.read())
+    with open(args.file, encoding="utf-8") as f:
+        return assistant.load_input(f.read())
+
+
+def _with(ctx, key, value, text):
+    return {key: value, "roadmap": rm.view(ctx.conn, ctx.project)}, text
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_show(ctx, args):
+    _who(ctx, "show")
+    v = rm.view(ctx.conn, ctx.project)
+    return v, fmt_view(v)
+
+
+def cmd_vision(ctx, args):
+    by = _who(ctx, "vision")
+    text, writer = _text(args.text), _writer(by)
+    v = rm.set_vision(ctx.conn, ctx.project, text, by=by, writer=writer)
+    text_mask.cli_warn(writer, text)
+    return v, ("vision cleared" if not v["vision"] else
+               "vision saved (%d characters)" % len(v["vision"]))
+
+
+def cmd_say(ctx, args):
+    by = _who(ctx, "say")
+    text, writer = _text(args.text), _writer(by)
+    m = rm.say(ctx.conn, ctx.project, text, by=by, writer=writer)
+    text_mask.cli_warn(writer, text)
+    return _with(ctx, "message", m, "said in the roadmap dialogue "
+                                    "(message %d)" % m["id"])
+
+
+def cmd_ask(ctx, args):
+    by = _who(ctx, "ask")
+    m = rm.ask(ctx.conn, ctx.project, _input(args), by=by)
+    return _with(ctx, "message", m, "asked round %d of questions; end your "
+                                    "turn now" % m["data"]["round"])
+
+
+def cmd_answer(ctx, args):
+    by = _who(ctx, "answer")
+    m = rm.answer(ctx.conn, ctx.project, _input(args), by=by,
+                  writer=_writer(by))
+    return _with(ctx, "message", m, "answered round %d of questions"
+                                    % m["data"]["round"])
+
+
+def cmd_item_add(ctx, args):
+    by = _who(ctx, "add")
+    writer = _writer(by)
+    it = rm.add_item(ctx.conn, ctx.project, args.title, goal=args.goal,
+                     rationale=args.rationale, by=by, writer=writer,
+                     at=args.at)
+    text_mask.cli_warn(writer, args.title, args.goal, args.rationale)
+    return _with(ctx, "item", it, "added roadmap item #%d at position %d: %s"
+                 % (it["id"], it["position"], it["title"]))
+
+
+def cmd_item_update(ctx, args):
+    by = _who(ctx, "update")
+    fields = {k: getattr(args, k) for k in ("title", "goal", "rationale")
+              if getattr(args, k) is not None}
+    if not fields:
+        raise ValueError("nothing to change: give --title, --goal or "
+                         "--rationale")
+    writer = _writer(by)
+    it = rm.update_item(ctx.conn, ctx.project, args.id, by=by,
+                        writer=writer, **fields)
+    text_mask.cli_warn(writer, *fields.values())
+    return _with(ctx, "item", it, "updated roadmap item #%d" % it["id"])
+
+
+def cmd_item_move(ctx, args):
+    by = _who(ctx, "move")
+    step = -1 if args.up else 1 if args.down else None
+    it = rm.move_item(ctx.conn, ctx.project, args.id, to=args.to,
+                      by_step=step, by=by)
+    return _with(ctx, "item", it, "roadmap item #%d is now at position %d"
+                 % (it["id"], it["position"]))
+
+
+def cmd_item_remove(ctx, args):
+    by = _who(ctx, "remove")
+    it = rm.remove_item(ctx.conn, ctx.project, args.id, by=by)
+    return _with(ctx, "item", it, "removed roadmap item #%d (pm roadmap item "
+                 "restore %d brings it back)" % (it["id"], it["id"]))
+
+
+def cmd_item_restore(ctx, args):
+    by = _who(ctx, "restore")
+    it = rm.restore_item(ctx.conn, ctx.project, args.id, by=by)
+    return _with(ctx, "item", it, "restored roadmap item #%d as proposed, at "
+                 "position %d" % (it["id"], it["position"]))
+
+
+def cmd_approve(ctx, args):
+    by = _who(ctx, "approve")
+    items = rm.approve(ctx.conn, ctx.project, args.ids, by=by)
+    return _with(ctx, "items", items, "approved %s" % ", ".join(
+        "#%d" % i["id"] for i in items))
+
+
+def cmd_unapprove(ctx, args):
+    by = _who(ctx, "unapprove")
+    items = rm.unapprove(ctx.conn, ctx.project, args.ids, by=by)
+    return _with(ctx, "items", items, "back to proposed: %s" % ", ".join(
+        "#%d" % i["id"] for i in items))
+
+
+def cmd_planned(ctx, args):
+    by = _who(ctx, "planned")
+    it = rm.mark_planned(ctx.conn, ctx.project, args.id, args.sprint, by=by)
+    return _with(ctx, "item", it, "roadmap item #%d planned as %s" % (
+        it["id"], sprint_label(it["sprint"], lower=True)))
+
+
+# ---------------------------------------------------------------- parser
+
+def _json_args(p):
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--file", metavar="PATH",
+                   help="JSON file ('-' reads stdin)")
+    g.add_argument("--data", metavar="JSON", help="the JSON itself")
+
+
+def register(sub):
+    p = cli.add_command(sub, "roadmap", None,
+                        "the roadmap: your vision, the product owner's "
+                        "proposed sprint goals, and what you approved")
+    rsub = p.add_subparsers(dest="roadmap_cmd", metavar="COMMAND",
+                            required=True)
+    cli.add_command(rsub, "show", cmd_show,
+                    "the vision, the dialogue and the goals in order")
+    v = cli.add_command(rsub, "vision", cmd_vision,
+                        "you: set the vision (\"\" clears it)")
+    v.add_argument("text", help="the vision ('-' reads stdin)")
+    s = cli.add_command(rsub, "say", cmd_say,
+                        "you or the product owner run: a message in the "
+                        "dialogue")
+    s.add_argument("text", help="the message ('-' reads stdin)")
+    a = cli.add_command(rsub, "ask", cmd_ask,
+                        "product owner run only: multiple-choice questions "
+                        "for the user")
+    _json_args(a)
+    an = cli.add_command(rsub, "answer", cmd_answer,
+                         "you: answer the product owner's pending questions")
+    _json_args(an)
+
+    it = cli.add_command(rsub, "item", None, "the proposed sprint goals")
+    isub = it.add_subparsers(dest="item_cmd", metavar="ACTION",
+                             required=True)
+    ad = cli.add_command(isub, "add", cmd_item_add,
+                         "propose a sprint goal (last, or at --at N)")
+    ad.add_argument("title")
+    ad.add_argument("--goal", default="", help="what the sprint delivers")
+    ad.add_argument("--rationale", default="", help="why, and why then")
+    ad.add_argument("--at", type=int, default=None, metavar="N",
+                    help="position (default: last)")
+    up = cli.add_command(isub, "update", cmd_item_update,
+                         "change a goal's title, goal or rationale")
+    up.add_argument("id")
+    up.add_argument("--title")
+    up.add_argument("--goal")
+    up.add_argument("--rationale")
+    mv = cli.add_command(isub, "move", cmd_item_move, "you: reorder a goal")
+    mv.add_argument("id")
+    g = mv.add_mutually_exclusive_group(required=True)
+    g.add_argument("--to", type=int, metavar="N", help="to position N")
+    g.add_argument("--up", action="store_true", help="one place up")
+    g.add_argument("--down", action="store_true", help="one place down")
+    rmv = cli.add_command(isub, "remove", cmd_item_remove,
+                          "you: remove a proposed or approved goal (kept, "
+                          "restorable)")
+    rmv.add_argument("id")
+    rs = cli.add_command(isub, "restore", cmd_item_restore,
+                         "you: bring a removed goal back as proposed")
+    rs.add_argument("id")
+
+    ap = cli.add_command(rsub, "approve", cmd_approve,
+                         "you: approve goals, so the PM plans them")
+    ap.add_argument("ids", nargs="+", metavar="ID")
+    un = cli.add_command(rsub, "unapprove", cmd_unapprove,
+                         "you: take approvals back (to proposed)")
+    un.add_argument("ids", nargs="+", metavar="ID")
+    pl = cli.add_command(rsub, "planned", cmd_planned,
+                         "the PM: an approved goal became this sprint")
+    pl.add_argument("id")
+    pl.add_argument("--sprint", required=True, metavar="NAME")

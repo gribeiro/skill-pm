@@ -30,6 +30,7 @@ This file is for agents (the PM, squad leads, workers, the request assistant) an
   - [Inbox](#inbox)
   - [Saved views](#saved-views)
   - [Requests (Ask the PM)](#requests-ask-the-pm)
+  - [Roadmap (Plan future sprints)](#roadmap-plan-future-sprints)
   - [Models and API keys](#models-and-api-keys)
   - [Model routing](#model-routing)
   - [Plugins](#plugins)
@@ -191,7 +192,7 @@ Several AI hosts (Claude Code, Codex, Antigravity) can work on one project; one 
 | `pm pm set [--preferred any\|claude-code\|codex\|antigravity] [--connected-minutes N] [--stale-minutes N]` | the user's settings for the project (refused for agents); no option shows them |
 | `pm pm status` | who is the PM (since, last seen, stale), the preferred host, the windows, this session's place and the connected sessions (a session that isn't the PM sees other sessions' ids cut to 8 characters and no pid, `ids: "short"`); `pm status` and `pm orient` carry it as `pm_role` and a "PM:" line |
 
-PM-only commands refuse a host session that isn't the PM: `pm merge` (a squad lead: only `--into squad/<its squad>`), `pm squad integrate`, `pm sprint start|close`, `pm squad launch|resume|stop`, `pm request reply|ack|close`, `pm route rule add|update|remove|move`, and, also open to squad leads, `pm run start|finish`, `pm worker launch|stop`, `pm recover --apply`. With nobody holding the role, the session's first PM-only command claims it, so a single host needs no setup. `--force-pm` on such a command runs it anyway for a host session the user allowed (a `pm_force` event); it does nothing for pm's own agents. Events: `pm_claim`, `pm_demote`, `pm_release`, `pm_force` (in the Activity feed).
+PM-only commands refuse a host session that isn't the PM: `pm merge` (a squad lead: only `--into squad/<its squad>`), `pm squad integrate`, `pm sprint start|close`, `pm squad launch|resume|stop`, `pm request reply|ack|close`, `pm roadmap planned`, `pm route rule add|update|remove|move`, and, also open to squad leads, `pm run start|finish`, `pm worker launch|stop`, `pm recover --apply`. With nobody holding the role, the session's first PM-only command claims it, so a single host needs no setup. `--force-pm` on such a command runs it anyway for a host session the user allowed (a `pm_force` event); it does nothing for pm's own agents. Events: `pm_claim`, `pm_demote`, `pm_release`, `pm_force` (in the Activity feed).
 
 What a session that isn't the PM does: everything that isn't PM-only (read state, `pm task move|update`, `pm comment add`, `pm triage add`, `pm kb ...`, `pm route SLUG`, `pm review`, `pm test`), so it can work as a worker on a task the user names or as an observer; the skill's orient step offers both. The preferred PM and the windows are project prefs (`hosts.preferred_pm`, `hosts.connected_minutes`, `hosts.pm_stale_minutes`) that only the user changes: `pm pm set` and `pm prefs set|unset` refuse an agent (any host marker or `PM_AGENT`) for `hosts.*`, pointing at `pm pm set`.
 
@@ -490,6 +491,27 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 - Status: `working` while the assistant has it (running, or waiting on your answer), `new` when it's for the PM (an instruction, a goal to plan, a failed assistant run, or `--no-assistant`), `planned` when tasks were filed, `answered`, `declined` (also after Undo removed everything).
 - Waiting on the PM (`pmtool/request_waiting.py`, no migration): whatever its status (except `working` and `declined`), a request waits on the PM until a message from the PM is newer than everything else in its thread: `pm request reply` and `ack` write one, and `close` writes "Closed as ..." when it was still waiting. A new assistant result or an Undo after that makes it wait again. `pm status --json` has `requests_waiting` (`{count, ids, requests: [{id, reason, since, body}]}`; also as `requests_waiting_on_pm`) and `from_user_unstarted` (backlog tasks labelled `from-user` no worker has run, in any sprint), the text output a line for each, and `pm orient --json` both under `project`. The board says on each request "The PM hasn't picked this up yet" or "The PM replied" (`pm_heard` in the API), and so does the request's Inbox item, adding how long it has waited once that is 15 minutes or more while the PM was at work (runs, merges, reviews).
 
+### Roadmap (Plan future sprints)
+
+For the long-term vision, where Ask the PM is for one feature now. You write the vision, the product owner run (an AI started by pm with `PM_ROADMAP=<project>`) answers in a dialogue and proposes a goal per future sprint, you edit, reorder, remove and approve goals, and the PM plans only the approved ones as sprints. One roadmap per project; schema v16 (`roadmaps`, `roadmap_messages`, `roadmap_items`). The contract (JSON shapes, state machine, who may do what, events) is [docs/roadmap.md](docs/roadmap.md).
+
+| command | what it does |
+|---|---|
+| `pm roadmap answer --file F\|--data JSON` | you: answer the product owner's pending questions (`{"answers": [{"selected": [...], "other": "..."}]}`) |
+| `pm roadmap approve ID [ID ...]` / `pm roadmap unapprove ID [ID ...]` | you: approve goals so the PM plans them / take approvals back (all or none) |
+| `pm roadmap ask --file F\|--data JSON` | product owner run only: multiple-choice questions for you (the request assistant's schema; one round open at a time) |
+| `pm roadmap item add TITLE [--goal T] [--rationale T] [--at N]` | you or the product owner run: propose a sprint goal (last, or at position N) |
+| `pm roadmap item move ID --to N\|--up\|--down` | you: reorder a goal |
+| `pm roadmap item remove ID` / `pm roadmap item restore ID` | you: remove a proposed or approved goal (kept, shown as removed) / bring it back as proposed |
+| `pm roadmap item update ID [--title T] [--goal T] [--rationale T]` | change a goal: you (proposed or approved), the product owner run (proposed only) |
+| `pm roadmap planned ID --sprint NAME` | the PM: an approved goal became this sprint (PM-only; the sprint must exist and be open) |
+| `pm roadmap say TEXT` | you or the product owner run: a message in the dialogue (`-` reads stdin) |
+| `pm roadmap show` | the vision, the dialogue, the pending questions and the goals in order with their state |
+| `pm roadmap vision TEXT` | you: set the vision (`""` clears it, `-` reads stdin) |
+
+- Who may do what comes from who runs the command, never from a flag: only you approve, unapprove, remove, restore, reorder, answer and write the vision; an agent session is refused. The product owner run may only say, ask, add goals and update proposed ones; outside `pm roadmap` it may only read (`pm status`, `pm task list|show`, `pm sprint list|show`, `pm kb search|show`, ...), so it never creates sprints or tasks (`pm_gate.OWNER_READS`). The PM may only mark approved goals planned; other agents read only.
+- States: `proposed` -> `approved` -> `planned` (with the sprint's name), `unapprove` back to `proposed`, `removed` and `restore`. A planned goal can't be edited, unapproved or removed. Text is masked like task text. Events: `roadmap_vision`, `roadmap_message`, `roadmap_item` (`action`: add, update, move, remove, restore, approve, unapprove, planned).
+
 ### Models and API keys
 
 | command | does |
@@ -770,6 +792,13 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/prefs?project=` | `{project, global, overrides, prefs}`: global prefs, the project's, and `prefs`, the project's merged over the global ones; never pm's internal keys (`launch.*`) |
 | `GET /api/models`, `GET /api/models/<name>` | the model registry (`{models, key_backend}`) / one model, with `has_key`, `key_hint` and `users`; never a key |
 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
+| `GET /api/roadmap/<project>` | `pm roadmap show --json`: `{project, vision, vision_updated, messages, questions, items: [{id, position, title, goal, rationale, proposed_by, state, sprint, ...}], counts, updated}` (every field: [docs/roadmap.md](docs/roadmap.md)) |
+| `PUT /api/roadmap/<project>/vision` | `{vision}`: set the vision as you (`""` clears it); the roadmap |
+| `POST /api/roadmap/<project>/messages` / `POST /api/roadmap/<project>/answers` | your message in the dialogue (`{body}`) / your answers to the pending questions (`{answers: [{selected, other}]}`); 201 and `{message, roadmap}` |
+| `POST /api/roadmap/<project>/items` | `{title, goal?, rationale?, at?}`: propose a goal as you; 201 and `{item, roadmap}` |
+| `POST /api/roadmap/<project>/items/<id>` / `DELETE /api/roadmap/<project>/items/<id>` | change a goal's `title`, `goal`, `rationale` / remove it (kept as removed); `{item, roadmap}` |
+| `POST /api/roadmap/<project>/items/<id>/move` / `POST /api/roadmap/<project>/items/<id>/restore` | reorder a goal (`{to: N}` or `{by: -1\|1}`) / bring a removed one back as proposed; `{item, roadmap}` |
+| `POST /api/roadmap/<project>/approve` / `POST /api/roadmap/<project>/unapprove` | `{ids: [N, ...]}`: approve goals / take approvals back (all or none); `{items, roadmap}` |
 | `GET /api/route/<project>/<slug>?host=` | `pm route SLUG --json`: `{slug, model, by, rule, why, warnings, checks, default, task_model, size, suggested_size, worker, hosts, host}` (the task sheet's Model row) |
 | `GET /api/route-rules/<project>` / `POST ...` | the project's routing rules in order (`{project, rules: [{id, rule, labels, priorities, sizes, squads, model, model_state, text}], default, max_rules}`) / add one (`{model, labels?, priorities?, sizes?, squads?, at?}`, 201 and the listing) |
 | `POST /api/route-rules/<project>/<n>` / `DELETE .../<n>` / `POST .../<n>/move` | change rule `n` (a condition sent as `[]` is dropped) / remove it / move it (`{to: N}` or `{by: -1\|1}`); each returns the listing |
@@ -915,7 +944,7 @@ A per-project option, off by default (the `/pm` skill turns it on for goals of m
 
 ## Storage
 
-All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own. Migration v12 added the [knowledge base](#knowledge-base)'s tables (`kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history`; [`docs/kb/design.md`](docs/kb/design.md)). Migration v13 added one index, `idx_events_kind (project, kind, id)`, for reads of one kind of event. Migration v14 added `host_sessions` and `pm_roles` ([Hosts and the PM role](#hosts-and-the-pm-role); [`docs/hosts.md`](docs/hosts.md)). Migration v15 added `tasks.model`, `tasks.size` and `route_rules` ([Model routing](#model-routing); [`docs/routing.md`](docs/routing.md)).
+All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own. Migration v12 added the [knowledge base](#knowledge-base)'s tables (`kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history`; [`docs/kb/design.md`](docs/kb/design.md)). Migration v13 added one index, `idx_events_kind (project, kind, id)`, for reads of one kind of event. Migration v14 added `host_sessions` and `pm_roles` ([Hosts and the PM role](#hosts-and-the-pm-role); [`docs/hosts.md`](docs/hosts.md)). Migration v15 added `tasks.model`, `tasks.size` and `route_rules` ([Model routing](#model-routing); [`docs/routing.md`](docs/routing.md)). Migration v16 added `roadmaps`, `roadmap_messages` and `roadmap_items` ([Roadmap](#roadmap-plan-future-sprints); [`docs/roadmap.md`](docs/roadmap.md)).
 
 A write that depends on what it just read (a claim, "only one may be active", a list read and written back) runs in `db.write_tx(conn)`: `BEGIN IMMEDIATE`, so no other process writes between the read and the write; a `with conn:` inside it is a savepoint, and `@db.atomic` wraps a whole function. `db.update_task(..., expect_status=S)` changes a task only while its status is still `S`, else raises `db.Conflict` with nothing written. [`docs/storage.md`](docs/storage.md), "Making a claim atomic", has the pattern and the list of paths that use it.
 
@@ -953,6 +982,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `scripts/spike/db_bench.py`: that spike's throwaway benchmark (store sizes, board and `pm status` query costs, write contention, claim races); it refuses the real database.
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the ServicePM home and its migration), and how to make a claim atomic (current, unlike the records above).
 - `docs/hosts.md`: connected host sessions and the PM role: what a session is, who may run what, the claim rules and windows, the heartbeat's cost, the upgrade of a running system (current).
+- `docs/roadmap.md`: the roadmap ("Plan future sprints"): the decisions, the data model, the roadmap's JSON, the state machine, who may do what, every command and API route, and the events: the contract the Roadmap view, the product owner run and the PM's hand-off build on (current).
 - `docs/routing.md`: model routing: the decision order, what a model is in each host (`options.host_alias`), task size, the `route_rules` table and where routing takes effect (current).
 - `docs/kb/design.md`: the knowledge base (`pm kb`): what the Self-Improvement Memory paper found, the data model, provenance and masking, what is not done and how to evaluate it (current).
 - `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points), `authoring.md` (how to write one) and `core-wiring.md` (the plugin board's core wiring).
