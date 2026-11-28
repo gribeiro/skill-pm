@@ -279,7 +279,7 @@ board.navLink({ title: "Hello", href: "/hello" });
   `static/nav-room.js`): it never pushes the header onto a second row.
   From 1024 px it shows on every view in the same place. On a full row
   (the board's) the header's later items give way for it first, such as
-  the page buttons' words, the mode switch and Show closed. Only if they
+  labels, the page buttons' words, the mode switch and Show closed. Only if they
   can't make room is it hidden, and then "Go to TITLE" in the command
   menu is the way there. With one plugin link that never happens at
   1024 px and up; a second or third link may be hidden at 1024 px.

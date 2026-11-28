@@ -42,7 +42,7 @@ class TestStatic(unittest.TestCase):
     def test_nav_room_module(self):
         js = read("nav-room.js")
         self.assertEqual(board_files.features()["nav-room"][:2], ("nav-room.js", 601))
-        self.assertIn('export var STEPS = ["words", "labels", "needs", "activity", "mode", "closed", "pickers"];', js)
+        self.assertIn('export var STEPS = ["labels", "needs", "words", "activity", "mode", "closed", "pickers"];', js)
         self.assertIn('export var DESKTOP_QUERY = "(min-width: 1024px)";', js)
         self.assertIn('querySelectorAll("nav.views > a[data-nav-fit]")', js)
         self.assertLessEqual(len(js.splitlines()), 400)
@@ -151,8 +151,8 @@ class TestNavLinkEveryViewMouse(_Sweep):
     def test_steps_only_as_far_as_needed(self):
         b = self.b
         # Room to spare: no step. A full row: the fewest steps, in order.
-        for w, big, room in ((1920, True, ""), (1279, False, ""), (1440, True, "words"),
-                             (1280, True, "words labels")):
+        for w, big, room in ((1920, True, ""), (1279, False, ""), (1440, True, "labels needs"),
+                             (1280, True, "labels")):
             with self.subTest(w=w, big=big):
                 b.size(w, 900)
                 b.open("/")
@@ -167,6 +167,7 @@ class TestNavLinkEveryViewMouse(_Sweep):
         b.open("/")
         self.state(True)
         self.assertIn("Inbox", b.js("document.getElementById('inbox-open').textContent"))
+        self.assertIn("demo", b.js("document.getElementById('project').closest('label').textContent"))
         self.assertIn("Needs you", b.js("document.getElementById('needs').textContent"))
 
     def test_survives_a_poll(self):

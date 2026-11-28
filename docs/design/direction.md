@@ -439,8 +439,8 @@ pushes the row onto a second line (`static/nav-room.js`,
 move. Where the row is full (the Board's, with its pickers and counts) the
 items after the spacer give way first, one step at a time and only as far
 as the links need. Each step is a look the header already has at a narrower
-width: the Inbox, Triage and Requests words (all three), then the Project
-label, "Show " and the live word, then Needs you as its icon and count, then
+width: the Project label, "Show " and the live word, then Needs you as its
+icon and count, then the Inbox, Triage and Requests words (all three), then
 Activity as its icon, then the mode switch, then Show closed (Settings >
 Board has both), and last the pickers narrowing to their 4.5rem floor. With
 the steps taken, nothing overflows, the row keeps its height and 16 px stay

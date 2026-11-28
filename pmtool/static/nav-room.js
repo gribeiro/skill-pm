@@ -8,9 +8,9 @@
 // give way first, one step at a time and only as far as the links need,
 // each step a state the header already has at a narrower width (STEPS,
 // css/800-nav-room.css):
-//   words     the Inbox, Triage and Requests words (all three; as below 1440 px)
 //   labels    the Project label, "Show " and the live word (as below 1280 px)
 //   needs     Needs you as its icon and count (as below 1280 px)
+//   words     the Inbox, Triage and Requests words (all three; as below 1440 px)
 //   activity  Activity as its icon (as from 641 to 1023 px)
 //   mode      the mode switch (as below 1280 px with a mouse; Settings >
 //             Board and the command menu have it)
@@ -32,7 +32,7 @@ import { feature } from "/core.js";
 import { PHONE_QUERY } from "/phone.js";
 
 export var DESKTOP_QUERY = "(min-width: 1024px)";
-export var STEPS = ["words", "labels", "needs", "activity", "mode", "closed", "pickers"];
+export var STEPS = ["labels", "needs", "words", "activity", "mode", "closed", "pickers"];
 var PICKERS = STEPS.indexOf("pickers") + 1;   // the level from which the pickers may narrow
 var SPARE = 16;           // px the row keeps free with the links
 var queued = false;
