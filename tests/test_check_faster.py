@@ -253,10 +253,11 @@ class ServerStopWaitsForRequests(unittest.TestCase):
         from pmtool import server
         from test_server import _track_handlers
         srv = server.BoardServer("127.0.0.1", 0)
-        done = []
+        done, go = [], threading.Event()
 
         def slow(request, client_address):
-            time.sleep(0.3)
+            go.wait(30)   # still working when the server is stopped
+            time.sleep(0.2)
             done.append(True)
             srv.shutdown_request(request)
         srv.process_request_thread = slow
@@ -272,6 +273,7 @@ class ServerStopWaitsForRequests(unittest.TestCase):
         srv.server_close()
         t.join(5)
         self.assertEqual(done, [])
+        go.set()
         handlers.wait_idle(10)
         self.assertEqual((done, handlers.active), ([True], 0))
 
