@@ -148,6 +148,14 @@ class UrlAtThenSymbol(unittest.TestCase):
         masked_in_both(self, "mongodb://app:" + u[:8] + "@" + u[8:] +
                        "*z@mongo.example.com/db", [u[:8], u[8:]])
 
+    def test_host_lists_and_underscores(self):
+        # test_security_s13 url-no-path-end, url-underscore-host
+        u = rand("s14-url-hosts", 20)
+        masked_in_both(self, "mongodb://app:" + u + "@h1.example.com:27017,"
+                       "h2.example.com:27017/db?replicaSet=rs0", [u])
+        masked_in_both(self, "postgres://app:" + u + "@db_primary:5432/app",
+                       [u])
+
     def test_prose_after_the_host(self):
         u = rand("s14-url-prose", 20)
         for tail in (".", "!", ").", ":5432.", ":5432, then"):
@@ -186,6 +194,8 @@ class UnquotedStopChar(AgentPm):
 
     def test_code_and_settings_kept(self):
         for text in ("api_key=os.getenv('API_KEY')",
+                     TOK + ' = os.environ.get("GITHUB_TOKEN", "")',
+                     SEC + " = getSecret('db', 'prod')",
                      PW + " = os.environ[\"DB_PASS\"];",
                      "token = secrets.token_hex(16),",
                      PW + "_policy=strict;max=3",

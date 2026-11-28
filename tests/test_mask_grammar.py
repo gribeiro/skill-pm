@@ -202,6 +202,8 @@ VALUES = [
     ("getpass()", "kept-bare"), ("os.getenv('DB_PASS')", "kept-bare"),
     ('os.environ["DB_PASS"]', "kept-bare"),
     ("secrets.token_hex(16)", "kept-bare"), ("None", "kept-bare"),
+    ('os.environ.get("DB_PASS", "")', "kept-bare"),
+    ("getSecret('db', 'prod')", "kept-bare"),
 ]
 
 # (where, text): an invisible or control character in the value (after
@@ -238,8 +240,9 @@ def compatible(name, form, quote, value, insert, context):
     quoted = bool(opener) or kind in ("json", "json-sq", "xml", "spelled")
     if shape == "kept-q" and (not quoted or kind == "xml"):
         return False
-    if " " in v and not quoted:
-        return False        # a blank ends an unquoted value
+    if " " in v and not quoted and shape != "kept-bare":
+        return False        # a blank ends an unquoted value (code with a
+        #                     blank, os.getenv("X", ""), is written so)
     if shape == "punct" and kind == "xml":
         return False
     if kind == "noname" and (shape in ("punct-dq", "punct-sq") or
@@ -431,7 +434,8 @@ def url_passwords():
 
 URL_USERS = ("app", "", "me@example.com", "a.b-c")
 URL_HOSTS = ("db.example.com", "10.0.0.12", "[fe80::1]", "[fe80::1%25en0]",
-             "localhost", "db.example.com:5432", "[::1]:6379")
+             "localhost", "db.example.com:5432", "[::1]:6379",
+             "db_primary:5432", "h1.example.com:27017,h2.example.com:27017")
 URL_TAILS = ("", "/app", "/app?sslmode=require", "#frag", ". Next", ")",
              ", then", "!")
 URL_CONTEXTS = (("", ""), ("DATABASE_URL=", ""), ('"url": "', '"'),

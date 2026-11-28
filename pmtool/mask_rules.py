@@ -164,18 +164,21 @@ AWS_WINDOW = 300
 # (smtp://me@example.com:pw@smtp.example.com).
 # The host must end the authority: a path, query or fragment, a blank, a
 # quote or bracket that ends the URL in text, the end, or prose
-# punctuation before a blank or the end (postgres://a:b@db.example.com.);
+# punctuation before a blank or the end (postgres://a:b@db.example.com.),
+# or a comma and the next host (mongodb://a:b@h1:27017,h2:27017/db); a
+# host may hold '_' (a compose service: db_primary);
 # so in a:pw@abc!x@db.example.com the '@abc' is part of the password, '!'
 # not being an end. User and password: up to 1024 characters (a bound
 # for linear time, far past any real one); the password may hold any
 # character but a blank (see _url_password).
+_URL_HOST = (r"(?:[A-Za-z0-9._\-]{1,253}|"
+             r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])")
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
                       r"[^\s:/?#\[\]\"'<>]{0,1024}:"
                       r"(\S{1,1024}?)"
-                      r"@(?=(?:[A-Za-z0-9.\-]{1,253}|"
-                      r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])"
-                      r"(?::[0-9]{1,5})?"
-                      r"(?:[/?#\s\"'<>`]|\Z|[.,;:!?)\]]+(?:[\s\"'<>`]|\Z)))")
+                      r"@(?=" + _URL_HOST + r"(?::[0-9]{1,5})?"
+                      r"(?:[/?#\s\"'<>`]|\Z|[.,;:!?)\]]+(?:[\s\"'<>`]|\Z)|"
+                      r"," + _URL_HOST + r"))")
 # http://localhost:8080/@user is a port and a path, not a password (also
 # http://host:8080?next=a@b, http://host:8080#a@b, "http://host:8080",
 # "a@b").
@@ -294,6 +297,11 @@ _XML_CLOSE = re.compile(r"[ \t]*</([A-Za-z0-9_.\-]+)[ \t]*>")
 _CODE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*"
                    r"(?:\(.*\)|\[.*\])[;,`'\"]*")
 _CODE_MAX = 512
+# The start of a call or subscript left open before a blank
+# (os.environ.get("X", "")): a dotted name, a lower-case or camelCase
+# function name, then a bracket.
+_CALL = re.compile(r"(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*[(\[]|"
+                   r"[a-z_][a-z0-9_]*[(\[]|[a-z]+(?:[A-Z][a-z0-9]*)+[(\[]")
 # A regex (whsec_[A-Za-z0-9]{24,}, \d+): text about a secret's shape.
 _REGEX = re.compile(r"\[[^\]\s]*[A-Za-z0-9]-[A-Za-z0-9][^\]\s]*\]|"
                     r"\{[0-9]+,?[0-9]*\}|\\[dwsS]")
@@ -554,7 +562,7 @@ class Values:
         # not code, a regex, or words in brackets ((Home/Docs): one that
         # starts with a bracket needs a digit)
         if (run[:1] in "([{<" and _DIGIT.search(run) is None) or \
-                _REGEX.search(run) or (
+                _REGEX.search(run) or _CALL.match(run) or (
                 raw - s <= _CODE_MAX and _CODE.fullmatch(
                     normalised_text(t[s:raw]))):
             return (s, e, h, (head,))
