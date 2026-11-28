@@ -144,15 +144,93 @@ def run_git(repo, *args, check=True, timeout=None):
     return _git(repo, args, check=check, timeout=timeout).stdout.strip()
 
 
+# ---------------------------------------------------------------- cache
+#
+# Answers that can't change while one ``pm`` command runs, kept for that
+# command only: ``cli.main`` opens an :func:`invocation_cache` and drops it
+# when the command ends, so the next command (or the next call of
+# ``cli.main`` in the same process) asks git again. Outside one (the board
+# server's requests, library callers) nothing is cached. Per thread.
+#
+# What is kept, and why it can't go stale within one command:
+# - ``where(path)``: the work tree's top level and the repository's common
+#   git dir for ``path`` (one ``rev-parse`` for both). pm never moves a
+#   repository during a command; a work tree it removes (a merge's
+#   worktree) fails the ``isdir`` check on a hit and is asked again.
+# - ``default_branch(repo)``, only when found from ``origin/HEAD`` or an
+#   existing ``main``/``master`` (pm never deletes the base branch or
+#   changes ``origin/HEAD``). The fallbacks (the current branch, "main" as
+#   a name) are asked each time: an unborn repo's answer can change.
+# - ``_git_version()``: the git binary doesn't change.
+# Never cached: refs, branches, worktree lists, status, config values (pm
+# sets ``pm.project`` itself), anything a merge or a commit changes.
+
+_cache_local = threading.local()
+
+
+class invocation_cache:
+    """``with invocation_cache():`` caches the answers above for this
+    thread until the block ends. Nested blocks share the outer cache."""
+
+    def __enter__(self):
+        self.outer = getattr(_cache_local, "cache", None) is not None
+        if not self.outer:
+            _cache_local.cache = {}
+        return self
+
+    def __exit__(self, *exc):
+        if not self.outer:
+            _cache_local.cache = None
+        return False
+
+
+def _cache():
+    return getattr(_cache_local, "cache", None)
+
+
+def where(path):
+    """``(top_level, common_git_dir)`` of the work tree containing
+    ``path`` (both absolute; the common dir may be ``""`` on a git without
+    ``--path-format``), or None outside a work tree."""
+    path = str(path)
+    if not os.path.isdir(path):
+        return None
+    cache = _cache()
+    key = ("where", os.path.abspath(path))
+    if cache is not None:
+        hit = cache.get(key)
+        if hit is not None and os.path.isdir(hit[0]):
+            return hit
+    proc = _git(path, ["rev-parse", "--show-toplevel",
+                       "--path-format=absolute", "--git-common-dir"],
+                check=False)
+    lines = proc.stdout.splitlines() if proc.returncode == 0 else []
+    if not lines and "not a git repository" not in (proc.stderr or ""):
+        # A git without --path-format (before 2.31): the top level alone.
+        proc = _git(path, ["rev-parse", "--show-toplevel"], check=False)
+        lines = proc.stdout.splitlines()[:1] if proc.returncode == 0 else []
+    root = lines[0].strip() if lines else ""
+    if not root:
+        return None
+    common = os.path.normpath(lines[1].strip()) if len(lines) > 1 and \
+        lines[1].strip() else ""
+    out = (root, common)
+    if cache is not None:
+        cache[key] = out
+        cache[("where", os.path.abspath(root))] = out
+    return out
+
+
 def repo_root(path):
     """Top-level directory of the work tree containing ``path``, or None."""
-    if not os.path.isdir(str(path)):
-        return None
-    proc = _git(path, ["rev-parse", "--show-toplevel"], check=False)
-    if proc.returncode != 0:
-        return None
-    root = proc.stdout.strip()
-    return root or None
+    w = where(path)
+    return w[0] if w else None
+
+
+def common_dir(path):
+    """The repository's common git dir (absolute) for ``path``, or ""."""
+    w = where(path)
+    return w[1] if w else ""
 
 
 def _ref_exists(repo, ref):
@@ -178,6 +256,24 @@ def _current_branch(repo):
 
 def default_branch(repo):
     """Base branch: origin/HEAD target, else main/master, else current branch."""
+    cache = _cache()
+    key = ("default_branch", os.path.abspath(str(repo)))
+    if cache is not None and key in cache:
+        return cache[key]
+    found = _default_branch_found(repo)
+    if found is not None:
+        if cache is not None:
+            cache[key] = found
+        return found
+    cur = _current_branch(repo)
+    if cur:
+        return cur
+    # Detached HEAD with no main/master: fall back to "main" as a name.
+    return "main"
+
+
+def _default_branch_found(repo):
+    """origin/HEAD's target, else an existing main/master, else None."""
     proc = _git(repo, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
                 check=False)
     if proc.returncode == 0 and proc.stdout.strip():
@@ -188,11 +284,7 @@ def default_branch(repo):
     for name in ("main", "master"):
         if branch_exists(repo, name):
             return name
-    cur = _current_branch(repo)
-    if cur:
-        return cur
-    # Detached HEAD with no main/master: fall back to "main" as a name.
-    return "main"
+    return None
 
 
 def has_commits(repo):
@@ -260,11 +352,15 @@ def changed_files(repo, base, branch):
 
 
 def _git_version(repo="."):
+    cache = _cache()
+    if cache is not None and "git_version" in cache:
+        return cache["git_version"]
     out = _git(repo, ["version"]).stdout
     m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", out)
-    if not m:
-        return (0, 0, 0)
-    return tuple(int(x or 0) for x in m.groups())
+    version = tuple(int(x or 0) for x in m.groups()) if m else (0, 0, 0)
+    if cache is not None:
+        cache["git_version"] = version
+    return version
 
 
 def _merge_check_merge_tree(repo, base, branch):

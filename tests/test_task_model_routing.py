@@ -29,14 +29,14 @@ import time
 import unittest
 from unittest import mock
 
-from pmtool import db, routing, squad_runtime, squads
+from pmtool import db, plugin_trust, routing, squad_runtime, squads
 from tests import board_files
 from tests.test_cli import CLITestCase
 from tests.test_worker_runtime import WorkerCase
 
-AGENT_VARS = ("PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT",
-              "CODEX_THREAD_ID", "PM_WORKER_TASK", "PM_WORKER_RUN",
-              "PM_WORKER_MODEL")
+# Agent markers from their one source of truth, plus the worker variables.
+AGENT_VARS = plugin_trust.AGENT_ENVS + (
+    "PM_WORKER_TASK", "PM_WORKER_RUN", "PM_WORKER_MODEL")
 NODE = shutil.which("node")
 
 

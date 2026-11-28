@@ -263,25 +263,63 @@ class PluginAPI:
         self._register(Registration("unmount", self.name, func=func))
 
 
+class HookCancelled(RuntimeError):
+    """Raised by :attr:`HookContext.conn` once the hook's call has timed
+    out: the call is over, and the store may by then be another one."""
+
+
 class HookContext:
     """Passed to event and before hooks: ``project``, ``context``,
     ``repo``, ``plugin`` (the :class:`PluginAPI`) and ``conn``, a
     connection opened lazily on first use, in the thread that uses it.
-    The caller closes it with :meth:`close` after the hook."""
+    The caller closes it with :meth:`close` after the hook.
 
-    def __init__(self, plugin, context, project=None, repo=None):
+    The database path is resolved when the context is made, in the
+    caller's thread, not when the hook first uses ``conn``. A hook that
+    times out keeps running in its thread (threads can't be stopped), so
+    the guard calls :meth:`cancel`: from then on ``conn`` raises
+    :class:`HookCancelled`, and a connection it already opened is refused
+    every new statement, a ``COMMIT`` included (an authorizer that checks
+    the flag), so the late hook writes nothing. Before that, a late hook
+    opened whatever ``PM_DB`` named at the time: in the test suite, the
+    next test's store."""
+
+    def __init__(self, plugin, context, project=None, repo=None,
+                 db_path=None):
         self.plugin = plugin
         self.context = context
         self.project = project
         self.repo = repo
         self._conn = None
+        self.cancelled = False
+        if db_path is None:
+            try:
+                from pmtool import db
+                db_path = db.db_path()
+            except Exception:  # noqa: BLE001 - mid-migration: resolve later
+                db_path = None
+        self.db_path = db_path
 
     @property
     def conn(self):
+        if self.cancelled:
+            raise HookCancelled("the hook's call timed out; its connection "
+                                "is closed")
         if self._conn is None:
             from pmtool import db
-            self._conn = db.connect()
+            conn = db.connect(self.db_path)
+            conn.set_authorizer(self._authorize)
+            self._conn = conn
         return self._conn
+
+    def _authorize(self, *args):
+        import sqlite3
+        return sqlite3.SQLITE_DENY if self.cancelled else sqlite3.SQLITE_OK
+
+    def cancel(self):
+        """The call timed out: refuse the connection from now on. Safe from
+        any thread (it only sets a flag the hook's thread reads)."""
+        self.cancelled = True
 
     def close(self):
         if self._conn is not None:
