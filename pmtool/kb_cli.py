@@ -19,6 +19,8 @@
     pm kb unlink ENTRY TASK
     pm kb export [ENTRY...] [--history] [--out FILE]
     pm kb brief [--task SLUG] [--run N] [--max-chars N] [--for ROLE]
+    pm kb spike SLUG|--all [--from FILE] [--decision D] [--entry E]
+                           [--dry-run] [--force]   (pmtool/kb_spike.py)
 
 The writing commands also take the provenance options ``--author``,
 ``--task``, ``--run``, ``--model`` and ``--commit`` (defaults from the
@@ -485,6 +487,9 @@ def register(subparsers):
                    default="worker",
                    help="who reads it: sets the instructions (default "
                         "worker)")
+
+    from pmtool import kb_spike
+    kb_spike.register(sub)
 
     x = cli.add_command(sub, "export", cmd_export,
                         "entries as Markdown (all live entries if none "

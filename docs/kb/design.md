@@ -368,7 +368,9 @@ didn't test it, and never compared it with retrieval (section 1). So:
 - **Whole entries or nothing.** Each entry goes in as `pm kb show`
   renders it (diagnosis or page, every attempt with rationale,
   prediction, outcomes and provenance, failed ones included), or is left
-  out; smaller ones ranked after it can still go in. The brief never goes
+  out; smaller ones ranked after it can still go in. The one exception is
+  a page longer than `kb.BRIEF_PAGE_CHARS` (6,000 characters, a spike's
+  whole write-up): it goes in its brief form (section 12). The brief never goes
   over its limit (the limit counts the whole text: frame, entries and
   instructions).
 - **The "left out" line** names the matching entries that didn't fit and
@@ -603,3 +605,90 @@ The store's open questions, as the PM decided them (kb-briefs):
   kinds are quiet (kb-board-page).
 - **Reads are logged** (`kb_brief`, `kb_read`, section 8).
 - **The Inbox** leaves `kb_%` events out of its scan.
+
+## 12. Spike results
+
+A spike is a task that answers a question before building (the `spike`
+template). Its result used to be a doc on a branch or in `docs/`, which
+the user had to find; now it is a page of the knowledge base, linked to
+the task (`pmtool/kb_spike.py`).
+
+**What a spike is to pm.** A task with the label `spike` (the template
+sets it; the title prefix "Spike:" alone doesn't count). Its detail names
+the write-up with a `Deliverable: docs/spikes/NAME.md` line (or, for
+older tasks, the first `.md` path in its "Deliverable" section), and
+`pm task lint` flags a spike without one. The write-up has a `Decision:`
+(or `Recommendation:`) line, or a "Decision" heading: the answer in one
+paragraph, which becomes the page's summary.
+
+**The mechanism: pm saves it when the task finishes.** Workers that the
+PM starts can't write to the real database, and a step a worker has to
+remember is a step that gets skipped, so the worker only writes the doc
+and pm does the rest at the two places a task finishes:
+
+- `pm merge` (one task, a train, or into a squad branch) reads the doc
+  from the merge commit, so the page is what was merged, and records that
+  commit;
+- `pm task move SLUG done` reads it from the base branch, then from the
+  task's branch (a spike whose doc was never merged).
+
+A board move to Done doesn't run it (the server's move route is shared
+code); the task's sheet then says the spike has no page yet and gives the
+command. Neither path blocks: when there is no deliverable line, no doc,
+no decision line, a doc over the page limit, or a slug taken by an entry
+that isn't this spike's page, the result is a `warning:` line with the
+exact command to add the page by hand, `pm kb spike SLUG --from FILE
+--decision "..."`. The same command, with `--all` (every done task
+labelled `spike`) and `--dry-run`, is the backfill.
+
+**The page.** Kind `page`, tag `spike`, linked to the task; its slug is
+the spike page already linked to the task, else the task's slug
+(`--entry` picks another); title the task's; summary the decision
+paragraph; body the doc as written, then a rule and `Source: \`PATH\` at
+commit SHA, from spike task SLUG.` The file's text is masked when read,
+as git data is, whoever runs it. Provenance: author `pm` (`you` at a
+terminal, `worker` in a worker run), the task, its last run and the
+commit. A second finish (a re-run, or the backfill after the merge) edits
+the page, so `kb_history` keeps the old text; it compares the write-up
+without its `Source:` line, so the same doc read at another commit
+writes nothing. A page the user removed is not touched (restore it
+first), and one the user purged is not added again without `--force`
+(the `kb_purge` event is the record).
+
+**Long write-ups.** A page body was capped at 16,384 characters like every
+other text; the spikes so far are 22,000 to 32,000 (`docs/db-spike.md`
+27,000). The options were:
+
+| Option | For | Against |
+|---|---|---|
+| Raise the cap for pages, briefs carry a shorter form | one copy, stored whole; `pm kb show`, search and the board have all of it; no migration | briefs need a rule for what to carry |
+| Split into linked pages | no cap change | entry-to-entry links don't exist (section 9); a reader has to follow parts; the brief would pick parts by their words |
+| Decision and reasoning in the entry, the full text read from the repo file at the recorded commit | no cap change, no migration | the knowledge base then depends on the repo and on git at read time; the user's copy isn't in the knowledge base; the board needs a git route |
+| Decision and reasoning in the entry, the full text in a new column or table | the entry stays as briefs carry it | a migration (and `secret_columns`, `project_rename`, `doctor secrets` and the column tests); two texts to keep in step |
+
+Chosen: the first. A page's body holds up to `kb.MAX_PAGE_BODY` = 48,000
+characters (a problem's stays 16,384); 48,000 still fits one board
+request (the server takes 64 KB) when the user edits the page there. The
+board shows the whole write-up with the same safe text renderer. What an
+agent's brief carries from a page longer than `kb.BRIEF_PAGE_CHARS` =
+6,000 is its **brief form** (`kb.brief_body`): the summary (the decision),
+the part before the page's first `##` heading and the whole `##`
+sections that fit in 6,000 characters, those headed Decision,
+Recommendation, Why, Reasoning, Conclusion, Answer, Summary or Result
+first and the rest in order, printed in the page's order; then a line
+naming the sections left out and `pm kb show SLUG`. So a brief carries
+the decision and the reasoning (for `docs/db-spike.md`: the decision, its
+setting and "Why", 5,750 characters), and a 27,000-character page can't
+crowd out the entries linked to a task. The small-base estimate counts a
+long page at 6,000 at most. A `kb_edit` event keeps a changed text longer
+than 16,384 characters as its length only (`kb_history` has the text), so
+events stay small.
+
+**For the user.** The Knowledge page's **Spikes** button lists the
+spike results (the `spike` tag); a spike page heads its summary
+"Decision" and its body "Full write-up", and its task link opens the
+task. A spike task's sheet starts its Knowledge section with "Spike
+result": the page as a link and its decision line, or what will make one.
+`pm kb list --tag spike` lists them; the Activity feed shows the page's
+`kb_add`.
+

@@ -149,6 +149,20 @@ dialog.kb-dialog { width: min(40rem, calc(100vw - 2rem)); max-height: calc(100dv
 .kb-sheet-link select { flex: 1 1 12rem; min-width: 0; min-height: 24px; }
 .kb-sheet-link button { min-height: 24px; }
 
+/* ------------------------------------------------------------ spike results (kb-spike.js) */
+.kb-toolbar > button[hidden] { display: none; }
+.kb-spikes[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.kb-decision .kb-text { font-weight: var(--weight-medium); }
+/* A write-up is Markdown wrapped at a fixed width: a single line break is a
+   space there, so its paragraphs reflow to the screen (code keeps its lines). */
+.kb-reflow p, .kb-reflow li { white-space: normal; }
+.kb-spike-result { display: grid; gap: var(--space-1); justify-items: start; margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); min-width: 0; }
+.kb-spike-result[data-state="none"] { border-left-style: dashed; border-left-color: var(--border); }
+.kb-spike-title { display: inline-flex; align-items: center; min-height: 24px; color: var(--accent); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.kb-spike-decision { margin: 0; font-size: var(--text-sm); line-height: var(--leading); color: var(--fg); overflow-wrap: anywhere; }
+.kb-spike-none { margin: 0; font-size: var(--text-sm); line-height: var(--leading); color: var(--muted); overflow-wrap: anywhere; }
+.kb-spike-result code { background: var(--lane); color: var(--fg); padding: 0 var(--space-1); border-radius: var(--radius-sm); font-size: var(--text-xs); overflow-wrap: anywhere; }
+
 /* ------------------------------------------------------------ touch and phones */
 @media (pointer: coarse), (max-width: 640px) {
   .kb-toolbar input[type="search"], .kb-toolbar select, .kb-toolbar > button, .kb-kinds > button,
@@ -159,7 +173,7 @@ dialog.kb-dialog { width: min(40rem, calc(100vw - 2rem)); max-height: calc(100dv
   .kb-sheet-list .kb-unlink, .kb-sheet-link select, .kb-sheet-link button { min-height: 44px; }
   .kb-form input[type="text"], .kb-form textarea, .kb-form select { min-height: 44px; font-size: var(--text-lg); }
   .kb-row-title { display: inline-flex; align-items: center; min-height: 44px; }
-  .kb-sheet-entry { display: inline-flex; align-items: center; min-height: 44px; }
+  .kb-sheet-entry, .kb-spike-title { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 640px) {
   .kb-toolbar input[type="search"] { flex-basis: 100%; font-size: var(--text-lg); }
