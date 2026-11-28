@@ -27,10 +27,23 @@ from tests.test_squad_merge import SquadMergeTestCase
 OLD = "0" * 12  # what code_fingerprint() says once a merge changed the code
 
 
+def refresh_here():
+    """board_refresh.refresh_fresh() in this process, so the mocks below
+    reach it (tests/test_serve_self_restart.py runs the real fresh
+    process)."""
+    try:
+        return board_refresh.refresh(), None
+    except Exception as e:
+        return None, str(e) or type(e).__name__
+
+
 class MergeTestCase(SquadMergeTestCase, EnsureTestCase):
     def setUp(self):
         super().setUp()
         os.environ.pop("PM_HOME", None)
+        here = mock.patch.object(board_refresh, "refresh_fresh", refresh_here)
+        here.start()
+        self.addCleanup(here.stop)
 
     def merge(self, *argv):
         return self.j(*self.G, *argv)
@@ -191,7 +204,10 @@ class TestBuildRoute(ServerTestCase):
         d = self.get()
         self.assertEqual(d, {"build": self.srv.build,
                              "disk": server.code_fingerprint(),
-                             "stale": False})
+                             "stale": False, "self_restart": False,
+                             "restarting": False, "waiting": None,
+                             "restart_error": None, "failed_build": None,
+                             "attempts": 0})
 
     def test_stale_when_the_files_moved_on(self):
         from pmtool.routes import board_refresh as r
