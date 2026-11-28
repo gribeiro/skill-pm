@@ -365,8 +365,14 @@ def _sheet(pg):
     time.sleep(0.3)
 
 
+class SkipScene(Exception):
+    """The scene does not exist at this width (peek on a phone)."""
+
+
 def _peek(pg):
     _board(pg)
+    if pg.js("innerWidth < 641"):
+        raise SkipScene()
     pg.js("(() => { const c = document.querySelector('#board .card .card-title'); c.focus(); return 1; })()")
     pg.key(" ", "Space", 32, " ")
     end = time.monotonic() + 0.6
@@ -389,7 +395,8 @@ def _bulk(pg):
 
 def _cmdk(pg):
     _board(pg)
-    pg.click_sel("#cmdk-open")
+    # A click on the header button (inside the Filters disclosure on a phone).
+    pg.js("document.getElementById('cmdk-open').click(), 1")
     pg.wait("document.getElementById('cmdk').open")
     time.sleep(0.2)
 
@@ -585,6 +592,8 @@ def run(theme_ids, modes, scene_names, width=1440, log=print):
                 for sc in scenes:
                     try:
                         res = audit_scene(pg, sc)
+                    except SkipScene:
+                        continue
                     except bs.ShotError as e:
                         found.append({"theme": tid, "mode": mode, "scene": sc[0], "kind": "scene", "where": "",
                                       "text": str(e)[:200], "ratio": 0, "need": 0, "fg": None, "bg": None})
