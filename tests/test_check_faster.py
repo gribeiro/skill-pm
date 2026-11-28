@@ -47,6 +47,14 @@ class Tmp(unittest.TestCase):
 
 
 class ParserReuse(Tmp):
+    def setUp(self):
+        super().setUp()
+        # As in a fresh process: no plugin would mount (a plugin kernel
+        # left by another test in this process would make it rebuild).
+        p = mock.patch.object(cli, "_plugins_wanted", lambda argv: False)
+        p.start()
+        self.addCleanup(p.stop)
+
     def counting(self):
         calls = []
         real = cli.build_parser
