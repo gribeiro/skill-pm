@@ -34,6 +34,7 @@ import argparse
 import importlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -195,8 +196,25 @@ def detect_project(path):
     return configured_project(root) or folder_project(root)
 
 
+# A repository config file that may hold ``pm.project`` has a ``[pm]``
+# section (any case); without one, git isn't asked. (``git config --local``
+# doesn't follow includes, so an include can't set it either.)
+_MAY_SET_PROJECT = re.compile(r"(?im)^\s*\[\s*pm\b")
+
+
 def configured_project(root):
-    """The repo's ``pm.project`` git config value (cleaned), or None."""
+    """The repo's ``pm.project`` git config value (cleaned), or None. The
+    repository's config file is read first: when it has no ``[pm]``
+    section, there is no value and git isn't run."""
+    common = gitops.common_dir(root)
+    if common:
+        try:
+            with open(os.path.join(common, "config"), errors="replace") as f:
+                text = f.read()
+        except OSError:
+            text = None
+        if text is not None and not _MAY_SET_PROJECT.search(text):
+            return None
     try:
         value = gitops.run_git(root, "config", "--local", "--get",
                                PROJECT_CONFIG, check=False)
@@ -209,8 +227,7 @@ def folder_project(root):
     """The project name the repo's folder gives (ignoring ``pm.project``)."""
     name = os.path.basename(root)
     try:
-        common = gitops.run_git(root, "rev-parse", "--path-format=absolute",
-                                "--git-common-dir")
+        common = gitops.common_dir(root)
     except GitError:
         common = ""
     if common:
@@ -2110,10 +2127,13 @@ def main(argv=None):
         argv = sys.argv[1:]
     argv = list(argv)
     off = _plugins_off(argv)
-    try:
-        return _main(argv, plugins=not off)
-    finally:
-        _flush_plugin_events(argv)
+    # Git answers that can't change during this command are asked once
+    # (gitops.invocation_cache lists them); the next command asks again.
+    with gitops.invocation_cache():
+        try:
+            return _main(argv, plugins=not off)
+        finally:
+            _flush_plugin_events(argv)
 
 
 def _main(argv, plugins=True):

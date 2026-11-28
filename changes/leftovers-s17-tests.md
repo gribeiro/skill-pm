@@ -12,3 +12,8 @@
   `hctx.conn` raises `HookCancelled` and a connection it opened is refused
   every statement. The store's path is fixed when the hook is called, so
   a late hook never opens another store.
+- Fewer git processes: each `pm` command asks git once for what can't
+  change while it runs (the work tree's top level and git dir, the base
+  branch, git's version) and reads `pm.project` from git only when the
+  repository's config has a `[pm]` section. `pm status` runs 1 git
+  process instead of 3, `pm merge` 16 instead of 22.
