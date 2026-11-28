@@ -289,6 +289,61 @@ from `pm home status` and, once a day per folder (a `.location-warned`
 stamp), from `db.connect` on stderr, never under `--json`; `pm home
 migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
 
+### Which code may open the real database
+
+On 2026-11-28 a worker ran `cli.build_parser([], plugins=True)` from its
+worktree with no `PM_DB`: building the parser read plugin state through
+`db.connect`, which migrates, and the real database went to an unmerged
+schema version. `pmtool/install_guard.py` closes that:
+
+- **The rule.** `db.connect` (and `pm home migrate`, which writes both
+  homes) calls `install_guard.check(path)` before anything is opened or
+  created. It refuses when the database is real (one of
+  `plugin_trust.default_db_paths()` for `$HOME` and the password
+  database's home, a file in one of those folders, or the resolved
+  database while `PM_HOME` is one), that user's `~/.servicepm/app` link
+  exists, and the running `pmtool` package is not `<app>/pmtool` by real
+  path. A dangling link refuses too, saying to run `./install.sh`. Reads
+  are refused as well as migrations.
+- **No `app` link, no check.** A fresh install before `install.sh`, a
+  hand-made home and every test's temp home behave as before.
+- **The message** (`install_guard.NotInstalledApp`, a ValueError: `pm`
+  exits 2): `refusing to open your real pm database ~/.servicepm/pm.db
+  from code that is not the installed app (it would upgrade it from
+  schema version X to Y): this pm runs from <checkout>/pmtool, and the
+  installed app (~/.servicepm/app) is <install>/pmtool. ... export
+  PM_DB="$(mktemp -d)/pm.db" (and PM_HOME next to it); or run the
+  installed pm`. The upgrade clause appears only when the file's header
+  says its version is lower.
+- **The override.** `PM_REAL_HOME_FROM_CHECKOUT` set to the real path of
+  the running checkout (the folder holding `pmtool`); any other value is
+  refused, so it can't be set by accident or once for every checkout.
+  Refused under an agent marker (`plugin_trust.agent_problem()`, as `pm
+  plugin disable`); each use is said on stderr once per process and
+  appended to `checkout-access.log` in that home.
+- **Cost.** The answer is cached per process for the same path and
+  environment: the first connect pays a `realpath` and a few `stat`s,
+  later ones a dict lookup (the board server connects per request).
+- **A newer schema.** `db.migrate` raises `db.SchemaTooNew` for a
+  database whose `user_version` is above `len(MIGRATIONS)`, for any
+  database. An upgrade never trips it: `git pull` or `pm merge` makes the
+  code on disk at least as new as the database. A process started before
+  the upgrade (a running board) is older than the database once a newer
+  `pm` migrated it, and is refused until restarted.
+- **Parse time opens nothing.** `cli._mount_plugins` reads plugin state
+  only for a command line that runs a command or names one that isn't
+  built in; `build_parser()`, `build_parser([])`, `pm`, `pm --help`, `pm
+  --version`, help for a built-in command, `cli_index` and `import
+  pmtool` open no database (`pm --help` therefore doesn't list plugin
+  commands). `plugins.state.read` opens the database read-only
+  (`mode=ro`), never migrates, and returns empty state when the guard
+  refuses or the schema is newer; the command that then connects says why.
+- **Tests.** `tests/__init__.py` gives a session started without
+  `PM_DB`/`PM_HOME` (a module run by hand) a temp `HOME`, `PM_HOME` and
+  `PM_DB`; `scripts/run_tests.py` sets the last two per child.
+  `tests/test_install_guard.py` checks all of the above against a fake
+  installed home.
+
 ### Moving to the ServicePM home
 
 `pm home migrate [--dry-run] [--to PATH] [--no-backups]` (`pmtool/home_migrate.py`)

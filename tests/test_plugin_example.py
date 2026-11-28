@@ -95,7 +95,10 @@ class TestHelloInTheKernel(HelloMixin, PluginTestCase):
 
     def test_command_runs(self):
         self.install()
-        self.assertIn("[plugin hello] say hello", self.ok("--help"))
+        # pm --help opens no database, so it can't list plugin commands
+        # (install_guard); the command's own help can.
+        self.assertNotIn("hello", self.ok("--help").split("\n\n")[2])
+        self.assertIn("[plugin hello] say hello", self.ok("hello", "--help"))
         self.assertEqual(self.ok("hello", "Ada").strip(),
                          "Hello, Ada! 0 new task(s) greeted in demo.")
         self.assertEqual(json.loads(self.ok("hello", "--json")),

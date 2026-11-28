@@ -2049,12 +2049,24 @@ def _command_name(argv):
     return None
 
 
+_HELP_FLAGS = ("-h", "--help")
+
+
 def _mount_plugins(sub, argv):
     """Add the enabled plugins' commands (``pmtool.plugins.boot``). With
-    no plugin enabled this costs one pref read and imports no plugin
-    code. ``pm plugin ...`` never mounts plugins, so a broken or hanging
-    plugin can always be listed, disabled and removed."""
-    if argv is not None and _command_name(argv) == "plugin":
+    no plugin enabled this costs one read-only pref read and imports no
+    plugin code. ``pm plugin ...`` never mounts plugins, so a broken or
+    hanging plugin can always be listed, disabled and removed.
+
+    Plugin state is read only for a command line that runs a command
+    (whose hooks may need the plugins) or names one that isn't built in
+    (a plugin's own): a parser built with no command (``build_parser()``,
+    ``build_parser([])``, ``pm``, ``pm --help``, ``pm --version``) and
+    help for a built-in command open no database."""
+    command = _command_name(argv) if argv is not None else None
+    if command is None or command == "plugin":
+        return
+    if command in sub.choices and any(a in _HELP_FLAGS for a in argv):
         return
     from pmtool.plugins import boot
     if boot.wanted():
@@ -2062,6 +2074,9 @@ def _mount_plugins(sub, argv):
         boot.mount_cli(sub, project=project, repo_root=root)
 
 
+_PLUGIN_EPILOG = ("Commands added by enabled plugins aren't listed here (that "
+                  "would open the database): pm plugin list shows the "
+                  "plugins, and pm NAME --help works for their commands.")
 _TOP_VALUE_OPTS = {"-p", "--project", "--repo"}
 _SUBPARSERS = {"dest": "command", "metavar": "COMMAND", "required": True}
 
@@ -2076,7 +2091,8 @@ def build_parser(argv=None, plugins=True, lazy=False):
     that lands on a stub sets ``lazy_parser.STUB`` and :func:`main`
     builds everything. Without it every parser is built."""
     import pmtool
-    parser = _Parser(prog="pm", description="ServicePM project manager task store.")
+    parser = _Parser(prog="pm", description="ServicePM project manager task store.",
+                     epilog=_PLUGIN_EPILOG)
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
                         version="pm %s" % pmtool.__version__)
