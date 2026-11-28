@@ -334,5 +334,8 @@ All four are `new`.
 
 ## pm test on this branch
 
-See the commit of this report: `pm test
-/Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s15-report`.
+`pm test /Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s15-report`
+(squad/qa on main `72e1335` + this report): **PASS** (compile, changelog,
+logo, tests, smoke), 70.1 s. It does not run `tests/qa`; the parts' runs
+and the lead's verification runs do. The parts: PASS on main (CS, 87.4 s)
+and on the tidy branch (T, 81.7 s).
