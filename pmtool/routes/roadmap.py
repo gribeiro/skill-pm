@@ -67,9 +67,15 @@ def _ids(body):
        (proposed, approved, planned, removed), sprint, sprint_status,
        tasks (the slugs filed for it with pm task add --roadmap ID),
        task_count, approved_at, planned_at, created, updated}], counts,
-       created, updated}``""")
+       created, updated, run}`` (``run``: the product owner run's
+       state, docs/roadmap.md section 13)""")
 def get_roadmap(req):
-    return rm.view(req.conn, _project(req))
+    from pmtool import roadmap_run
+    p = _project(req)
+    v = rm.view(req.conn, p)
+    v["run"] = roadmap_run.state(req.conn, p, hint=req.server.repo_hint,
+                                 db_path=req.server.db_path)
+    return v
 
 
 @route("PUT", "roadmap/<project>/vision", doc="""{vision}: set the vision
