@@ -590,7 +590,7 @@ class MigrationThenBothHostsTest(StandaloneCase):
         self.assertNotIn("your data is still in", self.install())
 
         # Both sessions carry on: the role, tasks and gate came along.
-        st = self.j("codex", "pm", "status")
+        st = self.j("user", "pm", "status")
         self.assertEqual((st["pm"]["host"], st["pm"]["session"]),
                          ("claude-code", self.claude_id))
         self.run_pm("codex", "comment", "add", "t-docs", "--author",

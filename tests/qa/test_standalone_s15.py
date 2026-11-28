@@ -1213,30 +1213,34 @@ class PmOnlyGate(RoleCase):
 
     def test_impersonation_is_the_documented_limit(self):
         """docs/hosts.md: a process that sets the PM's own id *is* that
-        session. pm pm status --json gives every session the PM's full
-        id, so this needs no guessing (recorded as a limit in the report).
-        """
+        session. pm pm status --json no longer hands another session the
+        PM's full id (fix-s15-pm-role: 8 characters, no pid), but one that
+        learns the id elsewhere still is the PM (the documented limit)."""
         st = self.status(lib.claude(lib.sid("o")))
-        full = st["pm"]["session"]
-        self.assertEqual(full, self.pm_id)
-        code, out, err = self.run_as(lib.codex(full), ["sprint", "start",
-                                                       "S1"])
+        self.assertEqual(st["pm"]["session"], self.pm_id[:8])
+        self.assertIsNone(st["pm"]["pid"])
+        self.assertEqual(st["ids"], "short")
+        self.assertNotIn(self.pm_id, self.run_as(
+            lib.claude(lib.sid("o")), ["--json", "host", "list"])[1])
+        self.assertEqual(self.status()["pm"]["session"], self.pm_id)
+        code, out, err = self.run_as(lib.codex(self.pm_id),
+                                     ["sprint", "start", "S1"])
         self.assertFalse(refused(err))
 
     def test_successor_by_copied_pid_is_the_documented_limit(self):
         """docs/hosts.md: a new Claude Code session id with the holder's
-        CLAUDE_PID is its successor. pm pm status --json shows the PM's
-        pid, so another session can copy it and take an active PM's role
-        without --force (recorded as a limit; triaged)."""
+        CLAUDE_PID is its successor. pm pm status --json no longer shows
+        the PM's pid to another session, but one that knows it (ps) still
+        takes an active PM's role without --force (the documented limit).
+        """
         self.run_as({}, ["pm", "release"])
         pm = lib.claude(lib.sid("cpm"), pid=os.getpid())
         self.assertTrue(self.claim(pm)[1]["won"])
-        pid = self.status(lib.claude(lib.sid("o")))["pm"]["pid"]
-        self.assertEqual(pid, os.getpid())
-        code, r = self.claim(lib.claude(lib.sid("thief"), pid=pid))
+        self.assertIsNone(self.status(lib.claude(lib.sid("o")))["pm"]["pid"])
+        self.assertEqual(self.status()["pm"]["pid"], os.getpid())
+        code, r = self.claim(lib.claude(lib.sid("thief"), pid=os.getpid()))
         self.assertEqual((r["won"], r["how"]), (True, "successor"))
 
-    @unittest.expectedFailure  # BUG_PM_HOSTS
     def test_pm_hosts_0_does_not_open_the_gate_on_the_default_home(self):
         """On the default home (HOME only, as on the real database) hosts
         are on without PM_HOSTS; an agent that sets PM_HOSTS=0 must not
@@ -1253,7 +1257,6 @@ class PmOnlyGate(RoleCase):
                                extra=dict(o, PM_HOSTS="0"))
         self.assertTrue(refused(err), "PM_HOSTS=0 opened the gate: " + err)
 
-    @unittest.expectedFailure  # BUG_RELEASE
     def test_subagent_and_worker_cannot_release_with_force(self):
         sub = lib.codex(lib.sid("sub1"), parent="codex:" + self.pm_id)
         worker = {"PM_AGENT": "1", "PM_WORKER_TASK": "t1"}
@@ -1264,7 +1267,6 @@ class PmOnlyGate(RoleCase):
             self.assertIsNotNone(pm, "%s released the PM role with --force"
                                      % name)
 
-    @unittest.expectedFailure  # BUG_NOTICE
     def test_reclaim_after_release_prints_no_demotion(self):
         self.run_as({}, ["pm", "release"])
         code, out, err = self.run_as(self.pmenv, ["pm", "claim"])
