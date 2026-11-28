@@ -17,3 +17,9 @@
   branch, git's version) and reads `pm.project` from git only when the
   repository's config has a `[pm]` section. `pm status` runs 1 git
   process instead of 3, `pm merge` 16 instead of 22.
+- Faster `pm` start-up: a command imports only the CLI modules it needs
+  (the others' names and help come from `pmtool/cli_index.json`, used only
+  while each module is unchanged), and never the board server unless it
+  serves. `pm next` and `pm --help` take about 0.15 CPU-seconds instead
+  of 0.29, `pm status` 0.20 instead of 0.28. A new `*_cli.py` needs no
+  index edit; `python3 -m pmtool.cli_index --write` brings it up to date.

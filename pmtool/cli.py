@@ -2063,8 +2063,19 @@ def build_parser(argv=None, plugins=True, lazy=False):
 def _register_all(sub, argv, plugins):
     for register in REGISTRARS:
         register(sub)
+    stubs = {}
+    if isinstance(sub, lazy_parser.LazySubparsers) and argv is not None:
+        # A lazy build imports only the modules of the command it runs;
+        # the others' commands are stubs from the index (pmtool.cli_index).
+        from pmtool import cli_index
+        _, command = lazy_parser.next_command(list(argv), _TOP_VALUE_OPTS)
+        stubs = cli_index.stubs_for(command, PLUGINS)
     for mod in PLUGINS:
-        importlib.import_module(mod).register(sub)
+        if mod in stubs:
+            for name, help in stubs[mod]:
+                sub.add_stub(name, help)
+        else:
+            importlib.import_module(mod).register(sub)
     if plugins:
         _mount_plugins(sub, argv)
 
