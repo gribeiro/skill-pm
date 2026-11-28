@@ -570,10 +570,14 @@ class TestHelloPageInChrome(unittest.TestCase):
                         self.assertEqual(rows["rows"], without["rows"])  # never a second row
                         self.assertFalse(rows["overflow"])
                         seen[(touch, w, path)] = b.js(LINK_SHOWN)
-        # It shows where there is room (wide windows, the tablet fold) and
-        # not on the crowded 1024-1599 px row.
+        # It shows where there is room (wide windows, the tablet fold). From
+        # 1024 px the row's later items give way for it, so it is the same
+        # on the Board as on Squads (header-and-shortcut-help-leftovers;
+        # it was hidden on the crowded 1024-1599 px Board row before).
         self.assertTrue(seen[(False, 1920, "/")], seen)
-        self.assertFalse(seen[(False, 1024, "/")], seen)
+        for touch in (False, True):
+            for w in (1024, 1280, 1440, 1600, 1700, 1920):
+                self.assertEqual(seen[(touch, w, "/")], seen[(touch, w, "/squads")], (touch, w))
 
     def test_command_menu_and_back(self):
         b = self.b
