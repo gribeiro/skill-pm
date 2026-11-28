@@ -64,15 +64,20 @@ PEM_BEGIN = re.compile(r"-----BEGIN " + _PEM_NAME)
 PEM_END = re.compile(r"-----END " + _PEM_NAME)
 
 # (kind, pattern) of the token rules; :mod:`pmtool.text_mask` names the
-# kind of what it finds.
+# kind of what it finds. A key may be joined to a word by '_' (see
+# mask_rules._B2); an AWS key id also to a lower-case letter (camelCase).
 TOKEN_KINDS = (
-    ("API key", r"\bsk-[A-Za-z0-9][A-Za-z0-9_\-]{15,}"),
-    ("GitHub token", r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"
-                     r"|\bgithub_pat_[A-Za-z0-9_]{20,}"),
-    ("AWS key id", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
-    ("Google API key", r"\bAIza[0-9A-Za-z_\-]{35}"),
-    ("JWT", r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
+    ("API key", r"sk" + mask_rules._B2 +
+     r"-[A-Za-z0-9][A-Za-z0-9_\-]{15,}"),
+    ("GitHub token", r"gh" + mask_rules._B2 + r"[pousr]_[A-Za-z0-9]{20,}"
+                     r"|gi(?<![A-Za-z0-9]gi)thub_pat_[A-Za-z0-9_]{20,}"),
+    ("AWS key id", r"A(?<![A-Z0-9]A)(?:KIA|SIA)[0-9A-Z]{16}"
+                   r"(?![A-Z0-9])"),
+    ("Slack token", r"xo" + mask_rules._B2 +
+     r"x[abposr]-[A-Za-z0-9-]{10,}"),
+    ("Google API key", r"AI" + mask_rules._B2 + r"za[0-9A-Za-z_\-]{35}"),
+    ("JWT", r"ey" + mask_rules._B2 +
+            r"J[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
             r"(?:\.[A-Za-z0-9_\-]*)?"),
     ("private key", r"-----BEGIN " + _PEM_NAME + r".*?(?:-----END " +
                     _PEM_NAME + r"|\Z)"),
