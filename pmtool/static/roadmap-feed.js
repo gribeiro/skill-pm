@@ -1,6 +1,6 @@
 // PM local board: Activity feed sentences for the roadmap's events
 // (pmtool/roadmap.py, docs/roadmap.md, section 8). The Roadmap view
-// itself (roadmap-view) may refine these; the board's task lists don't
+// (roadmap.js) reloads on these kinds; the board's task lists don't
 // change with them (board: false).
 import { eventKind, feature } from "/core.js";
 
@@ -24,7 +24,8 @@ var VERBS = {
 };
 
 eventKind("roadmap_item", { board: false, sentence: function (d) {
-  var text = who(d.by) + " " + (VERBS[d.action] || d.action) + " the roadmap goal “" + d.title + "”";
+  var verb = d.action === "add" && d.by !== "owner" ? "added" : VERBS[d.action] || d.action;
+  var text = who(d.by) + " " + verb + " the roadmap goal “" + d.title + "”";
   if (d.action === "planned" && d.sprint) text += " as sprint " + d.sprint;
   if (d.action === "unplan" && d.sprint) text += " (its sprint " + d.sprint + " was deleted)";
   if (d.action === "move" && d.to) text += " to place " + d.to;
