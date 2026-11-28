@@ -3,10 +3,11 @@
 
 Refused unless the sprint is planned with no tasks and no updates; refused
 when a goal request's plan names it unless ``--force`` (the plan keeps the
-name and shows the sprint as deleted). ``--json``: ``{sprint, goal,
-plans, views, snoozes}``: the saved views that pick it (left as they are)
-and the triage items snoozed until it starts (moved to the next planned
-sprint, or woken when none is left).
+name and shows the sprint as deleted). A roadmap goal planned into it goes
+back to approved. ``--json``: ``{sprint, goal, plans, views, snoozes,
+roadmap}``: the saved views that pick it (left as they are), the triage
+items snoozed until it starts (moved to the next planned sprint, or woken
+when none is left) and the ids of the roadmap goals put back to approved.
 """
 
 from pmtool import cli, sprint_delete
@@ -21,6 +22,13 @@ def cmd_delete(ctx, args):
         text += " (the plan of request%s %s now shows it as deleted)" % (
             "" if len(out["plans"]) == 1 else "s",
             ", ".join("#%d" % r for r in out["plans"]))
+    if out.get("roadmap"):
+        text += "\nroadmap goal%s %s %s back to approved (planned into " \
+                "it; the PM plans %s again)" % (
+                    "" if len(out["roadmap"]) == 1 else "s",
+                    ", ".join("#%d" % i for i in out["roadmap"]),
+                    "is" if len(out["roadmap"]) == 1 else "are",
+                    "it" if len(out["roadmap"]) == 1 else "them")
     if out["views"]:
         text += "\nsaved view%s %s still pick%s it (left as %s; the board shows " \
                 "the sprint as deleted)" % (

@@ -150,7 +150,8 @@ class SprintDeleteAPI(ServerTestCase):
         self.assertEqual(resp.status, 200, data)
         self.assertEqual(json.loads(data),
                          {"sprint": "Empty", "goal": "", "plans": [], "views": [],
-                          "snoozes": {"moved": [], "until": None, "woke": []}})
+                          "snoozes": {"moved": [], "until": None, "woke": []},
+                          "roadmap": []})
         resp, data = self.request("DELETE", "/api/sprints/alpha/Empty")
         self.assertEqual(resp.status, 404, data)
         resp, data = self.request("DELETE", "/api/sprints/alpha/Busy")

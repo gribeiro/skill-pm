@@ -103,19 +103,20 @@ most 50 items that are not removed. Control characters are refused.
     {"id": 2, "position": 1, "title": "Phone layout polish",
      "goal": "fix 390px", "rationale": "", "proposed_by": "owner",
      "edited_by": null, "state": "planned", "sprint": "Sprint 20",
-     "sprint_status": "planned", "approved_at": "2026-11-28T21:41:35Z",
+     "sprint_status": "planned", "tasks": ["phone-grid", "phone-nav"],
+     "task_count": 2, "approved_at": "2026-11-28T21:41:35Z",
      "planned_at": "2026-11-28T21:41:36Z",
      "created": "2026-11-28T21:41:35Z", "updated": "2026-11-28T21:41:36Z"},
     {"id": 1, "position": 2, "title": "Offline board",
      "goal": "Service worker caches", "rationale": "users on trains",
      "proposed_by": "you", "edited_by": null, "state": "approved",
-     "sprint": null, "sprint_status": null,
+     "sprint": null, "sprint_status": null, "tasks": [], "task_count": 0,
      "approved_at": "2026-11-28T21:41:35Z", "planned_at": null,
      "created": "2026-11-28T21:41:35Z", "updated": "2026-11-28T21:41:35Z"},
     {"id": 3, "position": null, "title": "Third", "goal": "",
      "rationale": "", "proposed_by": "you", "edited_by": null,
      "state": "removed", "sprint": null, "sprint_status": null,
-     "approved_at": null, "planned_at": null,
+     "tasks": [], "task_count": 0, "approved_at": null, "planned_at": null,
      "created": "2026-11-28T21:41:36Z", "updated": "2026-11-28T21:41:36Z"}
   ],
   "counts": {"proposed": 0, "approved": 1, "planned": 1, "removed": 1},
@@ -135,6 +136,9 @@ most 50 items that are not removed. Control characters are refused.
 - `sprint_status`: the planned sprint's status (`planned`, `active`,
   `closed`), or `null` when the item isn't planned or the sprint was
   deleted.
+- `tasks`, `task_count` (added by roadmap-handoff): the slugs of the
+  tasks still there that were filed for the item with `pm task add
+  --roadmap ID` (in filing order, in any sprint), and how many.
 - `edited_by`: who last changed the text of an item (`null`: never
   changed since it was proposed).
 - `created`/`updated`: the roadmap's first and latest write (`null` before
@@ -159,8 +163,10 @@ items in order, the list the PM has to plan, for roadmap-handoff.
    |            |                           ^
    +------------|---------------------------+
                 | planned --sprint NAME (the PM, or you)
-                v
-             planned   (final: not edited, unapproved or removed)
+                v   ^
+                |   | unplan: pm sprint delete of its sprint
+                v   |
+             planned   (not edited, unapproved or removed)
 ```
 
 | From | Action | To | Who | Notes |
@@ -177,10 +183,16 @@ items in order, the list the PM has to plan, for roadmap-handoff.
 | approved | `planned` | planned | the PM, you | The sprint must exist and be open. Sets `sprint` and `planned_at`. |
 | planned (same sprint) | `planned` | planned | the PM, you | No change, no event. |
 | any but removed | `move` | (same) | you | `--to N` (clamped) or `--up`/`--down`. |
+| planned | `unplan` | approved | whoever deletes the sprint (`by`: `you` from the board, else `pm`) | Only as part of `pm sprint delete` (or `DELETE /api/sprints/...`) of the item's sprint, in the same transaction. Clears `sprint` and `planned_at`; `approved_at` stays. |
 
 Refused, exit 2 or HTTP 400 (the message says what to do):
 - `update` of a planned or removed item
-- `approve` or `unapprove` of a planned or removed item (all or none)
+- `approve` or `unapprove` of a planned or removed item (all or none).
+  Unapproving a planned one says how to take it back: `roadmap item #1
+  is already planned as sprint S20, so it can't be unapproved: the PM
+  has filed its sprint and tasks. To take it back, the PM drops or moves
+  the sprint's tasks and deletes the sprint (pm sprint delete S20), which
+  puts the goal back to approved; then unapprove it`
 - `remove` of a planned or removed item
 - `restore` of an item that isn't removed
 - `planned` of an item that is proposed ("only goals the user approved are
@@ -351,7 +363,7 @@ logs nothing.
 | --- | --- |
 | `roadmap_vision` | `{by: "you", chars, preview}` |
 | `roadmap_message` | `{message, author: you\|owner, kind: text\|questions\|answers, preview, round?}`. For questions and answers, `preview` is the words (questions joined by `; `, or `Header: choice`), not JSON. |
-| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`) |
+| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`), `unplan` (`from: "planned"`, `sprint`: the deleted sprint) |
 
 `by` is `pm` when the PM marked an item planned, and `you` when you did it
 in a terminal. Approving three items logs three `roadmap_item` events. The
@@ -385,16 +397,62 @@ JSON messages are masked value by value.
 - **roadmap-handoff**: `roadmap.approved_items(conn, project)` is the
   list to plan, in order. After filing the sprint and its tasks, the PM
   runs `pm roadmap planned ID --sprint NAME`. `pm task add --roadmap ID`
-  and the `pm status` fields are that task's own additions. It may add a
-  check that the sprint has a task tied to the item before `planned`
-  succeeds; the shape of the item doesn't change.
+  and the `pm status` fields are that task's own additions (section 11).
 
-## 11. Not done here
+## 11. The hand-off to the PM (roadmap-handoff)
 
-- No board UI, no owner run, no `pm status` fields (the three tasks
-  above).
-- No "unplan": a planned item stays planned if its sprint is deleted later
-  (`sprint_status: null` shows it). If that is ever needed, it is a new
-  action from planned to approved.
+Code: `pmtool/roadmap_handoff.py`; tests: `tests/test_roadmap_handoff.py`.
+No migration: a task's link to its goal is in its `task_add` event, as
+for `--request N`.
+
+- **`roadmap_to_plan`** in `pm status --json` and `pm orient --json`
+  (under `project`): the approved items, in the user's order,
+  `[{id, position, title, goal, rationale, approved_at, tasks}]`
+  (`tasks`: slugs already filed for it). `[]` when there are none, or the
+  project isn't in the database. The text output adds `Roadmap goals to
+  plan (approved by the user): #1 Offline board (2 tasks filed); #3 Teams
+  (pm roadmap show; plan each as a sprint with ...)`. Proposed, removed
+  and planned items are never in it.
+  `request_waiting.roadmap_to_plan(conn, project)` returns the same list,
+  for a count of what waits on the PM.
+- **`pm task add SLUG TITLE --sprint NAME --roadmap ID`**: the task's
+  `task_add` event records `source: "roadmap:<ID>"`. Refused (exit 2):
+  - the item is proposed: `roadmap item #2 is proposed, not approved:
+    tasks are filed only for goals the user approved (they approve it on
+    the board's Roadmap view or with pm roadmap approve 2)`;
+  - the item was removed: `roadmap item #4 was removed by the user:
+    nothing is filed for it`; no such item: `no roadmap item #9 in project
+    'demo'`;
+  - no sprint (`--sprint ""`, or none given and none active): `a roadmap
+    goal's tasks go into its sprint: add it with pm sprint add NAME
+    --goal ... and give --sprint NAME`;
+  - the item is planned into another sprint: `roadmap item #1 is planned
+    as sprint S20: file its tasks with --sprint S20` (into the same sprint
+    it is allowed, to add tasks later);
+  - with `--request N` too: `give --request or --roadmap, not both`;
+  - a caller other than the PM or you (a worker, the request assistant, a
+    lead, a host session that isn't the PM): `` `pm task add --roadmap`
+    is for the PM or you, and this is a pm worker run: the PM files the
+    tasks of a roadmap goal the user approved ``; the owner run is refused
+    `pm task add` altogether (`pm_gate`).
+- **`pm task show`**: `roadmap_item: {id, title, state, sprint}` (or
+  `null`) in `--json`; the text adds `  roadmap goal: #1 Offline board
+  (planned as sprint S20)`.
+- **Items** carry `tasks` and `task_count` (section 3), in `pm roadmap
+  show --json` and `GET /api/roadmap/<project>`.
+- **`pm sprint delete NAME`** (and `DELETE /api/sprints/<project>/<name>`)
+  of a sprint an item was planned into puts the item back to approved
+  (`unplan`, section 4), in the same transaction; the result and the
+  `sprint_delete` event have `roadmap: [ids]`, and the text adds `roadmap
+  goal #1 is back to approved (planned into it; the PM plans it again)`.
+  The sprint must still be empty to be deleted, so the PM drops or moves
+  its tasks first. Moved tasks keep their link.
+
+## 12. Not done here
+
+- No board UI and no owner run here (roadmap-view, roadmap-owner-run).
+- No "the sprint has a task tied to the item" check before `planned`
+  (the PM's steps file them first; a goal request's close has that
+  check).
 - No history of an item's earlier text, beyond the events (which keep the
   title).
