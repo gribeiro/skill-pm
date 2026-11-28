@@ -15,6 +15,12 @@ Who is who (:func:`detect`):
   ``ANTIGRAVITY_CONVERSATION_ID`` (:data:`SESSION_ENVS`), checked with
   ``text_mask.check_session_id``. A host session with no usable id is
   anonymous: it is not recorded and can't hold the role.
+- ``subagent``: a host session that names its parent in
+  ``PM_PARENT_SESSION=<host>:<id>`` (:data:`PARENT_ENV`; a Codex or
+  Antigravity PM's sub-agents, which have ids of their own), once
+  :func:`resolve` found that parent recorded in the project. It refreshes
+  the parent's heartbeat, is listed under it, never claims, and may run
+  what a ``pm worker`` run may (``docs/hosts.md``, "Sub-agents").
 - ``lead``, ``worker``, ``assistant``: processes pm started (``PM_AGENT``):
   a squad lead, a ``pm worker`` run (``PM_WORKER_TASK``), the request
   assistant (``PM_REQUEST``). They act for the PM that started them, are
@@ -51,6 +57,9 @@ SESSION_ENVS = {"claude-code": "CLAUDE_CODE_SESSION_ID",
 # continuity hint for the holder (never its identity).
 PID_ENVS = {"claude-code": "CLAUDE_PID"}
 SQUAD_ENV = "PM_SQUAD"          # set by `pm squad launch` for its lead
+PARENT_ENV = "PM_PARENT_SESSION"  # <host>:<id> of the session that started
+#                                  this one (set by the skill: docs/hosts.md)
+SUB_SEP = "/"   # a sub-agent's row: "<parent id>/<its id>" (ids have no /)
 ENABLE_ENV = "PM_HOSTS"         # 1: on, 0: off, unset: on the real DB
 
 PREF_PREFERRED = "hosts.preferred_pm"
@@ -147,7 +156,68 @@ def detect(environ=None):
     pid = (env.get(PID_ENVS.get(kind, "")) or "").strip()
     if pid.isdigit() and 0 < int(pid) < 2 ** 31:
         out["pid"] = int(pid)
+    raw = (env.get(PARENT_ENV) or "").strip()
+    if raw:
+        out["parent"] = parse_parent(raw, kind)
     return out
+
+
+def parse_parent(raw, kind):
+    """``PM_PARENT_SESSION``'s ``<host>:<id>`` for a session of host
+    ``kind``: ``{host, session}``, or ``{error}`` when it isn't one (a
+    bad shape, another host kind, an id that isn't one)."""
+    host, sep, sid = raw.partition(":")
+    if not sep or host not in KINDS:
+        return {"error": "%s must be <host>:<session id> with host one of "
+                         "%s" % (PARENT_ENV, ", ".join(KINDS))}
+    if host != kind:
+        return {"error": "%s names a %s session, and this is a %s session"
+                         % (PARENT_ENV, LABELS[host], LABELS[kind])}
+    try:
+        sid = text_mask.check_session_id("%s's id" % PARENT_ENV, sid)
+    except ValueError as e:
+        return {"error": str(e)}
+    if not sid:
+        return {"error": "%s has no session id after %s:" % (PARENT_ENV,
+                                                            host)}
+    return {"host": host, "session": sid}
+
+
+def resolve(conn, project, actor):
+    """``actor`` as it acts in ``project``: a host session whose
+    ``PM_PARENT_SESSION`` names a session of the same host kind recorded
+    in ``project`` (not itself) becomes ``role: "subagent"`` with that
+    ``parent``; any other parent claim is dropped and its reason kept in
+    ``parent_error``. Everyone else is returned as is."""
+    p = actor.get("parent")
+    if actor.get("role") != "host" or not p:
+        return actor
+    out = dict(actor, parent=None)
+    if "error" in p:
+        out["parent_error"] = p["error"]
+        return out
+    if p["session"] == actor.get("session"):
+        out["parent_error"] = "%s names this session itself" % PARENT_ENV
+        return out
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM host_sessions WHERE project = ? AND host = ? AND"
+            " session_id = ?", (project, p["host"], p["session"])).fetchone()
+    except sqlite3.Error:
+        row = None
+    if row is None:
+        out["parent_error"] = ("%s names %s, which ran no pm command in %s "
+                               "lately" % (PARENT_ENV, label(p["host"],
+                                                             p["session"]),
+                                           project))
+        return out
+    return dict(actor, role="subagent", parent=p)
+
+
+def detect_in(conn, project):
+    """:func:`detect` then :func:`resolve` in ``project`` (when given)."""
+    actor = detect()
+    return resolve(conn, project, actor) if project else actor
 
 
 def label(host, session=None):
@@ -259,7 +329,7 @@ def list_sessions(conn, project, include_stale=False):
     cfg = settings(conn, project)
     cut = _iso(_clock() - cfg["connected_minutes"] * 60)
     role = get_role(conn, project)
-    out = []
+    out, subs = [], {}
     for r in conn.execute(
             "SELECT host, session_id, first_seen, last_seen FROM"
             " host_sessions WHERE project = ? ORDER BY last_seen DESC,"
@@ -267,11 +337,19 @@ def list_sessions(conn, project, include_stale=False):
         connected = r["last_seen"] >= cut
         if not connected and not include_stale:
             continue
+        if SUB_SEP in r["session_id"]:  # a sub-agent: under its parent
+            parent, _, own = r["session_id"].partition(SUB_SEP)
+            subs.setdefault((r["host"], parent), []).append(
+                {"session": own, "first_seen": r["first_seen"],
+                 "last_seen": r["last_seen"], "connected": connected})
+            continue
         out.append({"host": r["host"], "session": r["session_id"],
                     "first_seen": r["first_seen"],
                     "last_seen": r["last_seen"], "connected": connected,
                     "is_pm": bool(role and role["host"] == r["host"]
                                   and role["session"] == r["session_id"])})
+    for s in out:
+        s["subagents"] = subs.get((s["host"], s["session"]), [])
     return out
 
 
@@ -299,7 +377,8 @@ def status(conn, project, actor=None):
         out["stale"] = age > cfg["pm_stale_minutes"] * 60
         role["label"] = label(role["host"], role["session"])
         role["last_seen_ago"] = ago(role["last_seen"])
-    out["you"] = whoami(role, actor if actor is not None else detect())
+    out["you"] = whoami(role, actor if actor is not None else
+                        resolve(conn, project, detect()))
     return out
 
 
@@ -309,7 +388,9 @@ def whoami(role, actor):
                  and role["host"] == actor["host"]
                  and role["session"] == actor["session"])
     return {"role": actor["role"], "is_pm": is_pm, "host": actor["host"],
-            "session": actor["session"], "squad": actor.get("squad")}
+            "session": actor["session"], "squad": actor.get("squad"),
+            "parent": actor.get("parent"),
+            "parent_error": actor.get("parent_error")}
 
 
 def fmt_line(st):
@@ -336,6 +417,16 @@ def touch(conn, project, actor):
     then. Returns the demotion notice the session has not been told yet
     (``{"demoted_at", "pm"}``, cleared by this call), or None. Never
     raises: a heartbeat must not fail a command."""
+    if actor.get("role") == "subagent":
+        try:
+            return _touch_sub(conn, project, actor)
+        except Exception:
+            try:
+                if conn.in_transaction:
+                    conn.rollback()
+            except Exception:
+                pass
+            return None
     if actor.get("role") != "host" or not actor.get("session"):
         return None
     try:
@@ -390,6 +481,52 @@ def _touch(conn, project, actor):
     finally:
         conn.execute("PRAGMA busy_timeout = %d" % busy)
     return notice
+
+
+def _touch_sub(conn, project, actor):
+    """A sub-agent's heartbeat: its parent's ``last_seen`` (nothing else
+    of the parent's row: its pid and its demotion notice stay its own) and
+    the sub-agent's own row, ``<parent id>/<its id>``, each written at
+    most once per :data:`HEARTBEAT_EVERY_S`. No notice: a demotion is the
+    parent's to hear."""
+    p = actor["parent"]
+    t = _clock()
+    ts, cut = _iso(t), _iso(t - HEARTBEAT_EVERY_S)
+    keys = [(project, p["host"], p["session"])]
+    if actor.get("session"):
+        keys.append((project, actor["host"],
+                     p["session"] + SUB_SEP + actor["session"]))
+    due = []
+    for k in keys:
+        r = conn.execute("SELECT last_seen FROM host_sessions WHERE"
+                         " project = ? AND host = ? AND session_id = ?",
+                         k).fetchone()
+        if r is None or r["last_seen"] < cut:
+            due.append(k)
+    if not due:
+        return None
+    busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    conn.execute("PRAGMA busy_timeout = %d" % HEARTBEAT_BUSY_MS)
+    try:
+        with conn:
+            for k in due:
+                if k == keys[0]:
+                    conn.execute(
+                        "UPDATE host_sessions SET last_seen = ? WHERE"
+                        " project = ? AND host = ? AND session_id = ? AND"
+                        " last_seen < ?", (ts,) + k + (ts,))
+                else:
+                    conn.execute(
+                        "INSERT INTO host_sessions (project, host,"
+                        " session_id, pid, first_seen, last_seen) VALUES"
+                        " (?, ?, ?, NULL, ?, ?) ON CONFLICT (project, host,"
+                        " session_id) DO UPDATE SET last_seen ="
+                        " excluded.last_seen", k + (ts, ts))
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.execute("PRAGMA busy_timeout = %d" % busy)
+    return None
 
 
 def fmt_notice(project, notice):
