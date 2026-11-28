@@ -175,7 +175,8 @@ registerCommand(function () {
     { id: "go:squads", title: "Go to Squads", group: "Go to", keywords: "view", when: function () { return state.view !== "squads"; },
       run: function () { click("nav-squads"); } }
   ];
-  if (act && !act.hidden) {
+  // Simple view hides the Activity rail (it is one of the extras it strips).
+  if (act && !act.hidden && !document.documentElement.hasAttribute("data-simple")) {
     var open = act.getAttribute("aria-expanded") === "true";
     out.push({ id: "activity", title: open ? "Hide Activity" : "Show Activity", group: "Go to", keywords: "feed events toggle",
                run: function () { click("activity-toggle"); } });

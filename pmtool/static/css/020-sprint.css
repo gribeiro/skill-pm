@@ -41,7 +41,7 @@
 .sprint-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .sprint-legend li { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .sprint-legend b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
-.sprint-legend .swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.sprint-legend .swatch { width: 8px; height: 8px; border-radius: var(--radius-xs); flex: none; }
 
 /* Stats and retro: one row under a rule, each a sentence-case label and
    its numbers. */

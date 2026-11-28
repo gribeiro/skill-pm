@@ -1136,7 +1136,20 @@ def cmd_status(ctx, args):
         lines.append(_fmt_goals(data["goals_to_plan"]))
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
+    _add_knowledge(ctx, data, data["exists"], lines)
     return data, "\n".join(lines)
+
+
+def _add_knowledge(ctx, data, exists, lines):
+    """``knowledge`` (pmtool.kb_brief.summary: entries and attempts
+    awaiting an outcome; None when the knowledge base is off) and its
+    line."""
+    from pmtool import kb_brief
+    data["knowledge"] = (kb_brief.summary(ctx.conn, ctx.project)
+                         if exists else None)
+    line = kb_brief.summary_line(data["knowledge"])
+    if line:
+        lines.append(line)
 
 
 def _add_requests_waiting(ctx, data, exists):
@@ -1257,6 +1270,7 @@ def cmd_orient(ctx, args):
         if data["project"]["from_user_unstarted"]:
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
+    _add_knowledge(ctx, data["project"], proj is not None, lines)
     return data, "\n".join(lines)
 
 
@@ -1565,6 +1579,12 @@ def _close_run_after_merge(ctx, t, data, lines):
         lines.append("warning: closed open run #%d of %s (closed by pm merge)"
                      % (closed["run"], t["slug"]))
     data["run_closed"] = closed
+    # A reminder, never a refusal: attempts this task's runs recorded in
+    # the knowledge base with no outcome yet (pmtool.kb_brief.reminder).
+    from pmtool import kb_brief
+    data["kb_reminder"] = kb_brief.reminder(ctx.conn, ctx.project, t["slug"])
+    if data["kb_reminder"]:
+        lines.append("warning: " + data["kb_reminder"]["text"])
 
 
 def cmd_merge(ctx, args):
@@ -1886,7 +1906,9 @@ def _emit_json(obj, stream=None):
 
 
 def _fail(msg, as_json, usage=None):
-    msg = text_mask.mask_text(" ".join(str(msg).split())) or "error"
+    # Secret- and generated-looking values never reach the terminal, logs
+    # or transcripts, whatever raised the error (pmtool.usage_mask).
+    msg = usage_mask.elide(" ".join(str(msg).split())) or "error"
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")

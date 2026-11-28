@@ -333,6 +333,24 @@ class MergeLockPerTarget(S10Case):
         self.assertEqual(p.returncode, rc, out + err)
         return json.loads(out) if out.strip() else None, err
 
+    def first_err_line(self, p, timeout=60):
+        """``p``'s first stderr line, waiting up to ``timeout`` s for it.
+
+        The --wait tests used to sleep 1.5 s and then let the first merge
+        finish; on a loaded machine the waiting process reached the lock
+        only after it was free, so it never said it waited (qa-s14-report:
+        stderr ''). Reading this line first proves it is blocked."""
+        import threading
+        box = []
+        t = threading.Thread(target=lambda: box.append(p.stderr.readline()),
+                             daemon=True)
+        t.start()
+        t.join(timeout)
+        if not box:
+            self.fail("no stderr line from the waiting process in %ds"
+                      % timeout)
+        return box[0]
+
     def status(self, slug):
         return self.j("task", "show", slug)["status"]
 
@@ -419,13 +437,14 @@ class MergeLockPerTarget(S10Case):
         pa = self.merge("a")
         self.wait_for(lambda: self.started() == 1, 60, "merge a's tests")
         pb = self.merge("b", "--wait", "90")
-        time.sleep(1.5)
+        first = self.first_err_line(pb)
+        self.assertIn("waiting for the merge into main to finish", first)
         self.assertIsNone(pb.poll(), "merge --wait did not wait")
         self.assertEqual(self.started(), 1)  # b hasn't reached its tests
         self.go()
         self.done(pa)
         d, err = self.done(pb)
-        self.assertIn("waiting for the merge into main to finish", err)
+        err = first + err
         self.assertEqual(self.status("b"), "done")
         self.assertEqual(d["slug"], "b")
 
@@ -456,11 +475,12 @@ class MergeLockPerTarget(S10Case):
         self.wait_for(lambda: self.started() == 1, 60, "merge a's tests")
         pi = self.popen("--json", "squad", "integrate", "web", "--no-push",
                         "--wait", "90")
-        time.sleep(1.5)
+        first = self.first_err_line(pi)
         self.assertIsNone(pi.poll(), "integrate --wait did not wait")
         self.go()
         self.done(pa)
         d, err = self.done(pi)
+        err = first + err
         self.assertIn("waiting for the merge into main", err)
         self.assertEqual(d["base"], "main")
 

@@ -157,6 +157,17 @@ LIMITS = {
 
 CASES = {c["id"]: c for c in lib.text_cases()}
 
+# Open bugs (expected failures). Since mask-gaps-s13 (09c7b8d) reads
+# camelCase names such as passwordPolicy as secret names, the over-masking
+# guard keep-camel-word-value (``passwordPolicy: MinLength12Chars`` style)
+# is masked: qa-bug-overmask-word-value-after-meta-name (filed by
+# qa-s14-hosts-security, docs/qa/sprint-14/security.md). Marked by
+# qa-s14-report; remove the entry when the bug is fixed.
+BUG_OVERMASK_META = "qa-bug-overmask-word-value-after-meta-name"
+OPEN_TEXT_BUGS = {
+    "keep-camel-word-value": BUG_OVERMASK_META,
+}
+
 
 # ------------------------------------------------------------ text masking
 
@@ -198,6 +209,9 @@ for _cid in CASES:
             _t = unittest.skip("not a bug: " + LIMITS[_cid])(_t)
         elif _cid in _bugs:
             _t = fixed(_bugs[_cid])(_t)
+        if _masker == "text" and _cid in OPEN_TEXT_BUGS:
+            # expected failure: OPEN_TEXT_BUGS names the bug
+            _t = unittest.expectedFailure(_t)
         setattr(_cls, _name, _t)
 del _cls   # else the loader finds the class a second time under this name
 

@@ -55,6 +55,15 @@ function syncButtons() {
 
 function shown(n) { return !!n && n.isConnected && n.getClientRects().length > 0; }
 
+// What a popover opened from `btn` anchors to and gives focus back to: the
+// button itself, or, while Simple view hides it (Shift+V, V, the command
+// menu's "Show requests to the PM"), the visible Simple view button; null
+// if neither shows. Display, Views and Requests use it.
+export function anchorFor(btn) {
+  if (shown(btn)) return btn;
+  return simpleViewOn() ? buttons.filter(shown)[0] || null : null;
+}
+
 // Focus on a control Simple view just hid goes to the visible toggle.
 function keepFocus() {
   var a = document.activeElement;
@@ -134,3 +143,5 @@ function bindSimpleView() {
 
 feature({ name: "simple-view", order: 660, bind: bindSimpleView, render: follow, renderOrder: 660,
           ui: { simpleViewOn: simpleViewOn, setSimpleView: setSimpleView } });
+// For Display, Views and Requests (no import, so no module cycle).
+ui.anchorFor = anchorFor;

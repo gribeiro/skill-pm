@@ -1,0 +1,23 @@
+/* Theme mechanism (docs/design/themes.md): the tokens that replaced the last
+   literal sizes, radii and rings in the feature stylesheets, so a theme
+   reaches every surface, and the heading font. Values equal the literals
+   they replaced: the default theme looks exactly as before.
+
+   A theme (static/themes/<id>.css) may set --radius-xs, --text-3xs and
+   --font-heading; the rings and the bar width are state indicators and stay
+   fixed, but they are tokens so no stylesheet writes a shadow by hand
+   (tests/test_themes.py holds every stylesheet to that). */
+:root {
+  --radius-xs: 2px;      /* legend swatches */
+  --text-3xs: 10px;      /* chart axis counts and values over bars */
+  --bar-current-w: 3px;  /* the inset bar on the current row of a list */
+  --ring-added: 0 0 0 3px var(--selection);       /* a card just added */
+  --ring-added-from: 0 0 0 6px var(--selection);  /* ... as it fades in */
+  --ring-soft: 0 0 0 2px var(--accent-soft);
+  --ring-knockout: 0 0 0 2px var(--bg);           /* a count over an icon */
+}
+
+/* Headings take the theme's heading font. The default theme sets no
+   --font-heading: the declaration is then invalid at computed-value time,
+   which for an inherited property means inherit, as before. */
+:where(h1, h2, h3) { font-family: var(--font-heading); }

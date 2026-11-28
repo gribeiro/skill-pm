@@ -9,7 +9,9 @@
 // as deleted. Writes DELETE /api/sprints/<project>/<sprint>; a full refetch
 // follows and the Sprint picker falls back to its default. The line keeps its
 // state across polls (rebuilt only when its text changes) and focus moves to
-// the next control. Activity sentence for sprint_delete.
+// the next control. The announcement names the saved views that still pick
+// the sprint and the triage snoozes it moved. Activity sentence for
+// sprint_delete.
 import { $, SPRINT_PREFIX, ALL, api, el, enc, errorText, eventKind, feature, refresh, state } from "/core.js";
 import { announce } from "/keys.js";
 import { sprintLabel } from "/sprint-label.js";
@@ -73,14 +75,28 @@ function focusAfter(act) {
   if (b) b.focus({ preventScroll: true });
 }
 
+// What the delete said, for the announcement: the saved views that still
+// pick the sprint (left as they are; sprint-gone.js shows them) and the
+// triage items snoozed until it started (moved, or back in triage).
+export function deletedText(label, r) {
+  var out = "Deleted " + label + ".", v = r.views || [], sn = r.snoozes || {};
+  var names = v.map(function (x) { return "“" + x.name + "”"; }).join(", ");
+  if (v.length) out += " Saved view" + (v.length === 1 ? " " : "s ") + names + (v.length === 1 ? " still picks it." : " still pick it.");
+  var moved = (sn.moved || []).length, woke = (sn.woke || []).length;
+  var items = function (n) { return n + " triage item" + (n === 1 ? "" : "s"); };
+  if (moved) out += " " + items(moved) + " snoozed until it started now wait" + (moved === 1 ? "s" : "") + " for " + sn.until + ".";
+  if (woke) out += " " + items(woke) + " snoozed until it started " + (woke === 1 ? "is" : "are") + " back in triage.";
+  return out;
+}
+
 function remove(s, force) {
   if (busy) return;
   busy = true;
   var project = state.project, label = sprintLabel(s.name, true);
-  api("DELETE", "/api/sprints/" + enc(project) + "/" + enc(s.name) + (force ? "?force=1" : "")).then(function () {
+  api("DELETE", "/api/sprints/" + enc(project) + "/" + enc(s.name) + (force ? "?force=1" : "")).then(function (r) {
     busy = false;
     asking = null;
-    announce("Deleted " + label + ".");
+    announce(deletedText(label, r || {}));
     var pick = $("sprint");
     if (pick) pick.focus({ preventScroll: true });
     refresh();

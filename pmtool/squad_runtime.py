@@ -76,11 +76,15 @@ DENIED_SNIP = 100       # characters of a denied Bash command kept
 # tree (identity, messaging, IDE bridge, local RPC tokens, child-session
 # plumbing). A lead or worker started from inside an agent session must not
 # inherit them. Auth and configuration (API keys, CLAUDE_CONFIG_DIR,
-# model/provider settings, proxies) are kept.
+# model/provider settings, proxies) are kept. PM_REQUEST (request_goal.ENV)
+# is pm's own: it tags the tasks a request's assistant files with that
+# request, so a lead or worker started from such a session must not carry
+# it (the assistant's launch sets its own).
 ENV_DROP = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT",
             "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT",
-            "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID")
+            "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID",
+            "PM_REQUEST")
 ENV_DROP_PREFIXES = ("CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_",
                      "CLAUDE_CODE_BRIDGE_", "ANTIGRAVITY_")
 
@@ -874,7 +878,7 @@ def cmd_launch(ctx, args):
     argv = build_argv("/pm squad-lead %s: %s" % (sq["name"], goal), sid,
                       session_name(ctx.project, sq["name"]), opts["model"],
                       opts["max_turns"], opts["budget"], allowed,
-                      rules=LEAD_RULES.format(name=sq["name"]))
+                      rules=lead_rules(ctx, sq, goal, args.dry_run))
     return _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes)
 
 
@@ -893,8 +897,30 @@ def cmd_resume(ctx, args):
     argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
                       opts["model"], opts["max_turns"], opts["budget"],
                       allowed, resume=True,
-                      rules=LEAD_RULES.format(name=sq["name"]))
+                      rules=lead_rules(ctx, sq, sq.get("goal") or "",
+                                       args.dry_run))
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes)
+
+
+def lead_rules(ctx, sq, goal, dry_run=False):
+    """The lead's system-prompt rules: :data:`LEAD_RULES`, plus the
+    knowledge base's brief for the squad's open tasks and goal when the
+    knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
+    logs no ``kb_brief``)."""
+    from pmtool import kb_brief
+    rules = LEAD_RULES.format(name=sq["name"])
+    tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
+             if t.get("squad") == sq["name"] and t["status"] != "done"]
+    kctx = kb_brief.context(
+        tasks=[t["slug"] for t in tasks],
+        labels=[x for t in tasks for x in t.get("labels") or []],
+        title=goal, text="\n".join("%s\n%s" % (t["title"], t["detail"] or "")
+                                   for t in tasks))
+    knowledge = kb_brief.for_prompt(
+        ctx.conn, ctx.project, "lead", ctx=kctx,
+        no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
+        log=not dry_run)
+    return kb_brief.inject(rules, knowledge)
 
 
 def _squad_row(ctx, sq):

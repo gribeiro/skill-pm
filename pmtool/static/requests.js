@@ -55,18 +55,23 @@ function build() {
   var x = el("button", "icon", "×");
   x.type = "button";
   x.setAttribute("aria-label", "Close requests");
-  x.addEventListener("click", function () { toggle(false); btn.focus(); });
+  x.addEventListener("click", function () { toggle(false); refocus(); });
   head.append(h, ask, x);
   list = el("ol", "requests-list");
   panel.append(head, list);
   document.querySelector("header.top").append(panel);
   panel.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { e.preventDefault(); toggle(false); btn.focus(); }
+    if (e.key === "Escape") { e.preventDefault(); toggle(false); refocus(); }
   });
   document.addEventListener("click", function (e) {
     if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) toggle(false);
   });
 }
+
+// Back to the button, or to the Simple view button while Simple view hides
+// it (simple-view.js's anchorFor(btn), through ui: no import cycle).
+function anchor(b) { return ui.anchorFor ? ui.anchorFor(b) : b; }
+function refocus() { var to = anchor(btn); if (to) to.focus(); }
 
 function toggle(open) {
   open = open === undefined ? panel.hidden : open;
@@ -143,14 +148,22 @@ function paintButton() {
   count.textContent = n ? String(n) : "";
   btn.classList.toggle("is-working", working);
   btn.setAttribute("aria-label", "Requests" + (n ? ", " + n + " need you" : "") + (working ? ", assistant working" : ""));
-  // On a phone the header has no room: the Ask the PM button carries the count.
-  var fab = $("new-task-fab");
-  if (!fab) return;
-  var c = fab.querySelector(".count");
-  if (!c) { c = el("span", "count"); fab.append(c); }
+  // On a phone the header has no room: the Ask the PM button carries the
+  // count; so does the header's Ask the PM button in Simple view, which
+  // hides this one (simple-ask.js).
+  paintAsk($("new-task-fab"), n);
+  var head = $("ask-head");
+  if (head && head.hidden !== btn.hidden) head.hidden = btn.hidden;
+  paintAsk(head, n);
+}
+
+function paintAsk(b, n) {
+  if (!b) return;
+  var c = b.querySelector(".count");
+  if (!c) { c = el("span", "count"); b.append(c); }
   c.hidden = !n;
   c.textContent = n ? String(n) : "";
-  fab.setAttribute("aria-label", "Ask the PM" + (n ? ", " + n + " request" + (n === 1 ? "" : "s") + " need you" : ""));
+  b.setAttribute("aria-label", "Ask the PM" + (n ? ", " + n + " request" + (n === 1 ? "" : "s") + " need you" : ""));
 }
 
 function paintList() {

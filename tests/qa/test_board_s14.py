@@ -122,10 +122,13 @@ class Base(unittest.TestCase):
 
 # Header row items Simple view may leave (css/660-simple-view.css's keep
 # list): the mark, the views, the pickers, Filters, Settings, the live dot,
-# the Simple view twin; Needs you / Show closed only while on.
+# the Simple view twin; Needs you / Show closed only while on. Since
+# simple-view-ask-button (Sprint 15, on main fc0f425) also the header's
+# "Ask the PM" button from 641 px (static/simple-ask.js,
+# css/690-simple-ask.css): an intended change, added by qa-s14-report.
 BAR_KEEP = ("h1", "nav.views", "span.spacer", "label.filter", "label#squad-wrap", "label#sprint-wrap",
             "span.sr-only", "div.combo-pop", "button#filters-toggle", "a#settings-open", "span#live",
-            "button#simple-head", "button#needs", "label#closed-wrap")
+            "button#simple-head", "button#needs", "label#closed-wrap", "button#ask-head")
 # (#needs and #closed-wrap stay only while they are on: an active filter
 # stays in sight; css/660-simple-view.css.)
 ROW_KEEP = ("label.sr-only", "input#filter-q", "span#filter-count", "button#filter-clear", "button#simple-toggle")
@@ -833,8 +836,9 @@ class SimpleViewBugs(Base):
     # their popovers at the window's top-left corner (their buttons are
     # display: none, so place() measures a 0x0 box), and Escape puts focus
     # back on the hidden button: focus is lost to <body>.
-    # qa-bug-simple-view-popovers-lose-focus.
-    @unittest.expectedFailure
+    # qa-bug-simple-view-popovers-lose-focus. Fixed on main by leftovers-s15
+    # (4b57b33, simple-view.js anchorFor(), css/680-simple-view-popovers.css):
+    # an unexpected success on fc0f425, marker removed by qa-s14-report.
     def test_display_and_views_popovers_keep_focus(self):
         H.open("1440", "light")
         lib.toggle_by_key(H)
