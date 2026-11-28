@@ -84,10 +84,15 @@ VARIANT_LIMITS = {
                        "names) refuse it (QA judgement)",
 }
 
-# usage values -> bug (None: must pass)
+# usage values -> bug (None: must pass). "dash-first" (a value starting
+# with '-') was here too: it passes on main fc0f425 since leftovers-s15's
+# usage_mask.elide in cli._fail (7937841, f3467c3), so qa-s14-report
+# removed its marker (2 unexpected successes); the split-value half of
+# qa-bug-usage-error-echoes-split-or-dash-value stays open.
 USAGE_BUGS = {"split-comma": BUG_USAGE_SPLIT, "split-paren": BUG_USAGE_SPLIT,
               "split-quote": BUG_USAGE_SPLIT, "split-dquote": BUG_USAGE_SPLIT,
-              "split-space": BUG_USAGE_SPLIT, "dash-first": BUG_USAGE_SPLIT}
+              "split-space": BUG_USAGE_SPLIT}
+USAGE_FIXED = {"dash-first": (BUG_USAGE_SPLIT, "7937841")}   # record only
 
 # generated-password causes -> bug or limit
 GEN_BUGS = {"unquoted-stop-char": BUG_UNQUOTED_STOP,
