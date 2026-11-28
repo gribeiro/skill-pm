@@ -564,8 +564,10 @@ class TestBoard(unittest.TestCase):
         for guard in ("typing(e.target)", "typing(document.activeElement)",
                       "dialog[open]", '[role="menu"]:not([hidden])',
                       "e.ctrlKey", "e.metaKey", "e.altKey", "e.isComposing",
-                      "e.defaultPrevented", 'state.view !== "board"'):
+                      "e.defaultPrevented", "e.repeat", "!canAsk()"):
             self.assertIn(guard, m.group(0))
+        # Every view, not only the Board (ask-shortcut-every-view).
+        self.assertNotIn("state.view", m.group(0))
         self.assertIn('api("POST", "/api/requests", { project: project, body: text })', js)
         self.assertIn('"Write the task myself"', js)
 
