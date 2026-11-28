@@ -13,6 +13,7 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
 - **The board** (`pm serve`): a local kanban page over the same data. Move a card, change a priority or set the owner to `you`, and the PM treats it as an instruction.
   - **Ask the PM:** write a request in your own words; an assistant files it as tasks or asks you a few multiple-choice questions first.
   - **Planner mode:** a request too big for one task is handed to the PM to plan as a sprint of its own.
+  - **Roadmap:** write the vision, plan future sprints in a dialogue with an AI product owner, then edit, reorder and approve its sprint goals; the PM plans only what you approve (`G` then `R`).
   - **Inbox:** only what waits on you, what failed, and a roll-up of what got merged.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
   - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
