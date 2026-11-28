@@ -203,9 +203,11 @@ def run_node():
     tmp = tempfile.mkdtemp()
     try:
         fix = lambda s: (s.replace('from "/core.js"', 'from "./core.js"').replace('from "/combobox.js"', 'from "./combobox.js"')
-                         .replace('from "/combo-scroll.js"', 'from "./combo-scroll.js"'))
+                         .replace('from "/combo-scroll.js"', 'from "./combo-scroll.js"')
+                         .replace('from "/combo-reselect.js"', 'from "./combo-reselect.js"'))
         files = {"combobox.js": fix(read("combobox.js")), "sprint-picker.js": fix(read("sprint-picker.js")),
                  "combo-scroll.js": fix(read("combo-scroll.js")),
+                 "combo-reselect.js": fix(read("combo-reselect.js")),
                  "core.js": CORE, "run.mjs": RUN, "package.json": '{"type": "module"}'}
         for name, text in files.items():
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:

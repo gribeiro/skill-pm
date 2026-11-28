@@ -28,6 +28,7 @@
 // inside the viewport and the dialog around the box.
 import { el, feature } from "/core.js";
 import { PAGE_KEYS, ownScroll, scrollToRow } from "/combo-scroll.js";
+import { holdSelection } from "/combo-reselect.js";
 
 var EDGE = 8, GAP = 4, MAX_H = 320, MIN_W = 224;
 var POPOVER = typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
@@ -270,7 +271,8 @@ export function combobox(anchor, o) {
   });
   input.addEventListener("click", function () {
     if (!wasFocused) { input.select(); return; } // the focus just opened it
-    if (!open) { show(); input.select(); } else if (!dirty) close();
+    if (!open) { show(); input.select(); holdSelection(input, function () { return open && !dirty; }); }
+    else if (!dirty) close();
   });
   input.addEventListener("input", function () {
     dirty = true;
