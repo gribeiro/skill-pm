@@ -116,30 +116,75 @@ def chrome_missing_message(env=None):
             % (MAC_CHROME, "/".join(PATH_CHROMES)))
 
 
-class Chrome:
-    """Headless Chrome in its own process group with a temp profile."""
+def chrome_procs():
+    """scripts/chrome_procs.py, loaded once per process under one name:
+    board_shots itself is loaded as several module copies (each test file
+    loads its own), and they must share one registry of live Chromes."""
+    mod = sys.modules.get("pm_chrome_procs")
+    if mod is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "pm_chrome_procs", pathlib.Path(__file__).with_name("chrome_procs.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod = sys.modules.setdefault("pm_chrome_procs", mod)
+    return mod
 
-    def __init__(self, binary, profile_dir):
-        self.profile_dir = profile_dir
-        # Port 0: Chrome picks a free port and writes it to DevToolsActivePort,
-        # which avoids racing another process for a port we picked.
-        self.proc = subprocess.Popen(
-            # An explicit window: headless Chrome's own default (about 756
-            # px wide) is inside the board's 641-1023 px fold, where the
-            # header pickers move into the Filters disclosure, so a check
-            # that never sized the page clicked pickers that weren't there.
-            # Checks still set the size they test (Emulation).
-            [binary, "--headless=new", "--window-size=1280,800",
+
+class Chrome:
+    """Headless Chrome in its own process group with a temp profile.
+
+    The profile is a fresh directory under chrome_procs.root_dir() (not
+    ``profile_dir``, which is accepted for older callers and ignored), so
+    that a sweep can find it if this process dies without cleaning up.
+    ``close()`` stops Chrome's whole process tree and removes the profile;
+    a Chrome not closed is closed at exit and on SIGTERM/SIGHUP (see
+    scripts/chrome_procs.py). Usable as a context manager."""
+
+    # --use-mock-keychain and --password-store=basic: with a temp HOME a
+    # macOS Chrome otherwise waits on a login keychain in that HOME and
+    # hangs on its first navigation; with them it never asks the Keychain.
+    FLAGS = ("--headless=new", "--window-size=1280,800",
              "--disable-gpu", "--hide-scrollbars",
              "--no-first-run", "--no-default-browser-check",
              "--disable-extensions", "--disable-background-networking",
              "--disable-sync", "--mute-audio",
+             "--use-mock-keychain", "--password-store=basic",
              "--remote-debugging-address=127.0.0.1",
-             "--remote-debugging-port=0",
-             "--user-data-dir=" + str(profile_dir), "about:blank"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, start_new_session=True)
+             "--remote-debugging-port=0")
+
+    def __init__(self, binary, profile_dir=None):
+        cp = chrome_procs()
+        with contextlib.suppress(Exception):
+            cp.sweep()   # what owners that were killed left behind
+        self.owner_pid = os.getpid()
+        self.closed = False
+        self.profile_dir = pathlib.Path(cp.new_profile())
+        # Port 0: Chrome picks a free port and writes it to DevToolsActivePort,
+        # which avoids racing another process for a port we picked.
+        # An explicit window: headless Chrome's own default (about 756 px
+        # wide) is inside the board's 641-1023 px fold, where the header
+        # pickers move into the Filters disclosure, so a check that never
+        # sized the page clicked pickers that weren't there. Checks still
+        # set the size they test (Emulation).
+        try:
+            self.proc = subprocess.Popen(
+                [binary, *self.FLAGS,
+                 "--user-data-dir=" + str(self.profile_dir), "about:blank"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True)
+        except BaseException:
+            cp.remove_profile(str(self.profile_dir))
+            raise
+        cp.set_chrome_pid(str(self.profile_dir), self.proc.pid)
+        cp.register(self)
         self.port = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
     def wait_port(self, timeout=20.0):
         f = pathlib.Path(self.profile_dir) / "DevToolsActivePort"
@@ -175,6 +220,15 @@ class Chrome:
         raise ShotError("no Chrome page target found (%s)" % last)
 
     def close(self):
+        """Stop Chrome and everything using its profile, remove the
+        profile. Safe to call twice; does nothing in a forked child (the
+        Chrome is its parent's)."""
+        if getattr(self, "closed", False) or getattr(
+                self, "owner_pid", os.getpid()) != os.getpid():
+            return
+        self.closed = True
+        cp = chrome_procs()
+        cp.unregister(self)
         if self.proc.poll() is None:
             for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
                 try:
@@ -186,11 +240,16 @@ class Chrome:
                     break
                 except subprocess.TimeoutExpired:
                     continue
-        # Helpers can outlive the browser process; sweep the group.
+        # Helpers can outlive the browser process; sweep the group (while
+        # the browser is unreaped its pid, the group id, can't be reused).
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.proc.pid, signal.SIGKILL)
         with contextlib.suppress(Exception):
             self.proc.wait(5)
+        # Anything else still naming this profile (it is unique to us).
+        with contextlib.suppress(Exception):
+            cp.stop_profile_procs(str(self.profile_dir), wait=2.0)
+        cp.remove_profile(str(self.profile_dir))
 
 
 def http_json(host, port, path, timeout=5):
@@ -878,9 +937,7 @@ def run(args):
                 conn.close()
 
         if args.sheets_only:
-            profile = pathlib.Path(tmp) / "chrome-profile"
-            profile.mkdir()
-            chrome = Chrome(chrome_bin, profile)
+            chrome = Chrome(chrome_bin)
             stack.callback(chrome.close)
             chrome.wait_port()
             ws = WebSocket(chrome.page_ws_url())
@@ -899,10 +956,8 @@ def run(args):
         for p in paths:
             check_page(srv, p)
 
-        profile = pathlib.Path(tmp) / "chrome-profile"
-        profile.mkdir()
-        chrome = Chrome(chrome_bin, profile)
-        stack.callback(chrome.close)  # runs before the temp dir goes
+        chrome = Chrome(chrome_bin)
+        stack.callback(chrome.close)
         chrome.wait_port()
         ws = WebSocket(chrome.page_ws_url())
         stack.callback(ws.close)
