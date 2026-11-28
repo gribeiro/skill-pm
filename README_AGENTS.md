@@ -37,6 +37,7 @@ This file is for agents (the PM, squad leads, workers, the request assistant) an
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Phone layout](#phone-layout)
   - [Themes and browser requirements](#themes-and-browser-requirements)
+  - [Theme credits](#theme-credits)
   - [Live updates and a stale server](#live-updates-and-a-stale-server)
   - [Settings](#settings)
   - [Triage page](#triage-page)
@@ -588,6 +589,23 @@ At most 640 px wide: a one-row header with a Filters disclosure (project, squad,
 The **mode** is light or dark: the System / Light / Dark buttons at the right of the header (labelled "Mode"; in the Filters disclosure on a phone) and in Settings > Board set `data-theme` on `<html>`; the choice is per device (kept in `localStorage` and applied before the first paint by `static/theme.js`), and your latest pick is also saved as the `board.theme` pref, which a browser where you never picked one follows. Every colour token is one CSS `light-dark()` pair in `:root`, and `scripts/contrast_check.py` checks both themes.
 
 On top of that mode, a **theme** restyles the board: colours in a light and a dark version, and optionally fonts, corner radii, type scale and shadows. Each theme is one file, `pmtool/static/themes/<id>.css`, found automatically (the page links every theme file; `GET /api/themes` lists them); the chosen one is `data-theme-name="<id>"` on `<html>` (none for the default theme), per device with the shared default in the `board.theme-name` pref, applied before the first paint like the mode. Pick one in the **theme gallery** (Settings > Board): one card per theme, a miniature board drawn in that theme's own colours (for the mode in effect), fonts and corners, with its name, credit and description, the theme in use marked "In use". The cards are a radio group: arrow keys and `Home`/`End` move, `Enter` or `Space` (or a click) picks, which applies the theme at once and saves it. Resting on a card (the mouse for a moment, or keyboard focus) tries that theme on the whole page ("Trying <name>"), without saving it; moving off the gallery, `Esc`, leaving the page or switching tabs puts the theme in use back. The mode buttons sit at the top of the gallery. In the command menu, "Theme: next" and "Theme: previous" (the hint names the theme) and "Theme: show all themes" (the gallery) are always there, and once you type, "Theme: <name>" for each theme; the mode rows are "Mode: System", "Mode: Light" and "Mode: Dark". From the CLI: `pm prefs set --global board.theme-name <id>` (`default` for the default; an id that is not a listed theme is refused with the list). `harbor` is the sample theme. How to write and check one (`scripts/theme_check.py <id>`): [docs/design/themes.md](docs/design/themes.md). The logo (the favicon, the `static/logo.svg` lockup and the README's `logo-light.svg` / `logo-dark.svg`) can't read the page's tokens, so `scripts/logo.py --write` regenerates it from them after a colour change; the header's mark uses the tokens directly. The page has no build step: it is plain ES modules, a `<dialog>` for the shortcuts and `light-dark()` colours, so it needs a browser that supports those.
+
+### Theme credits
+
+Ten themes are built from well-known palettes, used by name with credit ("based on the Nord palette by ..."); each file's manifest has the same credit. The colour values were read from the sources below on 2026-11-27 (repository commit given). Where a colour failed the contrast check, only its lightness was moved (hue kept); each file's comment lists those changes.
+
+| Theme | Palette by | Licence | Source | Light / dark |
+|---|---|---|---|---|
+| Catppuccin | the Catppuccin org | MIT | [catppuccin/palette](https://github.com/catppuccin/palette) `palette.json` @ 07d02aa | official Latte / Mocha |
+| Dracula | Zeno Rocha and contributors | MIT | [draculatheme.com/spec](https://draculatheme.com/spec), [dracula/dracula-theme](https://github.com/dracula/dracula-theme) @ 8d33e54 | official Alucard Classic / Dracula Classic |
+| Everforest | sainnhe | MIT | [sainnhe/everforest](https://github.com/sainnhe/everforest) `autoload/everforest.vim` @ 85a86eb | official light / dark, medium |
+| Gruvbox | Pavel Pertsev (morhetz) | MIT | [morhetz/gruvbox](https://github.com/morhetz/gruvbox) `colors/gruvbox.vim` @ ef8864b | official light / dark |
+| Monokai | Wimer Hazenberg (2006) | none stated (colour values only) | the original `Monokai.tmTheme`, [archived copy](https://web.archive.org/web/20071214014707/http://www.monokai.nl:80/blog/wp-content/asdev/Monokai.tmTheme), [gist](https://gist.github.com/ntwb/7316a3b610ede7e4fd51871fb00bf3f3); not Monokai Pro | designed / original |
+| Nord | Sven Greb (Arctic Ice Studio) | MIT | [nordtheme/nord](https://github.com/nordtheme/nord) `src/nord.css` @ 1cef716 | designed from Snow Storm / official |
+| One Dark | GitHub (Atom) | MIT | [atom/atom](https://github.com/atom/atom) `packages/one-{dark,light}-syntax/styles/colors.less` @ 1c3bd35 | official One Light / One Dark |
+| Rosé Pine | the Rosé Pine org (mvllow) | MIT | [rose-pine/palette](https://github.com/rose-pine/palette) `palette.json` @ 92af52b | official Dawn / main |
+| Solarized | Ethan Schoonover | MIT | [altercation/solarized](https://github.com/altercation/solarized) README @ 62f656a | official light / dark |
+| Tokyo Night | enkia (original, MIT); folke's port | Apache-2.0 | [folke/tokyonight.nvim](https://github.com/folke/tokyonight.nvim) `lua/tokyonight/colors`, `extras/lua/tokyonight_day.lua` @ cdc07ac | official Day / Night |
 
 ### Live updates and a stale server
 

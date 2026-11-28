@@ -69,6 +69,8 @@ class TestThemeSwitch(ServerTestCase):
         # and its scripts all go through color-scheme on <html>.
         for dirpath, _, names in os.walk(server.STATIC_DIR):
             for name in names:
+                if name.endswith(".woff2"):
+                    continue    # a theme's bundled font: binary, not text
                 name = os.path.relpath(os.path.join(dirpath, name), server.STATIC_DIR)
                 with self.subTest(file=name):
                     text = static(name)

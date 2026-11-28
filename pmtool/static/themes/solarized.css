@@ -1,0 +1,63 @@
+/* theme
+   id: solarized
+   name: Solarized
+   author: ServicePM
+   licence: MIT
+   credit: based on Solarized by Ethan Schoonover,
+     <https://ethanschoonover.com/solarized>, palette from
+     <https://github.com/altercation/solarized> README (MIT, commit 62f656a,
+     read 2026-11-27)
+   description: Solarized's sixteen colours in their official light (base3) and
+     dark (base03) versions, with blue as the accent.
+*/
+:root[data-theme-name="solarized"] {
+  /* Both versions are official. Text uses base02/base2 and secondary
+     text base01/base1 (one step further from the background than the
+     palette's body text, for 4.5:1). Lane dark and card light are derived
+     steps between the base tones. Stopped uses yellow (orange is too
+     close to red). */
+  /* Lightness moved from the palette (hue kept) for 4.5:1 text / 3:1 UI.
+     Light: muted #586e75>#566c73, border #93a1a1>#7a8888, accent
+     #268bd2>#006dad, focus #2aa198>#007971, p0 #dc322f>#cf2123, p1
+     #b58900>#846300, blocked #dc322f>#cc1d20, you #d33682>#c22274, error
+     #dc322f>#cc1d20, live #859900>#606f00, warn #b58900>#8f6c00. Dark: muted
+     #93a1a1>#9dabab, border #586e75>#677e85, accent #268bd2>#50aff9, focus
+     #2aa198>#4cbcb2, p0 #dc322f>#ff8579, p1 #b58900>#cfa232, p2
+     #93a1a1>#9dabab, blocked #dc322f>#ff665b, you #d33682>#ff61a7, error
+     #dc322f>#ff665b, live #859900>#8da218, warn #b58900>#be9218. */
+  --bg: light-dark(#fdf6e3, #002b36);
+  --lane: light-dark(#eee8d5, #01313d);
+  --lane-drop: light-dark(#c2d4d4, #0a4862);
+  --card: light-dark(#fffcf4, #073642);
+  --fg: light-dark(#073642, #eee8d5);
+  --muted: light-dark(#566c73, #9dabab);
+  --line: light-dark(#ced3cf, #2b4f59);
+  --border: light-dark(#7a8888, #677e85);
+  --accent: light-dark(#006dad, #50aff9);
+  --accent-fg: light-dark(#fffcf4, #002b36);
+  --accent-soft: light-dark(#e3edf0, #08435b);
+  --focus: light-dark(#007971, #4cbcb2);
+  --p0: light-dark(#cf2123, #ff8579);
+  --p1: light-dark(#846300, #cfa232);
+  --p2: light-dark(#586e75, #9dabab);
+  --blocked: light-dark(#cc1d20, #ff665b);
+  --you: light-dark(#c22274, #ff61a7);
+  --you-soft: light-dark(#f9e2e5, #2b324b);
+  --error: light-dark(#cc1d20, #ff665b);
+  --error-soft: light-dark(#fae2da, #2d313a);
+  --live: light-dark(#606f00, #8da218);
+  --warn: light-dark(#8f6c00, #be9218);
+  --progress-soft: light-dark(#e3f0e8, #09474f);
+  --amber-soft: light-dark(#f5edd4, #254331);
+
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 10px;
+  --shadow-1: 0 1px 2px light-dark(rgb(7 54 66 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-2: 0 1px 3px light-dark(rgb(7 54 66 / 0.07), rgb(0 0 0 / 0.4)), 0 6px 16px light-dark(rgb(7 54 66 / 0.07), rgb(0 0 0 / 0.32));
+  --shadow-3: 0 2px 8px light-dark(rgb(7 54 66 / 0.09), rgb(0 0 0 / 0.42)), 0 16px 36px light-dark(rgb(7 54 66 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow-4: 0 6px 16px light-dark(rgb(7 54 66 / 0.11), rgb(0 0 0 / 0.42)), 0 28px 68px light-dark(rgb(7 54 66 / 0.22), rgb(0 0 0 / 0.6));
+  --sheet-shadow: -10px 0 36px light-dark(rgb(7 54 66 / 0.18), rgb(0 0 0 / 0.5));
+}
