@@ -233,6 +233,41 @@ class CommittedRepoTemplate(unittest.TestCase):
         self.assertEqual(self.git(c, "log", "--format=%s"), "init")
 
 
+class ServerStopWaitsForRequests(unittest.TestCase):
+    """ServerTestCase's cleanup waits for request threads still running
+    after their reply, so none writes into a temp dir being removed (the
+    test_labels flake seen while measuring this task)."""
+
+    def test_wait_idle_waits_for_a_late_handler(self):
+        import socket
+        import threading
+        import time
+        from pmtool import server
+        from test_server import _track_handlers
+        srv = server.BoardServer("127.0.0.1", 0)
+        done = []
+
+        def slow(request, client_address):
+            time.sleep(0.3)
+            done.append(True)
+            srv.shutdown_request(request)
+        srv.process_request_thread = slow
+        handlers = _track_handlers(srv)
+        t = threading.Thread(target=srv.serve_forever, args=(0.05,),
+                             daemon=True)
+        t.start()
+        socket.create_connection(("127.0.0.1", srv.port), timeout=5).close()
+        deadline = time.monotonic() + 10
+        while not handlers.active and time.monotonic() < deadline:
+            time.sleep(0.01)
+        srv.shutdown()
+        srv.server_close()
+        t.join(5)
+        self.assertEqual(done, [])
+        handlers.wait_idle(10)
+        self.assertEqual((done, handlers.active), ([True], 0))
+
+
 class SameTests(unittest.TestCase):
     def test_list_is_the_serial_suite(self):
         out = io.StringIO()
