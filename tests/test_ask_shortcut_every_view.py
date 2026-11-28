@@ -81,10 +81,9 @@ class TestAskKeyInChrome(unittest.TestCase):
                 b = self.press_c_on(path)
                 b.wait(ASK_OPEN, 5)
                 self.assertEqual(b.js("document.getElementById('ask-h').textContent"), "Ask the PM")
-                if path == "/squads":
-                    b.shot("ask-on-squads")
-                if path == "/inbox":
-                    b.shot("ask-on-inbox")
+                if path in ("/squads", "/inbox"):
+                    time.sleep(0.4)  # the open transition
+                    b.shot("ask-on-" + path[1:])
                 b.key("Escape")
                 b.wait("!" + ASK_OPEN, 5)
                 self.assertEqual(b.js("location.pathname").rstrip("/") or "/", path)
