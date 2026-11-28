@@ -18,7 +18,7 @@ plugin add|enable`` (``plugin_cli.trust_check``) and the hooks-bridge's
    (:data:`TRUST_ENV`) skips this only when pm is *not* using the real
    database and home (:func:`real_state` is None): ``PM_DB`` names another
    file, and pm's home (``PM_HOME``, else the DB's directory) is not
-   ``~/.claude/pm``. So tests and temp
+   the real one (``~/.servicepm``, ``~/.claude/pm``). So tests and temp
    databases can grant trust from a script; the real database never can
    without a terminal.
 
@@ -66,8 +66,16 @@ def _homes():
 
 
 def default_db_paths():
-    """Where pm's real database lives (``db.db_path`` without ``PM_DB``)."""
-    return [os.path.join(h, ".claude", "pm", "pm.db") for h in _homes()]
+    """Where pm's real database lives, for ``$HOME`` and the password
+    database's home: ``home.default_db_paths`` (the ServicePM home, the old
+    ``~/.claude/pm`` and a migration's destination)."""
+    from pmtool import home
+    out = []
+    for h in _homes():
+        for p in home.default_db_paths(dict(os.environ, HOME=h)):
+            if p not in out:
+                out.append(p)
+    return out
 
 
 def _same(a, b):
@@ -83,7 +91,7 @@ def real_state():
     """None when pm is using a non-default database and home (a test or a
     temp DB), else the path of the real one it is using. The home is
     ``paths.pm_home()``, where user plugins are installed: a temp DB in
-    ``~/.claude/pm`` (or ``PM_HOME`` set to it) still counts as real."""
+    the real home (or ``PM_HOME`` set to it) still counts as real."""
     from pmtool import db
     path = os.path.abspath(str(db.db_path()))
     if not os.environ.get("PM_DB") or any(_same(path, d)

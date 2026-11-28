@@ -3,7 +3,7 @@
 
 Measurements behind docs/db-spike.md. Standard library only. Every command
 works on a database path you give it and refuses the real store
-(~/.claude/pm/pm.db); nothing here is imported by pmtool or the tests.
+(home.default_db_paths: ~/.servicepm/pm.db, ~/.claude/pm/pm.db); nothing here is imported by pmtool or the tests.
 
     db_bench.py stats DB                 sizes, row counts, growth per sprint
     db_bench.py scale SRC DST K          DST = SRC with every task cloned K times
@@ -43,14 +43,16 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-REAL = (pathlib.Path.home() / ".claude" / "pm" / "pm.db").resolve()
+from pmtool import home  # noqa: E402
+
+REALS = [pathlib.Path(p).resolve() for p in home.default_db_paths()]
 PROJECT = "bench"
 
 
 def guard(path):
     p = pathlib.Path(path).expanduser().resolve()
-    if p == REAL:
-        sys.exit("refusing to touch the real store %s" % REAL)
+    if p in REALS:
+        sys.exit("refusing to touch the real store %s" % p)
     return p
 
 

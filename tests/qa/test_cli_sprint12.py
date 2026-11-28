@@ -1422,17 +1422,18 @@ class ProductTestsOfTheSprint(unittest.TestCase):
 
 class ReadmeMilestones(unittest.TestCase):
     """board-leftovers-6 item 2 added pm milestone move and POST
-    /api/milestones/<project>/<id>/move."""
+    /api/milestones/<project>/<id>/move. The CLI and API tables are in
+    README_AGENTS.md since readme-split-humans-agents (qa-s14-tidy)."""
 
     def test_cli_table_names_move(self):
-        self.assertIn("pm milestone move NAME", read("README.md"))
+        self.assertIn("pm milestone move NAME", read("README_AGENTS.md"))
 
     # Found by qa-s12-cli: README's Settings > Milestones paragraph still
     # says "Milestones can't be reordered yet." and its API table has no
     # .../move route. qa-bug-readme-milestones-reorder (P2); fixed in
     # cli-fixes-s12 (53e8080), passes since (qa-s13-cli).
     def test_readme_says_milestones_can_be_reordered(self):
-        readme = read("README.md")
+        readme = read("README_AGENTS.md")
         self.assertNotIn("Milestones can't be reordered yet", readme)
         self.assertIn("/move", readme[readme.index("POST /api/milestones"):
                                       readme.index("POST /api/sprint-"

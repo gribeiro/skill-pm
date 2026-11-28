@@ -6,7 +6,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-class InstallTest(unittest.TestCase):
+class _InstallCase(unittest.TestCase):
     """Runs install.sh with HOME pointed at a temp dir."""
 
     def setUp(self):
@@ -30,6 +30,8 @@ class InstallTest(unittest.TestCase):
         pm = os.path.join(self.home, ".local", "bin", "pm")
         return skill, agy, pm
 
+
+class InstallTest(_InstallCase):
     def test_creates_links_and_is_idempotent(self):
         out = self.install()
         skill, agy, pm = self.links()
@@ -122,6 +124,60 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(len(abackups), 1)
 
 
+class OneInstallTest(_InstallCase):
+    """The one install under ~/.servicepm and the thin host links."""
+
+    def test_hosts_link_to_the_one_install(self):
+        self.install()
+        app = os.path.join(self.home, ".servicepm", "app")
+        self.assertEqual(os.readlink(app), os.path.realpath(ROOT))
+        skill, agy, pm = self.links()
+        self.assertEqual(os.readlink(skill), os.path.join(app, "skills", "pm"))
+        self.assertEqual(os.readlink(agy), app)
+        self.assertEqual(os.readlink(pm), os.path.join(app, "bin", "pm"))
+        self.assertEqual(os.readlink(os.path.join(
+            self.home, ".agents", "skills", "pm")),
+            os.path.join(app, "skills", "pm"))
+
+    def test_upgrades_the_old_links(self):
+        """The links the old install.sh made (straight into the checkout)
+        are replaced, without a backup (they are links)."""
+        skill, agy, pm = self.links()
+        for target, src in ((skill, os.path.join(ROOT, "skills", "pm")),
+                            (agy, ROOT), (pm, os.path.join(ROOT, "bin", "pm"))):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            os.symlink(src, target)
+        out = self.install()
+        self.assertNotIn("Moved", out)
+        self.assertIn(".servicepm/app", os.readlink(skill))
+
+    def test_uninstall_removes_only_its_links(self):
+        self.install()
+        skill, agy, pm = self.links()
+        codex = os.path.join(self.home, ".agents", "skills", "pm")
+        os.unlink(codex)
+        os.symlink("/somewhere/else", codex)  # not ours
+        data = os.path.join(self.home, ".servicepm", "pm.db")
+        with open(data, "w") as f:
+            f.write("data")
+        out = self.install(None, "--uninstall", "--claude")
+        self.assertFalse(os.path.lexists(skill))
+        self.assertTrue(os.path.islink(agy) and os.path.islink(pm))
+        out = self.install(None, "--uninstall")
+        self.assertIn("Left %s" % codex, out)
+        for p in (agy, pm, os.path.join(self.home, ".servicepm", "app")):
+            self.assertFalse(os.path.lexists(p), p)
+        self.assertTrue(os.path.islink(codex))
+        with open(data) as f:
+            self.assertEqual(f.read(), "data")
+        self.install(None, "--uninstall")  # again: nothing to do
+
+    def test_notes_unmoved_data(self):
+        os.makedirs(os.path.join(self.home, ".claude", "pm"))
+        open(os.path.join(self.home, ".claude", "pm", "pm.db"), "w").close()
+        self.assertIn("pm home migrate", self.install())
+
+
 class InstallHomeTest(unittest.TestCase):
     """install.sh refuses a HOME that would make it link outside a home
     directory (unset, empty, "/", not a directory). PATH starts with stub
@@ -184,8 +240,60 @@ class InstallHomeTest(unittest.TestCase):
         os.makedirs(home)
         proc = self.run_install(home, "--claude")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("ln -sfn %s/skills/pm %s/.claude/skills/pm"
-                      % (os.path.realpath(ROOT), home), self.recorded())
+        rec = self.recorded()
+        self.assertIn("ln -sfn %s %s/.servicepm/app"
+                      % (os.path.realpath(ROOT), home), rec)
+        self.assertIn("ln -sfn %s/.servicepm/app/skills/pm %s/.claude/skills/pm"
+                      % (home, home), rec)
+
+    def test_each_flag_with_stubs(self):
+        """Every flag's commands, recorded by the stubs: each host gets a
+        link to the one install, nothing outside the temp HOME."""
+        home = os.path.join(self.tmp, "home")
+        os.makedirs(home)
+        app = home + "/.servicepm/app"
+        hosts = {
+            "--claude": "ln -sfn %s/skills/pm %s/.claude/skills/pm" % (app, home),
+            "--codex": "ln -sfn %s/skills/pm %s/.agents/skills/pm" % (app, home),
+            "--antigravity": "ln -sfn %s %s/.gemini/config/plugins/servicepm"
+                             % (app, home),
+        }
+        common = ["ln -sfn %s %s" % (os.path.realpath(ROOT), app),
+                  "ln -sfn %s/bin/pm %s/.local/bin/pm" % (app, home)]
+        for flag in [None] + sorted(hosts):
+            with self.subTest(flag=flag):
+                if os.path.exists(self.calls):
+                    os.unlink(self.calls)
+                proc = self.run_install(home, *([flag] if flag else []))
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                lns = [ln for ln in self.recorded().splitlines()
+                       if ln.startswith("ln ")]
+                want = common[:1] + ([hosts[flag]] if flag else
+                                     [hosts[k] for k in ("--codex", "--claude",
+                                                         "--antigravity")]) \
+                    + common[1:]
+                self.assertEqual(lns, want)
+                for line in self.recorded().splitlines():
+                    for word in line.split()[1:]:
+                        if word.startswith("/"):
+                            self.assertTrue(word.startswith(self.tmp)
+                                            or word.startswith(
+                                                os.path.realpath(ROOT)), line)
+        if os.path.exists(self.calls):
+            os.unlink(self.calls)
+        rm = os.path.join(self.stubs, "rm")
+        with open(rm, "w") as f:
+            f.write('#!/bin/sh\necho "rm $*" >> "%s"\n' % self.calls)
+        os.chmod(rm, 0o755)
+        os.makedirs(home + "/.claude/skills")
+        os.symlink(app + "/skills/pm", home + "/.claude/skills/pm")
+        os.makedirs(home + "/.agents/skills")
+        os.symlink("/somewhere/else", home + "/.agents/skills/pm")
+        proc = self.run_install(home, "--uninstall")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.recorded().strip(),
+                         "rm -f %s/.claude/skills/pm" % home)
+        self.assertIn("Left %s/.agents/skills/pm" % home, proc.stdout)
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ and records it in ``<state dir>/serve.json``; ``--stop`` and ``--status``
 act on that record. ``--ensure`` restarts a server whose ``build`` differs
 from the code on disk (or that has none), so a server started before a merge
 doesn't keep running old Python against new static files. The state dir is ``$PM_HOME`` if set, else the
-directory holding the database (``~/.claude/pm`` by default).
+directory holding the database (``pmtool.home``: ``~/.servicepm`` by default).
 
 Page routes: ``/``, ``/squads`` (squad overview), ``/squad/<name>`` (one
 squad's lanes) and ``/settings[/<section>]`` all serve ``index.html``;

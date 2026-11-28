@@ -237,7 +237,7 @@ EXTERNAL = {
     "merge commit subjects (git links)": "pmtool.gitlinks._fill",
     "branch commit list (pm review)": "pmtool.gitops.review",
     "git branch names (pm orient)": "pmtool.gitops.orient",
-    "task template files (.pm/templates, ~/.claude/pm/templates)":
+    "task template files (.pm/templates, <pm home>/templates)":
         "pmtool.task_templates.parse",
 }
 
