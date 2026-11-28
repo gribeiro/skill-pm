@@ -200,9 +200,7 @@ class Watcher:
         os.close(w)
         _KEEP.append(proc)
         try:
-            proc.stdin.write(json.dumps({"fd": fd, "ready_fd": w,
-                                         "token": srv.write_token,
-                                         "build": disk}).encode())
+            proc.stdin.write(server.handover_data(srv, fd, w, disk))
             proc.stdin.close()
         except OSError:
             pass

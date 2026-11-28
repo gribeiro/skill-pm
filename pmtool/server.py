@@ -986,6 +986,14 @@ def _reuse_or_restart(state, dbfile, repo=None):
     return _restart(state, info, dbfile, reason, repo), False, reason
 
 
+def handover_data(srv, fd, ready_fd, build):
+    """What a self-restarting server writes on its successor's stdin
+    (:mod:`pmtool.serve_handover`): the listening socket, the ready pipe,
+    the build it checked and the write token (only the server holds it)."""
+    return json.dumps({"fd": fd, "ready_fd": ready_fd, "build": build,
+                       "token": srv.write_token}).encode()
+
+
 def _own_code_is(state, build):
     """True if the server ``state`` sees ``build`` on disk in its own
     checkout (``/api/build``'s ``disk``): it can move there by itself. Not
@@ -1035,7 +1043,7 @@ def stop_server():
 # ---------------------------------------------------------------- command
 
 def cmd_serve(ctx, args):
-    if getattr(args, "refresh", False):
+    if getattr(args, "refresh", False) is True:
         # pm merge's board restart, in a fresh process on the new code
         # (pmtool.board_refresh).
         from pmtool import board_refresh
@@ -1096,7 +1104,7 @@ def cmd_serve(ctx, args):
     # A hand-over from the server this one replaces (pmtool.serve_handover):
     # its listening socket and write token.
     handover = (serve_handover.read_handover()
-                if getattr(args, "handover", False) else None)
+                if getattr(args, "handover", False) is True else None)
     server = BoardServer(args.host, args.port,
                          sock_fd=handover["fd"] if handover else None)
     if handover:
@@ -1113,7 +1121,7 @@ def cmd_serve(ctx, args):
     presence = serve_presence.hold(state_dir(), {
         "url": server.url, "port": server.port,
         "db": os.path.abspath(server.db_path), "started": db.now()})
-    if getattr(args, "detached", False):
+    if getattr(args, "detached", False) is True:
         # Restarts itself when its code on disk changes; a server in a
         # terminal never does (its page shows the banner instead).
         server.watcher = serve_handover.Watcher(server)
