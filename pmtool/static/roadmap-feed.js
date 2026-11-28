@@ -1,0 +1,32 @@
+// PM local board: Activity feed sentences for the roadmap's events
+// (pmtool/roadmap.py, docs/roadmap.md, section 8). The Roadmap view
+// itself (roadmap-view) may refine these; the board's task lists don't
+// change with them (board: false).
+import { eventKind, feature } from "/core.js";
+
+function who(by) {
+  return by === "owner" ? "The product owner" : by === "pm" ? "The PM" : "You";
+}
+
+eventKind("roadmap_vision", { board: false, sentence: function (d) {
+  return [who(d.by) + (d.chars ? " updated the roadmap's vision" : " cleared the roadmap's vision")];
+} });
+
+eventKind("roadmap_message", { board: false, sentence: function (d) {
+  var verb = d.kind === "questions" ? " asked on the roadmap: " : d.kind === "answers" ? " answered on the roadmap: " : " said on the roadmap: ";
+  return [who(d.author) + verb + (d.preview || "")];
+} });
+
+var VERBS = {
+  add: "proposed", update: "edited", move: "moved", remove: "removed", restore: "restored",
+  approve: "approved", unapprove: "took back the approval of", planned: "planned"
+};
+
+eventKind("roadmap_item", { board: false, sentence: function (d) {
+  var text = who(d.by) + " " + (VERBS[d.action] || d.action) + " the roadmap goal “" + d.title + "”";
+  if (d.action === "planned" && d.sprint) text += " as sprint " + d.sprint;
+  if (d.action === "move" && d.to) text += " to place " + d.to;
+  return [text];
+} });
+
+feature({ name: "roadmap-feed", order: 420 });

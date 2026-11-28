@@ -21,10 +21,11 @@ Who is who (:func:`detect`):
   :func:`resolve` found that parent recorded in the project. It refreshes
   the parent's heartbeat, is listed under it, never claims, and may run
   what a ``pm worker`` run may (``docs/hosts.md``, "Sub-agents").
-- ``lead``, ``worker``, ``assistant``: processes pm started (``PM_AGENT``):
-  a squad lead, a ``pm worker`` run (``PM_WORKER_TASK``), the request
-  assistant (``PM_REQUEST``). They act for the PM that started them, are
-  not recorded and never claim.
+- ``lead``, ``worker``, ``assistant``, ``owner``: processes pm started
+  (``PM_AGENT``): a squad lead, a ``pm worker`` run (``PM_WORKER_TASK``),
+  the request assistant (``PM_REQUEST``), the roadmap's product owner run
+  (``PM_ROADMAP``, :data:`ROADMAP_ENV`; ``docs/roadmap.md``). They act for
+  the PM that started them, are not recorded and never claim.
 
 The rules for the role (:func:`decide`): with a preferred host kind set
 (the project pref :data:`PREF_PREFERRED`, default ``any``), a session of
@@ -61,6 +62,7 @@ PARENT_ENV = "PM_PARENT_SESSION"  # <host>:<id> of the session that started
 #                                  this one (set by the skill: docs/hosts.md)
 SUB_SEP = "/"   # a sub-agent's row: "<parent id>/<its id>" (ids have no /)
 ENABLE_ENV = "PM_HOSTS"         # 1: on; always on for the real DB
+ROADMAP_ENV = "PM_ROADMAP"      # <project>: the roadmap's product owner run
 
 PREF_PREFERRED = "hosts.preferred_pm"
 PREF_CONNECTED = "hosts.connected_minutes"
@@ -143,8 +145,8 @@ def ignored_off(environ=None):
 
 def detect(environ=None):
     """Who runs this process: ``{"role", "host", "session", "pid",
-    "squad"}``; ``role`` is ``user``, ``host``, ``lead``, ``worker`` or
-    ``assistant`` (module docstring)."""
+    "squad"}``; ``role`` is ``user``, ``host``, ``lead``, ``worker``,
+    ``assistant`` or ``owner`` (module docstring)."""
     env = os.environ if environ is None else environ
     kind = plugin_trust.host_kind(env)
     out = {"role": "user", "host": kind, "session": None, "pid": None,
@@ -154,6 +156,8 @@ def detect(environ=None):
             out["role"] = "worker"
         elif env.get("PM_REQUEST"):
             out["role"] = "assistant"
+        elif env.get(ROADMAP_ENV):
+            out["role"] = "owner"
         else:
             out["role"] = "lead"
             out["squad"] = (env.get(SQUAD_ENV) or "").strip() or None
@@ -758,7 +762,8 @@ def release(conn, project, actor, force=False):
                 "PM role of %s (%s holds it), --force included: only that "
                 "session or the user can" % (
                     {"lead": "a squad lead", "worker": "a pm worker run",
-                     "assistant": "the request assistant"}.get(who, who),
+                     "assistant": "the request assistant",
+                     "owner": "the product owner run"}.get(who, who),
                     project, holder))
         if by is None:
             raise ValueError(

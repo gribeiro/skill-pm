@@ -602,6 +602,51 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_route_rules_project
         ON route_rules(project, position);
     """,
+    # v16: the roadmap ("Plan future sprints"; roadmap-store;
+    # docs/roadmap.md). One roadmap per project: roadmaps holds the
+    # vision, roadmap_messages the dialogue between you and the product
+    # owner run, roadmap_items the proposed sprint goals in order with
+    # their state. Additive only and idempotent: three new tables, no
+    # existing table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS roadmaps (
+        project TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE,
+        vision TEXT NOT NULL DEFAULT '',
+        vision_updated TEXT,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS roadmap_messages (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        author TEXT NOT NULL CHECK (author IN ('you','owner')),
+        kind TEXT NOT NULL CHECK (kind IN ('text','questions','answers')),
+        body TEXT NOT NULL,
+        created TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_roadmap_messages_project
+        ON roadmap_messages(project, id);
+    CREATE TABLE IF NOT EXISTS roadmap_items (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        position INTEGER NOT NULL DEFAULT 0,
+        title TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        rationale TEXT NOT NULL DEFAULT '',
+        proposed_by TEXT NOT NULL CHECK (proposed_by IN ('you','owner')),
+        edited_by TEXT CHECK (edited_by IS NULL OR
+                              edited_by IN ('you','owner')),
+        state TEXT NOT NULL DEFAULT 'proposed' CHECK (state IN
+            ('proposed','approved','planned','removed')),
+        sprint TEXT,
+        approved_at TEXT,
+        planned_at TEXT,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_roadmap_items_project
+        ON roadmap_items(project, state, position);
+    """,
 ]
 
 
