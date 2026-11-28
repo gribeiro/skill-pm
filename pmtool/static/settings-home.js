@@ -4,7 +4,7 @@
 // the data is still in the old home inside Claude Code's folder it says a
 // migration is available and gives the commands; there is no button,
 // because `pm home migrate` needs this board server stopped first.
-import { api, el, eventKind, feature } from "/core.js";
+import { api, el, errorText, eventKind, feature } from "/core.js";
 import { settingsSection } from "/settings.js";
 
 var box = null, facts = null, notes = null;
@@ -71,7 +71,7 @@ function open() {
   facts.append(el("p", "muted", "Loading…"));
   api("GET", "/api/home").then(show, function (err) {
     facts.textContent = "";
-    facts.append(el("p", "field-error", "Couldn't read where the data is: " + err.message));
+    facts.append(el("p", "field-error", errorText("Couldn't read where the data is: ", err)));
   });
 }
 

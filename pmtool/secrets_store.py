@@ -365,6 +365,12 @@ def _status(r):
 
 # ---------------------------------------------------------------- choice
 
+def _default_db():
+    """The ServicePM home's database (``~/.servicepm/pm.db``)."""
+    from pmtool import home
+    return os.path.join(home.new_home(), home.DB_NAME)
+
+
 def _is_default_db(path):
     """The user's real database (``home.default_db_paths``: the ServicePM
     home's, the old ``~/.claude/pm``'s, or where a migration moved it)."""
