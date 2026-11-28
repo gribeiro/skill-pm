@@ -47,13 +47,15 @@ _REAL_HOME = os.path.realpath(os.path.expanduser("~"))
 REAL_STORES = tuple(os.path.realpath(os.path.join(_REAL_HOME, p))
                     for p in (".servicepm", os.path.join(".claude", "pm")))
 
-AGENT_MARKERS = ("PM_AGENT", "CLAUDECODE", "CODEX_THREAD_ID",
-                 "ANTIGRAVITY_AGENT")
-# One agent marker at a time, as each host sets it, and the host pm records.
+# The one list of agent markers (pm kb show tests-fail-inside-agent-session:
+# don't keep a private copy).
+from pmtool.plugin_trust import AGENT_ENVS as AGENT_MARKERS  # noqa: E402
+# One agent marker at a time, as each host sets it, and the host pm records
+# (TestProvenance checks it names every marker in AGENT_MARKERS).
 HOSTS = (("PM_AGENT", "1", "pm-agent"), ("CLAUDECODE", "1", "claude-code"),
          ("CODEX_THREAD_ID", "qa-thread-1", "codex"),
          ("ANTIGRAVITY_AGENT", "1", "antigravity"))
-DROP = AGENT_MARKERS + ("PM_NO_PLUGINS", "PM_DB", "PM_HOME", "PM_WORKER_TASK",
+DROP = tuple(AGENT_MARKERS) + ("PM_NO_PLUGINS", "PM_DB", "PM_HOME", "PM_WORKER_TASK",
                         "PM_WORKER_RUN", "PM_WORKER_MODEL", "PM_PARENT_SESSION",
                         "PM_HOSTS", "PM_SESSION")
 

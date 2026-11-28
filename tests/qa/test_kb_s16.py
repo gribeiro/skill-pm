@@ -360,6 +360,41 @@ class TestProvenance(Base):
                           a["provenance"]["author"]),
                          ("user", "terminal", "you"))
 
+    def test_every_marker_is_an_agent_for_masking_and_trust(self):
+        """Every marker in plugin_trust.AGENT_ENVS makes a kb write an
+        agent's (masked) even with a faked terminal, and refuses the
+        trust-granting ``pm plugin enable kb`` (kb entry
+        tests-fail-inside-agent-session, attempt 5: trust and masking read
+        one tuple)."""
+        self.assertEqual({n for n, _, _ in L.HOSTS}, set(L.AGENT_MARKERS))
+        self.entry()
+        text, probes = L.secret("ghp", "marker")
+        for name, _, _ in L.HOSTS:
+            with self.subTest(marker=name):
+                code, out, err = self.run_pm("--json", "kb", "attempt", "e1",
+                                             "--change", "k " + text,
+                                             agent=name, tty=True)
+                self.assertEqual(code, 0)
+                self.assertFalse([p for p in probes if p in out + err])
+                self.assertIn("[masked]", json.loads(out)["change"])
+                code, out, err = self.run_pm("plugin", "enable", "kb",
+                                             agent=name, tty=True)
+                self.assertNotEqual(code, 0, out)
+
+    @unittest.expectedFailure  # qa-bug-kb-agent-can-turn-kb-off
+    def test_agent_cannot_turn_the_knowledge_base_off(self):
+        """``pm plugin disable kb --this-project`` works under an agent
+        marker (the plugin design lets disable always work), and then every
+        brief leaves the knowledge base out and no agent can turn it back
+        on: a way to hide the recorded failures from the next workers."""
+        self.entry()
+        for name, _, _ in L.HOSTS:
+            with self.subTest(marker=name):
+                code, out, err = self.run_pm("plugin", "disable", "kb",
+                                             "--this-project", agent=name)
+                self.assertNotEqual(code, 0, out)
+                self.assertTrue(self.j("kb", "list")["entries"])
+
     def test_agent_cannot_be_the_user(self):
         self.entry()
         before = self.counts()
