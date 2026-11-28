@@ -30,6 +30,10 @@ refuses the real stores):
         scripts/contrast_check.py over every theme.
     python3 scripts/qa/s15_board_lib.py tests [--shots DIR] [unittest args]
         tests/qa/test_board_themes_s15.py (QA_SHOTS_DIR=DIR with --shots).
+    python3 scripts/qa/s15_board_lib.py copy DIR [NAME-PREFIX ...]
+        copy that run's PNGs into docs/qa/shots/sprint-15/themes/.
+    Add --keep-home to audit / tests to keep the real HOME (the product's
+    Chrome, bs.Chrome, hangs with a temp HOME: see MockKeychainChrome).
 
 Never touches the real DB, the live board on port 8765 or the Keychain.
 """
@@ -656,7 +660,28 @@ def _run(cmd, env):
     return subprocess.run(cmd, cwd=str(ROOT), env=env).returncode
 
 
+DOC_SHOTS = ROOT / "docs" / "qa" / "shots" / "sprint-15" / "themes"
+
+
+def copy_shots(src, names=None):
+    """Copy the PNGs of a ``tests --shots SRC`` run (all, or those whose name
+    starts with one of ``names``) into docs/qa/shots/sprint-15/themes/."""
+    import shutil
+    DOC_SHOTS.mkdir(parents=True, exist_ok=True)
+    out = []
+    for p in sorted(pathlib.Path(src).glob("*.png")):
+        if names and not any(p.name.startswith(n) for n in names):
+            continue
+        shutil.copyfile(str(p), str(DOC_SHOTS / p.name))
+        out.append(p.name)
+    return out
+
+
 def main(argv):
+    if argv[:1] == ["copy"] and len(argv) >= 2:
+        for n in copy_shots(argv[1], argv[2:]):
+            print(n)
+        return 0
     if not argv or argv[0] not in ("audit", "contrast", "tests"):
         print(__doc__)
         return 2

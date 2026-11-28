@@ -159,6 +159,33 @@ class ThemeFiles(unittest.TestCase):
             for k in themes.REQUIRED:
                 self.assertIn(k, lib.expected(tid)["own"], (tid, k))
 
+    def test_well_known_palettes_credited_in_manifest_and_readme(self):
+        agents = (ROOT / "README_AGENTS.md").read_text(encoding="utf-8")
+        credits = agents.split("### Theme credits", 1)[1].split("\n### ", 1)[0]
+        rows = {r["id"]: r for r in lib.listing()}
+        for tid in WELL_KNOWN:
+            r = rows[tid]
+            self.assertTrue(r["credit"] and r["licence"] and r["author"], tid)
+            self.assertIn("| %s |" % r["name"], credits, tid)
+        originals = [t for t in IDS if t not in WELL_KNOWN and t not in ("default", "harbor")]
+        self.assertEqual(len(originals), 10, originals)
+        for tid in originals:
+            self.assertEqual(rows[tid]["author"], "ServicePM", tid)
+            self.assertIn("original", rows[tid]["licence"], tid)
+            self.assertTrue(rows[tid]["description"], tid)
+
+    def test_an_original_theme_meets_wcag_aaa_for_text(self):
+        import contrast_check as cc
+        aaa = []
+        for tid in IDS:
+            cols = lib.expected(tid)["colours"]
+            low = min(cc.ratio(cols[m][fg], cols[m][bg]) for m in ("light", "dark")
+                      for fg in ("fg", "muted") for bg in ("bg", "card", "lane"))
+            if low >= 7.0:
+                aaa.append((tid, round(low, 2)))
+        print("AAA text themes:", aaa, file=sys.stderr)
+        self.assertTrue([t for t, _ in aaa if t not in WELL_KNOWN], aaa)
+
     def test_lane_priority_and_danger_colours_tell_apart(self):
         bad = {}
         for tid in IDS:
@@ -201,7 +228,7 @@ class ThemeFiles(unittest.TestCase):
     # width table) still calls the header's System / Light / Dark switch "the
     # theme switch", six times, against README_AGENTS.md's rule (the mode is
     # light or dark; the theme is the named look).
-    # qa-bug-direction-md-calls-mode-switch-theme-switch.
+    # qa-bug-direction-md-calls-mode-switch-theme-swit.
     @unittest.expectedFailure
     def test_direction_md_says_mode_switch(self):
         hits = lib.wording_hits(["docs/design/direction.md"])
@@ -440,11 +467,12 @@ class Gallery(Base):
         H.key("Escape")
         time.sleep(0.4)
         st = self.st()
+        path = H.js("location.pathname")
         if st["name"] != "default":
             H.shot_el("s15-bug-gallery-esc-hover-1440-light", ".tg-field", max_w=960)
         self.mouse_off()
-        print("hover + Esc:", status, st, file=sys.stderr)
-        self.assertEqual(st["name"], "default")
+        print("hover + Esc:", status, st, path, file=sys.stderr)
+        self.assertEqual((st["name"], path), ("default", "/settings/board"))
 
     def test_keyboard_only_arrows_try_enter_and_space_pick(self):
         self.open_gallery()
@@ -558,7 +586,8 @@ class Gallery(Base):
             else:
                 H.key("k", "ctrl")
                 H.wait("document.getElementById('cmdk').open", what="cmdk")
-                H.type("Go to board")
+                # (No "Go to Board" off the board: qa-bug-cmdk-no-go-to-board-off-the-board.)
+                H.type("Go to Squads")
                 time.sleep(0.4)
                 s12.press_enter(H)
             time.sleep(0.8)
@@ -572,6 +601,8 @@ class Gallery(Base):
         self.open_gallery()
         tab = lib.Tab(H, H.base + "/?project=" + P)
         try:
+            # Its own OS scheme (a new target has no emulation: the host's).
+            tab.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
             tab.wait("!!document.querySelector('#board .card')", 15)
             self.assertIsNone(tab.js("document.documentElement.getAttribute('data-theme-name')"))
             # A preview in tab 1 is not a choice: tab 2 stays.
@@ -610,6 +641,36 @@ class CommandMenuWording(Base):
 
     def rows(self, groups):
         return {label: (g, hint) for g, items in groups for label, hint in items}
+
+    # Found by this QA: off the board (Settings, Inbox, ...) the command
+    # menu has no "Go to Board" (cmdk.js onBoard is true on every view but
+    # Squads); typing it, Enter runs the top match "Go to Inbox".
+    # qa-bug-cmdk-no-go-to-board-off-the-board.
+    @unittest.expectedFailure
+    def test_go_to_board_from_the_gallery(self):
+        H.open("1440", "light", path="/settings/board")
+        H.wait("document.querySelectorAll('.tg-card').length >= %d" % len(IDS), timeout=15, what="gallery")
+        out = []
+        for focus_card in (False, True):
+            H.goto("/settings/board")
+            H.wait("document.querySelectorAll('.tg-card').length >= %d" % len(IDS), timeout=15, what="gallery")
+            if focus_card:
+                H.focus(card("default"))
+                lib.press(H, "ArrowRight")
+                time.sleep(0.5)
+            H.key("k", "ctrl")
+            H.wait("document.getElementById('cmdk').open", what="cmdk")
+            H.type("Go to Board")
+            time.sleep(0.5)
+            rows = H.js("[...document.querySelectorAll('#cmdk .cmdk-item')].slice(0, 4).map(n => [n.querySelector('.cmdk-label').textContent, n.getAttribute('aria-selected')])")
+            q = H.js("document.getElementById('cmdk-q').value")
+            if not focus_card:
+                H.shot_el("s15-bug-cmdk-no-go-to-board-1440-light", "#cmdk .cmdk", max_w=960)
+            s12.press_enter(H)
+            time.sleep(0.8)
+            out.append((focus_card, q, rows, H.js("location.pathname")))
+        print("go to board:", out, file=sys.stderr)
+        self.assertEqual([o[3] for o in out], ["/", "/"], out)
 
     def test_mode_and_theme_rows(self):
         H.open("1440", "light")
@@ -777,18 +838,10 @@ class Sprint14Fixes(Base):
         # qa-bug-simple-view-commands-open-hidden-panels. PM decision:
         # 'Show Activity' is not offered in Simple view, by design.
         self.simple_on()
-        H.key("k", "ctrl")
-        H.wait("document.getElementById('cmdk').open", what="cmdk")
-        H.type("requests")
-        time.sleep(0.4)
-        rows = H.js("[...document.querySelectorAll('#cmdk .cmdk-item .cmdk-label')].map(n => n.textContent)")
+        rows = s14.run_command(H, "Show requests to the PM")
         req = ask = None
         if "Show requests to the PM" in rows:
-            H.js("[...document.querySelectorAll('#cmdk .cmdk-item')].find(n => n.querySelector('.cmdk-label').textContent"
-                 " === 'Show requests to the PM').setAttribute('data-qa-row', '1')")
-            H.click('#cmdk .cmdk-item[data-qa-row="1"]')
-            time.sleep(0.6)
-            req = H.js("(() => { const p = document.getElementById('requests-panel'); return !!p && !p.hidden && p.getClientRects().length > 0; })()")
+            req = self.requests_shown()
             ask = H.js("!!document.getElementById('ask') && document.getElementById('ask').open")
             H.shot_top("s15-s14fix-requests-command-simple-1440-light", height=500, max_w=960)
         H.close_dialogs()
@@ -803,6 +856,37 @@ class Sprint14Fixes(Base):
         offered = "Show requests to the PM" in rows
         self.assertTrue(not offered or req or ask, (rows[:6], req, ask))
         self.assertNotIn("Show Activity", act_rows)
+
+    def requests_shown(self):
+        return H.js("(() => { const p = document.getElementById('requests-panel'); return !!p && !p.hidden && p.getClientRects().length > 0; })()")
+
+    # Found by this QA: run with a click on its row (not Enter), "Show
+    # requests to the PM" opens nothing, Simple view on or off: the panel
+    # is hidden again at once. qa-bug-cmdk-click-show-requests-does-nothing.
+    @unittest.expectedFailure
+    def test_requests_command_by_click(self):
+        out = {}
+        for simple in (False, True):
+            if simple:
+                self.simple_on()
+            else:
+                H.open("1440", "light")
+            H.key("k", "ctrl")
+            H.wait("document.getElementById('cmdk').open", what="cmdk")
+            H.type("Show requests to the PM")
+            time.sleep(0.4)
+            H.js("[...document.querySelectorAll('#cmdk .cmdk-item')].find(n => n.querySelector('.cmdk-label').textContent"
+                 " === 'Show requests to the PM').setAttribute('data-qa-row', '1')")
+            H.click('#cmdk .cmdk-item[data-qa-row="1"]')
+            time.sleep(0.6)
+            out[simple] = (self.requests_shown(), H.js("document.getElementById('requests-panel').hidden"))
+            if not simple:
+                H.shot_top("s15-bug-cmdk-click-requests-1440-light", height=420, max_w=960)
+            H.close_dialogs()
+            H.key("Escape")
+            time.sleep(0.3)
+        print("requests by click (simple off, on):", out, file=sys.stderr)
+        self.assertEqual({k: v[0] for k, v in out.items()}, {False: True, True: True})
 
     def test_simple_view_popovers_keep_focus(self):
         # qa-bug-simple-view-popovers-lose-focus.
