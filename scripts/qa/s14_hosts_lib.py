@@ -231,6 +231,12 @@ SOURCES = {"codex": os.path.join(ROOT, "skills", "pm"),
            "claude": os.path.join(ROOT, "skills", "pm"),
            "antigravity": ROOT,
            "cli": os.path.join(ROOT, "bin", "pm")}
+# Since standalone-home (b068eda) install.sh makes one install,
+# ~/.servicepm/app -> this checkout, and each target links into it (so a
+# target's link text is under the temp HOME; its realpath is still SOURCES).
+APP = (".servicepm", "app")
+APP_REL = {"codex": ("skills", "pm"), "claude": ("skills", "pm"),
+           "antigravity": (), "cli": ("bin", "pm")}
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -241,7 +247,9 @@ def real_home():
 
 def real_home_snapshot():
     """``{path: (exists, is_link, link target, mtime_ns, ino)}`` of the
-    real home's install folders and targets (lstat only, read-only)."""
+    real home's install folders and targets (lstat only, read-only). The
+    hosts' targets only: ~/.servicepm (APP's folder, the user's data home)
+    is never read by QA, not even with lstat."""
     home = real_home()
     paths = set()
     for parts in TARGETS.values():
@@ -293,6 +301,17 @@ class InstallBox:
     def target(self, host):
         return os.path.join(self.home, *TARGETS[host])
 
+    def app(self):
+        """The one install's link, ``$HOME/.servicepm/app``."""
+        return os.path.join(self.home, *APP)
+
+    def link_text(self, host):
+        """What install.sh writes as ``host``'s link (``app`` for the one
+        install itself: this checkout, resolved like ``pwd -P``)."""
+        if host == "app":
+            return os.path.realpath(ROOT)
+        return os.path.join(self.app(), *APP_REL[host])
+
     def tree(self, base=None):
         """``{relpath: ("dir",) | ("file",) | ("link", target)}`` of
         everything under the temp root (not followed into links)."""
@@ -325,7 +344,8 @@ class InstallBox:
 
 def expected_hosts(flags):
     """Which targets install.sh should link for ``flags`` (README: no flag
-    installs every host; a host flag installs that host; pm always)."""
+    installs every host; a host flag installs that host; pm always; the one
+    install ~/.servicepm/app always too, not listed here)."""
     hosts = {"--claude": "claude", "--codex": "codex",
              "--antigravity": "antigravity"}
     picked = {hosts[f] for f in flags if f in hosts}

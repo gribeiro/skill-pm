@@ -742,7 +742,12 @@ class TestAccessibilityS10(Base):
                      "Show the burn-up graph"):
             self.assertTrue(any(want in b for b in boxes), (want, boxes))
         groups = {name for role, name, _ in nodes if role == "group"}
-        self.assertTrue({"Theme", "Card density"} <= groups, groups)
+        # Since the theme gallery (theme-gallery.js) the System / Light /
+        # Dark group is named "Mode" and "Theme" is the gallery's
+        # radiogroup (updated by qa-s15-tidy).
+        self.assertTrue({"Mode", "Card density"} <= groups, groups)
+        radiogroups = {name for role, name, _ in nodes if role == "radiogroup"}
+        self.assertIn("Theme", radiogroups)
         pressed = [(name, p.get("pressed")) for role, name, p in nodes
                    if role == "button" and name in ("Comfortable", "Compact")]
         self.assertEqual(len(pressed), 2, pressed)
