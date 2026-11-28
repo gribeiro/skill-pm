@@ -53,6 +53,9 @@ export function requestUpdateText(d) {
   var c = d.changes && typeof d.changes === "object" ? d.changes : {};
   var st = c.status, r = d.request, t = c.task_slugs;
   var k = t ? ((t["new"] || []).length - (t.old || []).length) : 0;
+  // A goal withdrawn before the PM said anything (request_goal.withdraw):
+  // the Undo message's row says it.
+  if (d.withdrawn) return null;
   // pm request close --sprint: a goal planned into a sprint (the sprint's
   // name as sprint-label.js says it, inline: node tests load this alone).
   if (d.via === "close" && d.sprint) {
@@ -81,9 +84,12 @@ export function requestUpdateText(d) {
   return null;
 }
 
-// "questions", "result", "failed", "answers", "undo" or "" (a plain message).
+// "questions", "result", "failed", "answers", "undo", "withdraw" (an Undo
+// that withdrew a goal: its data has "withdrawn", which request_goal.withdraw
+// writes right after "kind" so the preview keeps it) or "" (a plain message).
 export function requestMessageKind(d) {
-  return (String(d.preview || "").match(/"kind": "(\w+)"/) || [])[1] || "";
+  var p = String(d.preview || ""), k = (p.match(/"kind": "(\w+)"/) || [])[1] || "";
+  return k === "undo" && p.indexOf('"withdrawn": "') >= 0 ? "withdraw" : k;
 }
 
 var LEAD = { lead_pid: 1, lead_session: 1, status: 1 };

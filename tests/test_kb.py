@@ -120,9 +120,13 @@ class TestMigration(unittest.TestCase):
                 self.assertEqual(db.migrate(old), 11)
                 db.upsert_project(old, "legacy", goal="g")
                 db.add_task(old, "legacy", "t1", "Task one", detail="d")
-            before = {t: [tuple(r) for r in old.execute(
-                "SELECT * FROM %s ORDER BY rowid" % t)]
+            # The columns v11 had (v15 adds tasks.model and tasks.size).
+            cols = {t: ", ".join(r[1] for r in old.execute(
+                "PRAGMA table_info(%s)" % t))
                 for t in ("projects", "tasks", "events")}
+            before = {t: [tuple(r) for r in old.execute(
+                "SELECT %s FROM %s ORDER BY rowid" % (cols[t], t))]
+                for t in cols}
             old.close()
             conn = db.connect(path)
             try:
@@ -130,7 +134,8 @@ class TestMigration(unittest.TestCase):
                                  .fetchone()[0], len(db.MIGRATIONS))
                 for t, rows in before.items():
                     self.assertEqual([tuple(r) for r in conn.execute(
-                        "SELECT * FROM %s ORDER BY rowid" % t)], rows, t)
+                        "SELECT %s FROM %s ORDER BY rowid" % (cols[t], t))],
+                        rows, t)
                 # Running the step again (a half-applied copy) is harmless.
                 conn.executescript(db.MIGRATIONS[idx])
                 self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))

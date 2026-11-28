@@ -154,6 +154,12 @@ WRITERS = {
     "pmtool.models.update_model": "the same fields refused (identifiers)",
     "pmtool.models.set_key_state": "no free text (a 4-character hint)",
     "pmtool.models.delete_model": "no free text",
+    "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
+                               "squads and a model name: identifiers, "
+                               "refused)",
+    "pmtool.routing.update_rule": "the same fields refused (identifiers)",
+    "pmtool.routing.remove_rule": "no free text",
+    "pmtool.routing.move_rule": "no free text (positions)",
 }
 MODULES = sorted({k.rsplit(".", 1)[0] for k in WRITERS})
 

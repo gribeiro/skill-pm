@@ -10,7 +10,8 @@ replies, acknowledges or closes it.
 ``close N --status planned --sprint NAME`` ties a goal request (a big
 goal the assistant handed over: :mod:`pmtool.request_goal`) to the sprint
 the PM planned it into, with its tasks (``--task``, or the sprint's tasks
-filed since the request).
+tied to the request: filed by its assistant or with ``pm task add ...
+--request N``; with none, the close is refused).
 ``ask`` and ``result`` are for the assistant only: they take JSON
 (``--file F``, ``--file -`` for stdin, or ``--data JSON``) validated
 against the board's schemas. Standard library only.
@@ -314,7 +315,7 @@ def register(sub):
     c.add_argument("--sprint", metavar="NAME",
                    help="with --status planned: the sprint a goal request "
                         "was planned into (its tasks: --task, or the "
-                        "sprint's tasks filed since the request)")
+                        "sprint's tasks filed with pm task add --request N)")
     k = cli.add_command(rsub, "ask", cmd_ask, "assistant only: ask the user "
                                               "multiple-choice questions")
     k.add_argument("id")

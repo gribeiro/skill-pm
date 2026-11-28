@@ -32,6 +32,7 @@ rc=0
       "duplicates": [],
       "id": "alpha--t000",
       "labels": [],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -43,6 +44,7 @@ rc=0
       "project": "alpha",
       "rank": 1024.0,
       "related": [],
+      "size": null,
       "slug": "t000",
       "sprint": "s1",
       "squad": "core",
@@ -64,6 +66,7 @@ rc=0
         "api",
         "infra"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t000",
@@ -72,6 +75,7 @@ rc=0
       "project": "alpha",
       "rank": 1536.0,
       "related": [],
+      "size": null,
       "slug": "t004",
       "sprint": "s2",
       "squad": "web",
@@ -93,6 +97,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t002",
@@ -101,6 +106,7 @@ rc=0
       "project": "alpha",
       "rank": 1792.0,
       "related": [],
+      "size": null,
       "slug": "t008",
       "sprint": null,
       "squad": null,
@@ -121,6 +127,7 @@ rc=0
       "labels": [
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -129,6 +136,7 @@ rc=0
       "project": "alpha",
       "rank": 1920.0,
       "related": [],
+      "size": null,
       "slug": "t012",
       "sprint": "s2",
       "squad": "core",
@@ -153,6 +161,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -161,6 +170,7 @@ rc=0
       "project": "alpha",
       "rank": 1984.0,
       "related": [],
+      "size": null,
       "slug": "t016",
       "sprint": "s2",
       "squad": "web",
@@ -182,6 +192,7 @@ rc=0
         "ui",
         "urgent"
       ],
+      "model": null,
       "notes": "Duplicate of t019",
       "owner": "pm",
       "parent": null,
@@ -190,6 +201,7 @@ rc=0
       "project": "alpha",
       "rank": 2016.0,
       "related": [],
+      "size": null,
       "slug": "t020",
       "sprint": null,
       "squad": null,
@@ -212,6 +224,7 @@ rc=0
       "labels": [
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -220,6 +233,7 @@ rc=0
       "project": "alpha",
       "rank": 2032.0,
       "related": [],
+      "size": null,
       "slug": "t024",
       "sprint": "s2",
       "squad": "core",
@@ -242,6 +256,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -250,6 +265,7 @@ rc=0
       "project": "alpha",
       "rank": 2040.0,
       "related": [],
+      "size": null,
       "slug": "t028",
       "sprint": "s2",
       "squad": "web",
@@ -271,6 +287,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -279,6 +296,7 @@ rc=0
       "project": "alpha",
       "rank": 2044.0,
       "related": [],
+      "size": null,
       "slug": "t032",
       "sprint": null,
       "squad": null,
@@ -299,6 +317,7 @@ rc=0
       "labels": [
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -307,6 +326,7 @@ rc=0
       "project": "alpha",
       "rank": 2046.0,
       "related": [],
+      "size": null,
       "slug": "t036",
       "sprint": "s2",
       "squad": "core",
@@ -333,6 +353,7 @@ rc=0
       "labels": [
         "api"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -344,6 +365,7 @@ rc=0
       "project": "alpha",
       "rank": 2048.0,
       "related": [],
+      "size": null,
       "slug": "t001",
       "sprint": "s2",
       "squad": "web",
@@ -368,6 +390,7 @@ rc=0
       "labels": [
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -378,6 +401,7 @@ rc=0
       "related": [
         "t021"
       ],
+      "size": null,
       "slug": "t003",
       "sprint": "s2",
       "squad": "core",
@@ -400,6 +424,7 @@ rc=0
       "labels": [
         "infra"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t000",
@@ -408,6 +433,7 @@ rc=0
       "project": "alpha",
       "rank": 2816.0,
       "related": [],
+      "size": null,
       "slug": "t005",
       "sprint": null,
       "squad": null,
@@ -429,6 +455,7 @@ rc=0
         "api",
         "infra"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t001",
@@ -437,6 +464,7 @@ rc=0
       "project": "alpha",
       "rank": 2944.0,
       "related": [],
+      "size": null,
       "slug": "t007",
       "sprint": "s2",
       "squad": "web",
@@ -460,6 +488,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -468,6 +497,7 @@ rc=0
       "project": "alpha",
       "rank": 3008.0,
       "related": [],
+      "size": null,
       "slug": "t009",
       "sprint": "s2",
       "squad": "core",
@@ -488,6 +518,7 @@ rc=0
       "labels": [
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -496,6 +527,7 @@ rc=0
       "project": "alpha",
       "rank": 3040.0,
       "related": [],
+      "size": null,
       "slug": "t011",
       "sprint": null,
       "squad": "core",
@@ -519,6 +551,7 @@ rc=0
         "api",
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -527,6 +560,7 @@ rc=0
       "project": "alpha",
       "rank": 3056.0,
       "related": [],
+      "size": null,
       "slug": "t013",
       "sprint": "s2",
       "squad": "web",
@@ -548,6 +582,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -556,6 +591,7 @@ rc=0
       "project": "alpha",
       "rank": 3064.0,
       "related": [],
+      "size": null,
       "slug": "t015",
       "sprint": "s1",
       "squad": "core",
@@ -579,6 +615,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -587,6 +624,7 @@ rc=0
       "project": "alpha",
       "rank": 3068.0,
       "related": [],
+      "size": null,
       "slug": "t017",
       "sprint": null,
       "squad": "web",
@@ -611,6 +649,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -619,6 +658,7 @@ rc=0
       "project": "alpha",
       "rank": 3070.0,
       "related": [],
+      "size": null,
       "slug": "t019",
       "sprint": "s2",
       "squad": "web",
@@ -640,6 +680,7 @@ rc=0
         "ui",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -651,6 +692,7 @@ rc=0
         "t003",
         "t022"
       ],
+      "size": null,
       "slug": "t021",
       "sprint": "s2",
       "squad": "core",
@@ -671,6 +713,7 @@ rc=0
       "labels": [
         "urgent"
       ],
+      "model": null,
       "notes": "Duplicate of t003",
       "owner": "you",
       "parent": null,
@@ -679,6 +722,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.5,
       "related": [],
+      "size": null,
       "slug": "t023",
       "sprint": null,
       "squad": null,
@@ -700,6 +744,7 @@ rc=0
         "api",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -708,6 +753,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.75,
       "related": [],
+      "size": null,
       "slug": "t025",
       "sprint": "s2",
       "squad": "web",
@@ -731,6 +777,7 @@ rc=0
         "ui",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -739,6 +786,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.875,
       "related": [],
+      "size": null,
       "slug": "t027",
       "sprint": "s2",
       "squad": "core",
@@ -760,6 +808,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -768,6 +817,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.9375,
       "related": [],
+      "size": null,
       "slug": "t029",
       "sprint": null,
       "squad": null,
@@ -792,6 +842,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -800,6 +851,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.96875,
       "related": [],
+      "size": null,
       "slug": "t031",
       "sprint": "s2",
       "squad": "web",
@@ -821,6 +873,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "you",
       "parent": null,
@@ -829,6 +882,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.984375,
       "related": [],
+      "size": null,
       "slug": "t033",
       "sprint": "s2",
       "squad": "core",
@@ -849,6 +903,7 @@ rc=0
       "labels": [
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -857,6 +912,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.9921875,
       "related": [],
+      "size": null,
       "slug": "t035",
       "sprint": null,
       "squad": null,
@@ -878,6 +934,7 @@ rc=0
         "api",
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -886,6 +943,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.99609375,
       "related": [],
+      "size": null,
       "slug": "t037",
       "sprint": "s2",
       "squad": "web",
@@ -907,6 +965,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "Waiting on a decision",
       "owner": "you",
       "parent": null,
@@ -915,6 +974,7 @@ rc=0
       "project": "alpha",
       "rank": 3071.998046875,
       "related": [],
+      "size": null,
       "slug": "t039",
       "sprint": "s2",
       "squad": "core",
@@ -946,6 +1006,7 @@ rc=0
       "labels": [
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -957,6 +1018,7 @@ rc=0
       "project": "alpha",
       "rank": 3072.0,
       "related": [],
+      "size": null,
       "slug": "t002",
       "sprint": null,
       "squad": null,
@@ -977,6 +1039,7 @@ rc=0
       "labels": [
         "infra"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t000",
@@ -985,6 +1048,7 @@ rc=0
       "project": "alpha",
       "rank": 4096.0,
       "related": [],
+      "size": null,
       "slug": "t006",
       "sprint": "s2",
       "squad": "core",
@@ -1008,6 +1072,7 @@ rc=0
         "api",
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": "t002",
@@ -1016,6 +1081,7 @@ rc=0
       "project": "alpha",
       "rank": 5120.0,
       "related": [],
+      "size": null,
       "slug": "t010",
       "sprint": "s2",
       "squad": "web",
@@ -1037,6 +1103,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -1045,6 +1112,7 @@ rc=0
       "project": "alpha",
       "rank": 6144.0,
       "related": [],
+      "size": null,
       "slug": "t014",
       "sprint": null,
       "squad": null,
@@ -1066,6 +1134,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -1074,6 +1143,7 @@ rc=0
       "project": "alpha",
       "rank": 7168.0,
       "related": [],
+      "size": null,
       "slug": "t018",
       "sprint": "s2",
       "squad": "core",
@@ -1095,6 +1165,7 @@ rc=0
         "api",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -1105,6 +1176,7 @@ rc=0
       "related": [
         "t021"
       ],
+      "size": null,
       "slug": "t022",
       "sprint": "s2",
       "squad": "web",
@@ -1126,6 +1198,7 @@ rc=0
         "ui",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -1134,6 +1207,7 @@ rc=0
       "project": "alpha",
       "rank": 9216.0,
       "related": [],
+      "size": null,
       "slug": "t026",
       "sprint": null,
       "squad": null,
@@ -1155,6 +1229,7 @@ rc=0
         "infra",
         "urgent"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -1163,6 +1238,7 @@ rc=0
       "project": "alpha",
       "rank": 10240.0,
       "related": [],
+      "size": null,
       "slug": "t030",
       "sprint": "s2",
       "squad": "core",
@@ -1184,6 +1260,7 @@ rc=0
         "api",
         "docs"
       ],
+      "model": null,
       "notes": "",
       "owner": "pm",
       "parent": null,
@@ -1192,6 +1269,7 @@ rc=0
       "project": "alpha",
       "rank": 11264.0,
       "related": [],
+      "size": null,
       "slug": "t034",
       "sprint": "s2",
       "squad": "web",
@@ -1216,6 +1294,7 @@ rc=0
         "docs",
         "ui"
       ],
+      "model": null,
       "notes": "Escalated",
       "owner": "pm",
       "parent": null,
@@ -1224,6 +1303,7 @@ rc=0
       "project": "alpha",
       "rank": 12288.0,
       "related": [],
+      "size": null,
       "slug": "t038",
       "sprint": null,
       "squad": null,
@@ -1245,6 +1325,7 @@ rc=0
         "api",
         "triaged"
       ],
+      "model": null,
       "notes": "From triage #1 (found during t003)",
       "owner": "pm",
       "parent": null,
@@ -1253,6 +1334,7 @@ rc=0
       "project": "alpha",
       "rank": 13312.0,
       "related": [],
+      "size": null,
       "slug": "from-triage",
       "sprint": null,
       "squad": null,

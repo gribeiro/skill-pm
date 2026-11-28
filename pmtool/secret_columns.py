@@ -186,6 +186,15 @@ COLUMNS = {
         "started": _TS, "closed": _TS,
         "retro": (IDENT, "slugs and counts (db._retro)"),
         "created": _TS, "updated": _TS, "milestone_id": _ID},
+    "route_rules": {
+        "id": _ID, "project": _PROJECT, "position": (OPAQUE, "number"),
+        "labels": (IDENT, "db.clean_label (routing._clean_values)"),
+        "priorities": (IDENT, "enum values (routing._clean_values)"),
+        "sizes": (IDENT, "enum values (routing.clean_size)"),
+        "squads": (IDENT, "squad names that exist "
+                          "(routing._clean_values: check_identifier)"),
+        "model": (IDENT, "a registered model name (models.check_name)"),
+        "created": _TS, "updated": _TS},
     "squads": {
         "id": _ID, "project": _PROJECT,
         "name": (IDENT, "squads._clean_name"),
@@ -212,7 +221,10 @@ COLUMNS = {
         "created": _TS, "updated": _TS,
         "sprint": (IDENT, "a sprint name"), "squad": (IDENT, "a squad name"),
         "labels": (IDENT, "db.clean_label"),
-        "parent": (IDENT, "a task slug"), "rank": (OPAQUE, "number")},
+        "parent": (IDENT, "a task slug"), "rank": (OPAQUE, "number"),
+        "model": (IDENT, "a registered model name (routing."
+                         "check_task_model: models.check_name)"),
+        "size": (OPAQUE, "enum (routing.SIZES)")},
     "triage": {
         "id": _ID, "project": _PROJECT,
         "title": (TEXT, "triage.add_item (writer)"),
@@ -242,7 +254,9 @@ JSON = {("events", "data"), ("request_messages", "body"),
         ("requests", "task_slugs"), ("squads", "scope"),
         ("sprints", "retro"), ("kb_entries", "tags"),
         ("kb_attempts", "files"), ("kb_history", "before"),
-        ("kb_history", "after")}
+        ("kb_history", "after"), ("route_rules", "labels"),
+        ("route_rules", "priorities"), ("route_rules", "sizes"),
+        ("route_rules", "squads")}
 
 # Read from git, shown on the board and in pm output: masked on read.
 EXTERNAL = {

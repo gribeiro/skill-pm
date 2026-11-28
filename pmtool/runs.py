@@ -58,6 +58,8 @@ def _pair(events):
                          "started": e["ts"], "finished": None,
                          "outcome": None, "seconds": None,
                          "model": d.get("model"), "note": d.get("note"),
+                         "routed_model": d.get("routed_model"),
+                         "routed_by": d.get("routed_by"),
                          "verdict": None,
                          "transcript": d.get("transcript"), "archive": None})
             continue
@@ -86,7 +88,10 @@ def _pair(events):
 
 def list_runs(conn, project, slug):
     """``[{run, started, finished, outcome, seconds, model, verdict,
-    note, transcript, archive}]`` for the task, oldest first.
+    note, transcript, archive, routed_model, routed_by}]`` for the task,
+    oldest first. ``model`` is the model the run used; ``routed_model``
+    and ``routed_by`` what routing chose when it started (None for runs
+    from before routing; see :mod:`pmtool.routing`).
     ``finished``, ``outcome`` and ``seconds`` are None while a run is open;
     ``transcript`` / ``archive`` are paths or None."""
     t = _task(conn, project, slug)
