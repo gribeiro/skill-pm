@@ -278,7 +278,9 @@ class TestAppendOnly(KBTestCase):
         e = self.pj("kb", "show", "merge-lock")
         for k in ("title", "summary", "tags", "kind"):
             self.assertEqual(state[k], e[k], k)
-        ev = self.events()
+        # Writes only: an agent's `pm kb show` also logs a quiet kb_read
+        # (kb-briefs; tests/test_kb_brief.py).
+        ev = [x for x in self.events() if x[0] != "kb_read"]
         self.assertEqual([k for k, _ in ev],
                          ["kb_add", "kb_edit", "kb_link", "kb_unlink"])
         self.assertEqual(ev[1][1]["before"]["title"], "Merge lock times out")
@@ -471,9 +473,10 @@ class TestPluginOff(KBTestCase):
         m = json.loads((ROOT / "pmtool/plugins/builtin/kb/pm-plugin.json")
                        .read_text(encoding="utf-8"))
         self.assertTrue(m["default_enabled"])
-        # No CLI provides: a plain pm command builds no plugin kernel.
+        # No CLI provides: a plain pm command builds no plugin kernel (the
+        # board page added board-only ones: kb-board-page).
         self.assertEqual(sorted(k for k, v in m["provides"].items() if v),
-                         ["routes"])
+                         ["css", "pages", "routes", "static"])
 
     def test_off_for_one_project_says_so_and_keeps_the_data(self):
         self.problem()

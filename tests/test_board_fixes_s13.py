@@ -222,7 +222,7 @@ PAST = r"""(() => { const vw = Math.min(visualViewport.width, document.documentE
   const past = [...document.querySelectorAll('header.top .bar > *, header.top .bar > * > *')]
     .filter(n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.right > vw + 0.5 && !n.closest('[hidden]'); })
     .map(n => (n.id || n.className) + ' ' + Math.round(n.getBoundingClientRect().right));
-  const a = document.querySelector('header.top a.plugin-nav');
+  const a = document.querySelector('header.top a.plugin-nav[data-plugin=hello]');
   return {past: past, wide: document.documentElement.scrollWidth > vw + 1, link: !!(a && a.offsetParent)}; })()"""
 
 
@@ -279,7 +279,7 @@ class TestPluginLinkPhoneInChrome(unittest.TestCase):
             b.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=844, deviceScaleFactor=3, mobile=True)
         b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
         b.open(path + ("&" if "?" in path else "?") + "project=" + project)
-        b.wait("!!document.querySelector('header.top a.plugin-nav')", 10)
+        b.wait("!!document.querySelector('header.top a.plugin-nav[data-plugin=hello]')", 10)
         time.sleep(0.6)  # Needs you and the counts arrive
 
     def test_never_in_a_phones_row(self):
@@ -307,7 +307,7 @@ class TestPluginLinkPhoneInChrome(unittest.TestCase):
         b = self.b
         for scheme in ("light", "dark"):
             self.load(390, "/", "solo", True, True, scheme)
-            row = "document.querySelector('header.top .plugin-nav-row')"
+            row = "document.querySelector('header.top .plugin-nav-row[data-plugin=hello]')"
             self.assertFalse(b.js("!!%s.offsetParent" % row))
             b.js("document.getElementById('filters-toggle').click(), 1")
             b.wait("!!%s.offsetParent" % row)
@@ -322,7 +322,7 @@ class TestPluginLinkPhoneInChrome(unittest.TestCase):
             self.assertTrue(got["afterInsights"] and got["beforeSettings"], got)
             self.assertFalse(got["wide"])
             b.shot("phone-filters-hello-row-390-" + scheme)
-            b.click(*b.center("header.top .plugin-nav-row"))
+            b.click(*b.center("header.top .plugin-nav-row[data-plugin=hello]"))
             b.wait("location.pathname === '/hello'")
             b.wait("!!document.querySelector('.plugin-page[data-plugin=\"hello\"]:not([hidden])')", 10)
             self.assertFalse(b.js(PAST)["link"])
@@ -335,7 +335,7 @@ class TestPluginLinkPhoneInChrome(unittest.TestCase):
         self.load(700, "/", "solo", True)
         b.js("document.getElementById('filters-toggle').click(), 1")
         time.sleep(0.3)
-        self.assertFalse(b.js("!!document.querySelector('header.top .plugin-nav-row').offsetParent"))
+        self.assertFalse(b.js("!!document.querySelector('header.top .plugin-nav-row[data-plugin=hello]').offsetParent"))
         b.size(1440, 900)
 
 

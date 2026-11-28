@@ -261,10 +261,13 @@ board.navLink({ title: "Hello", href: "/hello" });
   is hidden and "Go to TITLE" in the command menu is the way there. On a
   crowded row (1024-1599 px on the board) expect it to be hidden.
 
-Two built-in plugins are complete examples of board modules:
-`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph) and
+Three built-in plugins are complete examples of board modules:
+`pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph),
 `pmtool/plugins/builtin/gitlinks/` (the cards' git chips and the task
-sheet's Code section).
+sheet's Code section) and `pmtool/plugins/builtin/kb/` (the knowledge
+base: a page with its header link, write routes, and the task sheet's
+Knowledge section; a main module that imports helper modules with
+relative paths).
 
 ## 6. Testing a plugin
 
@@ -287,11 +290,12 @@ Tests never touch the real database or your installed plugins: point
 into the temp user dir, enables it with `pmtool.plugins.state.enable`,
 runs `cli.main([...])` in process, checks the hook after a `pm task add`,
 calls the route on a real server, and runs the install steps with the real
-`bin/pm`. For that last part, set `PM_PLUGIN_TRUST=1` and remove
-`CLAUDECODE` and `PM_AGENT` from the environment: `PM_PLUGIN_TRUST=1`
-replaces the terminal check of `pm plugin add|enable` (for tests and your
-own scripts, and only when `PM_DB` is not your real database) but never
-overrides `CLAUDECODE` or `PM_AGENT` (`pmtool/plugin_trust.py`).
+`bin/pm`. For that last part, set `PM_PLUGIN_TRUST=1` and remove the agent
+markers `CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID` and `PM_AGENT`
+from the environment: `PM_PLUGIN_TRUST=1` replaces the terminal check of
+`pm plugin add|enable` (for tests and your own scripts, and only when
+`PM_DB` is not your real database) but never overrides an agent marker
+(`plugin_trust.AGENT_ENVS` in `pmtool/plugin_trust.py`).
 `tests/test_plugin_example_freeze.py` does the same for the `freeze`
 example (`examples/plugins/freeze/`, a vetoing `before_merge` hook with
 project settings; design section 11).
@@ -304,8 +308,9 @@ importing it in place writes `__pycache__` into your source tree.
 - Nothing runs until you add **and** enable it. A plugin directory in a
   repository (`<repo>/.pm/plugins/<name>/`) only shows up as `available`;
   cloning or checking out code never runs a plugin.
-- `pm plugin add` and `pm plugin enable` refuse when `CLAUDECODE` or
-  `PM_AGENT` is set or stdin or stdout is not a terminal, so an agent with `Bash(pm *)` can't install
+- `pm plugin add` and `pm plugin enable` refuse when an agent marker
+  (`CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID` or `PM_AGENT`) is
+  set or stdin or stdout is not a terminal, so an agent with `Bash(pm *)` can't install
   or enable code on your behalf. There is no flag to skip it; run the
   command yourself (in Claude Code, prefix it with `!`). `disable`,
   `remove`, `list`, `info` and `doctor` always work.

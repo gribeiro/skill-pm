@@ -2,7 +2,8 @@
 // menu button) opens a modal <dialog> with one search box over the loaded
 // tasks (slug, title) and the commands: move the selected task to a lane, set
 // its priority or owner, switch sprint or project, go to Board or Squads,
-// show or hide Activity, change the theme, show the shortcuts.
+// show or hide Activity, change the mode (the themes: theme-commands.js),
+// show the shortcuts.
 //   - the "selected task" is the one whose card (or needs-you / Activity row,
 //     or open detail sheet) had focus when the menu opened;
 //   - an ARIA combobox: focus stays in the box, Up/Down pick a row
@@ -200,13 +201,15 @@ registerCommand(function (c) {
   });
 });
 
-// theme.js's buttons (a classic script): clicking one applies and saves it.
+// The mode, theme.js's buttons (a classic script): clicking one applies and
+// saves it. (The themes themselves: theme-commands.js.)
 registerCommand(function () {
-  return ["system", "light", "dark"].map(function (v) {
-    var b = document.querySelector('[data-theme-choice="' + v + '"]');
+  return [["system", "System", "Following the computer's light or dark mode"], ["light", "Light", "Using light mode"],
+          ["dark", "Dark", "Using dark mode"]].map(function (m) {
+    var b = document.querySelector('[data-theme-choice="' + m[0] + '"]');
     if (!b || b.getAttribute("aria-pressed") === "true") return null;
-    return { id: "theme:" + v, title: "Use the " + v + " theme", group: "Theme", keywords: "theme appearance colours colors mode",
-             run: function () { b.click(); announce("Using the " + v + " theme"); } };
+    return { id: "theme:" + m[0], title: "Mode: " + m[1], group: "Mode", keywords: "mode appearance light dark night day colour scheme theme",
+             run: function () { b.click(); announce(m[2]); } };
   });
 });
 

@@ -169,14 +169,16 @@ def read(project=None):
 # ---------------------------------------------------------------- writing
 
 def _set_list(conn, scope, project, add=(), remove=()):
-    from pmtool import prefs
-    cur = prefs.list_prefs(conn, scope, project if scope == "project" else None)
-    names = _names(cur.get(DISABLED_KEY))
-    new = (names | set(add)) - set(remove)
-    if new == names:
-        return sorted(new)
-    prefs.set_pref(conn, scope, DISABLED_KEY, sorted(new) or None,
-                   project if scope == "project" else None)
+    from pmtool import db, prefs
+    with db.write_tx(conn):  # read-modify-write: no lost update
+        cur = prefs.list_prefs(conn, scope,
+                               project if scope == "project" else None)
+        names = _names(cur.get(DISABLED_KEY))
+        new = (names | set(add)) - set(remove)
+        if new == names:
+            return sorted(new)
+        prefs.set_pref(conn, scope, DISABLED_KEY, sorted(new) or None,
+                       project if scope == "project" else None)
     return sorted(new)
 
 
@@ -192,12 +194,15 @@ def enable(conn, manifest, project=None):
            else digest(manifest.root),
            "version": manifest.version,
            "enabled_at": db.now()}
-    records = _records(prefs.list_prefs(conn, "global").get(ENABLED_KEY))
-    records[manifest.name] = rec
-    prefs.set_pref(conn, "global", ENABLED_KEY, records)
-    _set_list(conn, "global", None, remove=[manifest.name])
-    if project:
-        _set_list(conn, "project", project, remove=[manifest.name])
+    # Read-modify-write of shared lists: one write transaction, so two
+    # plugins enabled at once both keep their record.
+    with db.write_tx(conn):
+        records = _records(prefs.list_prefs(conn, "global").get(ENABLED_KEY))
+        records[manifest.name] = rec
+        prefs.set_pref(conn, "global", ENABLED_KEY, records)
+        _set_list(conn, "global", None, remove=[manifest.name])
+        if project:
+            _set_list(conn, "project", project, remove=[manifest.name])
     return rec
 
 
@@ -219,12 +224,13 @@ def undisable(conn, name, project=None):
 def forget(conn, name):
     """Delete ``name``'s enable record (``pm plugin remove``). True if it
     existed."""
-    from pmtool import prefs
-    records = _records(prefs.list_prefs(conn, "global").get(ENABLED_KEY))
-    if name not in records:
-        return False
-    del records[name]
-    prefs.set_pref(conn, "global", ENABLED_KEY, records or None)
+    from pmtool import db, prefs
+    with db.write_tx(conn):
+        records = _records(prefs.list_prefs(conn, "global").get(ENABLED_KEY))
+        if name not in records:
+            return False
+        del records[name]
+        prefs.set_pref(conn, "global", ENABLED_KEY, records or None)
     return True
 
 

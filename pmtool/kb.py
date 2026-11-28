@@ -47,9 +47,10 @@ ACTIONS = ("add", "edit", "remove", "restore", "link", "unlink")
 # are agent roles. "agent" is an agent that didn't say which.
 AUTHORS = ("you", "pm", "worker", "lead", "assistant", "qa", "agent")
 AGENT_AUTHORS = AUTHORS[1:]
-# The host the writing process ran in (from the environment).
+# The host the writing process ran in (from the environment; "board" for
+# the user's edits on the board, plugins/builtin/kb).
 HOSTS = ("terminal", "claude-code", "codex", "antigravity", "pm-agent",
-         "script")
+         "script", "board")
 MAX_TITLE = 200
 MAX_SUMMARY = 4000
 MAX_TEXT = storage.MAX_BODY        # body, change, rationale, ...
@@ -897,12 +898,27 @@ def _quote(text):
     return text.strip()
 
 
+# Authors whose outcome counts as checked at review (the PM's or a squad
+# lead's `pm review`, QA's tests, the user); any other outcome is shown as
+# self-reported (docs/kb/design.md section 7).
+CHECKED_BY = ("pm", "lead", "qa", "you")
+
+
+def self_reported(outcome):
+    """Was ``outcome`` recorded by an agent that didn't review the work
+    (a worker, the assistant, an unnamed agent)?"""
+    return (outcome.get("provenance") or {}).get("author") not in CHECKED_BY
+
+
 def _status_word(a):
     o = a.get("outcome")
     if not o:
         return "no outcome yet"
     word = o["status"]
-    return word + (" (corrected)" if len(a["outcomes"]) > 1 else "")
+    if len(a["outcomes"]) > 1:
+        same = a["outcomes"][-2]["status"] == word
+        word += " (confirmed)" if same else " (corrected)"
+    return word
 
 
 def entry_markdown(entry, history=False):
@@ -952,11 +968,16 @@ def entry_markdown(entry, history=False):
         out.append("- **By:** %s, %s" % (_who(a["provenance"]),
                                           a["created"]))
         for i, o in enumerate(a["outcomes"]):
-            label = "Outcome" if i == 0 else "Corrected outcome"
+            label = "Outcome"
+            if i:
+                label = ("Confirmed outcome" if a["outcomes"][i - 1]["status"]
+                         == o["status"] else "Corrected outcome")
             line = "- **%s:** %s" % (label, o["status"])
             if o["observed"]:
                 line += ". " + _quote(o["observed"])
-            line += " (%s, %s)" % (_who(o["provenance"]), o["created"])
+            line += " (%s, %s%s)" % (_who(o["provenance"]), o["created"],
+                                     "; self-reported" if self_reported(o)
+                                     else "; checked at review")
             out.append(line)
         out.append("")
     if history and e.get("history"):

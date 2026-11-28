@@ -34,10 +34,10 @@ class TestThemeSwitch(ServerTestCase):
         m = re.search(rb'<div class="theme-switch" id="theme-switch" role="group" '
                       rb'aria-labelledby="theme-label">(.*?)</div>', html, re.S)
         self.assertIsNotNone(m)
-        self.assertIn(b'id="theme-label">Theme<', m.group(1))
+        self.assertIn(b'id="theme-label">Mode<', m.group(1))
         # Icon buttons named by aria-label (test_board_polish.py pins the rest).
         btns = re.findall(rb'<button type="button" data-theme-choice="(\w+)" '
-                          rb'aria-pressed="(\w+)" aria-label="(\w+) theme"', m.group(1))
+                          rb'aria-pressed="(\w+)" aria-label="(\w+) mode"', m.group(1))
         self.assertEqual(btns, [(b"system", b"true", b"System"),
                                 (b"light", b"false", b"Light"),
                                 (b"dark", b"false", b"Dark")])

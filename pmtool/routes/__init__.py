@@ -98,6 +98,10 @@ class Request:
 
     def close(self):
         if self._conn is not None:
+            # Once an hour of a server's life, on a connection that just
+            # did a request's work (docs/storage.md, "Connection settings").
+            from pmtool import db
+            db.optimize(self._conn, every=db.OPTIMIZE_EVERY_S)
             self._conn.close()
             self._conn = None
 
