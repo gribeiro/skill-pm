@@ -19,8 +19,11 @@ No migration: everything lives in the rows requests already have.
   "plan", sprint, tasks, new_sprint}`` (logged with ``via: "close"``, so it
   stops the request waiting and is not a reply) and adds the tasks to the
   request's ``task_slugs``; the close event carries ``sprint`` and
-  ``tasks``. Without ``--task``, the tasks are the sprint's tasks filed
-  since the request was made.
+  ``tasks``. Without ``--task``, the tasks are the sprint's tasks tied
+  to the request (:func:`default_tasks`: filed by its assistant, or by the
+  PM with ``pm task add ... --request N``), never the sprint's other
+  tasks; with none, the close is refused. Plans recorded before this
+  rule keep their task list (it is stored in the plan message).
 * Undo before the plan withdraws the goal (:func:`withdraw`); after it,
   Undo drops the plan's tasks still untouched in Backlog and the request
   waits on the PM again. When that leaves the sprint made for the plan
@@ -195,21 +198,56 @@ def _sprint(conn, project, name):
 
 
 def default_tasks(conn, project, req, sprint):
-    """The sprint's tasks filed since request ``req`` was made (by event
-    order), in the order they were filed."""
-    from pmtool import assistant
-    tasks = [t for t in db.list_tasks(conn, project) if t["sprint"] == sprint]
-    tasks = [t for t in tasks if assistant.filed_after(conn, project, t, req)]
-    return [t["slug"] for t in sorted(tasks, key=lambda t: t["created"])]
+    """The tasks of ``sprint`` tied to request ``req``, in the order they
+    were filed: those its assistant filed and those the PM filed with ``pm
+    task add ... --request N`` (both record ``source: "request:<id>"``,
+    :func:`filed_for`). Never the sprint's other tasks: a task filed after
+    the request is not its task because of when it was filed."""
+    out = []
+    for slug in filed_for(conn, project, req["id"]):
+        t = db.get_task(conn, project, slug)
+        if t is not None and t["sprint"] == sprint:
+            out.append(slug)
+    return out
+
+
+def task_source(conn, project, rid=None):
+    """The ``source`` of a task ``pm task add`` files: ``"request:<id>"``
+    for ``--request N`` (the request must exist in ``project``), else the
+    assistant's own (:func:`env_source`), else None."""
+    if rid is None:
+        return env_source(project)
+    try:
+        n = int(str(rid).strip().lstrip("#"))
+    except ValueError:
+        raise ValueError("invalid request id %r" % (rid,)) from None
+    return "request:%d" % rs.get_request(conn, project, n)["id"]
+
+
+def _no_tasks(conn, project, rid, sprint):
+    """The refusal of a plan with no task tied to request ``rid``."""
+    from pmtool.sprint_label import sprint_label
+    elsewhere = filed_for(conn, project, rid)  # none of them in ``sprint``
+    return ValueError(
+        "no task in %s is tied to request #%d%s: file the goal's tasks "
+        "with pm task add SLUG TITLE --sprint %r --request %d, or name them "
+        "with --task SLUG (repeatable)" % (
+            sprint_label(sprint, lower=True), rid,
+            " (%s, tied to it, %s in another sprint)" % (
+                ", ".join(elsewhere), "is" if len(elsewhere) == 1 else "are")
+            if elsewhere else "", sprint, rid))
 
 
 def record_plan(conn, project, rid, sprint, slugs=()):
     """Tie request ``rid`` to the sprint the PM planned it into: ``{sprint,
     tasks, new_sprint}``, written as a PM plan message. ``slugs``: the
-    tasks (default :func:`default_tasks`); each must be in that sprint."""
+    tasks (default :func:`default_tasks`); each must be in that sprint.
+    A plan with no task is refused (nothing would start for the goal)."""
     req = rs.get_request(conn, project, rid)
     s = _sprint(conn, project, sprint)
     slugs = list(slugs) or default_tasks(conn, project, req, s["name"])
+    if not slugs:
+        raise _no_tasks(conn, project, req["id"], s["name"])
     for slug in slugs:
         t = db.get_task(conn, project, slug)
         if t is None:
@@ -347,8 +385,8 @@ def goals_to_plan(conn, project, views):
 def fmt_goals(goals):
     """``pm status``'s line for :func:`goals_to_plan`."""
     return ("Goals to plan as a sprint: %s (pm request show N; plan each "
-            "with pm sprint add and pm request close N --status planned "
-            "--sprint NAME)" % "; ".join(
+            "with pm sprint add, pm task add ... --request N and pm request "
+            "close N --status planned --sprint NAME)" % "; ".join(
                 "#%d %s%s" % (g["id"], g["title"],
                               " (acknowledged)" if g["acknowledged"] else "")
                 for g in goals))

@@ -1,0 +1,133 @@
+"""Fixes for the bugs QA found in Sprint 14 (task fixes-s14; QA's write-ups
+in docs/qa/sprint-14/, its tests in tests/qa/). One class per bug, named
+after it."""
+import json
+import os
+import unittest
+from unittest import mock
+
+from pmtool import assistant, db, request_goal, requests_store as rs
+from tests.test_request_assistant import CLICase
+
+
+class GoalCase(CLICase):
+    def setUp(self):
+        super().setUp()
+        self.ok(*self.P, "sprint", "add", "Now")
+        self.ok(*self.P, "sprint", "start", "Now")
+
+    def conn(self):
+        c = db.connect()
+        self.addCleanup(c.close)
+        return c
+
+    def goal(self, title):
+        rid = self.add(title, "--no-assistant")
+        self.pj("request", "result", str(rid), "--data",
+                json.dumps({"goal": {"title": title}}))
+        return rid
+
+    def file(self, sprint, slugs, *extra):
+        for slug in slugs:
+            self.ok(*self.P, "task", "add", slug, "Do " + slug, "--sprint",
+                    sprint, "--label", "from-user", *extra)
+
+    def close(self, rid, sprint, *extra):
+        return self.run_pm("--json", *self.P, "request", "close", str(rid),
+                           "--status", "planned", "--sprint", sprint, *extra)
+
+    def goals(self):
+        return [g["id"] for g in self.pj("status")["goals_to_plan"]]
+
+
+class GoalPlanTakesOtherRequestsTasks(GoalCase):
+    """qa-bug-goal-plan-takes-other-requests-tasks: the default links only
+    the tasks tied to the request, never the sprint's other tasks."""
+
+    def test_two_goals_in_one_sprint(self):
+        a, b = self.goal("a"), self.goal("b")
+        self.ok(*self.P, "sprint", "add", "X")
+        self.file("X", ["a1", "a2"], "--request", str(a))
+        code, out, err = self.close(a, "X")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["plan"]["task_slugs"], ["a1", "a2"])
+        self.file("X", ["b1"], "--request", str(b))
+        # Filed after both requests, tied to neither: in no plan.
+        self.file("X", ["loose"])
+        code, out, err = self.close(b, "X")
+        self.assertEqual(code, 0, err)
+        v = json.loads(out)
+        self.assertEqual(v["plan"]["task_slugs"], ["b1"])
+        self.assertEqual(v["request"]["task_slugs"], ["b1"])
+        out = assistant.undo(self.conn(), "demo", b)
+        self.assertEqual([x["slug"] for x in out["removed"]], ["b1"])
+        left = sorted(t["slug"] for t in self.pj("task", "list")["tasks"])
+        self.assertEqual(left, ["a1", "a2", "loose", "old"])
+        va = self.pj("request", "show", str(a))
+        self.assertTrue(all(t["exists"] for t in va["plan"]["tasks"]))
+
+    def test_untied_tasks_refused_without_task(self):
+        rid = self.goal("g")
+        self.ok(*self.P, "sprint", "add", "X")
+        self.file("X", ["x1"])  # filed after the request, but not for it
+        code, out, err = self.close(rid, "X")
+        self.assertEqual(code, 2, out)
+        self.assertIn("no task in sprint X is tied to request #%d" % rid, err)
+        self.assertIn("--request %d" % rid, err)
+        self.assertIn("--task SLUG", err)
+        v = self.pj("request", "show", str(rid))
+        self.assertIsNone(v["plan"])
+        self.assertEqual(v["request"]["status"], "new")
+        self.assertIn(rid, self.goals())
+        # Named with --task: linked.
+        code, out, err = self.close(rid, "X", "--task", "x1")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["plan"]["task_slugs"], ["x1"])
+
+    def test_request_option_is_recorded_like_the_assistants(self):
+        rid = self.goal("g")
+        self.ok(*self.P, "task", "add", "t1", "T1", "--request", "#%d" % rid)
+        ev = [e for e in self.pj("task", "show", "t1")["events"]
+              if e["kind"] == "task_add"]
+        self.assertEqual(ev[0]["data"]["source"], "request:%d" % rid)
+        self.assertEqual(request_goal.filed_for(self.conn(), "demo", rid),
+                         ["t1"])
+        # An unknown or malformed request: refused, no task filed.
+        for bad, text in (("99", "no request 99"), ("x", "invalid request")):
+            code, out, err = self.run_pm(*self.P, "task", "add", "t2", "T2",
+                                         "--request", bad)
+            self.assertEqual(code, 2, out)
+            self.assertIn(text, err)
+        self.assertNotIn("t2", [t["slug"] for t in
+                                self.pj("task", "list")["tasks"]])
+
+    def test_assistant_filed_tasks_still_count(self):
+        rid = self.goal("g")
+        self.ok(*self.P, "sprint", "add", "X")
+        with mock.patch.dict(os.environ, {request_goal.ENV: "demo:%d" % rid}):
+            self.ok(*self.P, "task", "add", "f1", "F1", "--sprint", "X")
+        self.assertEqual(request_goal.default_tasks(
+            self.conn(), "demo", rs.get_request(self.conn(), "demo", rid),
+            "X"), ["f1"])
+
+    def test_plans_already_in_the_data_keep_loading(self):
+        # A plan recorded by the old default (the sprint's tasks filed since
+        # the request) keeps its stored task list.
+        rid = self.goal("g")
+        self.ok(*self.P, "sprint", "add", "X")
+        self.file("X", ["o1", "o2"])
+        c = self.conn()
+        rs.add_message(c, "demo", rid, json.dumps(
+            {"kind": "plan", "sprint": "X", "tasks": ["o1", "o2"],
+             "new_sprint": True, "status": "planned"}), author="pm",
+            via="close")
+        rs.update_request(c, "demo", rid, status="planned",
+                          task_slugs=["o1", "o2"], via="close")
+        v = self.pj("request", "show", str(rid))
+        self.assertEqual(v["plan"]["task_slugs"], ["o1", "o2"])
+        self.assertEqual(v["label"], "Planned as sprint X")
+        self.assertNotIn(rid, self.goals())
+
+
+if __name__ == "__main__":
+    unittest.main()
