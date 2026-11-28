@@ -31,15 +31,15 @@ import http.client
 from datetime import datetime, timezone
 from unittest import mock
 
-from pmtool import archive, cli, db, server
+from pmtool import archive, cli, db, plugin_trust, server
 from tests import batch_reads_fixture as fx
 from tests import board_files
 
 GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "batch_reads")
 NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
-AGENT_VARS = ("PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT",
-              "CODEX_THREAD_ID", "PM_WORKER_TASK", "PM_WORKER_RUN",
-              "PM_WORKER_MODEL")
+# Agent markers from their one source of truth, plus the worker variables.
+AGENT_VARS = plugin_trust.AGENT_ENVS + (
+    "PM_WORKER_TASK", "PM_WORKER_RUN", "PM_WORKER_MODEL")
 NODE = shutil.which("node")
 # Statements a read may take for 200 tasks: the brief's budget.
 BUDGET = 15
