@@ -31,7 +31,7 @@
 /* ------------------------------------------------------------ the popup */
 .views-pop { width: 300px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; box-sizing: border-box; padding: var(--space-1); gap: var(--space-1); font-size: var(--text-sm); }
 .views-head { font-size: var(--text-sm); font-weight: var(--weight-semibold); margin: 0; padding: var(--space-1-5) var(--space-2) var(--space-1); }
-.views-sub { font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); }
+.views-sub { font-size: var(--text-xs); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); }
 .views-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
 .views-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .views-item { flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-1-5); text-align: left; border: 0; background: none; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); min-height: 32px; min-width: 0; color: inherit; font: inherit; }

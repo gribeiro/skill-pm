@@ -19,7 +19,7 @@
 .label-chip[data-tone="3"] { color: var(--p1); background: var(--card); border-color: color-mix(in srgb, var(--p1) 45%, transparent); }
 /* "+2": the labels a card has no room for, as a neutral count. */
 /* contrast: muted on lane text: the "+N" label count */
-.meta .label-more { display: inline-flex; align-items: center; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 16px; color: var(--muted); background: var(--lane); border-radius: var(--radius-pill); padding: var(--border-width) var(--space-1-5); }
+.meta .label-more { display: inline-flex; align-items: center; font-family: var(--font-figures); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 16px; color: var(--muted); background: var(--lane); border-radius: var(--radius-pill); padding: var(--border-width) var(--space-1-5); }
 .label-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .label-list .label-chip { display: inline-flex; align-items: center; gap: var(--space-0); font-size: var(--text-xs); line-height: var(--leading); padding: 0 0 0 var(--space-2); overflow: visible; }
 .label-list .label-chip.muted { padding: 0; }

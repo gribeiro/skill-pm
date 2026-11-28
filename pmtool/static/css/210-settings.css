@@ -44,7 +44,7 @@ html.view-settings .new-task-fab { display: none !important; }
 .settings-nav a { display: flex; align-items: center; min-height: 32px; padding: var(--space-1) var(--space-3); border-radius: var(--radius); color: var(--fg); font-size: var(--text-sm); text-decoration: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .settings-nav a:hover { background: var(--lane); }
 .settings-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--weight-semibold); }
-.settings-section { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); padding: var(--space-4) var(--space-5) var(--space-5); min-width: 0; }
+.settings-section { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-4) var(--space-5) var(--space-5); min-width: 0; }
 .settings-section-title { margin: 0 0 var(--space-1); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); width: fit-content; }
 .settings-section-title:focus { outline: none; }
 .settings-section-title:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }

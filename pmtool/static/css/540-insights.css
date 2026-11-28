@@ -65,17 +65,17 @@ html.view-insights .new-task-fab { display: none !important; }
 
 /* The KPI row: four numbers with their n. */
 .ins-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-4) 0 0; }
-.ins-kpi { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); padding: var(--space-3) var(--space-4); min-width: 0; }
+.ins-kpi { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-3) var(--space-4); min-width: 0; }
 .ins-kpi dt { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
 .ins-kpi dd { margin: 0; }
-.ins-kpi-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-2xl); font-weight: var(--weight-semibold); color: var(--fg); line-height: var(--leading-tight); margin-top: var(--space-1) !important; }
+.ins-kpi-value { font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-2xl); font-weight: var(--weight-semibold); color: var(--fg); line-height: var(--leading-tight); margin-top: var(--space-1) !important; }
 .ins-kpi-sub { font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
 
 /* The panels: two columns from 1024 px, one below. */
 .ins-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
-.ins-panel { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); padding: var(--space-3) var(--space-4); min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ins-panel { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-3) var(--space-4); min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .ins-panel[data-chart="breakdown"] { grid-column: 1 / -1; }
-.ins-title { margin: 0; font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); }
+.ins-title { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); }
 .ins-title:focus { outline: none; }
 .ins-finding { margin: 0; font-size: var(--text-md); color: var(--fg); text-wrap: pretty; }
 .ins-note { margin: 0; font-size: var(--text-xs); color: var(--muted); text-wrap: pretty; }
@@ -91,7 +91,7 @@ html.view-insights .new-task-fab { display: none !important; }
 .ins-table th, .ins-table td { padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--line); text-align: left; vertical-align: baseline; }
 .ins-table thead th { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); white-space: nowrap; }
 .ins-table tbody th { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.ins-table .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-xs); white-space: nowrap; }
+.ins-table .num { text-align: right; font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-xs); white-space: nowrap; }
 .ins-breakdown tbody th { white-space: nowrap; overflow-wrap: normal; }
 .ins-barcell { min-width: 9rem; }
 .ins-barcell > span:last-child { display: inline-block; min-width: 4.5rem; }
@@ -103,10 +103,10 @@ html.view-insights .new-task-fab { display: none !important; }
 /* Few values: the numbers themselves. */
 .ins-numbers { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-sm); }
 .ins-numbers dt { color: var(--muted); }
-.ins-numbers dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.ins-numbers dd { margin: 0; font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-xs); overflow-wrap: anywhere; }
 
 /* The SVG figures. */
-.ins-svg { display: block; overflow: visible; font-family: var(--font-mono); font-size: var(--text-2xs); }
+.ins-svg { display: block; overflow: visible; font-family: var(--font-figures); font-size: var(--text-2xs); }
 .ins-svg .axis text { fill: var(--muted); }
 .ins-svg .axis .n { font-size: var(--text-3xs); }
 .ins-svg .grid { stroke: var(--line); stroke-width: 1; }
