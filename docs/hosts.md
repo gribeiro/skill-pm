@@ -138,6 +138,10 @@ replaced holder) only on a win.
   So today's `/pm` needs no new step: the first PM-only command of the
   only session claims the role. The skill's orient step runs `pm pm claim`
   explicitly, so the choice is made, and refused, up front.
+- **No project yet.** In a repo whose project doesn't exist yet, `pm pm
+  claim` answers `won: null`, `how: "no-project"` with exit 0 ("no project
+  P yet: nothing to claim; claim again after `pm project set`"), so the
+  orient step needs no special case; the skill claims after creating it.
 - **Demotion is visible.** The demoted session's row gets `demoted_at`;
   its next `pm` command, whatever it is, prints "this session is no longer
   the PM of P: <who> took the role at <time> (<why>)" on stderr, once, and

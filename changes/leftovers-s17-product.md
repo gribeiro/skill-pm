@@ -1,0 +1,1 @@
+- `pm pm claim` before the project exists answers `won: null`, `how: "no-project"` with exit 0 instead of exit 2 "unknown project"; the skill's orient step lost its special case.

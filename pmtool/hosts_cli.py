@@ -1,7 +1,7 @@
 """``pm host list`` and ``pm pm claim|status|release|set``: the connected
 host sessions and the PM role (``pmtool/hosts.py``, ``docs/hosts.md``)."""
 
-from pmtool import cli, hosts
+from pmtool import cli, db, hosts
 
 
 def _role_text(st):
@@ -41,8 +41,18 @@ def cmd_pm_status(ctx, args):
 
 
 def cmd_pm_claim(ctx, args):
-    ctx.require_project()
     actor = hosts.detect()
+    if actor["role"] != "user" and \
+            db.get_project(ctx.conn, ctx.project) is None:
+        # A new repo: there is nothing to be the PM of yet. Not an error,
+        # so the skill's orient step reads it like any other answer; the
+        # claim after `pm project set` (or the first PM-only command)
+        # makes it.
+        return ({"won": None, "how": "no-project", "project": ctx.project,
+                 "pm": None, "replaced": None, "reason": None},
+                "no project %s yet: nothing to claim; claim again after "
+                "`pm project set`" % ctx.project)
+    ctx.require_project()
     if actor["role"] == "user":
         raise cli.PMError(
             "the PM role belongs to an agent session: run `pm pm claim` "
