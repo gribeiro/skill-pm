@@ -714,11 +714,11 @@ def cmd_merge_many(ctx, args):
     if args.prepare:
         with merge_lock(ctx.project, (), wait=wait, branches=branches):
             return _prepare(ctx, args, root, base, tasks)
+    from pmtool import board_refresh  # before the merge (its docstring)
     with merge_lock(ctx.project, [base], wait=wait, branches=branches):
         data, text = _batch(ctx, args, root, base, tasks)
     if not data["merged"]:
         return data, text
-    from pmtool import board_refresh
     lines = [text]
     board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
