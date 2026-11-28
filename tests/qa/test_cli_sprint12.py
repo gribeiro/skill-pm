@@ -6,7 +6,8 @@ change seen from the CLI.
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and throwaway git repos (the
 ``S9Case`` / ``S10Case`` fixtures); nothing touches the real database
-(~/.claude/pm/pm.db), the real HOME or the live board on port 8765 (servers
+(~/.servicepm/pm.db; the old ~/.claude/pm/pm.db is frozen, and the guards
+refuse both), the real HOME or the live board on port 8765 (servers
 are ``pm serve --port 0`` or ``pm serve --ensure --port 0`` under the temp
 ``PM_HOME``; merges that should not see a server pass ``--no-serve``).
 Board JS (sprint.js, feed.js) runs in Node on real API data. Product test

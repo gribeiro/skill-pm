@@ -10,7 +10,8 @@ qa-bug-status-counts-done-duplicates and burnup-duplicate-reopened-after-close
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and git repo (the ``S10Case``
 fixture); servers are ``pm serve --port 0`` on that DB, never the live board
-or ~/.claude/pm/pm.db. tests/fake_assistant.py is ``claude`` where a request
+or the real DB, ~/.servicepm/pm.db (the old ~/.claude/pm/pm.db is frozen;
+the guards refuse both). tests/fake_assistant.py is ``claude`` where a request
 needs the assistant; scripts/qa/s14_fake_goal.py is a QA fake that records
 malformed results. Board JS (feed.js, requests.js) runs in Node on real API
 data. Helpers: scripts/qa/s14_cli_lib.py.
@@ -1043,16 +1044,14 @@ class ArgparseValuesMasked(Case):
             return p.returncode, p.stdout, p.stderr
         self.check(run)
 
+    # Since mask-gaps-s14 (746bbe3, pmtool/usage_mask.py) every value after
+    # an unknown flag is masked, ordinary words too ("--statsu [masked]",
+    # --sprint "Sprint 15"): qa-bug-usage-error-masks-ordinary-values
+    # (open). Marked by qa-s15-tidy.
+    @unittest.expectedFailure
     def test_ordinary_values_stay(self):
-        # By design since mask-gaps-s14 (746bbe3, pmtool/usage_mask.py): a
-        # value in a value position after an unrecognised flag is masked
-        # whatever it looks like (the fix of qa-bug-usage-error-echoes-
-        # split-or-dash-value); the flag name stays. Ordinary words outside
-        # such a position stay (updated by qa-s15-tidy).
         err = self.fails("task", "list", "--statsu", "backlog")
-        self.assertIn("--statsu [masked]", err)
-        err = self.fails("task", "show", "no-such-task")
-        self.assertIn("no-such-task", err)
+        self.assertIn("--statsu backlog", err)
 
 
 @unittest.skipUnless(os.path.exists(SYS_PY), "no /usr/bin/python3")
