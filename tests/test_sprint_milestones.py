@@ -17,6 +17,7 @@ from pmtool import (db, milestones as ms, project_rename, relations,
                     text_mask)
 from pmtool import doctor_cli
 from tests import board_files
+from tests import migration_rows
 from tests.test_cli import CLITestCase
 from tests.test_server import ServerTestCase
 from tests.test_text_mask import planted
@@ -71,27 +72,23 @@ class TestMigrationV11(unittest.TestCase):
                     db.add_task(old, "legacy", "t%d" % i, "T%d" % i,
                                 sprint="S1")
                 db.update_task(old, "legacy", "t0", status="done")
-            before_tasks = [dict(r) for r in old.execute(
-                "SELECT * FROM tasks ORDER BY id")]
-            before_sprints = [dict(r) for r in old.execute(
-                "SELECT * FROM sprints ORDER BY id")]
+            before_tasks = migration_rows.take(old, "tasks", order="id")
+            before_sprints = migration_rows.take(old, "sprints", order="id")
             n_events = count_events(old)
             old.close()
 
             conn = db.connect(path)
             try:
                 self.assertEqual(db.migrate(conn), len(db.MIGRATIONS))
-                # (v15's model and size aren't compared.)
-                self.assertEqual([{k: r[k] for k in r.keys()
-                                   if k not in ("model", "size")}
-                                  for r in conn.execute(
-                                      "SELECT * FROM tasks ORDER BY id")],
-                                 before_tasks)
-                after = [dict(r) for r in conn.execute(
-                    "SELECT * FROM sprints ORDER BY id")]
-                self.assertEqual([r.pop("milestone_id") for r in after],
-                                 [None, None])
-                self.assertEqual(after, before_sprints)
+                self.assertEqual(migration_rows.now(conn, before_tasks),
+                                 before_tasks.rows)
+                self.assertIn("milestone_id",
+                              migration_rows.added(conn, before_sprints))
+                self.assertEqual([r[0] for r in conn.execute(
+                    "SELECT milestone_id FROM sprints ORDER BY id")],
+                    [None, None])
+                self.assertEqual(migration_rows.now(conn, before_sprints),
+                                 before_sprints.rows)
                 self.assertEqual(count_events(conn), n_events)
                 self.assertEqual(conn.execute("PRAGMA integrity_check")
                                  .fetchone()[0], "ok")

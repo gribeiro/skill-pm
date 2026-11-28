@@ -34,6 +34,7 @@ from unittest import mock
 from pmtool import archive, cli, db, plugin_trust, server
 from tests import batch_reads_fixture as fx
 from tests import board_files
+from tests import migration_rows
 
 GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "batch_reads")
 NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
@@ -419,21 +420,16 @@ class TestMigration13(BoardCase):
             db.upsert_project(old, "legacy", goal="g")
             db.add_task(old, "legacy", "t1", "Task one", detail="d")
             db.update_task(old, "legacy", "t1", status="done")
-        # The columns v12 had (a later step may add columns: v15 does).
-        cols = {t: [r[1] for r in old.execute("PRAGMA table_info(%s)" % t)]
-                for t in ("projects", "tasks", "events")}
-        before = {t: [tuple(r) for r in old.execute(
-            "SELECT %s FROM %s ORDER BY rowid" % (", ".join(cols[t]), t))]
-            for t in cols}
+        before = [migration_rows.take(old, t)
+                  for t in ("projects", "tasks", "events")]
         old.close()
         conn = db.connect(path)
         try:
             self.assertEqual(conn.execute("PRAGMA user_version")
                              .fetchone()[0], len(db.MIGRATIONS))
-            for t, rows in before.items():
-                self.assertEqual([tuple(r) for r in conn.execute(
-                    "SELECT %s FROM %s ORDER BY rowid"
-                    % (", ".join(cols[t]), t))], rows, t)
+            for snap in before:
+                self.assertEqual(migration_rows.now(conn, snap), snap.rows,
+                                 snap.table)
             self.assertEqual(conn.execute(
                 "SELECT sql FROM sqlite_master WHERE name = "
                 "'idx_events_kind'").fetchone()[0],

@@ -13,6 +13,7 @@ from unittest import mock
 
 from pmtool import comments, db, project_rename, triage
 from tests import board_files
+from tests import migration_rows
 from tests.test_cli import CLITestCase
 from tests.test_server import ServerTestCase
 
@@ -55,21 +56,15 @@ class TestMigrationV9(unittest.TestCase):
                 # db.delete_task works on a v8 DB (no triage table yet).
                 db.delete_task(old, "legacy", "t39")
             events = old.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-            before = [dict(r) for r in old.execute(
-                "SELECT * FROM tasks ORDER BY id")]
+            before = migration_rows.take(old, "tasks", order="id")
             old.close()
 
             conn = db.connect(path)
             try:
                 self.assertEqual(conn.execute("PRAGMA user_version")
                                  .fetchone()[0], len(db.MIGRATIONS))
-                # Columns added after v9 (v10: rank, v15: model, size)
-                # aren't compared.
-                self.assertEqual([{k: r[k] for k in r.keys()
-                                   if k not in ("rank", "model", "size")}
-                                  for r in conn.execute(
-                                      "SELECT * FROM tasks ORDER BY id")],
-                                 before)
+                self.assertEqual(migration_rows.now(conn, before),
+                                 before.rows)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM events")
                                  .fetchone()[0], events)
                 self.assertEqual(conn.execute("PRAGMA foreign_key_check")
