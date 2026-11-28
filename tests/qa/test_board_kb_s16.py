@@ -6,7 +6,9 @@ seed in a temp PM_DB/PM_HOME, an in-process server on a free port, never
 8765) plus knowledge base entries written with pmtool.kb, some carrying
 HTML/script payloads in every field. One Chrome for the whole module, killed
 on exit (process group, finally and atexit). Screenshots go to
-docs/qa/shots/sprint-15/kb/.
+<tmp>/pm-qa-s16-kb/shots unless QA_SHOTS_DIR is set; the committed set is
+in docs/qa/shots/sprint-15/kb/ (QA_SHOTS_DIR=docs/qa/shots/sprint-15/kb to
+re-write it).
 
 Skipped when Chrome isn't found. Open bugs are ``expectedFailure`` and
 name their task. Report: docs/qa/sprint-15/kb.md.

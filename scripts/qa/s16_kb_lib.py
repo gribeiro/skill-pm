@@ -41,7 +41,10 @@ for _p in (ROOT, os.path.join(ROOT, "scripts"), HERE):
 PM = os.path.join(ROOT, "bin", "pm")
 PROJECT = "demo"
 LIVE_PORT = "8765"
-SHOTS = os.path.join(ROOT, "docs", "qa", "shots", "sprint-15", "kb")
+# Screenshots: a temp dir unless QA_SHOTS_DIR is set (the committed set is
+# docs/qa/shots/sprint-15/kb/: run with QA_SHOTS_DIR pointing there).
+SHOTS = os.environ.get("QA_SHOTS_DIR") or os.path.join(
+    tempfile.gettempdir(), "pm-qa-s16-kb", "shots")
 
 _REAL_HOME = os.path.realpath(os.path.expanduser("~"))
 REAL_STORES = tuple(os.path.realpath(os.path.join(_REAL_HOME, p))
