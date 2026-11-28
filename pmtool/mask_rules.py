@@ -337,16 +337,50 @@ def meta_name(after):
     return any(w.lower() in META_WORDS for w in _AFTER_WORD.findall(after))
 
 
+# Words written together (MinLength12Chars, OneHour3600s, FirstPet2Name,
+# HTTPServer2Config): 2 to 6 parts, each a word (capitalised or lower
+# case, 2+ letters, a vowel, no 5 consonants in a row), a number with a
+# short unit (3600s) or one upper-case abbreviation of 2 to 5 letters;
+# at most two numbers; it starts with a letter.
+_WORD_PART = re.compile(r"[A-Z][a-z]+|[a-z]+|[A-Z]+(?![a-z])|"
+                        r"[0-9]+[a-z]{0,2}(?![a-z])")
+_VOWEL = re.compile(r"[aeiouy]")
+_CONSONANTS = re.compile(r"[^aeiouy]{5}")
+
+
+def word_value(v):
+    """Is ``v`` ordinary words run together (``MinLength12Chars``) rather
+    than a generated value? Letters and digits only, 8 to 40 characters,
+    in the parts above. A generated value of letters and digits reads so
+    about 1 time in 400 at 16 characters and 1 in 30,000 at 24 (it is
+    kept only after a name that describes a secret)."""
+    if not 8 <= len(v) <= 40 or not v[0].isalpha():
+        return False
+    parts = _WORD_PART.findall(v)
+    if sum(map(len, parts)) != len(v) or not 2 <= len(parts) <= 6:
+        return False
+    caps = [p for p in parts if p.isupper()]
+    numbers = sum(p[0].isdigit() for p in parts)
+    words = [p.lower() for p in parts if p[0].isalpha() and not p.isupper()]
+    if len(caps) > 1 or any(len(p) > 5 for p in caps) or numbers > 2 or \
+            len(words) < 2:
+        return False
+    return all(len(w) >= 2 and _VOWEL.search(w) and
+               not _CONSONANTS.search(w) for w in words)
+
+
 def assigned_secret(after, value):
     """Is ``value``, assigned to a secret-like name whose words after the
     secret word are ``after``, a secret? A random-looking value
-    (:func:`random_value`), unless it is a hex string (a SHA, a hash) or a
-    UUID and the name describes the secret (:func:`meta_name`):
-    ``password: Q7x...`` and ``api_key: <uuid>`` are, ``secret_id: <uuid>``
-    and ``fix token-refresh: <sha>`` are not."""
+    (:func:`random_value`), unless the name describes the secret
+    (:func:`meta_name`) and the value is a hex string (a SHA, a hash), a
+    UUID or words run together (:func:`word_value`): ``password: Q7x...``
+    and ``api_key: <uuid>`` are, ``secret_id: <uuid>``, ``fix
+    token-refresh: <sha>`` and ``passwordPolicy: MinLength12Chars`` are
+    not."""
     if not random_value(value):
         return False
-    if _HEX.fullmatch(value) or _UUID.fullmatch(value):
+    if _HEX.fullmatch(value) or _UUID.fullmatch(value) or word_value(value):
         return not meta_name(after)
     return True
 

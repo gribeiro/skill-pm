@@ -10,7 +10,7 @@ import sqlite3
 import unittest
 from unittest import mock
 
-from pmtool import text_mask
+from pmtool import mask_rules, text_mask
 from tests.test_cli import CLITestCase
 from tests.test_mask_gaps import B64, MASKERS, UPPER, rand
 
@@ -246,6 +246,51 @@ class JoinedKeys(AgentPm):
         for text in ("asia_pacific_rollout_2026", "ASIAPACIFICROLLOUT2026",
                      "skill_sk-list-of-things", "risk-sk-analysis"):
             self.assertEqual(text_mask.mask_text(text), text)
+
+
+# ---------------------------------------- qa-bug-overmask-word-value-...
+
+class MetaNameWordValues(AgentPm):
+    """qa-bug-overmask-word-value-after-meta-name: words run together
+    after a name that describes the secret are kept; after a name that
+    holds one, masked."""
+
+    KEEP = (PW + "Policy: MinLength12Chars", TOK + "Lifetime: OneHour3600s",
+            PW + "Hint: FirstPet2Name", PW + "_policy: MinLength12Chars",
+            SEC + "Rotation: RotateEvery90Days",
+            TOK + "Type: AccessToken2Bearer")
+
+    def test_kept(self):
+        for text in self.KEEP:
+            # (task text only: the transcript masker's own YAML rule masks
+            # any value after such a name, as it always has)
+            self.assertEqual(text_mask.mask_text(text), text)
+
+    def test_through_pm(self):
+        text = "\n".join(self.KEEP)
+        self.ok(*self.P, "task", "add", "keep", "x", "--detail", text)
+        self.assertEqual(self.j(*self.P, "task", "show", "keep")["detail"],
+                         text)
+
+    def test_secret_names_still_mask(self):
+        for text in (PW + ": MinLength12Chars", TOK + ": OneHour3600s"):
+            self.assertEqual(text_mask.mask_text(text).split(": ")[1],
+                             "[masked]")
+        # a generated value after a meta name is still masked
+        v = rand("s14-meta-random", 24)
+        self.assertNotIn(v, text_mask.mask_text(PW + "Policy: " + v))
+
+    def test_word_value(self):
+        for v in ("MinLength12Chars", "OneHour3600s", "FirstPet2Name",
+                  "HTTPServer2Config"):
+            self.assertTrue(mask_rules.word_value(v), v)
+        # generated values rarely read as words (the docstring's rates)
+        for n, most in ((16, 40), (24, 2)):
+            kept = sum(mask_rules.word_value(rand("s14-wv-%d" % i, n))
+                       for i in range(4000))
+            self.assertLessEqual(kept, most, n)
+        for v in ("Q7" + rand("s14-wv-sym", 20, B64), "abc!Def2Ghi3"):
+            self.assertFalse(mask_rules.word_value(v), v)
 
 
 if __name__ == "__main__":
