@@ -15,7 +15,7 @@
   {"fingerprint": [7450, 1161954301], "module": "pmtool.project_rename_cli", "tops": [], "touches": ["project"]},
   {"fingerprint": [4625, 268538184], "module": "pmtool.qa_cli", "tops": [["qa", "QA at sprint end (pm project set --qa)"]], "touches": ["qa"]},
   {"fingerprint": [2978, 1006146359], "module": "pmtool.relation_cli", "tops": [], "touches": ["task"]},
-  {"fingerprint": [14384, 1060336024], "module": "pmtool.request_cli", "tops": [["request", "requests from the user to the PM (Ask the PM)"]], "touches": ["request"]},
+  {"fingerprint": [14689, 2749444593], "module": "pmtool.request_cli", "tops": [["request", "requests from the user to the PM (Ask the PM)"]], "touches": ["request"]},
   {"fingerprint": [14692, 2577285261], "module": "pmtool.roadmap_cli", "tops": [["roadmap", "the roadmap: your vision, the product owner's proposed sprint goals, and what you approved"]], "touches": ["roadmap"]},
   {"fingerprint": [9455, 3831815165], "module": "pmtool.route_cli", "tops": [["route", "which model a task runs on and why; edit the routing rules (pm route rule ...)"]], "touches": ["route"]},
   {"fingerprint": [10537, 1067230544], "module": "pmtool.runs_cli", "tops": [["run", "record worker runs"]], "touches": ["run"]},

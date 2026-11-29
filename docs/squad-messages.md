@@ -479,7 +479,13 @@ launched (its launch prompt will carry the messages: 12.3) or its lead is
 running (12.1 and 12.4 reach it); otherwise it starts `pm squad wake NAME`
 detached (its own session, output appended to
 `<state>/squads/<project>/<name>-wake.log`), so the write returns at once,
-and it works at 3 am with no PM session and no terminal open.
+and it works at 3 am with no PM session and no terminal open. The wake is
+started as `python3 <checkout>/bin/pm --repo REPO -p PROJECT squad wake
+NAME --json`: never from the cwd, and not through `pm` on `PATH`. `REPO`
+is the folder of the lead's last run when it is still there, else the
+writer's own checkout of the project, else the project's main checkout
+found from its events (`squad_reach.wake_repo()`). Before it starts, it
+records the wake as pending (12.8).
 
 **`pm squad wake NAME [--after-run EXIT_FILE]`** (you, the PM, or the
 squad's own lead; refused for anyone else; `--json`): resumes a stopped
@@ -498,6 +504,16 @@ New messages in your squad's thread woke you up: you had stopped. Read them and 
 
 <the usual resume message: pm recover --squad NAME and the foreground rule, or the cut-off message when tasks are in progress>
 ```
+
+**The lead's folder.** `claude --resume` finds a session only from the
+folder it ran in, and a lead must not carry on in another checkout. So
+when the folder of the lead's last run is gone (a removed worktree) or was
+never recorded, `pm squad wake` starts nothing and the thread gets a
+notice: `The lead could not be woken: the folder its last run worked in,
+PATH, is gone (a removed worktree?), and its session can only be resumed
+from there. Message #3 is still unread for it; pm squad launch NAME, run in
+the squad's checkout, starts a new lead with them in its first prompt (or
+recreate that folder and run pm squad wake NAME).`
 
 Output: `{squad, woken, state, why, run?, messages?: [first, upto]}`;
 `state` is the lead state below, `why` says why nothing was started
@@ -519,14 +535,17 @@ so what you wrote before the first launch isn't lost either.
 | A message arrives while a wake is starting the lead | Not in that prompt (built under the claim before it), so it stays unread: 12.1 or the after-run wake. Never twice: the mark moves only up to the prompt's `upto`. |
 | The lead was stopped on purpose (`pm squad stop`, a signal) | The after-run wake does nothing (the exit record lists the signals). A new message wakes it. |
 | A resumed lead that never really started (the session can't be resumed, `claude` exits at once) | The after-run wake sees no assistant turn in the log since that run began: the messages of its prompt are given back (the lead's mark goes back to just before them, `squad_messages.give_back()`, the one exception to "a mark never moves back") and the thread gets an `unreachable` notice. It doesn't retry by itself (that could loop); the next message, or `pm squad wake NAME`, tries again with all of them. |
-| The lead can't be resumed at all (no `claude`, `ps` failing, the resume refused) | Nothing is marked read and the thread gets a notice: `The lead could not be woken: <why>`. |
+| The lead can't be resumed at all (no `claude`, `ps` failing, the resume refused, its folder gone, any error while starting it) | Nothing is marked read and the thread gets a notice: `The lead could not be woken: <why>`. |
+| The detached `pm squad wake` never gets to say anything (it can't be spawned, `pm` exits at startup, it is killed) | 12.8: the thread still gets one notice. |
 
 ### 12.5 New fields of the thread (`pm squad thread --json`, `GET .../messages`)
 
 - `lead`: the lead's state now, one of `none` (never launched), `running`,
-  `waking` (a launch or wake holds the squad's launch claim), `stopped`,
-  `unreachable` (the last wake failed and no lead was started since).
-  Read only: a `GET` marks nothing and changes nothing.
+  `waking` (a launch or wake holds the squad's launch claim, or a wake
+  `kick()` started hasn't reported yet: 12.8), `stopped`, `unreachable`
+  (the last wake failed and no lead was started since).
+  A `GET` marks nothing; the one thing it may write is the failure of a
+  wake that died without a word (12.8), once.
 - `notices`: system lines for the thread, oldest first, from the
   `squad_wake` events of this squad (not messages: no author, no read
   mark, not counted in `total` or `unread`):
@@ -541,9 +560,11 @@ so what you wrote before the first launch isn't lost either.
 
 ### 12.6 Event `squad_wake`
 
-`{squad, squad_id, ok, by: you|pm|lead|after-run, first, upto, why?,
-run?}`: a wake that started the lead (`ok: true`) or failed (`ok:
-false`, `why`). A wake that had nothing to do logs nothing. The squad's
+`{squad, squad_id, ok, by: you|pm|lead|after-run|kick, first, upto, why?,
+fix?, run?}`: a wake that started the lead (`ok: true`) or failed (`ok:
+false`, `why`; `fix`, when there is one, replaces "the next message tries
+again" in the notice). `by: kick` is a failure recorded for a detached
+wake that couldn't report it itself (12.8). A wake that had nothing to do logs nothing. The squad's
 `squad_resume` event is logged as for `pm squad resume`. Feed sentence in
 `pmtool/static/squad-wake-feed.js`.
 
@@ -563,3 +584,50 @@ false`, `why`). A wake that had nothing to do logs nothing. The squad's
   read). So `pm status`, `pm next`, `pm review`, `pm merge`, `pm run
   finish` lead with `squad web's lead wrote 2 message(s) you haven't
   read`, and `pm request wait` exits 0 with it, until the PM reads them.
+
+### 12.8 A wake that can't start is always said
+
+The rule: a wake that fails is said in the thread, once, in words you can
+act on. The detached `pm squad wake` reports its own failures (a
+`squad_wake` event with `ok: false`), but it can die before it gets that
+far. One mechanism covers all of those (`pmtool/squad_reach.py`, "pending"):
+
+1. `kick()` writes a pending row before it spawns anything: prefs scope
+   `project`, key `launch.wake.<name>` (pm's internal keys, hidden from
+   `pm prefs list`; no migration), `{token, t, started, host, pid, first,
+   upto, event, log, offset, log_error?}`; `event` is the newest event id
+   then. The token goes to the child in `PM_WAKE_TOKEN`; the child takes it
+   out of its environment, so the lead never inherits it.
+2. A child that finishes `pm squad wake` normally (it woke the lead,
+   logged its failure, or had nothing to do) deletes the row, if the token
+   is still its own. A child that raised or never started leaves it.
+3. Every reader of the thread (`pm squad thread`, `GET .../messages`, the
+   POSTs, the next `kick()`) runs `settle()`: a row older than
+   `WAKE_GRACE_S` (10 s) whose waker is gone (its pid exited, never
+   recorded, or reused by something that isn't `pm squad wake`), or that
+   has been running for more than `WAKE_MAX_S` (10 minutes), and with no
+   `squad_wake`, `squad_launch` or `squad_resume` of the squad since
+   `event`, becomes a `squad_wake` failure (`by: kick`). The row is dropped
+   and the event logged in one write transaction, by whoever still finds
+   the row: one notice, however many readers. Nothing is said when the
+   lead is running by then or its messages were read meanwhile.
+4. While the row is there and nothing was reported, `lead` is `waking`.
+
+| How it dies | What the thread says |
+| --- | --- |
+| The child can't be spawned (`python3` or `bin/pm` missing, no processes left) | `kick()` records it at once and returns `unreachable`: `pm squad wake could not be started: No such file or directory: PATH`. `pm squad say` adds "its lead had stopped and could not be woken (pm squad thread NAME says why)". |
+| `pm` exits at startup (unknown project, a refusal of the real database, a database at a newer schema, an import error in a half-updated checkout) | `pm squad wake stopped before it reported (exit status 2): <pm's own error line from the wake log> (more in <log>)`. |
+| The child is killed | `pm squad wake stopped before it reported (signal 9) and wrote nothing (it may have been killed); its log is <log>` (the exit status is known when the writer was the board, which is the child's parent). |
+| The child hangs | After 10 minutes: `pm squad wake (pid N) has been running for more than 10 minutes without reporting; it was left alone; its log is <log>`. |
+| The wake log can't be written | The child starts anyway with its output discarded; if it then dies: `...; its output could not be written to <log>: <why>`. |
+| The lead's folder is gone | Not a startup death: `--repo` is explicit, so `pm` starts and `wake()` says so (12.2, "The lead's folder"). |
+| Any other error inside `wake()` (a git error, a database error) | Caught there and logged as its `why`. |
+
+The lead's allow list has `Bash(pm *)` in both trust profiles, which
+covers `pm squad wake`. The after-run wake (12.4) is run by the lead's
+wrapper, not by the lead, and is not covered by this: a wrapper whose
+`pm squad wake --after-run` dies at startup leaves the messages unread and
+the lead `stopped`; the next message wakes it.
+
+Tests: `tests/test_squad_wake_never_silent.py` (with the fake lead; the
+Chrome checks show "Can't be reached" with the reason).

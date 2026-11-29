@@ -11,8 +11,9 @@ from pmtool.routes.core import require_project
        Insights findings (``findings.findings``, as ``pm insights --json``):
        {project, generated, window: {kind, sprints, since, label},
        questions: [{id, title, findings}], findings: [{id, kind, question,
-       sentence, severity, rank, score, evidence: {tasks, kb, triage,
-       requests, squads, sprints, counts}, action}], notes}; ``window`` is
+       sentence, claim, detail, severity, rank, score, evidence: {tasks, kb,
+       triage, requests, squads, sprints, counts, trail}, action,
+       followup}], notes: [{question, text}]}; ``window`` is
        ``sprint``, a number of sprints (default 3) or ``all``; a bad window:
        400, an unknown project: 404""")
 def get_findings(req):

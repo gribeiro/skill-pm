@@ -16,10 +16,22 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from pmtool import cli, db, findings, kb, squads
+from pmtool import (cli, db, findings, findings_followup, kb,
+                    requests_store, squads)
 from tests.test_server import ServerTestCase
 
 BASE = datetime(2026, 3, 2, 9, 0, tzinfo=timezone.utc)
+# The trail each kind draws (evidence.trail.kind).
+TRAILS = {"bug_area": "bugs", "came_back": "attempts",
+          "flaky_test": "sightings", "sent_back": "runs",
+          "rework_rate": "tasks", "stuck_task": "wait",
+          "stuck_request": "wait", "lead_stopped": "stops",
+          "sprint_time": "amount", "sprint_money": "amount",
+          "squad_time": "amount", "squad_money": "amount"}
+
+
+def texts(data):
+    return [n["text"] for n in data["notes"]]
 
 
 def ts(hours):
@@ -169,11 +181,22 @@ class Case(unittest.TestCase):
             self.assertIn(f["severity"], findings.SEVERITY)
             self.assertEqual(set(f["evidence"]), {
                 "tasks", "kb", "triage", "requests", "squads", "sprints",
-                "counts"})
+                "counts", "trail"})
+            self.assertIn(f["kind"], findings_followup.KINDS)
+            self.assertIn(f["evidence"]["trail"]["kind"], TRAILS[f["kind"]])
+            self.assertIn("followup", f)
             self.assertIn(f["action"]["kind"], ("file_task", "ask_pm"))
             self.assertTrue(f["sentence"][0].isupper(), f["sentence"])
             self.assertTrue(f["sentence"].endswith("."), f["sentence"])
             self.assertNotIn("  ", f["sentence"])
+            # The two halves, joined as the page will join them.
+            self.assertEqual(f["sentence"], f["claim"] + (
+                "; " + f["detail"] if f["detail"] else "."))
+            self.assertFalse(f["claim"].endswith((".", ";")), f["claim"])
+            self.assertTrue(not f["detail"] or f["detail"].endswith("."))
+        for n in data["notes"]:
+            self.assertEqual(set(n), {"question", "text"})
+            self.assertIn(n["question"], dict(findings.QUESTIONS))
 
     def normal_history(self, sprints=6):
         """Closed sprints S1..Sn (one day each), each with 6 tasks of one
@@ -245,7 +268,8 @@ class TestWhatGoesWrong(Case):
                          "QA found 3 bugs labelled security so far; "
                          "2 are still open: b1 and b3.")
         self.assertEqual(sec["severity"], "high")  # an open P0
-        self.assertEqual(sec["evidence"]["tasks"], ["b1", "b2", "b3"])
+        # Open first (the P0, then by priority), then the fixed ones.
+        self.assertEqual(sec["evidence"]["tasks"], ["b1", "b3", "b2"])
         self.assertEqual(sec["evidence"]["counts"],
                          {"bugs": 3, "open": 2, "p0": 1})
         self.assertEqual(sec["action"]["kind"], "file_task")
@@ -254,8 +278,9 @@ class TestWhatGoesWrong(Case):
         self.assertEqual(par["sentence"],
                          "QA found 2 bugs under the task masking so far; "
                          "1 is still open: b5.")
-        self.assertEqual(d["notes"][0], "1 QA bug has no label, parent task "
-                         "or related task to group it by area.")
+        self.assertEqual(d["notes"][0], {
+            "question": "wrong", "text": "1 QA bug has no label, parent "
+            "task or related task to group it by area."})
 
     def test_same_bugs_under_two_labels_are_one_finding(self):
         for i, slug in enumerate(("b1", "b2")):
@@ -311,7 +336,7 @@ class TestWhatGoesWrong(Case):
         with mock.patch.object(kb, "enabled", return_value=False):
             d = self.run_findings()
         self.assertEqual(self.kinds(d, "came_back"), [])
-        self.assertIn("The knowledge base is off", d["notes"][-1])
+        self.assertIn("The knowledge base is off", d["notes"][-1]["text"])
 
     def test_flaky_tests(self):
         t = findings.FLAKY_PREFIX
@@ -393,7 +418,7 @@ class TestWhatGoesWrong(Case):
         self.assertEqual(f["sentence"],
                          "In Sprint S7, 4 of 6 tasks needed more than one "
                          "worker run, against almost none in a usual "
-                         "sprint: now-0, now-1, now-2 and now-3.")
+                         "sprint; they were now-0, now-1, now-2 and now-3.")
         self.assertEqual(f["evidence"]["counts"]["history"], 6)
 
 
@@ -433,7 +458,7 @@ class TestWhereWorkGetsStuck(Case):
         self.assertEqual(d["findings"], [])
         self.assertIn("Too little history to say how long a task usually "
                       "stays in review: fewer than 5 finished stretches.",
-                      d["notes"])
+                      texts(d))
 
     def test_requests_waiting_on_the_pm(self):
         for i in range(6):
@@ -458,7 +483,7 @@ class TestWhereWorkGetsStuck(Case):
         d = self.run_findings(now=ts(100))
         self.assertEqual(d["findings"], [])
         self.assertTrue(any("request has waited too long" in n
-                            for n in d["notes"]), d["notes"])
+                            for n in texts(d)), d["notes"])
 
     def test_leads_that_stopped_early(self):
         self.f.sprint("S1", 0)
@@ -548,8 +573,10 @@ class TestWhatItCost(Case):
         self.f.task("huge", 30, sprint="S2", runs=[(30, 80, "ok", "")])
         d = self.run_findings(window="sprint", now=day(4))
         self.assertEqual(d["findings"], [])
-        self.assertIn("Too little history to compare time and money: fewer "
-                      "than 5 earlier sprints.", d["notes"])
+        self.assertIn({"question": "cost", "text": "Too little history to "
+                       "compare worker time and money in Sprint S2: fewer "
+                       "than 5 sprints before it recorded any worker time "
+                       "or cost."}, d["notes"])
 
 
 class TestWindows(Case):
@@ -581,7 +608,7 @@ class TestWindows(Case):
             self.f.task("new-%d" % i, 130 + i, labels=["qa", "bug", "y"])
         d = self.run_findings(window="sprint")
         self.assertEqual([f["evidence"]["tasks"] for f in
-                          self.kinds(d, "bug_area")], [["new-0", "new-1"]])
+                          self.kinds(d, "bug_area")], [["new-1", "new-0"]])
         self.assertEqual(len(self.kinds(self.run_findings(), "bug_area")), 2)
 
     def test_at_most_five_per_question(self):
@@ -636,7 +663,7 @@ class TestCliAndApiAgree(ServerTestCase):
         self.assertIn("Insights for alpha, all sprints", text)
         self.assertIn("What keeps going wrong\n1. QA found 3 bugs labelled "
                       "export", text)
-        self.assertIn("   tasks: bug-0, bug-1, bug-2", text)
+        self.assertIn("   tasks: bug-2, bug-1, bug-0", text)
         self.assertIn("   -> File a task: Look for one cause", text)
         self.assertEqual(self.get("/api/insights/findings?project=alpha"
                                   "&window=all"), json.loads(json.dumps(
@@ -660,6 +687,7 @@ class TestCliAndApiAgree(ServerTestCase):
         self.assertIn("sprints", self.get("/api/insights?project=alpha"))
 
 
+STATEMENTS = 22
 _LIT = re.compile(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b")
 
 
@@ -694,6 +722,18 @@ class TestFixedStatements(Case):
         for i in range(max(1, n // 10)):
             f.kb_entry("e%d" % i, "Entry %d" % i, [
                 (1, "a", "failed", None), (2, "b", "mixed", None)])
+            # Follow-ups: tasks filed from findings and requests asking
+            # about them, one in two answered.
+            insight = "bug_area:label:a%d" % (i % 3)
+            db.add_task(self.conn, name, "fu%03d" % i, "Follow-up",
+                        log_extra={"insight": insight})
+            rid = requests_store.add_request(self.conn, name, "Why?",
+                                             insight="came_back:e%d" % i)["id"]
+            if i % 2:
+                requests_store.add_message(self.conn, name, rid, "Because.",
+                                           author="pm")
+                requests_store.update_request(self.conn, name, rid,
+                                              reply="Because.")
 
     def statements(self, name):
         seen = []
@@ -713,7 +753,13 @@ class TestFixedStatements(Case):
         top = collections.Counter(" ".join(_LIT.sub("?", s).split())
                                   for s in b_seen).most_common(2)
         self.assertEqual(len(s_seen), len(b_seen), top)
-        self.assertLess(len(b_seen), 40)
+        # 20 for the findings, 2 for the follow-ups (findings_followup):
+        # a change here is a change to docs/insights.md "Staying fast".
+        self.assertEqual(len(b_seen), STATEMENTS, top)
+        for d in (small, big):
+            got = {f["followup"]["kind"] for f in d["findings"]
+                   if f["followup"]}
+            self.assertEqual(got, {"task", "request"}, d["findings"])
         # Both sizes have something to say in every question.
         for d in (small, big):
             self.assertEqual([q["id"] for q in d["questions"]],

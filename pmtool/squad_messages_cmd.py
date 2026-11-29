@@ -151,9 +151,9 @@ def _kick(ctx, name, by, data, text):
     if by == sm.LEAD:
         return data, text
     from pmtool import squad_reach
-    state = squad_reach.kick(ctx.conn, ctx.project, name)
+    state = squad_reach.kick(ctx.conn, ctx.project, name, repo=ctx.repo)
     data["lead"] = state
-    if state == "waking":
+    if state in ("waking", "unreachable"):
         data["thread"] = squad_reach.extend(ctx.conn, ctx.project,
                                             data["thread"])
     return data, text + squad_reach.kick_text(state, name)
