@@ -6,7 +6,9 @@ questions under Needs you) and GET /api/squads/<p>/<name>/delivery
 Chrome checks need PM_BROWSER_TESTS=1 (and Chrome) and drive the page with
 real key and mouse events; PM_SHOTS_DIR=<dir> keeps their screenshots."""
 import json
+import os
 import time
+import uuid
 import unittest
 from unittest import mock
 
@@ -92,6 +94,14 @@ class TestDeliveryApi(ServerTestCase):
             self.assertEqual(self.get(base)["lead"]["state"], "running")
         with mock.patch.object(squads, "lead_check", return_value=(False, True)):
             self.assertEqual(self.get(base)["lead"]["state"], "stopped")
+
+    def test_a_write_says_what_it_did_for_the_lead(self):
+        d = self.post("/api/squads/alpha/web/messages", {"body": "Do the nav first"}, 201)
+        self.assertEqual((d["lead"], d["thread"]["lead"]), ("none", "none"))
+        sm.ask(self.conn, "alpha", "web", QUESTION)
+        d = self.post("/api/squads/alpha/web/answers", {"answers": [{"selected": ["Drop"], "other": ""}]}, 201)
+        self.assertEqual(d["lead"], "none")
+        self.assertNotIn("lead", self.post("/api/squads/alpha/web/read", {}))
 
     def test_errors(self):
         self.assertEqual(self.request("GET", "/api/squads/alpha/nope/delivery")[0].status, 404)
@@ -264,36 +274,86 @@ class TestThreadInChrome(SquadThreadChrome):
         b.js("document.getElementById('sq-say').value = ''; sessionStorage.clear(), 1")
         self.close_sheet()
 
-    def test_5_lead_states(self):
+    def launched(self, name, status):
+        """Squad `name` as if its lead had been launched (a session id and
+        a pid that is no claude), back to never launched afterwards."""
+        squads.update_squad(self.conn(), PROJECT, name, lead_session=str(uuid.uuid4()), lead_pid=4242,
+                            status=status)
+        self.addCleanup(lambda: squads.update_squad(self.conn(), PROJECT, name, lead_session=None,
+                                                    lead_pid=None, status="idle"))
+
+    def test_5_lead_states_from_the_thread(self):
+        """The thread's own `lead` and `notices` (docs/squad-messages.md
+        12.5): running, stopped, a woken notice in its place."""
+        self.launched("web", "running")
         b = self.load("/squad/web")
         with mock.patch.object(squads, "lead_check", return_value=(True, True)):
+            self.assertEqual(self.thread_lead("web"), "running")
             self.click(".sq-crumb-btn")
             b.wait("document.getElementById('sq-lead').innerText.indexOf('Running') >= 0", 5)
             self.assertIn("The lead is running and reads new messages between tasks.", self.sheet_text())
             self.close_sheet()
-        # The lead's side's fields (docs/squad-messages.md 12.5): `lead`
-        # and `notices`, here added to the served thread.
-        b.js("window.__lead = 'stopped'; window.__notes = []; (() => { const f = window.fetch;"
-             " window.fetch = function (u, o) { return f(u, o).then(r => {"
-             " if (String(u).indexOf('/api/squads/demo/web/messages') < 0 || (o && o.method && o.method !== 'GET')) return r;"
-             " return r.json().then(j => { j.lead = window.__lead; j.notices = window.__notes;"
-             " return new Response(JSON.stringify(j), {status: r.status, headers: r.headers}); }); }); }; })(), 1")
-        self.click(".sq-crumb-btn")
-        b.wait("document.getElementById('sq-lead').innerText.indexOf('Stopped') >= 0", 5)
-        self.assertIn("The lead is stopped: your next message wakes it up to read the thread.", self.sheet_text())
-        self.close_sheet()
-        b.js("window.__lead = 'unreachable'; window.__notes = [{id: 99, after: 2, kind: 'wake_failed', created:"
-             " new Date().toISOString(), text: 'The lead could not be woken: the session is gone. Messages #1 to #2 are"
-             " still unread for it; the next message tries again (or pm squad wake web).'}], 1")
-        self.click(".sq-crumb-btn")
-        b.wait("document.getElementById('sq-lead').innerText.indexOf(\"Can't be reached\") >= 0", 5)
-        self.assertIn("The lead could not be woken: the session is gone.", b.js("document.getElementById('sq-lead').innerText"))
+        squads.update_squad(self.conn(), PROJECT, "web", status="stopped")
+        with mock.patch.object(squads, "lead_check", return_value=(False, True)):
+            c = self.conn()
+            last = sm.view(c, PROJECT, "web")["last_id"]
+            sq = squads.get_squad(c, PROJECT, "web")
+            db.log_event(c, PROJECT, "squad_wake", None, {"squad": "web", "squad_id": sq["id"], "ok": True, "by": "you",
+                                                          "first": last, "upto": last, "after": last})
+            self.assertEqual(self.thread_lead("web"), "stopped")
+            self.click(".sq-crumb-btn")
+            b.wait("document.getElementById('sq-lead').innerText.indexOf('Stopped') >= 0", 5)
+            self.assertIn("The lead is stopped: your next message wakes it up to read the thread.", self.sheet_text())
+            b.wait("!!document.querySelector('.sq-notice[data-kind=\"woken\"]')", 5)
+            self.assertEqual(b.js("document.querySelector('.sq-notice[data-kind=\"woken\"] .sq-notice-text')"
+                                  ".textContent"), "Woke the lead with message #%d." % last)
+            self.assertEqual(b.js("document.querySelector('.sq-notice').previousElementSibling.dataset.id"), str(last))
+            self.close_sheet()
+
+    def test_6_sending_wakes_a_stopped_lead_that_cant_be_reached(self):
+        """A board message to a stopped lead starts pm squad wake (the
+        POST's `lead` is "waking"); with no claude to resume (PM_CLAUDE_BIN
+        is a missing file, never a real claude), the wake fails and the
+        thread says the lead can't be reached, with its notice."""
+        import subprocess
+        from pmtool import squad_runtime
+        self.launched("core", "stopped")
+        # The lead's last run was in a git checkout, as a launched lead's
+        # is (pm squad wake resumes it there).
+        repo = os.path.join(self.b.tmp, "core-repo")
+        os.makedirs(repo, exist_ok=True)
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q",
+                        "--allow-empty", "-m", "init"], check=True)
+        squad_runtime.write_state(PROJECT, "core", {"cwd": repo})
+        self.addCleanup(squad_runtime.write_state, PROJECT, "core", {})
+        b = self.load("/squad/core")
+        missing = os.path.join(self.b.tmp, "no-claude-here")
+        with mock.patch.dict(os.environ, {"PM_CLAUDE_BIN": missing}):
+            self.click(".sq-crumb-btn")
+            b.wait("document.activeElement.id === 'sq-say'")
+            typed(b, "Wake up and read this.")
+            ctrl_enter(b)
+            b.wait("document.getElementById('announcer').textContent.indexOf('being woken up') >= 0", 5)
+            self.assertEqual(b.js("document.getElementById('announcer').textContent"),
+                             "Sent to squad core: its lead had stopped and is being woken up to read it")
+            b.wait("document.getElementById('sq-lead').innerText.indexOf(\"Can't be reached\") >= 0", 30)
         self.assertTrue(b.js("!!document.querySelector('#sq-lead .req-wait.is-alert')"))
-        # The notice sits after message 2, as a line, not a message.
-        self.assertEqual(b.js("document.querySelector('.sq-notice').previousElementSibling.dataset.id"), "2")
+        b.wait("!!document.querySelector('.sq-notice[data-kind=\"wake_failed\"]')", 5)
+        note = b.js("document.querySelector('.sq-notice[data-kind=\"wake_failed\"] .sq-notice-text').textContent")
+        self.assertTrue(note.startswith("The lead could not be woken: "), note)
+        self.assertIn("The lead could not be woken, so nobody has read your messages yet. Your next message tries "
+                      "again, or run pm squad wake core.", b.js("document.getElementById('sq-lead').innerText"))
+        self.assertIn("Waiting for the lead for less than a minute", self.sheet_text())
+        self.assertEqual([m["body"] for m in self.thread("core")["messages"]][-1], "Wake up and read this.")
         time.sleep(0.4)
         b.shot("thread-unreachable-1440")
         self.close_sheet()
+
+    def thread_lead(self, name):
+        from pmtool import squad_reach
+        c = self.conn()
+        return squad_reach.extend(c, PROJECT, sm.view(c, PROJECT, name))["lead"]
 
 
 class TestWidthsInChrome(SquadThreadChrome):

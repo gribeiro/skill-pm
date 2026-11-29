@@ -292,13 +292,21 @@ Writes return `{<what changed>, thread}` with the whole thread of section
 3 (`caller: "you"`). Errors are `{"error": "..."}`: 400 for bad values or a
 refused state change (with `field` where one is at fault), 404 for an
 unknown project or squad. There is no route for `ask` (it is the lead's)
-and the PM writes through `pm squad say`.
+and the PM writes through `pm squad say`. A message or answers also
+return `lead`: what the write did for the lead, `squad_reach.kick()`'s
+answer (section 12.2): `none` (never launched: its launch prompt carries
+it), `running` (it reads it between tasks), `waking` (a `pm squad wake`
+was started), `stopped` or `unreachable` (nothing was new for it), or
+`null` (the check failed; the message is stored). The thread's own `lead`
+(12.5) can still say `stopped` for a moment after `waking`, until the
+wake takes the squad's claim; the board shows "Waking up" until a notice
+or another state arrives (at most 90 s).
 
 | Route | Body | Returns |
 | --- | --- | --- |
 | `GET /api/squads/<project>/<name>/messages?after=&limit=` | | the thread; never marks it read |
-| `POST /api/squads/<project>/<name>/messages` | `{"body": "..."}` | 201 `{message, thread}` |
-| `POST /api/squads/<project>/<name>/answers` | `{"answers": [{"selected": ["Drop"], "other": ""}]}` | 201 `{message, thread}` |
+| `POST /api/squads/<project>/<name>/messages` | `{"body": "..."}` | 201 `{message, thread, lead}` |
+| `POST /api/squads/<project>/<name>/answers` | `{"answers": [{"selected": ["Drop"], "other": ""}]}` | 201 `{message, thread, lead}` |
 | `POST /api/squads/<project>/<name>/read` | `{}` or `{"upto": 5}` | `{reads, thread}` |
 | `GET /api/squad-messages/<project>` | | every squad in brief (section 3) |
 
@@ -409,18 +417,22 @@ p = squad_messages.for_prompt(conn, project, squad_name, mark=True)
   `POST .../messages` (which also closes it).
 - `unread.you` is the badge count for the user.
 - Built (squad-msg-board): `pmtool/static/squad-thread*.js`,
-  `css/810-squad-messages.css`, `tests/test_squad_msg_board.py`. It also
-  reads `GET /api/squads/<project>/<name>/delivery`
-  (`pmtool/routes/squad_delivery.py`): `read_at` (when each reader last
-  read the thread: `squad_reads.updated`, refreshed by every read) for
-  "The lead last checked 2 min ago", and the lead's process as the Squads
-  view sees it (`running`, `stopped`, `idle`) when the thread has no
-  `lead` field (the lead's side's field, section 12.5, wins when present). `notices` show as lines
-  between messages.
+  `css/810-squad-messages.css`, `tests/test_squad_msg_board.py`.
+  - The lead's state is the thread's `lead` (12.5: `none` shows as "Not
+    started", then "Running", "Waking up", "Stopped", "Can't be
+    reached"); after a write, the POST's `lead` (section 7). Its
+    `notices` (`woken`, `wake_failed`) are lines in the thread after the
+    message they follow (`after`). It refetches on `squad_message` and
+    `squad_wake` events, and every 10 s while open (marks log no event).
+  - `GET /api/squads/<project>/<name>/delivery`
+    (`pmtool/routes/squad_delivery.py`) gives `read_at` (when each reader
+    last read the thread: `squad_reads.updated`, refreshed by every read)
+    for "The lead last checked 2 min ago", and the lead's process as the
+    Squads view sees it (`running`, `stopped`, `idle`), used only when a
+    thread has no `lead` field.
 
 ## 11. Not done here
 
-- No board UI (squad-msg-board).
 - No editing or deleting of messages, and no way for the lead to withdraw
   an open question (it says so in words; your next message closes it).
 - Archiving a squad (and so keeping its thread) is a later task; removing

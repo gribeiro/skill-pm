@@ -89,19 +89,30 @@ function since(iso, now) {
 // (the Squads view's "Running"). `own`: the lead's side wakes a stopped
 // lead when you write (squad_reach.kick()).
 export function leadOf(d, name) {
-  var own = d && d.thread && d.thread.lead, del = d && d.delivery && d.delivery.lead;
+  var t = d && d.thread, own = t && t.lead, del = d && d.delivery && d.delivery.lead;
   if (own && typeof own === "object") own = own.state;
-  if (own) return { state: own === "none" ? "idle" : own, own: true };
+  if (own) {
+    // Just after a write woke it, the thread may still say "stopped"
+    // until the detached wake takes the squad's claim: say "waking"
+    // until a notice or another state shows the outcome.
+    var w = woke[t.project + "/" + name];
+    if (own === "stopped" && w && Date.now() - w.at < WAKE_MS && (t.notices || []).length === w.notes) own = "waking";
+    return { state: own === "none" ? "idle" : own, own: true };
+  }
   if (del && del.state) return { state: del.state, own: false };
   var row = squadRow(name);
   if (!row) return { state: "unknown", own: false };
   return { state: row.alive ? "running" : row.status === "idle" ? "idle" : "stopped", own: false };
 }
 
-// The newest "could not be woken" notice's text, if the thread has one.
-function failure(t) {
-  var n = (t.notices || []).filter(function (x) { return x.kind === "wake_failed"; });
-  return n.length ? n[n.length - 1].text : "";
+var WAKE_MS = 90000, woke = {};
+
+// A write you made: the POST's `lead` says what it did for the lead.
+export function noteWrite(project, name, lead, thread) {
+  var k = project + "/" + name;
+  if (lead === "waking") woke[k] = { at: Date.now(), notes: ((thread && thread.notices) || []).length };
+  else delete woke[k];
+  if (thread && lead && thread.lead === "stopped" && lead === "waking") thread.lead = "waking";
 }
 
 // The lines at the top of a thread: {state, head, detail, wait, check, alert}.
@@ -124,10 +135,9 @@ export function deliveryTexts(d, name, now) {
   } else if (lead.state === "unreachable") {
     out.head = "Can't be reached";
     out.alert = true;
+    // Why is in the thread's notice, in its place.
     out.detail = "The lead could not be woken, so nobody has read your messages yet. Your next message tries again, " +
       "or run pm squad wake " + name + ".";
-    var why = failure(t);
-    if (why) out.detail = why;
   }
   var mark = (t.reads && t.reads.lead) || 0;
   var sent = t.messages.filter(function (m) { return m.author !== "lead"; });

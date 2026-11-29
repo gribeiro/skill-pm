@@ -18,7 +18,7 @@
 // announced politely.
 import { ago, el, errorText, feature, state, when } from "/core.js";
 import { announce } from "/keys.js";
-import { WHO, answer, deliveryTexts, loadThread, markRead, readLocally, receipt, say } from "/squad-thread-data.js";
+import { WHO, answer, deliveryTexts, loadThread, markRead, noteWrite, readLocally, receipt, say } from "/squad-thread-data.js";
 import { questionForm } from "/squad-thread-form.js";
 
 var REFRESH_MS = 10000;
@@ -294,11 +294,22 @@ function maybeRead() {
   markRead(at.project, at.name, t.last_id).catch(function () { /* the next refresh tries again */ });
 }
 
+// After a write: the thread from the response, and what the write did for
+// the lead (the POST's `lead`: kick() in pmtool/squad_reach.py).
+function afterWrite(at, r) {
+  noteWrite(at.project, at.name, r && r.lead, r && r.thread);
+  if (at === cur && r && r.thread) paint({ thread: r.thread, delivery: data && data.delivery });
+  var st = r && r.lead;
+  return st === "waking" ? ": its lead had stopped and is being woken up to read it"
+    : st === "running" ? ": its lead reads it between tasks"
+    : st === "none" ? ": its lead reads it when the squad is launched"
+    : st === "unreachable" ? ", but its lead can't be reached: pm squad wake " + at.name + " tries again" : "";
+}
+
 function sendAnswers(answers) {
   var at = cur;
   return answer(at.project, at.name, answers).then(function (r) {
-    if (at === cur && r && r.thread) paint({ thread: r.thread, delivery: data && data.delivery });
-    announce("Answers sent to the lead of squad " + at.name);
+    announce("Answers sent to the lead of squad " + at.name + afterWrite(at, r));
     box.focus();
   });
 }
@@ -309,15 +320,11 @@ function send() {
   sendBtn.disabled = true;
   say(at.project, at.name, text).then(function (r) {
     sendBtn.disabled = false;
-    if (at !== cur) return;
-    box.value = "";
+    if (at === cur) { box.value = ""; }
     writeDraft(at.project, at.name, "");
-    if (r && r.thread) paint({ thread: r.thread, delivery: data && data.delivery });
-    scroller.scrollTop = scroller.scrollHeight;
-    var t = deliveryTexts(data, at.name);
-    announce(t.state === "running" ? "Sent to squad " + at.name + ": its lead reads it between tasks"
-      : t.state === "unreachable" ? "Saved in squad " + at.name + "'s thread: its lead can't be reached"
-      : "Sent to squad " + at.name);
+    var said = afterWrite(at, r);
+    if (at === cur) scroller.scrollTop = scroller.scrollHeight;
+    announce("Sent to squad " + at.name + said);
   }, function (x) {
     sendBtn.disabled = false;
     err.textContent = errorText("Couldn't send the message: ", x);
