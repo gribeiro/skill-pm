@@ -2,12 +2,14 @@
    Header, "View links first"). From 1024 px a view link with data-nav-fit
    (every plugin's header link) shows on every view in the same place; where
    the row is full, nav-room.js takes these steps on the row
-   (`.bar[data-room~=STEP]`), in this order and only as far as the links
+   (`.bar[data-room~=STEP]`), in nav-room.js's STEPS order (labels, needs,
+   mode, closed, names, words, activity, pickers) and only as far as the links
    need. Each is a state the header already has at a narrower width, so it
    adds no new look; every accessible name stays (words are only visually
    hidden). A link still without room is hidden (.nav-nofit) and the command
-   menu leads to its page. The "pickers" step has no rule: it lets the
-   pickers' own last resort (490-touch-header.css) narrow them. */
+   menu leads to its page. The "names" and "pickers" steps have no rule: they let the pickers'
+   own flex shrink (490-touch-header.css) narrow them, to 8rem and then to
+   4.5rem; nav-room.js measures the floors. */
 
 header.top .views a.nav-nofit { display: none; }
 
@@ -34,7 +36,13 @@ header.top .views a.nav-nofit { display: none; }
   header.top .bar[data-room~="activity"] #activity-toggle svg { display: inline-block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
   /* mode: the mode switch goes (Settings > Board and the command menu). */
   header.top .bar[data-room~="mode"] .theme-switch { display: none; }
-  /* closed: Show closed goes (Settings > Board, "Show closed sprints"). */
-  header.top .bar[data-room~="closed"] > #closed-wrap { display: none; }
+  /* closed: Show closed goes while it is off (Settings > Board, "Show
+     closed sprints"); a ticked one stays, as an active filter does. */
+  header.top .bar[data-room~="closed"] > #closed-wrap:not(:has(input:checked)) { display: none; }
+}
+@media (min-width: 1024px) and (pointer: fine) {
+  /* labels, with a mouse: the command button goes too (Ctrl+K), as below
+     1280 px (120-cmdk.css); on touch it is the menu's only way in. */
+  header.top .bar[data-room~="labels"] > .cmdk-open { display: none; }
 }
 

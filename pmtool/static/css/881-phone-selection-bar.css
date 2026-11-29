@@ -1,0 +1,30 @@
+/* The selection bar on a phone, compact (bulk-bar.js; docs/design/
+   direction.md, Floating toolbar; s20-header-and-phone). With cards
+   selected at 360 x 640 the header (115 px), the bar (131 px: the count on
+   its own line, the actions on two more) and the floating Ask the PM
+   button's room (76 px) covered half the screen. Now:
+   - the bar is one row: the count, then the actions in a row that scrolls
+     sideways, with Clear held at its end (sticky), so every action is
+     reached and Clear is always in sight;
+   - the floating Ask the PM button is hidden while cards are selected (C
+     and the command menu still ask), so the bar sits at the bottom where
+     the button was and nothing keeps room for the button.
+   The confirm row (Move N tasks?) keeps its own layout
+   (493-phone-bulk-confirm.css). Tokens only. */
+/* contrast: fg on card text: the actions and Clear on the bar */
+@media (max-width: 640px) {
+  body.bulk-on .new-task-fab { display: none; }
+  .bulk-bar { flex-wrap: nowrap; bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px)); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); column-gap: var(--space-2); }
+  .bulk-bar:has(> .bulk-confirm:not([hidden])) { flex-wrap: wrap; }
+  .bulk-count { flex: none; flex-basis: auto; padding-inline: 0; }
+  .bulk-actions { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    /* An action scrolled to (a tap, focus) stops clear of the held Clear. */
+    scroll-padding-inline-end: 4.5rem; }
+  .bulk-actions::-webkit-scrollbar { display: none; }
+  .bulk-actions button { flex: none; white-space: nowrap; }
+  .bulk-actions .bulk-clear { position: sticky; right: 0; z-index: 1; margin-left: var(--space-1); background: var(--card); }
+  .bulk-actions .bulk-clear:hover { background: var(--card); }
+  body.bulk-on .toast { bottom: calc(var(--bulk-h, 52px) + var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+  body.bulk-on .refresh-ready { bottom: calc(var(--bulk-h, 52px) + var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+  body.bulk-on .lane { padding-bottom: calc(var(--bulk-h, 52px) + var(--space-6)); }
+}

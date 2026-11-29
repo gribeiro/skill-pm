@@ -1,0 +1,8 @@
+/* A header control shows only on views where it does something
+   (view-controls.js; docs/design/direction.md, Header, "A control shows
+   where it acts"). The Activity button opens the Activity rail, which is
+   part of the board's layout: on a page that hides that layout (Squads,
+   Roadmap, Insights, plugin pages, Inbox, Triage, Settings, and any page
+   added later) it gets .no-rail and is not shown, whatever width rule
+   would show it. Layout only: no colour, so no contrast pair. */
+header.top #activity-toggle.no-rail { display: none !important; }
