@@ -537,11 +537,23 @@ class Findings(Seeded):
         for f in real["findings"]:
             with self.subTest(finding=f["id"]):
                 g = got[f["id"]]
-                self.assertEqual(g["evidence"]["counts"],
+                # The mock was recorded before outcomes said who saw them
+                # (kb-outcome-claimed-until-observed added counts.claimed
+                # and each trail item's basis): compare what it has.
+                self.assertEqual({k: g["evidence"]["counts"][k]
+                                  for k in f["evidence"]["counts"]},
                                  f["evidence"]["counts"])
-                self.assertEqual(g["evidence"]["trail"]["items"],
+                self.assertEqual([{k: v for k, v in it.items()
+                                   if k in f_it}
+                                  for it, f_it in zip(
+                                      g["evidence"]["trail"]["items"],
+                                      f["evidence"]["trail"]["items"])],
                                  f["evidence"]["trail"]["items"])
-                self.assertEqual(g["claim"], f["claim"])
+                self.assertEqual(len(g["evidence"]["trail"]["items"]),
+                                 len(f["evidence"]["trail"]["items"]))
+                # ... and its counts now say which "worked" are claims.
+                self.assertEqual(re.sub(r" \((\d+ )?claimed\)", "",
+                                        g["claim"]), f["claim"])
 
     def test_a_finding_that_does_not_hold(self):
         ins = self.fixture("pm-signals-unread")

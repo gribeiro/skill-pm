@@ -6,11 +6,14 @@
 // (a button that opens its sheet), the run (with a Transcript button when
 // one is recorded), the model, the commit and the date. Outcomes are
 // append-only, here too: the first outcome stays, each correction is shown
-// under it, and the last is the status. Whether an outcome is the
-// attempt's own report or checked at review, and whether a later outcome
-// confirms or corrects the one before, are the server's words (kb.py:
-// check_label, outcome_label, status_word), as pm kb show says them. A
-// helper module (no mount).
+// under it, and the last is the status. Who saw an outcome (claimed by
+// the change's author or at merge, or observed by someone else) and
+// whether a later outcome confirms or corrects the one before are the
+// server's words (kb.py: outcome_basis, check_label, outcome_label,
+// status_word), as pm kb show says them. A claimed status is an outlined,
+// dashed badge with the word "Claimed" beside it; an observed one is
+// filled. An attempt whose claim waits offers Confirm and Refute: your
+// click is an observation. A helper module (no mount).
 import { $, el, findTask, ui } from "/core.js";
 import { metaGap } from "/meta-line.js";
 import { openTranscript } from "/transcript.js";
@@ -27,11 +30,12 @@ var HOST = { terminal: "in a terminal", "claude-code": "in Claude Code", codex: 
 
 export function statusOf(a) { return a.outcome ? a.outcome.status : "pending"; }
 
-export function badge(status, extra) {
+export function badge(status, extra, basis) {
   var s = STATUS[status] || [status, "neutral"];
   var b = el("span", "badge kb-status", s[0] + (extra || ""));
   b.dataset.tone = s[1];
   b.dataset.status = status;
+  if (basis) b.dataset.basis = basis;
   return b;
 }
 
@@ -82,12 +86,22 @@ export function provBits(line, p, ctx, transcripts) {
   return line;
 }
 
-// Whether an outcome was checked at review: the server's words (kb.check_label,
-// the same as pm kb show and the briefs), never worked out again here.
+// Who saw an outcome: the server's words (kb.check_label, the same as pm kb
+// show and the briefs), never worked out again here. [kind, words]: kind is
+// "claimed" or "observed".
 export function origin(o) {
-  var check = o.check || "self-reported", p = o.provenance || {};
-  var kind = p.host === "import" ? "import" : check === "checked at review" ? "checked" : "self";
-  return [kind, cap(check)];
+  return [o.basis === "observed" ? "observed" : "claimed", cap(o.check || "claimed")];
+}
+
+// The attempt's current basis, beside its status: "Claimed, not yet
+// observed" while a claim waits, "Observed by QA" once someone else saw it.
+function basisTag(a) {
+  var o = a.outcome;
+  if (!o) return null;
+  var word = o.basis === "observed" ? cap(o.check || "observed") : a.awaiting ? "Claimed, not yet observed" : "Claimed";
+  var t = el("span", "kb-basis", word);
+  t.dataset.basis = o.basis || "claimed";
+  return t;
 }
 
 function block(label, text, project, empty) {
@@ -102,7 +116,7 @@ function outcomeBox(o, a, i, ctx, transcripts) {
   var box = el("div", "kb-outcome" + (i ? " kb-correction" : ""));
   var head = el("p", "kb-outcome-head");
   if (i) head.append(el("span", "kb-label", (o.label || "Corrected outcome") + ": "));
-  head.append(badge(o.status));
+  head.append(badge(o.status, "", o.basis || "claimed"));
   var org = origin(o), tag = el("span", "kb-origin", org[1]);
   tag.dataset.origin = org[0];
   head.append(" ", tag);
@@ -128,13 +142,19 @@ export function attemptItem(a, ctx, transcripts, actions) {
   var li = el("li", "kb-attempt");
   li.id = "kb-attempt-" + a.seq;
   li.dataset.status = status;
+  if (a.outcome) li.dataset.basis = a.basis || "claimed";
+  if (a.awaiting) li.dataset.awaiting = "true";
   li.setAttribute("aria-labelledby", li.id + "-h");
   var head = el("div", "kb-attempt-head");
   var h = el("h5", null, "Attempt " + a.seq);
   h.id = li.id + "-h";
-  // Confirmed or corrected: the part in brackets of the server's status word (kb.status_word).
+  // Confirmed or corrected: the first word in brackets of the server's status word (kb.status_word);
+  // who saw it goes in its own tag (basisTag).
   var word = a.status_label || "", paren = word.indexOf(" (");
-  head.append(h, badge(status, n > 1 && paren > 0 ? word.slice(paren) : ""));
+  var extra = n > 1 && paren > 0 ? " (" + word.slice(paren + 2).split(/[,)]/)[0] + ")" : "";
+  head.append(h, badge(status, extra, a.outcome ? a.basis || "claimed" : null));
+  var bt = basisTag(a);
+  if (bt) head.append(bt);
   li.append(head);
   li.append(block("Change", a.change, ctx.project, ""));
   if (a.rationale && a.rationale.trim()) li.append(block("Why", a.rationale, ctx.project, ""));
@@ -159,11 +179,17 @@ export function attemptItem(a, ctx, transcripts, actions) {
   line.append(stamp(a.created));
   li.append(line);
   if (actions) {
-    var act = button(n ? "Correct outcome" : "Record outcome", "kb-outcome-btn", "outcome:" + a.seq,
-                     (n ? "Correct the outcome of attempt " : "Record the outcome of attempt ") + a.seq);
-    act.addEventListener("click", function () { actions.outcome(a, !!n, act); });
     var row = el("div", "kb-attempt-actions");
-    row.append(act);
+    // A claim that waits: Confirm (you saw it hold) or Refute (you saw it not hold).
+    var modes = a.awaiting ? [["confirm", "Confirm", "Confirm the claimed outcome of attempt "],
+                              ["refute", "Refute", "Refute the claimed outcome of attempt "]]
+      : [[n ? "correct" : "record", n ? "Correct outcome" : "Record outcome",
+          (n ? "Correct the outcome of attempt " : "Record the outcome of attempt ")]];
+    modes.forEach(function (m) {
+      var b = button(m[1], "kb-outcome-btn", (m[0] === "refute" ? "refute:" : "outcome:") + a.seq, m[2] + a.seq);
+      b.addEventListener("click", function () { actions.outcome(a, m[0], b); });
+      row.append(b);
+    });
     li.append(row);
   }
   return li;

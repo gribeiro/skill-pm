@@ -230,8 +230,9 @@ def load(conn, project):
 
 def _load_kb(conn, project):
     """``[{slug, title, tasks, attempts: [{seq, change, task, created,
-    status, outcome_at}]}]`` for the live problem entries: three
-    statements."""
+    status, outcome_at, basis}]}]`` for the live problem entries (``basis``:
+    who saw the current outcome, ``claimed`` or ``observed``, None without
+    one; pmtool.kb.outcome_basis): five statements."""
     entries = {r["id"]: {"slug": r["slug"], "title": r["title"],
                          "updated": r["updated"], "tasks": [],
                          "attempts": []}
@@ -254,7 +255,12 @@ def _load_kb(conn, project):
             " ON e.id = a.entry_id WHERE e.project = ? ORDER BY a.entry_id,"
             " a.seq", (project,)):
         if r["entry_id"] in entries:
-            entries[r["entry_id"]]["attempts"].append(dict(r))
+            entries[r["entry_id"]]["attempts"].append(dict(r, basis=None))
+    from pmtool import kb
+    for eid, att in kb.light_attempts(conn, list(entries)).items():
+        basis = {a["seq"]: a["basis"] for a in att}
+        for a in entries[eid]["attempts"]:
+            a["basis"] = basis.get(a["seq"])
     return list(entries.values())
 
 
@@ -512,18 +518,28 @@ def came_back(ctx):
         st = [a["status"] or "pending" for a in att]
         failed, mixed = st.count("failed"), st.count("mixed")
         last = latest["status"] or "pending"
+        # A "worked" only its author or merger saw is not settled: it
+        # doesn't rank the problem lower (pmtool.kb.outcome_basis).
+        claimed = last == "worked" and latest.get("basis") == "claimed"
         if not (last in ("failed", "mixed") or failed or len(att) >= 3):
             continue
         if last != "worked" and len(att) == 1 and not failed:
             continue  # one attempt still waiting on its outcome
+        n_claimed = sum(1 for a in att if a["status"] == "worked"
+                        and a.get("basis") == "claimed")
+        n_worked = st.count("worked")
         bits = [("%d failed" % failed) if failed else None,
                 ("%d mixed" % mixed) if mixed else None,
-                ("%d worked" % st.count("worked")) if st.count("worked")
-                else None]
+                ("%d worked" % n_worked + (
+                    "" if not n_claimed else " (claimed)"
+                    if n_claimed == n_worked else " (%d claimed)" % n_claimed))
+                if n_worked else None]
         bits = [b for b in bits if b]
         word = {"failed": "failed", "mixed": "only partly worked",
                 "worked": "worked", "unknown": "has an unknown outcome",
                 "pending": "has no outcome yet"}[last]
+        if claimed:
+            word = "is claimed to work, not yet observed by anyone else"
         text = ("The problem %s has needed %s (%s)"
                 % (_quote(e["title"], 80), _n(len(att), "attempt"),
                    ", ".join(bits) or "none checked yet"),
@@ -536,9 +552,18 @@ def came_back(ctx):
         trail = {"kind": "attempts", "items": [
             {"seq": a["seq"], "at": a["created"],
              "outcome": a["status"] or "pending",
-             "outcome_at": a["outcome_at"], "task": a["task"]}
+             "outcome_at": a["outcome_at"], "task": a["task"],
+             "basis": a.get("basis")}
             for a in att]}
-        if last == "worked":
+        if claimed:
+            severity = "medium" if not failed else "high"
+            action = ask_pm(
+                "%s has needed %d attempts and the latest is only claimed to "
+                "work (its own tests, at merge). Has QA or a later run "
+                "observed it hold? Record it with `pm kb confirm %s %d`."
+                % (_quote(e["title"], 80), len(att), e["slug"],
+                   latest["seq"]))
+        elif last == "worked":
             severity = "low" if not failed else "medium"
             action = ask_pm(
                 "%s has needed %d attempts. Is the latest fix holding, or "
@@ -556,7 +581,8 @@ def came_back(ctx):
             "came_back", "wrong", text, severity,
             len(att) + 2 * failed + mixed, e["slug"], tasks=tasks,
             kb=[e["slug"]], counts={"attempts": len(att), "failed": failed,
-                                    "mixed": mixed, "latest": last},
+                                    "mixed": mixed, "latest": last,
+                                    "claimed": n_claimed},
             action=action, trail=trail))
     return out
 

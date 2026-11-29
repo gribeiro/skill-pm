@@ -316,7 +316,8 @@ class TestWhatGoesWrong(Case):
         self.assertEqual(f["sentence"],
                          "The problem “Secret masking keeps slipping” has "
                          "needed "
-                         "3 attempts (2 failed, 1 worked); the latest, on 7 "
+                         "3 attempts (2 failed, 1 worked (claimed)); the "
+                         "latest, on 7 "
                          "Mar, failed: “Rewrite the scanner per "
                          "field”.")
         self.assertEqual(f["severity"], "high")
@@ -789,7 +790,9 @@ class TestCliAndApiAgree(ServerTestCase):
                                         status=404))
 
 
-STATEMENTS = 22
+# 24: the knowledge base's outcomes are read twice more (kb.light_attempts:
+# who saw each outcome), still the same number at any size.
+STATEMENTS = 24
 _LIT = re.compile(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b")
 
 

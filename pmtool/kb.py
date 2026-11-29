@@ -330,6 +330,99 @@ def _outcome(row):
             "provenance": _prov_out(row), "created": row["created"]}
 
 
+# ------------------------------------------------------------------ basis
+#
+# Who saw an outcome (docs/kb/design.md section 7, "Claimed and
+# observed"). The status says what happened; the basis says who saw it:
+# ``claimed`` (written by the author of the change or by whoever merged
+# it, from the change's own checks) or ``observed`` (seen by someone else
+# afterwards: QA, the user, a later task or run). It is derived from the
+# columns every outcome already has (author, writer, host, task, run,
+# created, its place in the attempt's chain), the same way for outcomes
+# written before this rule existed: nothing is stored or rewritten.
+
+BASES = ("claimed", "observed")
+# Authors whose outcome is an observation by itself: QA's tests and the
+# user (at a terminal or on the board).
+OBSERVERS = ("qa", "you")
+# A claimed outcome with one of these statuses waits for someone to
+# observe it (``pm kb list --claimed``); a claimed failure doesn't: nobody
+# is taking a fix on trust.
+AWAITING = ("worked", "mixed", "unknown")
+
+
+def _one_command(a, o):
+    """Was outcome ``o`` written with attempt ``a`` in one command (``pm kb
+    attempt --outcome``, the board's Add attempt with an outcome, an import
+    of both with the same full timestamp)?"""
+    p, q = o.get("provenance") or {}, a.get("provenance") or {}
+    return (o.get("created") == a.get("created") and
+            len(o.get("created") or "") > 10 and
+            all(p.get(k) == q.get(k) for k in ("writer", "author", "host")))
+
+
+def _run_words(task, run):
+    return "task %s%s" % (task, " run %d" % run if run else "")
+
+
+def outcome_basis(a, i):
+    """``(basis, observer)`` of outcome ``i`` of attempt ``a`` (an attempt
+    as :func:`get_entry` gives it: ``provenance``, ``created`` and
+    ``outcomes`` oldest first). The rule, in order:
+
+    0. written with its attempt in one command (the first outcome, with
+       the attempt's timestamp, author, writer and host): claimed;
+    1. by QA or the user (author ``qa`` or ``you``): observed by them;
+    2. naming a task other than the attempt's, when the attempt names one
+       (``--observed-by TASK``, or a run of another task recording it):
+       observed by that task (and run);
+    3. a correction (not the first outcome) by an author who is neither
+       the attempt's nor any earlier outcome's, naming no task or one
+       that isn't the change's own (the review and merge of a change are
+       in its task, so the PM's ``--correct`` at review with ``--task``
+       stays a claim; when the attempt names no task, an outcome naming
+       any task counts as from its own): observed by that author;
+    4. anything else: claimed (a worker on its own change, the PM or a
+       lead at review or merge, the same author correcting itself).
+
+    ``observer`` is None for a claim, else ``qa``, ``you``, an author role
+    or ``task SLUG [run N]``."""
+    o = a["outcomes"][i]
+    p, q = o.get("provenance") or {}, a.get("provenance") or {}
+    if i == 0 and _one_command(a, o):
+        return "claimed", None
+    if p.get("author") in OBSERVERS:
+        return "observed", p["author"]
+    if p.get("task") and q.get("task") and p["task"] != q["task"]:
+        return "observed", _run_words(p["task"], p.get("run"))
+    # An outcome from the change's own task: its review and merge. When
+    # the attempt names no task, any task the outcome names counts so.
+    same_task = bool(p.get("task")) and q.get("task") in (None, p["task"])
+    if i and not same_task:
+        before = {q.get("author")} | {(x.get("provenance") or {})
+                                      .get("author")
+                                      for x in a["outcomes"][:i]}
+        if p.get("author") not in before:
+            return "observed", p.get("author")
+    return "claimed", None
+
+
+def awaiting(a):
+    """Does attempt ``a``'s current outcome wait to be observed (claimed,
+    and not a failure)?"""
+    o = a.get("outcome")
+    return bool(o) and o.get("basis") == "claimed" and \
+        o["status"] in AWAITING
+
+
+def basis_label(o):
+    """An outcome's basis in words: ``claimed`` or ``observed by qa``
+    (``you``, a role, ``task X run N``)."""
+    if o.get("basis") == "observed":
+        return "observed by %s" % (o.get("observer") or "someone else")
+    return "claimed"
+
+
 def _attempts(conn, entry_id):
     attempts = []
     by_id = {}
@@ -360,19 +453,50 @@ def _label(a):
     words it again): ``a["status_label"]`` (:func:`status_word`), and per
     outcome ``label`` (:func:`outcome_label`) and ``check``
     (:func:`check_label`)."""
-    a["status_label"] = status_word(a)
     for i, o in enumerate(a["outcomes"]):
+        o["basis"], o["observer"] = outcome_basis(a, i)
         o["label"] = outcome_label(a, i)
         o["check"] = check_label(o)
+    cur = a.get("outcome")
+    a["basis"] = cur["basis"] if cur else None
+    a["awaiting"] = awaiting(a)
+    a["status_label"] = status_word(a)
     return a
 
 
-def _counts(statuses):
+def _counts(attempts):
+    """``{worked, failed, mixed, unknown, pending, claimed}`` by current
+    outcome (``claimed``: how many of them wait to be observed,
+    :func:`awaiting`), and ``claims``: ``{status: n}`` of those."""
     c = {s: 0 for s in STATUSES}
     c["pending"] = 0
-    for s in statuses:
-        c[s or "pending"] += 1
-    return c
+    c["claimed"] = 0
+    claims = {}
+    for a in attempts:
+        o = a.get("outcome")
+        c[o["status"] if o else "pending"] += 1
+        if awaiting(a):
+            c["claimed"] += 1
+            claims[o["status"]] = claims.get(o["status"], 0) + 1
+    return c, claims
+
+
+def counts_text(counts, claims, n):
+    """``3 attempts: 1 worked (claimed), 1 failed, 1 pending`` (``2 worked
+    (1 claimed)`` when only some are), or ``""`` for none: a claimed
+    status never reads as a plain one."""
+    if not n:
+        return ""
+    parts = []
+    for k in STATUSES + ("pending",):
+        if not counts.get(k):
+            continue
+        s = "%d %s" % (counts[k], k)
+        m = (claims or {}).get(k, 0)
+        if m:
+            s += " (claimed)" if m == counts[k] else " (%d claimed)" % m
+        parts.append(s)
+    return "%d attempt%s: %s" % (n, "" if n == 1 else "s", ", ".join(parts))
 
 
 def _creator(conn, entry_id):
@@ -407,8 +531,7 @@ def get_entry(conn, project, slug, with_history=False):
     e["body"] = row["body"]
     e["tasks"] = _links(conn, row["id"])
     e["attempts"] = _attempts(conn, row["id"])
-    e["counts"] = _counts([a["outcome"]["status"] if a["outcome"] else None
-                           for a in e["attempts"]])
+    e["counts"], e["claims"] = _counts(e["attempts"])
     e["created_by"] = _creator(conn, row["id"])
     if with_history:
         e["history"] = history(conn, project, slug)
@@ -421,26 +544,98 @@ def _summaries(conn, project, rows):
         return []
     ids = [r["id"] for r in rows]
     qs = ",".join("?" * len(ids))
-    links, status, latest = {}, {}, {}
+    links = {}
     for r in conn.execute("SELECT entry_id, task FROM kb_links WHERE"
                           " entry_id IN (%s) ORDER BY task" % qs, ids):
         links.setdefault(r[0], []).append(r[1])
-    # Each attempt's current outcome: its newest outcome row.
-    for r in conn.execute(
-            "SELECT a.entry_id, a.seq, (SELECT o.status FROM kb_outcomes o"
-            " WHERE o.attempt_id = a.id ORDER BY o.id DESC LIMIT 1)"
-            " FROM kb_attempts a WHERE a.entry_id IN (%s)"
-            " ORDER BY a.entry_id, a.seq" % qs, ids):
-        status.setdefault(r[0], []).append(r[2])
-        latest[r[0]] = {"seq": r[1], "status": r[2]}
+    by_entry = light_attempts(conn, ids)
     out = []
     for r in rows:
         e = _base(r)
+        att = by_entry.get(r["id"], [])
         e["tasks"] = links.get(r["id"], [])
-        e["attempts"] = len(status.get(r["id"], []))
-        e["counts"] = _counts(status.get(r["id"], []))
-        e["latest"] = latest.get(r["id"])
+        e["attempts"] = len(att)
+        e["counts"], e["claims"] = _counts(att)
+        last = att[-1] if att else None
+        e["latest"] = None if last is None else {
+            "seq": last["seq"],
+            "status": last["outcome"]["status"] if last["outcome"] else None,
+            "basis": last["basis"]}
         out.append(e)
+    return out
+
+
+def light_attempts(conn, entry_ids):
+    """``{entry_id: [attempt]}`` for the given entries, each attempt
+    without its text (``{id, seq, provenance, created, outcomes, outcome,
+    basis, awaiting, status_label}``, outcomes ``{id, status, corrects,
+    provenance, created, basis, observer, label, check}``): what lists,
+    counts and the findings need to say who saw each outcome, in two
+    statements."""
+    ids = list(entry_ids)
+    if not ids:
+        return {}
+    qs = ",".join("?" * len(ids))
+    out, by_id = {}, {}
+    for r in conn.execute("SELECT id, entry_id, seq, created, %s FROM"
+                          " kb_attempts WHERE entry_id IN (%s) ORDER BY"
+                          " entry_id, seq" % (_PROV_COLS, qs), ids):
+        a = {"id": r["id"], "seq": r["seq"], "provenance": _prov_out(r),
+             "created": r["created"], "outcome": None, "outcomes": []}
+        out.setdefault(r["entry_id"], []).append(a)
+        by_id[r["id"]] = a
+    for o in conn.execute(
+            "SELECT o.id, o.attempt_id, o.status, o.corrects, o.created, %s"
+            " FROM kb_outcomes o JOIN kb_attempts a ON a.id = o.attempt_id"
+            " WHERE a.entry_id IN (%s) ORDER BY o.id"
+            % (", ".join("o." + c for c in PROV_FIELDS), qs), ids):
+        a = by_id[o["attempt_id"]]
+        a["outcomes"].append({"id": o["id"], "status": o["status"],
+                              "corrects": o["corrects"],
+                              "provenance": _prov_out(o),
+                              "created": o["created"]})
+        a["outcome"] = a["outcomes"][-1]
+    for att in out.values():
+        for a in att:
+            _label(a)
+    return out
+
+
+def claimed_outcomes(conn, project, tasks=None):
+    """Claimed outcomes not yet observed (:func:`awaiting`), oldest claim
+    first: ``[{entry, title, attempt, status, author, host, task, run,
+    commit, created, attempt_task, attempt_created, merge_sha}]`` (the
+    current outcome's provenance; ``attempt_task`` the attempt's;
+    ``merge_sha`` the task's merge, or None). With ``tasks`` only those of
+    an attempt or outcome of those tasks."""
+    rows = conn.execute("SELECT id, slug, title FROM kb_entries WHERE"
+                        " project = ? AND removed IS NULL", (project,)
+                        ).fetchall()
+    names = {r["id"]: (r["slug"], r["title"]) for r in rows}
+    want = None if tasks is None else {db._clean_slug(t) for t in tasks}
+    out, merges = [], {}
+    for eid, att in light_attempts(conn, names).items():
+        for a in att:
+            if not a["awaiting"]:
+                continue
+            o, q = a["outcome"], a["provenance"]
+            p = o["provenance"]
+            if want is not None and not ({p["task"], q["task"]} & want):
+                continue
+            task = q["task"] or p["task"]
+            if task and task not in merges:
+                from pmtool import qa
+                t = db.get_task(conn, project, task)
+                merges[task] = qa.merge_sha(conn, project, t) if t else None
+            out.append({"entry": names[eid][0], "title": names[eid][1],
+                        "attempt": a["seq"], "status": o["status"],
+                        "author": p["author"], "host": p["host"],
+                        "task": p["task"], "run": p["run"],
+                        "commit": p["commit"], "created": o["created"],
+                        "attempt_task": q["task"],
+                        "attempt_created": a["created"],
+                        "merge_sha": merges.get(task) if task else None})
+    out.sort(key=lambda x: (x["created"] or "", x["entry"], x["attempt"]))
     return out
 
 
@@ -796,6 +991,9 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
         data = dict(event or {}, entry=slug, attempt=seq)
         if outcome is not None:
             data["status"] = outcome
+            me = {"provenance": _prov_out(p), "created": ts}
+            data["basis"] = outcome_basis(dict(me, outcomes=[dict(
+                me, status=outcome)]), 0)[0]
         db._log(conn, project, "kb_attempt", None, _ev(p, data))
     return [a for a in _attempts(conn, row["id"]) if a["seq"] == seq][0]
 
@@ -820,13 +1018,16 @@ def _seq(value):
 
 def record_outcome(conn, project, slug, attempt, status, observed="",
                    correct=False, writer=None, prov=None, created=None,
-                   event=None):
+                   event=None, require_observed=False):
     """Record what attempt number ``attempt`` of entry ``slug`` did:
     ``status`` (worked, failed, mixed, unknown) and ``observed`` (the
     evidence). Once only: a second call is a ValueError unless
     ``correct``, which adds a new outcome that names the current one
     (``corrects``) and becomes current; the old one stays. ``created``
-    and ``event`` as for :func:`add_attempt`. Returns the attempt."""
+    and ``event`` as for :func:`add_attempt`; ``require_observed``
+    refuses (before writing) an outcome that would be a claim
+    (:func:`confirm`). The event carries the outcome's ``basis``.
+    Returns the attempt."""
     slug = db._clean_slug(slug)
     row = _live(conn, project, slug)
     n = _seq(attempt)
@@ -849,15 +1050,90 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
         raise ValueError("attempt %d of %r has no outcome to correct yet"
                          % (n, slug))
     ts = _created(p, created)
+    basis, observer = would_be_basis(conn, row["id"], n, status, p, ts)
+    if require_observed and basis != "observed":
+        raise ValueError(_CONFIRM_REFUSED % {"slug": slug, "n": n,
+                                             "author": p["author"]})
     with conn:
         _insert_outcome(conn, a["id"], status, observed,
                         last["id"] if last is not None else None, p, ts)
         _touch(conn, row["id"], db.now())
-        data = dict(event or {}, entry=slug, attempt=n, status=status)
+        data = dict(event or {}, entry=slug, attempt=n, status=status,
+                    basis=basis)
+        if observer:
+            data["observer"] = observer
         if last is not None:
             data["corrects"] = last["status"]
         db._log(conn, project, "kb_outcome", None, _ev(p, data))
     return [x for x in _attempts(conn, row["id"]) if x["seq"] == n][0]
+
+
+_CONFIRM_REFUSED = (
+    "this would be another claim, not an observation: attempt %(n)d of "
+    "%(slug)s was made, recorded or merged by %(author)s already. Confirming "
+    "records what someone other than the change's author saw: name the "
+    "task or run that saw it with --observed-by TASK[#RUN] (QA's task, a "
+    "later run that used it), or let QA (--author qa), a squad lead who "
+    "didn't merge it (--author lead) or the user (the board's Confirm and "
+    "Refute) record it")
+
+
+def would_be_basis(conn, entry_id, seq, status, prov, created):
+    """``(basis, observer)`` that an outcome with provenance ``prov`` and
+    timestamp ``created`` would get as the next outcome of attempt
+    ``seq`` (:func:`outcome_basis`), computed before anything is
+    written."""
+    att = [a for a in _attempts(conn, entry_id) if a["seq"] == seq][0]
+    att["outcomes"].append({"status": status, "created": created,
+                            "provenance": _prov_out(dict(
+                                prov, commit_sha=prov.get("commit_sha")))})
+    return outcome_basis(att, len(att["outcomes"]) - 1)
+
+
+def observed_by(conn, project, value):
+    """``--observed-by TASK[#RUN]``: ``(task, run)`` of the task (and run)
+    that observed an outcome; KeyError/ValueError when there is no such
+    task or run."""
+    v = str(value or "").strip()
+    task, _, run = v.partition("#")
+    if not task:
+        raise ValueError("--observed-by names a task, or a task and its run "
+                         "as TASK#RUN")
+    task = _check_task(conn, project, task)
+    if run:
+        n = _seq(run)
+        from pmtool import runs
+        if n not in [r["run"] for r in runs.list_runs(conn, project, task)]:
+            raise KeyError("task %r has no run #%d" % (task, n))
+        return task, n
+    return task, None
+
+
+def confirm(conn, project, slug, attempt, observed, status=None,
+            writer=None, prov=None):
+    """Record an observation of attempt ``attempt``'s current outcome: the
+    same status confirms it, another (``status``) refutes it. A new
+    outcome that corrects the current one (which stays); refused, before
+    anything is written, when the attempt has no outcome yet, when
+    ``observed`` is empty, or when the new outcome would be another claim
+    (:func:`outcome_basis`). Returns the attempt."""
+    slug = db._clean_slug(slug)
+    row = _live(conn, project, slug)
+    n = _seq(attempt)
+    cur = [a for a in _attempts(conn, row["id"]) if a["seq"] == n]
+    if not cur:
+        raise KeyError("entry %r has no attempt %d" % (slug, n))
+    if not cur[0]["outcome"]:
+        raise ValueError("attempt %d of %r has no outcome to confirm yet; "
+                         "record what you saw with `pm kb outcome %s %d "
+                         "STATUS --observed ...`" % (n, slug, slug, n))
+    if not isinstance(observed, str) or not observed.strip():
+        raise ValueError("--observed is needed: what you saw, and where "
+                         "(the test command and its result, the report)")
+    return record_outcome(conn, project, slug, n,
+                          status or cur[0]["outcome"]["status"],
+                          observed=observed, correct=True, writer=writer,
+                          prov=prov, require_observed=True)
 
 
 def link_task(conn, project, slug, task, writer=None, prov=None):
@@ -974,42 +1250,45 @@ def _quote(text):
     return text.strip()
 
 
-# Authors whose outcome counts as checked at review (the PM's or a squad
-# lead's `pm review`, QA's tests, the user); any other outcome is shown as
-# self-reported (docs/kb/design.md section 7).
+# The review roles (`--author pm|lead|qa`, pmtool/kb_review.py) and the
+# user: who an import file may name as having checked an outcome
+# (kb_import.CHECKERS). Whether an outcome was observed or only claimed
+# is :func:`outcome_basis`, not this list.
 CHECKED_BY = ("pm", "lead", "qa", "you")
 
 
-def self_reported(outcome):
-    """Was ``outcome`` recorded by an agent that didn't review the work
-    (a worker, the assistant, an unnamed agent)?"""
-    return (outcome.get("provenance") or {}).get("author") not in CHECKED_BY
-
-
 def check_label(outcome):
-    """How an outcome's checking is labelled: "checked at review",
-    "self-reported", or for an imported outcome what its file says
-    ("the file says qa checked it", "not checked at review"; the provenance already says "imported")."""
+    """Who saw an outcome, in words (:func:`basis_label`): ``claimed`` or
+    ``observed by qa``; for an imported one, what its file says (``the
+    file says qa observed it``; the provenance already says
+    "imported")."""
     p = outcome.get("provenance") or {}
+    words = basis_label(outcome)
     if p.get("host") == IMPORT_HOST:
-        if self_reported(outcome):
-            return "not checked at review"
-        return "the file says %s checked it" % p["author"]
-    return "self-reported" if self_reported(outcome) else "checked at review"
+        return "the file says it was %s" % words
+    return words
 
 
 def status_word(a):
-    """An attempt's status as written: ``no outcome yet``, ``failed``,
-    ``failed (confirmed)`` (the last outcome repeats the one before) or
-    ``worked (corrected)`` (it changed it)."""
+    """An attempt's status as written, with who saw it: ``no outcome
+    yet``; ``worked (claimed, not yet observed)`` (a claim that waits,
+    :func:`awaiting`); ``failed (claimed)``; ``worked (observed by qa)``;
+    after a later outcome ``failed (confirmed, observed by qa)`` (it
+    repeats the one before) or ``worked (corrected, claimed, not yet
+    observed)`` (it changed it). A claimed status never reads plain."""
     o = a.get("outcome")
     if not o:
         return "no outcome yet"
-    word = o["status"]
+    flags = []
     if len(a["outcomes"]) > 1:
-        same = a["outcomes"][-2]["status"] == word
-        word += " (confirmed)" if same else " (corrected)"
-    return word
+        same = a["outcomes"][-2]["status"] == o["status"]
+        flags.append("confirmed" if same else "corrected")
+    if o.get("basis") == "observed":
+        flags.append(basis_label(o))
+    else:
+        flags.append("claimed, not yet observed" if awaiting(a)
+                     else "claimed")
+    return "%s (%s)" % (o["status"], ", ".join(flags))
 
 
 def outcome_label(a, i):
@@ -1073,6 +1352,13 @@ def brief_body(body, limit=BRIEF_PAGE_CHARS):
     return text, left
 
 
+CLAIMED_NOTE = ("Claimed: recorded by the author of the change or by whoever "
+                "merged it, from the change's own checks; nobody else has "
+                "seen it hold yet, so a claimed \"worked\" is not yet the "
+                "fix. Observed: seen afterwards by someone else (QA, the "
+                "user, a later task or run).")
+
+
 def entry_markdown(entry, history=False, brief=False):
     """An entry (:func:`get_entry`) as a Markdown document: title, facts,
     summary or body, then every attempt in order with its rationale,
@@ -1113,13 +1399,13 @@ def entry_markdown(entry, history=False, brief=False):
                                 ", ".join('"%s"' % h for h in left),
                                 e["slug"]), ""]
     if e["attempts"]:
-        c = e["counts"]
         out += ["## Attempts", "",
-                "%d attempt%s: %s." % (len(e["attempts"]),
-                                       "" if len(e["attempts"]) == 1 else "s",
-                                       ", ".join(
-                    "%d %s" % (c[k], k) for k in STATUSES + ("pending",)
-                    if c[k])), ""]
+                counts_text(e["counts"], e.get("claims"),
+                            len(e["attempts"])) + ".", ""]
+        # The brief's own instructions say this once for every entry.
+        if not brief and any(o.get("basis") == "claimed"
+                             for a in e["attempts"] for o in a["outcomes"]):
+            out += [CLAIMED_NOTE, ""]
     for a in e["attempts"]:
         first = a["change"].strip().splitlines()[0]
         if len(first) > 80:
@@ -1136,11 +1422,11 @@ def entry_markdown(entry, history=False, brief=False):
         out.append("- **By:** %s, %s" % (_who(a["provenance"]),
                                           a["created"]))
         for i, o in enumerate(a["outcomes"]):
-            line = "- **%s:** %s" % (outcome_label(a, i), o["status"])
+            line = "- **%s:** %s (%s)" % (outcome_label(a, i), o["status"],
+                                          check_label(o))
             if o["observed"]:
                 line += ". " + _quote(o["observed"])
-            line += " (%s, %s; %s)" % (_who(o["provenance"]), o["created"],
-                                       check_label(o))
+            line += " (%s, %s)" % (_who(o["provenance"]), o["created"])
             out.append(line)
         out.append("")
     if history and e.get("history"):
