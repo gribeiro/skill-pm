@@ -663,10 +663,10 @@ class FeedModuleTest(unittest.TestCase):
 
     def test_poll_keeps_archived_tasks_off_the_supervisor_board(self):
         js = served("poll.js")
-        self.assertIn("state.squadArchived = (res[3] && res[3].archived && "
-                      "res[3].archived.names) || [];", js)
-        self.assertIn("(state.squadArchived || []).indexOf(t.squad) >= 0",
-                      js)
+        self.assertIn("state.squadArchived = ((res[3] || {}).archived || "
+                      "{}).names || [];", js)
+        self.assertIn("return row ? !!row.supervisor : (state.squadArchived "
+                      "|| []).indexOf(t.squad) < 0;", js)
 
 
 BROWSER = os.environ.get("PM_BROWSER_TESTS") == "1"

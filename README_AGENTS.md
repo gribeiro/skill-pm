@@ -896,7 +896,7 @@ A squad owns a set of repo-relative path globs, its scope (`pm squad add NAME --
 
 ### Archiving a squad
 
-A finished squad can be archived: it leaves the lists and its history stays. `pm squad archive NAME` (or the board's Squads page, `POST /api/squads/<project>/<name>/archive`) and `pm squad restore NAME`. Nothing is deleted and there is no migration: the state is the squad's latest `squad_archive` / `squad_restore` event (`squads.archive_marks`), so a project rename carries it.
+A finished squad can be archived: it leaves the lists and its history stays. `pm squad archive NAME` (or the board's Squads page, `POST /api/squads/<project>/<name>/archive`) and `pm squad restore NAME`. Nothing is deleted and there is no migration: the state is the squad's latest `squad_archive` / `squad_restore` event (read with the squad rows, `squads.list_squads`), so a project rename carries it.
 
 - **Who:** you and the PM. A squad lead may not archive or restore any squad, its own included; a worker or any other agent never (exit 2, 403 on the board).
 - **The guard:** the archive is refused, with nothing changed, while something is open, and the message lists each: the lead is running (or `ps` couldn't tell), tasks of the squad are in progress or in review, `squad/NAME` has commits the base lacks, the lead wrote messages you (or, for the PM, the PM) haven't read, or the lead's question round waits on the user. `--yes` (`{"confirm": true}`) archives anyway: a running lead is stopped first, as `pm squad stop` does (if it can't be stopped, nothing is archived), and the rest is recorded on the event's `open`. The project's QA squad is never archived while QA is on (`pm project set --no-qa` first), and an archived squad can't become the QA squad.

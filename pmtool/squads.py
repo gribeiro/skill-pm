@@ -143,27 +143,6 @@ def add_squad(conn, project, name, goal="", scope=(), max_workers=3,
     return get_squad(conn, project, name)
 
 
-def get_squad(conn, project, name):
-    s = db.slugify(name) if name is not None else ""
-    sq = _squad_dict(conn.execute(
-        "SELECT * FROM squads WHERE project = ? AND name = ?",
-        (project, s)).fetchone())
-    return _mark(sq, archive_marks(conn, project)) if sq else None
-
-
-def list_squads(conn, project, archived=True):
-    """The project's squads by name, each with ``archived`` (bool) and
-    ``archived_at`` (:func:`archive_marks`). ``archived=False`` leaves the
-    archived ones out; ``"only"`` keeps only them."""
-    marks = archive_marks(conn, project)
-    out = [_mark(_squad_dict(r), marks) for r in conn.execute(
-        "SELECT * FROM squads WHERE project = ? ORDER BY name",
-        (project,)).fetchall()]
-    if archived == "only":
-        return [s for s in out if s["archived"]]
-    return out if archived else [s for s in out if not s["archived"]]
-
-
 # ---------------------------------------------------------------- archive
 # A squad is archived when its latest squad_archive / squad_restore event
 # is an archive (pmtool/squad_archive.py, README_AGENTS.md "Archiving a
@@ -173,47 +152,59 @@ def list_squads(conn, project, archived=True):
 ARCHIVE_KIND = "squad_archive"
 RESTORE_KIND = "squad_restore"
 
-
-def archive_marks(conn, project):
-    """``{squad_id: {at, by, event, created}}`` of the squads whose latest
-    archive or restore event is an archive. A squad removed since
-    (``pm squad remove``) has none: a squad added again under that name
-    and a reused row id is not archived (``created``, the row's creation
-    time the event was written for, is checked too). One statement."""
-    last = {}
-    for r in conn.execute(
-            "SELECT id, ts, kind, data FROM events WHERE project = ? AND"
-            " (kind IN (?, ?) OR (kind = 'squad' AND"
-            " json_extract(data, '$.action') = 'remove')) ORDER BY id",
-            (project, ARCHIVE_KIND, RESTORE_KIND)):
-        try:
-            d = json.loads(r["data"] or "{}")
-        except ValueError:
-            continue
-        if not isinstance(d, dict):
-            continue
-        if r["kind"] == "squad":
-            gone = d.get("name")
-            for sid in [k for k, (_, x) in last.items()
-                        if x.get("squad") == gone]:
-                del last[sid]
-            continue
-        sid = d.get("squad_id")
-        if isinstance(sid, int):
-            last[sid] = (r, d)
-    return {sid: {"at": r["ts"], "by": d.get("by"), "event": r["id"],
-                  "created": d.get("created")}
-            for sid, (r, d) in last.items() if r["kind"] == ARCHIVE_KIND}
+# The squads with their latest archive/restore event and their latest
+# removal (``pm squad remove`` of that name), in the same statement as the
+# rows: a squad added again under a removed one's name, or a reused row
+# id, is not archived (the event's ``created`` must be the row's too).
+_SELECT = (
+    "SELECT s.*, (SELECT e.id || ' ' || e.kind || ' ' || e.ts || ' ' ||"
+    " COALESCE(json_extract(e.data, '$.created'), '') FROM events e"
+    " WHERE e.project = s.project AND e.kind IN ('%s', '%s') AND"
+    " json_extract(e.data, '$.squad_id') = s.id ORDER BY e.id DESC"
+    " LIMIT 1) AS _arch, (SELECT MAX(e.id) FROM events e WHERE"
+    " e.project = s.project AND e.kind = 'squad' AND"
+    " json_extract(e.data, '$.action') = 'remove' AND"
+    " json_extract(e.data, '$.name') = s.name) AS _removed FROM squads s"
+    % (ARCHIVE_KIND, RESTORE_KIND))
 
 
-def _mark(sq, marks):
-    if sq is None:
+def _marked(row):
+    """:func:`_squad_dict` of a :data:`_SELECT` row, with ``archived``
+    (bool) and ``archived_at``."""
+    if row is None:
         return None
-    m = marks.get(sq["id"])
-    on = m is not None and m.get("created") == sq.get("created")
-    sq["archived"] = on
-    sq["archived_at"] = m["at"] if on else None
+    d = dict(row)
+    arch, removed = d.pop("_arch", None), d.pop("_removed", None)
+    on, at = False, None
+    if arch:
+        eid, kind, ts, created = (arch.split(" ", 3) + ["", "", ""])[:4]
+        on = (kind == ARCHIVE_KIND and created == d.get("created") and
+              int(eid) > int(removed or 0))
+        at = ts if on else None
+    sq = _squad_dict(d)
+    sq["archived"], sq["archived_at"] = on, at
     return sq
+
+
+def get_squad(conn, project, name):
+    """Squad ``name`` (with ``archived``, ``archived_at``), or None. One
+    statement."""
+    s = db.slugify(name) if name is not None else ""
+    return _marked(conn.execute(
+        _SELECT + " WHERE s.project = ? AND s.name = ?",
+        (project, s)).fetchone())
+
+
+def list_squads(conn, project, archived=True):
+    """The project's squads by name, each with ``archived`` (bool) and
+    ``archived_at``. ``archived=False`` leaves the archived ones out;
+    ``"only"`` keeps only them. One statement."""
+    out = [_marked(r) for r in conn.execute(
+        _SELECT + " WHERE s.project = ? ORDER BY s.name",
+        (project,)).fetchall()]
+    if archived == "only":
+        return [s for s in out if s["archived"]]
+    return out if archived else [s for s in out if not s["archived"]]
 
 
 def is_archived(conn, project, name):
@@ -563,7 +554,7 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
 
 # ---------------------------------------------------------------- board
 
-def board_rows(conn, project, sprint="*", archived=False):
+def board_rows(conn, project, sprint="*", archived=False, hidden=None):
     """:func:`rollup` rows for the board's squad overview, each with the
     squad's record (``squad``: goal, scope, status, lead, ...; None for
     the supervisor row), ``total``/``done`` counts and the in-progress
@@ -572,10 +563,13 @@ def board_rows(conn, project, sprint="*", archived=False):
     ``sprint`` is a :func:`rollup` selector; the default counts all tasks.
     The board polls this, so lead liveness is cached for
     :data:`LIVENESS_TTL` seconds per pid (see :func:`lead_running`).
-    ``archived`` as for :func:`rollup` (``/api/squads?archived=1``).
+    ``archived`` as for :func:`rollup` (the board's squads route with ``archived=1``);
+    ``hidden``, a list, gets the archived squads' names.
     """
     with db.read_tx(conn):  # one snapshot for every row
         records = {s["name"]: s for s in list_squads(conn, project)}
+        if hidden is not None:
+            hidden.extend(n for n, s in records.items() if s["archived"])
         # Looked up once; rollup and ready_tasks take it as is.
         sprint = db.resolve_sprint(conn, project, sprint)
         scope = db.sprint_scope(conn, project, sprint)

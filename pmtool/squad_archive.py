@@ -1,18 +1,18 @@
 """Archiving a squad: it leaves the lists, its history stays.
 
 ``pm squad archive NAME [--yes]`` / ``pm squad restore NAME`` and the
-board's ``POST /api/squads/<project>/<name>/archive|restore``
+board's archive and restore routes
 (``pmtool/routes/squad_archive.py``). Contract: README_AGENTS.md,
 "Archiving a squad".
 
 Storage: no migration. A squad is archived when its latest
 ``squad_archive`` / ``squad_restore`` event is an archive
-(:func:`pmtool.squads.archive_marks`); the row, its tasks, runs, logs,
+(:data:`pmtool.squads._SELECT`); the row, its tasks, runs, logs,
 transcripts and message thread are untouched, so nothing is deleted and a
 restore is one more event.
 
 While archived, a squad is left out of ``pm squad list``, ``pm squad ps``,
-``pm status --squads`` and ``/api/squads`` (each says how many it left
+``pm status --squads`` and the board's squads route (each says how many it left
 out; ``--archived`` / ``?archived=1`` shows them, marked), owns no paths
 (``pm squad which``, the review's scope check), takes no new task, and is
 never launched, resumed or woken; its thread takes no new message.

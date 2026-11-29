@@ -21,11 +21,11 @@ def squad_rows(req):
     project = require_project(req.conn, req.query.get("project"), "squads")
     sprint = req.query.get("sprint") or "*"
     shown = _flag(req, "archived")
-    names = [s["name"] for s in squads.list_squads(req.conn, project,
-                                                     archived="only")]
+    names = []
+    rows = squads.board_rows(req.conn, project, sprint, archived=shown,
+                             hidden=names)
     return {"project": project, "sprint": None if sprint == "*" else sprint,
-            "squads": squads.board_rows(req.conn, project, sprint,
-                                        archived=shown),
+            "squads": rows,
             "archived": {"count": len(names), "shown": shown,
                          "names": names}}
 
