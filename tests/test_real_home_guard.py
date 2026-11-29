@@ -26,7 +26,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
@@ -254,6 +253,27 @@ class FakeRealHome(unittest.TestCase):
         state = os.path.join(self.home, "serve.json")
         if os.path.exists(state):
             self.pm(ROOT, "serve", "--stop", timeout=60)
+        # Any other pm serve recorded there (a regression's), when its
+        # command line is one of this test's copies or temp folders.
+        pids = set()
+        folder = os.path.join(self.home, "serve-running")
+        for name in (os.listdir(folder) if os.path.isdir(folder) else ()):
+            if name.endswith(".json") and name[:-5].isdigit():
+                pids.add(int(name[:-5]))
+        try:
+            with open(state) as f:
+                pids.add(int(json.load(f)["pid"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        for pid in pids:
+            cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+                                 capture_output=True, text=True).stdout
+            if " serve" in cmd and (self.tmp in cmd or any(
+                    d in cmd for d in _COPIES.values())):
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
 
 
 class SubfoldersOfTheRealHome(FakeRealHome):
@@ -473,21 +493,30 @@ class EveryCommandFromACopy(FakeRealHome):
 
     def traced(self, code, argv, name):
         log = os.path.join(self.trace_dir, "%s.jsonl" % name)
-        p = subprocess.run([sys.executable, self.tracer, code] + list(argv),
-                           cwd=self.tmp, env=self.env(TRACE_LOG=log),
-                           capture_output=True, text=True, timeout=120,
-                           stdin=subprocess.DEVNULL)
+        try:
+            p = subprocess.run([sys.executable, self.tracer, code]
+                               + list(argv), cwd=self.tmp,
+                               env=self.env(TRACE_LOG=log),
+                               capture_output=True, text=True, timeout=90,
+                               stdin=subprocess.DEVNULL)
+            rc, err = p.returncode, p.stderr
+        except subprocess.TimeoutExpired:  # a server left serving
+            rc, err = None, "still running after 90 s"
         rows = []
         if os.path.exists(log):
             with open(log) as f:
                 rows = [json.loads(ln) for ln in f if ln.strip()]
-        return p.returncode, p.stderr, rows
+        if rc is None:
+            rows.append(["timeout", err])
+        return rc, err, rows
 
     def in_home(self, rows):
         """Events that touch the fake real home or its recorded pid."""
         bad = []
         for r in rows:
-            if r[0] in ("os.kill", "os.killpg"):
+            if r[0] == "timeout":
+                bad.append(r)
+            elif r[0] in ("os.kill", "os.killpg"):
                 if r[1] == self.decoy:
                     bad.append(r)
             elif r[0] == "popen":
@@ -554,8 +583,9 @@ class EveryCommandFromACopy(FakeRealHome):
             list(ex.map(one, enumerate(argvs)))
         touched = {k: self.in_home(rows) for k, (rc, err, rows)
                    in results.items()}
-        touched = {k: v for k, v in touched.items() if v}
-        self.assertEqual(touched, {})
+        touched = {k: v[:3] for k, v in touched.items() if v}
+        self.assertEqual(touched, {}, "\n".join(
+            "pm %s: %s" % (k, v) for k, v in sorted(touched.items())))
         self.assertEqual(diff(before, self.snap()), "")
         self.assertIsNone(self.procs[0].poll(), "the recorded board died")
         refused = [k for k, (rc, err, rows) in results.items()
