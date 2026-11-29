@@ -277,7 +277,7 @@ def _findings(text, keys):
     if keys:
         out += [s + ("stored model key",)
                 for s in tm._key_spans(text, keys, KEY_RUN)]
-    return out
+    return mask_rules.with_standing(text, out)
 
 
 def kinds(text, keys=()):

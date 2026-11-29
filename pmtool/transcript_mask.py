@@ -180,7 +180,7 @@ def _found(t, keys):
     out += [(m.start(2), m.end(3)) for m in _YAML.finditer(t)
             if not _safe(m.group(3))]
     out += [f[:2] for f in mask_rules.extra(t)]
-    return out
+    return [f[:2] for f in mask_rules.with_standing(t, out)]
 
 
 def spans(text, keys=(), inside=False, before=""):

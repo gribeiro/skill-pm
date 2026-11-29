@@ -42,6 +42,8 @@ linear: names and values have bounded lengths and rules start only where
 a name can start. Standard library only.
 """
 
+import base64
+import binascii
 import bisect
 import re
 import unicodedata
@@ -952,6 +954,325 @@ def _assigned(rxs, t):
             else:
                 pos = max(pos, span[2])
     return out
+
+
+# ------------------------------------------------------------ standing keys
+
+# Every run of key characters, wherever it stands, judged by its value
+# (:func:`generated`): a provider key with a prefix nobody listed
+# (GOCSPX-..., gsk_..., xai-...), a value after a separator, a header or a
+# name nobody listed, a URL's password or path segment, a key on a line of
+# its own. No list of prefixes, names or separators decides it. What a
+# value alone can't tell apart from a key is left to its context, and the
+# one list is of what is kept (KEEP_BEFORE, _ID_PREFIX, _HASH_WORDS,
+# _HEX_HOSTS): a hex string (a SHA or hash; 32+ joined to a word that is
+# not a hash's name, or a URL's path segment, is a key), a UUID, base64
+# holding '+' or '/' (encoded data: a picture, a hash, a certificate; a
+# private key's body is found by its lines, KEY_BLOCK and
+# :func:`prefixed_key_lines`), base64 of text, ids with a known prefix.
+_RUN = re.compile(r"[A-Za-z0-9_\-+/.~]{16,}={0,2}")
+_PIECE = re.compile(r"[^/.]+")
+_RUN_PART = re.compile(r"[A-Z][a-z]+|[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+_STD_B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
+_HEXISH = re.compile(r"[0-9a-fA-F_\-]+")
+_HEX_TAIL = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32,}\Z")
+_EXT = re.compile(r"\.[a-z]{1,4}\Z")
+# What comes just before encoded data or a hash: a data URI, an SRI or
+# go.sum hash, a digest
+KEEP_BEFORE = re.compile(r"(?i)(?:base64,|sha(?:1|224|256|384|512)[-:=]|"
+                         r"md5[-:=]|h1:|blake2b?[-:=])\Z")
+# Ids that look generated and are not secrets (a Claude session, an API
+# message, request or tool-use id)
+_ID_PREFIX = re.compile(r"(?:session|msg|req|toolu)_")
+# A word before 32+ hex characters naming a hash, not a key
+_HASH_WORDS = re.compile(r"(?i)(?:sha\d*|md5|hash|digest|commit|rev|build|"
+                         r"cache|blob|tree|etag|id|uuid|sum|checksum|"
+                         r"object|oid|ref)[_\-.:]?\Z")
+# URL path segments a hex string after them is a commit or object (and
+# code hosts, where it is one: a gist)
+_HASH_SEGMENT = re.compile(r"(?i)(?:commits?|tree|blob|compare|raw|"
+                           r"objects?|sha\d*|revisions?|builds?|gists?|"
+                           r"pull|ipfs|releases?|tags?|actions|runs)\Z")
+_HEX_HOSTS = re.compile(r"(?i)(?:^|\.)(?:github\.com|gitlab\.com|"
+                        r"bitbucket\.org|githubusercontent\.com)\Z")
+# Letter pairs inside English words (from the project's docs): a word
+# made of them, with at most one other in five letters or more, reads as
+# one; a generated value's letter runs mostly don't.
+_COMMON_PAIRS = frozenset((
+    "ab ac ad af ag ai ak al am an ap ar as at au av aw ax ay ba bb bc be "
+    "bi bj bl bo bp br bs bt bu by ca cc ce ch ci ck cl co cr cs ct cu cy "
+    "da db dd de dg di dl dm dn do dr ds dt du dy ea eb ec ed ee ef eg eh "
+    "ei el em en eo ep eq er es et eu ev ew ex ey fa fe ff fi fl fo fr fs "
+    "ft fu ga ge gg gh gi gl gm gn go gr gs gu ha he hi hm ho hp hr hs ht "
+    "hu hy ia ib ic id ie if ig ik il im in io ip ir is it iv ix iz je jo "
+    "js ju ka kd ke ki kl kn ks kt ku ky la lb ld le lf li lk ll lo lp ls "
+    "lt lu lv ly ma mb me mi ml mm mo mp ms mu na nb nc nd ne nf ng ni nj "
+    "nk nl nm nn no np nr ns nt nu nv ny oa ob oc od oe of og oi oj ok ol "
+    "om on oo op or os ot ou ov ow ox oz pa pd pe pg ph pi pl pm po pp pr "
+    "ps pt pu py ql qu ra rb rc rd re rf rg ri rk rl rm rn ro rp rr rs rt "
+    "ru rv rw ry sa sb sc se sh si sk sl sm sn so sp sq sr ss st su sw sy "
+    "ta tc td te tf th ti tl to tp tr ts tt tu tw ty ua ub uc ud ue ug ui "
+    "ul um un uo up ur us ut va ve vi vo wa wd we wh wi wl wn wo wr ws xa "
+    "xc xe xi xp xt yc ye yi yl ym yn yo yp ys yt yw ze zo").split())
+STANDING_NOISE = 8      # letters outside words a generated run holds
+STANDING_SHARE = 0.5    # and their share of its letters
+
+
+def _wordlike(p):
+    """Is the letter run ``p`` a word: letter pairs found in words (at
+    most one other in five letters or more), pronounceable?"""
+    low = p.lower()
+    if len(p) < 3:
+        return low in _TWO_LETTER
+    rare = 0
+    for i in range(len(low) - 1):
+        if low[i:i + 2] not in _COMMON_PAIRS:
+            rare += 1
+    return rare <= (1 if len(low) >= 5 else 0) and _pronounceable(low)
+
+
+def _noise(core):
+    """``(letters, letters outside words)`` of ``core``. A capital run of
+    2 to 5 (HTML, JSON) counts as a word when the other letters are mostly
+    in words (insertAdjacentHTML)."""
+    letters = bad = caps = caps_bad = 0
+    for p in _RUN_PART.findall(core):
+        if p.isdigit():
+            continue
+        letters += len(p)
+        if _wordlike(p):
+            continue
+        if p.isupper() and 2 <= len(p) <= 5:
+            caps += len(p)
+        else:
+            bad += len(p)
+    other = letters - caps
+    if caps and other and bad * 4 <= other and core.upper() != core:
+        return letters, bad
+    return letters, bad + caps
+
+
+def _sequence(s):
+    """An alphabet or a run of counting characters (abcdef..., 0123...)."""
+    return sum(ord(b) - ord(a) == 1 for a, b in zip(s, s[1:])) * 2 >= len(s)
+
+
+def _base64_text(core):
+    """Is ``core`` base64 of text (``aGVsbG8gd29ybGQ=``)?"""
+    if len(core) % 4 or not _STD_B64.fullmatch(core):
+        return False
+    try:
+        raw = base64.b64decode(core, validate=True).decode("utf-8")
+    except (binascii.Error, ValueError):
+        return False
+    return sum(c.isprintable() or c in "\n\t\r" for c in raw) * 20 >= \
+        len(raw) * 19
+
+
+def generated(tok):
+    """Does the run of key characters ``tok``, standing anywhere, look
+    generated? 16+ characters, holding 8+ letters of which 10 or more,
+    and half, are not in words (digits count for neither); two of lower
+    case, upper case and digits; not hex, a UUID, a placeholder, an
+    alphabet, plainly something else (:func:`plain`), encoded data (base64
+    holding '+' or '/') or base64 of text."""
+    core = tok.strip("._-~/")
+    if "." in core:
+        core = _EXT.sub("", core)
+    if len(core) < 16 or _HEXISH.fullmatch(core):
+        return False
+    low = up = dig = False
+    letters = 0
+    for c in core:
+        if c.isdigit():
+            dig = True
+        elif c.isalpha():
+            letters += 1
+            if c.islower():
+                low = True
+            else:
+                up = True
+    if letters < 8 or low + up + dig < 2:
+        return False
+    if _STD_B64.fullmatch(core) and ("+" in core or "/" in core):
+        return False
+    letters, bad = _noise(core)
+    if bad < STANDING_NOISE or bad < letters * STANDING_SHARE:
+        return False
+    return not (placeholder(core) or _sequence(core) or is_path(core) or
+                _DOTTED.fullmatch(core) or _CONST.fullmatch(core) or
+                _WORDS.fullmatch(core) or _ISO_TIME.fullmatch(core) or
+                _base64_text(core))
+
+
+def _hex_key(piece):
+    """A word joined to 32+ hex characters (``shpat_<hex>``,
+    ``key-<hex>``, ``dapi<hex>``): a key, unless the word names a hash."""
+    m = _HEX_TAIL.search(piece)
+    if not m or m.start() == 0:
+        return False
+    head = piece[:m.start()]
+    return 1 <= len(head.strip("_-.:")) <= 24 and \
+        _HASH_WORDS.search(head) is None
+
+
+def _url_host(t, s):
+    """The host of the URL whose path starts at ``s`` (``//host/...``)."""
+    e = t.find("/", s + 2)
+    host = t[s + 2:e if e != -1 else len(t)]
+    return host.rsplit("@", 1)[-1].split(":", 1)[0]
+
+
+# The name a value is assigned to (``client_id=``, ``"requestId": "``)
+_NAME_BEFORE = re.compile(r"([A-Za-z0-9_.\-]{1,64})[\"']?[ \t]{0,3}[:=]"
+                          r"[ \t]{0,3}[\"']?\Z")
+# A name whose last word says the value is an id or a digest, not a secret
+_ID_WORDS = frozenset((
+    "id", "ids", "uuid", "guid", "name", "names", "user", "username",
+    "login", "email", "sha", "hash", "digest", "commit", "rev", "revision",
+    "version", "etag", "checksum", "fingerprint"))
+_B64_LINE = re.compile(r"[ \t]*[A-Za-z0-9+/]{16,}={0,2}[ \t]*\r?")
+_ESCAPE_HEAD = re.compile(r"u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv0]")
+
+
+def _lines_of(t):
+    """The starts of the lines of ``t``, for :func:`_line`."""
+    out = [0]
+    i = t.find("\n")
+    while i != -1:
+        out.append(i + 1)
+        i = t.find("\n", i + 1)
+    return out
+
+
+def _line(t, starts, k):
+    """Line ``k`` of ``t`` (without its line break), or None."""
+    if k < 0 or k >= len(starts):
+        return None
+    e = starts[k + 1] - 1 if k + 1 < len(starts) else len(t)
+    return t[starts[k]:e]
+
+
+def _encoded_neighbour(line):
+    """Is ``line`` a line of a base64 block (holding ``+`` or ``/``) or a
+    PEM marker: the run next to it is part of encoded data?"""
+    return line is not None and (
+        "-----BEGIN " in line or "-----END " in line or
+        (_B64_LINE.fullmatch(line) is not None and
+         ("+" in line or "/" in line)))
+
+
+def _id_value(t, s):
+    """Is the run at ``s`` assigned to a name ending in an id word
+    (``client_id=``, ``requestId:``)?"""
+    m = _NAME_BEFORE.search(t, max(0, s - 72), s)
+    if m is None:
+        return False
+    words = _AFTER_WORD.findall(m.group(1))
+    return bool(words) and words[-1].lower() in _ID_WORDS
+
+
+def standing(t):
+    """``[(start, end)]`` of the runs of key characters in ``t`` that look
+    generated (:func:`generated`), wherever they stand; a run holding
+    ``/`` or ``.`` is judged whole and by its parts (a URL's segments, a
+    dotted token's parts); a local path's segments are names (a temp
+    folder's too). A run that is a line of its own next to a base64 line
+    or a PEM marker is encoded data; one at a line's end continued by a
+    line of one run (a key wrapped at a width) is judged joined. Hex: see
+    :func:`_hex_key`; a URL path segment of 32+ hex is a key unless the
+    segment before it or the host says it is a commit or an object. A
+    value assigned to an id's name (``client_id=``) is an id."""
+    out = []
+    starts = None
+    has_nl = "\n" in t
+    for m in _RUN.finditer(t):
+        tok = m.group(0)
+        s, e = m.span()
+        if s and t[s - 1] == "\\":
+            # an escape is not part of the run (\u200b, \x2d, \n)
+            esc = _ESCAPE_HEAD.match(tok)
+            if esc:
+                s += esc.end()
+                tok = tok[esc.end():]
+                if len(tok) < 16:
+                    continue
+        if KEEP_BEFORE.search(t, max(0, s - 12), s):
+            continue
+        core = tok.rstrip("=")
+        if (_STD_B64.fullmatch(core) and ("+" in core or "/" in core)) or \
+                _base64_text(tok):
+            continue
+        if s and t[s - 1] in ":=\"' \t" and _id_value(t, s):
+            continue
+        whole = ((s == 0 or t[s - 1] in " \t\n") and
+                 (e == len(t) or t[e] in " \t\r\n"))
+        if whole and has_nl:
+            if starts is None:
+                starts = _lines_of(t)
+            k = bisect.bisect_right(starts, s) - 1
+            line = _line(t, starts, k)
+            if line.strip() == tok:
+                prev, nxt = _line(t, starts, k - 1), _line(t, starts, k + 1)
+                if _encoded_neighbour(prev) or _encoded_neighbour(nxt):
+                    continue
+                if nxt is not None and _RUN.fullmatch(nxt.strip()) and \
+                        "/" not in tok and generated(tok + nxt.strip()):
+                    # a key wrapped at a width: this line and the next
+                    ns = starts[k + 1] + len(nxt) - len(nxt.lstrip())
+                    out.append((s, e))
+                    out.append((ns, ns + len(nxt.strip())))
+                    continue
+        if "/" not in tok:
+            if not _ID_PREFIX.match(tok) and (generated(tok) or
+                                              _hex_key(tok)):
+                out.append((s, e))
+                continue
+            if "." not in tok:
+                continue
+        url = tok.startswith("//") and t[s - 1:s] == ":"
+        if "/" in tok and tok[0] in "/~." and not url:
+            continue
+        host = _url_host(t, s) if url else ""
+        prev = ""
+        for p in _PIECE.finditer(tok):
+            piece = p.group(0)
+            if not _ID_PREFIX.match(piece) and (
+                    generated(piece) or _hex_key(piece) or
+                    (url and len(piece) >= 32 and _HEX.fullmatch(piece) and
+                     piece != host and _HASH_SEGMENT.search(prev) is None
+                     and _HEX_HOSTS.search(host) is None)):
+                out.append((s + p.start(), s + p.end()))
+            prev = piece
+    return out
+
+
+STANDING_KIND = "random-looking token"
+
+
+def with_standing(t, found):
+    """``found`` (``[(start, end, ...)]`` of the other rules) plus the
+    :func:`standing` runs of ``t`` that none of them overlaps (a rule that
+    knows the kind masks it more exactly: ``pm/s11-[masked]``)."""
+    found = list(found)
+    runs = standing(t)
+    if not runs:
+        return found
+    spans = sorted((f[0], f[1]) for f in found)
+    starts = [s for s, _ in spans]
+    reach = []
+    hi = -1
+    for _, e in spans:
+        hi = max(hi, e)
+        reach.append(hi)
+    for s, e in runs:
+        # any found span starting before e that ends after s
+        k = bisect.bisect_left(starts, e) - 1
+        if k >= 0 and reach[k] > s:
+            # (reach is a running maximum: some span before e ends past s)
+            continue
+        found.append((s, e, STANDING_KIND))
+    return found
 
 
 def extra(t):
