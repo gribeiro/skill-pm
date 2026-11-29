@@ -142,18 +142,33 @@ def caller(conn, project, environ=None):
     you|pm|analyst|agent, "who": a plain label, "run": the analyst's run
     id or None}``.
 
-    ``PM_INSIGHTS`` (:data:`ENV`) set at all makes it the analyst run,
-    whatever else is set (it only narrows what is allowed). Otherwise
-    :func:`pmtool.hosts.detect`: the user (no agent marker) is ``you``; a
+:func:`pmtool.hosts.detect`: the user (no agent marker) is ``you``; a
     host session is ``pm`` when it holds the project's PM role, or when
     hosts are off (a test or temp database); everyone else (a sub-agent,
     a host session that isn't the PM, a lead, a worker, the request
-    assistant, the product owner run) is ``agent`` and reads only."""
+    assistant, the product owner run) is ``agent`` and reads only.
+
+    ``PM_INSIGHTS`` (:data:`ENV`) can only narrow what is allowed, never
+    widen it: it makes the analyst run of a process pm started for it
+    (``hosts.detect`` says ``analyst``) and of the user's own process (no
+    agent marker, no ``PM_ROADMAP``); anyone else that sets it (the PM, a
+    worker, the assistant, the product owner run, a sub-agent) reads
+    only, as ``agent``."""
     env = os.environ if environ is None else environ
     run = marked_run(env)
-    if run is not None:
-        return {"as": ANALYST, "who": _WHO[ANALYST], "run": run}
     actor = hosts.detect(env)
+    if (run is not None and actor["role"] in ("user", "analyst")
+            and not (env.get(hosts.ROADMAP_ENV) or "").strip()):
+        return {"as": ANALYST, "who": _WHO[ANALYST], "run": run}
+    c = _unmarked(conn, project, env, actor)
+    if run is not None:
+        return {"as": AGENT, "run": None,
+                "who": "%s with %s set (it only narrows)" % (c["who"], ENV)}
+    return c
+
+
+def _unmarked(conn, project, env, actor):
+    """:func:`caller` as if ``PM_INSIGHTS`` weren't set."""
     role = actor["role"]
     if role == "user":
         return {"as": YOU, "who": "you", "run": None}
