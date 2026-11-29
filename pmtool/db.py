@@ -1199,15 +1199,19 @@ def _deps_many(conn, tids):
     return out
 
 
-def _select_tasks(conn, where, args):
+def _select_tasks(conn, where, args, columns=None):
     """``SELECT * FROM tasks WHERE <where>`` as plain dicts, in
     :func:`list_tasks` order (priority as :data:`_PRIORITY_ORDER`, then
     created, then rowid). Sorted here rather than by SQLite, which copied
     every row (details included) into a temporary B-tree to sort it, and
-    built without ``sqlite3.Row``: half the time for a big project."""
+    built without ``sqlite3.Row``: half the time for a big project.
+    ``columns``: only these (they must include ``priority`` and
+    ``created``), for a caller that reads a few fields of many tasks
+    (``pm stats``)."""
     cur = conn.cursor()
     cur.row_factory = None
-    cur.execute("SELECT rowid, * FROM tasks"
+    cur.execute("SELECT rowid, %s FROM tasks"
+                % (", ".join(columns) if columns else "*")
                 + (" WHERE " + " AND ".join(where) if where else ""), args)
     cols = [c[0] for c in cur.description][1:]
     rows = cur.fetchall()
