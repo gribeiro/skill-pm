@@ -32,7 +32,14 @@ Standard library only.
 
 import shlex
 
-from pmtool import cli, db, milestones as ms, text_mask
+from pmtool import cli, db, milestones as ms, ref_fence, text_mask
+
+N = ref_fence.name  # an agent reads names others wrote quoted
+
+
+def _summary(p):
+    """:func:`milestones.summary` with the name for the reader."""
+    return ms.summary(dict(p, name=N(p["name"])))
 
 
 def _target(value):
@@ -43,13 +50,13 @@ def _target(value):
 
 
 def _fmt_progress_lines(p):
-    lines = [ms.summary(p)]
+    lines = [_summary(p)]
     if p.get("goal"):
-        lines.append("  goal: " + p["goal"])
+        lines.append("  goal: " + ref_fence.quote(p["goal"], 300))
     if p["status"] == "closed" and p.get("closed"):
         lines.append("  closed: " + p["closed"])
     for s in p["sprints"]:
-        lines.append("  %s (%s): %d of %d done" % (s["name"], s["status"],
+        lines.append("  %s (%s): %d of %d done" % (N(s["name"]), s["status"],
                                                     s["done"], s["total"]))
     if not p["sprints"]:
         lines.append("  no sprints yet (pm sprint add NAME --milestone %s)"
@@ -69,7 +76,7 @@ def cmd_add(ctx, args):
     m = ms.add_milestone(ctx.conn, ctx.project, args.name, goal=args.goal,
                          target=args.target, writer=writer)
     text_mask.cli_warn(writer, args.name, args.goal)
-    text = "added milestone %s" % m["name"]
+    text = "added milestone %s" % N(m["name"])
     if m["target"]:
         text += " (target %s)" % m["target"]
     return m, text
@@ -81,7 +88,7 @@ def cmd_list(ctx, args):
     if args.open:
         rows = [p for p in rows if p["status"] == "open"]
     return ({"project": ctx.project, "milestones": rows},
-            "\n".join(ms.summary(p) for p in rows) or "no milestones")
+            "\n".join(_summary(p) for p in rows) or "no milestones")
 
 
 def cmd_show(ctx, args):
@@ -102,8 +109,8 @@ def cmd_update(ctx, args):
                             target=target, writer=writer)
     text_mask.cli_warn(writer, args.new_name, args.goal)
     if not m["changed"]:
-        return m, "milestone %s: nothing changed" % m["name"]
-    return m, "updated milestone %s: %s" % (m["name"],
+        return m, "milestone %s: nothing changed" % N(m["name"])
+    return m, "updated milestone %s: %s" % (N(m["name"]),
                                             ", ".join(m["changed"]))
 
 
@@ -111,21 +118,22 @@ def cmd_close(ctx, args):
     ctx.require_project()
     m = ms.close_milestone(ctx.conn, ctx.project, args.name, force=args.force)
     p = ms.progress(ctx.conn, ctx.project, m["name"])
-    return p, "closed milestone " + ms.summary(p)
+    return p, "closed milestone " + _summary(p)
 
 
 def cmd_reopen(ctx, args):
     ctx.require_project()
     m = ms.reopen_milestone(ctx.conn, ctx.project, args.name)
-    return m, "reopened milestone %s" % m["name"]
+    return m, "reopened milestone %s" % N(m["name"])
 
 
 def cmd_remove(ctx, args):
     ctx.require_project()
     m = ms.remove_milestone(ctx.conn, ctx.project, args.name)
-    text = "removed milestone %s" % m["name"]
+    text = "removed milestone %s" % N(m["name"])
     if m["sprints"]:
-        text += "; %s now in no milestone" % ", ".join(m["sprints"])
+        text += "; %s now in no milestone" % ", ".join(
+            N(x) for x in m["sprints"])
     return m, text
 
 
@@ -137,12 +145,12 @@ def cmd_move(ctx, args):
     rows = ms.list_milestones(ctx.conn, ctx.project)
     data = dict(m, milestones=[r["name"] for r in rows])
     if not m["moved"]:
-        return data, "milestone %s: already there" % m["name"]
+        return data, "milestone %s: already there" % N(m["name"])
     where = ("to the top" if args.top else "to the bottom" if args.bottom
-             else "before %s" % args.before if args.before
-             else "after %s" % args.after)
+             else "before %s" % N(args.before) if args.before
+             else "after %s" % N(args.after))
     return data, "moved milestone %s %s; order: %s" % (
-        m["name"], where, ", ".join(r["name"] for r in rows))
+        N(m["name"]), where, ", ".join(N(r["name"]) for r in rows))
 
 
 # ---------------------------------------------------------------- sprint
@@ -156,8 +164,9 @@ def cmd_sprint_set(ctx, args):
     s = ms.set_sprint_milestone(ctx.conn, ctx.project, args.name, want)
     out = _with_name(ctx, s)
     if out["milestone"]:
-        return out, "%s is in milestone %s" % (s["name"], out["milestone"])
-    return out, "%s is in no milestone" % s["name"]
+        return out, "%s is in milestone %s" % (N(s["name"]),
+                                                N(out["milestone"]))
+    return out, "%s is in no milestone" % N(s["name"])
 
 
 def _names(ctx):
@@ -183,7 +192,7 @@ def _add_with_milestone(add):
             s, text = add(ctx, args)
             s = ms.set_sprint_milestone(ctx.conn, ctx.project, s["name"],
                                         m["name"])
-            return _with_name(ctx, s), text + " in milestone " + m["name"]
+            return _with_name(ctx, s), text + " in milestone " + N(m["name"])
         s, text = add(ctx, args)
         return _with_name(ctx, s), text
     return cmd_sprint_add
@@ -204,7 +213,7 @@ def _list_by_milestone(lst):
         rest = lines[len(rows):]
         out = []
         for p in progress:
-            out.append("Milestone " + ms.summary(p))
+            out.append("Milestone " + _summary(p))
             out += ["  " + line_of[s["name"]] for s in rows
                     if s["milestone"] == p["name"]]
         loose = [s for s in rows if s["milestone"] is None]
@@ -222,7 +231,7 @@ def _show_with_milestone(show):
         out["milestone"] = p["name"] if p else None
         if p:
             lines = text.split("\n")
-            lines[1:1] = ["  milestone: " + ms.summary(p)]
+            lines[1:1] = ["  milestone: " + _summary(p)]
             text = "\n".join(lines)
         return out, text
     return cmd_sprint_show
@@ -238,13 +247,9 @@ def _status_with_milestone(status):
              if sp and data.get("exists") else None)
         data["milestone"] = p
         if p:
-            from pmtool import ref_fence
-            user = ref_fence.for_user()  # an agent reads the name quoted
             lines = text.split("\n")  # after the sprint's head line
-            lines[1:1] = ["Milestone " + ms.summary(
-                p if user else dict(p, name=ref_fence.ident(p["name"],
-                                                            user=False)))]
-            text = ref_fence.framed("\n".join(lines), user=user)
+            lines[1:1] = ["Milestone " + _summary(p)]  # name quoted
+            text = ref_fence.framed("\n".join(lines))
         return data, text
     return cmd_status
 

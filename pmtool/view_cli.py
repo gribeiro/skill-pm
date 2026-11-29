@@ -11,7 +11,9 @@ not listed here. Standard library only.
 
 import json
 
-from pmtool import cli, views
+from pmtool import cli, ref_fence, views
+
+N = ref_fence.name  # an agent reads names and search text quoted
 
 
 def _find(ctx, ref):
@@ -42,7 +44,7 @@ def _summary(d):
             v = ",".join(v)
         elif v is None:
             v = "none"
-        parts.append("%s: %s" % (k, json.dumps(v) if v == "" else v))
+        parts.append("%s: %s" % (k, json.dumps(v) if v == "" else N(v)))
     return "; ".join(parts) or "(no filters)"
 
 
@@ -54,7 +56,7 @@ def cmd_list(ctx, args):
     for v in rows:
         v["favourite"] = str(v["id"]) in favs
     text = "\n".join("%-4s %s%s\n     %s" % (
-        "#%d" % v["id"], v["name"], "  *" if v["favourite"] else "",
+        "#%d" % v["id"], N(v["name"]), "  *" if v["favourite"] else "",
         _summary(v["definition"])) for v in rows) or "no saved views"
     return {"project": ctx.project, "views": rows}, text
 
@@ -64,10 +66,12 @@ def cmd_show(ctx, args):
     v = _find(ctx, args.name)
     v["favourite"] = views.is_favourite(ctx.conn, ctx.project, "view",
                                         v["id"])
+    definition = json.dumps(v["definition"], sort_keys=True)
     text = "#%d %s%s\n  %s\n  definition: %s\n  updated %s" % (
-        v["id"], v["name"], " (favourite)" if v["favourite"] else "",
-        _summary(v["definition"]), json.dumps(v["definition"],
-                                              sort_keys=True), v["updated"])
+        v["id"], N(v["name"]), " (favourite)" if v["favourite"] else "",
+        _summary(v["definition"]), definition if ref_fence.for_user() or
+        "q" not in v["definition"] else ref_fence.quote(definition, 300),
+        v["updated"])
     return v, text
 
 
@@ -78,14 +82,14 @@ def cmd_add(ctx, args):
     except ValueError as e:
         raise ValueError("--definition is not valid JSON: %s" % e) from None
     v = views.add_view(ctx.conn, ctx.project, args.name, definition)
-    return v, "saved view #%d %s" % (v["id"], v["name"])
+    return v, "saved view #%d %s" % (v["id"], N(v["name"]))
 
 
 def cmd_delete(ctx, args):
     ctx.require_project()
     v = views.delete_view(ctx.conn, ctx.project, _find(ctx, args.name)["id"])
     return {"deleted": True, "view": v}, "deleted view #%d %s" % (
-        v["id"], v["name"])
+        v["id"], N(v["name"]))
 
 
 def register(sub):

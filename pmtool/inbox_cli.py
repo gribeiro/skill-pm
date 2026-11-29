@@ -20,7 +20,7 @@ Listing does not mark anything read. Standard library only.
 
 from datetime import datetime, timedelta, timezone
 
-from pmtool import cli, inbox as store, inbox_feed
+from pmtool import cli, inbox as store, inbox_feed, ref_fence
 
 
 def _project(ctx):
@@ -37,14 +37,20 @@ def _snoozed(i):
 
 
 def fmt_item(i, members=False):
+    """An item. Its title and summary are sentences with others' words in
+    them (a task's title, a request, a lead's question): an agent reads
+    each whole sentence quoted (pmtool/ref_fence.py)."""
+    user = ref_fence.for_user()
+    q = (lambda x: x) if user else (  # noqa: E731
+        lambda x: ref_fence.quote(x, 200, user=False))
     mark = "*" if i["unread"] else " "
-    title = i["title"]
+    title = q(i["title"])
     if i.get("new_count"):
         title += " (%d new)" % i["new_count"]
     head = "%s %s  %s%s" % (mark, i["time"], title, _snoozed(i))
-    out = "%s\n    %s\n    key: %s" % (head, i["summary"], i["key"])
+    out = "%s\n    %s\n    key: %s" % (head, q(i["summary"]), i["key"])
     for m in (i.get("members") or ()) if members else ():
-        out += "\n      %s %s%s" % (m["task"], m["title"],
+        out += "\n      %s %s%s" % (m["task"], q(m["title"]),
                                      "  (warnings)" if m["warnings"] else "")
     return out
 

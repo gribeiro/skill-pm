@@ -7,7 +7,7 @@ view: global, overridden by the project's).
 
 import json
 
-from pmtool import cli, gitops, prefs, themes
+from pmtool import cli, gitops, prefs, ref_fence, themes
 
 # The theme pick (docs/design/themes.md): only a listed theme's id.
 THEME_NAME_PREF = "board.theme-name"
@@ -20,7 +20,14 @@ def _scope(ctx, args):
 
 
 def _fmt(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+    """The value as JSON; an agent reads a text value quoted (whoever set
+    it), and anything else as one word or quoted (pmtool/ref_fence.py)."""
+    if ref_fence.for_user():
+        return json.dumps(value, sort_keys=True, ensure_ascii=False)
+    if isinstance(value, str):
+        return ref_fence.quote(value, 200, user=False)
+    return ref_fence.ident(json.dumps(value, sort_keys=True,
+                                      ensure_ascii=True), user=False)
 
 
 def _parse_value(raw):

@@ -347,6 +347,24 @@ def test_in_checkout(ctx):
     return bool(v)
 
 
+REGENERATE_PREF = "merge.regenerate"
+
+
+def regenerate_cmd(ctx):
+    """The project's (or global) pref ``merge.regenerate``: a shell command
+    every merge onto a branch runs in the merged tree right after the merge
+    commit, before the tests; the tracked files it changes join that
+    commit (:func:`pmtool.gitops.regenerate`). None when unset. This repo
+    sets it to ``python3 scripts/reference.py --write`` (README_AGENTS.md
+    from ``reference/``)."""
+    from pmtool import prefs
+    try:
+        v = prefs.get_pref(ctx.conn, REGENERATE_PREF, ctx.project)
+    except KeyError:  # project not registered yet
+        v = prefs.get_pref(ctx.conn, REGENERATE_PREF)
+    return v.strip() or None if isinstance(v, str) else None
+
+
 # ---------------------------------------------------------------- git
 
 def default_max_runs(n):
@@ -372,9 +390,11 @@ def require_base_checkout(root, base):
 class _Train:
     """The temporary worktree a batch is built and tested in."""
 
-    def __init__(self, root, test_cmd, timeout, max_runs):
+    def __init__(self, root, test_cmd, timeout, max_runs, regen=None):
         self.root = root
         self.test_cmd = test_cmd
+        self.regen = regen
+        self.regenerated = []   # regenerate() infos with files or errors
         self.timeout = timeout
         self.max_runs = max_runs
         self.runs = 0
@@ -408,6 +428,9 @@ class _Train:
                                   it["message"], it["branch"]], check=False)
             if proc.returncode == 0:
                 head = run_git(self.wt, "rev-parse", "HEAD")
+                head, info = gitops.regenerate(self.wt, self.regen, head)
+                if info and (info["files"] or info["returncode"]):
+                    self.regenerated.append(dict(info, key=it["key"]))
                 stack.append((it, head))
                 continue
             out = _git(self.wt, ["diff", "--name-only", "--diff-filter=U"],
@@ -448,15 +471,18 @@ def _failed(it, res):
                 output_tail=_tail(res["output"]))
 
 
-def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None):
+def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None,
+              regenerate=None):
     """Merge ``items`` (``[{key, branch, message}]``, in merge order) onto
     ``base`` in a temporary worktree, test, bisect, and fast-forward the
     main checkout's ``base`` to the passing result.
 
     Returns ``{head_before, head_after, merged: [{key, branch, sha}],
     dropped: [{key, branch, reason, ...}], tests: {runs, seconds,
-    max_runs, exhausted}}``. Raises MergeError (nothing changed) when the
-    main checkout is not clean on ``base`` or ``base`` moved meanwhile.
+    max_runs, exhausted}, regenerated}``. ``regenerate`` (the pref
+    ``merge.regenerate``) runs after each merge of the stack. Raises
+    MergeError (nothing changed) when the main checkout is not clean on
+    ``base`` or ``base`` moved meanwhile.
     """
     root = gitops.main_worktree(repo)
     if not gitops.branch_exists(root, base):
@@ -474,7 +500,7 @@ def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None):
         else:
             pending.append(it)
     accepted, exhausted = [], False
-    train = _Train(root, test_cmd, timeout, max_runs)
+    train = _Train(root, test_cmd, timeout, max_runs, regen=regenerate)
     try:
         if pending:
             train.open(head)
@@ -531,6 +557,8 @@ def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None):
         "tests": {"runs": train.runs, "seconds": round(train.seconds, 3),
                   "max_runs": max_runs, "exhausted": exhausted},
         "flaky": train.flaky if accepted else [],
+        "regenerated": [g for g in train.regenerated
+                        if g["key"] in {it["key"] for it, _ in accepted}],
     }
 
 
@@ -761,7 +789,7 @@ def _prepare_line(r, base):
                 else "already up to date with %s" % base)
         return "clean %s: %s" % (s, what)
     if st in ("conflict", "dirty"):
-        return "%s %s: %s" % (st, s, ", ".join(r["files"]))
+        return "%s %s: %s" % (st, s, _files(r["files"]))
     if st == "tests_failed":
         return "tests failed %s (rc %s):\n%s" % (
             s, r["returncode"], _indent(r["output_tail"]))
@@ -771,7 +799,19 @@ def _prepare_line(r, base):
 
 
 def _indent(text, pad="      "):
+    """The failing test output under its line: indented for the user,
+    inside a reference-data fence for an agent (pmtool/ref_fence.py)."""
+    from pmtool import ref_fence
+    if not ref_fence.for_user():
+        return ref_fence.wrap(pad + "test output", text,
+                              "what the branch's tests printed")
     return "\n".join(pad + l for l in text.splitlines())
+
+
+def _files(files):
+    """File names a branch's author chose: quoted for an agent."""
+    from pmtool import ref_fence
+    return ", ".join(ref_fence.name(f) for f in files)
 
 
 def _plugin_vetoes(ctx, args, tasks):
@@ -803,7 +843,8 @@ def _batch(ctx, args, root, base, tasks):
     mode = "ready" if args.ready else "batch"
     if items:
         r = run_train(root, base, items, test_cmd=test_cmd,
-                      max_runs=args.max_test_runs)
+                      max_runs=args.max_test_runs,
+                      regenerate=regenerate_cmd(ctx))
     else:
         head = gitops.run_git(root, "rev-parse", base)
         r = {"head_before": head, "head_after": head, "merged": [],
@@ -872,7 +913,12 @@ def _batch(ctx, args, root, base, tasks):
             % (mode, base, len(merged), len(dropped), ttext))
     if not tasks:
         head = "merge %s onto %s: nothing to merge" % (mode, base)
+    if r.get("regenerated"):     # only with the pref merge.regenerate
+        data["regenerated"] = r["regenerated"]
     out = [head] + lines
+    for g in data.get("regenerated", ()):
+        out.append("  %s: %s" % (g["key"], gitops.regenerate_note(g)
+                                 or "merge.regenerate changed nothing"))
     if push and push["pushed"]:
         out.append("pushed %s to %s" % (base, push["remote"]))
     out += ["warning: " + w for w in warnings]
@@ -886,7 +932,7 @@ def _batch(ctx, args, root, base, tasks):
 def _drop_line(d):
     s, why = d["slug"], d["reason"]
     if why == "conflict":
-        return "%s: conflicts in %s" % (s, ", ".join(d["files"]))
+        return "%s: conflicts in %s" % (s, _files(d["files"]))
     if why == "tests_failed":
         return "%s: tests failed (rc %s) with it on the batch:\n%s" % (
             s, d["returncode"], _indent(d["output_tail"]))

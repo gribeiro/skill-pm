@@ -73,9 +73,13 @@ def merge_lists(*lists):
 
 
 def text_lines(flaky):
-    """One ``warning:`` line per flaky test."""
+    """One ``warning:`` line per flaky test; an agent reads the test's id
+    and error (the branch's tests printed them) quoted."""
+    from pmtool import ref_fence
+    q = ref_fence.quote
     return ["warning: flaky test %s (failed, then passed on a retry)%s"
-            % (f["test"], ": " + f["error"] if f["error"] else "")
+            % (q(f["test"], 200), ": " + q(f["error"], 200)
+               if f["error"] else "")
             for f in flaky]
 
 
