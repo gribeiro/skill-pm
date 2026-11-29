@@ -38,8 +38,8 @@ SkillPM (`pm`, formerly ServicePM) is an autonomous project manager for Claude C
 ## Install
 
 ```sh
-git clone https://github.com/gribeiro/service-pm.git
-cd service-pm
+git clone https://github.com/gribeiro/skill-pm.git
+cd skill-pm
 ./install.sh
 ```
 
