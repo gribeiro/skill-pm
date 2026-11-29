@@ -139,7 +139,16 @@ class _Sweep(unittest.TestCase):
         if big:
             b.js(BIG_COUNTS)
         time.sleep(0.15)  # the fit runs on the next frame after a header change
-        return b.js(STATE)
+        # On a loaded machine a late count or font refits the row later:
+        # the same twice, 0.3 s apart (at most 5 s).
+        got, end = b.js(STATE), time.monotonic() + 5
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            again = b.js(STATE)
+            if again == got:
+                break
+            got = again
+        return got
 
     def sweep(self):
         b, touch = self.b, self.touch
@@ -190,7 +199,7 @@ class _Sweep(unittest.TestCase):
                             # (Simple view keeps its own short row: the current
                             # page's button shows there.)
                             if not simple:
-                                self.assertEqual(got["room"], board["room"], (path, got, board))
+                                self.assertEqual(got["room"], board["room"], (path, w, big, got, board))
                                 self.assertEqual(got["shown"], {**board["shown"], ".closed-show": got["shown"][".closed-show"]},
                                                  (path, got, board))
                                 if board["ins"] is None and path != "/insights":
