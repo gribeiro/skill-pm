@@ -548,6 +548,7 @@ What an agent reads, per command (the user reads it raw; `--json` never changes)
 | `pm insights show` | an insight's body (facts, why, change, actions, receipts, questions, your reasons) | the headline, what the running analyst reads, a failed run's reason | key, rank, ids |
 | `pm insights runs\|history\|say\|fail\|done` | | the headline, the activity, the reason | run ids, counts, cost |
 | `pm insights act --dry-run` | the fields it would file | | the action's label |
+| `pm insights memory` | the corrections and the dismissed keys with your reasons | | |
 | `pm inbox` | | each item's title and summary sentence, a group's task titles | key, time |
 | `pm request list` | | the request's text, what the assistant understood, its instructions, a goal's title, a failure | id, status, label, tasks |
 | `pm roadmap item add` | | the title | id, position |

@@ -175,7 +175,9 @@ def _kind(ctx, iid, action):
 def cmd_memory(ctx, args):
     _who(ctx, "show")
     m = ir.memory(ctx.conn, ctx.project)
-    return m, ir.memory_text(ctx.conn, ctx.project).rstrip("\n")
+    return m, ref_fence.block(  # the user's corrections, for an agent
+        "The analyst's memory", ir.memory_text(ctx.conn, ctx.project)
+        .rstrip("\n"), "what the user wrote about earlier insights")
 
 
 def add_to(sub):

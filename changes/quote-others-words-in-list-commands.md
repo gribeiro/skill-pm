@@ -10,7 +10,8 @@
   as one capped line; long text (a task's detail and notes, comments,
   sprint updates, a knowledge base entry and its export, an insight's
   body, a template's body, triage details, transcripts, worker and lead
-  logs, `pm squad launch --dry-run`'s command line) goes inside a
+  logs, `pm insights memory`, `pm squad launch --dry-run`'s command
+  line) goes inside a
   reference-data fence; `pm review`, `pm merge` and `pm test` quote
   commit subjects and file names and fence the test output (`pm merge`'s
   refusal quotes it). `pm log` and `pm task show` print each event's data

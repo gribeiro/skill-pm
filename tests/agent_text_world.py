@@ -259,10 +259,16 @@ def _insights(w):
                                   "kb_entries": 1, "findings": 0})
         st.set_activity(conn, PROJECT, r["id"], "Reading the findings")
         st.add_insight(conn, PROJECT, r["id"], ins)
+        two = mock_insights()[1]
+        two["headline"] = soft(hostile("MKIHEAD2", one=True))[:120]
+        st.add_insight(conn, PROJECT, r["id"], two)
         st.finish_run(conn, PROJECT, r["id"])
         cur = st.show(conn, PROJECT)["insights"]
         w.ids["insight"] = cur[0]["id"]
         w.ids["insight_key"] = cur[0]["key"]
+        conn.commit()
+        w.must("user", "insights", "wrong", str(cur[1]["id"]),
+               hostile("MKWRONG"))
         r2 = st.start_run(conn, PROJECT, kind="manual")
         st.fail_run(conn, PROJECT, r2["id"],
                     soft(hostile("MKIFAIL", one=True)))
@@ -339,6 +345,7 @@ def build(root):
     w.must("worker", "kb", "attempt", "kb-x", "--change",
            hostile("MKKBCHANGE"), "--rationale", hostile("MKKBWHY"),
            "--predicted", hostile("MKKBPRED"), "--outcome", "worked",
+           "--observer", hostile("MKOBSERVER", one=True),
            "--observed", hostile("MKKBOBS"))
     w.must("user", "kb", "add", "kb-page", hostile("MKKBPTITLE", one=True),
            "--kind", "page", "--summary", hostile("MKKBPSUM"), "--body",
