@@ -4,6 +4,10 @@ screenshots (board-nits-from-demo-shots):
 1. The phone row's corner badges: Triage's count sat above its button,
    clear of a left-aligned icon; now the icon is centred and the count sits
    on its top right corner, the Filters count too. Inbox has its icon.
+2. A task closed as a duplicate counts in neither a sprint's total nor its
+   done, everywhere: the Roadmap counted it (18 tasks for the demo's active
+   sprint where the strip said 6/17 done). db.count_tasks() and
+   static/sprint.js countTasks() are the one count.
 
 Static checks always run; the Chrome checks need PM_BROWSER_TESTS=1 (and
 Chrome) and run on the demo story (scripts/demo_story.py, project
@@ -17,8 +21,10 @@ import sys
 import time
 import unittest
 
+from pmtool import db, roadmap
 from tests import board_files
 from tests.test_board_leftovers_3 import BROWSER, Browser as _Browser
+from tests.test_cli import CLITestCase
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 read = board_files.read
@@ -141,6 +147,102 @@ class TestCornerBadgesInChrome(unittest.TestCase):
         b.go("/inbox")
         icon = b.js(BADGE % "#inbox-open")["icon"]
         self.assertEqual((round(icon[2] - icon[0]), round(icon[3] - icon[1])), (16, 16))
+
+
+# ------------------------------------------- 2. duplicates counted alike
+
+class TestOneCountStatic(unittest.TestCase):
+    def test_count_tasks(self):
+        tasks = [{"status": "done"}, {"status": "done", "duplicate_of": "a"},
+                 {"status": "backlog", "duplicate_of": "a"}, {"status": "review"}]
+        c = db.count_tasks(tasks)
+        self.assertEqual((c["total"], c["done"], c["backlog"], c["review"], c["duplicates"]), (3, 1, 1, 1, 1))
+        self.assertEqual(db.count_tasks([])["total"], 0)
+
+    def test_the_roadmap_counts_with_the_strips_rule(self):
+        js = read("roadmap-rows.js")
+        self.assertIn('import { countTasks } from "/sprint.js";', js)
+        self.assertIn('if (it && typeof it.task_count === "number") return it.task_count;', js)
+        self.assertRegex(js, r"return countTasks\(state\.tasks\.filter\(.*\)\)\.total;")
+
+
+class TestOneCountOnTheDemo(CLITestCase):
+    """The demo story's active sprint, Reminders: 18 tasks, one of them
+    (confirmation-map) done as a duplicate. Every count says 17, 6 done."""
+
+    def setUp(self):
+        super().setUp()
+        conn = db.connect(self.dbfile)
+        try:
+            _story().seed_story(conn)
+        finally:
+            conn.close()
+
+    def pj(self, *argv):
+        return self.j("-p", "bookings", *argv)
+
+    def test_every_count_of_the_sprint(self):
+        conn = db.connect(self.dbfile)
+        self.addCleanup(conn.close)
+        mine = [t for t in db.list_tasks(conn, "bookings") if t["sprint"] == "Reminders"]
+        self.assertEqual(len(mine), 18)
+        self.assertEqual([t["slug"] for t in mine if db.done_duplicate(t)], ["confirmation-map"])
+        c = db.count_tasks(mine)
+        self.assertEqual((c["total"], c["done"], c["duplicates"]), (17, 6, 1))
+        row = [s for s in self.pj("sprint", "list")["sprints"] if s["name"] == "Reminders"][0]
+        self.assertEqual((sum(row["counts"].values()), row["counts"]["done"], row["duplicates"]), (17, 6, 1))
+        show = self.pj("sprint", "show", "Reminders")
+        self.assertEqual((sum(show["counts"].values()), show["counts"]["done"]), (17, 6))
+        totals = self.pj("stats", "--sprint", "Reminders")["totals"]
+        self.assertEqual((totals["total"], totals["done"]), (17, 6))
+        burn = self.pj("stats", "--burnup", "--sprint", "Reminders")["totals"]
+        self.assertEqual((burn["scope"], burn["completed"]), (17, 6))
+        # pm status counts lanes (README_AGENTS: Done keeps the done
+        # duplicates) and says how many it keeps.
+        st = self.pj("status", "--sprint", "Reminders")
+        self.assertEqual((st["total"] - st["duplicates"], st["counts"]["done"] - st["duplicates"]), (17, 6))
+
+    def test_a_goals_task_count_leaves_a_done_duplicate_out(self):
+        item = [i for i in self.pj("roadmap", "show")["items"] if i["sprint"] == "Front desk calendar"][0]
+        self.assertEqual((len(item["tasks"]), item["task_count"]), (4, 4))
+        self.ok("-p", "bookings", "task", "relate", "print-day-list", "duplicate", "day-view")
+        conn = db.connect(self.dbfile)
+        self.addCleanup(conn.close)
+        got = roadmap.get_item(conn, "bookings", item["id"])
+        self.assertEqual((len(got["tasks"]), got["task_count"]), (4, 3))
+        item = [i for i in self.pj("roadmap", "show")["items"] if i["id"] == got["id"]][0]
+        self.assertEqual(item["task_count"], 3)
+        # Reopened, it counts again.
+        self.ok("-p", "bookings", "task", "move", "print-day-list", "backlog")
+        self.assertEqual(roadmap.get_item(conn, "bookings", item["id"])["task_count"], 4)
+
+
+# The Roadmap's planned rows and the sprint strip, as the page shows them.
+COUNTS = """[...document.querySelectorAll('.rm-item.is-planned .rm-foot')].map(n => n.textContent)"""
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestOneCountInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls)
+
+    def test_strip_band_and_roadmap_agree(self):
+        b = self.b
+        b.size(1440)
+        b.go("/")
+        b.wait("/done/.test(document.getElementById('sprint-done').textContent)", 10)
+        self.assertEqual(b.js("document.getElementById('sprint-done').textContent"), "6/17 done")
+        self.assertTrue(b.js("document.getElementById('sprint-bar').getAttribute('aria-label')").endswith("of 17 tasks"))
+        b.go("/roadmap")
+        b.wait("document.documentElement.classList.contains('view-roadmap')", 10)
+        b.wait("document.querySelectorAll('.rm-item.is-planned .rm-foot').length >= 2", 10)
+        rows = b.js(COUNTS)
+        now = [t for t in rows if "Sprint Reminders" in t]
+        self.assertTrue(now, rows)
+        self.assertIn("Sprint Reminders, 17 tasks", now[0])
+        self.assertNotIn("18 tasks", " ".join(rows))
+        b.shot("nits-roadmap-1440")
 
 
 if __name__ == "__main__":

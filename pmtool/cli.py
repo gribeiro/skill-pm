@@ -844,15 +844,11 @@ def register_task(sub):
 def _sprint_counts(ctx, name):
     """``(counts by status, duplicates)``: tasks done as duplicates
     (:func:`db.done_duplicate`) are left out of the counts, as the sprint
-    strip, ``pm stats`` and milestone progress leave them out."""
-    counts, dups = {s: 0 for s in STATUS_ORDER}, 0
-    for t in db.list_tasks(ctx.conn, ctx.project):
-        if t["sprint"] == name:
-            if db.done_duplicate(t):
-                dups += 1
-            else:
-                counts[t["status"]] += 1
-    return counts, dups
+    strip, ``pm stats``, the Roadmap and milestone progress leave them out
+    (:func:`db.count_tasks`)."""
+    c = db.count_tasks(t for t in db.list_tasks(ctx.conn, ctx.project)
+                       if t["sprint"] == name)
+    return {s: c[s] for s in STATUS_ORDER}, c["duplicates"]
 
 
 def _dups_text(n):
