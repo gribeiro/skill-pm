@@ -176,19 +176,29 @@ RESTORE_KIND = "squad_restore"
 
 def archive_marks(conn, project):
     """``{squad_id: {at, by, event, created}}`` of the squads whose latest
-    archive or restore event is an archive. ``created`` is the squad row's
-    creation time the event was written for: a squad removed and added
-    again under a reused row id is not archived. One statement."""
+    archive or restore event is an archive. A squad removed since
+    (``pm squad remove``) has none: a squad added again under that name
+    and a reused row id is not archived (``created``, the row's creation
+    time the event was written for, is checked too). One statement."""
     last = {}
     for r in conn.execute(
             "SELECT id, ts, kind, data FROM events WHERE project = ? AND"
-            " kind IN (?, ?) ORDER BY id",
+            " (kind IN (?, ?) OR (kind = 'squad' AND"
+            " json_extract(data, '$.action') = 'remove')) ORDER BY id",
             (project, ARCHIVE_KIND, RESTORE_KIND)):
         try:
             d = json.loads(r["data"] or "{}")
         except ValueError:
             continue
-        sid = d.get("squad_id") if isinstance(d, dict) else None
+        if not isinstance(d, dict):
+            continue
+        if r["kind"] == "squad":
+            gone = d.get("name")
+            for sid in [k for k, (_, x) in last.items()
+                        if x.get("squad") == gone]:
+                del last[sid]
+            continue
+        sid = d.get("squad_id")
         if isinstance(sid, int):
             last[sid] = (r, d)
     return {sid: {"at": r["ts"], "by": d.get("by"), "event": r["id"],
