@@ -1,0 +1,92 @@
+"""``/api/needs``: Needs you as questions (:mod:`pmtool.needs_ask`,
+docs/needs-you.md). The board reads and answers as you (the user): what you
+type is stored as typed. Agents never use this API: the PM and leads ask
+with ``pm task ask``."""
+
+from pmtool import db, needs_ask as na, text_mask
+from pmtool.routes import HTTPError, route
+
+
+def _ctx(req):
+    return {"hint": req.server.repo_hint, "db_path": req.server.db_path}
+
+
+def _project(req, name):
+    if not name or db.get_project(req.conn, name) is None:
+        raise HTTPError(404, "unknown project %r" % name, field="project")
+    return name
+
+
+def _all(req, project):
+    names = [project] if project else [
+        p["name"] for p in db.list_projects(req.conn)]
+    out = {"project": project or None, "items": [], "answered": [],
+           "kept": [], "count": 0}
+    for p in names:
+        one = na.items(req.conn, p, **_ctx(req))
+        for k in ("items", "answered", "kept"):
+            out[k] += one[k]
+        out["count"] += one["count"]
+    return out
+
+
+@route("GET", "needs", query="project=", doc="""Needs you as questions:
+       {project, items: [{key (task:SLUG, squad:NAME or request:ID), kind
+       (review, blocked, escalation, yours, ask, squad, request), project,
+       asker: {who, squad, label}, task, header, question, context,
+       questions: [{header, question, multi_select, other, options:
+       [{label, description, said, text, confirm?, open?, keep?}]}],
+       ask_id, since}], answered: [{key, task, choice, text, said,
+       reader_label, read, can_undo}], kept: [task id], count}; no
+       ``project``: every project""")
+def get_needs(req):
+    p = req.query.get("project", "")
+    if p:
+        _project(req, p)
+    return _all(req, p)
+
+
+@route("POST", "needs/<project>/answer", doc="""{key, answers:
+       [{selected: [label], other}], confirm?, seen?: {ask_id, updated}}:
+       answer what waits on you; the answer goes to whoever asked. 200
+       {answer: {key, kind, said, reader, choice}, needs}; 409 {error,
+       confirm} when the choice throws work away and ``confirm`` isn't
+       true, or {error, stale: true} when the question changed""")
+def post_answer(req):
+    p = _project(req, req.params["project"])
+    body = req.body
+    key = body.get("key")
+    if not isinstance(key, str) or not key:
+        raise HTTPError(400, "key is missing", field="key")
+    seen = body.get("seen") if isinstance(body.get("seen"), dict) else None
+    try:
+        out = na.answer(req.conn, p, key, body.get("answers"),
+                        writer=text_mask.USER,
+                        confirm=body.get("confirm") is True, seen=seen,
+                        **_ctx(req))
+    except na.NeedsConfirm as e:
+        return 409, {"error": e.text, "confirm": e.text}, {}
+    except na.Stale as e:
+        return 409, {"error": str(e), "stale": True}, {}
+    if out.get("reader") == na.LEAD and out.get("squad"):
+        # A stopped lead is woken by the write (docs/squad-messages.md,
+        # section 12.2), as the thread's own answers route does.
+        from pmtool import squad_reach
+        out["lead"] = squad_reach.kick(req.conn, p, out["squad"])
+    out.pop("task", None)
+    return {"answer": out, "needs": _all(req, p)}
+
+
+@route("POST", "needs/<project>/undo", doc="""{key: task:SLUG}: take back
+       your last answer on that task while its reader hasn't read it; 200
+       {needs}; 400 once it was read or the task moved""")
+def post_undo(req):
+    p = _project(req, req.params["project"])
+    key = req.body.get("key")
+    if not isinstance(key, str) or not key.startswith("task:"):
+        raise HTTPError(400, "key must be task:SLUG", field="key")
+    out = na.undo(req.conn, p, key.split(":", 1)[1], writer=text_mask.USER)
+    if out.get("reader") == na.LEAD:
+        from pmtool import squad_reach
+        squad_reach.kick(req.conn, p, out["squad"])
+    return {"undo": out["undo"], "needs": _all(req, p)}
