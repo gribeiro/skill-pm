@@ -532,7 +532,9 @@ class TestHelloPageInChrome(unittest.TestCase):
                 self.assertEqual(b.js("document.querySelector('.plugin-page[data-plugin=hello] h2').textContent"), "Hello")
                 self.assertTrue(b.js("document.title").endswith("Hello · SkillPM"))
                 self.assertTrue(b.js("document.documentElement.classList.contains('view-plugin')"))
-                for sel in ("#board", "#filter-row", "#sprint-strip", ".new-task-fab"):
+                # The floating Ask the PM button stays on a plugin page (a
+                # project's work is in view: s20-header-and-phone).
+                for sel in ("#board", "#filter-row", "#sprint-strip"):
                     self.assertFalse(b.js("(() => { const n = document.querySelector(%s); return !!(n && n.offsetParent); })()"
                                           % json.dumps(sel)), sel)
                 self.assertIn("greeted", b.js("document.querySelector('.plugin-page[data-plugin=hello] .plugin-page-body').textContent"))
