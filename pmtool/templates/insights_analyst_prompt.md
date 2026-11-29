@@ -66,7 +66,10 @@ before:
 - **Between problems**: several findings with one cause; a recurring
   problem the engine's cap hid (the findings below are uncapped).
 - **In what the PM recorded against what happened**: a "worked" that a
-  later QA round contradicts.
+  later QA round contradicts. Each outcome below says who saw it:
+  "claimed" (the change's author or whoever merged it, from its own
+  tests) or "observed by" someone else (QA, the user, a later task). A
+  claimed "worked" is not evidence that a fix held.
 
 ## Before you write: what the user told you
 
@@ -179,7 +182,9 @@ Computed figures carry a `derive` on their receipt: `{"figure as written":
 `min`, `max`, `mean`, `count`, `pct(a, b)` (100 x a / b), `ratio(a, b)`,
 `diff(a, b)`, a receipt's series `@id` (a stat's values, a quote's
 numbers, one per finding), `trail(@id, worked|failed|mixed|unknown|pending,
-same_minute|later)` (trail items of its findings matching every filter),
+same_minute|later, claimed|observed)` (trail items of its findings matching
+every filter; `claimed`: the outcome was recorded by the change's author or
+at merge, `observed`: by someone else afterwards),
 `latest(@id, worked)` (how many findings' latest attempt had that
 outcome). Every number in an expression must be one of the receipt's
 numbers (or of the receipts in its `uses: [ids]`), except 10, 100 or 1000

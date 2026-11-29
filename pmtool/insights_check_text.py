@@ -521,7 +521,7 @@ _DTOK = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|(@[A-Za-z0-9_-]{1,16})|"
 FUNCS = ("sum", "min", "max", "mean", "count", "pct", "ratio", "diff",
          "trail", "latest")
 TRAIL_FILTERS = ("worked", "failed", "mixed", "unknown", "pending",
-                 "same_minute", "later")
+                 "same_minute", "later", "claimed", "observed")
 MAX_EXPR, MAX_TOKENS, MAX_DEPTH = 300, 200, 20
 
 

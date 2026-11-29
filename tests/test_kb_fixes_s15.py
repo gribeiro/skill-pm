@@ -106,8 +106,10 @@ class WhoChecked(KBTestCase):
         with clean_env(**w):
             a = self.pj("kb", "attempt", "e1", "--change", "mine",
                         "--outcome", "worked", "--author", "worker")
-        self.assertEqual(a["outcome"]["check"], "self-reported")
-        self.assertNotIn("checked at review", self.pm("kb", "show", "e1"))
+        # The worker's own outcome, with its attempt: a claim.
+        self.assertEqual(a["outcome"]["check"], "claimed")
+        self.assertIn("worked (claimed, not yet observed)",
+                      self.pm("kb", "show", "e1"))
 
     def test_worker_of_the_qa_task_may_say_qa(self):
         self.pm("project", "set", "--qa")
@@ -139,8 +141,9 @@ class WhoChecked(KBTestCase):
             self.assertFalse(hosts.active())
         self.assertEqual(self.outcome("pm", CLAUDECODE="1")[0], 0)
         e = kb.get_entry(self.conn, "demo", "e1")
+        # The PM's first outcome at review is a claim, as the worker's is.
         self.assertEqual([a["outcome"]["check"] for a in e["attempts"]],
-                         ["checked at review", "checked at review"])
+                         ["claimed", "claimed"])
 
     def test_hosts_on_only_the_pm_session(self):
         me, other = str(uuid.uuid4()), str(uuid.uuid4())
@@ -211,22 +214,26 @@ class Wording(KBTestCase):
                     "failed", "--author", "pm")
         self.pm("kb", "outcome", "e1", "2", "worked", "--correct")
         a1, a2 = kb.get_entry(self.conn, "demo", "e1")["attempts"]
-        self.assertEqual(a1["status_label"], "failed (confirmed)")
+        # The PM's correction names no task, so it isn't the change's own
+        # review: another author saw it (kb.outcome_basis, rule 3).
+        self.assertEqual(a1["status_label"],
+                         "failed (confirmed, observed by pm)")
         self.assertEqual([(o["label"], o["check"]) for o in a1["outcomes"]],
-                         [("Outcome", "self-reported"),
-                          ("Confirmed outcome", "checked at review")])
-        self.assertEqual(a2["status_label"], "worked (corrected)")
-        self.assertEqual([(o["label"], o["check"]) for o in a2["outcomes"]],
-                         [("Outcome", "checked at review"),
-                          ("Corrected outcome", "self-reported")])
+                         [("Outcome", "claimed"),
+                          ("Confirmed outcome", "observed by pm")])
+        self.assertEqual(a2["status_label"],
+                         "worked (corrected, observed by %s)"
+                         % a2["outcomes"][1]["provenance"]["author"])
+        self.assertEqual([o["basis"] for o in a2["outcomes"]],
+                         ["claimed", "observed"])
         md = self.pm("kb", "show", "e1")
-        self.assertIn("### 1. failed (confirmed): c", md)
+        self.assertIn("### 1. failed (confirmed, observed by pm): c", md)
         self.assertIn("**Confirmed outcome:** failed", md)
         # The board shows these fields; it words nothing of its own.
         with open(os.path.join(ROOT, "pmtool", "plugins", "builtin", "kb",
                                "static", "kb-attempts.js")) as f:
             js = f.read()
-        for word in ("o.check", "o.label", "a.status_label"):
+        for word in ("o.check", "o.label", "a.awaiting"):
             self.assertIn(word, js)
         for word in ('"(corrected)"', '" (corrected)"', "Self-reported",
                      "Recorded by", '"Correction "'):

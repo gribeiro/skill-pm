@@ -8,7 +8,7 @@
   {"fingerprint": [7288, 1384844304], "module": "pmtool.inbox_cli", "tops": [["inbox", "what happened that matters to you (the board's Inbox)"]], "touches": ["inbox"]},
   {"fingerprint": [1613, 710483253], "module": "pmtool.insights_cli", "tops": [["insights", "what keeps going wrong, where the work gets stuck and what it cost, as findings to act on"]], "touches": ["insights"]},
   {"fingerprint": [4119, 2121448498], "module": "pmtool.insights_run_cli", "tops": [], "touches": ["insights", "project", "sprint"]},
-  {"fingerprint": [23305, 3207682403], "module": "pmtool.kb_cli", "tops": [["kb", "the project's knowledge base: recurring problems with every attempt and outcome, and wiki pages"]], "touches": ["kb"]},
+  {"fingerprint": [30601, 2054740852], "module": "pmtool.kb_cli", "tops": [["kb", "the project's knowledge base: recurring problems with every attempt and outcome, and wiki pages"]], "touches": ["kb"]},
   {"fingerprint": [12673, 3560550546], "module": "pmtool.milestone_cli", "tops": [["milestone", "group sprints under a goal and track its progress"]], "touches": ["milestone", "sprint", "status"]},
   {"fingerprint": [11008, 99066862], "module": "pmtool.model_cli", "tops": [["model", "worker models and their API keys"]], "touches": ["model"]},
   {"fingerprint": [9192, 4292438156], "module": "pmtool.needs_ask_cli", "tops": [], "touches": ["task"]},

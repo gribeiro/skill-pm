@@ -7,7 +7,8 @@
 //     checking), files, the task and commit it came from, and optionally
 //     its outcome and what was observed;
 //   - Record outcome / Correct outcome: worked, failed, mixed or unknown and
-//     the evidence. A correction is a new outcome: the first one stays.
+//     the evidence. A correction is a new outcome: the first one stays;
+//   - Confirm / Refute a claimed outcome: what you saw (an observation).
 // What you type is stored as typed (the board is your path). Esc or Cancel
 // with changes asks first; focus goes back to the button that opened it.
 // Ctrl+Enter (Cmd+Enter) saves. A helper module (no mount).
@@ -240,34 +241,55 @@ export function openAttemptForm(ctx, entry, done) {
       { name: "outcome", label: "Outcome", type: "select",
         options: [["", "Not checked yet"]].concat(STATUSES) },
       { name: "observed", label: "Observed", type: "area", rows: 3,
-        help: "With an outcome: what it actually did, with evidence (the command and its result)." }
+        help: "With an outcome: what it actually did, with evidence (the command and its result)." },
+      { name: "observer", label: "Who will observe it",
+        help: "With an outcome it is your claim until someone else sees it hold: for example, QA: qa-sprint-20." }
     ],
     submit: "Add attempt", fallback: focusTitle,
     save: function (v) {
       var body = { change: v.change, rationale: v.rationale, predicted: v.predicted, files: tags(v.files) };
       if (v.task) body.task = v.task;
       if (v.commit) body.commit = v.commit;
-      if (v.outcome) { body.outcome = v.outcome; body.observed = v.observed; }
+      if (v.outcome) { body.outcome = v.outcome; body.observed = v.observed; if (v.observer) body.observer = v.observer; }
       return ctx.api("POST", ctx.board.enc(entry.slug) + "/attempts", body);
     }
   }, done);
 }
 
-// Record (or, with correct, correct) the outcome of attempt `a`.
-export function openOutcomeForm(ctx, entry, a, correct, done) {
+// The outcome of attempt `a`: mode "record" (its first), "correct", or for
+// a claim that waits "confirm" (what you saw matches it) or "refute" (it
+// didn't hold). Every mode after the first adds an outcome that corrects
+// the current one, which stays. Yours, from the board, is an observation.
+export function openOutcomeForm(ctx, entry, a, mode, done) {
+  if (mode === true) mode = "correct";
+  else if (!mode) mode = "record";
+  var cur = a.outcome ? a.outcome.status : "", obs = mode === "confirm" || mode === "refute";
+  var word = (STATUSES.filter(function (s) { return s[0] === cur; })[0] || ["", cur])[1].split(":")[0].toLowerCase();
+  var titles = { record: "Record the outcome of attempt ", correct: "Correct the outcome of attempt ",
+                 confirm: "Confirm attempt ", refute: "Refute attempt " };
+  var intros = {
+    record: "What did attempt " + a.seq + " do? Outcomes are kept as written; a mistake is fixed with a correction.",
+    correct: "The outcome recorded first stays and is shown; yours is added under it and becomes the current one.",
+    confirm: "Attempt " + a.seq + " is claimed to have " + word + " by whoever made or merged it, from its own tests. " +
+             "Confirm it only if you saw it hold yourself: yours is recorded as an observation, and the claim stays.",
+    refute: "Attempt " + a.seq + " is claimed to have " + word + ". Say what you saw instead: yours is recorded as an " +
+            "observation, under the claim, and becomes the current outcome."
+  };
+  var fields = [];
+  if (mode !== "confirm") {
+    fields.push({ name: "status", label: mode === "refute" ? "What you saw" : "Outcome", type: "radio", required: true,
+                  options: mode === "refute" ? STATUSES.filter(function (s) { return s[0] !== cur; }) : STATUSES });
+  }
+  fields.push({ name: "observed", label: obs ? "What you saw, and where" : "Observed", type: "area", rows: 4, required: obs,
+                help: obs ? "For example: ran the merge twice on the board, both kept the lock; or the page at 390 px still overflows."
+                  : "What it actually did, with evidence: the test command and its result, a merge, a log line." });
   open({
-    title: (correct ? "Correct the outcome of attempt " : "Record the outcome of attempt ") + a.seq,
-    intro: correct ? "The outcome recorded first stays and is shown; yours is added under it and becomes the current one."
-      : "What did attempt " + a.seq + " do? Outcomes are kept as written; a mistake is fixed with a correction.",
-    fields: [
-      { name: "status", label: "Outcome", type: "radio", required: true, options: STATUSES },
-      { name: "observed", label: "Observed", type: "area", rows: 4,
-        help: "What it actually did, with evidence: the test command and its result, a merge, a log line." }
-    ],
-    submit: correct ? "Add correction" : "Record outcome", fallback: focusTitle,
+    title: titles[mode] + a.seq, intro: intros[mode], fields: fields,
+    submit: { record: "Record outcome", correct: "Add correction", confirm: "Confirm", refute: "Refute" }[mode],
+    fallback: focusTitle,
     save: function (v) {
       return ctx.api("POST", ctx.board.enc(entry.slug) + "/attempts/" + a.seq + "/outcome",
-                     { status: v.status, observed: v.observed, correct: !!correct });
+                     { status: mode === "confirm" ? cur : v.status, observed: v.observed, correct: mode !== "record" });
     }
   }, done);
 }

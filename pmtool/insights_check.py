@@ -489,6 +489,8 @@ class Checker(object):
         for a in e["attempts"]:
             s = a["outcome"]["status"] if a.get("outcome") else "pending"
             counts[s] = counts.get(s, 0) + 1
+            if a.get("awaiting"):
+                counts["claimed"] = counts.get("claimed", 0) + 1
         res.numbers = tx.values_in(quote) + [float(len(e["attempts"]))] + [
             float(v) for v in counts.values()] + (
                 [float(len(want))] if want else [])
@@ -535,7 +537,9 @@ class Checker(object):
         if res is None or res.type != "finding" or not res.ok:
             raise tx.DeriveError("trail() takes a finding receipt that "
                                  "resolved, not @%s" % rid)
-        outs = [w for w in words if w not in ("same_minute", "later")]
+        bases = [w for w in words if w in ("claimed", "observed")]
+        outs = [w for w in words if w not in ("same_minute", "later")
+                and w not in bases]
         timing = [w for w in words if w in ("same_minute", "later")]
         n = 0
         for f in res.findings:
@@ -544,6 +548,8 @@ class Checker(object):
                 if not isinstance(it, dict):
                     continue
                 if outs and it.get("outcome") not in outs:
+                    continue
+                if bases and it.get("basis") not in bases:
                     continue
                 if len(set(timing)) == 1:
                     a, b = _ts(it.get("at")), _ts(it.get("outcome_at"))

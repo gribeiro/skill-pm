@@ -244,7 +244,8 @@ class TestTrails(Case):
         # The newest attempt's task first, the linked ones last.
         self.assertEqual(f["evidence"]["tasks"], ["t3", "t2", "t1", "linked"])
         self.assertEqual(f["claim"], "The problem “Keeps slipping” has "
-                         "needed 4 attempts (1 failed, 1 mixed, 1 worked)")
+                         "needed 4 attempts (1 failed, 1 mixed, 1 worked "
+                     "(claimed))")
 
     def test_flaky_sightings_and_the_fix(self):
         t = findings.FLAKY_PREFIX + "tests.e.T.test_back"
