@@ -27,6 +27,7 @@ base. The parts tested earlier mains:
 | Masking round 7 | `qa-s18-security` | [sprint-18/security.md](sprint-18/security.md) | `afec39d` | `test_security_s18.py` (391, 132) |
 | Tidy the QA suites | `qa-s18-tidy` | [sprint-18/tidy.md](sprint-18/tidy.md) | `e670be5`, then `cd18a64` | 33 modules, 3 new bugs |
 | Re-tests, round 8, this report | `qa-s18-report` | this file | **`b1052dd`** | all 33 modules (below) |
+| Follow-up: the last three fixes, round 8's limit, fresh seeds | `qa-s18-followup` | this file ("Follow-up on `cffde17`") | **`cffde17`** | `test_security_s18.py` (398, 0), `test_board_s14.py` (45, 0), product `test_insights_page` |
 
 Source letters in the tables: N = nudges.md, G = guard-server.md, R =
 roadmap.md, D = design.md, S = security.md, T = tidy.md, Q = this report's
@@ -57,6 +58,13 @@ that fails on main). The first two are the only expected failures left in
 `tests/qa`. **Masking: the forms converged,
 the value judge sits at a floor it has had since round 7** (see "Masking
 convergence").
+
+**Follow-up (`qa-s18-followup`, main `cffde17`): all three are fixed and
+re-tested**, each by its own test passing on `cffde17` (below); no
+expected failure is left in `test_security_s18` or `test_board_s14`.
+Round 8's fix holds on 18 seed prefixes nobody had used: 1 of 42,349
+generated values kept, and that one is the limit the fix documents
+(`quoted-under-12`); 0 beyond the documented limits.
 
 ## Part A: fixes merged since the parts ran, re-tested here
 
@@ -125,6 +133,69 @@ never saw it. Filed `qa-bug-insights-page-test-stale-none-state` (P2).
 Known, not re-filed: `EveryCommandRefuses` and `pm insights answer` with
 no arguments exit on a usage error before the migration message (in
 triage).
+
+## Follow-up on `cffde17` (qa-s18-followup)
+
+Branch `pm/qa-s18-followup` from `squad/qa`, main `cffde17` merged in
+(Merge pm/qa-bug-generated-full-ascii-values-kept-round-8; it holds
+`a9908df`, the render hook fix, and the Insights test fix that came with
+it).
+
+| Bug | Fix | Test | Result on `cffde17` |
+| --- | --- | --- | --- |
+| `qa-bug-plugin-render-hook-waits-for-next-render` | `a9908df` | `test_board_s14.PluginRenderHook.test_on_render_hook_runs_for_the_board_already_drawn`, marker removed | **pass** (alone: 1 of 1, 13 s; in the full module: 45 ran, OK, 0 expected failures, `SimpleViewWidths.test_every_width_and_theme` passing too) |
+| `qa-bug-insights-page-test-stale-none-state` | `a9908df` (with the render hook task) | `python3 scripts/qa/run_product_browser.py test_insights_page` (product test, not edited) | **pass**: 16 ran, OK, 1 skipped ("this pm has the reaction routes"); `test_1_every_state_at_every_width_and_mode` passes, `none` state included |
+| `qa-bug-generated-full-ascii-values-kept-round-8` | `602c546`, `e5accb7` (merged `cffde17`) | `test_security_s18.GeneratedRound8.test_no_generated_value_kept`, marker removed (`BUG_GEN8` in `FIXED`) | **pass**: 1 of 14,103 values kept, the documented `quoted-under-12` limit (seed `s18r8/f`), nothing else |
+
+**The limit, counted apart.** `GEN_LIMITS` in `test_security_s18` gains
+`quoted-under-12`, defined exactly as `quoted_under_12` in
+`tests/test_mask_generated_causes.py` (the value opens with a quote after
+up to two `r`/`b`/`u`/`f` prefix letters, and what it holds up to the
+matching quote is under 12 characters; docs/storage.md documents it).
+`s18_security_lib.quoted_under_12` and `cause18` (cause15 with that limit
+first) do the counting; `Generated.test_quoted_under_12` is a skip naming
+it, as `test_url_quote_or_angle` is.
+
+**Cause 15 and URL passwords holding a quote: QA's classifier, not the
+product.** `s15_cli_lib.cause15` checks `@word` then `/ ? #` (and digits
+then `/`) before it checks for a quote, so a URL password holding a quote
+and an `@word` is filed under `url-at-word-then-slash`, a bug cause,
+instead of the `url-quote-or-angle` limit. Over round 8's seeds 46 of the
+1,429 quote-holding URL passwords are filed so (41 under
+`url-at-word-then-slash`, 5 under `url-digits-then-slash`;
+`python3 scripts/qa/s18_followup_probe.py urls s18r8/a ... s18r8/f`),
+among them **round 8's one kept `url-at-word-then-slash` value (seed
+`s18r8/a`): it holds a quote**, so round 8's "six causes" were five plus
+a limit misfiled. Fixed in QA's code: `cause18` files a URL password
+holding a quote, `<`, `>` or a backquote under `url-quote-or-angle` first
+(`Cause18.test_url_quote_before_at_word`); `s15_cli_lib` is left as
+Sprint 15's report counted it. The product does not misfile anything
+here: on `cffde17` no URL password is kept at all, quote or not (round 8
+kept 13 under that limit on `b1052dd`, now 0).
+
+**Fresh seeds.** Sprint 15's generator (`gen_cases18`: 5 alphabets x 9
+forms x 120 values at 12, 16, 20 and 28 characters) with 18 seed prefixes
+no one had used (`qa19fu/a` to `qa19fu/r`; not round 7's `s18/adv`, round
+8's `s18r8/*` or the fix's own `r9final/*`), both maskers,
+`python3 scripts/qa/s18_followup_probe.py qa19fu/a ...`; the first six are
+pinned by `test_security_s18.GeneratedFollowup`:
+
+| Seeds | Values (exempt out) | Kept, text masker (stored) | Kept, transcript masker | Beyond the documented limits |
+| --- | --- | --- | --- | --- |
+| `qa19fu/a`-`f` | 14,124 | 1 (`quoted-under-12`, seed a, a 12-character full-ASCII value in env, yaml, flag-eq, flag-sp) | 1 (the same, flag-sp only) | **0** |
+| `qa19fu/g`-`r` | 28,225 | 0 | 0 | **0** |
+| **All 18** | **42,349** | **1 (0.002 %)**, all `quoted-under-12` | 1 (0.002 %) | **0 of 42,349** |
+| Round 8's `s18r8/a`-`f` and `s18/adv`, re-run | 16,461 | 1 (`quoted-under-12`, seed f) | 1 | 0 |
+
+Kept per cause on the fresh seeds: `quoted-under-12` 1 (a documented
+limit); every other cause (read-as-code, next-assign-shape,
+unquoted-trimmed, quote-or-bracket-start, read-as-regex, the URL causes,
+`url-quote-or-angle`) 0. No real miss beyond the documented limits, so no
+bug filed. The generator's only full-ASCII alphabet holds about a fifth of
+the values; at about 8,500 full-ASCII values the product's own measure (15
+of 93,590 full-ASCII, 9 of them this limit, so 6 beyond it) predicts
+about 0.5 kept beyond the limit, and none came: consistent with that
+rate, not proof of zero.
 
 ## Sprint 18 (19 delivered)
 
@@ -202,7 +273,7 @@ tested.
 | 3 | Self-restarting board | **pass** | B1-B9 of [guard-server.md](sprint-18/guard-server.md): one record after every hand-over, nothing lost in flight; keep-alive connections are closed by the hand-over (clients reconnect: observed, by design). |
 | 4 | Roadmap end to end, rights, injection | **pass now** (1 P2 found, fixed, re-tested) | Vision to planned sprint with the fake owner, every caller's rights, 85 injection markers fenced, double start and retry; `PM_ROADMAP` widened rights (P2), fixed in `02b87a6`. [roadmap.md](sprint-18/roadmap.md); Q 34 of 34. Triage #94 (`pm roadmap show` unfenced for agents; `307b998` fences it, not re-tested here). |
 | 5 | Design pass | **pass now** (2 P1 and 5 P2 found, 1 P2 by T, all fixed, re-tested) | 648 looks with no overflow, no " · ", no CSS capitals, one head rule; 1,218 focus stops reached and ringed; 2,323 controls named, none lost against `573d087`. Found: the give-way order, two kinds of mid-word ellipsis, the phone requests command, three stale docs, and (T) a plugin panel on `/squads`. [design.md](sprint-18/design.md), [tidy.md](sprint-18/tidy.md); Q: `test_board_s18` 31 of 31 with `KNOWN` empty. |
-| 6 | Masking round 7 and round 8 | **forms: pass now; values: one open P1** | Round 7 ([security.md](sprint-18/security.md)): 60 of 97 new forms kept, 2 of 2,358 generated values, 7 P0 and 1 P1; all fixed in `99d859d`. Round 8 (Q): 0 of 97 forms kept, round 7's seed keeps 0, but six fresh seeds keep 12 of 14,103 values: `qa-bug-generated-full-ascii-values-kept-round-8` (P1). Details below. |
+| 6 | Masking round 7 and round 8 | **forms: pass now; values: pass now** (follow-up on `cffde17`) | Round 7 ([security.md](sprint-18/security.md)): 60 of 97 new forms kept, 2 of 2,358 generated values, 7 P0 and 1 P1; all fixed in `99d859d`. Round 8 (Q): 0 of 97 forms kept, round 7's seed keeps 0, but six fresh seeds keep 12 of 14,103 values: `qa-bug-generated-full-ascii-values-kept-round-8` (P1), fixed in `cffde17`; follow-up: round 8's seeds keep only the documented `quoted-under-12` limit (1), 18 fresh seed prefixes `qa19fu/a`-`r` keep 1 of 42,349, the same limit, 0 beyond. Details below. |
 
 ## Masking: round 8 re-check and the convergence verdict
 
@@ -213,16 +284,17 @@ s18r8/a s18r8/b s18r8/c s18r8/d s18r8/e s18r8/f`; pinned by
 `s18_security_lib.gen_cases18(seed=...)`) with six seed prefixes no fix has
 seen, through the text masker (what is stored) and the transcript masker.
 
-| | Round 6 (Sprint 15, `72e1335`) | Round 7 (`afec39d`) | Round 8 (`b1052dd`, this report) |
-| --- | --- | --- | --- |
-| Generated values kept, limits out | 142 of 3,924 (3.6 %) | 2 of 2,358 (0.085 %) | round 7's seed: **0 of 2,358**; six fresh seeds: **12 of 14,103 (0.085 %)** |
-| Kept by seed (a-f) | | | 1, 0, 2, 2, 4, 3 |
-| Kept by cause | | read-as-regex, quote-or-bracket-start | read-as-code 2, next-assign-shape 3, unquoted-trimmed 3, quote-or-bracket-start 2, read-as-regex 1, url-at-word-then-slash 1 |
-| Alphabet of the kept values | | full ASCII | full ASCII, every one |
-| Limits (URL password with a quote or `< >`) | | (out) | 13 (out) |
-| New forms of round 7 kept | 22 of 34 (round 6's own) | 60 of 97 | **0 of 97** (both maskers) |
-| Earlier rounds' controls | | 36 of 36 masked | 36 of 36 masked (module passes) |
-| Sprint 11's "not a key" plants | | stored as written | HTML-escaped and look-alike **masked now** (two limits closed); base64 of a key still kept (a limit) |
+| | Round 6 (Sprint 15, `72e1335`) | Round 7 (`afec39d`) | Round 8 (`b1052dd`, this report) | Follow-up (`cffde17`, qa-s18-followup) |
+| --- | --- | --- | --- | --- |
+| Generated values kept, limits out | 142 of 3,924 (3.6 %) | 2 of 2,358 (0.085 %) | round 7's seed: **0 of 2,358**; six fresh seeds: **12 of 14,103 (0.085 %)** | round 8's seeds: **0 of 14,103**; round 7's: 0 of 2,358; 18 fresh prefixes `qa19fu/a`-`r`: **0 of 42,349** |
+| Kept by seed (a-f) | | | 1, 0, 2, 2, 4, 3 | `s18r8`: 0, 0, 0, 0, 0, 1 (the limit); `qa19fu` a-f: 1 (the limit), 0, 0, 0, 0, 0; g-r: 0 each |
+| Kept by cause | | read-as-regex, quote-or-bracket-start | read-as-code 2, next-assign-shape 3, unquoted-trimmed 3, quote-or-bracket-start 2, read-as-regex 1, url-at-word-then-slash 1 (holds a quote: a misfiled `url-quote-or-angle`, see the follow-up) | `quoted-under-12` 1 (limit) on each seed set; every other cause 0 |
+| Alphabet of the kept values | | full ASCII | full ASCII, every one | full ASCII (the limit's value) |
+| Limits (URL password with a quote or `< >`) | | (out) | 13 (out) | 0 |
+| Limit `quoted-under-12` (counted from the follow-up on) | | | not counted apart (in the 12 above as quote-or-bracket-start or not at all) | 1 of 14,103 (`s18r8/f`); 1 of 42,349 (`qa19fu/a`) |
+| New forms of round 7 kept | 22 of 34 (round 6's own) | 60 of 97 | **0 of 97** (both maskers) | 0 of 97 (module passes) |
+| Earlier rounds' controls | | 36 of 36 masked | 36 of 36 masked (module passes) | 36 of 36 masked |
+| Sprint 11's "not a key" plants | | stored as written | HTML-escaped and look-alike **masked now** (two limits closed); base64 of a key still kept (a limit) | not re-run |
 
 The transcript masker keeps the same 12 values in the env, flag and yaml
 forms less often (only `flag-sp` in seed e and f), the same causes.
@@ -241,6 +313,14 @@ P0, because the rate is a floor that has not changed across two rounds and
 the PM may judge it a limit (then document it in docs/storage.md and have
 the test count it); the next fix should be measured on fresh seeds, not on
 the reported ones.
+
+**Follow-up verdict (`cffde17`): the value judge moved.** Round 8's fix
+went by cause (each value exception must read as what it excuses), and on
+seeds nobody had used it keeps 0 of 42,349 values beyond its documented
+limit (the floor of rounds 7 and 8 was about 1 in 1,200, so about 35
+would have been kept at the old rate). What is left is the limit it
+documents, a quoted value under 12 characters inside its quotes, 1 value
+in each seed set.
 
 ## Surfaces and widths
 
@@ -347,6 +427,17 @@ Product test run by this report (not QA code): `tests/test_insights_page`
 `TestInsightsPageInChrome`: 7 ran, **6 subtests failed** (the `none`
 state), 1 skipped: `qa-bug-insights-page-test-stale-none-state`.
 
+Follow-up on `cffde17` (qa-s18-followup), the modules it touched:
+
+| Module | Ran | Result | Expected failures | Skipped | Seconds |
+| --- | --- | --- | --- | --- | --- |
+| `test_security_s18.py` | 398 | OK (`GeneratedRound8` marker removed; `GeneratedFollowup`, `Cause18` and the `quoted-under-12` skip added) | 0 | 19 (limits, transcript masks by design) | 46 |
+| `test_board_s14.py` (`--browser`) | 45 | OK (`PluginRenderHook` marker removed) | 0 | 0 | 847 |
+| product `tests/test_insights_page` (`run_product_browser.py`) | 16 | OK | - | 1 | 65 |
+
+`pm test <worktree>` (`scripts/check.sh`: compile, changelog, logo,
+tests, smoke) on `cffde17` plus `pm/qa-s18-followup`: **PASS** in 347 s.
+
 ## Bugs filed this pass (Sprint 19, labels qa and bug)
 
 `python3 scripts/qa/s18_bugs.py 2026-11-28T22:00` and `pm task list
@@ -382,9 +473,9 @@ state), 1 skipped: `qa-bug-insights-page-test-stale-none-state`.
 | `qa-bug-migrate-after-preflight-redoes-migration` | P0 | done | [T](sprint-18/tidy.md) | `test_standalone_s15.HomeRaces.test_migrate_checked_before_another_ran_refuses_after_it`, `test_two_migrations_at_once` | fixed, re-tested (Q, 5 of 5) |
 | `qa-bug-plugin-board-panel-shows-on-squads` | P2 | done | [T](sprint-18/tidy.md) | `test_board_s18.SurfaceDetails.test_bug_plugin_board_panel_shows_on_squads` | fixed, re-tested (Q) |
 | `qa-bug-phone-filters-taller-than-screen` | P1 | done | [T](sprint-18/tidy.md) | `test_board_s14.SimpleViewWidths.test_bug_phone_filters_taller_than_screen` | fixed, re-tested (Q, 4 of 4) |
-| `qa-bug-generated-full-ascii-values-kept-round-8` | P1 | **open** (backlog) | Q (this file) | `test_security_s18.GeneratedRound8.test_no_generated_value_kept` (expectedFailure) | open |
-| `qa-bug-plugin-render-hook-waits-for-next-render` | P2 | **open** (backlog) | Q (this file) | `test_board_s14.PluginRenderHook.test_on_render_hook_runs_for_the_board_already_drawn` (expectedFailure) | open |
-| `qa-bug-insights-page-test-stale-none-state` | P2 | **open** (backlog) | Q (this file) | `tests/test_insights_page.TestInsightsPageInChrome.test_1_every_state_at_every_width_and_mode` (a product test, not edited) | open |
+| `qa-bug-generated-full-ascii-values-kept-round-8` | P1 | done (`cffde17`) | Q (this file) | `test_security_s18.GeneratedRound8.test_no_generated_value_kept` (marker removed by qa-s18-followup) | **fixed, re-tested** (qa-s18-followup on `cffde17`: only the documented `quoted-under-12` limit kept; fresh seeds `qa19fu/a`-`r` 0 of 42,349 beyond it) |
+| `qa-bug-plugin-render-hook-waits-for-next-render` | P2 | done (`a9908df`) | Q (this file) | `test_board_s14.PluginRenderHook.test_on_render_hook_runs_for_the_board_already_drawn` (marker removed by qa-s18-followup) | **fixed, re-tested** (qa-s18-followup on `cffde17`) |
+| `qa-bug-insights-page-test-stale-none-state` | P2 | done (`a9908df`) | Q (this file) | `tests/test_insights_page.TestInsightsPageInChrome.test_1_every_state_at_every_width_and_mode` (a product test, not edited) | **fixed, re-tested** (qa-s18-followup on `cffde17`: 16 ran, OK, 1 skipped) |
 
 Triage (not bugs), from `pm triage list`: #91 (N; accepted as
 `squad-say-never-launched`, the `Lead: not started` line T checks), #92
@@ -406,6 +497,11 @@ looks like its fix).
   (`--correct`): HeaderSweep 4 of 4 with nothing excused.
 - `home-migration-never-two-dbs` attempt 4 (`1e4a6a2`): **worked**
   (`--correct`): HomeRaces 5 of 5 runs, 15 rounds all `[0, 2]`.
+- Follow-up (qa-s18-followup): `secret-masking-forms-keep-slipping`
+  attempt 9 (round 8's fix by cause, `cffde17`): **worked** (`--correct`,
+  was mixed): round 8's seeds keep only the `quoted-under-12` limit (1 of
+  14,103), fresh seeds `qa19fu/a`-`r` 1 of 42,349, the same limit, 0
+  beyond.
 
 ## Left undone, or unsure
 
@@ -429,3 +525,12 @@ looks like its fix).
   Sprint 11's world show no over-mask.
 - Triage #109 is still `new`; the accepted triage items' tasks (#91, #92,
   #94, #98, #99) were not re-tested by this report.
+- Follow-up (qa-s18-followup): only the modules it touched
+  (`test_security_s18`, `test_board_s14`) and the product's
+  `test_insights_page` were run on `cffde17`, not all 33. The fresh-seed
+  pass used Sprint 15's generator only (its five alphabets, about 8,500
+  full-ASCII values); 0 kept beyond the limit there is consistent with the
+  product's own 6 in 93,590 full-ASCII, not proof of zero. Unlike
+  `s18_report_probe.py`, `s18_followup_probe.py` prints the kept
+  generated values (stdout only; none is a real key, none written to a
+  store).

@@ -123,7 +123,7 @@ class TestRoutes(ServerTestCase):
 
 # ------------------------------------------------------------ Chrome
 
-STATES = ("demo", "acted", "none", "first", "reading", "failed", "nothing", "react")
+STATES = ("demo", "acted", "none", "first", "reading", "failed", "nothing", "react", "none-off")
 
 
 def prepare(conn):
@@ -144,6 +144,8 @@ def prepare(conn):
     seed.failed_run(conn, "failed")
     seed.done_run(conn, "nothing", items=[])
     seed.done_run(conn, "react")
+    from pmtool import prefs
+    prefs.set_pref(conn, "project", "assistant.enabled", False, project="none-off")
     conn.commit()
 
 
@@ -155,9 +157,13 @@ EXPECT = {
              ["None yet.", "The analyst is reading"]),
     "acted": (["Filed as merge-runs-area-qa on ", "Backlog", "Added as the convention conv-change-method",
                "You marked this wrong on ", "You dismissed this on ", "Your reason: “Not now"], []),
+    # Nothing written yet, on a pm with the analyst's run route (this one):
+    # the box offers the run. Without the route, or with the assistant off,
+    # the button is off and the box says why (test_8).
     "none": (["Conclusions about how this project goes, written by an AI analyst from the project's own records. None yet.",
               "The analyst reads this project's sprints", "Write insights now",
-              "Insights can't be written from this board yet", "Findings"], ["Look again"]),
+              "It runs by itself when a sprint closes.", "Findings"],
+             ["Look again", "Insights can't be written from this board yet", "which is off for this project"]),
     "first": (["None yet.", "The analyst is reading the project: QA reports, 4 of 7.",
                "Its insights show here when it finishes.", "Findings"], ["Write insights now"]),
     "reading": (["The analyst is reading the project: QA reports, 4 of 7.", "The insights below are from ",
@@ -351,6 +357,35 @@ class TestInsightsPageInChrome(unittest.TestCase):
                       b.js("document.getElementById('ins-off').textContent"))
         self.assertIn("ins-off", b.js("document.querySelector('.ins-dismiss').getAttribute('aria-describedby')"))
         self.assertTrue(b.js("document.getElementById('ins-again').disabled"))
+
+    def box_state(self):
+        return self.b.js("({ off: document.querySelector('.ins-empty .primary').disabled,"
+                         " text: document.getElementById('insights-view').innerText })")
+
+    def test_8_nothing_written_yet_with_the_run_off(self):
+        # The run route is there (this pm): Write insights now is on.
+        self.load("none")
+        got = self.box_state()
+        self.assertFalse(got["off"])
+        # The assistant off for the project: off, and the box says why.
+        self.load("none-off")
+        got = self.box_state()
+        self.assertTrue(got["off"])
+        self.assertIn("The analyst uses the assistant, which is off for this project", got["text"])
+        self.assertNotIn("Insights can't be written from this board yet", got["text"])
+        # A pm without the run route (older than insights-analyst-run): off,
+        # with the reason. The route is taken out of the table for this test.
+        table = routes.table()
+        gone = [r for r in table if re.search(r"insights/<project>/run$", r.path)]
+        self.assertTrue(gone)
+        for r in gone:
+            table.remove(r)
+        self.addCleanup(table.extend, gone)
+        self.load("none")
+        got = self.box_state()
+        self.assertTrue(got["off"])
+        self.assertIn("Insights can't be written from this board yet: the analyst that writes them comes with a newer "
+                      "version of pm.", got["text"])
 
     def test_6_dismiss_undo_and_a_poll_keeps_evidence_and_the_typed_reason(self):
         self.stubs()

@@ -108,25 +108,93 @@ def safe(value):
     return len(value) < 3 or bool(SAFE_VALUE.match(value))
 
 
+_TEMPLATE = re.compile(r"[$%][A-Za-z_{(]")
+
+
+def _template(value):
+    """Does ``value`` start a template: ``$NAME``, ``${..}``, ``$(..)``,
+    ``%NAME%``, ``%(name)s``, ``{`` or ``<`` (``{{ .Values.x }}``, a JSON
+    object, ``<token>``), not ``$7`r&|...``?"""
+    return value[:1] in "{<" or _TEMPLATE.match(value) is not None
+
+
 def placeholder(value):
-    """``safe``, a ``$``/``%``/``{``/``<`` template, or an example word
+    """``safe``, a ``$``/``%``/``{``/``<`` template (:func:`_template`),
+    or an example word
     (``password``, ``changeme``, ``your-token``, ``xxxx``...)."""
     v = value.lower()
-    return (safe(value) or value[:1] in "$%{<" or v in PLACEHOLDERS or
-            any(w in v for w in PLACEHOLDER_PARTS) or
+    return (safe(value) or _template(value) or v in PLACEHOLDERS or
+            any(_written_part(value, v, w) for w in PLACEHOLDER_PARTS) or
             set(v) <= set("x*.-_"))
 
 
+def _written_part(value, low, w):
+    """Is the example word ``w`` in ``value`` (``low``: lower case) as a
+    word is written: in one case or in capitalised words (``your-token``,
+    ``YOUR_PASSWORD``, ``ChangeMe``), not mixed into generated letters
+    (``P2weq!yoUrA$``)?"""
+    i = low.find(w)
+    while i != -1:
+        p = value[i:i + len(w)]
+        if p.islower() or p.isupper() or all(
+                _wordlike(h) for h in _HUMP.findall(p)):
+            return True     # (ChangeMe, PassWord: words run together)
+        i = low.find(w, i + 1)
+    return False
+
+
 _PATH_SEG = re.compile(r"[a-z0-9_.\-~]*")
+_URL_START = re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]{0,31}"
+                        r"://[^\s]")
+
+
+def _url(v):
+    """Does ``v`` hold a URL: a scheme, ``://`` and more (not
+    ``7v;5ob#QW://``)?"""
+    return "://" in v and _URL_START.search(v) is not None
+_LETTERS = re.compile(r"[a-z]+")
+# ~, ~/x, ~user/x; ./x, ../x, .env, .ssh/config (not ~htf;x or .Ab3#...)
+_HOME_OR_DOT = re.compile(r"~(?:/|\Z|[A-Za-z_][\w.\-]*(?:/|\Z))|"
+                          r"\.\.?(?:/|\Z)|\.[\w\-]+(?:[./]|\Z)")
+_ALNUMS = re.compile(r"[A-Za-z0-9]+")
+_SWITCH = re.compile(r"[a-z](?=[0-9])|[0-9](?=[a-z])")
+# What Windows refuses in a file name (C:\\x"d>k is no path)
+_WIN_REFUSED = frozenset("<>:\"|?*")
 
 
 def is_path(v):
     """Does ``v`` look like a file path (``/run/x``, ``./x``, ``~/x``,
-    ``C:\\x``, ``a/b/c`` in lower case)?"""
-    if not v or v[0] in "/.~" or (v[1:3] == ":\\" and v[0].isalpha() and
-                                  v[3:4] not in "\"'"):
+    ``.env``,
+    ``C:\\x``, ``a/b/c`` in lower case, its names words or short:
+    not ``vcgtp/n1iazx``)?"""
+    if not v or v[0] == "/" or _HOME_OR_DOT.match(v) or (
+            v[1:3] == ":\\" and v[0].isalpha() and
+                                  _WIN_REFUSED.isdisjoint(v[3:]) and
+                                  _win_name_start(v[3:]) and
+                                  all(code_name(r) or r.isdigit() for r in
+                                      _ALNUMS.findall(v[3:]))):
         return True
-    return "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/"))
+    return "/" in v and all(_PATH_SEG.fullmatch(s) and _path_name(s)
+                            for s in v.split("/"))
+
+
+def _win_name_start(rest):
+    """Does ``rest`` (after ``C:\\``, a second backslash as JSON escapes
+    it) start with a name, or end there?"""
+    rest = rest.lstrip("\\")
+    return not rest or rest[0].isalnum() or rest[0] in "._$"
+
+
+def _path_name(s):
+    """Is ``s`` (lower case) a name in a path: its letter runs words,
+    abbreviations or short (``k8s``, ``usr``, ``x86_64``), letters and
+    digits not alternating as generated ones do (``c0p2k``, ``bh9ftj9``)?"""
+    if len(_SWITCH.findall(s)) > 3:
+        return False
+    return all(len(r) <= 2 or r in _ABBREV or
+               (len(r) == 3 and _VOWEL.search(r) is not None) or
+               (len(r) > 3 and _wordlike(r))
+               for r in _LETTERS.findall(s))
 
 
 # Code and config names, not values: settings.SECRET_KEY, GH_TOKEN_2,
@@ -136,6 +204,55 @@ _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"
 _CONST = re.compile(r"[A-Z]+(?:_[A-Z0-9]+)+")
 _WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
 _DIGIT = re.compile(r"\d")
+_IDENT = re.compile(r"[A-Za-z_$][\w$]*")
+_HUMP = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+# Short names code writes without a vowel or with rare letter pairs
+_ABBREV = frozenset((
+    "http", "https", "html", "xml", "sql", "ssh", "tcp", "udp", "dns",
+    "rpc", "jwt", "pgp", "gpg", "smtp", "ftp", "cfg", "ctx", "cmd", "pwd",
+    "pw", "kv", "std", "str", "src", "dst", "tmp", "msg", "mgr", "svc",
+    "db", "js", "ts", "fs", "ns", "pk", "sk", "rx", "re", "os", "usr",
+    "lib", "pm", "qa", "npm", "pnpm", "nvm", "gcp", "k8s", "crt", "pem",
+    "rsa", "ssl", "tls", "gpg", "cdn", "www", "lst"))
+
+
+def code_name(p):
+    """Is ``p`` a name code uses (``os``, ``environ``, ``getSecret``,
+    ``SECRET_KEY``, ``dbPassword``, ``XMLHttpRequest``), not letters a
+    generator mixed (``qg4Z66``, ``eMWbyo``, ``NrUk``, ``Jdx``)? An
+    identifier of one case whose words are short or pronounceable, or in
+    camelCase whose parts are words (:func:`_wordlike`), abbreviations
+    (2 to 5 capitals, :data:`_ABBREV`) or numbers; one capital ends it
+    (``pointX``)."""
+    if not _IDENT.fullmatch(p):
+        return False
+    words = [w for w in p.replace("$", "_").split("_") if w]
+    if p.lower() == p or p.upper() == p:
+        # (each run of letters: b64encode is b and encode)
+        return all(len(r) <= 3 or r.lower() in _ABBREV or
+                   _pronounceable(r.lower())
+                   for w in words for r in _LETTER_RUN.findall(w))
+    for w in words:
+        humps = _HUMP.findall(w)
+        if sum(map(len, humps)) != len(w):
+            return False
+        for i, h in enumerate(humps):
+            if h.isdigit() or h.lower() in _ABBREV:
+                continue
+            if h.isupper() and (2 <= len(h) <= 5 or i == len(humps) - 1):
+                continue
+            if not _wordlike(h):
+                return False
+    return True
+
+
+def _dotted(v):
+    """A dotted name of code (``settings.SECRET_KEY``, ``os.environ``,
+    ``cfg.dbPassword()``): :data:`_DOTTED`, each part a :func:`code_name`
+    (``eMWbyo.NrUk`` is a generated value with a '.' in it)."""
+    return _DOTTED.fullmatch(v) is not None and all(
+        code_name(p) for p in v[:-2 if v.endswith("()") else None]
+        .split("."))
 
 
 def random_value(v, length=None):
@@ -151,13 +268,13 @@ def random_value(v, length=None):
         return False
     if _WS.search(v):
         return any(random_value(w) for w in v.split())
-    if placeholder(v) or "://" in v:
+    if placeholder(v) or _url(v):
         return False
     if is_path(v):
         return False
     if _ISO_TIME.fullmatch(v) or (len(v) < 16 and _HEX.fullmatch(v)):
         return False        # a date or time; an abbreviated git SHA
-    if _DOTTED.fullmatch(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
+    if _dotted(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
         return False
     # string methods, not a loop per character: a value is judged on up
     # to VALUE_JUDGED characters, once per name
@@ -215,9 +332,14 @@ def _wordy(v):
         return False        # ! @ # % &: a generated value's, not code's
     runs = _LETTER_RUN.findall(v)
     total = sum(map(len, runs))
+    # (a word's letter pairs too, :func:`_wordlike`: cojq is no word)
     good = sum(len(r) for r in runs
-               if len(r) >= 4 and _pronounceable(r.lower()))
+               if len(r) >= 4 and _pronounceable(r.lower()) and
+               _wordlike(r))
     return total > 0 and good * 10 >= total * 7
+
+
+_CAPS_SEPS = frozenset("_-.:/|,;+= ()[]{}'\"")
 
 
 def plain(v):
@@ -233,22 +355,29 @@ def plain(v):
     n = 0
     while core and core[0] in _OPENERS and n < 2:
         core, n = core[1:], n + 1
+    # a path start once brackets or quotes are read past ("./x", (~/x)),
+    # not once '-', '_', '$' or '@' are (-.VI`O/Q...)
+    path_ok = all(c in "([{<\"'`" for c in v[:len(v) - len(core)])
     n = 0
     while core and core[-1] in _CLOSERS and n < 3:
         core, n = core[:-1], n + 1
     if not core:
         return placeholder(v)
-    if placeholder(core) or placeholder(v) or "://" in core or \
-            is_path(core) or _ISO_TIME.fullmatch(core) or \
+    if placeholder(core) or placeholder(v) or _url(core) or \
+            (is_path(core) if path_ok else is_path(v)) or \
+            _ISO_TIME.fullmatch(core) or \
             (len(core) < 16 and _HEX.fullmatch(core)) or \
-            _DOTTED.fullmatch(core) or _CONST.fullmatch(core) or \
+            _dotted(core) or _CONST.fullmatch(core) or \
             _WORDS.fullmatch(core) or _EMAIL.fullmatch(core):
         return True
     if _WORDS_VALUE.fullmatch(core) and \
             all(_a_word(p) for p in _ALNUM_RUN.findall(core)):
         return True
-    return not core.isalnum() and (core.lower() == core or
-                                   core.upper() == core) and _wordy(core)
+    # (in capitals, with the marks between words and code's brackets and
+    # quotes only: EFADCRM$(ZEW is generated)
+    return not core.isalnum() and (core.lower() == core or (
+        core.upper() == core and _CAPS_SEPS.issuperset(
+            c for c in core if not c.isalnum()))) and _wordy(core)
 
 
 def secret_value(v, length=None):
@@ -292,7 +421,8 @@ _URL_HOST = (r"(?:[A-Za-z0-9._\-]{1,253}|"
 # (also a backslash: an escaped quote, \"redis://:pw@cache\" in escaped
 # JSON; and '|': a markdown table cell)
 _URL_END = (r"(?::[0-9]{1,5})?"
-            r"(?:[/?#\s\"'<>`\\|]|\Z|[.,;:!?)\]]+(?:[\s\"'<>`\\|]|\Z)|"
+            r"(?:[/?#\s\"'<>`|]|\\(?=[\"'])|\Z|"
+            r"[.,;:!?)\]]+(?:[\s\"'<>`|]|\\(?=[\"'])|\Z)|"
             r"," + _URL_HOST + r")")
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
                       r"[^\s:/?#\[\]\"'<>]{0,1024}:"
@@ -323,12 +453,47 @@ def _port_path(v):
         return False
     if v[m.end() - 1] in "/?#":
         return _LOWER_PATH.fullmatch(v, m.end()) is not None
-    return not random_value(v[m.end():])     # "http://host:8080","a@b"
+    # ("http://host:8080","a@b": what follows judged at the whole's
+    # length, without a path start: 6<s@G&>#/@_- is a password)
+    rest = v[m.end():]
+    return not random_value(rest.lstrip("/.~") or rest, len(v))
 
 
-def _url_password(v):
-    return not placeholder(v) and not _port_path(v) and (
-        _URL_ENDS.search(v) is None or random_value(v))
+def _url_password(v, ported=False):
+    """Is ``v``, read as a URL's password, one? ``ported``: it ends at a
+    dotted host and a port (``@db.example.com:5432``), so a quote, ``<``,
+    ``>`` or backquote in it is the password's, not the end of the URL in
+    text: judged as a value after a secret's name (:func:`secret_value`)
+    rather than only when it looks generated; and a port and path at its
+    start (``8#jlnl...``) are the password's, the port being after the
+    host."""
+    if placeholder(v) or (not ported and _port_path(v)):
+        return False
+    if _URL_ENDS.search(v) is None:
+        return True
+    return secret_value(v) if ported else random_value(v)
+
+
+def _ported(t, i):
+    """Is the host after the '@' at ``i`` dotted, with a port?"""
+    h = _HOST_AT.match(t, i + 1)
+    return h is not None and "." in h.group(1) and \
+        _PORT.match(t, h.end()) is not None
+
+
+_PORT = re.compile(r":[0-9]{1,5}")
+
+
+def _odd_next_host(t, i):
+    """Is the host read first (ending at ``i``) followed, after its port,
+    by ``,`` and a next host holding a capital (hosts are written in lower
+    case: not mongodb's ``h1:27017,h2``)?"""
+    p = _PORT.match(t, i)
+    j = p.end() if p else i
+    if not t.startswith(",", j):
+        return False
+    n = _HOST_AT.match(t, j + 1)
+    return n is not None and _UPPER.search(n.group(1)) is not None
 
 
 def url_passwords(t):
@@ -339,24 +504,52 @@ def url_passwords(t):
         s, e = m.span(1)
         h = _HOST_AT.match(t, e + 1)
         host = h.group(1) if h else "["
-        upper = _UPPER.search(host) is not None
+        # the host read first can't be one: a capital, a '.' or '-' at an
+        # end (@.r\...), or a next host with a capital (@z.0x,FAWmBF@...)
+        upper = (_UPPER.search(host) is not None or
+                 host[:1] in ".-_" or host[-1:] in ".-_" or
+                 (h is not None and _odd_next_host(t, h.end())))
         if host[:1] != "[" and (upper or "." not in host):
             # up to the next blank; past a quote only when the host read
-            # first can't be one (a capital: not the next JSON string)
+            # first can't be one (not the next JSON string) or a dotted
+            # host and a port end the authority (app:ogJ@x?"-2;EQ@
+            # db.example.com:5432: the password's quote), unless another
+            # URL starts between
             stop = _BLANK.search(t, h.end())
             stop = stop.start() if stop else len(t)
             quote = _QUOTE.search(t, h.end(), stop)
             quote = quote.start() if quote else stop
+            first = -1
             for later in _LATER_AT.finditer(t, h.end(), stop):
                 lh = later.group(1)
-                if later.start() > quote and not upper:
-                    break
-                if _UPPER.search(lh) is None and (
-                        upper or ("." in lh and t.startswith(
-                            ":", later.end(1)))):
+                port = "." in lh and t.startswith(":", later.end(1))
+                if later.start() > quote and not upper and not (
+                        port and "://" not in t[h.end():later.start()]):
+                    continue
+                if _UPPER.search(lh) is None and (upper or port):
+                    # a dotted host with a port first (UH@O8Qek|V@s?$;N#H
+                    # ...@db.example.com:5432), else the first host
+                    if port:
+                        first = later.start()
+                        break
+                    if first == -1:
+                        first = later.start()
+            if first != -1:
+                e = first
+        elif not _ported(t, e):
+            # a dotted host read first without a port, and a later '@' in
+            # the same word before a dotted host and a port: that one ends
+            # the authority (su2:U'm@k.hnra/r84>~@db.example.com:5432)
+            stop = _BLANK.search(t, e)
+            stop = stop.start() if stop else len(t)
+            for later in _LATER_AT.finditer(t, e + 1, stop):
+                if "." in later.group(1) and \
+                        _UPPER.search(later.group(1)) is None and \
+                        _PORT.match(t, later.end(1)) and \
+                        "://" not in t[e:later.start()]:
                     e = later.start()
                     break
-        if _url_password(t[s:e]):
+        if _url_password(t[s:e], _ported(t, e)):
             out.append((s, e))
     return out
 
@@ -417,7 +610,7 @@ _OPEN = (r"(?P<open>(?:\([ \t]{0,4})?"
 _ANY_VALUE = _OPEN + r"?(?P<v>)"
 # (a flag's value may start with one '-': a generated password can; the
 # next flag, --host, is not random)
-_FLAG_VALUE = (r"(?:" + _OPEN + r"|(?!--[A-Za-z][A-Za-z0-9\-]*(?:[= \t]|\Z)|"
+_FLAG_VALUE = (r"(?:" + _OPEN + r"|(?!(?-i:--[a-z][a-z0-9\-]*)(?:[= \t]|\Z)|"
                r"--[ \t]|--\Z|-[ \t]|-\Z))(?P<v>)")
 VALUE_JUDGED = 256   # characters of a value judged; the whole is masked
 URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
@@ -535,6 +728,109 @@ _CALL = re.compile(r"(?:(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*|"
                    r"[A-Z][A-Z_]{3,})[(\[]"
                    r"(?:[)\]{\[]|(?:[rbuf]{1,2})?[\"'`]|[0-9]+[,)\]]|"
                    r"[A-Za-z_$][\w$.]*[,)\](\[])")
+_OPENS = {"(": ")", "[": "]", "{": "}"}
+_CODE_LOOK = 512    # characters of a line a call is read over
+_CALL_TAIL = frozenset(",;.)]}>\"'`:")   # closing punctuation after a call
+
+
+def _code(v, s, raw, nl):
+    """Does the value ``v`` (as the second look reads it; at ``s`` in the
+    text ``nl`` finds line ends in, its run ending at ``raw``)
+    read as code that reads the secret (``getpass()``,
+    ``os.environ.get("X", "")``, ``getSecret('db', 'prod')``)? It starts
+    like a call (:data:`_CALL`), its names are code's (:func:`code_name`:
+    ``Ek.qg4Z66(`` and ``Jdx(`` are not), and the call closes on its line
+    and ends the value: brackets and quotes balanced (escapes honoured),
+    then only ``.name``, ``(...)``, ``[...]`` or closing punctuation up to
+    the end of the run (``Jdx(j)y2VE*#1\\[z`` goes on after its call); a
+    call may go on to the next line after an opening bracket or a
+    comma."""
+    m = _CALL.match(v)
+    if m is None:
+        return False
+    # the rest of its line, as the second look reads it: a call may go on
+    # past the blank that ends the run (getSecret('db', 'prod'))
+    line = nl.find(s, len(nl.t))
+    line = len(nl.t) if line == -1 else line
+    t = normalised_text(nl.t[s:min(line, s + _CODE_LOOK)])
+    raw = len(v)
+    k = 0
+    while k < raw and t[k] not in "([":
+        k += 1
+    if not all(code_name(p) for p in t[:k].split(".")):
+        return False
+    s = 0
+    stack = []
+    quote = ""
+    i = k
+    end = len(t)
+    at_raw = None       # in a string where the run ended
+    while i < end and t[i] != "\n":
+        if at_raw is None and i >= raw:
+            at_raw = quote
+        c = t[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c in "\"'`":
+            quote = c
+        elif c in _OPENS:
+            stack.append(_OPENS[c])
+        elif c in ")]}":
+            if not stack or stack.pop() != c:
+                return False
+            if not stack:
+                # closed: .name, (...) or [...] may follow (a chained
+                # call, an attribute: uuid.uuid4().hex)
+                j = i + 1
+                if j < end and t[j] == ".":
+                    j += 1
+                    while j < end and (t[j] == "_" or t[j].isalnum()):
+                        j += 1
+                if j < end and t[j] in "([":
+                    i = j
+                    continue
+                return all(ch in _CALL_TAIL for ch in t[j:raw]) and \
+                    (j <= raw or _blank_in_code(t, raw, at_raw)) and \
+                    _code_names(t[s:j])
+        i += 1
+    # left open at the line's end, out of a string: a call going on to
+    # the next line, when the run ended before the line did (json.dumps({X
+    # + "y":) or only parentheses are open after an argument
+    # (re.compile(r"..." / % x); Faz(JA2RIL_[ is a generated value
+    if quote or not stack or not _code_names(t[s:i]):
+        return False
+    if raw < i:
+        return _blank_in_code(t, raw, at_raw)
+    return set(stack) == {")"} and \
+        t[s:i].rstrip()[-1:] in ("(", ",", "+", "\"", "'")
+
+
+def _blank_in_code(t, raw, quote):
+    """Is the blank at ``raw`` that ended a run one code writes inside a
+    call: in a string (``getpass("Password: ")``), after a comma or an
+    operator or before one (``getSecret('db', 'prod')``, ``{X + "y"``),
+    not before a flag (``Faz(JA2RIL_[ -h db``)?"""
+    if quote:
+        return True
+    rest = t[raw:].lstrip(" \t")
+    return t[raw - 1:raw] in tuple(",+*/%=|&:(") or \
+        rest[:1] in tuple("+*/%=|&)]}")
+
+
+_STRING = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|"
+                     r"`(?:[^`\\]|\\.)*`")
+_NAME_TOKEN = re.compile(r"(?<![\w$])[A-Za-z_$][\w$]*")
+
+
+def _code_names(c):
+    """Are the names in the code ``c`` outside its strings code's
+    (:func:`code_name`: not ``dc_[C9Uyn0I]``)?"""
+    return all(code_name(n) for n in _NAME_TOKEN.findall(_STRING.sub("", c)))
+
+
 # A regex (whsec_[A-Za-z0-9]{24,}, \d+): text about a secret's shape,
 # when what is left once its classes, quantifiers and escapes are taken
 # out is not itself a secret (_regex).
@@ -547,16 +843,42 @@ _TRAILING = ",;.)]}>\"'`"
 # ("ab"cd is one shell word)
 _NEXT_ITEM = re.compile(r"[,;:)\]}]+[ \t]*\\{0,15}[\"'`{\[]")
 _AFTER_QUOTE = frozenset(" \t\r\n\x0b\x0c,;)]}>/:&|+.?!=#\\\"'`")
+# Punctuation alone after a closing quote that ends the value, and code
+# after one ("v".encode(), "v"[0], "v".format(a,)
+_CLOSE_MARKS = frozenset(",;:)]}>.!?|\\\"'`/{[")
+_CODE_AFTER_QUOTE = re.compile(r"(?:\.[A-Za-z_]\w*\([^()\s]*\)?|"
+                               r"\[[^\[\]\s]*\])+[,;:)\]}>\"'`]*")
+
+
+_CLASS = re.compile(r"\[([^\]\s]*)\]")
+_RANGE = re.compile(r"(.)-(.)", re.S)
+
+
+def _class_ok(body):
+    """Is ``body`` (inside ``[...]``) a regex's character class: its
+    ranges go up (``a-z``, not ``q-b``) and it holds at most 6 other
+    characters (``[baprs]``; ``[q-bdthH0za]`` is generated)?"""
+    rest = body[1:] if body[:1] == "^" else body
+    if any(m.group(1) >= m.group(2) for m in _RANGE.finditer(rest)):
+        return False
+    return len(_RANGE.sub("", rest)) <= 6
 
 
 def _regex(run):
     if _REGEX.search(run) is None:
         return False
+    if not all(_class_ok(m.group(1)) for m in _CLASS.finditer(run)):
+        return False
     rest = _REGEX_PART.sub("", run)
     # what is left judged at the whole's length (9n&\Sy);L$?b is no regex),
     # without the path or template start taking a class out can leave
-    # (*.K+{Yik5... is no regex)
-    return not secret_value(rest.lstrip("/.~$%{<") or rest, len(run))
+    # (*.K+{Yik5... is no regex); and each piece between the classes,
+    # quantifiers and escapes on its own: joined, a generated value's
+    # pieces can read as a dotted name (O(kk$Pi35A5P.\SB1f1...)
+    if secret_value(rest.lstrip("/.~$%{<") or rest, len(run)):
+        return False
+    return not any(len(p) >= 6 and secret_value(p, len(run))
+                   for p in _REGEX_PART.split(run))
 
 # Words after a secret word that make the name describe the secret rather
 # than hold it: token_expires_at, secret_id, token-refresh, password_hash.
@@ -740,8 +1062,19 @@ class _Next:
 
 CLOSE_LOOK = 256    # escaped quotes looked past for a closing quote
 _VOWELS = frozenset("aeiouAEIOU")
+_SHORT_SETTINGS = frozenset(("id", "ip", "os", "tz"))
 _NO_VOWEL_SETTINGS = frozenset(("UID", "PWD", "DSN", "SSL", "TLS", "DB",
                                  "pwd", "dsn", "ssl", "tls", "db", "pw"))
+
+
+# What a value in a list of settings does not hold: the list's own
+# separators, brackets, quotes, '#', '|', '^', '?', '!', '*', '~' and a '$'
+# past its start (a generated password does: xwa(t[&Sqzd=...,
+# 8h6v&f#X,,Ij=..., -pASByN&ILW=nj#F...)
+_LIST_VALUE_NOT = frozenset("&;,()[]{}<>\"'`#|^\\?!*~$")
+# the value of the next setting, up to the one after it
+_LIST_ITEM = re.compile(r"[^\s&;,]{0,256}")
+_QUOTE_NEXT = re.compile(r"\\{0,15}[\"'`]")     # (escaped too: \" in source)
 
 
 def _setting_name(t, cut):
@@ -749,7 +1082,30 @@ def _setting_name(t, cut):
     a name: a vowel in it, or one of the few without (UID, PWD)?"""
     name = t[cut + 1:t.find("=", cut)]
     return (sum(c.isalpha() for c in name) >= 2 and
-            not _VOWELS.isdisjoint(name)) or name in _NO_VOWEL_SETTINGS
+            not _VOWELS.isdisjoint(name) and code_name(name) and
+            not _DIGIT.search(name) and
+            (len(name) > 2 or name.lower() in _SHORT_SETTINGS)) or \
+        name in _NO_VOWEL_SETTINGS
+
+
+def _next_setting(t, s, cut):
+    """Is ``cut`` (``&name=`` / ``;name=`` / ``,name=`` inside the run of
+    a value at ``s``) where the next setting of a list starts, not a piece
+    of a generated password? Its name reads as one (:func:`_setting_name`),
+    a value follows its ``=`` (``u5ir24;UZ9U=`` ends on it), and the
+    values before and after it are what a list holds (none of
+    :data:`_LIST_VALUE_NOT`; ``$DB_PW;`` starts a template; ``client_id="
+    + x``, a quote after the ``=``, is code)."""
+    if not _setting_name(t, cut):
+        return False
+    eq = t.find("=", cut)
+    if eq + 1 >= len(t) or t[eq + 1] in " \t\r\n&;,":
+        return False
+    before = t[s + 1:cut] if t[s] == "$" else t[s:cut]
+    nxt = "" if _QUOTE_NEXT.match(t, eq + 1) else \
+        _LIST_ITEM.match(t, eq + 1).group(0)
+    return _LIST_VALUE_NOT.isdisjoint(before) and \
+        _LIST_VALUE_NOT.isdisjoint(nxt.lstrip("$"))
 
 
 class Values:
@@ -829,10 +1185,23 @@ class Values:
         # (a bounded look: minified JSON is one long word)
         e = self._ws.find(after, min(len(t), after + 64))
         rest = t[after:e if e != -1 else min(len(t), after + 64)]
-        # ("v".encode(), "v"[0]: code; "v","next": the next item)
-        return (not rest or rest[0] in ".[" or
-                not _ALNUM_RUN.search(rest) or
-                _NEXT_ITEM.match(rest) is not None)
+        # what follows must close: punctuation that ends a value ("v"),
+        # "v"/>), code ("v".encode(), "v"[0]) or the next item
+        # ("v","next":); a generated value goes on ("bIwmI^b#"!<,
+        # "5+L3="]{PsTOR...)
+        if not rest:
+            return True
+        if not _ALNUM_RUN.search(rest):
+            return _CLOSE_MARKS.issuperset(rest)
+        if rest[0] in ".[":
+            return _CODE_AFTER_QUOTE.fullmatch(rest) is not None
+        m = _NEXT_ITEM.match(rest)
+        if m is None:
+            return False
+        last, nxt = rest[m.end() - 1], rest[m.end():m.end() + 1]
+        if last in "{[":
+            return nxt == "" or nxt in "\"'`{[]}-" or nxt.isdigit()
+        return last in rest[m.end():]
 
     def unquoted(self, s, xml=False):
         """``(end, head end, run end)`` of an unquoted value at ``s``: it
@@ -854,7 +1223,7 @@ class Values:
                 e = lt
         cut = self._assign.find(s, e)
         # (not after one or two characters: 6,Sak=o6J5C} is one value)
-        if cut > s + 2 and _setting_name(t, cut):
+        if cut > s + 2 and _next_setting(t, s, cut):
             e = cut
         raw, n = e, 0
         while e > s and t[e - 1] in _TRAILING and n < 16:
@@ -886,13 +1255,23 @@ class Values:
                         "\r", "").replace("\n", "")
                     return (i, k2, i, (v,))
             after = k + n + len(gd["q"])
-            if k == i and (after >= len(t) or t[after] in " \t\r\n,;)]}"):
-                return None               # "" (empty)
+            if k == i and (after >= len(t) or (
+                    t[after] in " \t\r\n,;)]}" and self.closed(after))):
+                return None               # "" (empty; not "",CF%Wb7...)
             if k == i:
                 k = -1                    # ''Q2]... : read unquoted
             if k > i and (xml or self.closed(after)):
                 v = t[i:min(k, i + VALUE_JUDGED)]
-                return (i, k, i, (v,)) if _quoted_ok(v) else None
+                if not _quoted_ok(v):
+                    return None
+                # 'name=-"v"' with no blank: the marks after the '=' may
+                # be the value's own, and its quotes then too
+                # (DB_PASSWORD=-"..." where '-"' starts the password)
+                lead = _sep_lead(gd.get("sep"))
+                if lead and after - (m.start("open") - lead) <= \
+                        VALUE_JUDGED:
+                    return (i, k, i, (v, t[m.start("open") - lead:after]))
+                return (i, k, i, (v,))
             # not closed on its line, or closed and going on ("ab"cd, one
             # shell word): read unquoted from the quote
             s = m.start("open")
@@ -904,10 +1283,11 @@ class Values:
             if not c or c.group(1).lower() != gd["tag"].lower():
                 return None
         # ODBC and Azure quote a value in braces (PWD={v};): what is inside
-        # is judged ({db_pass}, a template's name, stays)
+        # is judged ({db_pass}, a template's name, stays), when the brace
+        # closes the value ({8BUCjf}uvGOX2^... goes on: one value)
         if t[s] == "{" and t[s + 1:s + 2] != "{":
             k = t.find("}", s + 1, raw)
-            if k > s + 1:
+            if k > s + 1 and all(c in _TRAILING for c in t[k + 1:raw]):
                 v = normalised_text(t[s + 1:min(k, s + 1 + VALUE_JUDGED)])
                 return (s + 1, k, k, (v,))
         head = t[s:min(h, s + VALUE_JUDGED)]
@@ -916,28 +1296,39 @@ class Values:
         # (DB_PASSWORD=>>!9Mn...)
         # 'name=>value', 'name=>>!v' with no blank: the marks after the
         # first '=' or ':' may be the value's own (DB_PASSWORD=>>!9Mn...)
-        sep = gd.get("sep")
-        if sep and sep[-1:] not in " \t":
-            k = min((sep.find(c) for c in "=:" if c in sep), default=-1)
-            if 0 <= k < len(sep) - 1:
-                judged.append(t[s - (len(sep) - k - 1):
-                                min(raw, s + VALUE_JUDGED)])
+        lead = _sep_lead(gd.get("sep"))
+        if lead:
+            judged.append(t[s - lead:min(raw, s + VALUE_JUDGED)])
         if h >= e and raw == e:
             return (s, e, h, tuple(judged))
-        run = normalised_text(t[s:min(e, s + VALUE_JUDGED)])
+        written = t[s:min(e, s + VALUE_JUDGED)]
+        run = normalised_text(written)
         # the whole run counts (and the run with the closing punctuation
         # it ends on: a 12-character password is not judged on 11) unless
         # it reads as code or a regex (os.getenv('X'), whsec_[A-Za-z]{24})
         whole = normalised_text(t[s:min(raw, s + VALUE_JUDGED)])
-        if _CALL.match(whole) or _regex(whole):
+        if _code(whole, s, raw, self._nl) or _regex(whole):
             return (s, e, h, tuple(judged))
-        judged.append(run)
-        if raw > e and len(run) < 12 <= len(run) + raw - e:
+        # as written too: a %XX the second look decodes doesn't make a
+        # 12-character password 10 (s=dowzQ(P%33; _judged_secret)
+        judged.append(written if run != written else run)
+        n = len(run) + _decoded(written) + raw - e
+        if raw > e and len(run) < 12 <= n:
             # judged at its length with the closing punctuation, on its
             # shape without it (';' after a short SHA doesn't make it
             # random)
-            judged.append((run, len(run) + raw - e))
+            judged.append((run, n))
         return (s, e, h, tuple(judged))
+
+
+def _sep_lead(sep):
+    """How many marks of the separator ``sep`` (``=>>!``, ``=-``) after
+    its first ``=`` or ``:`` may be the value's own (no blank between),
+    or 0."""
+    if not sep or sep[-1:] in " \t":
+        return 0
+    k = min((sep.find(c) for c in "=:" if c in sep), default=-1)
+    return len(sep) - k - 1 if 0 <= k < len(sep) - 1 else 0
 
 
 # A quoted value holding blanks is a password only when none of its words
@@ -958,14 +1349,36 @@ _PRINTABLE = re.compile(r"[\x20-\x7e]*")
 _ENTITY = re.compile(r"&(?:quot|apos|#)")
 
 
+_ESCAPE = re.compile(r"%[0-9A-Fa-f]{2}|\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}")
+
+
+def _decoded(v):
+    """The characters the second look takes out of ``v`` by decoding its
+    ``%XX``, ``\\xXX`` and ``\\uXXXX`` escapes of key characters and
+    quotes (not of an invisible one: ``getSe\\u200bcret(`` reads as 9)."""
+    if "%" not in v and "\\" not in v:
+        return 0
+    n = 0
+    for m in _ESCAPE.finditer(v):
+        e = m.group(0)
+        c = chr(int(e[1:] if e[0] == "%" else e[2:], 16))
+        if c in _DECODED:
+            n += len(e) - 1
+    return n
+
+
 def _judged_secret(after, v, rx, weak):
     """Is the judged text ``v`` (or ``(text, length)``) of a value read by
     ``rx`` a secret? ``weak``: a bare 'auth' name (base64 only)."""
     v, length = v if isinstance(v, tuple) else (v, None)
     # judged as it reads: an invisible character inside a date or a
-    # dotted name doesn't make it random; and as written when the second
-    # look only decoded %XX (0%6DZn...: '%6D' is part of the password)
+    # dotted name doesn't make it random; at its length as written when
+    # the second look decoded a %XX (hpn%4Di32dc\\ is 12 characters, not
+    # 10); and as written when it only decoded %XX (0%6DZn...: '%6D' is
+    # part of the password)
     n = normalised_text(v)
+    if length is None and n != v:
+        length = len(n) + _decoded(v)
     secret = assigned_secret(after, n, length) or (
         n != v and "%" in v and "\\" not in v and
         _ENTITY.search(v) is None and _PRINTABLE.fullmatch(v) is not None and
