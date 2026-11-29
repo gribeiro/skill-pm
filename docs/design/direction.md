@@ -523,8 +523,20 @@ does not fit (mouse and touch), so it shows there only on /insights; from
 with a mouse, also Show closed, the words and Activity on touch; 1440
 with a mouse: Show closed with two-digit or three-digit counts, the
 words only with longer content still, such as a long project name or a
-plugin's link; 1920: no step). On every other view all
-three show at 1024 px with no step. A "More" control for the links that
+plugin's link; 1920: no step). Every other view takes the Board's steps
+and shows the Board's links (plus its own), though its row has room
+(board-nits-from-demo-shots: the Roadmap showed the mode switch, the live
+word and the command button at 1440 px where the Board did not):
+`nav-room.js` measures the row as the Board's (the page's `html.view-*`
+class and the hiding of the pickers, Show closed, Needs you and Activity
+lifted for the measure, within one task, so nothing is painted), then
+fits the view's own row from those steps, taking more only for an item of
+its own (Simple view's pressed button on a page without the search row).
+So the same items show in the same places on every view, for the same
+content and width (`tests/test_header_and_shortcut_help_leftovers.py`).
+Squads is the one view whose content differs: with several projects its
+Project picker has no "All projects" (a squad is one project's), so it
+can take fewer steps than the Board, never more. A "More" control for the links that
 give way was weighed and left out: at 1024 px on the Board, with every
 step taken, the pickers can still give 68 px with a mouse but 43 px on
 touch, less than a 44 px button and the 16 px to spare, so on touch it

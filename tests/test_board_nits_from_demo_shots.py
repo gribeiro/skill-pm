@@ -14,6 +14,10 @@ screenshots (board-nits-from-demo-shots):
 4. A done card says its merge once: a note that says only "Merged into
    main (c161650)" is hidden while the card has the "merged c161650" chip;
    a note that says more stays, and the task sheet keeps the whole note.
+5. The header takes the Board's give-way steps on every view: the Roadmap
+   showed the mode switch, the live word and the command button at 1440 px
+   where the Board did not (nav-room.js asBoard()); the rule over every
+   view and width is in tests/test_header_and_shortcut_help_leftovers.py.
 6b. The header's Sprint picker has no 13rem cap from 1280 px: a sprint
    name of about 22 characters ("Reminders and waitlist (active)") shows
    whole at 1440 px; it narrows only as a give-way step.
@@ -371,6 +375,73 @@ class TestMergeNoteInChrome(unittest.TestCase):
         b.js("document.querySelector('.card[data-slug=\"reply-c-to-cancel\"] .card-title').click(), 1")
         b.wait("document.getElementById('detail').open", 5)
         b.wait("document.getElementById('detail-notes').value === 'Merged into main (c161650)'", 5)
+
+
+# ------------------------------------------- 5. the same header on every view
+
+ROW = """(() => { const bar = document.querySelector('header.top .bar');
+  const vis = s => { const n = bar.querySelector(s); return !!n && n.getClientRects().length > 0 && n.getBoundingClientRect().width > 2; };
+  return { room: bar.getAttribute('data-room') || '',
+           items: ['.theme-switch', '.cmdk-open', '#live-text', '.inbox-label', '.triage-open-text', '.requests-label'].filter(vis),
+           links: [...bar.querySelectorAll('nav.views > a')].filter(a => a.getClientRects().length).map(a => a.id || a.textContent.trim()),
+           over: document.documentElement.scrollWidth > innerWidth }; })()"""
+
+
+class TestSameHeaderStatic(unittest.TestCase):
+    def test_measured_as_the_board(self):
+        js = read("nav-room.js")
+        self.assertLessEqual(len(js.splitlines()), 400)
+        self.assertIn("function asBoard() {", js)
+        self.assertIn('show($("squad-wrap"), state.project !== ALL && (hasSquads() || state.squad !== ALL));', js)
+        self.assertIn("if (rowWatch) rowWatch.takeRecords();", js)
+        self.assertIn("fit(b, asIs.floor, asIs.allowed);", js)
+        # The squad picker is filled off the Board too, as wide as there.
+        self.assertIn('wrap.hidden = !(board && state.view === "board");', read("squads.js"))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSameHeaderInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls)
+
+    def settled(self):
+        # The row after the page's late loads (counts, fonts) refit it: the
+        # same twice, half a second apart.
+        last, end = None, time.monotonic() + 10
+        while time.monotonic() < end:
+            got = self.b.js(ROW)
+            if got == last:
+                return got
+            last = got
+            time.sleep(0.5)
+        return last
+
+    def test_every_view_shows_the_boards_items(self):
+        b = self.b
+        for w in (1024, 1440, 1600):
+            for touch in (False, True):
+                b.size(w, touch=touch)
+                b.go("/")
+                board = self.settled()
+                for path in ("/roadmap", "/squads", "/insights", "/inbox", "/triage", "/settings", "/kb"):
+                    with self.subTest(w=w, touch=touch, path=path):
+                        b.go(path)
+                        got = self.settled()
+                        self.assertFalse(got["over"])
+                        if path == "/squads":
+                            # Not the same content: with several projects (this DB
+                            # has two) the Board's Project picker offers "All
+                            # projects", Squads' does not (a squad is one
+                            # project's), so its row can be narrower: never more
+                            # steps than the Board's.
+                            self.assertLessEqual(set(got["room"].split()), set(board["room"].split()), (path, got, board))
+                            continue
+                        self.assertEqual((got["room"], got["items"]), (board["room"], board["items"]), (path, got, board))
+                        # The Board's links, plus the page's own.
+                        self.assertLessEqual(set(got["links"]) - set(board["links"]), {"nav-insights"} if path == "/insights" else set())
+                        if w == 1440 and not touch and path == "/roadmap":
+                            b.shot("nits-header-roadmap-1440")
 
 
 # ------------------------------------------- 6b. the Sprint picker's room

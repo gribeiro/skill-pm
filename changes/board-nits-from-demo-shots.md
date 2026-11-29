@@ -21,3 +21,11 @@
 - Board header: from 1280 px the Sprint picker is no longer capped at 13rem,
   which cut "Reminders and waitlist (active)" at 1440 px with room to spare;
   it narrows only as one of the header's give-way steps.
+- Board header: every view takes the Board's give-way steps and shows the
+  Board's view links, so the same items show in the same places on every
+  view for the same content and width. The Roadmap (and Insights, Inbox,
+  Triage, Settings, plugin pages) had room to spare and showed the mode
+  switch, the live word and the command button at 1440 px where the Board
+  did not. `static/nav-room.js` measures the row as the Board's (lifting the
+  page's hiding of the pickers, Show closed, Needs you and Activity within
+  one task, so nothing is painted), then fits the view's own row from there.

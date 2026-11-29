@@ -41,7 +41,13 @@ STATE = """(() => { const k = document.querySelector('header.top nav.views a.plu
            ins: shown(ins) ? Math.round(ins.getBoundingClientRect().left) : null,
            last: document.querySelector('header.top nav.views > a:last-child').id,
            h: Math.round(document.querySelector('header.top .bar').getBoundingClientRect().height),
-           room: bar.getAttribute('data-room') || '' }; })()"""
+           room: bar.getAttribute('data-room') || '',
+           // The items every view's row has, shown or given way.
+           shown: Object.fromEntries(['.theme-switch', '.cmdk-open', '#live-text', '.inbox-label', '.triage-open-text',
+                                      '.requests-label', '.closed-show'].map(s => {
+             const n = bar.querySelector(s);
+             return [s, !!n && n.getClientRects().length > 0 && n.getBoundingClientRect().width > 2]; })
+             .concat([['project label', parseFloat(getComputedStyle(bar.querySelector('label.filter[for="project"]')).fontSize) > 0]])) }; })()"""
 VISIBLE = "(n => !!n && n.getClientRects().length > 0)(document.querySelector(%r))"
 SIMPLE = "document.documentElement.hasAttribute('data-simple')"
 
@@ -178,6 +184,14 @@ class _Sweep(unittest.TestCase):
                             self.assertLessEqual(abs(got["rm"] - board["rm"]), 1, (path, got, board))
                             self.assertLessEqual(abs(got["kb"] - board["kb"]), 1, (path, got, board))
                             self.assertEqual(got["h"], board["h"], path)  # the header's height
+                            # The same steps, so the same items shown (board-nits-from-
+                            # demo-shots: the Roadmap showed the mode switch and the
+                            # live word at 1440 px where the Board did not).
+                            self.assertEqual(got["room"], board["room"], (path, got, board))
+                            self.assertEqual(got["shown"], {**board["shown"], ".closed-show": got["shown"][".closed-show"]},
+                                             (path, got, board))
+                            if board["ins"] is None and path != "/insights":
+                                self.assertIsNone(got["ins"], (path, got, board))
                             self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False}, path)
         self.simple(False)
 
@@ -209,11 +223,14 @@ class TestNavLinkEveryViewMouse(_Sweep):
         self.assertEqual(taken[1920], 0)
         self.assertEqual(taken[1024], max(taken.values()))
         self.assertLessEqual(taken[1600], taken[1280])
-        # Off the Board there is room: nothing gives way.
+        # Off the Board the row takes the Board's steps (board-nits-from-
+        # demo-shots): the same items show on every view, though it has room.
         b.size(1024, 900)
+        b.open("/")
+        board = self.state(True)["room"]
         for path in ("/squads", "/settings", "/kb"):
             b.open(path)
-            self.assertEqual(self.state(True)["room"], "", path)
+            self.assertEqual(self.state(True)["room"], board, path)
         # Every accessible name stays while the words and labels are hidden.
         b.size(1024, 900)
         b.open("/")
