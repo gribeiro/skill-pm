@@ -97,6 +97,7 @@ function answer(r) {
       var err = new Error((data && data.error) || ("HTTP " + r.status));
       err.status = r.status;
       err.field = (data && data.field) || null; // the request field at fault
+      err.body = data; // the whole answer (a 409's reason and details)
       throw err;
     }
     return data;

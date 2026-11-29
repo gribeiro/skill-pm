@@ -732,3 +732,13 @@ running. The squad's open question leaves Needs you (`needs_you()`, and
 `summary()`'s `questions`; each `summary()` entry has `archived`), and its
 lead's unread messages leave `needs_pm`. Restoring brings all of it back
 as it was.
+
+On the board (squad-archive-board; `static/squad-archive-page.js`), an
+archived squad's thread opens as before, from its card under "Archived"
+on the Squads page (with Show archived on) or from its page's crumb. The
+messages, notices and read marks show as for any squad; the box to write
+in and the lead's question form are replaced by one line, "Squad NAME is
+archived, so its thread is read only. Restore it to write to its lead.",
+and the lead's line says the lead isn't launched, resumed or woken until
+the squad is restored. Nothing is posted that the server would refuse.
+Restoring (the page's banner or the card's Restore) brings the box back.

@@ -22,7 +22,9 @@ export function renderSquadPicker() {
     known[r.name] = true;
     squadSel.append(new Option(squadLabel(r.name), r.name));
   });
-  if (!known[state.squad]) squadSel.append(new Option(state.squad + " (unknown)", state.squad));
+  // An archived squad is listed only while it is the one picked.
+  var gone = (state.squadArchived || []).indexOf(state.squad) >= 0 ? " (archived)" : " (unknown)";
+  if (!known[state.squad]) squadSel.append(new Option(state.squad + gone, state.squad));
   squadSel.value = state.squad;
 }
 

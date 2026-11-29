@@ -388,6 +388,14 @@ def cmd_launch(ctx, args):
     if t.get("owner") == "you":
         raise cli.PMError("task %s is owned by you (the user is holding it)"
                           % slug)
+    if t.get("squad"):
+        # As pm squad launch: an archived squad's work waits for a restore.
+        from pmtool import squads
+        sq = squads.get_squad(ctx.conn, ctx.project, t["squad"])
+        if sq and sq["archived"]:
+            raise cli.PMError("task %s belongs to squad %s, and %s"
+                              % (slug, sq["name"],
+                                 squads.archived_text(sq["name"])))
     # The task's routed model (pmtool.routing) unless --model says another;
     # the run records both.
     from pmtool import runs_cli

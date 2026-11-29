@@ -1,0 +1,83 @@
+/* Archiving squads on the board (squad-archive.js, squad-archive-confirm.js,
+   squad-archive-page.js; README_AGENTS.md "Archiving a squad"). Quiet by
+   design: Archive is a quiet button at the end of a card's last row, never
+   louder than Open board or Messages; the confirm opens in place as a
+   sunken well (the Needs you confirm's look, css/830-needs-ask.css) with
+   an amber rule when work is still open; archived squads sit a level down
+   on --lane with a dashed edge (the cue beyond colour), after the live
+   ones under "Archived". */
+/* contrast: muted on card text: the archived count, the Archive button, the note */
+/* contrast: fg on card text: the toggle's label */
+/* contrast: fg on lane text: the confirm's warning and items, an archived card's name and goal */
+/* contrast: muted on lane text: an archived card's count and stamp, the banner's sentence */
+/* contrast: error on lane text: a refused restore or archive, in place */
+/* contrast: warn on lane ui: the confirm's rule while work is still open */
+/* contrast: border on lane ui: an archived card's dashed edge */
+/* contrast: muted on card text: the line in an archived squad's thread */
+
+/* The page head's quiet line: "2 archived squads not shown", Show archived. */
+.sq-arch-line { gap: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+.sq-arch-line[hidden] { display: none; }
+.sq-arch-count { color: var(--muted); }
+.sq-arch-toggle { display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 24px; color: var(--fg); cursor: pointer; }
+.sq-arch-toggle input { margin: 0; }
+
+/* A live card's last row: Open board, then Archive at the far end. */
+.sq-arch-foot { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); min-width: 0; }
+.sq-arch-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
+.sq-arch-row .open-board { margin-top: 0; }
+.sq-arch-btn { margin-left: auto; min-height: 24px; padding: 0 var(--space-2); font-size: var(--text-sm); color: var(--muted); }
+.sq-arch-btn:hover, .sq-arch-btn[aria-expanded="true"] { color: var(--fg); }
+.sq-arch-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0; font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.sq-arch-note[hidden] { display: none; }
+.sq-arch-note-text { flex: 1 1 14em; min-width: 0; }
+.sq-arch-dismiss { min-height: 24px; padding: 0 var(--space-1-5); font-size: var(--text-xs); }
+
+/* The confirm, in place: what archiving meets, then Cancel and the action. */
+.sq-arch-confirm { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--lane); border-left: 2px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.sq-arch-confirm[hidden] { display: none; }
+.sq-arch-confirm[data-state="open"], .sq-arch-confirm[data-state="unknown"] { border-left-color: var(--warn); }
+.sq-arch-msg { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--fg); overflow-wrap: anywhere; }
+.sq-arch-msg:focus { outline: none; }
+.sq-arch-msg:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.sq-arch-confirm[data-state="loading"] .sq-arch-msg { font-weight: var(--weight-regular); color: var(--muted); }
+.sq-arch-items { margin: 0; padding: 0 0 0 var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg); overflow-wrap: anywhere; }
+.sq-arch-items[hidden], .sq-arch-after[hidden], .sq-arch-err[hidden] { display: none; }
+.sq-arch-items li::marker { color: var(--muted); }
+.sq-arch-after { margin: 0; font-size: var(--text-sm); color: var(--fg); overflow-wrap: anywhere; }
+.sq-arch-err, .sq-arch-problem { margin: 0; font-size: var(--text-sm); color: var(--error); overflow-wrap: anywhere; }
+.sq-arch-err::before, .sq-arch-problem::before { content: "! "; font-weight: var(--weight-semibold); }
+.sq-arch-problem[hidden] { display: none; }
+.sq-arch-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.sq-arch-acts:empty { display: none; }
+
+/* The archived squads: a heading across the grid, then their cards. */
+.sq-arch-head { grid-column: 1 / -1; margin: var(--space-3) 0 0; padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--muted); }
+.squads > .sq-arch-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.squad-card.sq-arch-card { background: var(--lane); box-shadow: none; border-style: dashed; border-color: var(--border); }
+.sq-arch-card .squad-head h2 a { color: var(--fg); }
+.sq-arch-card .sq-arch-status { background: var(--card); color: var(--muted); font-weight: var(--weight-medium); }
+.sq-arch-done { margin: 0; font-family: var(--font-figures); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sq-arch-card .sq-arch-row .sq-arch-restore { margin-left: auto; }
+.sq-arch-restore { min-height: 24px; }
+.sq-arch-all h2 { overflow-wrap: anywhere; }
+.sq-arch-all[hidden] { display: none; }
+
+/* An archived squad's own page: the crumb says Archived, a banner says
+   what that means, with Restore. */
+.squad-status[data-status="archived"] { color: var(--muted); background: transparent; border: var(--border-width) dashed currentColor; padding: 0 5px; }
+.sq-arch-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); background: var(--lane); border: var(--border-width) dashed var(--border); border-radius: var(--radius-lg); min-width: 0; }
+.sq-arch-banner[hidden] { display: none; }
+.sq-arch-banner-words { flex: 1 1 22rem; min-width: 0; }
+.sq-arch-banner-title { margin: 0; font-weight: var(--weight-semibold); color: var(--fg); }
+.sq-arch-banner-text { margin: var(--space-0) 0 0; font-size: var(--text-sm); color: var(--muted); max-width: 72ch; overflow-wrap: anywhere; }
+.sq-arch-banner .sq-arch-problem { flex: 1 1 100%; }
+
+/* An archived squad's thread: read only. */
+.sq-arch-closed { flex: none; margin: 0; padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); font-size: var(--text-sm); color: var(--muted); }
+.sq-arch-closed[hidden], .sq-compose[hidden], .sq-q-box.sq-arch-gone { display: none; }
+
+@media (pointer: coarse), (max-width: 640px) {
+  .sq-arch-btn, .sq-arch-restore, .sq-arch-dismiss, .sq-arch-toggle, .sq-arch-acts button { min-height: 44px; }
+  .sq-arch-banner { padding: var(--space-3); }
+}

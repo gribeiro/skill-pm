@@ -175,7 +175,7 @@ export function renderDetail() {
   // Mono for what you'd paste (branch, sprint, squad, id); dates are figures.
   var fields = [["Branch", t.branch || "—"]];
   if ("sprint" in t && !sprintShown) fields.push(["Sprint", t.sprint || "—"]);
-  if (t.squad) fields.push(["Squad", t.squad]);
+  if (t.squad) fields.push(["Squad", t.squad + ((state.squadArchived || []).indexOf(t.squad) >= 0 && t.project === state.project ? " (archived)" : "")]);
   fields.push(["Created", when(t.created), "fig"], ["Updated", when(t.updated), "fig"], ["ID", t.id]);
   var dl = $("detail-fields");
   dl.textContent = "";
