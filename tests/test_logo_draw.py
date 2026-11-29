@@ -1,5 +1,5 @@
 """The header mark draws itself on hover and on keyboard focus
-(css/900-logo-draw.css; task logo-hover-animation).
+(css/895-logo-draw.css; task logo-hover-animation).
 
 The S is drawn from its start in the top lane to its end in the bottom
 lane (stroke-dashoffset over pathLength="1"), then the dot drops in and
@@ -21,7 +21,7 @@ from tests import board_files
 from tests.test_board_leftovers_3 import BROWSER, Browser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CSS_FILE = "css/900-logo-draw.css"
+CSS_FILE = "css/895-logo-draw.css"
 NAMES = ("logo-draw-s", "logo-draw-dot")
 LINK = "header.top h1 a"
 
@@ -162,13 +162,13 @@ class TestLogoDrawInChrome(unittest.TestCase):
                     b.js("document.documentElement.dataset.theme = %r; 1" % mode)
                     time.sleep(0.3)
                     now = self.shot()
-                    # The mark as main had it: no pathLength, no 900-logo-draw.css.
+                    # The mark as main had it: no pathLength, no 895-logo-draw.css.
                     b.js("(() => { const p = document.querySelector('%s svg path'); p.removeAttribute('pathLength');"
-                         " document.querySelector('link[href*=\"900-logo-draw\"]').disabled = true; return 1; })()" % LINK)
+                         " document.querySelector('link[href*=\"895-logo-draw\"]').disabled = true; return 1; })()" % LINK)
                     time.sleep(0.3)
                     was = self.shot()
                     b.js("(() => { document.querySelector('%s svg path').setAttribute('pathLength', '1');"
-                         " document.querySelector('link[href*=\"900-logo-draw\"]').disabled = false; return 1; })()" % LINK)
+                         " document.querySelector('link[href*=\"895-logo-draw\"]').disabled = false; return 1; })()" % LINK)
                     self.assertEqual(now, was)
         self.assertEqual(self.anims(), [])
 
