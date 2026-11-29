@@ -1,12 +1,14 @@
 // PM local board: model routing on the task sheet and in bulk edit
 // (pmtool/routing.py, docs/routing.md).
-//   - the task sheet gets a Model section: "Model: sonnet (rule 2: label
-//     security)", "(set on this task)" or "(project default)", from GET
-//     /api/route/<project>/<slug>; a Model select ("Use the rules" or a
-//     registered model: a model set here wins over every rule) and a Size
-//     select (Not set, S, M, L), both written through detail.js's edit();
-//     a warning when a rule or the task's model was skipped, and the
-//     suggested size (only a suggestion) when none is set;
+//   - the task sheet's field grid gets Model ("Use the rules" or a
+//     registered model: a model set here wins over every rule) and Size
+//     (Not set, S, M, L) after Status, Priority, Owner and Sprint, both
+//     written through detail.js's edit(); under the grid one line says
+//     what runs it: "Model: sonnet (rule 2: label security)", "(set on
+//     this task)" or "(project default)", from GET
+//     /api/route/<project>/<slug>, then a "How models are chosen"
+//     disclosure; a warning when a rule or the task's model was skipped,
+//     and the suggested size (only a suggestion) when none is set;
 //   - with cards selected, the command menu offers "Set model of N
 //     selected to X", "Route N selected by the rules" and "Set size of N
 //     selected to S/M/L" / "Clear size of N selected" (bulk-write.js).
@@ -55,27 +57,31 @@ export function routeKey(t, g) {
 
 // ------------------------------------------------------------ the section
 
-function select(id, label) {
-  var wrap = el("label", "route-field");
+// A field of the sheet's grid (detail.js's .controls): label over select.
+function field(id, label) {
+  var wrap = el("label");
+  wrap.id = id + "-wrap";
   var sel = el("select");
   sel.id = id;
   wrap.append(document.createTextNode(label + " "), sel);
   return { wrap: wrap, sel: sel };
 }
 
+var HOW = "First answer wins: a model set on this task; then the first rule in Settings > Models " +
+  "that matches its labels, priority, size or squad; then its squad\u2019s model; then the " +
+  "project\u2019s worker model. A model that was removed or turned off is skipped, with a warning here.";
+
 function build() {
-  var sec = el("section", "route-sec");
-  sec.id = "detail-route";
-  sec.setAttribute("aria-labelledby", "detail-route-h");
-  var h = el("h3", null, "Model");
-  h.id = "detail-route-h";
-  var row = el("div", "row route-row");
-  var m = select("detail-model", "Model"), z = select("detail-size", "Size");
+  var m = field("detail-model", "Model"), z = field("detail-size", "Size");
   S.model = m.sel;
   S.size = z.sel;
   [["", "Not set"]].concat(SIZES.map(function (s) { return [s, SIZE_LABEL[s]]; }))
     .forEach(function (o) { S.size.append(new Option(o[1], o[0])); });
-  row.append(m.wrap, z.wrap);
+  var grid = $("detail-status").closest(".controls");
+  grid.append(m.wrap, z.wrap);
+  // What runs it, right under the fields that choose it.
+  var sec = el("div", "route-sec");
+  sec.id = "detail-route";
   S.why = el("p", "route-why");
   S.why.id = "detail-route-why";
   S.why.setAttribute("role", "status");
@@ -83,12 +89,11 @@ function build() {
   S.warn.hidden = true;
   S.hint = el("p", "muted small route-hint");
   S.hint.hidden = true;
-  S.help = el("p", "muted small route-help", "A model set here wins over the routing rules in Settings > Models.");
-  sec.append(h, row, S.why, S.warn, S.hint, S.help);
+  S.help = el("details", "route-how");
+  S.help.append(el("summary", null, "How models are chosen"), el("p", "muted small", HOW));
+  sec.append(S.why, S.warn, S.hint, S.help);
   S.sec = sec;
-  var at = $("detail-labels").closest("section");
-  if (at) at.after(sec);
-  else $("detail-detail-wrap").before(sec);
+  grid.after(sec);
   S.model.addEventListener("change", function () { write({ model: S.model.value }); });
   S.size.addEventListener("change", function () { write({ size: S.size.value }); });
   // detail.js redraws the sheet without a board render (opening it, its
