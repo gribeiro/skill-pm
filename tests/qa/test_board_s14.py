@@ -200,6 +200,43 @@ def wait_saved():
     time.sleep(1.4)  # display.js writes 1 s after the last change
 
 
+class PluginRenderHook(Base):
+    """docs/plugins/design.md: board.onRender(fn) runs fn "after each
+    board render". The plugins load after the board's first render, so a
+    hook registered then waits for the next one; on a board that renders
+    once (the fleet project) qa-panels' panel and header button came only
+    with the next refetch, 15-35 s later (qa-s18-report, probe
+    scripts/qa/s18_report_s14_probe.py). Whether a second render comes
+    first is a race, so the test makes the order sure: the board is drawn
+    with qa-panels off, then the plugin is turned on and loaded
+    (plugins.js loadPlugins, as its 30 s poll does); its card chip (run at
+    once on registration) says it has mounted, and a second later its
+    render hook's parts must be there too. Opened without Harness.open,
+    which renders by hand to keep the other tests off this bug."""
+
+    PARTS = ("({panel: !!document.querySelector('.qa-main-panel'),"
+             " button: !!document.getElementById('qa-head-btn')})")
+
+    def tearDown(self):
+        H.api("PUT", "/api/plugins/qa-panels", {"enabled": True})
+        super().tearDown()
+
+    @unittest.expectedFailure  # qa-bug-plugin-render-hook-waits-for-next-render
+    def test_on_render_hook_runs_for_the_board_already_drawn(self):
+        self.assertEqual(H.api("PUT", "/api/plugins/qa-panels", {"enabled": False})[0], 200)
+        H.size("1440", "light")
+        H.goto("/", project=s13.FLEET)
+        H.wait("!!document.querySelector('#board .card')", what="cards")
+        time.sleep(1.5)
+        self.assertEqual(H.js(self.PARTS), {"panel": False, "button": False}, "qa-panels off, parts shown")
+        self.assertEqual(H.api("PUT", "/api/plugins/qa-panels", {"enabled": True})[0], 200)
+        H.js("import('/plugins.js').then(m => m.loadPlugins()), 1")
+        H.wait("[...document.querySelectorAll('#board .card *')].some(n => n.textContent.trim() === 'qa-field')",
+               timeout=15, what="qa-panels' card chip (the plugin mounted)")
+        time.sleep(1.0)
+        self.assertEqual(H.js(self.PARTS), {"panel": True, "button": True})
+
+
 class SimpleViewWidths(Base):
     """Every width and theme, the plugins enabled."""
 

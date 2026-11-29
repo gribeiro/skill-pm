@@ -196,7 +196,8 @@ class), `-p test_board_s11.py -k test_triage_and_inbox_words_agree`.
 | `s18_tidy_simple_probe.py` | qa-s18-tidy: the phone header with Filters open on the s14 harness, measured (`qa-bug-phone-filters-taller-than-screen`). |
 | `s18_tidy_squads_probe.py` | qa-s18-tidy: the Squads page watched for 45 s after the board's refetch, through `s18_board_lib.py probe` (`qa-bug-plugin-board-panel-shows-on-squads`). |
 | `s18_bugs.py` | `python3 scripts/qa/s18_bugs.py [SINCE]`: the qa+bug tasks created since a date (slug, priority, status, sprint, created, title), read-only, for a sprint report's bug list. |
-| `run_modules.py --browser` | Since qa-s18-tidy: `python3 scripts/qa/run_modules.py --browser OUTDIR MODULE...` sets `PM_BROWSER_TESTS=1` for the Chrome modules and drops `CLAUDECODE`/`PM_AGENT` from the child. |
+| `run_modules.py --browser`, `-k` | Since qa-s18-tidy: `python3 scripts/qa/run_modules.py --browser OUTDIR MODULE...` sets `PM_BROWSER_TESTS=1` for the Chrome modules; since qa-s18-report `-k NAME` (repeatable) runs only matching tests, and the child never gets the session's `PM_DB`, `PM_HOME`, `PM_SQUAD` or the agent markers. |
+| `run_product_browser.py` | `python3 scripts/qa/run_product_browser.py MODULE [-k NAME]`: one product test module (`tests/test_*.py`) with `PM_BROWSER_TESTS=1`, `PM_SECRETS=file`, `PM_INSIGHTS_AUTO=0`, without `PM_DB`/`PM_HOME` (so `tests/__init__.py` isolates it in a temp HOME). QA runs product tests, never edits them. |
 | `s16_kb_lib.py` | Sprint 16 knowledge base: `KBCase` (temp HOME, PM_HOME, PM_DB, `PM_SECRETS=file` and a git repo per test; `run_pm(..., agent=MARKER, tty=True)`), `refuse_real`, `fence_parts`/`outside` (split a brief at its fence), `kb_seed`, `KBBoard` (`board_qa.Board` whose Chrome is also killed from `atexit`); `SHOTS` is `QA_SHOTS_DIR` or a temp dir. |
 
 **Board writes need the page token** (since mask-gaps-s11-b, 2e6bb7b):
