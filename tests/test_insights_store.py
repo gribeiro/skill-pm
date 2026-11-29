@@ -485,7 +485,7 @@ class States(Base):
 
     def test_the_check_seam_refuses_once_then_drops(self):
         fake = types.ModuleType("pmtool.insights_check")
-        fake.check = lambda conn, project, run, ins: (
+        fake.check = lambda conn, project, run, ins, repo=None: (
             ["figure 113 has no receipt"] if ins["key"] == "bad" else [])
         with mock.patch.dict(sys.modules, {"pmtool.insights_check": fake}):
             r = st.start_run(self.conn, "demo")
@@ -501,6 +501,18 @@ class States(Base):
         self.assertEqual(st.get_run(self.conn, "demo", r["id"])["dropped"], 1)
         self.assertEqual(st.get_run(self.conn, "demo", r["id"])["insights"],
                          1)
+
+    def test_the_check_reads_the_repo_pm_was_given(self):
+        # leftovers-s19-views-and-guards (7): pm --repo reaches the check.
+        seen = []
+        fake = types.ModuleType("pmtool.insights_check")
+        fake.check = lambda conn, project, run, ins, repo=None: (
+            seen.append(repo) or [])
+        with mock.patch.dict(sys.modules, {"pmtool.insights_check": fake}):
+            r = st.start_run(self.conn, "demo")
+            self.ok("analyst", "--repo", self.tmp, "insights", "add",
+                    "--data", json.dumps(insight("good")), run=r["id"])
+        self.assertEqual(seen, [self.tmp])
 
 
 # ---------------------------------------------------------------- rights

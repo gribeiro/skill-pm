@@ -373,7 +373,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm insights add --data JSON\|--file F` | the Insights analyst run only: one insight (key, rank, headline, facts, why, change, trend, actions, receipts) for its run, checked before it is stored; a second refusal drops it |
 | `pm insights answer --data JSON\|--file F` | the analyst session pm started for a question only (`PM_INSIGHTS_QUESTION`): its answer `{text, receipts}`, checked like an insight before it shows; a second refusal ends the question unanswered |
 | `pm insights ask INSIGHT TEXT\|- [--wait S]` | you only: ask the analyst about an insight (`#12` or its key); a short session answers under it from the same evidence, checked like the insight; at most 5 per insight, one at a time (the board's Ask about this) |
-| `pm insights dismiss INSIGHT REASON` | you only: fold an insight with your reason; its key and reason go to every later run, and a run that raises the key again without `changed` (what changed in its evidence) is refused |
+| `pm insights dismiss INSIGHT [REASON]` | you only: fold an insight, with your reason if you give one; its key and reason go to every later run, and a run that raises the key again without `changed` (what changed in its evidence) is refused |
 | `pm insights done [--run N]` | the analyst run (or you, the PM, with `--run`): the run is finished and its insights become the ones shown |
 | `pm insights fail REASON [--run N]` | stop a running analyst run with a reason (the analyst, you or the PM); nothing it wrote is kept |
 | `pm insights history KEY` | one conclusion (by its key) in every finished run, newest first, with what you did about each |

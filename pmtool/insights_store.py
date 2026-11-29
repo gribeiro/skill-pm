@@ -696,13 +696,15 @@ def clean_insight(data):
     return out
 
 
-def verify(conn, project, run, insight):
+def verify(conn, project, run, insight, repo=None):
     """The check of design note 5.2: the reasons ``insight`` (as
     :func:`clean_insight` returns it) may not be stored, ``[]`` when it
     may. Two rules: the dismissed-key rule (:func:`raised_again`,
     insights-reactions) and :func:`pmtool.insights_check.check` (every
     figure and quote backed by a receipt; rules: docs/insights-check.md).
-    Without that module only the first refuses."""
+    Without that module only the first refuses. ``repo``: a path in the
+    git repository the check reads files from (``pm --repo``; default:
+    the current directory)."""
     import importlib
     problems = raised_again(conn, project, insight)
     try:
@@ -712,7 +714,8 @@ def verify(conn, project, run, insight):
         insights_check = importlib.import_module("pmtool.insights_check")
     except ImportError:
         return problems
-    return problems + list(insights_check.check(conn, project, run, insight))
+    return problems + list(insights_check.check(conn, project, run, insight,
+                                                repo=repo))
 
 
 def raised_again(conn, project, insight):
