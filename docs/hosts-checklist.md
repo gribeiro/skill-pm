@@ -26,7 +26,8 @@ next sprint).
 ## Before the trial
 
 1. From the checkout whose release you test (normally the main checkout,
-   the one `~/.servicepm/app` links to), run `scripts/host_trial.sh
+   the one `~/.skillpm/app` links to; `~/.servicepm/app` for an install
+   from before the rename), run `scripts/host_trial.sh
    --dry-run` and read what it will and will not touch. Then run it
    without `--dry-run` (add `--host codex` or `--host antigravity` to print
    one prompt only). It:
@@ -37,21 +38,27 @@ next sprint).
      home only, with `PM_HOSTS=1` so host sessions are recorded even though
      the database is a temp one ([hosts.md](hosts.md), "The heartbeat");
    - writes the project brief (goal, base `main`, test command, 3 workers,
-     auto-merge on, auto-push off) and registers `trial-cli`, a model on the
-     `codex` runner (or `claude` when only that CLI is installed; none when
-     neither is), so one task runs through `pm worker launch`;
+     auto-merge on, auto-push off), turns the Insights analyst off for the
+     trial's project (`pm prefs set insights.auto false`: closing its
+     sprint starts no paid analyst run; the summary says so) and registers
+     `trial-cli`, a model on the `codex` runner (or `claude` when only that
+     CLI is installed; none when neither is), so one task runs through `pm
+     worker launch`;
    - runs `install.sh` with `HOME` set to the trial's `home/` and records
      the links it made, and reads (never writes) the links in your own
      HOME: `~/.agents/skills/pm`, `~/.claude/skills/pm`,
-     `~/.gemini/config/plugins/servicepm`;
+     `~/.gemini/config/plugins/skillpm` (or the `plugins/servicepm` an
+     install from before the rename left, when there is no `skillpm` one);
+     it notes the installed app at `~/.skillpm/app`, else
+     `~/.servicepm/app`;
    - writes `trial.json` (what the report reads) and `prompt-<host>.txt`,
      and prints how to start each host, the prompt, the request to file,
      the report command and the clean-up command.
 
    It refuses a trial folder that is your home folder or inside
-   `~/.servicepm`, `~/.claude`, `~/.codex`, `~/.gemini`, `~/.agents` or
-   `~/.local`, and it never starts a host or runs `install.sh` against your
-   HOME.
+   `~/.skillpm`, `~/.servicepm`, `~/.claude` (so `~/.claude/pm` too),
+   `~/.codex`, `~/.gemini`, `~/.agents` or `~/.local`, and it never starts
+   a host or runs `install.sh` against your HOME.
 2. Start the trial's board before the host: `<trial>/bin/pm serve --ensure
    --port 8790 --json`. Its record is in the trial's pm home, so the PM's
    own `pm serve --ensure` reuses it; the board on port 8765 is not
@@ -85,13 +92,13 @@ the trial. The host itself uses `<trial>/bin/pm`.
   trial's own HOME. If your own HOME has no link for this host (the script
   prints `missing`), run `./install.sh --codex`, `--antigravity` or
   `--claude` yourself from the main checkout: it writes only
-  `~/.servicepm/app`, that host's link and `~/.local/bin/pm`. Never run it
-  from a worktree: `~/.servicepm/app` would move there.
+  `~/.skillpm/app`, that host's link and `~/.local/bin/pm`. Never run it
+  from a worktree: `~/.skillpm/app` would move there.
 - **See:** `Linked ... -> ...` lines in `<trial>/install-check.log`; the
   script's summary says `linked -> ...` for your HOME's link.
 - **Check from outside:** `trial.json`, `install_check` and `real_links`;
   `readlink ~/.agents/skills/pm` (Codex), `readlink
-  ~/.gemini/config/plugins/servicepm` (Antigravity).
+  ~/.gemini/config/plugins/skillpm` (Antigravity).
 
 ### 2. The host finds the skill
 
@@ -313,7 +320,7 @@ by their trials.
 <!-- results:start -->
 | # | Step | Claude Code | Codex | Antigravity | Notes |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Install the skill for this host | works (from tests, not a fresh real run): tests/test_install.py, test_standalone_e2e FreshInstallTest | not tried | not tried | install.sh links ~/.claude/skills/pm, ~/.agents/skills/pm, ~/.gemini/config/plugins/servicepm |
+| 1 | Install the skill for this host | works (from tests, not a fresh real run): tests/test_install.py, test_standalone_e2e FreshInstallTest | not tried | not tried | install.sh links ~/.claude/skills/pm, ~/.agents/skills/pm, ~/.gemini/config/plugins/skillpm |
 | 2 | The host finds the skill | works (this project's daily use, not a fresh real run) | not tried | not tried | Codex reads ~/.agents/skills; Antigravity the plugin's skills/pm |
 | 3 | The session id is recorded | works (this project's daily use; tests: test_hosts): CLAUDE_CODE_SESSION_ID | not tried | not tried | Codex CODEX_THREAD_ID and Antigravity ANTIGRAVITY_CONVERSATION_ID were only ever set by tests |
 | 4 | Orient and claim the PM role | works (knowledge base pm-role-claims: claimed on the real data; tests: test_hosts_race, test_pm_role_s15) | not tried | not tried | |

@@ -180,7 +180,7 @@ class Acting(Reactions):
         self.assertIn("filed as merge-runs-area-qa, in progress on",
                       self.ok("user", "insights", "show"))
         # The same action and task twice is refused; nothing is filed.
-        self.refuse("user", "insights", "act", str(iid), "0", "--ref",
+        self.refuse("user", "insights", "act", str(iid), "1", "--ref",
                     "merge-runs-area-qa")
         # A folded insight takes no action, and the task isn't made.
         self.ok("user", "insights", "dismiss", str(iid), "later")
@@ -240,7 +240,7 @@ class Acting(Reactions):
 
     def test_a_convention_a_goal_and_a_setting(self):
         iid = self.ids["merge-flat"]
-        out = self.j("user", "insights", "act", str(iid), "1")
+        out = self.j("user", "insights", "act", str(iid), "2")
         self.assertEqual(out["made"], {"kind": "kb",
                                        "slug": "conv-change-the-method",
                                        "exists": True})
@@ -261,9 +261,9 @@ class Acting(Reactions):
                  "field": "auto_merge", "value": False}]))
         st.finish_run(self.conn, "demo", r["id"])
         gid = st.current(self.conn, "demo")["insights"][0]["id"]
-        err = self.refuse("pm", "insights", "act", str(gid), "0")
+        err = self.refuse("pm", "insights", "act", str(gid), "1")
         self.assertIn("only the user proposes a roadmap goal", err)
-        out = self.j("user", "insights", "act", str(gid), "0")
+        out = self.j("user", "insights", "act", str(gid), "1")
         item = roadmap.get_item(self.conn, "demo", out["made"]["id"])
         self.assertEqual((item["title"], item["proposed_by"], item["state"],
                           out["made"]["state"]),
@@ -271,7 +271,7 @@ class Acting(Reactions):
                           "proposed"))
         self.assertIn("Every signal tested from its reader", item["goal"])
         self.assertIn("From the insight", item["rationale"])
-        out = self.j("pm", "insights", "act", str(gid), "1")
+        out = self.j("pm", "insights", "act", str(gid), "2")
         self.assertEqual(out["made"], {
             "kind": "setting", "name": "auto_merge", "value": True,
             "suggested": False, "set": False, "href": "/settings"})

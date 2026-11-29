@@ -190,7 +190,9 @@ other field is refused.
 ### 3.3 An insight as stored and read (`pm insights show --json`)
 
 The fields sent, plus the store's: `id`, `run`, `created`; each action's
-`index` (0-based, what a reaction names) and default `label`; each
+`index` (0-based, what a reaction and the board's routes name; `pm
+insights show` and `pm insights act` count from 1, N = index + 1) and
+default `label`; each
 receipt's `kind`; and the folded reactions and history:
 
 ```json
@@ -265,7 +267,8 @@ receipt's `kind`; and the folded reactions and history:
 ### 3.6 A reaction (a row of `reactions`)
 
 `{id, kind: acted|dismissed|wrong|undo, text, action (acted: the action's
-index, else null), ref, by: "you", at}`. `ref`: for `acted`, what the
+0-based index, or null for a task filed from the insight that is none of
+its actions; else null), ref, by: "you", at}`. `ref`: for `acted`, what the
 action made (a task slug, a knowledge base slug, a roadmap item id as
 text, a setting name); for `wrong`, optionally the knowledge base entry
 the correction went to; else null.
@@ -495,8 +498,8 @@ which always writes as you).
 
 | Command | Example |
 |---|---|
-| `pm insights act INSIGHT [N] [--ref REF] [--slug S] [--title T] [--detail TEXT\|-] [--priority P] [--sprint NAME] [--label L] [--dry-run]` | `pm insights act review-passes-what-qa-fails --slug merge-runs-area-qa` → `Filed as merge-runs-area-qa, backlog on 29 Nov` |
-| `pm task add SLUG TITLE --insight-run RUN --insight KEY` | `pm task add reader-side-tests "Reader-side tests" --insight-run 2 --insight pm-signals-unread` (the PM's sprint-close path; the first `file_task` action not taken yet) |
+| `pm insights act INSIGHT [N] [--ref REF] [--slug S] [--title T] [--detail TEXT\|-] [--priority P] [--sprint NAME] [--label L] [--dry-run]` | `pm insights act review-passes-what-qa-fails 1 --slug merge-runs-area-qa` → `Filed as merge-runs-area-qa, backlog on 29 Nov`. N counts from 1, as `pm insights show` lists the actions (`action 1, File a task: ...`); out of range: `insight #2 has 1 action(s): N must be 1`. `--dry-run --json` gives the draft with `action` (the 0-based index) and `number` (N) |
+| `pm task add SLUG TITLE --insight-run RUN --insight KEY` | `pm task add reader-side-tests "Reader-side tests" --insight-run 2 --insight pm-signals-unread` (the PM's sprint-close path; the first `file_task` action not taken yet; an insight that offers no task, only "Add as a convention" say, still takes it, recorded with `action` null: "The PM filed SLUG from this") |
 | `pm insights dismiss INSIGHT REASON\|-` | `pm insights dismiss merge-conflicts-flat "Not now: the fragments land next sprint"` |
 | `pm insights wrong INSIGHT REASON\|-` | `pm insights wrong pm-signals-unread "The waits are fixed since Sprint 22."` |
 | `pm insights undo INSIGHT` | `pm insights undo '#14'` → `insight #14 (pm-signals-unread) shows again` / `Its correction was removed from analyst-corrections.` / `Undo doesn't undo what was done from it: filed as ...` |
@@ -540,7 +543,7 @@ evidence since then". `insights_check.check` doesn't need to know it.
 | Route | Body | Returns |
 |---|---|---|
 | `POST /api/insights/<project>/<insight>/react` | `{kind: dismissed\|wrong\|undo, text}` | `{insight, corrections: {slug, added} \| {slug, removed} \| null, kept: [acted, ...]}` |
-| `GET /api/insights/<project>/<insight>/actions/<n>` | | the dialog's draft: `{insight, action, kind, label, fields}` |
+| `GET /api/insights/<project>/<insight>/actions/<n>` | | the dialog's draft: `{insight, action, kind, label, fields}`; `<n>` is the action's 0-based `index` (the page sends it), not the CLI's N |
 | `POST /api/insights/<project>/<insight>/actions/<n>` | the dialog's fields (any left out keep the draft's), or `{ref}` | 201 + `{insight, made}` (`made`: the follow-up) |
 
 `fields` by kind: `file_task` `{slug, title, detail, priority, labels,
