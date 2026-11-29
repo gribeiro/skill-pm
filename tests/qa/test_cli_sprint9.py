@@ -1274,9 +1274,9 @@ class RenameToServicePM(unittest.TestCase):
         # The heading is the logo, its alt text the product name.
         first = read("README.md").splitlines()[0]
         self.assertTrue(first.startswith("<h1>"), first)
-        self.assertIn('alt="ServicePM"', first)
-        self.assertIn("ServicePM (`pm`)", read("README.md"))
-        self.assertIn("<title>ServicePM", read("pmtool", "static",
+        self.assertIn('alt="SkillPM"', first)
+        self.assertIn("SkillPM (`pm`", read("README.md"))
+        self.assertIn("<title>SkillPM", read("pmtool", "static",
                                                 "index.html"))
         self.assertRegex(read("pmtool", "secrets_store.py"),
                          r"SERVICE\s*=\s*['\"]claude-pm['\"]")

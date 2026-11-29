@@ -99,7 +99,7 @@ class TestBoardShotsThemes(unittest.TestCase):
                 for mode in ("light", "dark"):
                     (pathlib.Path(tmp) / tid / ("board-desk-%s.png" % mode)).write_bytes(b"x")
             html, cols, width, n = bs.sheet_html(tmp, ["default", "nord", "fizz"], "board", "desk",
-                                                 {"nord": "Nord", "default": "ServicePM"})
+                                                 {"nord": "Nord", "default": "SkillPM"})
         self.assertEqual(n, 4)
         self.assertIn("<b>Nord</b>", html)
         self.assertEqual(html.count("<figure>"), 4)

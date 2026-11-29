@@ -28,3 +28,7 @@ def register(subparsers):
     p.add_argument("--all", action="store_true",
                    help="every finding, not only the first %d per question"
                         " (for the analyst)" % findings.MAX_PER_QUESTION)
+    # pm insights runs|show|history|add|say|done|fail: the Insights store
+    # (pmtool.insights_store_cmd, docs/insights-store.md).
+    from pmtool import insights_store_cmd
+    insights_store_cmd.add_to(p)

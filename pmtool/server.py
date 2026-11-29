@@ -862,7 +862,7 @@ def _restart(state, info, dbfile, reason, repo=None):
     if not _identified(state, info, dbfile):
         raise cli.PMError(
             "the board server at %s runs older code (%s), but pid %s can't "
-            "be confirmed as a ServicePM board server for %s, so it was left "
+            "be confirmed as a SkillPM board server for %s, so it was left "
             "alone; stop it yourself and rerun `pm serve --ensure`"
             % (state.get("url"), reason, pid, dbfile))
     if not _terminate(pid):

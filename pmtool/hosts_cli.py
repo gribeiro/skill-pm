@@ -24,7 +24,8 @@ def _role_text(st):
         lines.append("this is %s: it acts for the PM that started it"
                      % {"lead": "a squad lead", "worker": "a pm worker run",
                         "assistant": "the request assistant",
-                        "owner": "the product owner run"}[you["role"]])
+                        "owner": "the product owner run",
+                        "analyst": "the Insights analyst run"}[you["role"]])
     if you.get("parent_error"):
         lines.append("%s is ignored: %s" % (hosts.PARENT_ENV,
                                             you["parent_error"]))
