@@ -615,7 +615,10 @@ Board with the Hello plugin and the Knowledge base: 1,064 px open before,
 674 px after (under one screen). `Esc` closes one thing at a time: an
 open Activity drawer first (it lies over the page; `feed.js` marks the key
 used), then Filters. Then the row is "crowded": Triage and
-the Filters count become corner badges on square icon buttons, gaps go to
+the Filters count become corner badges on square icon buttons (the icon
+and its count side by side, centred as a pair, the count raised to the
+icon's top right corner so it hides none of it, up to three digits;
+`css/900-board-nits.css`), gaps go to
 4 px, and Needs you shows `--icon-person` plus its count (the words are
 sized to 0, so its name is still "Needs you N"); as a last resort the row
 wraps, it never overflows 390 px.

@@ -1,0 +1,19 @@
+/* Small board fixes seen on the demo project's screenshots
+   (board-nits-from-demo-shots). Layout only unless a rule says otherwise;
+   tokens only. */
+
+/* -- The phone row's corner badges (direction.md, Phone: "the crowded
+      row"). Triage's count sat above its button, clear of an icon pushed to
+      the left (610-board-fixes-s12.css moved it off the icon), so it read as
+      floating; the Filters count sat over the funnel's top right instead.
+      One geometry for both now: the icon and its count side by side,
+      centred as a pair in the 44 px square, the count raised so its middle
+      is level with the icon's top edge. It sits on the icon's top right
+      corner and hides none of it, up to three digits ("120" fills the
+      square), and stays inside the button. */
+@media (max-width: 640px) {
+  header.top:not(.filters-open) .triage-open.has-new,
+  header.top:has(.triage-open.has-new:not([hidden])) .filters-toggle { justify-content: center; gap: 1px; padding: 0; }
+  header.top:not(.filters-open) .triage-open.has-new .count,
+  header.top:has(.triage-open.has-new:not([hidden])) .filters-toggle .count { position: relative; inset: -8px auto auto auto; }
+}
