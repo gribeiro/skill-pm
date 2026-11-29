@@ -9,9 +9,8 @@ var ROWS = { start: 1, done: 1, failed: 1, dropped: 1 };
 
 function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
 
+// sentence first: tests/test_server_static.py reads it before any ";".
 eventKind("insight_run", {
-  board: false,
-  feed: function (d) { return !!ROWS[d.action]; },
   sentence: function (d) {
     if (d.action === "start") {
       return [d.kind === "close" ? "The analyst started reading the project after sprint " + d.sprint + " closed"
@@ -24,7 +23,9 @@ eventKind("insight_run", {
     if (d.action === "refused") return ["The check refused the insight " + d.key];
     if (d.action === "activity") return ["The analyst is reading the project: " + (d.activity || "")];
     return ["The analyst's run " + d.run + " was updated"];
-  }
+  },
+  board: false,
+  feed: function (d) { return !!ROWS[d.action]; }
 });
 
 var WORDS = { acted: "acted on", dismissed: "dismissed", wrong: "marked as wrong", undo: "restored" };
