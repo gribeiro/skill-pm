@@ -485,7 +485,7 @@ class Normaliser:
                 bits.append("model " + str(obj["model"]))
             if obj.get("permissionMode"):
                 bits.append("mode " + str(obj["permissionMode"]))
-            return [self._item("system", "system", " · ".join(bits),
+            return [self._item("system", "system", ", ".join(bits),
                                SYSTEM_CAP, ts)]
         text = obj.get("content") or obj.get("description") or \
             obj.get("status") or st or ""

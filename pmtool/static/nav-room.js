@@ -22,7 +22,7 @@
 // Only when every step is taken and a link still does not fit is it
 // hidden; the command menu's "Go to <title>" leads to its page. The row
 // stays one row and keeps its height; nothing overflows and 16 px stay
-// free (or the /squads summary keeps to two lines). From 641 to 1023 px
+// free. From 641 to 1023 px
 // the fold is the header's overflow and no step is taken; on a phone the
 // links are rows of the Filters disclosure (css/640-plugin-nav-phone.css).
 // The current page's link is tried first, then the others in their order
@@ -54,16 +54,6 @@ function spare(b) {
   return s && getComputedStyle(s).display !== "none" ? s.getBoundingClientRect().width : null;
 }
 
-// The lines of /squads's summary, null when it isn't shown. It fills the row
-// instead of the spacer (css/010-header.css) and gives up room by wrapping:
-// a link may take its room while it keeps to two lines (or the lines it had).
-function lines(b) {
-  var s = b.querySelector(":scope > .summary");
-  if (!s || s.hidden || getComputedStyle(s).display === "none") return null;
-  var lh = parseFloat(getComputedStyle(s).lineHeight) || 16;
-  return Math.round(s.getBoundingClientRect().height / lh);
-}
-
 // The pickers' own widths (the select or its combobox, not the label's
 // word), and what they can still give: their widths above their floor.
 function pickers(b) {
@@ -82,7 +72,7 @@ function pickers(b) {
 
 // The row's state: the vertical middle of each shown item (but the views,
 // whose width the links change), the views' top, the row's height, the
-// spare room, the summary's lines, the pickers' widths and the overflow.
+// spare room, the pickers' widths and the overflow.
 function measure(b) {
   var views = b.querySelector("nav.views"), mids = new Map();
   Array.prototype.forEach.call(b.children, function (c) {
@@ -95,7 +85,7 @@ function measure(b) {
   });
   var vr = views ? views.getBoundingClientRect() : null;
   return { mids: mids, views: vr ? vr.top : null, mid: vr ? (vr.top + vr.bottom) / 2 : null,
-           height: b.getBoundingClientRect().height, spare: spare(b), lines: lines(b), pick: pickers(b),
+           height: b.getBoundingClientRect().height, spare: spare(b), pick: pickers(b),
            over: document.documentElement.scrollWidth > screenWidth() };
 }
 
@@ -113,7 +103,6 @@ function fits(base, now, level) {
   if (level < PICKERS) {
     for (var i = 0; i < now.pick.w.length; i++) if (now.pick.w[i] < base.pick.w[i] - 0.5) return false;
   }
-  if (now.lines !== null && base.lines !== null && now.lines > Math.max(2, base.lines)) return false;
   if (now.spare === null || base.spare === null) return true;
   // Once the pickers may narrow, what they can still give is room too.
   return now.spare + (level >= PICKERS ? now.pick.give : 0) >= Math.min(SPARE, base.spare);

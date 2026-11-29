@@ -44,7 +44,6 @@
 @media (min-width: 641px) {
   header.top .bar { flex-wrap: nowrap; }
   header.top .bar > * { flex-shrink: 0; }
-  header.top .bar > .summary { flex-shrink: 1; }
   header.top .bar > label.filter:not(.closed-filter) { flex-shrink: 1; min-width: 4.5rem; }
   header.top .bar > label.filter:not(.closed-filter) :is(select, .combo) { min-width: 0; flex-shrink: 1; }
 }

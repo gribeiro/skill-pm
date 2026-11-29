@@ -172,7 +172,8 @@ export function render() {
   var goalText = row && row.goal ? row.goal : "";
   goalEl.hidden = !goalText || missing;
   if (goalText) {
-    goalEl.replaceChildren(el("b", null, "Squad goal: "), document.createTextNode(String(goalText)));
+    // The squad's page head sentence (css/820-page-head.css), as on its card.
+    if (goalEl.textContent !== String(goalText)) goalEl.textContent = String(goalText);
   }
 
   // Focus on a card title or Move button is put back by keys.js.

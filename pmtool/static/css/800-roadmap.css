@@ -55,14 +55,9 @@ header.top #nav-roadmap { white-space: nowrap; }
 
 .roadmap-view { padding-block: var(--space-6) var(--space-12); min-width: 0; }
 .roadmap-view[hidden], .roadmap-view [hidden] { display: none !important; }
-.rm-head { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; }
-.rm-titles { flex: 1 1 auto; min-width: 0; }
-.rm-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; }
-.rm-head h2:focus { outline: none; }
-.rm-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.rm-sub { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+/* The head: css/820-page-head.css. */
 .rm-plan { min-height: var(--control-h-dialog); padding-inline: var(--space-3); }
-.rm-status { margin: var(--space-3) 0 0; color: var(--muted); }
+.rm-status { margin: 0 0 var(--space-3); color: var(--muted); }
 .rm-status:empty { display: none; }
 .roadmap-view p { margin: 0; }
 .rm-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -74,7 +69,7 @@ header.top #nav-roadmap { white-space: nowrap; }
 .rm-empty p.muted { color: var(--muted); }
 
 /* Two columns from 1024 px: the roadmap, then the dialogue. */
-.rm-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-4); align-items: start; }
+.rm-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
 .rm-main { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 @media (min-width: 1024px) {
   .rm-layout { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: var(--space-6); }
@@ -206,8 +201,6 @@ ol.rm-msg-list { list-style: decimal; }
 
 @media (max-width: 640px) {
   .roadmap-view { padding-top: var(--space-3); }
-  .rm-head { align-items: stretch; flex-direction: column; }
-  .rm-plan { width: 100%; }
   .rm-group, .rm-folded { padding-left: 36px; }
   .rm-group::before { left: 11px; }
   .rm-node { left: -36px; width: 24px; }

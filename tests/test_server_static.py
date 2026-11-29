@@ -184,7 +184,7 @@ class TestRunBadges(ServerTestCase):
         # Refetch on the event kinds that change runs, rework or scope.
         for kind in (b"run_start", b"run_finish", b"status", b"sprint_"):
             self.assertIn(kind, js)
-        for text in ('"running · run "'.encode("utf-8"),
+        for text in (b'"running, run "',  # pass 2: no " · " in page text
                      b'"last run failed"', b'"rework "'):
             self.assertIn(text, js)
 
@@ -236,9 +236,10 @@ class TestSprintStrip(ServerTestCase):
         _, sprint = self.request("GET", "/sprint.js")
         self.assertIn(b"LIVE_MS = 10000", sprint)
         self.assertIn(b'var live = $("sprint-live");', sprint)
-        # The header summary stays for /squads only, and is not live.
-        self.assertIn(b'<span class="summary" id="summary" hidden></span>',
-                      html)
+        # /squads's summary is its page head's sentence (it left the header
+        # row in design-page-heads-meta), and is not live.
+        self.assertIn(b'<p class="page-head-sub" id="squads-summary"></p>', html)
+        self.assertNotIn(b'id="summary"', html)
         for name in MODULES + SCRIPTS:
             _, js = self.request("GET", "/" + name)
             with self.subTest(module=name):

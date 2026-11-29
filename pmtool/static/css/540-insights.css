@@ -45,12 +45,7 @@ html.view-insights .new-task-fab { display: none !important; }
 
 .insights-view { padding-block: var(--space-6) var(--space-12); min-width: 0; }
 .insights-view[hidden] { display: none; }
-.ins-head { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; }
-.ins-titles { flex: 1 1 auto; min-width: 0; }
-.ins-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; }
-.ins-head h2:focus { outline: none; }
-.ins-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.ins-sub { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+/* The head: css/820-page-head.css. */
 .ins-by { align-self: flex-start; flex-wrap: wrap; }
 .ins-range button, .ins-by button { min-height: 28px; padding-inline: var(--space-2); font-size: var(--text-sm); }
 .ins-status { margin: var(--space-3) 0 0; color: var(--muted); }

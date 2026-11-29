@@ -1,8 +1,8 @@
 // PM local board: milestones (the idea of Linear's project milestones), a
 // goal delivered over several sprints (pmtool/milestones.py).
 //   - the sprint strip shows the selected sprint's milestone as one line
-//     above the goal: "Milestone Launch · 2 of 4 sprints closed · 31 of 58
-//     tasks done", a slim bar with its percentage as text (not colour
+//     above the goal: "Milestone Launch", "2 of 4 sprints closed", "31 of
+//     58 tasks done" side by side (a --space-3 gap, meta-line.js), a slim bar with its percentage as text (not colour
 //     alone), and the target date with how far off it is, an overdue one
 //     said in words in a badge; the name links to Settings > Milestones;
 //   - the Sprint pickers group the sprints by milestone, in this list's
@@ -14,6 +14,7 @@
 // a squad board still shows the whole milestone), again after a poll that
 // brought events. The line is rebuilt only when its text changes.
 import { $, SPRINT_PREFIX, api, el, enc, eventKind, eventKindSpec, feature, state } from "/core.js";
+import { metaGap } from "/meta-line.js";
 import { pickers, sprintMilestone } from "/sprint-picker.js";
 
 var rows = [], loadedFor = null, loadSeq = 0, reloadTimer = null;
@@ -120,8 +121,8 @@ export function progressParts(m) {
           t.done + " of " + plural(t.total, "task", "tasks") + " done"];
 }
 
-// "2 of 4 sprints closed · 31 of 58 tasks done".
-export function progressText(m) { return progressParts(m).join(" · "); }
+// "2 of 4 sprints closed, 31 of 58 tasks done".
+export function progressText(m) { return progressParts(m).join(", "); }
 
 // The slim bar: a progressbar with its value as text beside it.
 export function bar(m, cls) {
@@ -141,8 +142,8 @@ export function bar(m, cls) {
 
 // ------------------------------------------------------------ the strip line
 
-// " · " that never starts a line (a no-break space before the dot).
-function sep() { return el("span", "ms-sep", "\u00a0· "); }
+// The gap between two facts (meta-line.js; read aloud as ", ").
+function sep() { return metaGap(); }
 
 function selectedName() {
   if (!state.project || state.sprint.indexOf(SPRINT_PREFIX) !== 0) return null;
@@ -175,7 +176,7 @@ function paint() {
              sep(), el("span", "ms-count", pp[1]));
   var meter = el("span", "ms-meter");
   meter.append(bar(m), el("span", "ms-pct", pc || "no tasks"));
-  parts.push(meter);
+  parts.push(sep(), meter);
   if (tw) {
     parts.push(sep());
     parts.push(el("span", tw.overdue ? "ms-badge ms-overdue" : "ms-target", tw.text));

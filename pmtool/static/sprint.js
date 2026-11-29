@@ -154,8 +154,6 @@ function flushDone() {
 // toggle). hide: true on /squads, an unknown squad, or with no projects.
 export function renderSprint(tasks, hide) {
   var strip = $("sprint-strip");
-  // The header's mono summary is only used by /squads (squads.js) now.
-  $("summary").hidden = state.view !== "squads";
   var sc = hide ? null : scope();
   strip.hidden = !sc;
   if (!sc) return;

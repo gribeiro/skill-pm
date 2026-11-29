@@ -17,6 +17,7 @@
 // data-id, in visual order.
 import { ALL, ago, el, feature, state, when } from "/core.js";
 import { itemId } from "/inbox.js";
+import { fillMeta } from "/meta-line.js";
 import { openSprint } from "/request-goal.js";
 import { sprintLabel } from "/sprint-label.js";
 
@@ -163,21 +164,22 @@ export function createRows(h) {
     var title = el("span", "inbox-title");
     if (i.unread) title.append(el("span", "sr-only", "Unread: "));
     title.append(i.title);
-    var meta = el("span", "inbox-meta");
-    if (state.project === ALL) meta.append(el("span", "proj", i.project));
+    var meta = el("span", "inbox-meta"), facts = [];
+    if (state.project === ALL) facts.push(el("span", "proj", i.project));
     // One unread mark per row: the dot (named "Unread" above). A read
     // roll-up that newer merges joined says how many are new.
-    if (i.new_count) meta.append(el("span", "inbox-new", i.new_count + " new"));
+    if (i.new_count) facts.push(el("span", "inbox-new", i.new_count + " new"));
     var age = ago(i.time);  // "waiting 6m" (since the task came to you)
     var tm = el("time", null, i.section === "waiting" && / ago$/.test(age) ? "waiting " + age.replace(/ ago$/, "") : age);
     tm.dateTime = i.time;
     tm.title = when(i.time);
-    meta.append(tm);
-    if (i.count > 1 && !rollup) meta.append(el("span", null, i.count + " updates"));
+    facts.push(tm);
+    if (i.count > 1 && !rollup) facts.push(i.count + " updates");
     if (o.snoozed) {
-      meta.append(el("span", null, i.snoozed_until && i.snoozed_until < "9999"
-        ? "snoozed until " + when(i.snoozed_until) : "snoozed until it changes"));
+      facts.push(i.snoozed_until && i.snoozed_until < "9999"
+        ? "snoozed until " + when(i.snoozed_until) : "snoozed until it changes");
     }
+    fillMeta(meta, facts);   // read aloud apart (meta-line.js)
     c.text.replaceChildren(title, el("span", "inbox-summary", i.summary), meta);
     c.acts.forEach(function (b) {
       var w = b.textContent === "Unsnooze" ? "Unsnooze" : b.textContent === "Snooze" ? "Snooze" : null;

@@ -1,7 +1,8 @@
 // PM local board: the G-prefixed navigation keys (G then I, S, T...), one
 // rule for every page that has one:
 //   - G (not typing, no dialog open) starts a sequence and shows a hint
-//     listing the letters: "G… I Inbox · S Settings · T Triage";
+//     listing the letters: "G… I Inbox, S Settings, T Triage" (each a
+//     fact with a gap between, meta-line.js metaGap);
 //   - while the hint shows (GO_MS), the next key belongs to the sequence: a
 //     listed letter always navigates, never a card's own key (T transcript,
 //     S status); Esc cancels it; any other key ends it and works as usual;
@@ -10,6 +11,7 @@
 // listener is added when this module loads (window, capture phase), so it
 // runs before every listener a feature adds in its bind().
 import { announce, typing } from "/keys.js";
+import { metaGap } from "/meta-line.js";
 
 export var GO_MS = 1000;
 var keys = [], pending = false, timer = null, hint = null;
@@ -40,10 +42,9 @@ function showHint() {
   }
   hint.replaceChildren(document.createTextNode("G…"));
   keys.forEach(function (k, i) {
-    if (i) hint.append(document.createTextNode(" ·"));
     var kbd = document.createElement("kbd");
     kbd.textContent = k.key.toUpperCase();
-    hint.append(" ", kbd, " " + k.label);
+    hint.append(i ? metaGap() : " ", kbd, " " + k.label);
   });
   hint.hidden = false;
 }

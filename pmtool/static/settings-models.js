@@ -49,10 +49,10 @@ export function keyState(m) {
   var parts = [];
   if (m.api_key_env) parts.push("Uses $" + m.api_key_env);
   if (m.has_key) parts.push("Key saved" + (m.key_hint ? ", ends in " + m.key_hint : ""));
-  return parts.join(" · ") || "No key";
+  return parts.join(". ") || "No key";
 }
 
-// "Claude Code as opus · Codex as gpt-5-codex": each host whose sub-agent
+// "Claude Code as opus, Codex as gpt-5-codex": each host whose sub-agent
 // tool runs `m` (its options.host_alias name; in Claude Code, a model with
 // the agent runner by its model id), as routing.host_alias reads it.
 export function hostsText(m) {
@@ -62,7 +62,7 @@ export function hostsText(m) {
     if (!n && h[0] === "claude-code" && m.runner === "agent") n = m.model_id || m.name;
     return n ? h[1] + " as " + n : null;
   }).filter(Boolean);
-  return out.join(" · ") || "No host (pm worker launch only)";
+  return out.join(", ") || "No host (pm worker launch only)";
 }
 
 // One line for a test result (POST /api/models/<name>/test).

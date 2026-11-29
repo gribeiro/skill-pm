@@ -49,9 +49,6 @@
   header.top:has(.triage-open.has-new:not([hidden])) #needs { font-size: 0; gap: var(--space-1); padding-inline: var(--space-1-5); }
   header.top:has(.triage-open.has-new:not([hidden])) #needs::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon-person) center / 16px no-repeat; mask: var(--icon-person) center / 16px no-repeat; }
   header.top:has(.triage-open.has-new:not([hidden])) #needs .count { font-size: var(--text-2xs); }
-  /* /squads: its summary line goes under the row (there is no lane bar). */
-  .bar:has(> .summary:not([hidden])) { flex-wrap: wrap; }
-  .bar .summary { order: 9; flex: 1 1 100%; }
 
   /* -- The Filters disclosure: under the row, the page links (Inbox,
         Triage, Settings, Command menu) as quiet full-width rows, a --line

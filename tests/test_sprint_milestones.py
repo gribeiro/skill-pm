@@ -585,8 +585,10 @@ console.log(JSON.stringify([
         self.addCleanup(shutil.rmtree, tmp, True)
         src = board_files.read("milestones.js").replace(
             'from "/core.js"', 'from "./core.js"').replace(
-            'from "/sprint-picker.js"', 'from "./sprint-picker.js"')
-        for name, text in (("milestones.js", src), ("core.js", core),
+            'from "/sprint-picker.js"', 'from "./sprint-picker.js"').replace(
+            'from "/meta-line.js"', 'from "./meta-line.js"')
+        meta = board_files.read("meta-line.js").replace('from "/core.js"', 'from "./core.js"')
+        for name, text in (("milestones.js", src), ("core.js", core), ("meta-line.js", meta),
                            ("sprint-picker.js", picker), ("run.mjs", run),
                            ("package.json", '{"type": "module"}')):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
@@ -595,9 +597,9 @@ console.log(JSON.stringify([
                              capture_output=True, text=True, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
         out = json.loads(res.stdout)
-        self.assertEqual(out[0], "2 of 4 sprints closed · 31 of 58 tasks done")
+        self.assertEqual(out[0], "2 of 4 sprints closed, 31 of 58 tasks done")
         self.assertEqual(out[1:3], ["53%", ""])
-        self.assertEqual(out[3], "0 of 1 sprint closed · 1 of 1 task done")
+        self.assertEqual(out[3], "0 of 1 sprint closed, 1 of 1 task done")
         self.assertEqual(out[4], "Target D, in 18 days")
         self.assertTrue(out[5]["overdue"])
         self.assertRegex(out[5]["text"], r"^Overdue: target was .+, 7 days ago$")

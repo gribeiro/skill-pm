@@ -1,4 +1,4 @@
-/* The Done lane's "N archived · N in closed sprints hidden" note
+/* The Done lane's "N archived", "N in closed sprints hidden" note
    (archive.js, 340-archive.css). Both parts fit on one line only in a lane
    at least 340 px wide (about 320 px of text with three-digit counts);
    narrower, the line wrapped at the separator and left it dangling at the

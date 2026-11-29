@@ -222,10 +222,15 @@ function paintList() {
   }
 }
 
-// A request row's facts as a .meta-line of spans (the empty ones left out).
+// A request row's facts as a .meta-line of spans (the empty ones left out),
+// read aloud apart: a hidden ", " between two (as meta-line.js does; not
+// imported here, so the feed's node tests load this file alone).
 export function metaLine(bits) {
   var m = el("span", "req-meta meta-line");
-  bits.forEach(function (t) { if (t) m.append(el("span", null, t)); });
+  bits.filter(Boolean).forEach(function (t, i) {
+    if (i) m.append(el("span", "sr-only meta-sep", ", "));
+    m.append(el("span", null, t));
+  });
   return m;
 }
 

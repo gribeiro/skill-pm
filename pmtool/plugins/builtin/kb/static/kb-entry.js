@@ -11,6 +11,7 @@
 // keeping focus. A helper module (no mount).
 import { el, findTask, ui } from "/core.js";
 import { announce } from "/keys.js";
+import { fillMeta } from "/meta-line.js";
 import { say, undoable } from "/undo.js";
 import { textBlock } from "./kb-text.js";
 import { button, kindLabel, stamp, tally } from "./kb-list.js";
@@ -132,16 +133,15 @@ export function renderEntry(box, ctx, slug) {
 
   function meta(e) {
     var box = el("div", "kb-meta");
-    var line = el("p", "meta-line kb-facts");
-    line.append(el("span", "kb-kind-word", kindLabel(e.kind)), el("code", "kb-slug", e.slug));
+    var line = el("p", "meta-line kb-facts"), tags = null;
     if (e.tags.length) {
-      var tags = el("span", "kb-tags");
+      tags = el("span", "kb-tags");
       e.tags.forEach(function (t) { tags.append(el("span", "tag", t)); });
-      line.append(tags);
     }
     var by = el("span", "kb-by");
     by.append("Added by " + who(e.created_by) + " ", stamp(e.created), ", ", stamp(e.updated, "updated "));
-    line.append(by);
+    // Facts read aloud apart (meta-line.js).
+    fillMeta(line, [el("span", "kb-kind-word", kindLabel(e.kind)), el("code", "kb-slug", e.slug), tags, by]);
     box.append(line);
     if (e.tasks.length) box.append(taskLinks(e, ctx));
     return box;
