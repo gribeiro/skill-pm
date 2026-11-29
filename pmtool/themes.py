@@ -28,9 +28,9 @@ ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 
 DEFAULT_MANIFEST = {
     "id": DEFAULT_ID,
-    "name": "ServicePM",
-    "author": "ServicePM",
-    "licence": "ServicePM (original)",
+    "name": "SkillPM",
+    "author": "SkillPM",
+    "licence": "SkillPM (original)",
     "credit": "",
     "description": "The board's own look: sage neutrals, a forest-green "
                    "accent, system fonts.",

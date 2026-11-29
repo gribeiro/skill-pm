@@ -1,6 +1,6 @@
 {
   "name": "servicepm",
-  "displayName": "ServicePM",
+  "displayName": "SkillPM",
   "version": "0.2.0",
   "description": "Autonomous project manager: plan goals into sprints and tasks, run worker agents in isolated git worktrees, review and merge branches, and steer from a local kanban board.",
   "logo": "pmtool/static/favicon.svg",

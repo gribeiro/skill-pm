@@ -10,7 +10,7 @@
 //   - adds an Inbox button to the header, next to Requests (icon + count
 //     when the header is crowded), whose count is what waits on you: zero,
 //     and no count, is the normal state;
-//   - puts that count in the tab title: "(2) ServicePM";
+//   - puts that count in the tab title: "(2) SkillPM";
 //   - G then I opens the Inbox; command-menu entries;
 //   - loads the items at start and again after each poll that brought
 //     events (debounced), without a board refetch; under "All projects" it
@@ -187,7 +187,7 @@ function paintButton() {
   if (btn.getAttribute("aria-current") !== cur) btn.setAttribute("aria-current", cur);
 }
 
-// "(2) ServicePM" (what waits on you): after every render (renderOrder 990, so after the views
+// "(2) SkillPM" (what waits on you): after every render (renderOrder 990, so after the views
 // set their own title) and whenever the count changes.
 function paintTitle() {
   var base = document.title.replace(/^\(\d+\) /, "");

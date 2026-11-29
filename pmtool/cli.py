@@ -2105,7 +2105,7 @@ def build_parser(argv=None, plugins=True, lazy=False):
     that lands on a stub sets ``lazy_parser.STUB`` and :func:`main`
     builds everything. Without it every parser is built."""
     import pmtool
-    parser = _Parser(prog="pm", description="ServicePM project manager task store.",
+    parser = _Parser(prog="pm", description="SkillPM project manager task store.",
                      epilog=_PLUGIN_EPILOG)
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
