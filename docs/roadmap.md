@@ -406,7 +406,7 @@ logs nothing.
 | --- | --- |
 | `roadmap_vision` | `{by: "you", chars, preview}` |
 | `roadmap_message` | `{message, author: you\|owner, kind: text\|questions\|answers, preview, round?}`. For questions and answers, `preview` is the words (questions joined by `; `, or `Header: choice`), not JSON. |
-| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`, and since section 15 `order_before`, `order_after`, `sprints_before`, `sprints_after`, `pairs`, `check`, `ahead_of` or `behind`, `undo_of`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`), `unplan` (`from: "planned"`, `sprint`: the deleted sprint), `ack` (`note`, when given; section 14) |
+| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`, and since section 15 `order_before`, `order_after`, `sprints_before`, `sprints_after`, `pairs`, `check`, `ahead_of` or `behind`, `undo_of`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`), `unplan` (`from: "planned"`, `sprint`: the deleted sprint), `ack` (`note`, when given; section 14; with `order: true`, `next_sprint` and `event` it acknowledges the run order, not a goal: section 16) |
 
 `by` is `pm` when the PM marked an item planned, and `you` when you did it
 in a terminal. Approving three items logs three `roadmap_item` events. The
@@ -890,5 +890,164 @@ follow with no change.
 ### Not done
 
 - The board's drag, keys and menu for planned goals (next task).
-- A refusal of `pm sprint start` out of order (`roadmap-reorder-pm`).
+- A refusal of `pm sprint start` out of order: done in section 16.
 - Undo reaches back one move only (the latest; a second undo redoes it).
+
+## 16. The PM learns of a reorder, and starts the sprint that is next
+
+Added by `roadmap-reorder-pm`. Additive only: **no migration**, one new
+`needs_pm` kind (`roadmap_order`), one flag on `pm roadmap ack`
+(`--order`), one on `pm sprint start` (`--out-of-order`), new keys on the
+move event (`planned_before`, `planned_after`), on `sprint_start`
+(`out_of_order`, `next_was`), on `pm sprint close --json` (`next_sprint`)
+and on the roadmap (`pm_order`). Code: `pmtool/roadmap_order_pm.py`.
+Tests: `tests/test_roadmap_reorder_pm.py`.
+
+The PM is an agent session that may be in the middle of anything, or asleep
+in `pm request wait`. If it is not told, it starts the sprint it had in
+mind and your reorder does nothing. So a move of yours that changes the
+sprints' run order wakes it, and leads what it reads, until it says it saw
+the new order; and `pm sprint start` refuses a sprint that isn't next.
+
+### The nudge: `needs_pm.roadmap_order`
+
+Raised by a move of yours that changes a sprint's place (the move event's
+`sprints_after` is not empty). A move among goals with no sprint (proposed
+or approved) changes no sprint: no nudge. Only you move goals: an agent's
+move is refused before anything is written (section 15), so it never
+nudges.
+
+The rule, read from the events (no column, one statement when nothing
+moved): take your moves since the PM's latest `pm roadmap ack --order`;
+the order the PM knew is the first one's `planned_before` (the planned
+sprints' names in run order, before the move). It waits while the sprints
+the PM knew don't run in that order any more (started ones count where
+they ran, so starting the moved sprint without acknowledging it is not
+seeing it). So:
+
+- several moves before the ack are one nudge, with the latest order;
+  `since` is the first move's time (or the first move after an undo
+  that put the order back);
+- an undo (or a move back) that restores the order the PM knew clears it,
+  if the PM has not seen it yet: nothing changed for it;
+- it never expires: unacknowledged, it keeps leading.
+
+One entry while it waits, `[]` otherwise:
+
+```json
+{"roadmap_order": [{
+  "since": "2026-11-29T21:31:07Z", "pm_waiting": {"since": "2026-11-29T21:31:07Z"},
+  "next_sprint": "Sprint 25", "next_sprint_before": "Sprint 21",
+  "pairs": [{"first": "Sprint 25", "then": "Sprint 21",
+             "text": "Sprint 25 runs before Sprint 21",
+             "note": "no dependency recorded between them"}, "..."],
+  "moved_at": "2026-11-29T21:33:40Z", "event": 812, "moves": 2,
+  "item": {"id": 8, "title": "Teams"},
+  "text": "the user changed the roadmap's order (...): Sprint 25 is next now, not Sprint 21 (...)"}]}
+```
+
+`pairs` compare the order the PM knew with the order now (the store's
+words, section 15); `event` and `item` are your latest move's; `text` is
+the line for the user. A move logged before this section (no
+`planned_before`) waits with `next_sprint_before: null` and the latest
+move's pair texts.
+
+It wakes `pm request wait` (exit 0, the kind in `needs_pm`; a wait
+started by older code follows the merge and reports it with the new code:
+`pmtool/request_wait_code.py`) and leads `pm status`, `pm next`, `pm
+review`, `pm merge`, `pm run finish` and `pm orient` (added to
+`needs_pm.COMMANDS` for this: every kind now leads it), as the other
+kinds do. In text, for an agent reader, sprint names are quoted
+(`ref_fence.ident`; `needs_pm.TEXT_DECISIONS`): "Waiting on the PM, handle
+first: the user changed the roadmap's order (2026-11-29T21:31:07Z):
+“Sprint 25” is next now, not “Sprint 21” (“Sprint 25” runs before “Sprint
+21”; ...). Ack the new order now (pm roadmap ack --order --note "<what you
+start next>"), then start the sprints in that order (the next one: pm
+status), then go on."
+
+### Acknowledging: `pm roadmap ack --order [--note TEXT]`
+
+The PM only (PM-only in `pm_gate`; you, the owner, workers and leads are
+refused with the usual sentence). Goal ids and `--order` don't mix. It
+logs one `roadmap_item` event `{action: "ack", order: true, item, title,
+state, by: "pm", next_sprint, event, note?}` (`item`: the goal of your
+latest move, so the Activity feed's sentence reads "The PM saw the
+roadmap goal “Teams”: <note>"; `roadmap.pm_acks` leaves it out, it is not
+a goal's acknowledgement). The note (at most 500 characters, one line,
+masked as agent text) says what the PM starts next: "Sprint 25 starts
+after Sprint 20". Nothing waiting and no new note: nothing is written
+(text: `no change of the roadmap's order waits on you`). `--json`:
+`{order, acknowledged, roadmap}` (`order`: `pm_order` below).
+
+### For the board: `pm_order` on the roadmap
+
+`GET /api/roadmap/<project>` (and `pm roadmap show --json`, and every
+route that returns `roadmap`) has `pm_order`: `null` until a move of yours
+changed the sprints' order, else
+
+```json
+{"state": "waiting", "pm_waiting": {"since": "2026-11-29T21:31:07Z"},
+ "pm_ack": null, "next_sprint": "Sprint 25",
+ "next_sprint_before": "Sprint 21", "pairs": ["... as above"],
+ "moved_at": "2026-11-29T21:33:40Z", "event": 812, "moves": 2,
+ "item": {"id": 8, "title": "Teams"}}
+```
+
+- `state`: `waiting` (the PM has not seen the new order: `pm_waiting.since`
+  says since when), `seen` (it acknowledged it: `pm_ack` is `{at, note,
+  next_sprint}`, `pm_waiting` null) or `unchanged` (moves it never saw
+  were undone: nothing to show).
+- `next_sprint`: the sprint that runs next now; `next_sprint_before`: the
+  one that was next in the order the PM knew (`null` when `seen` or for an
+  old move).
+
+The Roadmap view can say, as it does for approved goals: "Not seen by the
+PM yet: the new order has waited 12 min" (`waiting`, with the request
+wait lines' "The PM last checked ..." from `GET
+/api/projects/<project>/pm-check`) and "The PM saw the new order at 21:40:
+Sprint 25 starts after Sprint 20" (`seen`: `pm_ack.at`, `pm_ack.note`).
+The page reloads on `roadmap_item` events, the ack included.
+
+### `pm sprint start` follows the run order
+
+`pm sprint start NAME` of a planned sprint that is not
+`db.next_planned_sprint` (the first planned one in run order), while no
+sprint is active, is refused (exit 2) with one sentence naming the next
+one and why:
+
+- `Sprint 25 is next in the roadmap's order (the user moved it ahead on 29
+  Nov): start it, or pass --out-of-order to start Sprint 21 first` (your
+  latest move that changed its place; "the user changed the order" when
+  it moved down);
+- with no such move (a project with no roadmap, or a sprint simply added
+  later): `S2 is next in the run order (pm sprint list): start it, or pass
+  --out-of-order to start S3 first`.
+
+The same rule for the PM and for you at a terminal (it protects your own
+order); names are quoted for an agent reader. Starting the next sprint, or
+a project whose sprints run in creation order and start in turn, works as
+before; an unknown, active or closed sprint, or one already active, gets
+the store's own errors first. `--out-of-order` starts it: the order adapts
+as section 15 says (it moves up), and the `sprint_start` event records
+`{sprint, out_of_order: true, next_was}`; the text ends `(out of order:
+Sprint 25 was next)`. The board has no route that starts a sprint.
+
+`pm sprint close --json` has `next_sprint` (the sprint to start now, after
+the carry-over and QA's sprint; `null` when none is planned) and the text
+a line `next sprint to start: Sprint 25`. The skill's close-and-start step
+starts that one.
+
+### The PM's steps
+
+skills/pm/SKILL.md (*Sprints*, *Roadmap goals to plan*, *Requests while
+you work*, the command table): sprints run in the roadmap's order, not by
+number; after `pm sprint close` start the sprint it names; a reorder by
+you is an instruction: `pm roadmap ack --order --note "..."` at once, then
+follow the order. The PM never reorders.
+
+### Not done
+
+- The Roadmap view's rendering of `pm_order` (`roadmap-reorder-board`).
+- `pm sprint close` does not lead with `needs_pm` (it is not one of
+  `needs_pm.COMMANDS`); `pm status`, which the PM reads before starting
+  the next sprint, does.

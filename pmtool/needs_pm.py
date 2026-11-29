@@ -28,6 +28,14 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   editing it or deleting its sprint makes it count again at once
   (docs/roadmap.md, section 14).
 
+* ``roadmap_order``: the user moved planned goals and the sprints' run
+  order changed since the PM last acknowledged it
+  (:func:`pmtool.roadmap_order_pm.for_needs_pm`): ``[{since,
+  next_sprint, next_sprint_before, pairs, moved_at, event, moves, item,
+  text}]``. ``pm roadmap ack --order`` clears it; an undo that restores
+  the order the PM knew does too; it never expires (docs/roadmap.md,
+  section 16).
+
 * ``squads``: squads whose lead wrote messages in their thread that the
   PM hasn't read (:func:`pmtool.squad_reach.for_pm`): ``{squad, unread,
   first, last}``. Reading the thread as the PM (``pm squad thread
@@ -47,7 +55,7 @@ it: the PM said when it will plan them (``goals_to_plan`` and
 
 :func:`decorate` adds ``needs_pm`` to the output of the commands the PM
 runs between its steps (:data:`COMMANDS`: ``pm status``, ``pm next``,
-``pm review``, ``pm merge``, ``pm run finish``): a top-level JSON field
+``pm review``, ``pm merge``, ``pm run finish``, ``pm orient``): a top-level JSON field
 and a first text line, only when something waits, and only for the PM
 session or the user (:func:`for_pm`). :func:`pm_checked` is the single
 place that says "the PM just looked" (for ``request-wait-on-board``'s
