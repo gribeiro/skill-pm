@@ -368,19 +368,17 @@ class NeedsPmOnCommands(Base):
 
     def test_one_place_for_the_pm_checked_record(self):
         seen = []
-        with mock.patch.object(needs_pm.request_waiting, "record_pm_check",
-                               lambda conn, project: seen.append(project),
-                               create=True):
+        with mock.patch.object(needs_pm, "pm_checked",
+                               lambda conn, project, n: seen.append(project)):
             self.pj("status")
             self.run_pm("--json", *self.P, "request", "wait", "--timeout",
                         "0")
         # The user at a terminal is not the PM checking.
         self.assertEqual(seen, [])
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), \
-                mock.patch.object(needs_pm.request_waiting,
-                                  "record_pm_check",
-                                  lambda conn, project: seen.append(project),
-                                  create=True):
+                mock.patch.object(needs_pm, "pm_checked",
+                                  lambda conn, project, n:
+                                  seen.append(project)):
             self.pj("status")
             self.run_pm("--json", *self.P, "request", "wait", "--timeout",
                         "0")

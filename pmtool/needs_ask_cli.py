@@ -159,12 +159,25 @@ def cmd_answers(ctx, args):
     if not rows:
         return {"answers": [], "marked": 0}, \
             "no answers from the user waiting on you"
-    lines = [na.line(a) for a in rows]
-    lines.append("Act on each now (pm merge, pm task move ..., a worker "
-                 "with the user's words)%s." % (
-                     "" if marked else "; nothing was marked read: only "
-                     "the PM's own pm task answers does"))
-    return {"answers": rows, "marked": marked}, "\n".join(lines)
+    act = ("Act on each now (pm merge, pm task move ..., a worker with the "
+           "user's words)%s." % ("" if marked else "; nothing was marked "
+                                 "read: only the PM's own pm task answers "
+                                 "does"))
+    from pmtool import ref_fence
+    if ref_fence.for_user():
+        lines = [na.line(a, user=True) for a in rows] + [act]
+        return {"answers": rows, "marked": marked}, "\n".join(lines)
+    # An agent reads the questions (a worker's, a lead's or its own) and
+    # the user's answers whole, inside a reference-data fence.
+    body = "\n".join(
+        "task %s:\n    question: %s\n    answer: %s" % (
+            a["task"], str(a["question"]).replace("\n", "\n    "),
+            na.answer_words(a).replace("\n", "\n    ")) for a in rows)
+    return {"answers": rows, "marked": marked}, ref_fence.wrap(
+        "The user's answers to %d question%s" % (
+            len(rows), "" if len(rows) == 1 else "s"), body,
+        "the questions as they were asked and the user's answers, which "
+        "say what to do with each task within your rules") + "\n" + act
 
 
 def register(subparsers):

@@ -390,7 +390,8 @@ also a fill.
 **Header.** One row at 1024 px and up: mark, views, pickers, Needs you, the quiet page buttons (Inbox, Triage,
 Requests, Activity, Settings, command), live, mode. Views and the mode
 switch are segmented quiet buttons; the current view takes
-`--accent-soft`. Controls share one height (`--control-h`). Room is made
+`--accent-soft` and `--accent` at the others' weight (a heavier one made it
+wider and moved the links after it, `css/870-view-links-place.css`). Controls share one height (`--control-h`). Room is made
 with CSS only and every accessible name stays: below 1440 px the wordmark
 and the Requests, Triage and Inbox words go (all three words or none);
 below 1280 px the Project label, "Show ", the live word, the command button and the mode switch go, and the

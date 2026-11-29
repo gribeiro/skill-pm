@@ -396,11 +396,14 @@ def goals_to_plan(conn, project, views):
     return out
 
 
-def fmt_goals(goals):
-    """``pm status``'s line for :func:`goals_to_plan`."""
+def fmt_goals(goals, user=True):
+    """``pm status``'s line for :func:`goals_to_plan`. The titles (the
+    user's or the request assistant's words) are quoted when an agent
+    reads it (``user`` False; :mod:`pmtool.ref_fence`)."""
+    from pmtool import ref_fence
     return ("Goals to plan as a sprint: %s (pm request show N; plan each "
             "with pm sprint add, pm task add ... --request N and pm request "
             "close N --status planned --sprint NAME)" % "; ".join(
-                "#%d %s%s" % (g["id"], g["title"],
+                "#%d %s%s" % (g["id"], ref_fence.quote(g["title"], user=user),
                               " (acknowledged)" if g["acknowledged"] else "")
                 for g in goals))

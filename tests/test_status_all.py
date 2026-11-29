@@ -4,10 +4,21 @@ import json
 import os
 import unittest
 
+from unittest import mock
+
 from tests.test_cli import CLITestCase
+from tests.test_roadmap import clean_env
 
 
 class StatusAllTest(CLITestCase):
+    def setUp(self):
+        super().setUp()
+        # The user's standup, as the user reads it: an agent reads titles
+        # and notes quoted (tests/test_status_line_fence.py).
+        p = mock.patch.dict(os.environ, clean_env(), clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def seed(self):
         # alpha: one in progress, two backlog (one ready), nothing needs you.
         self.ok("-p", "alpha", "task", "add", "a1", "Alpha one")

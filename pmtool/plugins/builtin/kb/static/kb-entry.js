@@ -14,7 +14,7 @@ import { announce } from "/keys.js";
 import { fillMeta } from "/meta-line.js";
 import { say, undoable } from "/undo.js";
 import { textBlock } from "./kb-text.js";
-import { button, kindLabel, stamp, tally } from "./kb-list.js";
+import { button, headSub, kindLabel, stamp, tally } from "./kb-list.js";
 import { attemptItem, who } from "./kb-attempts.js";
 import { openAttemptForm, openEntryForm, openOutcomeForm } from "./kb-forms.js";
 import { isSpikePage } from "./kb-spike.js";
@@ -57,6 +57,9 @@ export function renderEntry(box, ctx, slug) {
   });
   var art = el("article", "kb-entry");
   box.replaceChildren(back, art);
+  // The page head's one sentence, as on the list (css/820-page-head.css).
+  headSub(box, "One entry of what agents working on " + ctx.project + " have learned; workers whose task " +
+          "matches it get it in their brief.");
   art.append(el("p", "kb-count", "Loading…"));
 
   function load() {

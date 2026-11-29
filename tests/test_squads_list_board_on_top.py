@@ -185,8 +185,10 @@ class TestOnePlaceDecides(unittest.TestCase):
         # The invitation waits for this gen's task list, not any empty one.
         self.assertIn("state.tasksGen === state.gen", read("board-invite.js"))
         self.assertIn("state.tasksGen = gen;", read("poll.js"))
-        # Triage switches pages before its items are in.
-        self.assertIn("{ showPage(); load(); }", read("triage.js"))
+        # Triage switches pages before its items are in (and starts one
+        # load at a time: tests/test_triage_reload.py).
+        self.assertIn("  showPage();\n  if (loadingFor !== state.project) "
+                      "load();", read("triage.js"))
 
     def test_squads_class_hides_the_boards_parts(self):
         # Every child of main .wrap but the Squads list (and the notes every

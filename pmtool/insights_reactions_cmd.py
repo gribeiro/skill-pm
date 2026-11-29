@@ -46,9 +46,10 @@ def _folded_line(ins):
     if ins["state"] == "open":
         return "insight #%d (%s) shows again" % (ins["id"], ins["key"])
     f = ins["folded"]
-    return "%s insight #%d (%s) on %s: \"%s\"" % (
+    return "%s insight #%d (%s) on %s%s" % (
         "dismissed" if ins["state"] == "dismissed" else "marked wrong",
-        ins["id"], ins["key"], day(f["at"]), f["text"])
+        ins["id"], ins["key"], day(f["at"]),
+        ': "%s"' % f["text"] if f["text"] else " (no reason given)")
 
 
 def acted_line(a):
@@ -177,10 +178,12 @@ def cmd_memory(ctx, args):
 def add_to(sub):
     """Add the reaction commands to ``pm insights``'s subparsers."""
     d = cli.add_command(sub, "dismiss", cmd_dismiss,
-                        "you: dismiss an insight with a reason; the analyst "
-                        "won't raise it again unless its evidence changes")
+                        "you: dismiss an insight, with a reason if you like; "
+                        "the analyst won't raise it again unless its "
+                        "evidence changes")
     d.add_argument("insight", metavar="INSIGHT", help="#N or its key")
-    d.add_argument("reason", metavar="REASON", help="why ('-' reads stdin)")
+    d.add_argument("reason", metavar="REASON", nargs="?", default="",
+                   help="why (optional; '-' reads stdin)")
     w = cli.add_command(sub, "wrong", cmd_wrong,
                         "you: mark an insight wrong; what is wrong goes to "
                         "the knowledge base page analyst-corrections, which "

@@ -688,7 +688,8 @@ terminal): the PM knows. A goal waits on the PM (`pm_waiting.since`):
 - with no acknowledgement, since it was approved;
 - at once again after `approve` (approved again after an unapprove),
   `update` (you changed the approved goal's text) or an `unplan` by `you`
-  (you deleted its sprint on the board), since then;
+  (you deleted its sprint, on the board or with `pm sprint delete` at a
+  terminal), since then;
 - when its acknowledgement is older than `roadmap.ACK_FRESH_MINUTES`
   (120) and it still isn't planned, since that moment: the PM is woken
   again and acknowledges it again (a new note says the new plan). `pm

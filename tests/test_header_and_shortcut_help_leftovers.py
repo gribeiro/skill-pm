@@ -29,7 +29,9 @@ WIDTHS = (1024, 1280, 1440, 1600, 1920)
 # Every view, and the header link that leads to it (None: by its address).
 VIEWS = (("/", "#nav-board"), ("/squads", "#nav-squads"), ("/insights", "#nav-insights"),
          ("/triage", ".triage-open"), ("/inbox", "#inbox-open"), ("/settings", "#settings-open"),
-         ("/kb", "a.plugin-nav"), ("/roadmap", "#nav-roadmap"))
+         ("/kb", "a.plugin-nav"), ("/roadmap", "#nav-roadmap"),
+         # A plugin page's own inner view (s20-small-design): a Knowledge entry.
+         ("/kb#entry=" + "kb-entry-place", None))
 STATE = """(() => { const k = document.querySelector('header.top nav.views a.plugin-nav');
   const ins = document.getElementById('nav-insights'), bar = document.querySelector('header.top .bar');
   const shown = n => !!n && n.getClientRects().length > 0;
@@ -60,6 +62,12 @@ class TestStatic(unittest.TestCase):
         self.assertIn('link.dataset.navFit = "end";', read("insights.js"))
         self.assertIn("""nav.insertBefore(a, nav.querySelector(':scope > a[data-nav-fit="end"]'));""", pages)
         self.assertNotIn("(max-width: 1599px)", read("css/540-insights.css"))  # its old width rule
+
+    def test_current_view_is_not_heavier(self):
+        # A semibold current view was wider: the links after it moved 1-2 px.
+        css = read("css/870-view-links-place.css")
+        self.assertIn('header.top .views a[aria-current="page"] { font-weight: var(--weight-medium); }', css)
+        self.assertIn("/css/870-view-links-place.css", board_files.board_assets.stylesheets())
 
     def test_every_step_has_its_rule(self):
         css = read("css/800-nav-room.css")
@@ -98,13 +106,19 @@ def key(b, k, code, vk, mods=0, text=None):
         b.cdp.call("Input.dispatchKeyEvent", **params)
 
 
+def add_entry(conn):
+    from pmtool import kb
+    kb.add_entry(conn, "demo", "kb-entry-place", "An entry whose view keeps the header still",
+                 summary="The entry view is a view like the others.")
+
+
 class _Sweep(unittest.TestCase):
     """The header on every view at every desktop width, for one pointer."""
     touch = False
 
     @classmethod
     def setUpClass(cls):
-        cls.b = Browser(cls, n_tasks=20)
+        cls.b = Browser(cls, n_tasks=20, prepare=add_entry)
 
     def simple(self, on):
         b = self.b
@@ -142,24 +156,27 @@ class _Sweep(unittest.TestCase):
                             b.shot("nav-room-board-%s-1024-big" % ("touch" if touch else "mouse"))
                         for path, sel in VIEWS[1:] + VIEWS[:1]:
                             # Real mouse clicks on the header's links where they show.
-                            if b.js(VISIBLE % sel):
+                            if sel and b.js(VISIBLE % sel):
                                 b.click(*b.center(sel))
                                 b.wait("location.pathname === %r" % path, 5)
                                 time.sleep(0.5)
                             else:
                                 b.open(path)
+                                if "#entry=" in path:
+                                    b.wait("!!document.querySelector('.kb-entry-title')", 10)
                             got = self.state(big)
                             # The same place on every view, Insights included where
                             # the Board shows it; on /insights it always shows.
                             self.assertIsNotNone(got["kb"], path)
                             if board["ins"] is not None or path == "/insights":
                                 self.assertIsNotNone(got["ins"], path)
+                            # Not a pixel off (1 for rounding): the current view is
+                            # not heavier than the others (css/870-view-links-place.css).
                             if board["ins"] is not None:
-                                self.assertLessEqual(abs(got["ins"] - board["ins"]), 3, (path, got, board))
-                            # Roadmap is right after Board: nothing before it moves.
+                                self.assertLessEqual(abs(got["ins"] - board["ins"]), 1, (path, got, board))
                             self.assertIsNotNone(got["rm"], path)
-                            self.assertLessEqual(abs(got["rm"] - board["rm"]), 2, (path, got, board))
-                            self.assertLessEqual(abs(got["kb"] - board["kb"]), 3, (path, got, board))
+                            self.assertLessEqual(abs(got["rm"] - board["rm"]), 1, (path, got, board))
+                            self.assertLessEqual(abs(got["kb"] - board["kb"]), 1, (path, got, board))
                             self.assertEqual(got["h"], board["h"], path)  # the header's height
                             self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False}, path)
         self.simple(False)

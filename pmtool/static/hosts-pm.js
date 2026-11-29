@@ -75,7 +75,8 @@ function show(c) {
   if (!saving && document.activeElement !== row.select && row.select.value !== c.preferred) row.select.value = c.preferred;
   var pm = pmText(c);
   if (row.pm.textContent !== pm) row.pm.textContent = pm;
-  var sig = c.connected.map(function (s) { return s.label + "|" + s.is_pm + "|" + s.last_seen_ago + "|" + subText(s); }).join("\n");
+  // "n" first: an empty list must not match the cleared sig and show nothing.
+  var sig = "n" + c.connected.map(function (s) { return s.label + "|" + s.is_pm + "|" + s.last_seen_ago + "|" + subText(s); }).join("\n");
   if (row.list.dataset.sig === sig) return;
   row.list.dataset.sig = sig;
   row.list.textContent = "";

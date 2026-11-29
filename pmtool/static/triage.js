@@ -29,7 +29,7 @@ var FILTERS = [["new", "New"], ["snoozed", "Snoozed"], ["accepted", "Accepted"],
                ["declined", "Declined"], ["duplicate", "Duplicates"]];
 var link, linkCount, view, filterBox, list, pane, empty;
 var items = [], nextSprint = {}, filter = "new", selected = null, loadedFor = null;
-var seq = 0, wake = null, rowsByKey = {};
+var seq = 0, wake = null, rowsByKey = {}, loadingFor = null;
 
 export function keyOf(it) { return it.project + "#" + it.id; }
 export function itemByKey(k) { return items.filter(function (it) { return keyOf(it) === k; })[0] || null; }
@@ -102,6 +102,7 @@ function projects() {
 export function load() {
   if (!state.ready || !state.projects.length) return Promise.resolve();
   var my = ++seq, names = projects(), forProject = state.project;
+  loadingFor = forProject;
   return Promise.all(names.map(function (p) {
     return api("GET", "/api/triage/" + enc(p) + "?status=all").then(function (d) {
       nextSprint[p] = d.next_sprint;
@@ -109,6 +110,7 @@ export function load() {
     }, function () { return []; });
   })).then(function (lists) {
     if (my !== seq) return;
+    loadingFor = null;
     loadedFor = forProject;
     items = [].concat.apply([], lists);
     armWake();
@@ -214,7 +216,7 @@ function paintList(rows) {
   list.querySelectorAll(".triage-pick").forEach(function (b) { b.tabIndex = b.dataset.key === selected ? 0 : -1; });
   empty.hidden = rows.length > 0;
   var label = (FILTERS.filter(function (f) { return f[0] === filter; })[0] || [0, ""])[1].toLowerCase();
-  empty.textContent = filter === "new" ? "Nothing to triage. New findings from workers and the PM show up here." : "No " + label + " items.";
+  empty.textContent = loadedFor === null ? "Loading triage…" : filter === "new" ? "Nothing to triage. New findings from workers and the PM show up here." : "No " + label + " items.";
 }
 
 
@@ -345,9 +347,18 @@ function onEvents(events) {
 
 // Which page shows never waits for the items: until they are in, the page
 // is up (empty) and the board is off (squads-list-board-on-top).
+// A load already running for this project is left to finish: starting
+// one on every render would drop each reply for the next, and with slow
+// replies none would land. After a project switch the other project's
+// list goes at once (an empty page until the items arrive).
 function render() {
-  if (state.ready && loadedFor !== state.project) { showPage(); load(); }
-  else paint();
+  if (!state.ready || loadedFor === state.project) { paint(); return; }
+  if (loadedFor !== null && !formOpen()) {
+    items = []; selected = null; loadedFor = null;
+    paint();
+  }
+  showPage();
+  if (loadingFor !== state.project) load();
 }
 
 function showPage() {

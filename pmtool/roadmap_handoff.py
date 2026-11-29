@@ -53,8 +53,11 @@ def unacknowledged(items):
     return [i for i in items if isinstance(i, dict) and i.get("pm_waiting")]
 
 
-def fmt_line(items):
-    """``pm status``'s and ``pm orient``'s line for :func:`to_plan`."""
+def fmt_line(items, user=True):
+    """``pm status``'s and ``pm orient``'s line for :func:`to_plan`. The
+    titles (the product owner run's words) are quoted when an agent reads
+    it (``user`` False; :mod:`pmtool.ref_fence`)."""
+    from pmtool import ref_fence
     def bits(i):
         out = []
         if i["tasks"]:
@@ -64,7 +67,8 @@ def fmt_line(items):
             out.append("acknowledged")
         return " (%s)" % ", ".join(out) if out else ""
     return "Roadmap goals to plan (approved by the user): %s (%s)" % (
-        "; ".join("#%d %s%s" % (i["id"], i["title"], bits(i))
+        "; ".join("#%d %s%s" % (i["id"], ref_fence.quote(i["title"],
+                                                         user=user), bits(i))
                   for i in items), PLAN_HINT)
 
 

@@ -1,0 +1,6 @@
+/* View links in the same place on every view (s20-small-design;
+   direction.md, Header and "View links first"): the current view is marked
+   by its --accent-soft fill and --accent colour, not a heavier weight, which
+   made it wider and moved every link after it by 1 or 2 px from one view
+   to the next. */
+header.top .views a[aria-current="page"] { font-weight: var(--weight-medium); }
