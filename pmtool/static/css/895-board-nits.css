@@ -45,3 +45,18 @@
 @media (min-width: 1280px) {
   header.top .bar > #sprint-wrap .combo { max-width: none; }
 }
+
+/* -- A phone's floating Ask the PM button steps aside while the Needs you
+      strip reaches into its band (fab-room.js): it covered a row's title
+      and answer buttons, the screen's most pressing content, and even
+      folded to a circle it hid a title's end. As with the selection bar
+      (881-phone-selection-bar.css) it goes, out of the tab order
+      (visibility), and comes back once the strip has scrolled past; the
+      rows carry their own answers, and C or the command menu still ask. */
+@media (max-width: 640px) {
+  .new-task-fab.is-aside { visibility: hidden; opacity: 0; translate: 0 var(--space-4); pointer-events: none; }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .new-task-fab { transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-base) var(--ease-out), visibility 0s linear 0s; }
+  .new-task-fab.is-aside { transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
+}

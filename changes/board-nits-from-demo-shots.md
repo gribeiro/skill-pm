@@ -29,3 +29,8 @@
   did not. `static/nav-room.js` measures the row as the Board's (lifting the
   page's hiding of the pickers, Show closed, Needs you and Activity within
   one task, so nothing is painted), then fits the view's own row from there.
+- Phone: the floating Ask the PM button steps aside while the Needs you
+  strip reaches into its corner of the screen (scrolled there, or pushed
+  down by an open Filters), so it no longer covers a row's title or answer
+  buttons; it comes back once the strip has scrolled past
+  (`static/fab-room.js`).

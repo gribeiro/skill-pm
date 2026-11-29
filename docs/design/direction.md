@@ -530,8 +530,10 @@ word and the command button at 1440 px where the Board did not):
 `nav-room.js` measures the row as the Board's (the page's `html.view-*`
 class and the hiding of the pickers, Show closed, Needs you and Activity
 lifted for the measure, within one task, so nothing is painted), then
-fits the view's own row from those steps, taking more only for an item of
-its own (Simple view's pressed button on a page without the search row).
+fits the view's own row from those steps with the Board's links and its
+own (on /insights, Insights), taking more steps only if that row needs
+them. Simple view keeps its own short row (the table's "Simple view on"
+rows) and is fitted as it is.
 So the same items show in the same places on every view, for the same
 content and width (`tests/test_header_and_shortcut_help_leftovers.py`).
 Squads is the one view whose content differs: with several projects its
@@ -677,7 +679,13 @@ overflows sideways.
 "In progress", not "Doing"); the current tab is the `--lane` surface with its
 lane's 3 px pipeline edge under it (pass 2; it was a solid accent block). The
 FAB is a pill with `--shadow-3` and leaves room above the last card
-(`main .wrap` bottom padding). No horizontal page overflow at 390 px.
+(`main .wrap` bottom padding). While the Needs you strip reaches into its
+band (the bottom 72 px of the screen: scrolled there, or pushed down by an
+open Filters) it steps aside, as it does for the selection bar (hidden,
+out of the tab order, never while it has focus), so it covers no row's
+title or answer buttons, and comes back once the strip has passed; a
+folded 48 px circle was tried and still hid a title's end
+(`static/fab-room.js`, `css/895-board-nits.css`). No horizontal page overflow at 390 px.
 
 **Empty states.** Centred, max 560 px, heading `--text-xl` `--fg`, body
 `--muted`, commands in a `--lane` code chip. The empty board is the

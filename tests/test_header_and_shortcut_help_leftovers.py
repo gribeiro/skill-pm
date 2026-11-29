@@ -187,11 +187,14 @@ class _Sweep(unittest.TestCase):
                             # The same steps, so the same items shown (board-nits-from-
                             # demo-shots: the Roadmap showed the mode switch and the
                             # live word at 1440 px where the Board did not).
-                            self.assertEqual(got["room"], board["room"], (path, got, board))
-                            self.assertEqual(got["shown"], {**board["shown"], ".closed-show": got["shown"][".closed-show"]},
-                                             (path, got, board))
-                            if board["ins"] is None and path != "/insights":
-                                self.assertIsNone(got["ins"], (path, got, board))
+                            # (Simple view keeps its own short row: the current
+                            # page's button shows there.)
+                            if not simple:
+                                self.assertEqual(got["room"], board["room"], (path, got, board))
+                                self.assertEqual(got["shown"], {**board["shown"], ".closed-show": got["shown"][".closed-show"]},
+                                                 (path, got, board))
+                                if board["ins"] is None and path != "/insights":
+                                    self.assertIsNone(got["ins"], (path, got, board))
                             self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False}, path)
         self.simple(False)
 

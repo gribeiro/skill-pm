@@ -18,6 +18,8 @@ screenshots (board-nits-from-demo-shots):
    showed the mode switch, the live word and the command button at 1440 px
    where the Board did not (nav-room.js asBoard()); the rule over every
    view and width is in tests/test_header_and_shortcut_help_leftovers.py.
+6a. On a phone the floating Ask the PM button steps aside while the Needs
+   you strip reaches into its band, so it covers none of its rows.
 6b. The header's Sprint picker has no 13rem cap from 1280 px: a sprint
    name of about 22 characters ("Reminders and waitlist (active)") shows
    whole at 1440 px; it narrows only as a give-way step.
@@ -497,6 +499,64 @@ class TestSprintPickerRoomInChrome(unittest.TestCase):
         b.size(1024)
         b.go("/")
         self.assertLessEqual(b.js(PICKER)["w"], 136)
+
+
+# ------------------------------------------- 6a. the phone's Ask the PM button
+
+FAB = """(() => { const f = document.getElementById('new-task-fab'), r = f.getBoundingClientRect();
+  const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  const s = document.getElementById('needs-strip').getBoundingClientRect();
+  return { aside: f.classList.contains('is-aside'), seen: getComputedStyle(f).visibility === 'visible',
+           onTop: !!under && f.contains(under), strip: s.bottom > innerHeight - 72 && s.top < innerHeight }; })()"""
+
+
+class TestFabRoomStatic(unittest.TestCase):
+    def test_module_and_rule(self):
+        self.assertEqual(board_files.features()["fab-room"][:2], ("fab-room.js", 263))
+        js = read("fab-room.js")
+        self.assertIn("var BAND = 48 + 16 + 8;", js)
+        self.assertIn("document.activeElement !== fab", js)
+        self.assertIn(".new-task-fab.is-aside { visibility: hidden; opacity: 0;", css("css/895-board-nits.css"))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestFabRoomInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls)
+
+    def test_steps_aside_for_needs_you(self):
+        b = self.b
+        for scheme in ("light", "dark"):
+            b.phone(scheme)
+            b.go("/")
+            b.wait("!!document.querySelector('.needs-row')", 10)
+            b.js("window.scrollTo(0, 0), 1")
+            time.sleep(0.4)
+            got = b.js(FAB)
+            self.assertFalse(got["strip"], got)    # at rest the strip is above it
+            self.assertTrue(got["seen"] and got["onTop"] and not got["aside"], got)
+            # Filters open push the strip under it: it steps aside.
+            b.js("document.getElementById('filters-toggle').click(), 1")
+            b.wait("document.querySelector('header.top').classList.contains('filters-open')", 5)
+            b.wait("document.getElementById('new-task-fab').classList.contains('is-aside')", 5)
+            time.sleep(0.4)
+            got = b.js(FAB)
+            self.assertTrue(got["strip"], got)
+            self.assertFalse(got["seen"] or got["onTop"], got)
+            b.shot("nits-fab-aside-390-" + scheme)
+            # Scrolled past the strip, it is back.
+            b.js("window.scrollTo(0, document.documentElement.scrollHeight), 1")
+            b.wait("!document.getElementById('new-task-fab').classList.contains('is-aside')", 5)
+            time.sleep(0.4)
+            got = b.js(FAB)
+            self.assertTrue(got["seen"] and got["onTop"], got)
+            # Back up the page, the strip in its band again: aside again.
+            b.js("(s => window.scrollTo(0, window.scrollY + s.getBoundingClientRect().top - innerHeight + 120))"
+                 "(document.getElementById('needs-strip')), 1")
+            b.wait("document.getElementById('new-task-fab').classList.contains('is-aside')", 5)
+            b.js("document.getElementById('filters-toggle').click(), 1")
+            self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
 
 
 if __name__ == "__main__":

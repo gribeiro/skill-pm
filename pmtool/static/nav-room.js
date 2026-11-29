@@ -94,6 +94,9 @@ function asBoard() {
 
 function bar() { return document.querySelector("header.top .bar"); }
 
+// A view link by where it leads (a plugin's link may be made again).
+function linkKey(a) { return a.getAttribute("href") || a.id; }
+
 function matches(q) { return !!(window.matchMedia && window.matchMedia(q).matches); }
 
 // The width the page must keep within: the layout viewport, not the page's
@@ -178,12 +181,14 @@ function setLevel(b, level) {
 export function fitNav() {
   var b = bar();
   if (!b) return;
-  var views = /(^|\s)view-/.test(document.documentElement.className);
-  if (!views || !matches(DESKTOP_QUERY)) { asIs = null; fit(b, 0, null); return; }
+  var root = document.documentElement, views = /(^|\s)view-/.test(root.className);
+  // Simple view keeps its own short row on every view (direction.md's
+  // "Simple view on" rows), so it is fitted as it is.
+  if (!views || root.hasAttribute("data-simple") || !matches(DESKTOP_QUERY)) { asIs = null; fit(b, 0, null, false); return; }
   // As the Board: the steps and the links it shows. Then the view's own
   // row from there: at least those steps and at most those links (the
-  // current page's always), more steps only for an item of its own (the
-  // pressed Simple view button on a page without the search row). The
+  // current page's always), more steps only where the view's own row
+  // needs them. The
   // Board's answer is kept while the row's words, the width, the view and
   // the look are the same (a poll's re-render, the live dot's tick).
   var sig = JSON.stringify([screenWidth(), b.textContent, b.querySelectorAll("[hidden], .has-new").length,
@@ -194,16 +199,20 @@ export function fitNav() {
   if (!asIs || asIs.sig !== sig) {
     var undo = asBoard(), floor = 0, allowed = [];
     try {
-      fit(b, 0, null);
+      fit(b, 0, null, true);
       floor = (b.getAttribute("data-room") || "").split(" ").filter(Boolean).length;
-      b.querySelectorAll("nav.views > a[data-nav-fit]:not(.nav-nofit)").forEach(function (a) { allowed.push(a); });
+      b.querySelectorAll("nav.views > a[data-nav-fit]:not(.nav-nofit)").forEach(function (a) { allowed.push(linkKey(a)); });
     } finally { if (undo) undo(); }
     asIs = { sig: sig, floor: floor, allowed: allowed };
   }
-  fit(b, asIs.floor, asIs.allowed);
+  fit(b, asIs.floor, asIs.allowed, false);
 }
 
-function fit(b, floor, allowed) {
+// The row's steps and links. `floor`: the fewest steps; `allowed`: the only
+// links (by linkKey) that may show besides the current page's; `board`: as
+// on the Board, where no view link is the current page's.
+function fit(b, floor, allowed, board) {
+  function current(a) { return !board && a.getAttribute("aria-current") === "page"; }
   var links = Array.prototype.slice.call(b.querySelectorAll("nav.views > a[data-nav-fit]"));
   setLevel(b, 0);
   links.forEach(function (a) { a.classList.remove("plugin-nav-nofit"); a.classList.add("nav-nofit"); });
@@ -236,7 +245,7 @@ function fit(b, floor, allowed) {
   // The current page's link first; it never gives way: where even it
   // does not fit with every step taken, it shows with every step taken.
   links.forEach(function (a) {
-    if (a.getAttribute("aria-current") !== "page") return;
+    if (!current(a)) return;
     if (!place(a)) level = top;
     setLevel(b, level);
   });
@@ -245,9 +254,9 @@ function fit(b, floor, allowed) {
   // links are always the first ones in the views (and the current page's),
   // so the last gives way first and a link's going moves no other link.
   links.forEach(function (a) {
-    if (a.getAttribute("aria-current") === "page") return;
+    if (current(a)) return;
     if (gone) return;
-    if (allowed && allowed.indexOf(a) < 0) { gone = true; return; }   // the Board doesn't show it
+    if (allowed && allowed.indexOf(linkKey(a)) < 0) { gone = true; return; }   // the Board doesn't show it
     a.classList.remove("nav-nofit");
     if (!a.getClientRects().length) return;   // hidden by its own page's rules (Simple view, ...)
     if (place(a)) return;
