@@ -18,7 +18,7 @@ plugin add|enable`` (``plugin_cli.trust_check``) and the hooks-bridge's
    (:data:`TRUST_ENV`) skips this only when pm is *not* using the real
    database and home (:func:`real_state` is None): ``PM_DB`` names another
    file, and pm's home (``PM_HOME``, else the DB's directory) is not
-   the real one (``~/.servicepm``, ``~/.claude/pm``). So tests and temp
+   the real one (``~/.skillpm``, ``~/.servicepm``, ``~/.claude/pm``). So tests and temp
    databases can grant trust from a script; the real database never can
    without a terminal.
 
@@ -84,8 +84,8 @@ def _homes():
 
 def default_db_paths():
     """Where pm's real database lives, for ``$HOME`` and the password
-    database's home: ``home.default_db_paths`` (the ServicePM home, the old
-    ``~/.claude/pm`` and a migration's destination)."""
+    database's home: ``home.default_db_paths`` (the SkillPM home, the older
+    ``~/.servicepm`` and ``~/.claude/pm``, and a migration's destination)."""
     from pmtool import home
     out = []
     for h in _homes():

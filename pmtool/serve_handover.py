@@ -11,6 +11,9 @@ checkout is settled:
   its tests in the checkout and a rollback after failed tests all hold that
   lock), no git merge, rebase, cherry-pick or revert is half done, and the
   index is not locked;
+* its database is not being moved, or moved, by ``pm home migrate``
+  (:func:`home_unsettled`): a successor would refuse to open it, and a
+  server must never restart itself into a half-moved home;
 * the new build is the same on two checks at least :data:`SETTLE_S` seconds
   apart (files still being written are not code to start);
 * no board write is in flight (an assistant or squad launch the board
@@ -71,6 +74,19 @@ _KEEP = []  # successor Popen objects (never collected while running)
 def _say(msg):
     sys.stderr.write("pm serve: %s\n" % msg)
     sys.stderr.flush()
+
+
+def home_unsettled(db_path):
+    """Why the server's database can't be handed to a successor now: a
+    ``pm home migrate`` is moving it or has moved it (its folder's
+    ``moved.json`` names it), else None."""
+    from pmtool import home
+    try:
+        home.check_db_file(db_path)
+    except ValueError:
+        return ("pm home migrate is moving or has moved this database; "
+                "stop this server (pm serve --stop) and start it again")
+    return None
 
 
 class DiskBuild:
@@ -150,7 +166,8 @@ class Watcher:
             return False
         if disk == self.failed_build and not urgent:
             return False  # tried; again when the code changes or on SIGUSR1
-        why = checkout_lock.unsettled(self.gitdir)
+        why = checkout_lock.unsettled(self.gitdir) \
+            or home_unsettled(self.srv.db_path)
         if why:
             self._set(candidate=None, waiting=why, restarting=False)
             return False

@@ -9,7 +9,7 @@ Sprint 15 (docs/qa/sprint-15/standalone.md):
   not make the destination "not empty".
 - :func:`rollback_changes`: what a rollback of a finished migration would
   lose, also writes that log no event. The rule (docs/storage.md, "Moving
-  to the ServicePM home"): a rollback refuses over any change in the new
+  to the SkillPM home"): a rollback refuses over any change in the new
   database since the migration, except in :data:`LIVENESS_TABLES`, rows
   that only say a host session was alive at some time; those are dropped,
   and the rollback says so.

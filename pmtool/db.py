@@ -751,7 +751,7 @@ def _backfill_ranks(conn):
 
 def db_path():
     """The database file: ``PM_DB``, else ``PM_HOME/pm.db``, else the
-    ServicePM home's (:func:`pmtool.home.resolve` has the whole order;
+    SkillPM home's (:func:`pmtool.home.resolve` has the whole order;
     it raises :class:`pmtool.home.MigrationInProgress` mid-migration).
     Through :func:`pmtool.install_guard.resolve`: refused
     (``NotInstalledApp``) for a real home this code may not touch."""
