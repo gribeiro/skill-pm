@@ -1,0 +1,2 @@
+section: Fixed
+- Board: the board's lanes no longer show above the Squads list. After about 30 seconds on Squads with nothing happening, the board refetched the project list and un-hid its lanes, so both showed at once until the next full refresh or the next click. One place in `board.js` (`showView()`) now decides whether the board or the Squads list shows, it still runs while a card drag holds back the lanes, and on `/squads` the page's `view-squads` class hides the board, its sprint strip, Needs you, the Activity rail and the filter row from the first paint on.

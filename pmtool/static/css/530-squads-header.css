@@ -3,3 +3,11 @@
    /inbox, /triage and /settings. */
 html.view-squads #sprint-wrap,
 html.view-squads #closed-wrap { display: none !important; }
+
+/* /squads shows the Squads list only (squads-list-board-on-top): the board's
+   parts stay off whatever their hidden attributes say, from the first paint
+   (the class is set at load) and after a stray write, as html.view-inbox
+   does for /inbox. board.js showView() keeps the attributes right too. */
+html.view-squads main .wrap > :is(.board-layout, #sprint-strip, #needs-strip, #squad-missing, #crumb, #goal),
+html.view-squads #filter-row,
+html.view-squads #needs { display: none !important; }

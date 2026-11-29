@@ -101,6 +101,7 @@ export function refresh(events) {
     if (gen !== state.gen) return;
     lastFull = Date.now();
     applyTasks((res[0] && res[0].tasks) || []);
+    state.tasksGen = gen; // the task list is this gen's (board-invite.js)
     state.squadMissing = (res[0] && res[0].missing) || null;
     var sprints = (res[1] && res[1].sprints) || [];
     state.sprints = p ? sprints : [];
