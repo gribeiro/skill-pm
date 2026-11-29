@@ -608,7 +608,8 @@ def _scan(conn, project, days, now):
             f["after"].setdefault(tid, {})[k] = e["id"]
         if k == "push":
             f["push_ok"] = e["id"]
-        if k in ("squad_launch", "squad_resume", "squad_integrate") or (
+        if k in ("squad_launch", "squad_resume", "squad_integrate",
+                 "squad_archive") or (
                 k in SQUAD_VERB and d.get("stop_reason") not in STOP_REASONS):
             name = str(d.get("squad") or "")
             if f["squads"].get(name, ("",))[0] == "needs":

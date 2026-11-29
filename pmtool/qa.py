@@ -85,6 +85,7 @@ def ensure_squad(conn, project, name, scope=None):
         sq = squads.add_squad(conn, project, name, goal=DEFAULT_GOAL,
                               scope=list(scope or DEFAULT_SCOPE))
         return sq, True
+    squads.refuse_if_archived(sq)  # QA needs its squad: restore it first
     if scope is not None and list(sq["scope"]) != list(scope):
         sq = squads.update_squad(conn, project, sq["name"], scope=list(scope))
     return sq, False
@@ -274,6 +275,16 @@ def plan_after_close(conn, project, sprint_name, base=None):
         raise KeyError("no sprint %r in project %r" % (sprint_name, project))
     if s["status"] != "closed":
         raise ValueError("sprint %r is not closed" % s["name"])
+    held = squads.get_squad(conn, project, cfg["squad"])
+    if held is not None and held["archived"]:
+        # QA was turned on through the prefs after the squad was archived:
+        # the close stands, the QA task waits for a restore.
+        return {"task": None, "squad": held["name"], "sprint": None,
+                "launch_cmd": None, "created": False, "created_sprint": None,
+                "created_squad": False, "delivered": [],
+                "reason": "%s, then pm qa plan %s" % (
+                    squads.archived_text(held["name"]),
+                    shlex.quote(s["name"]))}
     sq, created_squad = ensure_squad(conn, project, cfg["squad"])
     slug = task_slug(s["name"])
     out = {"task": None, "squad": sq["name"], "sprint": None,

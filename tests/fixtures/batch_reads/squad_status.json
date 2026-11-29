@@ -1,5 +1,9 @@
 rc=0
 {
+  "archived": {
+    "count": 0,
+    "shown": false
+  },
   "order": [
     "blocked",
     "review",
@@ -19,6 +23,8 @@ rc=0
   "squads": [
     {
       "alive": false,
+      "archived": false,
+      "archived_at": null,
       "counts": {
         "backlog": 7,
         "blocked": 1,
@@ -57,6 +63,8 @@ rc=0
     },
     {
       "alive": false,
+      "archived": false,
+      "archived_at": null,
       "counts": {
         "backlog": 6,
         "blocked": 0,
@@ -96,6 +104,8 @@ rc=0
     },
     {
       "alive": null,
+      "archived": false,
+      "archived_at": null,
       "counts": {
         "backlog": 0,
         "blocked": 0,

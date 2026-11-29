@@ -269,7 +269,9 @@ def _released(ctx, before):
         released[name].sort()
         line = "released: %s: %s" % (name, ", ".join(released[name]))
         sq = records.get(name)
-        if sq is not None and not squads.lead_running(sq):
+        if sq is not None and sq["archived"]:
+            line += " (archived: pm squad restore %s)" % name
+        elif sq is not None and not squads.lead_running(sq):
             line += " (resume: %s)" % squads.resume_cmd(sq)
         lines.append(line)
     return released, lines

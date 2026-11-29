@@ -277,11 +277,14 @@ def summary(conn, project):
     """Every squad's thread in brief, for "needs you" and badges:
     ``{project, squads: [{squad, last_id, total, unread: {you, pm, lead},
     question}], questions}`` (``questions``: how many squads have a
-    round open). Three queries whatever the number of squads."""
+    round open). Three queries whatever the number of squads. An
+    archived squad's entry has ``archived: true``; its question is not
+    counted in ``questions`` (nor listed by :func:`needs_you`)."""
     require_project(conn, project)
     with db.read_tx(conn):
-        names = {s["id"]: s["name"] for s in squads.list_squads(conn,
-                                                                 project)}
+        every = squads.list_squads(conn, project)
+        names = {s["id"]: s["name"] for s in every}
+        archived = {s["id"] for s in every if s["archived"]}
         rows = conn.execute("SELECT * FROM squad_messages WHERE project = ?"
                             " ORDER BY id", (project,)).fetchall()
         marks = {}
@@ -301,9 +304,11 @@ def summary(conn, project):
             "last_id": msgs[-1]["id"] if msgs else 0,
             "unread": {r: sum(1 for m in msgs if is_unread(
                 m, r, marks.get((sid, r), 0))) for r in READERS},
-            "question": pending_question(msgs)})
+            "question": pending_question(msgs),
+            "archived": sid in archived})
     return {"project": project, "squads": out,
-            "questions": sum(1 for s in out if s["question"])}
+            "questions": sum(1 for s in out
+                             if s["question"] and not s["archived"])}
 
 
 def needs_you(conn, project):
@@ -311,7 +316,8 @@ def needs_you(conn, project):
     message, round, questions, created}]``, oldest first. What the board
     lists under "needs you"."""
     out = [dict(s["question"], squad=s["squad"])
-           for s in summary(conn, project)["squads"] if s["question"]]
+           for s in summary(conn, project)["squads"]
+           if s["question"] and not s["archived"]]
     return sorted(out, key=lambda q: q["message"])
 
 
@@ -330,6 +336,9 @@ def _plain(kind, body):
 
 
 def _add(conn, project, sq, author, kind, body, extra=None):
+    # An archived squad's thread stays readable and takes no new message
+    # (README_AGENTS.md, "Archiving a squad"): nothing to wake a lead.
+    squads.refuse_if_archived(sq)
     cur = conn.execute(
         "INSERT INTO squad_messages (project, squad_id, author, kind, body,"
         " created) VALUES (?, ?, ?, ?, ?, ?)",
