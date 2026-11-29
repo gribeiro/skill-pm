@@ -153,8 +153,17 @@ def cmd_show(ctx, args):
     # itself reads it without settling its own end.
     v["run"] = roadmap_run.state(ctx.conn, ctx.project, hint=ctx.repo,
                                  reconcile_first=by != rm.OWNER)
-    return v, fmt_view(v) + "\n" + roadmap_propose.fmt_run(v["run"],
-                                                          v["questions"])
+    text = fmt_view(v) + "\n" + roadmap_propose.fmt_run(v["run"],
+                                                        v["questions"])
+    if by != rm.YOU:
+        # The PM, a lead, a worker or the owner run reads text the product
+        # owner run and the user wrote: inside a reference-data fence.
+        from pmtool import ref_fence
+        text = ref_fence.wrap(
+            "Roadmap of %s" % v["project"], text.partition("\n")[2],
+            "the vision, the dialogue and the goals as the user and the "
+            "product owner run wrote them")
+    return v, text
 
 
 def cmd_vision(ctx, args):
