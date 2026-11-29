@@ -1,0 +1,68 @@
+{
+ "key": "pm-signals-unread",
+ "rank": 4,
+ "headline": "Signals meant for the PM keep being written where the PM does not read",
+ "facts": "The problem {{“Board requests hidden from the PM”|e1}} has needed {{5 attempts|e1}}, and the latest, on 28 Nov, failed. The same day {{three more signals|e2}} were produced and never read: requests_waiting buried in pm status output, an approved roadmap goal that pm request wait could not see, a needs_pm line hidden by a wrapper's one-line summary. Board requests waited a {{median of 17 minutes|e3}} for the PM, {{14 of 18 over 10 minutes|e3}}.",
+ "why": "Each fix added the signal to something the PM might read (a status, a list flag, a field, a hook), and its test checked that the signal was written. The PM is an agent: it reads when it is woken, and reads what its commands print first. The {{request-wait spike|e3}} found the same for the waits.",
+ "change": "Test every signal for the PM from the reader's side: a fake PM session, as {{tests/fake_owner.py|e4}} is for the product owner, runs the PM's loop, and the test passes only if the request shows in what it read and in its next command. Then measure {{the next ten requests, as the spike planned: median under 2 minutes|e5}}.",
+ "trend": null,
+ "actions": [
+  {
+   "kind": "file_task",
+   "label": "File a task",
+   "title": "Reader-side tests for signals to the PM",
+   "priority": "P1",
+   "labels": [
+    "pm",
+    "requests",
+    "test"
+   ],
+   "detail": "A fake PM host (like tests/fake_owner.py) runs the skill's loop against a temp board. Done when: a request, an approved roadmap goal and a needs_pm lead line each appear in the fake PM's transcript and its next command, in one test each."
+  }
+ ],
+ "receipts": [
+  {
+   "id": "e1",
+   "type": "finding",
+   "title": "Board requests hidden from the PM by a list filter",
+   "where": "came_back:board-requests-hidden-from-pm",
+   "finding": "came_back:board-requests-hidden-from-pm",
+   "quote": "5 attempts (2 failed, 2 worked); the latest, on 28 Nov, failed: “pm request wait and needs_pm were meant to cover approved roadmap goals through a hook”."
+  },
+  {
+   "id": "e2",
+   "type": "kb",
+   "title": "A nudge that exists but does not reach its reader",
+   "where": "nudge-must-be-tested-from-the-reader",
+   "entry": "nudge-must-be-tested-from-the-reader",
+   "quote": "Three times on 2026-11-28 a signal was produced and never read"
+  },
+  {
+   "id": "e3",
+   "type": "doc",
+   "title": "Spike: why do board requests wait so long for the PM?",
+   "where": "docs/request-wait-spike.md:14",
+   "path": "docs/request-wait-spike.md",
+   "line": 14,
+   "quote": "| Median wait | 17 min | | Longest wait | 63 min | | Waits over 10 min | 14 of 18 |"
+  },
+  {
+   "id": "e4",
+   "type": "code",
+   "title": "The product owner's fake host",
+   "where": "tests/fake_owner.py:6",
+   "path": "tests/fake_owner.py",
+   "line": 6,
+   "quote": "It never calls a model."
+  },
+  {
+   "id": "e5",
+   "type": "doc",
+   "title": "The spike's plan for after its fixes",
+   "where": "docs/request-wait-spike.md:41",
+   "path": "docs/request-wait-spike.md",
+   "line": 41,
+   "quote": "measure again over the next ten requests; expected: median under 2 min"
+  }
+ ]
+}

@@ -33,3 +33,9 @@ def _isolate():
 
 
 ISOLATED_HOME = _isolate()
+
+# No test starts the Insights analyst by closing a sprint: with
+# insights.auto on (its default) pm sprint close would spawn `claude`
+# (pmtool.insights_run.after_close). tests/test_insights_run.py turns it
+# back on, with a fake analyst.
+os.environ.setdefault("PM_INSIGHTS_AUTO", "0")
