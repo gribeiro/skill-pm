@@ -846,6 +846,10 @@ def _batch(ctx, args, root, base, tasks):
                      if l.startswith("warning: ")]
         merged.append(entry)
         lines.append("  merged %s (%s)" % (t["slug"], short))
+        # The rest (a spike's "saved page X" line) under its task: the
+        # warnings are listed at the end.
+        lines += ["    " + l for l in close_lines
+                  if not l.startswith("warning: ")]
     dropped = []
     for d in r["dropped"]:
         d = dict(d, slug=d.pop("key"))

@@ -321,7 +321,8 @@ def plan_after_close(conn, project, sprint_name, base=None):
                          "don't count): no QA task"
                          % sprint_label(s["name"], lower=True))
         return out
-    nxt = db._next_planned(conn, project, s)
+    # The next sprint to run (the roadmap's order), not the next number.
+    nxt = db.next_planned_sprint(conn, project, exclude=s["name"])
     if nxt is None:
         nxt = db.add_sprint(conn, project,
                             _next_sprint_name(conn, project, s["name"]),

@@ -18,7 +18,7 @@
   {"fingerprint": [4688, 449441465], "module": "pmtool.qa_cli", "tops": [["qa", "QA at sprint end (pm project set --qa)"]], "touches": ["qa"]},
   {"fingerprint": [2978, 1006146359], "module": "pmtool.relation_cli", "tops": [], "touches": ["task"]},
   {"fingerprint": [15405, 1437712914], "module": "pmtool.request_cli", "tops": [["request", "requests from the user to the PM (Ask the PM)"]], "touches": ["request"]},
-  {"fingerprint": [15181, 261418031], "module": "pmtool.roadmap_cli", "tops": [["roadmap", "the roadmap: your vision, the product owner's proposed sprint goals, and what you approved"]], "touches": ["roadmap"]},
+  {"fingerprint": [17147, 542465597], "module": "pmtool.roadmap_cli", "tops": [["roadmap", "the roadmap: your vision, the product owner's proposed sprint goals, and what you approved"]], "touches": ["roadmap"]},
   {"fingerprint": [9455, 3831815165], "module": "pmtool.route_cli", "tops": [["route", "which model a task runs on and why; edit the routing rules (pm route rule ...)"]], "touches": ["route"]},
   {"fingerprint": [10903, 2449117305], "module": "pmtool.runs_cli", "tops": [["run", "record worker runs"]], "touches": ["run"]},
   {"fingerprint": [51067, 3277161008], "module": "pmtool.server", "tops": [["serve", "serve the local board and its JSON API"]], "touches": ["serve"]},

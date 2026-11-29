@@ -102,11 +102,9 @@ def _fmt_ts(dt):
 
 
 def next_sprint(conn, project):
-    """The first planned sprint (by position), or None."""
-    for s in db.list_sprints(conn, project):
-        if s["status"] == "planned":
-            return s
-    return None
+    """The first planned sprint in run order, or None
+    (:func:`pmtool.db.next_planned_sprint`)."""
+    return db.next_planned_sprint(conn, project)
 
 
 def _due(conn, project, until, now):

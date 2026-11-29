@@ -137,18 +137,17 @@ def update_item(req):
                writer=text_mask.USER, **body)
 
 
-@route("POST", "roadmap/<project>/items/<id>/move", doc="""{to: N} or
-       {by: -1 | 1}: reorder a goal; {item, roadmap}""")
+@route("POST", "roadmap/<project>/items/<id>/move", doc="""{to: N},
+       {by: -1 | 1}, {top: true}, {before: ID} or {after: ID}: move a goal
+       that has not started (a planned goal's sprint moves with it,
+       docs/roadmap.md section 15); {item, move, roadmap}""")
 def move_item(req):
+    from pmtool import roadmap_order
+    from pmtool.routes import roadmap_order as order_routes
     p = _project(req)
-    body = _fields(req.body, ("to", "by"))
-    to, by = _int(body, "to"), _int(body, "by")
-    if (to is None) == (by is None):
-        raise HTTPError(400, "send one of to (a position) or by (-1 or 1)")
-    if by is not None and by not in (-1, 1):
-        raise HTTPError(400, "by must be -1 or 1", field="by")
-    return _do(req, p, "item", rm.move_item, req.params["id"], to=to,
-               by_step=by, by=rm.YOU)
+    mv = order_routes.run(req, roadmap_order.move, p, req.params["id"],
+                          **order_routes.where(req.body))
+    return {"item": mv["item"], "move": mv, "roadmap": rm.view(req.conn, p)}
 
 
 @route("DELETE", "roadmap/<project>/items/<id>", doc="""remove a proposed

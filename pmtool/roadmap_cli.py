@@ -8,7 +8,9 @@
     pm roadmap answer --file F|--data JSON   (you)
     pm roadmap item add TITLE [--goal T] [--rationale T] [--at N]
     pm roadmap item update ID [--title T] [--goal T] [--rationale T]
-    pm roadmap item move ID --to N | --up | --down       (you)
+    pm roadmap item move ID --top|--to N|--up|--down|--before ID|--after ID
+                         [--dry-run]     (you; a planned goal's sprint too)
+    pm roadmap item move --undo [--dry-run]               (you)
     pm roadmap item remove ID | restore ID               (you)
     pm roadmap approve ID... | unapprove ID...           (you)
     pm roadmap ack ID... [--note TEXT]   (the PM; PM-only in pm_gate)
@@ -229,11 +231,42 @@ def cmd_item_update(ctx, args):
 
 def cmd_item_move(ctx, args):
     by = _who(ctx, "move")
-    step = -1 if args.up else 1 if args.down else None
-    it = rm.move_item(ctx.conn, ctx.project, args.id, to=args.to,
-                      by_step=step, by=by)
-    return _with(ctx, "item", it, "roadmap item #%d is now at position %d"
-                 % (it["id"], it["position"]))
+    from pmtool import roadmap_order, roadmap_order_text
+    if args.undo:
+        if args.id is not None or _where(args):
+            raise ValueError("--undo takes no goal or place: it puts back "
+                             "the order from before the latest move")
+        mv = roadmap_order.undo(ctx.conn, ctx.project, by=by,
+                                dry_run=args.dry_run)
+    else:
+        if args.id is None:
+            raise ValueError("name the goal to move (pm roadmap item move "
+                             "ID --top), or give --undo")
+        where = _where(args)
+        if len(where) != 1:
+            raise ValueError("give one of --top, --to N, --up, --down, "
+                             "--before ID or --after ID")
+        mv = roadmap_order.move(ctx.conn, ctx.project, args.id, by=by,
+                                dry_run=args.dry_run, **where)
+    out = {"item": mv["item"], "move": mv}
+    if not args.dry_run:
+        out["roadmap"] = rm.view(ctx.conn, ctx.project)
+    return out, roadmap_order_text.fmt_move(mv)
+
+
+def _where(args):
+    out = {}
+    if args.top:
+        out["top"] = True
+    if args.to is not None:
+        out["to"] = args.to
+    if args.up or args.down:
+        out["by_step"] = -1 if args.up else 1
+    if args.before is not None:
+        out["before"] = args.before
+    if args.after is not None:
+        out["after"] = args.after
+    return out
 
 
 def cmd_item_remove(ctx, args):
@@ -329,12 +362,23 @@ def register(sub):
     up.add_argument("--title")
     up.add_argument("--goal")
     up.add_argument("--rationale")
-    mv = cli.add_command(isub, "move", cmd_item_move, "you: reorder a goal")
-    mv.add_argument("id")
-    g = mv.add_mutually_exclusive_group(required=True)
+    mv = cli.add_command(isub, "move", cmd_item_move,
+                         "you: reorder a goal that has not started; a "
+                         "planned goal's sprint moves with it")
+    mv.add_argument("id", nargs="?")
+    g = mv.add_mutually_exclusive_group()
+    g.add_argument("--top", action="store_true",
+                   help="first among the goals that have not started")
     g.add_argument("--to", type=int, metavar="N", help="to position N")
     g.add_argument("--up", action="store_true", help="one place up")
     g.add_argument("--down", action="store_true", help="one place down")
+    g.add_argument("--before", metavar="ID", help="just before goal ID")
+    g.add_argument("--after", metavar="ID", help="just after goal ID")
+    g.add_argument("--undo", action="store_true",
+                   help="put back the order from before the latest move")
+    mv.add_argument("--dry-run", action="store_true",
+                    help="show the new order, the sprints that change "
+                         "places and the warnings; change nothing")
     rmv = cli.add_command(isub, "remove", cmd_item_remove,
                           "you: remove a proposed or approved goal (kept, "
                           "restorable)")
