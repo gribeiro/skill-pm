@@ -325,10 +325,36 @@ write to the old database and another to the new one:
 - The migration holds `BEGIN EXCLUSIVE` on the old database from before
   the journal is written until the triggers are committed, so a writer
   that resolved the old home just before waits, then hits the triggers.
+- **Two migrations never both run.** A migration takes the migration lock
+  (`flock` on `<dest>/.migration.lock`) and then the old database's
+  `BEGIN EXCLUSIVE`, and only then makes its decisions: every check is
+  made again under both locks, the journal is read after them, and
+  nothing that decides whether to copy was read before. A second `pm home
+  migrate` that passed its first checks while another was running and
+  gets the locks after it finished finds the pointer saying `done` (or the
+  marker, or the freeze) and refuses with exit 2: `nothing to migrate: the
+  data has already moved to ~/.skillpm; nothing to do`, the message a
+  moved home gets. Before this it ran the whole migration again and
+  copied the frozen old database over the new one, losing everything
+  written since (qa-bug-migrate-after-preflight-redoes-migration; two
+  migrations started together did it in a fifth to a half of the rounds on a small home).
+- **A migration never replaces a live database**
+  (`home_migrate.overwrite_problems`), whatever the checks said: before
+  the journal, at the copy and right before `place_db` it refuses when the
+  destination holds a `migrated.json`, when the journal there is not this
+  run's (pid and start time), or when a `pm.db` is there that this
+  migration did not place or that changed since: at `place_db` the journal
+  records the row counts and SHA-256 of what it placed (`placing` before
+  the rename, `placed` after), and a resume replaces only a file equal to
+  one of them.
 
 `tests/test_home.py`, `ConcurrentTest`, races writer processes against a
 migration (each write lands in exactly one database and none is lost) and
 checks that six processes started mid-migration all refuse.
+`tests/test_home_migrate_races.py` holds a migration (or a rollback)
+between its first checks and the lock while another runs to the end, then
+writes, then lets it go on; starts two migrations together for 20 rounds;
+and reaches the overwrite refusal with the checks bypassed.
 
 A database or home on a network drive or in a file-sync folder (iCloud
 Drive, Dropbox, OneDrive, Google Drive; by path, and on macOS by the
@@ -445,8 +471,15 @@ migrated. `pmtool/install_guard.py` closes the class:
 (`~/.servicepm`, or straight from `~/.claude/pm` when the data never moved)
 to `~/.skillpm` (or `PATH`). A home reached through a `--to` pointer is not
 offered a move. Checks first, all
-read-only (nothing is written or logged until they pass, and they run
-again under the locks): no `pm serve` alive on the old home, whether
+read-only (nothing is written or logged until they pass, and every one
+runs again under the locks, right before the journal is read; see "Two
+migrations never both run" above): the data has not moved already (the
+old home's `moved.json` says `done` or names another destination, the
+destination's `migrated.json` is from this home, or the old database is
+frozen: "nothing to migrate: the data has already moved to ..."); no
+other `pm home migrate` or rollback holds the destination's migration
+lock (so `--dry-run` says so instead of offering to resume a run that is
+alive); no `pm serve` alive on the old home, whether
 recorded in `serve.json` (`--ensure`) or started in a terminal; no squad
 lead, `pm worker` run or request assistant alive, no merge lock held; the
 destination empty (the installer's `app` link, rolled-back folders,
@@ -459,7 +492,7 @@ each step recorded in the journal:
 
 | step | does |
 |---|---|
-| `lock` | `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing") |
+| `lock` | the migration lock, then `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing"); then every check again |
 | `journal` | `migration.json` in the destination, `moved.json` (`migrating`) in the old home |
 | `copy_db` | SQLite backup API from a read snapshot to `pm.db.partial` |
 | `verify` | `integrity_check`, `user_version`, rows and SHA-256 per table equal the source |
@@ -489,7 +522,15 @@ first, the marker set aside, the entries the migration created moved into
 `<dest>/rolled-back-<time>/` (never deleted), the triggers dropped, the
 pointer removed and the journal last. A finished migration can be rolled
 back the same way while the new database has nothing new; after that it
-refuses. `FaultTest` kills the process after every step
+refuses. The rollback reads the journal, the marker, the pointer and the
+freeze again once it holds the migration lock, and checks that they name
+these two homes: a rollback that decided before a resume finished (and
+pm wrote to the new home) refuses over those writes instead of moving the
+live database aside, and one that decided before another rollback
+finished finds "there is no migration ... to roll back" instead of
+failing half-way with a journal left behind. `--rollback --dry-run` runs
+the same checks read-only and says `Would refuse:` (exit 1) when the real
+one would. `FaultTest` kills the process after every step
 (`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
 
 **What "nothing new" means** (`pmtool/home_guards.py`). The rollback moves
