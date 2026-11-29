@@ -125,7 +125,7 @@ class TestWiring(unittest.TestCase):
         self.assertNotIn("elapsed(", key)
         # The chip and the card's hidden description hold since() labels...
         self.assertIn("s.dataset.since = iso;", runs)
-        self.assertIn('text.append(" · ", since(i.started));', runs)
+        self.assertIn('text.append(", ", since(i.started));', runs)
         self.assertIn('out.append(" for ", since(i.started));', runs)
         self.assertIn("desc.append(runLabel(t));", read("board.js"))
         # ...which tickRuns() updates on the runs timer.

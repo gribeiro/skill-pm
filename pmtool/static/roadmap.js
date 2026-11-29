@@ -39,20 +39,22 @@ function writeDraft(v) {
 }
 
 function build() {
-  view = el("section", "roadmap-view");
+  view = el("section", "roadmap-view page");
   view.id = "roadmap-view";
   view.setAttribute("aria-labelledby", "roadmap-title");
   view.hidden = true;
-  var head = el("div", "rm-head"), titles = el("div", "rm-titles"), h = el("h2", null, "Roadmap");
+  var head = el("div", "rm-head page-head"), titles = el("div", "rm-titles page-head-titles"), h = el("h2", null, "Roadmap");
   h.id = "roadmap-title";
   h.tabIndex = -1;
-  sub = el("p", "muted small rm-sub");
+  sub = el("p", "rm-sub page-head-sub");
   titles.append(h, sub);
   plan = el("button", "primary rm-plan", "Plan future sprints");
   plan.type = "button";
   plan.id = "rm-plan";
   plan.addEventListener("click", function () { planFuture(); });
-  head.append(titles, plan);
+  var acts = el("div", "page-head-acts");
+  acts.append(plan);
+  head.append(titles, acts);
   status = el("p", "rm-status");
   status.setAttribute("role", "status");
   empty = emptyState();

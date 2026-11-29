@@ -21,9 +21,7 @@ html.view-plugin .new-task-fab { display: none !important; }
 
 .plugin-page { padding-block: var(--space-6) var(--space-12); min-width: 0; overflow-wrap: anywhere; }
 .plugin-page[hidden] { display: none; }
-.plugin-page-title { margin: 0 0 var(--space-4); font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; max-width: 100%; color: var(--fg); }
-.plugin-page-title:focus { outline: none; }
-.plugin-page-title:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+/* The title: the shared page head (css/820-page-head.css). */
 .plugin-page-body { min-width: 0; }
 
 header.top .views a.plugin-nav { white-space: nowrap; }

@@ -148,7 +148,7 @@ def focus_desc():
 def words(m):
     sc, t = m["sprint_counts"], m["tasks"]
     pl = lambda n, one, many: "%d %s" % (n, one if n == 1 else many)  # noqa: E731
-    text = "%d of %s closed · %d of %s done" % (sc["closed"], pl(sc["total"], "sprint", "sprints"),
+    text = "%d of %s closed, %d of %s done" % (sc["closed"], pl(sc["total"], "sprint", "sprints"),
                                                t["done"], pl(t["total"], "task", "tasks"))
     pct = "%d%%" % round(100.0 * t["done"] / t["total"] + 1e-9) if t["total"] else "no tasks"
     return text, pct
@@ -501,7 +501,7 @@ class MilestonesOnTheBoard(Base):
                   const b = l.querySelector('[role=progressbar]'); const r = l.getBoundingClientRect();
                   return {text: l.innerText.replace(/\\s+/g, ' ').trim(), href: a && a.getAttribute('href'),
                           bar: b && b.getAttribute('aria-valuetext'), right: r.right, w: innerWidth, h: r.height}; })()""")
-                want = "Milestone %s · %s %s" % (qa.MILESTONE, text, pct)
+                want = "Milestone %s, %s, %s" % (qa.MILESTONE, text, pct)  # pass 2: gaps read as ", "
                 probs = qa.layout_problems(H.layout(), width)
                 if f["text"] != want:
                     probs.append("text %r != %r" % (f["text"], want))
@@ -561,7 +561,7 @@ class SprintUpdates(Base):
         H.click(".su-submit")
         wait_until(lambda: "QA: the pages slipped." in (H.text("#sprint-update-open") or ""), what="posted")
         line = H.text("#sprint-update-open").replace("\n", " | ")
-        self.assertTrue(line.startswith("Off track | QA: the pages slipped. | You · "), line)
+        self.assertTrue(line.startswith("Off track | QA: the pages slipped. | You, "), line)
         self.assertIn("Sprint update: Off track. QA: the pages slipped.", H.attr("#sprint-update-open", "aria-label"))
         self.assertEqual(H.text("#announcer"), "Update posted: Off track")
         first = H.js("document.querySelector('#su-pop .su-item .su-body').textContent")

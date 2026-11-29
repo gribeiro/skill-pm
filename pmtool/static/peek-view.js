@@ -3,6 +3,7 @@
 // (002-chips.css) and css/520-peek.css's layout.
 import { ALL, el, state } from "/core.js";
 import { labelChips } from "/labels.js";
+import { metaGap } from "/meta-line.js";
 
 var TONE = { backlog: "neutral", in_progress: "progress", review: "you", blocked: "danger", done: "accent" };
 
@@ -25,7 +26,9 @@ export function buildPeek(m, t) {
   if (m.priority) head.append(el("span", "pri " + m.priority, m.priority));
   head.append(el("b", "peek-title", m.title));
   out.push(head);
-  out.push(el("div", "peek-slug", m.slug + (state.project === ALL && m.project ? " · " + m.project : "")));
+  var slug = el("div", "peek-slug", m.slug);
+  if (state.project === ALL && m.project) slug.append(metaGap(), m.project);
+  out.push(slug);
 
   var facts = el("div", "peek-facts");
   facts.append(statusBadge(m.status, m.statusLabel));
@@ -65,13 +68,13 @@ export function buildPeek(m, t) {
     st.dataset.tone = r.open ? "accent" : r.failed ? "danger" : "neutral";
     if (r.open) st.dataset.live = "";
     run.append("Run " + r.run + " ", st);
-    if (r.model) run.append(" · " + r.model);
+    if (r.model) run.append(metaGap(), r.model);
     if (r.elapsed && r.open && r.started) { // runs.js's tickRuns() moves it
       var t0 = el("span", null, r.elapsed);
       t0.dataset.since = r.started;
-      run.append(" · ", t0);
-    } else if (r.elapsed) run.append(" · " + r.elapsed);
-    if (r.verdict) run.append(" · verdict " + r.verdict);
+      run.append(metaGap(), t0);
+    } else if (r.elapsed) run.append(metaGap(), r.elapsed);
+    if (r.verdict) run.append(metaGap(), "verdict " + r.verdict);
     row(dl, "Latest run", run);
   } else if (m.loading) row(dl, "Latest run", el("span", "peek-muted", "Loading…"));
   if (m.comment) {
@@ -83,7 +86,7 @@ export function buildPeek(m, t) {
 
   var hint = el("div", "peek-hint");
   hint.append(el("kbd", null, "Enter"), " to open");
-  if (m.pinned) hint.append(" · ", el("kbd", null, "I"), " or ", el("kbd", null, "Esc"), " to close");
+  if (m.pinned) hint.append(", ", el("kbd", null, "I"), " or ", el("kbd", null, "Esc"), " to close");
   out.push(hint);
   return out;
 }

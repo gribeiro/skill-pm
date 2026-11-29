@@ -47,10 +47,7 @@ html.view-triage .new-task-fab { display: none !important; }
 
 /* The page */
 .triage-view { padding-block: var(--space-6) var(--space-12); max-width: 1180px; }
-.triage-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; }
-.triage-head h2:focus { outline: none; }
-.triage-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.triage-head p { margin: var(--space-1) 0 var(--space-4); max-width: 72ch; }
+/* The head: css/820-page-head.css. */
 .triage-filters { display: inline-flex; flex-wrap: wrap; gap: var(--space-0); max-width: 100%; margin-bottom: var(--space-3); padding: 1px; border: var(--border-width) solid var(--line); border-radius: var(--radius); }
 .triage-filters .chip { min-height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-sm); font-size: var(--text-sm); }
 .triage-filters .chip[aria-pressed="true"] { border-color: transparent; }

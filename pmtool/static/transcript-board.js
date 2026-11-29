@@ -182,8 +182,8 @@ function fillSheet(t, d) {
     parts.push(el("p", "muted small", "No transcript recorded. The PM records one with pm run attach " + t.slug + " --transcript PATH."));
   } else {
     var head = el("p", "tx-sheet-head");
-    head.append(el("strong", null, "Run " + r.run), " · " + (r.open ? "Live" : "Finished"));
-    if (d.counts) head.append(" · " + countsText(d.counts));
+    head.append(el("strong", null, "Run " + r.run), ", " + (r.open ? "Live" : "Finished"));
+    if (d.counts) head.append(", " + countsText(d.counts));
     parts.push(head);
     if (d.state === "missing") parts.push(el("p", "tx-msg", d.message + "."));
     else if ((d.items || []).length) {

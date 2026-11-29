@@ -32,21 +32,22 @@ var wasOn = false, captured = null, showingSnoozed = false, selIndex = 0, wasFoc
 function build() {
   rows = createRows({ open: open, toggleRead: toggleRead, menu: openMenu, member: openMember,
                       unsnooze: function (i) { snooze(i, { until: null }); announce("Back in the inbox"); } });
-  view = el("section", "inbox-view");
+  view = el("section", "inbox-view page");
   view.id = "inbox-view";
   view.setAttribute("aria-labelledby", "inbox-title");
   view.hidden = true;
-  var head = el("div", "inbox-head"), h = el("h2", null, "Inbox");
+  var head = el("div", "inbox-head page-head"), h = el("h2", null, "Inbox");
   h.id = "inbox-title";
   h.tabIndex = -1;
-  sub = el("p", "muted small inbox-sub");
-  var all = el("button", "inbox-all", "Mark all read");
+  sub = el("p", "inbox-sub page-head-sub");
+  var all = el("button", "inbox-all", "Mark all read"), acts = el("div", "page-head-acts");
   all.type = "button";
   all.setAttribute("aria-keyshortcuts", "Shift+E");
   all.addEventListener("click", function () { readAll(); });
-  var titles = el("div", "inbox-titles");
+  var titles = el("div", "inbox-titles page-head-titles");
   titles.append(h, sub);
-  head.append(titles, all);
+  acts.append(all);
+  head.append(titles, acts);
   calm = el("p", "inbox-calm", "Nothing is waiting on you.");
   calm.hidden = true;
   view.append(head, calm);
@@ -214,7 +215,7 @@ function paint() {
   empty.hidden = !d.error;
   empty.textContent = d.error ? "Couldn't load the inbox: " + d.error : "";
   var parts = (d.waiting ? [d.waiting + " waiting on you"] : []).concat(unread ? [unread + " unread"] : []);
-  sub.textContent = loading ? "Loading…" : parts.join(" · ") || "All read";
+  sub.textContent = loading ? "Loading…" : parts.join(", ") || "All read";
   view.querySelector(".inbox-all").disabled = !canReadAll();
   rove();
 }

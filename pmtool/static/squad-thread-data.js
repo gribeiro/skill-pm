@@ -106,6 +106,10 @@ export function leadOf(d, name) {
 }
 
 var WAKE_MS = 90000, woke = {};
+// Why a wake failed for good (squad_reach.py notices()' cause).
+var CAUSE = { folder_gone: "the folder its last run worked in is gone",
+              folder_unknown: "pm has no record of the folder its last run worked in",
+              folder: "its last run's folder can't be used" };
 
 // A write you made: the POST's `lead` says what it did for the lead.
 export function noteWrite(project, name, lead, thread) {
@@ -135,9 +139,15 @@ export function deliveryTexts(d, name, now) {
   } else if (lead.state === "unreachable") {
     out.head = "Can't be reached";
     out.alert = true;
-    // Why is in the thread's notice, in its place.
-    out.detail = "The lead could not be woken, so nobody has read your messages yet. Your next message tries again, " +
-      "or run pm squad wake " + name + ".";
+    // Why is in the thread's notice, in its place; when another message
+    // can't help (the lead's folder is gone), this line says so, from the
+    // newest failed wake's cause.
+    var failed = (t.notices || []).filter(function (n) { return n.kind === "wake_failed"; });
+    var cause = failed.length ? failed[failed.length - 1].cause : null;
+    out.detail = cause ? "The lead could not be woken, so nobody has read your messages yet: " + CAUSE[cause] +
+                         ". Another message won't wake it; the notice below says how to start a new lead."
+      : "The lead could not be woken, so nobody has read your messages yet. Your next message tries again, " +
+        "or run pm squad wake " + name + ".";
   }
   var mark = (t.reads && t.reads.lead) || 0;
   var sent = t.messages.filter(function (m) { return m.author !== "lead"; });

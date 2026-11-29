@@ -47,15 +47,15 @@ function savePrefs() { setPref(PREF, { range: prefs.range, by: prefs.by }); }
 // ------------------------------------------------------------ the page frame
 
 function build() {
-  view = el("section", "insights-view");
+  view = el("section", "insights-view page");
   view.id = "insights-view";
   view.setAttribute("aria-labelledby", "insights-title");
   view.hidden = true;
-  head = el("div", "ins-head");
-  var titles = el("div", "ins-titles"), h = el("h2", null, "Insights");
+  head = el("div", "ins-head page-head");
+  var titles = el("div", "ins-titles page-head-titles"), h = el("h2", null, "Insights");
   h.id = "insights-title";
   h.tabIndex = -1;
-  sub = el("p", "muted small ins-sub");
+  sub = el("p", "ins-sub page-head-sub");
   titles.append(h, sub);
   rangeBar = el("div", "segmented ins-range");
   rangeBar.setAttribute("role", "group");
@@ -68,7 +68,9 @@ function build() {
     b.addEventListener("click", function () { setRange(r[0]); });
     rangeBar.append(b);
   });
-  head.append(titles, rangeBar);
+  var acts = el("div", "page-head-acts");
+  acts.append(rangeBar);
+  head.append(titles, acts);
   status = el("p", "ins-status");
   status.setAttribute("role", "status");
   kpiBox = el("div", "ins-kpi-box");
@@ -198,7 +200,7 @@ function paint() {
     status.textContent = failed ? "Couldn't load insights: " + failed : "Loading…";
     if (!data || data.project !== state.project) {
       drawn = null;
-      sub.textContent = state.project;
+      sub.textContent = "";
       kpiBox.replaceChildren();
       grid.replaceChildren();
     }
@@ -206,7 +208,7 @@ function paint() {
   }
   if (drawn === dataKey + JSON.stringify(data)) return;
   drawn = dataKey + JSON.stringify(data);
-  sub.textContent = data.project + " · " + scopeText(data);
+  sub.textContent = scopeText(data);
   status.textContent = data.sprints.length ? "" : "No closed sprints yet: Insights fill in once a sprint is closed.";
   kpiBox.replaceChildren(data.sprints.length ? kpis(data) : "");
   var focusedChart = document.activeElement && document.activeElement.closest &&

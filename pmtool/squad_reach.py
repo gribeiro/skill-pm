@@ -157,6 +157,10 @@ def notices(conn, project, sq, events=None):
         out.append({"id": e["id"], "after": d.get("after", 0),
                     "kind": "woken" if d.get("ok") else "wake_failed",
                     "text": notice_text(d),
+                    # Why another message won't help (the board's top line
+                    # words it, squad-thread-data.js): folder_gone,
+                    # folder_unknown, or folder (an older event with a fix).
+                    "cause": d.get("cause") or ("folder" if d.get("fix") else None),
                     "messages": [d.get("first"), d.get("upto")],
                     "created": e["ts"]})
     return out
@@ -652,7 +656,7 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
         return done(why)
     gone = _folder_gone(st, name)
     if gone:
-        _log_failed(ctx, sq, by, first, upto, gone[0], fix=gone[1])
+        _log_failed(ctx, sq, by, first, upto, gone[0], fix=gone[1], cause=gone[2])
         return done(gone[0])
     try:
         sr._refuse_if_running(ctx, sq)
@@ -696,7 +700,7 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
 
 
 def _folder_gone(st, name):
-    """``(why, fix)`` when the folder the lead's last run worked in is
+    """``(why, fix, cause)`` when the folder the lead's last run worked in is
     gone (a removed worktree) or was never recorded: ``claude --resume``
     finds a session only from its own folder, and the lead must not carry
     on in another checkout. None when it is there."""
@@ -714,15 +718,17 @@ def _folder_gone(st, name):
            "lead with them in its first prompt%s" % (
                name, " (or recreate that folder and run pm squad wake %s)"
                % name if cwd else ""))
-    return why, fix
+    return why, fix, "folder_gone" if cwd else "folder_unknown"
 
 
-def _log_failed(ctx, sq, by, first, upto, why, fix=None):
+def _log_failed(ctx, sq, by, first, upto, why, fix=None, cause=None):
     data = {"squad": sq["name"], "squad_id": sq["id"], "ok": False,
             "by": by, "first": first, "upto": upto, "why": why,
             "after": _last_message_id(ctx.conn, sq)}
     if fix:
         data["fix"] = fix
+    if cause:
+        data["cause"] = cause
     db.log_event(ctx.conn, ctx.project, WAKE_KIND, None, data)
 
 

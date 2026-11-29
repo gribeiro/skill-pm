@@ -12,6 +12,7 @@
 // check_label, outcome_label, status_word), as pm kb show says them. A
 // helper module (no mount).
 import { $, el, findTask, ui } from "/core.js";
+import { metaGap } from "/meta-line.js";
 import { openTranscript } from "/transcript.js";
 import { textBlock } from "./kb-text.js";
 import { button, stamp } from "./kb-list.js";
@@ -42,7 +43,8 @@ export function who(p) {
   return (AUTHOR[p.author] || p.author || "someone") + (HOST[p.host] ? " " + HOST[p.host] : "");
 }
 
-function sep(line) { if (line.childNodes.length) line.append(el("span", "kb-dot", " · ")); }
+// The gap between two facts, read as ", " (meta-line.js).
+function sep(line) { if (line.childNodes.length) line.append(metaGap()); }
 
 // The task, run, model, commit and date of `p`, appended to `line`.
 export function provBits(line, p, ctx, transcripts) {

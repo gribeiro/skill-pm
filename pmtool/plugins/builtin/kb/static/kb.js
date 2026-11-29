@@ -21,7 +21,7 @@
 import { ALL, el, state } from "/core.js";
 import { entryUrl, knowledgeKey, openUrl } from "/kb-events.js";
 import { pageView, routeUrl } from "/route.js";
-import { renderList } from "./kb-list.js";
+import { headSub, renderList } from "./kb-list.js";
 import { renderEntry } from "./kb-entry.js";
 import { renderSheet, sheetEvents } from "./kb-sheet.js";
 
@@ -133,6 +133,7 @@ function show(force, first) {
   if (!force && key === page.key) return;
   var moved = page.key !== null && key !== page.key;
   page.key = key;
+  headSub(page.box, "");
   if (!project || !enabledFor(project)) { page.view = null; chooser(project); return; }
   var ctx = context(project);
   ctx.focus = moved || (first && !!h.entry);

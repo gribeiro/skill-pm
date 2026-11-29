@@ -38,9 +38,3 @@ header.top .views a.nav-nofit { display: none; }
   header.top .bar[data-room~="closed"] > #closed-wrap { display: none; }
 }
 
-/* /squads's summary wraps onto two lines inside the row: two lines fit the
-   controls' height, so the header keeps its height (it grew by 2 px in
-   Simple view at 1024 px). */
-@media (min-width: 641px) {
-  header.top .bar > .summary { line-height: min(calc(var(--leading-tight) * 1em), calc(var(--control-h) / 2)); }
-}

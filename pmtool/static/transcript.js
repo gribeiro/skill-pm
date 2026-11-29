@@ -202,10 +202,10 @@ function tick() {
   var text, st;
   if (r.open) {
     var secs = (Date.now() - Date.parse(r.started)) / 1000;
-    text = "Live" + (isFinite(secs) ? " · " + duration(secs) : "");
+    text = "Live" + (isFinite(secs) ? ", " + duration(secs) : "");
     st = "live";
   } else {
-    text = "Finished" + (r.outcome ? " · " + r.outcome : "") + (d.state === "archived" ? " · saved copy" : "");
+    text = "Finished" + (r.outcome ? ", " + r.outcome : "") + (d.state === "archived" ? ", saved copy" : "");
     st = d.state === "missing" ? "missing" : "done";
   }
   if (N.state.textContent !== text) N.state.textContent = text;

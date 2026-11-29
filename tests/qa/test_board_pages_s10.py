@@ -419,7 +419,11 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
             h.key("k", "ctrl")
             h.wait("document.getElementById('cmdk').open", what="cmdk")
             h.key("Escape")
-            h.click('[data-theme-choice="system"], #theme-toggle')
+            # The mode, where it always is: Settings > Board (the header's
+            # switch gives way on a crowded row, nav-room.js "mode").
+            h.goto("/settings/board", "1440", "light")
+            h.wait("!!document.querySelector('[data-theme-choice=\"system\"]')", what="mode switch")
+            h.click('[data-theme-choice="system"]')
             h.close_dialogs()
             rep, bad = self.storage_calls(h)
             report[name] = rep["keys"]

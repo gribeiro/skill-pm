@@ -387,8 +387,7 @@ bottom centre (full width less 32 px on phones), one action button in
 one signal plus text: a 3 px `--danger` left rule and the "alert" flag, not
 also a fill.
 
-**Header.** One row at 1024 px and up: mark, views, (on /squads the
-summary line), pickers, Needs you, the quiet page buttons (Inbox, Triage,
+**Header.** One row at 1024 px and up: mark, views, pickers, Needs you, the quiet page buttons (Inbox, Triage,
 Requests, Activity, Settings, command), live, mode. Views and the mode
 switch are segmented quiet buttons; the current view takes
 `--accent-soft`. Controls share one height (`--control-h`). Room is made
@@ -397,9 +396,9 @@ and the Requests, Triage and Inbox words go (all three words or none);
 below 1280 px the Project label, "Show ", the live word, the command button and the mode switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
-1599 px "Show closed" is "closed"; the /squads summary wraps onto two
-lines inside the row (two lines fit the controls' height, so the header
-keeps its height). A new header item must fit 1024 px on `/` with the needs, inbox and triage
+1599 px "Show closed" is "closed". (The /squads summary was a header
+item until the page heads pass; it is the Squads page head's sentence
+now.) A new header item must fit 1024 px on `/` with the needs, inbox and triage
 counts showing; measure, do not guess. Inbox (a tray with an arrow in),
 Triage (a check and a cross beside two lines) and Requests (a speech
 bubble with three dots) draw their icons from `header-icons.js`: one
@@ -474,7 +473,7 @@ icon and count, then the mode switch (last in the row), then the Inbox,
 Triage and Requests words (all three), then Activity as its icon, then Show
 closed (Settings > Board has it), and last the pickers narrowing to their 4.5rem floor. With
 the steps taken, nothing overflows, the row keeps its height and 16 px stay
-free (or the /squads summary keeps to two lines). This is measured after
+free. This is measured after
 every render, resize and header change. Only when every step is taken is a
 link hidden, and then the command menu's "Go to TITLE" leads to its page.
 From 641 to 1023 px no step is taken, because the fold is the overflow.
@@ -579,6 +578,34 @@ exception (pass 2): a project with no tasks shows, where the lanes start,
 a `--lane` panel with the backlog's pipeline edge, "No tasks yet", one
 sentence and the Ask the PM (primary) and New task buttons
 (`board-invite.js`).
+
+**Page heads (pass 2, A7).** Every page that is not the board (Inbox,
+Triage, Insights, Knowledge, Settings, Roadmap, Squads, a plugin's page)
+opens with one head, `css/820-page-head.css`: `--space-6` between the
+header and the title (`main .wrap > .page`), the title (`--text-2xl`
+semibold, `--tracking-tight`), one plain sentence under it
+(`.page-head-sub`, `--text-sm` `--muted`; counts read as a sentence: "2
+squads, 20 open, 40 done"), the page's actions on the right
+(`.page-head-acts`, wrapping under the title on a phone), and `--space-4`
+to what follows. Markup: `.page-head > .page-head-titles > h2 +
+p.page-head-sub`, then `.page-head-acts`; the page's section carries
+`.page`. A plugin's page gets the head from `board.page()` and may put its
+sentence in `.page-head-titles` (the Knowledge base does). A squad's board
+uses the same rule on its crumb: the squad's name is the title, the way
+back and its status beside it, Messages on the right, the squad's goal
+as the sentence. A page never restates the head's look.
+
+**Meta lines (pass 2, A4).** Facts about a thing sit side by side with a
+`--space-3` gap, never joined with " · " (document titles keep the dot:
+the browser tab's convention). In a flex row the line is a `.meta-line`
+(`002-chips.css`); in text flow the gap is a `.meta-gap`. Either way a
+", " sits between two facts, visually hidden (`.sr-only`) or sized to 0,
+so screen readers, a control's accessible name and `textContent` read
+"12 waiting on you, 3 unread", not "12 waiting on you3 unread":
+`meta-line.js` (`metaLine`, `fillMeta`, `metaSep`, `metaGap`; `fillMeta`
+leaves the line alone while its facts are unchanged, so polls do not
+rebuild it). Where the facts read as a sentence (a status, a hint, a
+count list) they are joined with ", " in plain sight instead.
 
 **Floating toolbar** (the bulk-edit selection bar). The toast's look
 (`--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`), bottom

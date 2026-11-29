@@ -242,7 +242,7 @@ class TestCmdkFunctions(unittest.TestCase):
     def test_task_row_shows_slug_and_lane(self):
         r = self.out["taskRow"]
         self.assertEqual(r["label"], "Add login")
-        self.assertEqual(r["hint"], "api-auth · In progress")
+        self.assertEqual(r["hint"], "api-auth, In progress")  # pass 2: no " · " in page text
         self.assertEqual(r["group"], "Open task")
 
 

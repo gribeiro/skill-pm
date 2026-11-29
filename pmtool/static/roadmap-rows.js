@@ -15,6 +15,7 @@ import { sprintButton } from "/request-goal.js";
 import { since, waitLines } from "/request-wait.js";
 import { sprintLabel } from "/sprint-label.js";
 import { who } from "/roadmap-data.js";
+import { fillMeta } from "/meta-line.js";
 
 export function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
 export function tone(n, t) { n.dataset.tone = t; return n; }
@@ -49,7 +50,7 @@ export function foot(it, extra, acts, settled) {
     bits.push("Proposed by " + who(it.proposed_by, true));
     if (it.edited_by && it.edited_by !== it.proposed_by) bits.push("edited by " + who(it.edited_by, true));
   }
-  bits.forEach(function (b) { line.append(el("span", null, b)); });
+  fillMeta(line, bits);
   f.append(line, acts);
   return f;
 }

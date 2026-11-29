@@ -52,10 +52,10 @@ export function passes(e, f) {
   return q.split(/\s+/).every(function (w) { return h.indexOf(w) >= 0; });
 }
 
-// One line for a tool call: "Bash · scripts/check.sh".
+// One line for a tool call: "Bash: scripts/check.sh".
 export function toolLine(it) {
   var t = it.tool || {};
-  return (t.name || "Tool") + (t.summary ? " · " + t.summary : "");
+  return (t.name || "Tool") + (t.summary ? ": " + t.summary : "");
 }
 
 export function shortText(s, n) {
@@ -71,7 +71,7 @@ export function clock(iso) {
 
 export function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
 
-// "12 messages · 40 tool calls · 1 error", plus " · 3 output blocks" when
+// "12 messages, 40 tool calls, 1 error", plus ", 3 output blocks" when
 // there are some; a plain log (output only) says just that.
 export function countsText(c) {
   if (!c) return "";
@@ -81,7 +81,7 @@ export function countsText(c) {
                plural(c.errors || 0, "error", "errors"));
   } else if (c.errors) parts.push(plural(c.errors, "error", "errors"));
   if (out) parts.push(plural(out, "output block", "output blocks"));
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 // An output block's first lines when it is long, else null.

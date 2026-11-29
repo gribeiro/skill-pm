@@ -70,7 +70,7 @@ function fallback(kind, d) {
   if (!keys.length) return [kind || "event"];
   return [(kind || "event") + ": " + keys.map(function (k) {
     return k + ": " + plain(d[k]);
-  }).join(" · ")];
+  }).join("; ")];
 }
 
 // The sentence as parts: strings, and {title} where the task's title goes.
