@@ -154,8 +154,6 @@ function flushDone() {
 // toggle). hide: true on /squads, an unknown squad, or with no projects.
 export function renderSprint(tasks, hide) {
   var strip = $("sprint-strip");
-  // The header's mono summary is only used by /squads (squads.js) now.
-  $("summary").hidden = state.view !== "squads";
   var sc = hide ? null : scope();
   strip.hidden = !sc;
   if (!sc) return;
@@ -185,15 +183,29 @@ export function renderSprint(tasks, hide) {
   if (ui.renderSprintPlugins) ui.renderSprintPlugins(sc.sprint, inSquad);
 }
 
+// A segment's words, written inside it where they fit (020-sprint.css
+// hides the name, then the figure, in a narrow segment). The bar is one
+// image named by its aria-label, so these are for the eye only.
+function segLabel(n, name) {
+  var s = el("span", "seg-label");
+  s.append(el("b", null, n), el("span", "seg-name", " " + name));
+  return s;
+}
+
+var barSig = null;
 function renderBar(c) {
   var bar = $("sprint-bar"), legend = $("sprint-legend");
   var segs = [], items = [];
+  var sig = JSON.stringify(SEGMENTS.map(function (k) { return c[k]; }).concat([c.total]));
   SEGMENTS.forEach(function (k) {
     var n = c[k];
-    if (k !== "backlog" && k !== "carried" && n) {
+    // The backlog is the track's own colour, and also a segment, so its
+    // count can sit in it; carried-over tasks are the rest of the track.
+    if (k !== "carried" && n) {
       var s = el("span", "seg " + k);
       s.style.width = (100 * n / c.total) + "%";
       s.title = n + " " + LABEL[k];
+      s.append(segLabel(n, LABEL[k]));
       segs.push(s);
     }
     if (!n && k !== "done") return;
@@ -201,6 +213,9 @@ function renderBar(c) {
     li.append(el("span", "swatch"), el("b", null, n), document.createTextNode(" " + LABEL[k]));
     items.push(li);
   });
+  // Rebuilt only when a count changed, so a poll leaves the band alone.
+  if (sig === barSig && bar.childNodes.length === segs.length) return;
+  barSig = sig;
   bar.replaceChildren.apply(bar, segs);
   bar.setAttribute("aria-label", c.total ? items.map(function (li) { return li.textContent; })
     .join(", ") + ", of " + c.total + " tasks" : "No tasks");
@@ -232,7 +247,10 @@ function renderStats(sc, inSquad) {
     stat("rework", pct(t.rework_rate), t.rework_rate,
          t.done ? "(" + t.reworked + " of " + t.done + " done)" : ""));
   if (inSquad) list.append(stat("done", t.done + "/" + t.total, t.done + "/" + t.total));
-  var h = el("h3", null, label);
+  // The facts speak for themselves (pass-2.md, copy sheet): the label
+  // names the section for screen readers, and shows only on a squad's
+  // board, where "whole sprint, all squads" is news.
+  var h = el("h3", inSquad ? null : "sr-only", label);
   h.id = "sprint-stats-title";
   box.setAttribute("aria-labelledby", h.id);
   box.replaceChildren(h, list);
@@ -257,4 +275,18 @@ function renderRetro(s) {
   box.replaceChildren(h, list);
 }
 
-feature({ name: "sprint", order: 55, ui: { renderSprint: renderSprint } });
+// The strip sticks under the header with only its band showing while the
+// lanes scroll (020-sprint.css): its sticky offset needs its own height.
+function bindStick() {
+  var strip = $("sprint-strip");
+  if (!strip || !window.ResizeObserver) return;
+  var last = -1;
+  new ResizeObserver(function () {
+    var h = strip.offsetHeight;
+    if (h === last) return;
+    last = h;
+    strip.style.setProperty("--strip-h", h + "px");
+  }).observe(strip);
+}
+
+feature({ name: "sprint", order: 55, bind: bindStick, ui: { renderSprint: renderSprint } });

@@ -85,7 +85,8 @@ class TestBurnupStatic(ServerTestCase):
         # The fold toggle is a real button that says what it controls.
         b = re.search(rb'<button[^>]*\bid="burnup-toggle"[^>]*>', html)
         self.assertIsNotNone(b)
-        self.assertIn(b'aria-expanded="true"', b.group(0))
+        # Folded until opened (pass-2.md section 7).
+        self.assertIn(b'aria-expanded="false"', b.group(0))
         self.assertIn(b'aria-controls="burnup-body"', b.group(0))
 
     def test_module_exports_and_wiring(self):
@@ -101,8 +102,9 @@ class TestBurnupStatic(ServerTestCase):
         # rows' height and stretched the page (board-main-scroll-empty-space).
         self.assertIn(b'var box = el("div", "sr-only"), t = el("table");', js)
         self.assertNotIn(b'el("table", "sr-only")', js)
-        # The fold choice is a pref (prefs.js), the same in every browser.
-        self.assertIn(b'getPref(PREF_KEY, true) !== false', js)
+        # The fold choice is a pref (prefs.js), the same in every browser;
+        # folded until the user opens it (pass-2.md section 7).
+        self.assertIn(b'getPref(PREF_KEY, false) === true', js)
         self.assertIn(b"setPref(PREF_KEY, open)", js)
         self.assertNotIn(b"localStorage", js)
         # The legend tells the lines apart by dash, not only by colour.

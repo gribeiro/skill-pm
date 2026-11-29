@@ -31,7 +31,6 @@ header.top { position: sticky; top: 0; z-index: var(--z-sticky); background: var
 .bar { padding-block: var(--space-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 h1 { font-size: var(--text-2xl); font-weight: var(--weight-bold); margin: 0; letter-spacing: var(--tracking-tight); }
 header.top h1 { display: flex; font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); flex: none; }
-.summary { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .spacer { flex: 1; }
 label.filter { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); }
 label.filter select { max-width: 46vw; }
@@ -107,10 +106,6 @@ header.top .bar .settings-open[aria-current="page"] { background: var(--accent-s
   label.closed-filter { min-height: var(--control-h); padding-inline: var(--space-1); font-size: var(--text-sm); }
   .live { min-height: var(--control-h); padding-inline: var(--space-1); }
   .theme-switch { margin-left: var(--space-1); }
-  /* /squads: its summary line shares the row. It takes the free space and
-     wraps onto two short lines there, rather than push the row onto two. */
-  .bar > .summary { flex: 1 1 10rem; min-width: 0; line-height: var(--leading-tight); text-wrap: balance; }
-  .bar:has(> .summary:not([hidden])) > .spacer { display: none; }
 }
 /* Below 1440 px: the mark without the wordmark (290-servicepm-logo.css) and
    the Requests icon and count without the word (the name stays). */

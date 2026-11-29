@@ -178,9 +178,9 @@ export function runChips(t) {
   var chips = [];
   if (i.open) {
     // One inline box inside the flex chip, so the space before "12m" stays.
-    var c = el("span", "run-chip running"), text = el("span", null, "running · run " + i.run);
+    var c = el("span", "run-chip running"), text = el("span", null, "running, run " + i.run);
     if (i.started) {
-      text.append(" · ", since(i.started));
+      text.append(", ", since(i.started));
       c.title = "Run " + i.run + " started " + when(i.started);
     }
     c.append(text);

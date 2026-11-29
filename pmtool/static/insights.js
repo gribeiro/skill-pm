@@ -1,10 +1,10 @@
 // PM local board: the Insights page (/insights): how the work is going over
 // closed sprints, from GET /api/insights (pmtool/insights.py, the same
 // numbers as `pm stats --by X --json`). This module:
-//   - registers the page (pageRoute) and its ways in: an "Insights" link in
-//     the header's views after Board and Squads (only where the header has
-//     room for it: 1600 px and up, 1700 on touch screens, and on /insights
-//     itself), "Compare sprints in Insights" under the sprint strip's stats,
+//   - registers the page (pageRoute) and its ways in: an "Insights" link
+//     last in the header's views (after the plugins' links; it follows the
+//     rule for view links, nav-room.js, and gives way first),
+//     "Compare sprints in Insights" under the sprint strip's stats,
 //     G then N, and a "Go to Insights" command-menu entry;
 //   - picks the sprints: the last 3, the last 6 or all closed sprints (closed
 //     ones whatever the board's Show closed choice: an open sprint's numbers
@@ -47,15 +47,15 @@ function savePrefs() { setPref(PREF, { range: prefs.range, by: prefs.by }); }
 // ------------------------------------------------------------ the page frame
 
 function build() {
-  view = el("section", "insights-view");
+  view = el("section", "insights-view page");
   view.id = "insights-view";
   view.setAttribute("aria-labelledby", "insights-title");
   view.hidden = true;
-  head = el("div", "ins-head");
-  var titles = el("div", "ins-titles"), h = el("h2", null, "Insights");
+  head = el("div", "ins-head page-head");
+  var titles = el("div", "ins-titles page-head-titles"), h = el("h2", null, "Insights");
   h.id = "insights-title";
   h.tabIndex = -1;
-  sub = el("p", "muted small ins-sub");
+  sub = el("p", "ins-sub page-head-sub");
   titles.append(h, sub);
   rangeBar = el("div", "segmented ins-range");
   rangeBar.setAttribute("role", "group");
@@ -68,7 +68,9 @@ function build() {
     b.addEventListener("click", function () { setRange(r[0]); });
     rangeBar.append(b);
   });
-  head.append(titles, rangeBar);
+  var acts = el("div", "page-head-acts");
+  acts.append(rangeBar);
+  head.append(titles, acts);
   status = el("p", "ins-status");
   status.setAttribute("role", "status");
   kpiBox = el("div", "ins-kpi-box");
@@ -83,6 +85,10 @@ function build() {
   link.id = "nav-insights";
   link.dataset.route = "";
   link.title = "Insights (G then N)";
+  // The header's rule for view links (nav-room.js); "end": it stays last in
+  // the views (plugin-pages.js adds links before it), so when it gives way
+  // no other link moves.
+  link.dataset.navFit = "end";
   link.setAttribute("aria-current", "false");
   var nav = document.querySelector("header.top nav.views");
   if (nav) nav.append(link);
@@ -94,9 +100,8 @@ function build() {
   phoneLink.append(chartIcon(), el("span", null, "Insights"));
   var gear = $("settings-open"), bar = document.querySelector("header.top .bar");
   if (gear) gear.before(phoneLink); else if (bar) bar.append(phoneLink);
-  // The header has room for the link only where the pickers are folded and
-  // on wide screens (540-insights.css);
-  // the sprint strip's stats always lead here too.
+  // The sprint strip's stats always lead here too (also where the header's
+  // link gives way).
   factsLink = el("a", "ins-facts-link", "Compare sprints in Insights");
   factsLink.href = "/insights";
   factsLink.dataset.route = "";
@@ -195,7 +200,7 @@ function paint() {
     status.textContent = failed ? "Couldn't load insights: " + failed : "Loading…";
     if (!data || data.project !== state.project) {
       drawn = null;
-      sub.textContent = state.project;
+      sub.textContent = "";
       kpiBox.replaceChildren();
       grid.replaceChildren();
     }
@@ -203,7 +208,7 @@ function paint() {
   }
   if (drawn === dataKey + JSON.stringify(data)) return;
   drawn = dataKey + JSON.stringify(data);
-  sub.textContent = data.project + " · " + scopeText(data);
+  sub.textContent = scopeText(data);
   status.textContent = data.sprints.length ? "" : "No closed sprints yet: Insights fill in once a sprint is closed.";
   kpiBox.replaceChildren(data.sprints.length ? kpis(data) : "");
   var focusedChart = document.activeElement && document.activeElement.closest &&

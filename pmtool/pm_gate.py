@@ -7,8 +7,8 @@ whatever builds the parser) to a rule: who besides the PM session may run
 it. :func:`check` also records the host session's heartbeat
 (:func:`pmtool.hosts.touch`) and prints a demotion notice the session
 hasn't seen. It never refuses the user (no agent marker), and with hosts
-off (:func:`pmtool.hosts.active`: a test or temp database) it does
-nothing at all.
+off (:func:`pmtool.hosts.active`: a test or temp database; never pm's real
+one, whatever ``PM_HOSTS`` says) it does nothing at all.
 
 ``--force-pm`` (:func:`take_force_flag`, stripped from argv before the
 parser sees it) lets a host session that is not the PM run a PM-only
@@ -48,11 +48,36 @@ PM_ONLY = {
     # Routing rules are project settings: the user or the PM.
     "pmtool.route_cli.cmd_route": (PM, "pm route rule add/update/remove/"
                                        "move", "rule_write"),
+    # Approved roadmap goals become sprints: the PM's (docs/roadmap.md).
+    "pmtool.roadmap_cli.cmd_planned": (PM, "pm roadmap planned", None),
+    "pmtool.roadmap_cli.cmd_ack": (PM, "pm roadmap ack", None),
 }
+
+# The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only
+# proposes: it may read the board and run ``pm roadmap`` (whose commands
+# check the rest: say, ask, item add|update; never approve or plan), and
+# nothing else, so it never creates sprints or tasks. Checked whether or
+# not hosts are on.
+OWNER_PREFIX = "pmtool.roadmap_cli."
+OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
+    "pmtool.milestone_cli.cmd_status",          # pm status
+    "pmtool.cli.cmd_orient", "pmtool.cli.cmd_next", "pmtool.cli.cmd_log",
+    "pmtool.cli.cmd_project_show", "pmtool.cli.cmd_project_list",
+    "pmtool.cli.cmd_task_list",
+    "pmtool.comment_cli.cmd_task_show",         # pm task show
+    "pmtool.milestone_cli.cmd_sprint_list",     # pm sprint list
+    "pmtool.sprint_update_cli.cmd_sprint_show",  # pm sprint show
+    "pmtool.milestone_cli.cmd_list", "pmtool.milestone_cli.cmd_show",
+    "pmtool.kb_cli.cmd_list", "pmtool.kb_cli.cmd_show",
+    "pmtool.kb_cli.cmd_search", "pmtool.kb_cli.cmd_brief",
+    "pmtool.hosts_cli.cmd_pm_status",
+)
 
 # Commands that never touch the database for the heartbeat: `pm home`
 # must run while a home migration is unfinished.
 NO_HEARTBEAT = ("pmtool.home_cli.",)
+# `pm pm claim`: its own answer replaces a pending demotion notice.
+CLAIM = "pmtool.hosts_cli.cmd_pm_claim"
 
 
 class Refused(ValueError):
@@ -117,8 +142,13 @@ def check(ctx, args, force=False, environ=None):
     actor = hosts.detect(environ)
     if actor["role"] == "user":
         return None  # the user is never recorded, never refused
+    if actor["role"] == "owner":
+        return _owner(args, rule)
     if not hosts.active(environ):
         return None
+    if hosts.ignored_off(environ):
+        hosts.warn("%s=0 is ignored: this is pm's real database, where the "
+                   "PM role is always enforced" % hosts.ENABLE_ENV)
     try:
         return _check(ctx, args, rule, actor, force)
     except Refused:
@@ -146,7 +176,10 @@ def _check(ctx, args, rule, actor, force):
         project = _project(ctx)
         if project:
             notice = hosts.touch(ctx.conn, project, actor)
-            if notice:
+            if notice and name != CLAIM:
+                # `pm pm claim` says itself where the session stands (won,
+                # or refused and why): a notice before it would contradict
+                # a claim it wins.
                 hosts.warn(hosts.fmt_notice(project, notice))
     if rule is None:
         return None
@@ -193,6 +226,25 @@ def _check(ctx, args, rule, actor, force):
         "logged)." % (command, project, reason, FORCE_FLAG))
 
 
+def _owner(args, rule):
+    """The product owner run: :data:`OWNER_READS` and ``pm roadmap``
+    (but not its PM-only ``planned``); anything else is refused."""
+    name = handler_name(getattr(args, "func", None))
+    if rule is not None:
+        raise Refused("`%s` is for the PM, and this is the product owner "
+                      "run: it proposes sprint goals (pm roadmap say, ask, "
+                      "item add, item update) and the user approves them"
+                      % rule[1])
+    if name.startswith(OWNER_PREFIX) or name in OWNER_READS:
+        return "owner"
+    raise Refused("the product owner run only proposes: it may read the "
+                  "board (pm status, pm task list|show, pm sprint "
+                  "list|show, pm kb search|show) and use pm roadmap say, "
+                  "ask, item add and item update. It never creates "
+                  "sprints or tasks: the PM does that once the user "
+                  "approves a goal")
+
+
 def _delegate(args, rule, command, actor):
     """A process pm started: a lead may run its squad's share, nobody
     else (no --force-pm: no user is there to allow it)."""
@@ -205,7 +257,8 @@ def _delegate(args, rule, command, actor):
             % (command, hosts.label(p["host"], p["session"]),
                hosts.PARENT_ENV))
     who = {"lead": "a squad lead", "worker": "a pm worker run",
-           "assistant": "the request assistant"}[actor["role"]]
+           "assistant": "the request assistant",
+           "owner": "the product owner run"}[actor["role"]]
     if actor["role"] == "lead":
         if rule == PM_OR_LEAD:
             return "lead"

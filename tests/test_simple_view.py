@@ -80,15 +80,19 @@ class TestModuleWiring(unittest.TestCase):
         self.assertIn("ui.simpleViewOn()", js)
         self.assertIn("ui.setSimpleView(on)", js)
         self.assertIn("ui: { simpleViewOn: simpleViewOn, setSimpleView: setSimpleView }", read(JS))
-        self.assertIn("theme.field, density.field, simple, closed, rail, optionBox);", js)
+        # Still right after density; the mode is first and the theme gallery
+        # last since design-settings-gallery.
+        self.assertIn("mode.field, density.field, simple, closed, rail, optionBox);", js)
 
     def test_shortcut_listed_and_reserved(self):
         html = read("shortcuts/231-simple-view.html")
         self.assertIn('<!-- section order="10" title="Anywhere" -->', html)
         self.assertIn("<dt><kbd>M</kbd></dt>", html)
         page = board_files.page()
-        # Right after the Display shortcuts in the dialog.
-        self.assertLess(page.index("Switch between the board and the list"), page.index("Simple view on or off"))
+        # Under Anywhere (it works on every view); the Display shortcuts are
+        # under "On the board" (header-and-shortcut-help-leftovers).
+        self.assertLess(page.index("Simple view on or off"), page.index("<h3>On the board</h3>"))
+        self.assertLess(page.index("<h3>On the board</h3>"), page.index("Switch between the board and the list"))
         from pmtool.plugins import keys
         plain = {x["key"]: x["where"] for x in keys.reserved_keys()["keys"]}
         self.assertEqual(plain.get("m"), ["Anywhere"])

@@ -492,9 +492,24 @@ def cmd_task_add(ctx, args):
                                  args.title, args.detail, args.priority,
                                  args.owner, f["labels"])
     # source "request:<id>": filed for a request (--request N, or by its
-    # assistant); pm request close N --sprint links those (request_goal)
+    # assistant); pm request close N --sprint links those (request_goal).
+    # source "roadmap:<id>": filed for an approved roadmap goal
+    # (--roadmap ID, pmtool.roadmap_handoff).
     from pmtool.request_goal import task_source
-    source = task_source(ctx.conn, ctx.project, args.request)
+    if args.roadmap is not None:
+        if args.request is not None:
+            raise ValueError("give --request or --roadmap, not both")
+        from pmtool import roadmap_handoff
+        source = roadmap_handoff.task_source(ctx.conn, ctx.project,
+                                             args.roadmap, sprint)
+    else:
+        source = task_source(ctx.conn, ctx.project, args.request)
+    # "insight": filed from an Insights finding (--insight ID); its own
+    # key, so the source above stays (pmtool/findings_followup.py).
+    extra = None
+    if args.insight is not None:
+        from pmtool import findings_followup
+        extra = {"insight": findings_followup.check_id(args.insight)}
     writer = text_mask.cli_writer()
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
@@ -502,7 +517,8 @@ def cmd_task_add(ctx, args):
                     squad=_squad_opt(args.squad), labels=f["labels"],
                     source=source, writer=writer,
                     model=args.model or f.get("model"),
-                    size=args.size or f.get("size"))
+                    size=args.size or f.get("size"),
+                    log_extra=extra)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -557,7 +573,11 @@ def cmd_task_show(ctx, args):
         t, db.get_project(ctx.conn, ctx.project),
         db.status_history(ctx.conn, task_ids=[t["id"]]).get(t["id"], []))
     out.update(arch)
+    from pmtool import roadmap_handoff
+    out["roadmap_item"] = roadmap_handoff.task_link(ctx.conn, ctx.project, t)
     text = fmt_task_full(t)
+    if out["roadmap_item"]:
+        text += "\n" + roadmap_handoff.fmt_link(out["roadmap_item"])
     if arch["archived"]:
         text += ("\n  archived: done %s, over %d days ago (hidden from pm "
                  "status and the board's Done lane; nothing is deleted)"
@@ -705,6 +725,12 @@ def register_task(sub):
     a.add_argument("--parent", metavar="SLUG", help="make it a sub-task")
     a.add_argument("--request", metavar="N", help="filed for request N (a "
                    "goal the PM plans: pm request close N --sprint links it)")
+    a.add_argument("--roadmap", metavar="ID", help="filed for approved "
+                   "roadmap goal ID (pm roadmap planned ID --sprint NAME "
+                   "then marks the goal planned)")
+    a.add_argument("--insight", metavar="ID", help="filed from Insights "
+                   "finding ID (as pm insights --json gives it); pm "
+                   "insights then shows the task under that finding")
     a.add_argument("--model", metavar="NAME",
                    help="run its worker on this registered model (overrides "
                         "the routing rules; see pm route)")
@@ -1248,8 +1274,12 @@ def cmd_status(ctx, args):
         lines.append(_fmt_requests_waiting(data["requests_waiting"]))
     if data["goals_to_plan"]:
         lines.append(_fmt_goals(data["goals_to_plan"]))
+    if data["roadmap_to_plan"]:
+        lines.append(_fmt_roadmap(data["roadmap_to_plan"]))
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
+    from pmtool import squad_reach  # the leads' questions: needs you
+    squad_reach.add_questions(ctx, data, data["exists"], lines)
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
     return data, "\n".join(lines)
@@ -1285,7 +1315,9 @@ def _add_requests_waiting(ctx, data, exists):
     """``requests_waiting`` (and its alias ``requests_waiting_on_pm``):
     requests from the board the PM hasn't replied to, whatever their
     status (pmtool.request_waiting); ``goals_to_plan``: goal requests not
-    planned into a sprint yet, acknowledged or not (pmtool.request_goal)."""
+    planned into a sprint yet, acknowledged or not (pmtool.request_goal);
+    ``roadmap_to_plan``: roadmap goals the user approved that the PM has
+    not planned yet, in order (pmtool.roadmap_handoff)."""
     w, fresh, goals = {"count": 0, "ids": [], "requests": []}, [], []
     if exists:
         from pmtool import assistant, request_waiting
@@ -1295,6 +1327,13 @@ def _add_requests_waiting(ctx, data, exists):
     data["requests_waiting"] = data["requests_waiting_on_pm"] = w
     data["from_user_unstarted"] = fresh
     data["goals_to_plan"] = goals
+    from pmtool import roadmap_handoff
+    roadmap_handoff.add_status(ctx.conn, ctx.project, data, exists)
+
+
+def _fmt_roadmap(items):
+    from pmtool import roadmap_handoff
+    return roadmap_handoff.fmt_line(items)
 
 
 def _fmt_goals(goals):
@@ -1396,9 +1435,13 @@ def cmd_orient(ctx, args):
                 data["project"]["requests_waiting"]))
         if data["project"]["goals_to_plan"]:
             lines.append(_fmt_goals(data["project"]["goals_to_plan"]))
+        if data["project"]["roadmap_to_plan"]:
+            lines.append(_fmt_roadmap(data["project"]["roadmap_to_plan"]))
         if data["project"]["from_user_unstarted"]:
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
+    from pmtool import squad_reach  # the leads' questions: needs you
+    squad_reach.add_questions(ctx, data["project"], proj is not None, lines)
     _add_knowledge(ctx, data["project"], proj is not None, lines)
     _add_pm_role(ctx, data["project"], proj is not None, lines)
     return data, "\n".join(lines)
@@ -1723,7 +1766,12 @@ def _close_run_after_merge(ctx, t, data, lines):
 
 
 def cmd_merge(ctx, args):
-    from pmtool import merge_train
+    # Everything used after the merge is imported before it: once the merge
+    # rewrites the checkout, a module imported here for the first time is
+    # the new code over the old modules already loaded (that ended the
+    # roadmap-store merge in an AttributeError; pmtool/board_refresh.py).
+    from pmtool import (board_refresh, flaky, kb_brief,  # noqa: F401
+                        kb_spike, merge_train, runs)
     args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
                                                            None))
     if leftover is not None:  # `pm merge --wait SLUG`
@@ -1755,7 +1803,6 @@ def cmd_merge(ctx, args):
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
     if not getattr(args, "into", None):
-        from pmtool import board_refresh
         board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 
@@ -2016,12 +2063,24 @@ def _command_name(argv):
     return None
 
 
+_HELP_FLAGS = ("-h", "--help")
+
+
 def _mount_plugins(sub, argv):
     """Add the enabled plugins' commands (``pmtool.plugins.boot``). With
-    no plugin enabled this costs one pref read and imports no plugin
-    code. ``pm plugin ...`` never mounts plugins, so a broken or hanging
-    plugin can always be listed, disabled and removed."""
-    if argv is not None and _command_name(argv) == "plugin":
+    no plugin enabled this costs one read-only pref read and imports no
+    plugin code. ``pm plugin ...`` never mounts plugins, so a broken or
+    hanging plugin can always be listed, disabled and removed.
+
+    Plugin state is read only for a command line that runs a command
+    (whose hooks may need the plugins) or names one that isn't built in
+    (a plugin's own): a parser built with no command (``build_parser()``,
+    ``build_parser([])``, ``pm``, ``pm --help``, ``pm --version``) and
+    help for a built-in command open no database."""
+    command = _command_name(argv) if argv is not None else None
+    if command is None or command == "plugin":
+        return
+    if command in sub.choices and any(a in _HELP_FLAGS for a in argv):
         return
     from pmtool.plugins import boot
     if boot.wanted():
@@ -2029,6 +2088,9 @@ def _mount_plugins(sub, argv):
         boot.mount_cli(sub, project=project, repo_root=root)
 
 
+_PLUGIN_EPILOG = ("Commands added by enabled plugins aren't listed here (that "
+                  "would open the database): pm plugin list shows the "
+                  "plugins, and pm NAME --help works for their commands.")
 _TOP_VALUE_OPTS = {"-p", "--project", "--repo"}
 _SUBPARSERS = {"dest": "command", "metavar": "COMMAND", "required": True}
 
@@ -2043,7 +2105,8 @@ def build_parser(argv=None, plugins=True, lazy=False):
     that lands on a stub sets ``lazy_parser.STUB`` and :func:`main`
     builds everything. Without it every parser is built."""
     import pmtool
-    parser = _Parser(prog="pm", description="ServicePM project manager task store.")
+    parser = _Parser(prog="pm", description="ServicePM project manager task store.",
+                     epilog=_PLUGIN_EPILOG)
     _add_globals(parser, suppress=False)
     parser.add_argument("--version", action="version",
                         version="pm %s" % pmtool.__version__)
@@ -2090,8 +2153,12 @@ def _emit_json(obj, stream=None):
 
 def _fail(msg, as_json, usage=None):
     # Secret- and generated-looking values never reach the terminal, logs
-    # or transcripts, whatever raised the error (pmtool.usage_mask).
-    msg = usage_mask.elide(" ".join(str(msg).split())) or "error"
+    # or transcripts, whatever raised the error (pmtool.usage_mask). Names
+    # pm made itself (usage_mask.own) stay readable, except in a usage
+    # error: that echoes what the caller typed.
+    keep = usage_mask.take_own()
+    msg = usage_mask.elide(" ".join(str(msg).split()),
+                           keep=() if usage else keep) or "error"
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")
@@ -2166,6 +2233,15 @@ def _main(argv, plugins=True):
     try:
         pm_gate.check(ctx, args, force=force_pm)
         data, text = args.func(ctx, args)
+        # What waits on the PM leads the commands it runs between steps.
+        from pmtool import needs_pm
+        data, text = needs_pm.decorate(ctx, args, data, text,
+                                       pm_gate.handler_name(args.func))
+        # A squad lead's unread messages lead the commands it runs
+        # between tasks (docs/squad-messages.md, section 12.1).
+        from pmtool import squad_reach
+        data, text = squad_reach.decorate(ctx, args, data, text,
+                                          pm_gate.handler_name(args.func))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
         return _fail(_err_text(e), ctx.json)

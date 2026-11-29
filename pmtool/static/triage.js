@@ -20,6 +20,7 @@ import { registerCommand } from "/cmdk.js";
 import { headerIcon } from "/header-icons.js";
 import { announce, typing } from "/keys.js";
 import { goKey } from "/go-keys.js";
+import { fillMeta } from "/meta-line.js";
 import { syncChildren } from "/reconcile.js";
 import { formOpen, startAction, closeForm } from "/triage-forms.js";
 import { SOURCE, paintPane, resetPane, statusText, taskLink } from "/triage-pane.js";
@@ -53,14 +54,15 @@ function build() {
   var before = $("requests-toggle") || $("activity-toggle");
   before.before(link);
 
-  view = el("section", "triage-view");
+  view = el("section", "triage-view page");
   view.id = "triage-view";
   view.setAttribute("aria-labelledby", "triage-title");
   view.hidden = true;
-  var head = el("div", "triage-head"), h = el("h2", null, "Triage");
+  var head = el("div", "triage-head page-head"), h = el("h2", null, "Triage"), titles = el("div", "page-head-titles");
   h.id = "triage-title";
   h.tabIndex = -1;
-  head.append(h, el("p", "muted small", "Problems found outside a task’s scope wait here. Accept one to make it a task, or decline, mark as a duplicate or snooze it."));
+  titles.append(h, el("p", "page-head-sub", "Problems found outside a task’s scope wait here: accept one to make it a task, or decline, mark as a duplicate or snooze it."));
+  head.append(titles);
   filterBox = el("div", "triage-filters");
   filterBox.setAttribute("role", "group");
   filterBox.setAttribute("aria-label", "Show");
@@ -184,10 +186,8 @@ function buildRow(it) {
   var meta = el("span", "triage-meta");
   var age = el("span", "triage-age", ago(it.created));
   age.dataset.ts = it.created;
-  if (it.suggested_priority) meta.append(el("span", "pri " + it.suggested_priority, it.suggested_priority));
-  meta.append(el("span", null, SOURCE[it.source] || it.source));
-  if (state.project === ALL) meta.append(el("span", null, it.project));
-  meta.append(age);
+  fillMeta(meta, [it.suggested_priority ? el("span", "pri " + it.suggested_priority, it.suggested_priority) : null,
+                  SOURCE[it.source] || it.source, state.project === ALL ? it.project : null, age]);
   b.append(el("span", "triage-title", it.title), meta, el("span", "sr-only", statusText(it)));
   li.append(b);
   if (it.from_task) li.append(taskLink("Found during ", it.project, it.from_task, it.from_task_title));

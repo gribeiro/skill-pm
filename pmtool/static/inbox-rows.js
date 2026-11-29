@@ -2,12 +2,13 @@
 // sections and owns the keys). One <li> per item, kept while the item is
 // listed and redrawn only when its text changes, so focus, an open Snooze
 // menu and an expanded roll-up survive polls. Kinds of row:
-//   - an item: unread dot (and "Unread: " for screen readers), title, the
-//     sentence of its newest event, when; Mark read and Snooze (an item
+//   - an item: unread dot (its name, "Unread: ", is read out before the
+//     title; the only unread mark), title, the sentence of its newest event
+//     and when, on one line; Mark read and Snooze (an item
 //     waiting on you has Snooze only: it goes away when you act on it);
 //   - a sprint roll-up: the same row as a disclosure button (aria-expanded)
 //     that opens in place to its merged tasks, one row per task (each opens
-//     the task's sheet), with "5 new" once it was read and newer merges
+//     the task's sheet; an unread one has the dot too), with "5 new" once it was read and newer merges
 //     joined it, and "warnings" on merges whose tests failed or warned;
 //   - a planned goal request: Open sprint (request-goal.js's openSprint);
 //   - the summary line: "N other updates", a disclosure button that opens
@@ -16,6 +17,7 @@
 // data-id, in visual order.
 import { ALL, ago, el, feature, state, when } from "/core.js";
 import { itemId } from "/inbox.js";
+import { fillMeta } from "/meta-line.js";
 import { openSprint } from "/request-goal.js";
 import { sprintLabel } from "/sprint-label.js";
 
@@ -105,7 +107,7 @@ export function createRows(h) {
       b.dataset.id = memberId(i, m);
       b.setAttribute("aria-haspopup", "dialog");
       var t = el("span", "inbox-title");
-      if (m.unread) t.append(el("span", "sr-only", "New: "));
+      if (m.unread) t.append(el("span", "sr-only", "Unread: "));
       t.append(m.title);
       var meta = el("span", "inbox-meta");
       if (m.warnings) meta.append(el("span", "inbox-warn", "warnings"));
@@ -144,13 +146,13 @@ export function createRows(h) {
     c.main.parentNode.querySelector(".inbox-acts").prepend(b);
   }
 
-  // o: {snoozed, isNew, expanded}
+  // o: {snoozed, expanded}
   function rowFor(i, o) {
     var id = itemId(i), md = mode(i, o.snoozed), rollup = i.kind === "rollup" && !o.snoozed, c = rows[id];
     if (!c || c.mode !== md || c.rollup !== rollup) c = rows[id] = make(id, md, rollup);
     c.item = i;
     if (rollup) members(c, i, !!o.expanded);
-    var s = [i.title, i.summary, i.time, i.unread, i.count, i.new_count, o.isNew, state.project === ALL, ago(i.time)].join("|");
+    var s = [i.title, i.summary, i.time, i.unread, i.count, i.new_count, state.project === ALL, ago(i.time)].join("|");
     sprintAct(c, i);
     if (c.sig === s) return c.li;
     c.sig = s;
@@ -162,20 +164,22 @@ export function createRows(h) {
     var title = el("span", "inbox-title");
     if (i.unread) title.append(el("span", "sr-only", "Unread: "));
     title.append(i.title);
-    var meta = el("span", "inbox-meta");
-    if (state.project === ALL) meta.append(el("span", "proj", i.project));
-    if (i.new_count) meta.append(el("span", "inbox-new", i.new_count + " new"));
-    else if (o.isNew) meta.append(el("span", "inbox-new", "New"));
+    var meta = el("span", "inbox-meta"), facts = [];
+    if (state.project === ALL) facts.push(el("span", "proj", i.project));
+    // One unread mark per row: the dot (named "Unread" above). A read
+    // roll-up that newer merges joined says how many are new.
+    if (i.new_count) facts.push(el("span", "inbox-new", i.new_count + " new"));
     var age = ago(i.time);  // "waiting 6m" (since the task came to you)
     var tm = el("time", null, i.section === "waiting" && / ago$/.test(age) ? "waiting " + age.replace(/ ago$/, "") : age);
     tm.dateTime = i.time;
     tm.title = when(i.time);
-    meta.append(tm);
-    if (i.count > 1 && !rollup) meta.append(el("span", null, i.count + " updates"));
+    facts.push(tm);
+    if (i.count > 1 && !rollup) facts.push(i.count + " updates");
     if (o.snoozed) {
-      meta.append(el("span", null, i.snoozed_until && i.snoozed_until < "9999"
-        ? "snoozed until " + when(i.snoozed_until) : "snoozed until it changes"));
+      facts.push(i.snoozed_until && i.snoozed_until < "9999"
+        ? "snoozed until " + when(i.snoozed_until) : "snoozed until it changes");
     }
+    fillMeta(meta, facts);   // read aloud apart (meta-line.js)
     c.text.replaceChildren(title, el("span", "inbox-summary", i.summary), meta);
     c.acts.forEach(function (b) {
       var w = b.textContent === "Unsnooze" ? "Unsnooze" : b.textContent === "Snooze" ? "Snooze" : null;
@@ -198,8 +202,7 @@ export function createRows(h) {
       var m = c.item.members.filter(function (x) { return x.task === id.slice(cut + 1); })[0];
       return m ? { item: c.item, member: m } : null;
     },
-    forget: function (keep) { Object.keys(rows).forEach(function (id) { if (!keep[id]) delete rows[id]; }); },
-    redraw: function () { Object.keys(rows).forEach(function (id) { rows[id].sig = null; }); }
+    forget: function (keep) { Object.keys(rows).forEach(function (id) { if (!keep[id]) delete rows[id]; }); }
   };
 }
 

@@ -18,9 +18,12 @@ When the parser passes the arguments it was given (``argv``: ``pm``'s
 parser does), values are found by position, as typed, not by the pieces
 the message splits them into (a value holding ``,`` ``(`` a quote or a
 blank, or starting with ``-``): every argument in a value position after
-an unrecognised flag (one the message lists) or a secret-named one is
-``[masked]`` unless it is safe (a number, a boolean, ``$VAR``, under 3
-characters); any other argument is judged whole, as above. The value is
+a secret-named flag is ``[masked]`` unless it is safe (a number, a
+boolean, ``$VAR``, under 3 characters); after an unrecognised flag (one
+the message lists) unless it is ordinary (safe, or words, a slug, a path,
+a date: ``mask_rules.plain``), so ``--sprint 'Sprint 15'`` stays and
+``--sprint hunter22x`` goes; any other argument is judged whole, as
+above. The value is
 found in the message as typed or as argparse quotes it (``repr``).
 
 :func:`elide` is the second half alone, for the errors a command's handler
@@ -29,6 +32,14 @@ masks, and any value that looks generated, become ``[masked]``; ordinary
 words, slugs, paths, URLs, numbers and dates stay. ``pm``'s one error
 printer (``cli._fail``) applies it to every ``pm: error:`` line and the
 ``--json`` ``error``.
+
+A name pm itself made (a temp file it writes, an entry it found in a
+folder, a session id it recorded) can look generated too. The code that
+puts one in an error message passes it through :func:`own` first; the
+next ``elide(message, keep=take_own())`` keeps exactly those values
+readable (still only when the masker itself does not mask them).
+``cli._fail`` takes them for every error but a usage error, so what the
+caller typed is judged as before.
 """
 
 import re
@@ -56,6 +67,15 @@ def _hide(value, secret):
     return mask_rules.random_value(value)
 
 
+def _ordinary(value):
+    """Is ``value`` (typed under an unknown flag) plainly what a person
+    types: a number, a boolean, a word or words, a slug, a path, a date
+    (:func:`mask_rules.plain`)? ``Sprint 15``, ``qa-s15-cli-security``,
+    ``Fix the login page`` are; ``hunter22x`` and ``Q7xk2...`` are not."""
+    return (mask_rules.safe(value) or mask_rules.plain(value) or
+            mask_rules.word_value(value))
+
+
 def _is_flag(arg):
     return arg.startswith("-") and len(arg) > 1 and not _NUMBER.match(arg)
 
@@ -78,22 +98,31 @@ def _positional_values(msg, argv):
             continue
         if _is_flag(arg):
             name, eq, value = arg.partition("=")
-            pos = "hide" if (_secret_flag(name) or
-                             _listed(unknown, name)) else "judge"
+            pos = "secret" if _secret_flag(name) else \
+                "unknown" if _listed(unknown, name) else "judge"
             if eq:
-                if pos == "hide" and not mask_rules.safe(value) or \
-                        mask_rules.random_value(value):
+                if _hide_at(pos, value):
                     hide.append(value)
                 after = None
             else:
                 after = pos
             continue
-        if after == "hide" and not mask_rules.safe(arg) or \
-                mask_rules.random_value(arg) or \
-                text_mask.findings(arg):
+        if _hide_at(after, arg) or text_mask.findings(arg):
             hide.append(arg)
         after = None
     return hide
+
+
+def _hide_at(pos, value):
+    """Should ``value`` go, typed after a secret-named flag (``pos``
+    "secret": unless safe), an unrecognised one ("unknown": unless
+    ordinary) or anywhere else (when it is a secret by the masker's
+    judge, :func:`mask_rules.secret_value`)?"""
+    if pos == "secret":
+        return not mask_rules.safe(value)
+    if pos == "unknown":
+        return not _ordinary(value)
+    return mask_rules.secret_value(value)
 
 
 _EDGE = " '\"=,()[]:"
@@ -177,10 +206,33 @@ def clean(message, argv=None):
     return "".join(out)
 
 
-def elide(message):
+_OWN = {}           # values pm made, in the order own() saw them
+_OWN_MAX = 256       # a long-lived process never grows it without bound
+
+
+def own(value):
+    """``value``, a name pm itself made, noted so that the error message
+    it goes into keeps it readable (see the module docstring)."""
+    if isinstance(value, str) and value:
+        _OWN.pop(value, None)
+        _OWN[value] = True
+        while len(_OWN) > _OWN_MAX:
+            del _OWN[next(iter(_OWN))]
+    return value
+
+
+def take_own():
+    """The values :func:`own` noted since the last call, forgotten."""
+    out = frozenset(_OWN)
+    _OWN.clear()
+    return out
+
+
+def elide(message, keep=()):
     """``message`` (any ``pm: error:`` text) with secret-looking and
     generated-looking values replaced by ``[masked]``; see the module
-    docstring. Trailing punctuation stays with the sentence."""
+    docstring. Trailing punctuation stays with the sentence. ``keep``:
+    values pm made (:func:`take_own`), kept unless the masker masks them."""
     if not message or not isinstance(message, str):
         return message
     msg = text_mask.mask_text(message)
@@ -191,7 +243,8 @@ def elide(message):
         if eq and not mask_rules.random_value(name):
             # NAME=value (PM_PLUGIN_TRUST=1): the name stays, the value is judged
             tok, start = value, start + len(name) + 1
-        if not tok or tok == MASK or not mask_rules.random_value(tok):
+        if not tok or tok == MASK or tok in keep or \
+                not mask_rules.random_value(tok):
             continue
         out.append(msg[pos:start])
         out.append(MASK)

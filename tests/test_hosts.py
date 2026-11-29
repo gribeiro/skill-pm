@@ -481,6 +481,9 @@ COMMANDS = [
     (["worker", "stop", "t1"], "AARARR"),
     (["recover", "--apply"], "AARARR"),
     (["route", "rule", "remove", "9"], "AARRRR"),  # no rule 9: no event
+    (["roadmap", "planned", "9", "--sprint", "S9"], "AARRRR"),  # no item 9
+    # The user is refused by the roadmap's own check (only the PM acks).
+    (["roadmap", "ack", "9"], "RARRRR"),  # no item 9
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["recover"], "AAAAAA"),

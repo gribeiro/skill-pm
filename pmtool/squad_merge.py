@@ -166,10 +166,10 @@ def cmd_integrate(ctx, args):
     boot.before_merge(ctx, None, args, kind="integrate", branch=sbranch,
                       target=base, squad=sq["name"])
 
+    from pmtool import board_refresh  # before the merge (its docstring)
     with merge_train.merge_lock(ctx.project, [sbranch, base], wait=wait):
         data, lines = _integrate_locked(ctx, args, sq, sbranch, root, base,
                                         proj, test_cmd)
-    from pmtool import board_refresh
     board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 

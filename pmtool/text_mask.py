@@ -1,6 +1,6 @@
 """Mask secrets in the text agents write to the task store (task titles,
 details and notes, comments, sprint updates, triage items, requests and
-their messages, run notes and verdicts, sprint and squad goals, milestone
+their messages, the roadmap (vision, dialogue, goals), run notes and verdicts, sprint and squad goals, milestone
 names and goals, knowledge base entries and attempts, project settings) before it is stored, and in every
 event's data.
 
@@ -93,6 +93,8 @@ WRITERS = {
     "pmtool.requests_store.add_message": "body (writer; JSON bodies by "
                                          "value)",
     "pmtool.requests_store.delete_request": "no free text",
+    "pmtool.request_waiting.note_pm_check": "no free text (a timestamp in "
+                                            "a prefs row)",
     "pmtool.runs.start_run": "note (always: agents only)",
     "pmtool.runs.finish_run": "verdict (always: agents only)",
     "pmtool.sprint_delete.delete_sprint": "no free text (the event repeats "
@@ -154,6 +156,29 @@ WRITERS = {
     "pmtool.models.update_model": "the same fields refused (identifiers)",
     "pmtool.models.set_key_state": "no free text (a 4-character hint)",
     "pmtool.models.delete_model": "no free text",
+    "pmtool.roadmap.set_vision": "vision (writer; the owner's and the "
+                                 "PM's always)",
+    "pmtool.roadmap.say": "body (writer; the owner's always)",
+    "pmtool.roadmap.ask": "questions (always: the owner run's, JSON by "
+                          "value)",
+    "pmtool.roadmap.answer": "answers (writer, JSON by value)",
+    "pmtool.roadmap.add_item": "title, goal, rationale (writer; the "
+                               "owner's always)",
+    "pmtool.roadmap.update_item": "title, goal, rationale (writer; the "
+                                  "owner's always)",
+    "pmtool.roadmap.move_item": "no free text (positions)",
+    "pmtool.roadmap.remove_item": "no free text",
+    "pmtool.roadmap.restore_item": "no free text",
+    "pmtool.roadmap.approve": "no free text",
+    "pmtool.roadmap.unapprove": "no free text",
+    "pmtool.roadmap.mark_planned": "no free text (a sprint that exists)",
+    "pmtool.roadmap.unplan_sprint": "no free text (a sprint being deleted)",
+    "pmtool.squad_messages.say": "body (writer; the PM's and a lead's "
+                                 "always)",
+    "pmtool.squad_messages.ask": "questions (always: the lead's, JSON by "
+                                 "value)",
+    "pmtool.squad_messages.answer": "answers (writer, JSON by value)",
+    "pmtool.squad_messages.mark_read": "no free text (a message id)",
     "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
                                "squads and a model name: identifiers, "
                                "refused)",

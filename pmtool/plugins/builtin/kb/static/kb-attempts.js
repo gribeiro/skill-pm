@@ -7,9 +7,12 @@
 // one is recorded), the model, the commit and the date. Outcomes are
 // append-only, here too: the first outcome stays, each correction is shown
 // under it, and the last is the status. Whether an outcome is the
-// attempt's own report or recorded by someone else (the PM, you) comes from
-// the provenance's writer and author. A helper module (no mount).
+// attempt's own report or checked at review, and whether a later outcome
+// confirms or corrects the one before, are the server's words (kb.py:
+// check_label, outcome_label, status_word), as pm kb show says them. A
+// helper module (no mount).
 import { $, el, findTask, ui } from "/core.js";
+import { metaGap } from "/meta-line.js";
 import { openTranscript } from "/transcript.js";
 import { textBlock } from "./kb-text.js";
 import { button, stamp } from "./kb-list.js";
@@ -40,7 +43,8 @@ export function who(p) {
   return (AUTHOR[p.author] || p.author || "someone") + (HOST[p.host] ? " " + HOST[p.host] : "");
 }
 
-function sep(line) { if (line.childNodes.length) line.append(el("span", "kb-dot", " · ")); }
+// The gap between two facts, read as ", " (meta-line.js).
+function sep(line) { if (line.childNodes.length) line.append(metaGap()); }
 
 // The task, run, model, commit and date of `p`, appended to `line`.
 export function provBits(line, p, ctx, transcripts) {
@@ -78,17 +82,12 @@ export function provBits(line, p, ctx, transcripts) {
   return line;
 }
 
-// Self-reported (the attempt's own author, task and run), or who recorded it.
-export function origin(o, a) {
-  var p = o.provenance || {}, q = a.provenance || {};
-  if (p.writer === "user") return ["user", "Recorded by you"];
-  // pm kb import: the author is who the file says checked it, or "agent".
-  if (p.host === "import") return ["import", ["pm", "lead", "qa"].indexOf(p.author) < 0 ? "Imported, not checked at review"
-                                             : "Imported: the file says " + (AUTHOR[p.author] || p.author) + " checked it"];
-  var same = p.author === q.author && (p.task || "") === (q.task || "") && (p.run || 0) === (q.run || 0);
-  if (same && p.writer === q.writer) return ["self", "Self-reported"];
-  if (p.author === "pm") return ["pm", "Recorded by the PM"];
-  return ["other", "Recorded by " + who(p)];
+// Whether an outcome was checked at review: the server's words (kb.check_label,
+// the same as pm kb show and the briefs), never worked out again here.
+export function origin(o) {
+  var check = o.check || "self-reported", p = o.provenance || {};
+  var kind = p.host === "import" ? "import" : check === "checked at review" ? "checked" : "self";
+  return [kind, cap(check)];
 }
 
 function block(label, text, project, empty) {
@@ -102,9 +101,9 @@ function block(label, text, project, empty) {
 function outcomeBox(o, a, i, ctx, transcripts) {
   var box = el("div", "kb-outcome" + (i ? " kb-correction" : ""));
   var head = el("p", "kb-outcome-head");
-  if (i) head.append(el("span", "kb-label", "Correction " + i + ": "));
+  if (i) head.append(el("span", "kb-label", (o.label || "Corrected outcome") + ": "));
   head.append(badge(o.status));
-  var org = origin(o, a), tag = el("span", "kb-origin", org[1]);
+  var org = origin(o), tag = el("span", "kb-origin", org[1]);
   tag.dataset.origin = org[0];
   head.append(" ", tag);
   box.append(head);
@@ -112,7 +111,10 @@ function outcomeBox(o, a, i, ctx, transcripts) {
     : el("p", "kb-none-text", "No evidence written."));
   var line = el("p", "kb-prov");
   line.append(cap(who(o.provenance)));
-  provBits(line, Object.assign({}, o.provenance, org[0] === "self" ? { task: null, model: null, commit: null } : {}), ctx, transcripts);
+  // The attempt's line already names the task, model and commit when they are the same.
+  var p = o.provenance || {}, q = a.provenance || {};
+  var same = p.author === q.author && (p.task || "") === (q.task || "") && (p.run || 0) === (q.run || 0);
+  provBits(line, Object.assign({}, p, same ? { task: null, model: null, commit: null } : {}), ctx, transcripts);
   sep(line);
   line.append(stamp(o.created));
   box.append(line);
@@ -130,7 +132,9 @@ export function attemptItem(a, ctx, transcripts, actions) {
   var head = el("div", "kb-attempt-head");
   var h = el("h5", null, "Attempt " + a.seq);
   h.id = li.id + "-h";
-  head.append(h, badge(status, n > 1 ? " (corrected)" : ""));
+  // Confirmed or corrected: the part in brackets of the server's status word (kb.status_word).
+  var word = a.status_label || "", paren = word.indexOf(" (");
+  head.append(h, badge(status, n > 1 && paren > 0 ? word.slice(paren) : ""));
   li.append(head);
   li.append(block("Change", a.change, ctx.project, ""));
   if (a.rationale && a.rationale.trim()) li.append(block("Why", a.rationale, ctx.project, ""));

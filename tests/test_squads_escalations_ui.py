@@ -24,12 +24,13 @@ class TestSquadsEscalationsMarkup(unittest.TestCase):
         self.assertIn("r.escalation_tasks", self.js)
 
     def test_count_list_and_summary(self):
-        # Singular/plural label, a hint naming who it waits on, the list,
-        # and the header summary total.
+        # Singular/plural label, the list's head naming who it waits on
+        # (pass 2 copy sheet: "Waiting on the supervisor PM", no dotted
+        # "Escalations · ..."), and the Squads page head's total.
         self.assertIn('"escalation"', self.js)
         self.assertIn('"escalations"', self.js)
-        self.assertIn("waiting on the supervisor PM", self.js)
-        self.assertIn('"Escalations"', self.js)
+        self.assertIn('"Waiting on the supervisor PM"', self.js)
+        self.assertNotIn(" · ", self.js)
         self.assertRegex(self.js, r'plural\(esc, "escalation"\)')
         # "1 needs you", "2 need you" (not "1 need you").
         self.assertIn('needs + (needs === 1 ? " needs you" : " need you")',

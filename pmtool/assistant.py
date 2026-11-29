@@ -110,17 +110,17 @@ FAIL_SHORT = {"missing": "claude not found", "start": "couldn't start",
               "crash": "the assistant crashed",
               "turns": "turn limit reached", "budget": "budget cap reached",
               "malformed": "no usable answer", "lost": "the assistant stopped"}
-SAVED = ("Your request is saved for the PM as you wrote it; it picks it up "
-         "on its next check.")
+SAVED = ("Your request is saved for the PM as you wrote it; the PM picks "
+         "it up " + request_goal.SOON + ".")
 NEXT = {
-    "tasks": "The PM reviews the new tasks on its next check of the board "
-             "and plans them into a sprint; no work starts before that.",
-    "instructions": "The PM reads this as an instruction from you on its "
-                    "next check and replies here.",
-    "answer": "The PM sees it on its next check too. Ask something else "
-              "if you need more.",
+    "tasks": "The PM reviews the new tasks " + request_goal.SOON + " and "
+             "plans them into a sprint; no work starts before that.",
+    "instructions": "The PM reads this as an instruction from you "
+                    + request_goal.SOON + ", and replies here.",
+    "answer": "The PM sees it too, " + request_goal.SOON + ". Ask "
+              "something else if you need more.",
     "failed": SAVED + " Or retry the assistant.",
-    "sent": "The PM reads it on its next check and replies here.",
+    "sent": "The PM reads it " + request_goal.SOON + ", and replies here.",
     "goal": request_goal.NEXT,
     "waiting": "Answer the questions to continue; nothing reaches the PM "
                "until then.",
@@ -1108,6 +1108,14 @@ def view(conn, project, rid, hint=None, db_path=None, reconcile_first=True):
         "pm_waiting": waiting,
         "pm_heard": request_waiting.heard(req, msgs, waiting) if phase
         not in ("running", "waiting") else None,
+        # While it waits on the PM: when the PM session last read the
+        # waiting requests, and whether one is running (the board's "The PM
+        # last checked 2 min ago"); after a reply, how long that took.
+        "pm_checked": request_waiting.last_pm_check(conn, project)
+        if waiting else None,
+        "pm_session": request_waiting.pm_session(conn, project)
+        if waiting else None,
+        "pm_reply_wait": request_waiting.reply_wait(req, msgs),
         "messages": msgs,
         "run": None if not run else {
             "kind": run.get("kind"), "started": run.get("started"),
@@ -1134,7 +1142,9 @@ def row(v):
             "pm_heard": v["pm_heard"],
             "waiting_on_pm": v["pm_waiting"] is not None,
             "waiting_reason": (v["pm_waiting"] or {}).get("reason"),
-            "waiting_since": (v["pm_waiting"] or {}).get("since")}
+            "waiting_since": (v["pm_waiting"] or {}).get("since"),
+            "pm_checked": v["pm_checked"], "pm_session": v["pm_session"],
+            "pm_reply_wait": v["pm_reply_wait"]}
 
 
 def list_views(conn, project, status=None, hint=None, db_path=None,
@@ -1146,7 +1156,12 @@ def list_views(conn, project, status=None, hint=None, db_path=None,
 def waiting_views(conn, project, hint=None, db_path=None):
     """Every request waiting on the PM (oldest first, no limit), as views.
     Requests the assistant owns are read first, so a run that just ended
-    is noticed (and may start waiting)."""
+    is noticed (and may start waiting). The commands that show them
+    (``pm status``, ``pm orient``, ``pm request list --open``, and those
+    leading with ``needs_pm`` and ``pm request wait``, through
+    :func:`waiting_summary`) all read them here, so this is where the PM session's check is recorded
+    (:func:`pmtool.request_waiting.note_pm_check`: only for the PM
+    session, at most once a minute)."""
     for r in rs.list_requests(conn, project, "working"):
         reconcile(conn, project, r["id"], hint, db_path)
     out = []
@@ -1154,6 +1169,7 @@ def waiting_views(conn, project, hint=None, db_path=None):
         v = view(conn, project, rid, hint, db_path)
         if v["pm_waiting"] is not None:
             out.append(v)
+    request_waiting.note_pm_check(conn, project)
     return out
 
 
@@ -1180,11 +1196,13 @@ def goals_to_plan(conn, project, hint=None, db_path=None):
 
 
 def submit(conn, project, body, hint=None, db_path=None, assistant=True,
-           writer=None):
+           writer=None, insight=None):
     """File a request and (unless turned off) start the assistant on it;
     returns its view. ``writer``: who wrote ``body``
-    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
-    req = rs.add_request(conn, project, body, writer=writer)
+    (:mod:`pmtool.text_mask`; None: an agent, masked). ``insight``: the
+    Insights finding it asks about (:func:`rs.add_request`)."""
+    req = rs.add_request(conn, project, body, writer=writer,
+                         insight=insight)
     if assistant and settings(conn, project)["enabled"]:
         start(conn, project, req["id"], hint, db_path)
     return view(conn, project, req["id"], hint, db_path,

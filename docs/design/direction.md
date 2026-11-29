@@ -5,7 +5,11 @@ that carry it. The tokens live in `pmtool/static/app.css` `:root`; every
 feature stylesheet in `pmtool/static/css/` uses them. The component rules
 (section 4) are implemented on every surface; section 5 says how a new
 feature's stylesheet uses the shared component files, and section 6 is a
-gallery of the result.
+gallery of the result. [Pass 2](pass-2.md) (Sprint 18) audited the board
+again with the design plugin and changed the rules marked "(pass 2)"
+below: sentence-case labels, figures in the body font, flat panels, and
+the pipeline (the sprint band and the lane edges) as the board's one bold
+element.
 
 Screenshots: `docs/design/shots/before/` (before the tokens) and
 `docs/design/shots/after/` (tokens adopted, no surface redesigned yet), made
@@ -19,7 +23,7 @@ focus rings, reduced motion). What it lacks is a system: each feature picked
 its own values, so the surfaces do not read as one product.
 
 **Everything has an outline.** Cards, priority badges, chips, run badges,
-the Move button, lane tabs, filter chips, the theme switch, inputs: each is a
+the Move button, lane tabs, filter chips, the mode switch, inputs: each is a
 box drawn with the 3:1 `--border`. A card is a box holding four or five more
 boxes (`before/desk-light.png`, lanes). The eye finds no resting place, and
 the hierarchy (card, then title, then meta) is flattened by equal-weight
@@ -48,7 +52,7 @@ task) reuse the side sheet's shadow, which is offset 8 px to the left, so a
 centred dialog looks lit from the right. Backdrops are pure black at 35 %,
 heavy on the sage page.
 
-**Colour is spent where it does not mean anything.** The theme switch's
+**Colour is spent where it does not mean anything.** The mode switch's
 pressed button and the current Board/Squads tab both use the accent, so the
 header's loudest element is the theme setting. On a phone in dark, the
 current lane tab is a bright mint block (`before/phone-dark.png`) brighter
@@ -100,9 +104,10 @@ Principles, in priority order:
    outlines. Strong 3:1 borders stay only where WCAG needs a component
    boundary (inputs, buttons, cards against their lane); inside a card,
    chips are tinted fills, not boxes.
-3. **One type ramp, one rhythm.** Seven sizes on a 4 px grid. Uppercase is
-   kept for small section labels only (lane names, strip titles); picker
-   labels and stats go sentence case in the follow-ups.
+3. **One type ramp, one rhythm.** Seven sizes on a 4 px grid. Every label
+   is sentence case (pass 2): section labels are `--text-sm` semibold, menu
+   group heads `--text-xs` semibold, never tracked capitals (an
+   upper-cased label is also its accessible name, spelled out).
 4. **Dense, not cramped.** Keep today's information density (it is the
    point of the tool); fix it with alignment and consistent insets instead
    of more whitespace.
@@ -198,9 +203,13 @@ System fonts only, no network: `--font-body` (system UI stack) and
 Line height `--leading` 1.45 (body), `--leading-tight` 1.25 (titles of two
 or more lines). Weights `--weight-regular` 400, `--weight-medium` 500,
 `--weight-semibold` 600, `--weight-bold` 700. Tracking `--tracking-tight`
--0.01em (page title), `--tracking-caps` 0.06em (the only uppercase style).
-Numbers that change (counts, ages, stats) use the mono stack with
-`tabular-nums`.
+-0.01em (page title). Section labels (pass 2): `font-variant-caps:
+var(--label-caps)` (`normal`; a theme may choose `all-small-caps`, never
+uppercase) and `letter-spacing: var(--label-tracking)` (0); `--tracking-caps`
+is kept only for themes that set it. Numbers that change (counts, ages,
+stats, percentages) use `--font-figures` (the body font) with
+`tabular-nums`; `--font-mono` is for what you would type or paste: slugs,
+branches, commands, keys, model and plugin ids, transcripts.
 
 ### Space
 
@@ -230,7 +239,8 @@ scrolling lists.
 | Level | Token | Used by |
 |---|---|---|
 | 0 | none | lanes, rows, the header |
-| 1 | `--shadow-1` (`--shadow`) | cards, strips, squad cards, the rail |
+| 1 | `--shadow-1` (`--shadow`) | things you can pick up: board cards, roadmap goals (pass 2) |
+| panel | `--shadow-panel` (none) | strips, the needs-you strip, squad cards, the rail, Insights panels, Inbox and Triage lists, Roadmap vision and dialogue, Settings sections: flat, `--card` and a 1 px `--line` edge (pass 2) |
 | 2 | `--shadow-2` | hovered or lifted cards (follow-ups) |
 | 3 | `--shadow-3` | menus, the toast, the phone FAB |
 | 4 | `--shadow-4` | centred dialogs |
@@ -288,8 +298,8 @@ What every surface follows (the gallery in section 6 shows them).
 text, semibold. *Quiet* (icon buttons, Move, lane "+", toggles in a group):
 no border at rest, `--surface-hover` fill on hover, a border only when
 pressed or expanded. Pressed toggles use `--accent-soft` with `--accent`
-text, not a solid accent fill (the solid fill is for the primary button and
-the current phone lane tab only). All keep 24 px targets, 44 px on phones
+text, not a solid accent fill (the solid fill is for the primary button
+only; pass 2 gave the current phone lane tab its pipeline edge instead). All keep 24 px targets, 44 px on phones
 and touch screens.
 
 **Inputs and selects.** Same box as the default button; 32 px tall in
@@ -301,7 +311,7 @@ favour of a sentence-case label or a self-describing first option.
 
 **Chips and badges** (one family, three tones):
 
-- *Count* (needs-you count, filter count): pill, mono `--text-2xs`, soft
+- *Count* (needs-you count, filter count): pill, figures `--text-2xs`, soft
   fill of its role (`--needs-you-soft`, `--accent-soft`).
 - *Status/meaning* (needs you, blocked, running, failed, escalation): 4 px
   corners, `--text-2xs` semibold, soft fill and strong text of the role, no
@@ -309,7 +319,7 @@ favour of a sentence-case label or a self-describing first option.
   keeps its pulsing dot.
 - *Tag* (labels, project, squad): pill, `--text-2xs`, one of the four label
   tones; the project tag becomes a label-style pill.
-- *Priority*: mono `--text-2xs`, 4 px corners, outlined in its colour (the
+- *Priority*: figures `--text-2xs` semibold, 4 px corners, outlined in its colour (the
   one outlined badge, so P0/P1/P2 scan down a lane).
 
 **Cards.** `--card` on `--lane`, 1 px `--border` (it is the card's boundary
@@ -317,34 +327,56 @@ against its lane), `--radius`, `--shadow-1`, `--space-2` to `--space-3`
 inset, `--space-1-5` gap between rows. Anatomy, top to bottom: (1) head:
 priority, title (`--text-md` semibold, two lines then wrap), status badges;
 (2) run badges; (3) note (`--text-xs`, 2-line clamp, `--line` left rule);
-(4) meta row: owner, tags, age (mono `--text-xs` `--muted`), with the drag
+(4) meta row: owner, tags, age (`--font-figures` `--text-xs` `--muted`), with the drag
 grip and Move at the end. Needs-you cards keep the 3 px `--needs-you` left
 rule. Hover: `--border-hover`; the Move button is quiet (no box) until hover
 or focus.
 
 **Panels** (sprint strip, needs-you strip, squad cards, Activity rail):
-`--card`, 1 px `--line`, `--radius-lg`, `--shadow-1`, `--space-3`
-`--space-4` inset, `--space-3` apart. One title per panel: `--text-xs`
-semibold uppercase `--tracking-caps` in the panel's role colour (or
+`--card`, 1 px `--line`, `--radius-lg`, `--shadow-panel` (flat, pass 2),
+`--space-3` `--space-4` inset, `--space-3` apart. One title per panel:
+`--text-sm` semibold sentence case in the panel's role colour (or
 `--muted`). Sub-sections are separated by a `--line` rule, not by another
 uppercase heading where avoidable.
 
-**Lanes.** `--lane`, `--radius-lg`, no shadow. Title sticky, uppercase
-`--text-xs`, count in mono. A drop target shows `--lane-drop` and a dashed
-`--accent` outline.
+**Lanes.** `--lane`, `--radius-lg`, no shadow. Title sticky, sentence
+case `--text-sm` semibold `--fg`, the count a plain `--muted` figure after
+it (no chip). **The pipeline (pass 2):** the head's top edge is 3 px of
+the lane's status colour (`--border` backlog, `--status-progress`,
+`--status-review`, `--status-blocked`, `--status-done`), and the sprint
+band above runs in the lanes' order (backlog track on the left, Done
+filling in from the right, `css/020-sprint.css`), so the band is a map of
+the lanes. From 641 px the band is the sprint strip's floor (24 px, full
+width) with each segment's count and name inside it where they fit (the
+name gives way first, then the figure, by the segment's width; the backlog
+and blocked words sit on a small `--card` tab), and the strip sticks under
+the header with only the band in sight while the lanes scroll
+(`--band-pin`; lanes and the Activity rail make room for it). A drop
+target shows `--lane-drop` and a dashed `--accent` outline. A card's
+"Review" or "Blocked" badge is hidden in the lane of that name (pass 2,
+A8); it stays in the list layout, swimlane rows, the Needs you strip and
+the sheet.
 
 **Menus** (Move, quick pickers, card menu, command menu list):
 `--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`, `--space-1`
 inset; rows 32 px (44 px touch), `--radius-sm`, hover and active
 `--accent-soft`; the active command row adds the 3 px `--focus` inset bar.
-Group headings as the panel title style at `--text-2xs`.
+Group headings sentence case, `--text-xs` semibold `--muted`.
 
 **Dialogs** (shortcuts, command menu, new task): centred, `--card`,
 1 px `--line`, `--radius-lg`, `--shadow-4`, `--backdrop`, `--space-4`
 inset; title `--text-xl` semibold with a quiet close button at the right;
 actions at the bottom right, primary last. The **detail sheet** is a side
 dialog: full height, no radius, `--sheet-shadow`, slides 24 px in over
-`--dur-slow`; section headings as the panel title style.
+`--dur-slow`; section headings as the panel title style. Its top block
+(pass 2) is one unit with no rule inside: the field grid (Status with its
+lane's pipeline edge, Priority, Owner, Sprint, Model, Size), the routed
+model line with its "How models are chosen" disclosure, and Labels; then
+Detail, Notes, dependencies and the record under rules. The shortcuts
+dialog (pass 2) is three groups (Anywhere and on the board, Cards, Pages
+and dialogs) with jump buttons under the title; from 1024 px it is up to
+1200 px wide and each group's sections sit in two columns; the head stays
+put while the groups scroll (`keys-help.js`, `css/050-keys.css`).
 
 **Toast.** `--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`,
 bottom centre (full width less 32 px on phones), one action button in
@@ -355,18 +387,18 @@ bottom centre (full width less 32 px on phones), one action button in
 one signal plus text: a 3 px `--danger` left rule and the "alert" flag, not
 also a fill.
 
-**Header.** One row at 1024 px and up: mark, views, (on /squads the
-summary line), pickers, Needs you, the quiet page buttons (Inbox, Triage,
-Requests, Activity, Settings, command), live, theme. Views and the theme
+**Header.** One row at 1024 px and up: mark, views, pickers, Needs you, the quiet page buttons (Inbox, Triage,
+Requests, Activity, Settings, command), live, mode. Views and the mode
 switch are segmented quiet buttons; the current view takes
 `--accent-soft`. Controls share one height (`--control-h`). Room is made
 with CSS only and every accessible name stays: below 1440 px the wordmark
 and the Requests, Triage and Inbox words go (all three words or none);
-below 1280 px the Project label, "Show ", the live word, the command button and the theme switch go, and the
+below 1280 px the Project label, "Show ", the live word, the command button and the mode switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
-1599 px "Show closed" is "closed"; the /squads summary wraps onto two
-lines inside the row. A new header item must fit 1024 px on `/` with the needs, inbox and triage
+1599 px "Show closed" is "closed". (The /squads summary was a header
+item until the page heads pass; it is the Squads page head's sentence
+now.) A new header item must fit 1024 px on `/` with the needs, inbox and triage
 counts showing; measure, do not guess. Inbox (a tray with an arrow in),
 Triage (a check and a cross beside two lines) and Requests (a speech
 bubble with three dots) draw their icons from `header-icons.js`: one
@@ -378,12 +410,12 @@ On touch screens wider than a phone (`(pointer: coarse) and (min-width:
 641px)`) every header control is 44 px and the command button shows, so
 the header gives way one width step earlier than with a mouse: from 1440
 to 1599 px the wordmark and the Requests and Triage words go too; from 1280 to 1599 px
-the Project label, "Show " and the live and Inbox words go (the theme
+the Project label, "Show " and the live and Inbox words go (the mode
 switch stays), and below 1280 px, on top of the mouse mid-width rules, the
 gaps go to 6 px, the Project and Squad pickers cap at 8rem and Sprint at
 120 px, and Inbox, Triage and Requests are square 44 px icon buttons with
 their count as a corner badge (as on the crowded phone row). The views and
-Triage get 44 px targets (the views group is 48 px tall, like the theme
+Triage get 44 px targets (the views group is 48 px tall, like the mode
 switch). One row at 1024, 1280, 1440 and 1600 px with three-digit counts,
 Triage's new count and a Requests count (`css/490-touch-header.css`,
 checked by `tests/test_board_leftovers_4.py`); shots in `shots/touch/`.
@@ -391,7 +423,7 @@ checked by `tests/test_board_leftovers_4.py`); shots in `shots/touch/`.
 From 641 to 1023 px (tablets, narrow windows; either pointer) the
 header is still one row and never wider than the window, and the phone's
 Filters disclosure is its overflow: one rule, not a breakpoint per
-control. The Project, Squad and Sprint pickers, Show closed and the theme
+control. The Project, Squad and Sprint pickers, Show closed and the mode
 switch always fold into it in this range; the row keeps the mark, the
 views, Needs you (`--icon-person` and its count), Filters (funnel, word,
 and the count of non-default picks: squad, sprint), the page buttons as
@@ -402,7 +434,7 @@ Triage while it has no new items; each stays in the row on its own page,
 and Requests stays (a live count; its panel hangs from the header).
 Opened, the disclosure is a band under the row: the folded page links
 with their words, then the pickers side by side with their labels, Show
-closed, and the theme switch at the end; the search row stays where it
+closed, and the mode switch at the end; the search row stays where it
 is. A long name in a picker ends in an ellipsis (`text-overflow` on the
 native select; Safari clips it instead). One row with no overflow from
 641 to 1023 px on `/`, a squad's board, `/squads`, `/inbox`, `/triage`
@@ -411,30 +443,64 @@ names and room for a third view link (`css/560-header-tablet.css`,
 `phone.js` `FOLD_QUERY`; checked by `tests/test_header_tablet_widths.py`).
 
 What the header row shows, by width (words hidden are still the
-controls' names; "folded" means in the Filters disclosure). The Insights
-link is a third view where the row keeps 16 px or more to spare with the
-widest counts: 641-1023 px (touch screens: not 768-799 px) and from
-1600 px (1700 px on touch screens); elsewhere it shows only on /insights
-itself (`css/540-insights.css`):
+controls' names; "folded" means in the Filters disclosure). The view
+links (Roadmap, the plugins' links and Insights) follow "View links
+first" below; the table gives the Board with the widest counts:
 
 | Width | Row | Folded or gone |
 |---|---|---|
-| 1600 px and up | everything with its words | (touch, 1600-1699) the Insights link |
-| 1440-1599 | everything; "Show closed" reads "closed"; touch: no wordmark, no Requests, Triage, Inbox or live words, no Project label | the Insights link; (touch) words |
-| 1280-1439 | the mark without the wordmark, no Requests, Triage or Inbox words, "closed"; touch also drops the live word and the Project label | only words; the Insights link |
-| 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, theme switch (mouse: command button), the Insights link |
-| 768-1023 | mark, views (with Insights; touch: not at 768-799), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, theme switch |
-| 641-767 | mark, views (with Insights), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
-| 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, theme switch; Requests is on the Ask the PM button |
-| Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, Insights, command button, theme switch, plugin buttons |
+| 1600 px and up | everything with its words | |
+| 1440-1599 | everything; "Show closed" reads "closed"; touch: no wordmark, no Requests, Triage, Inbox or live words, no Project label | (touch) words |
+| 1280-1439 | the mark without the wordmark, no Requests, Triage or Inbox words, "closed"; touch also drops the live word and the Project label | only words |
+| 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, mode switch (mouse: command button); at 1024 px the Board's Insights link (every step taken) |
+| 768-1023 | mark, views (Roadmap only on /roadmap; Knowledge and Insights where they fit), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, mode switch |
+| 641-767 | mark, views (as above), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
+| 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, mode switch; Requests is on the Ask the PM button |
+| Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, command button, mode switch, plugin buttons |
 | Simple view on, 641-1023 | mark, views, Filters, "Ask the PM" (with the Requests count; 641-767 its icon and count), "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
 | Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage; the floating Ask the PM button stays |
 
-A plugin's header link (`board.navLink`, `static/plugin-pages.js`) is a
-view link that never pushes the row onto a second line: it shows only
-where every other item keeps its size and row, nothing overflows and 16 px
-stay free with it, measured after every render and resize; elsewhere it is
-hidden and the command menu's "Go to TITLE" leads to its page. A plugin
+View links first. A plugin's header link (`board.navLink`,
+`static/plugin-pages.js`), or any view link with `data-nav-fit`, shows on
+every view in the same place from 1024 px, the Board included, and never
+pushes the row onto a second line (`static/nav-room.js`,
+`css/800-nav-room.css`). The views come right after the mark, so they do not
+move. Where the row is full (the Board's, with its pickers and counts) the
+items after the spacer give way first, one step at a time and only as far
+as the links need. Each step is a look the header already has at a narrower
+width: the Project label, "Show " and the live word, then Needs you as its
+icon and count, then the mode switch (last in the row), then the Inbox,
+Triage and Requests words (all three), then Activity as its icon, then Show
+closed (Settings > Board has it), and last the pickers narrowing to their 4.5rem floor. With
+the steps taken, nothing overflows, the row keeps its height and 16 px stay
+free. This is measured after
+every render, resize and header change. Only when every step is taken is a
+link hidden, and then the command menu's "Go to TITLE" leads to its page.
+From 641 to 1023 px no step is taken, because the fold is the overflow.
+The Roadmap link (after Board) carries `data-nav-fit` too, and so does
+Insights (`data-nav-fit="end"`: it stays last in the views, plugins' links
+go before it) and any built-in view link added later. Which link gives
+way: never the current page's; then the last in the views first, so its
+going moves no other link. That is Insights, then the plugins' links from
+the last, then Roadmap. Insights goes first because it is a look back at
+closed sprints, opened at a sprint's end, while Knowledge is read during
+the work; and the Board, the one view where it gives way, has its own
+way there ("Compare sprints in Insights" under the sprint strip's stats).
+A link that gives way is still in the command menu ("Go to TITLE") and
+behind its G-then key (Insights: G then N). Measured with the widest
+counts (insights-link-same-rule): on the Board at 1024 px Roadmap and
+Knowledge take every step, the pickers narrowing included, and Insights
+does not fit (mouse and touch), so it shows there only on /insights; from
+1280 px it shows on the Board too (1280: labels, Needs you, mode switch
+with a mouse, also the words, Activity and Show closed on touch; 1440
+with a mouse: also the words; 1920: no step). On every other view all
+three show at 1024 px with no step. A "More" control for the links that
+give way was weighed and left out: at 1024 px on the Board, with every
+step taken, the pickers can still give 68 px with a mouse but 43 px on
+touch, less than a 44 px button and the 16 px to spare, so on touch it
+would not fit where it is needed; it would hold one link, and the Board
+already leads to Insights from its sprint strip. Measure the Board
+at 1024 px with the widest counts before adding another view link. A plugin
 page hides the board's strip, lanes and filter row with one shared rule
 (`css/600-plugin-pages.css`).
 
@@ -500,12 +566,46 @@ sized to 0, so its name is still "Needs you N"); as a last resort the row
 wraps, it never overflows 390 px.
 
 **Phone.** Lane tabs are a segmented control (quiet buttons in one
-`--line`-bordered group), the current tab in `--accent` / `--accent-fg`. The
+`--line`-bordered group), each as wide as its name (the lanes' own names:
+"In progress", not "Doing"); the current tab is the `--lane` surface with its
+lane's 3 px pipeline edge under it (pass 2; it was a solid accent block). The
 FAB is a pill with `--shadow-3` and leaves room above the last card
 (`main .wrap` bottom padding). No horizontal page overflow at 390 px.
 
 **Empty states.** Centred, max 560 px, heading `--text-xl` `--fg`, body
-`--muted`, commands in a `--lane` code chip.
+`--muted`, commands in a `--lane` code chip. The empty board is the
+exception (pass 2): a project with no tasks shows, where the lanes start,
+a `--lane` panel with the backlog's pipeline edge, "No tasks yet", one
+sentence and the Ask the PM (primary) and New task buttons
+(`board-invite.js`).
+
+**Page heads (pass 2, A7).** Every page that is not the board (Inbox,
+Triage, Insights, Knowledge, Settings, Roadmap, Squads, a plugin's page)
+opens with one head, `css/820-page-head.css`: `--space-6` between the
+header and the title (`main .wrap > .page`), the title (`--text-2xl`
+semibold, `--tracking-tight`), one plain sentence under it
+(`.page-head-sub`, `--text-sm` `--muted`; counts read as a sentence: "2
+squads, 20 open, 40 done"), the page's actions on the right
+(`.page-head-acts`, wrapping under the title on a phone), and `--space-4`
+to what follows. Markup: `.page-head > .page-head-titles > h2 +
+p.page-head-sub`, then `.page-head-acts`; the page's section carries
+`.page`. A plugin's page gets the head from `board.page()` and may put its
+sentence in `.page-head-titles` (the Knowledge base does). A squad's board
+uses the same rule on its crumb: the squad's name is the title, the way
+back and its status beside it, Messages on the right, the squad's goal
+as the sentence. A page never restates the head's look.
+
+**Meta lines (pass 2, A4).** Facts about a thing sit side by side with a
+`--space-3` gap, never joined with " · " (document titles keep the dot:
+the browser tab's convention). In a flex row the line is a `.meta-line`
+(`002-chips.css`); in text flow the gap is a `.meta-gap`. Either way a
+", " sits between two facts, visually hidden (`.sr-only`) or sized to 0,
+so screen readers, a control's accessible name and `textContent` read
+"12 waiting on you, 3 unread", not "12 waiting on you3 unread":
+`meta-line.js` (`metaLine`, `fillMeta`, `metaSep`, `metaGap`; `fillMeta`
+leaves the line alone while its facts are unchanged, so polls do not
+rebuild it). Where the facts read as a sentence (a status, a hint, a
+count list) they are joined with ", " in plain sight instead.
 
 **Floating toolbar** (the bulk-edit selection bar). The toast's look
 (`--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`), bottom

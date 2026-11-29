@@ -49,18 +49,18 @@ dialog.tx-dialog[open] { animation: slide var(--dur-slow) var(--ease-out); }
 .tx-row[data-error] { border-left-color: var(--error); }
 .tx-row[data-sub] { margin-left: var(--space-4); }
 .tx-head { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-.tx-tag { flex: none; font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); }
+.tx-tag { flex: none; font-size: var(--text-xs); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); }
 .tx-row[data-error] .tx-tag { color: var(--error); background: var(--error-soft); padding: 0 var(--space-1); border-radius: var(--radius-sm); }
 .tx-row[data-kind="final"] .tx-tag { color: var(--accent); }
 .tx-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-row[data-kind="text"] .tx-line, .tx-row[data-kind="final"] .tx-line { display: none; }
 .tx-line.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.tx-time { flex: none; margin-left: auto; color: var(--muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.tx-time { flex: none; margin-left: auto; color: var(--muted); font-family: var(--font-figures); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .tx-actions { flex: none; display: inline-flex; gap: var(--space-1); }
 .tx-actions button { font-size: var(--text-xs); min-height: 24px; min-width: 24px; padding: 1px var(--space-2); }
 .tx-prose { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: var(--space-1); color: var(--fg); }
 .tx-body { margin-top: var(--space-1-5); display: flex; flex-direction: column; gap: var(--space-1-5); }
-.tx-block-label { font-size: var(--text-2xs); font-weight: var(--weight-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: var(--space-0); }
+.tx-block-label { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); margin-bottom: var(--space-0); }
 .tx-pre { margin: 0; padding: var(--space-1-5) var(--space-2); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; background: var(--lane); color: var(--fg); border: 0; border-radius: var(--radius); }
 .tx-cut { font-size: var(--text-xs); color: var(--muted); margin-top: var(--space-0); }
 .tx-empty { padding: var(--space-6) 0; text-align: center; }

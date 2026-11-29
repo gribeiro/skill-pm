@@ -14,17 +14,20 @@ import { headerIcon } from "/header-icons.js";
 import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
 
 var RUNNING_MS = 2500;
-var btn, count, panel, list, rows = [], phases = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
+var btn, count, panel, list, rows = [], phases = {}, heard = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
 // The requests past the newest 50 that the server leaves out of the list
 // (GET /api/requests's `older`): their count still counts on the button.
 var older = { count: 0, need_you: 0 };
 
 function key(r) { return r.project + "/" + r.id; }
 
-// Whether the PM has picked the request up (pm_heard; the same words as
-// ask-view.js's HEARD).
-var HEARD = { waiting: "The PM hasn't picked this up yet", replied: "The PM replied" };
-function heardText(r) { return HEARD[r.pm_heard] || ""; }
+// After the PM's reply: "The PM replied after 6 min"; while the request
+// waits on the PM, its wait lines say so instead (request-wait.js, through
+// ui hooks so the feed's node tests load this file alone).
+function heardText(r) {
+  if (r.pm_heard !== "replied") return "";
+  return ui.requestReplyText ? ui.requestReplyText(r) : "The PM replied";
+}
 
 function build() {
   btn = el("button", "toggle requests-toggle");
@@ -123,8 +126,11 @@ export function load() {
 function notice(next) {
   var showing = ui.askShowing ? ui.askShowing() : null;
   next.forEach(function (r) {
-    var k = key(r), was = phases[k];
+    var k = key(r), was = phases[k], heardWas = heard[k];
     phases[k] = r.phase;
+    heard[k] = r.pm_heard;
+    // The one change to the wait lines that is announced: the PM replied.
+    if (heardWas === "waiting" && r.pm_heard === "replied") announce("Request " + r.id + ": " + heardText(r));
     if (was !== "running" || r.phase === "running") return;
     if (showing && showing.project === r.project && showing.id === r.id) return;
     if (panel.hidden) fresh[k] = true;
@@ -186,10 +192,12 @@ function paintList() {
     b.type = "button";
     b.dataset.key = key(r);
     b.dataset.tone = r.phase;
-    var meta = "#" + r.id + (state.project === ALL ? " · " + r.project : "") + " · " + ago(r.created) +
-               (r.cost_usd ? " · $" + Number(r.cost_usd).toFixed(2) : "") +
-               (heardText(r) ? " · " + heardText(r) : "");
-    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body), el("span", "req-meta", meta));
+    // Facts side by side (.meta-line): number, project, age, cost, reply.
+    var meta = metaLine(["#" + r.id, state.project === ALL ? r.project : "", ago(r.created),
+                         r.cost_usd ? "$" + Number(r.cost_usd).toFixed(2) : "", heardText(r)]);
+    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body), meta);
+    var wait = ui.requestWaitLines ? ui.requestWaitLines(r, true) : null;
+    if (wait) b.append(wait);
     if (attention(r)) b.classList.add("needs");
     b.addEventListener("click", function () {
       delete fresh[key(r)];
@@ -212,6 +220,18 @@ function paintList() {
     var again = list.querySelector('[data-key="' + had + '"]');
     if (again) again.focus({ preventScroll: true });
   }
+}
+
+// A request row's facts as a .meta-line of spans (the empty ones left out),
+// read aloud apart: a hidden ", " between two (as meta-line.js does; not
+// imported here, so the feed's node tests load this file alone).
+export function metaLine(bits) {
+  var m = el("span", "req-meta meta-line");
+  bits.filter(Boolean).forEach(function (t, i) {
+    if (i) m.append(el("span", "sr-only meta-sep", ", "));
+    m.append(el("span", null, t));
+  });
+  return m;
 }
 
 export function requestRows() { return rows; }
@@ -243,9 +263,11 @@ function render() {
   else paintButton();
 }
 
+// Opened after the event that ran it: a click on the menu's row would
+// otherwise reach the panel's click-outside handler and close it at once.
 registerCommand({ id: "requests", title: "Show requests to the PM", group: "Go to",
   keywords: "ask assistant inbox", when: function () { return state.ready && state.projects.length > 0; },
-  run: function () { toggle(true); } });
+  run: function () { setTimeout(function () { toggle(true); }, 0); } });
 
 feature({ name: "requests", order: 201, bind: build, onEvents: onEvents, render: render,
           ui: { refreshRequests: load, requestRows: requestRows } });

@@ -4,6 +4,7 @@
 Usage:
     scripts/board_shots.py --out DIR [--tasks N | --db PATH]
                            [--path /squads ...] [--project NAME]
+                           [--roadmap]
     scripts/board_shots.py --out DIR --themes all|ID,ID [--pages P,P]
                            [--no-sheets] [--sheet-format png|jpeg]
     scripts/board_shots.py --out DIR --sheets-only [--sheet-format ...]
@@ -21,6 +22,8 @@ For each path (``/`` plus any ``--path``) it writes four PNGs to ``--out``:
 
 so desktop shots are 1440x900 pixels and phone shots 780x1688 pixels. Shots
 for another path get a prefix from it (``/squads`` -> ``squads-desk-light.png``).
+``--roadmap`` gives the demo project a roadmap (:func:`seed_roadmap`), for
+``--path /roadmap``.
 
 Chrome is looked up at ``$CHROME`` (if set, only there), then the standard
 macOS location, then ``google-chrome``/``chromium`` on PATH; when it is not
@@ -116,30 +119,75 @@ def chrome_missing_message(env=None):
             % (MAC_CHROME, "/".join(PATH_CHROMES)))
 
 
-class Chrome:
-    """Headless Chrome in its own process group with a temp profile."""
+def chrome_procs():
+    """scripts/chrome_procs.py, loaded once per process under one name:
+    board_shots itself is loaded as several module copies (each test file
+    loads its own), and they must share one registry of live Chromes."""
+    mod = sys.modules.get("pm_chrome_procs")
+    if mod is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "pm_chrome_procs", pathlib.Path(__file__).with_name("chrome_procs.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod = sys.modules.setdefault("pm_chrome_procs", mod)
+    return mod
 
-    def __init__(self, binary, profile_dir):
-        self.profile_dir = profile_dir
-        # Port 0: Chrome picks a free port and writes it to DevToolsActivePort,
-        # which avoids racing another process for a port we picked.
-        self.proc = subprocess.Popen(
-            # An explicit window: headless Chrome's own default (about 756
-            # px wide) is inside the board's 641-1023 px fold, where the
-            # header pickers move into the Filters disclosure, so a check
-            # that never sized the page clicked pickers that weren't there.
-            # Checks still set the size they test (Emulation).
-            [binary, "--headless=new", "--window-size=1280,800",
+
+class Chrome:
+    """Headless Chrome in its own process group with a temp profile.
+
+    The profile is a fresh directory under chrome_procs.root_dir() (not
+    ``profile_dir``, which is accepted for older callers and ignored), so
+    that a sweep can find it if this process dies without cleaning up.
+    ``close()`` stops Chrome's whole process tree and removes the profile;
+    a Chrome not closed is closed at exit and on SIGTERM/SIGHUP (see
+    scripts/chrome_procs.py). Usable as a context manager."""
+
+    # --use-mock-keychain and --password-store=basic: with a temp HOME a
+    # macOS Chrome otherwise waits on a login keychain in that HOME and
+    # hangs on its first navigation; with them it never asks the Keychain.
+    FLAGS = ("--headless=new", "--window-size=1280,800",
              "--disable-gpu", "--hide-scrollbars",
              "--no-first-run", "--no-default-browser-check",
              "--disable-extensions", "--disable-background-networking",
              "--disable-sync", "--mute-audio",
+             "--use-mock-keychain", "--password-store=basic",
              "--remote-debugging-address=127.0.0.1",
-             "--remote-debugging-port=0",
-             "--user-data-dir=" + str(profile_dir), "about:blank"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, start_new_session=True)
+             "--remote-debugging-port=0")
+
+    def __init__(self, binary, profile_dir=None):
+        cp = chrome_procs()
+        with contextlib.suppress(Exception):
+            cp.sweep()   # what owners that were killed left behind
+        self.owner_pid = os.getpid()
+        self.closed = False
+        self.profile_dir = pathlib.Path(cp.new_profile())
+        # Port 0: Chrome picks a free port and writes it to DevToolsActivePort,
+        # which avoids racing another process for a port we picked.
+        # An explicit window: headless Chrome's own default (about 756 px
+        # wide) is inside the board's 641-1023 px fold, where the header
+        # pickers move into the Filters disclosure, so a check that never
+        # sized the page clicked pickers that weren't there. Checks still
+        # set the size they test (Emulation).
+        try:
+            self.proc = subprocess.Popen(
+                [binary, *self.FLAGS,
+                 "--user-data-dir=" + str(self.profile_dir), "about:blank"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True)
+        except BaseException:
+            cp.remove_profile(str(self.profile_dir))
+            raise
+        cp.set_chrome_pid(str(self.profile_dir), self.proc.pid)
+        cp.register(self)
         self.port = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
     def wait_port(self, timeout=20.0):
         f = pathlib.Path(self.profile_dir) / "DevToolsActivePort"
@@ -175,6 +223,15 @@ class Chrome:
         raise ShotError("no Chrome page target found (%s)" % last)
 
     def close(self):
+        """Stop Chrome and everything using its profile, remove the
+        profile. Safe to call twice; does nothing in a forked child (the
+        Chrome is its parent's)."""
+        if getattr(self, "closed", False) or getattr(
+                self, "owner_pid", os.getpid()) != os.getpid():
+            return
+        self.closed = True
+        cp = chrome_procs()
+        cp.unregister(self)
         if self.proc.poll() is None:
             for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
                 try:
@@ -186,11 +243,16 @@ class Chrome:
                     break
                 except subprocess.TimeoutExpired:
                     continue
-        # Helpers can outlive the browser process; sweep the group.
+        # Helpers can outlive the browser process; sweep the group (while
+        # the browser is unreaped its pid, the group id, can't be reused).
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.proc.pid, signal.SIGKILL)
         with contextlib.suppress(Exception):
             self.proc.wait(5)
+        # Anything else still naming this profile (it is unique to us).
+        with contextlib.suppress(Exception):
+            cp.stop_profile_procs(str(self.profile_dir), wait=2.0)
+        cp.remove_profile(str(self.profile_dir))
 
 
 def http_json(host, port, path, timeout=5):
@@ -457,6 +519,59 @@ def seed(conn, n_tasks=40, project=DEMO_PROJECT):
             if status != "in_progress":
                 runs.finish_run(conn, project, slug,
                                 "failed" if i % 4 == 0 else "ok")
+    return project
+
+
+def seed_roadmap(conn, project=DEMO_PROJECT):
+    """A roadmap mid-way for the demo project (``--roadmap``; the README's
+    Roadmap screenshot): a vision, a dialogue with one answered round of
+    questions, and goals in every state: one planned as a sprint of its
+    own with three tasks, one approved and acknowledged by the PM, two proposed
+    (one of them a suggestion) and one removed."""
+    from pmtool import roadmap as rm
+    rm.set_vision(conn, project, "In the next three months: the board works "
+                  "offline, it is comfortable on a phone, and a small team "
+                  "can share it.", by=rm.YOU)
+    rm.say(conn, project, "Phones matter most: I check the board on the "
+           "train.", by=rm.YOU)
+    rm.ask(conn, project, {"questions": [{
+        "header": "Offline", "question": "Offline for reading only, or for "
+        "edits too?", "options": [{"label": "Reading first"},
+                                  {"label": "Edits too"}]}]})
+    rm.answer(conn, project, {"answers": [{"selected": ["Reading first"]}]})
+    phone = rm.add_item(conn, project, "Phone layout polish",
+                        goal="Every view is comfortable at 390 px.",
+                        rationale="From your vision: you check the board on "
+                        "the train.", by=rm.OWNER)
+    read = rm.add_item(conn, project, "Offline reading",
+                       goal="The board opens and reads without the server.",
+                       rationale="From your vision: reading first, as you "
+                       "answered.", by=rm.OWNER)
+    rm.add_item(conn, project, "Edits made offline",
+                goal="Edits wait and merge when the server is back.",
+                rationale="Suggestion: the next step after reading offline.",
+                by=rm.OWNER)
+    rm.add_item(conn, project, "Shared boards for small teams",
+                goal="Two or three people work on one board.",
+                rationale="From your vision: a small team can share it.",
+                by=rm.OWNER)
+    native = rm.add_item(conn, project, "A native phone app",
+                         rationale="Suggestion: an app store presence.",
+                         by=rm.OWNER)
+    rm.say(conn, project, "I proposed four goals in order, phones first, and "
+           "one suggestion of mine. I left out a server rewrite: nothing in "
+           "your vision needs it.", by=rm.OWNER)
+    rm.remove_item(conn, project, native["id"])
+    rm.approve(conn, project, [phone["id"], read["id"]])
+    db.add_sprint(conn, project, "Phones", goal="Phone layout polish")
+    for slug, title in (("phone-grid", "Board grid at 390 px"),
+                        ("phone-sheet", "Task sheet as a full-screen page"),
+                        ("phone-header", "Header menu for small screens")):
+        db.add_task(conn, project, slug, title, sprint="Phones",
+                    source=rm.SOURCE + str(phone["id"]))
+    rm.mark_planned(conn, project, phone["id"], "Phones", by=rm.PM)
+    rm.ack(conn, project, [read["id"]], note="Planning this as a sprint "
+           "after Phones.", by=rm.PM)
     return project
 
 
@@ -820,6 +935,9 @@ def parse_args(argv=None):
     ap.add_argument("--path", action="append", default=[], metavar="PATH",
                     help="also shoot this page, e.g. /squads (repeatable)")
     ap.add_argument("--project", help="project to show")
+    ap.add_argument("--roadmap", action="store_true",
+                    help="give the demo project a roadmap (for --path "
+                         "/roadmap; not with --db)")
     ap.add_argument("--themes", metavar="all|ID,ID",
                     help="shoot these themes (one folder each) and compose contact sheets")
     ap.add_argument("--pages", default=",".join(THEME_PAGES), metavar="P,P",
@@ -838,6 +956,8 @@ def parse_args(argv=None):
         ap.error("--path is for the plain shots, not --themes")
     if args.tasks < 1:
         ap.error("--tasks must be at least 1")
+    if args.roadmap and args.db:
+        ap.error("--roadmap seeds the demo DB: not with --db")
     for p in args.path:
         if not p.startswith("/"):
             ap.error("--path must start with '/': %r" % p)
@@ -869,6 +989,12 @@ def run(args):
         # DB through db.db_path().
         os.environ["PM_DB"] = str(pathlib.Path(tmp) / "unused.db")
         db_file = prepare_db(tmp, args.db, args.tasks)
+        if args.roadmap:
+            conn = db.connect(db_file)
+            try:
+                seed_roadmap(conn)
+            finally:
+                conn.close()
         if args.project:
             conn = db.connect(db_file)
             try:
@@ -878,9 +1004,7 @@ def run(args):
                 conn.close()
 
         if args.sheets_only:
-            profile = pathlib.Path(tmp) / "chrome-profile"
-            profile.mkdir()
-            chrome = Chrome(chrome_bin, profile)
+            chrome = Chrome(chrome_bin)
             stack.callback(chrome.close)
             chrome.wait_port()
             ws = WebSocket(chrome.page_ws_url())
@@ -899,10 +1023,8 @@ def run(args):
         for p in paths:
             check_page(srv, p)
 
-        profile = pathlib.Path(tmp) / "chrome-profile"
-        profile.mkdir()
-        chrome = Chrome(chrome_bin, profile)
-        stack.callback(chrome.close)  # runs before the temp dir goes
+        chrome = Chrome(chrome_bin)
+        stack.callback(chrome.close)
         chrome.wait_port()
         ws = WebSocket(chrome.page_ws_url())
         stack.callback(ws.close)

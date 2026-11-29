@@ -12,8 +12,8 @@
 // Try before you pick: resting on a card (the mouse for a moment, or
 // keyboard focus) puts that theme on the whole page (theme-preview.js,
 // never saved); moving off the gallery or Esc goes back. The System /
-// Light / Dark mode buttons sit at the top (settings-board.js passes
-// them in).
+// Light / Dark mode buttons are the first field of Settings > Board
+// (settings-board.js), above the other choices; the gallery is last.
 import { el, errorText, feature } from "/core.js";
 import { announce } from "/keys.js";
 import { chooseTheme, listThemes, onThemeChange, themeName } from "/theme-name.js";
@@ -101,7 +101,7 @@ function build(r) {
   c.dataset.themeId = r.id;
   c.setAttribute("aria-label", r.name);
   var cid = "tg-c-" + r.id, did = "tg-d-" + r.id;
-  c.setAttribute("aria-describedby", cid + " " + did);
+  c.setAttribute("aria-describedby", did + " " + cid);
   var name = el("span", "tg-name", r.name);
   var top = el("span", "tg-top");
   var tag = el("span", "tg-tag");
@@ -109,12 +109,63 @@ function build(r) {
   top.append(name, tag);
   var credit = el("span", "tg-credit", creditText(r));
   credit.id = cid;
+  // What the theme looks like, then who made it. The line on the card ends
+  // at a word (clampDesc); the whole description is the hidden twin the
+  // card's description reads, and its title.
   var desc = el("span", "tg-desc", r.description || "");
-  desc.id = did;
+  desc.setAttribute("aria-hidden", "true");
+  var full = el("span", "tg-desc-full", r.description || "");
+  full.id = did;
+  full.hidden = true;
+  c.descText = r.description || "";
   c.title = r.name + ": " + (r.description || "") + (r.credit ? "\n" + r.credit : "") + (r.licence ? "\nLicence: " + r.licence : "");
-  c.append(mini(), top, credit, desc);
+  c.append(mini(), top, desc, credit, full);
   paint(c, r);
   return c;
+}
+
+// Two lines of description that end at a word: CSS line-clamp alone puts
+// its ellipsis wherever it fits, often mid-word ("ice-blue lanes with an
+// ice-…"). Each card gets the most whole words that fit with "…", measured
+// against the CSS clamp (which stays as the fallback). Again when the cards
+// change width, the page font changes (a theme picked or tried) or a font
+// arrives.
+var clampKey = "", clampFrame = 0, clampLater = 0;
+
+function cut(words, n) { return words.slice(0, n).join(" ").replace(/[\s,;:.(\u2013-]+$/, "") + "\u2026"; }
+
+function fits(node) { return node.scrollHeight <= node.clientHeight + 1; }
+
+function clampDesc(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+  if (fits(node)) return;
+  var words = text.split(/\s+/), lo = 1, hi = words.length - 1;
+  while (lo < hi) {
+    var mid = Math.ceil((lo + hi) / 2);
+    node.textContent = cut(words, mid);
+    if (fits(node)) lo = mid; else hi = mid - 1;
+  }
+  node.textContent = cut(words, lo);
+}
+
+function clampAll() {
+  clampFrame = 0;
+  var first = cards[0] && cards[0].querySelector(".tg-desc");
+  if (!first || !first.isConnected || !first.clientWidth) return;
+  var cs = getComputedStyle(first);
+  var key = first.clientWidth + "|" + cs.fontFamily + "|" + cs.fontSize;
+  if (key === clampKey) return;
+  clampKey = key;
+  cards.forEach(function (c) { clampDesc(c.querySelector(".tg-desc"), c.descText); });
+}
+
+function clampSoon(again) {
+  if (again) {
+    clampKey = "";
+    clearTimeout(clampLater);
+    clampLater = setTimeout(function () { clampKey = ""; clampAll(); }, 500);   // a theme's stylesheet or font may land later
+  }
+  if (!clampFrame) clampFrame = requestAnimationFrame(clampAll);
 }
 
 function cardOf(node) { return node && node.closest ? node.closest(".tg-card") : null; }
@@ -191,7 +242,23 @@ function onKey(e) {
   }
 }
 
+// Esc while the pointer rests on a card ends the preview wherever focus is
+// (the line under the cards says so); the grid's onKey handles it on a
+// card. The card stays the one hovered, so the preview does not restart
+// until the pointer moves to another card. A dialog or menu keeps its Esc.
+var docKey = false;
+function onDocKey(e) {
+  if (e.key !== "Escape" || e.defaultPrevented || !previewed() || !grid || !grid.isConnected) return;
+  var t = e.target && e.target.closest ? e.target : null;
+  if (t && (cardOf(t) || t.closest("dialog[open], [role=menu], [role=listbox]"))) return;
+  var still = hovered;
+  stopTrying();
+  hovered = still;
+  e.preventDefault();
+}
+
 function wire() {
+  if (!docKey) { docKey = true; document.addEventListener("keydown", onDocKey); }
   grid.addEventListener("keydown", onKey);
   grid.addEventListener("click", function (e) { pick(cardOf(e.target)); });
   grid.addEventListener("pointerover", function (e) {
@@ -208,8 +275,10 @@ function wire() {
   grid.addEventListener("focusout", function (e) {
     if (!e.relatedTarget || !grid.contains(e.relatedTarget)) { stopTrying(); setTimeout(mark, 0); }
   });
-  onThemeChange(mark);
-  onPreview(mark);
+  onThemeChange(function () { mark(); clampSoon(true); });
+  onPreview(function () { mark(); clampSoon(true); });
+  if (window.ResizeObserver) new ResizeObserver(function () { clampSoon(false); }).observe(grid);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", function () { clampSoon(true); });
 }
 
 function fill(list) {
@@ -218,18 +287,19 @@ function fill(list) {
   grid.replaceChildren.apply(grid, cards);
   grid.setAttribute("aria-busy", "false");
   mark();
+  clampSoon(true);
 }
 
-// The gallery's field for Settings > Board; `modeField` is the System /
-// Light / Dark group (its own field), shown at its top.
+// The gallery's field for Settings > Board. Settings > Board puts the
+// System / Light / Dark group first in the section, on its own; a
+// `modeField` passed here is shown at the gallery's top instead.
 export function themeGallery(modeField) {
   var field = el("div", "settings-field tg-field");
   var label = el("p", "settings-label", "Theme");
   label.id = "set-theme-name-label";
   var help = el("p", "muted small settings-help",
-    "Colours, fonts and corners for the whole board, each with a light and a dark version. Rest the pointer on a theme, or move to it with the arrow keys, to try it on this page; click it or press Enter to keep it. Kept on this device; your latest pick is also the theme a new browser starts with.");
+    "Colours, fonts and corners for the whole board, each in light and dark. Rest the pointer on a theme, or move to it with the arrow keys, to try it here; click it or press Enter to keep it. Kept on this device, like the mode.");
   help.id = "set-theme-name-help";
-  modeField.classList.add("tg-mode");
   status = el("p", "small tg-status");
   status.setAttribute("role", "status");
   grid = el("div", "tg-grid");
@@ -238,7 +308,9 @@ export function themeGallery(modeField) {
   grid.setAttribute("aria-describedby", help.id);
   grid.setAttribute("aria-busy", "true");
   grid.append(el("p", "muted small", "Loading themes…"));
-  field.append(label, help, modeField, grid, status);
+  field.append(label, help);
+  if (modeField) field.append(modeField);
+  field.append(grid, status);
   wire();
   listThemes().then(fill, function (err) {
     grid.setAttribute("aria-busy", "false");

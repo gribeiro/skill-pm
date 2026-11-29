@@ -256,7 +256,7 @@ class Insights(S12Case):
         self.assertEqual(st, 200)
         names = [s["name"] for s in d["sprints"]]
         self.assertEqual(names, seed.METRIC_SPRINTS)
-        self.assertEqual(b.text(".ins-sub"), "%s · All 5 closed sprints: Sprint 1 to Sprint 5" % seed.METRICS)
+        self.assertEqual(b.text(".ins-sub"), "All 5 closed sprints: Sprint 1 to Sprint 5")  # pass 2: the header names the project
         got = {p["chart"]: p for p in b.js(MARKS)}
         self.assertEqual(sorted(got), sorted(["cycle", "done", "first-pass", "models", "slowest",
                                               "breakdown", "qa", "squads"]))
@@ -338,7 +338,7 @@ class Insights(S12Case):
         b.shot("insights-empty-1440-light")
         # solo: one closed sprint, numbers and no charts
         b = self.open_insights(project=seed.SOLO, theme="dark")
-        self.assertEqual(b.text(".ins-sub"), "solo · All 1 closed sprint: First")
+        self.assertEqual(b.text(".ins-sub"), "All 1 closed sprint: First")
         got = {p["chart"]: p for p in b.js(MARKS)}
         self.assertTrue(all(p["svg"] == 0 for p in got.values()), got)
         self.assertIn("2 done", got["done"]["numbers"])
@@ -452,7 +452,7 @@ class Insights(S12Case):
         b = self.open_insights()
         try:
             self.set_range("3")
-            self.assertEqual(b.text(".ins-sub"), "%s · The last 3 closed sprints: Sprint 3 to Sprint 5" % seed.METRICS)
+            self.assertEqual(b.text(".ins-sub"), "The last 3 closed sprints: Sprint 3 to Sprint 5")
             self.assertEqual(len(b.js(MARKS)[1]["marks"]), 3)
             b.click('[data-chart="breakdown"] .ins-by button[data-by="priority"]')
             b.wait("document.querySelector('[data-chart=\"breakdown\"] .ins-by button[data-by=\"priority\"]').getAttribute('aria-pressed')==='true'")
@@ -499,9 +499,12 @@ class Insights(S12Case):
 # ====================================================================== insights-milestones-leftovers (1)
 
 class InsightsLink(S12Case):
-    """Where the header shows the Insights link (direction.md: 641-1023 px,
-    touch not 768-799, and from 1600 px / 1700 on touch), and that the row
-    stays one row there; the other ways in everywhere else."""
+    """Where the header shows the Insights link (direction.md, "View links
+    first"; insights-link-same-rule): last in the views, under the rule
+    for view links: where it shows it is in the same place on every view,
+    where it gives way (the Board at 1024 px with the widest counts) no
+    other link moves and every step was taken; on /insights it always
+    shows; the row stays one row everywhere."""
 
     seed_fn = staticmethod(qa.seed_s11)
 
@@ -510,17 +513,31 @@ class InsightsLink(S12Case):
         with contextlib.closing(b.conn()) as c:
             qa.add_counts(c, waiting=100, triage=100, requests=100)
 
+    LINKS = """[...document.querySelectorAll('header.top nav.views > a')].map(a =>
+      [a.id || a.textContent.trim(), a.getClientRects().length ? Math.round(a.getBoundingClientRect().left) : null])"""
+
     def test_where_the_link_shows(self):
-        cases = [(False, 641, True), (False, 767, True), (False, 768, True), (False, 1023, True),
-                 (False, 1024, False), (False, 1440, False), (False, 1599, False), (False, 1600, True),
-                 (True, 641, True), (True, 768, False), (True, 799, False), (True, 800, True),
-                 (True, 1023, True), (True, 1600, False), (True, 1700, True)]
-        for touch, w, shows in cases:
-            for th in ("light", "dark"):
-                with self.subTest(touch=touch, width=w, theme=th):
-                    b = self.fresh(width=w, theme=th, touch=touch)
-                    self.assertEqual(b.visible("#nav-insights"), shows)
-                    self.header_ok("Insights link %d touch=%s" % (w, touch))
+        for touch in (False, True):
+            for w in (1024, 1280, 1440, 1600, 1920):
+                for th in ("light", "dark"):
+                    with self.subTest(touch=touch, width=w, theme=th):
+                        b = self.fresh(width=w, theme=th, touch=touch)
+                        board = dict(b.js(self.LINKS))
+                        self.assertEqual(b.js(self.LINKS)[-1][0], "nav-insights")  # last in the views
+                        self.header_ok("Insights link %d touch=%s" % (w, touch))
+                        if board["nav-insights"] is None:
+                            # It gave way only once every step was taken.
+                            self.assertIn("pickers", b.js("document.querySelector('header.top .bar').dataset.room || ''"))
+                        if w >= 1280:
+                            self.assertIsNotNone(board["nav-insights"], "room for it from 1280 px")
+                        b = self.fresh("/insights", width=w, theme=th, touch=touch)
+                        got = dict(b.js(self.LINKS))
+                        self.assertIsNotNone(got["nav-insights"])
+                        self.header_ok("on /insights %d touch=%s" % (w, touch))
+                        # Every link the Board shows is in the same place here.
+                        for k, left in board.items():
+                            if left is not None:
+                                self.assertLessEqual(abs(got[k] - left), 3, (k, got, board))
         # on a phone it is a row of the Filters disclosure
         b = self.fresh(width=390)
         b.click("#filters-toggle")
@@ -989,7 +1006,7 @@ class PeekFollowUps(S12Case):
         self.assertEqual(first, "<1m")
         b.wait("document.querySelector('#card-peek [data-since]').textContent === '1m'", timeout=45)
         self.assertIsNotNone(self.peek_now(), "the peek closed while waiting")
-        self.assertIn("Run 1 running · opus · 1m", self.peek_now()["text"])
+        self.assertIn("Run 1 running, opus, 1m", self.peek_now()["text"])  # pass 2: gaps, not " · "
         # the card's own run chip says the same
         self.assertIn("1m", b.text(b.card_sel("stock-alerts", part="[data-since]")))
         b.key("Escape")

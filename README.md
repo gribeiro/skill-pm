@@ -13,6 +13,8 @@ ServicePM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex 
 - **The board** (`pm serve`): a local kanban page over the same data. Move a card, change a priority or set the owner to `you`, and the PM treats it as an instruction.
   - **Ask the PM:** write a request in your own words; an assistant files it as tasks or asks you a few multiple-choice questions first.
   - **Planner mode:** a request too big for one task is handed to the PM to plan as a sprint of its own.
+  - **Roadmap:** write the vision, plan future sprints in a dialogue with an AI product owner, then edit, reorder and approve its sprint goals; the PM plans only what you approve (`G` then `R`).
+  - **Talk to a squad:** on a squad's card or board, write to the squad and read its lead's answers in one thread, see whether the lead has read each message and whether it is running, and answer its questions in place.
   - **Inbox:** only what waits on you, what failed, and a roll-up of what got merged.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
   - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
@@ -63,6 +65,21 @@ pm serve --ensure    # start the board (or find the running one) and print its a
 ```
 
 When the goal is done, or nothing is ready, the PM gives a final report. Run `/pm` again later to carry on.
+
+## Plan future sprints
+
+The board's Roadmap (`/roadmap`, or `G` then `R`) is where you plan the next few sprints with an AI product owner. Use **Ask the PM** for one thing you want now ("add a CSV export"); use the Roadmap for where the project should go over the next months ("offline, then phones, then teams"). The product owner only proposes: nothing becomes a sprint until you approve it, and the PM plans only what you approved.
+
+![The Roadmap view: the vision, the future sprints in order (planned, waiting for the PM, proposed) and the dialogue with the product owner](docs/design/shots/roadmap/roadmap-desk-light.png)
+
+1. **Write the vision:** a few sentences on where the project should be in a few months, in your own words.
+2. **Click Plan future sprints:** the product owner reads the vision and the project, and proposes a goal for each future sprint, each with why (from your vision, or its own suggestion). It may ask you a few multiple-choice questions first.
+3. **Talk it over:** write to it in the dialogue ("phones can wait"); it answers and changes its proposal.
+4. **Edit, reorder and remove** the goals until the order is the one you want; add your own with "+ Add a goal".
+5. **Approve** the goals you want planned, one by one or with Approve all. They move to "Waiting for the PM to plan"; the rest stay proposed.
+6. **The PM plans them:** it says it has seen each one (its note shows on the goal), then makes each one a sprint with its tasks, in your order. Planned sprints appear at the top of the line, with "Open sprint".
+
+The same works from a terminal: `pm roadmap vision`, `pm roadmap propose`, `pm roadmap approve` ([Roadmap](README_AGENTS.md#roadmap-plan-future-sprints)).
 
 ## One install, several hosts
 

@@ -17,6 +17,7 @@
 /* contrast: live on card text: a passing Test result */
 /* contrast: accent-fg on accent text: primary buttons */
 /* contrast: fg on bg text: section links */
+/* contrast: border on card ui: the rule beside a switch's effect line */
 
 /* While /settings shows, the board's own parts are hidden whatever their
    modules set; the header keeps the project picker and the views. */
@@ -37,14 +38,13 @@ html.view-settings .new-task-fab { display: none !important; }
 
 /* The page */
 .settings-view { padding-block: var(--space-6) var(--space-12); max-width: 1040px; }
-.settings-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); }
-.settings-head p { margin: var(--space-1) 0 var(--space-4); }
+/* The head: css/820-page-head.css. */
 .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .settings-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-0); position: sticky; top: 72px; }
 .settings-nav a { display: flex; align-items: center; min-height: 32px; padding: var(--space-1) var(--space-3); border-radius: var(--radius); color: var(--fg); font-size: var(--text-sm); text-decoration: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .settings-nav a:hover { background: var(--lane); }
 .settings-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--weight-semibold); }
-.settings-section { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); padding: var(--space-4) var(--space-5) var(--space-5); min-width: 0; }
+.settings-section { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-4) var(--space-5) var(--space-5); min-width: 0; }
 .settings-section-title { margin: 0 0 var(--space-1); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); width: fit-content; }
 .settings-section-title:focus { outline: none; }
 .settings-section-title:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
@@ -65,6 +65,9 @@ html.view-settings .new-task-fab { display: none !important; }
 .settings-field [aria-invalid="true"] { border-color: var(--danger); }
 .settings-unit { display: flex; align-items: center; gap: var(--space-2); }
 .settings-help { margin: 0; max-width: 64ch; }
+/* What a switch makes the PM do on its own (merge, push, QA tasks): the
+   help line in --fg with a --border rule, so it reads apart from plain help. */
+.settings-effect { color: var(--fg); padding-left: var(--space-2); border-left: 2px solid var(--border); }
 .settings-state { color: var(--muted); }
 .settings-switch label, .mf-check, .model-switch, .mf-radio { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 24px; cursor: pointer; }
 .settings-switch input, .mf-check input, .model-switch input, .mf-radio input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
@@ -129,7 +132,6 @@ button.danger { color: var(--danger); }
   .filters-open .settings-open { order: 9; flex: 1 1 100%; justify-content: flex-start; min-height: 44px; font-size: var(--text-md); }
   .filters-open .settings-open-text { display: inline; }
   .settings-view { padding-top: var(--space-3); }
-  .settings-head p { margin-bottom: var(--space-3); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .settings-nav ul { position: static; flex-direction: row; flex-wrap: wrap; gap: var(--space-1-5); }
   .settings-nav a { min-height: 44px; padding: var(--space-1) var(--space-4); border: var(--border-width) solid var(--line); border-radius: var(--radius-pill); }

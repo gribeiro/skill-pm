@@ -2,14 +2,16 @@
 // /kb). A search box (plain text, every word must match: GET
 // /api/x/kb/<project>?q=, which also searches attempts), Kind (All,
 // Problems, Pages), Tag, Removed and New entry; then one row per entry:
-// its title (a link to the entry), kind, the first line of its diagnosis or
-// summary (or the search snippet), its attempts by outcome, tags and age.
+// its title (a link to the entry, in the text colour: a list to read, not a
+// page of links), the first line of its diagnosis or summary (or the search
+// snippet), and one meta line: kind, attempts by outcome, tags and age.
 // Rows come PAGE at a time ("Show more"), so 300 entries stay light. The
 // filters live in ctx.list and survive going to an entry and back; polls
 // refresh the rows only when the data changed, keeping focus and the typed
 // search. A helper module (no mount).
 import { ago, el, when } from "/core.js";
 import { announce } from "/keys.js";
+import { fillMeta } from "/meta-line.js";
 import { firstLine } from "./kb-text.js";
 import { openEntryForm } from "./kb-forms.js";
 import { SPIKE } from "./kb-spike.js";
@@ -61,8 +63,19 @@ export function entryLink(ctx, slug, text, cls) {
 export function kindLabel(kind) { return kind === "page" ? "Page" : "Problem"; }
 
 function intro(ctx) {
-  return el("p", "kb-intro", "What agents working on " + ctx.project + " have learned: problems that keep " +
-            "coming back, with every attempt to fix them and what happened, and pages on how the project works.");
+  return "What agents working on " + ctx.project + " have learned: problems that keep coming back, with every " +
+         "attempt to fix them and what happened, and pages on how the project works.";
+}
+
+// The page head's one sentence (css/820-page-head.css), under the title
+// plugin-pages.js puts in the page's .page-head; "" takes it away.
+export function headSub(box, text) {
+  var sec = box.closest(".plugin-page"), titles = sec && sec.querySelector(".page-head-titles");
+  if (!titles) return;
+  var p = titles.querySelector(".kb-intro");
+  if (!text) { if (p) p.remove(); return; }
+  if (!p) { p = el("p", "kb-intro page-head-sub"); titles.append(p); }
+  if (p.textContent !== text) p.textContent = text;
 }
 
 function emptyState(ctx) {
@@ -123,7 +136,8 @@ export function renderList(box, ctx) {
   var more = button("", "kb-more", "more");
   var body = el("div", "kb-list-body");
   body.append(count, list, more);
-  box.replaceChildren(intro(ctx), bar, body);
+  headSub(box, intro(ctx));
+  box.replaceChildren(bar, body);
 
   q.addEventListener("input", function () {
     clearTimeout(timer);
@@ -208,20 +222,18 @@ export function renderList(box, ctx) {
     var li = el("li", "kb-row");
     li.dataset.kind = e.kind;
     var head = el("p", "kb-row-head");
-    head.append(entryLink(ctx, e.slug, e.title, "kb-row-title"), " ",
-                el("span", "badge kb-kind-badge", kindLabel(e.kind)));
+    head.append(entryLink(ctx, e.slug, e.title, "kb-row-title"));
     li.append(head);
     var line = e.snippet || firstLine(e.summary, 220);
     if (line) li.append(el("p", "kb-row-sum", line));
-    var meta = el("p", "kb-row-meta");
-    var t = tally(e.counts, e.attempts);
-    if (t) meta.append(el("span", null, t));
+    // The facts on one quiet line: kind, attempts, tags, age.
+    var meta = el("p", "kb-row-meta"), tags = null;
     if (e.tags.length) {
-      var tags = el("span", "kb-tags");
+      tags = el("span", "kb-tags");
       e.tags.forEach(function (x) { tags.append(el("span", "tag", x)); });
-      meta.append(tags);
     }
-    meta.append(e.removed ? stamp(e.removed, "removed ") : stamp(e.updated, "updated "));
+    fillMeta(meta, [el("span", "kb-kind-word", kindLabel(e.kind)), tally(e.counts, e.attempts), tags,
+                    e.removed ? stamp(e.removed, "removed ") : stamp(e.updated, "updated ")]);
     li.append(meta);
     if (e.removed) {
       var r = button("Restore", "kb-restore", "restore:" + e.slug, "Restore " + e.title);

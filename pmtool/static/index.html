@@ -20,7 +20,6 @@
       <a href="/" data-route id="nav-board">Board</a>
       <a href="/squads" data-route id="nav-squads">Squads</a>
     </nav>
-    <span class="summary" id="summary" hidden></span>
     <span class="spacer"></span>
     <label class="filter" for="project">Project
       <select id="project" disabled><option value="">Loading&hellip;</option></select>
@@ -102,7 +101,7 @@
       </div>
       <section class="burnup" id="burnup" aria-labelledby="burnup-toggle" hidden>
         <div class="burnup-head">
-          <h3><button type="button" class="burnup-toggle" id="burnup-toggle" aria-expanded="true" aria-controls="burnup-body"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"/></svg>Burn-up</button></h3>
+          <h3><button type="button" class="burnup-toggle" id="burnup-toggle" aria-expanded="false" aria-controls="burnup-body"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"/></svg>Burn-up</button></h3>
           <p class="burnup-summary" id="burnup-summary"></p>
         </div>
         <div class="burnup-body" id="burnup-body" hidden></div>
@@ -124,7 +123,13 @@
       <ol class="activity-list" id="activity-list"></ol>
     </aside>
     </div>
-    <section id="squads-view" aria-label="Squads" hidden>
+    <section id="squads-view" class="page" aria-labelledby="squads-title" hidden>
+      <div class="page-head">
+        <div class="page-head-titles">
+          <h2 id="squads-title">Squads</h2>
+          <p class="page-head-sub" id="squads-summary"></p>
+        </div>
+      </div>
       <div class="empty" id="squads-empty" hidden>
         <h2>No squads in this project</h2>
         <p>All of <b id="squads-empty-project"></b>&rsquo;s tasks are supervisor-level. Split the project with <code>pm squad add &lt;name&gt; --goal &hellip; --scope &lt;glob&gt;</code> and each squad gets its own card and board here.</p>
@@ -227,7 +232,7 @@
     <p class="cmdk-target" id="cmdk-target" hidden></p>
     <div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Commands and tasks"></div>
     <p class="cmdk-empty" id="cmdk-empty" hidden>No matches</p>
-    <p class="cmdk-foot" aria-hidden="true"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> choose &middot; <kbd>Enter</kbd> run &middot; <kbd>Esc</kbd> close</p>
+    <p class="cmdk-foot" aria-hidden="true"><span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> to choose,</span> <span><kbd>Enter</kbd> to run,</span> <span><kbd>Esc</kbd> to close</span></p>
     <p class="sr-only" id="cmdk-status" role="status"></p>
   </div>
 </dialog>

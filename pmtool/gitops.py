@@ -14,6 +14,8 @@ import tempfile
 import threading
 import time
 
+from pmtool import checkout_lock
+
 __all__ = [
     "GitError",
     "run_git",
@@ -975,6 +977,11 @@ def fast_forward(path, branch, head, tip, label="main checkout",
     ``tip`` (``git merge --ff-only``). MergeError, leaving the checkout as
     it was, if it is no longer clean on ``branch`` at ``head`` (git itself
     refuses while a merge is in progress)."""
+    with checkout_lock.busy(path, "pm merge: fast-forward %s" % branch):
+        _fast_forward(path, branch, head, tip, label, what, to)
+
+
+def _fast_forward(path, branch, head, tip, label, what, to):
     now = _require_state(path, branch, label)
     if now != head:
         raise MergeError("%s moved from %s to %s while %s; nothing was "
@@ -1085,17 +1092,22 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
 
     msg = message or "Merge %s" % branch
     tests = None
-    if test_cmd and not test_in_checkout:
-        merge_sha, tests = _merge_tested_aside(
-            root, where, target, label, branch, head, msg, test_cmd, timeout)
-    else:
-        merge_sha = _merge_here(where, branch, head, msg)
-        if test_cmd:
-            tests = _run_cmd(where, test_cmd, timeout)
-            if tests["returncode"] != 0:
-                _git(where, ["reset", "--hard", head])
-                raise _tests_failed(branch, tests, "%s reset to %s"
-                                    % (target, head[:7]))
+    # The checkout is busy until the merge is final (tested, or reset after
+    # failed tests): a board server that restarts itself on new code waits
+    # for it (pmtool.checkout_lock, pmtool.serve_handover).
+    with checkout_lock.busy(where, "pm merge %s into %s" % (branch, target)):
+        if test_cmd and not test_in_checkout:
+            merge_sha, tests = _merge_tested_aside(
+                root, where, target, label, branch, head, msg, test_cmd,
+                timeout)
+        else:
+            merge_sha = _merge_here(where, branch, head, msg)
+            if test_cmd:
+                tests = _run_cmd(where, test_cmd, timeout)
+                if tests["returncode"] != 0:
+                    _git(where, ["reset", "--hard", head])
+                    raise _tests_failed(branch, tests, "%s reset to %s"
+                                        % (target, head[:7]))
 
     warnings = []
     wt = None if keep_branch else worktree_for_branch(root, branch)

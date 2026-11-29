@@ -11,7 +11,7 @@
   html.activity-rail-hidden #activity-close { display: inline-flex; }
 }
 /* With a mouse from 1280 to 1599 px the header row was fitted without the
-   Activity button; it gives up the theme switch for it, as at mid widths
+   Activity button; it gives up the mode switch for it, as at mid widths
    (010-header.css: Settings > Board and the command menu have it). Touch
    headers already make room for it. */
 @media (min-width: 1280px) and (max-width: 1599px) and (not (pointer: coarse)) {

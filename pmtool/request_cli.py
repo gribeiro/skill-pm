@@ -3,8 +3,9 @@
 ``add`` files one (and starts the PM assistant, :mod:`pmtool.assistant`,
 unless ``--no-assistant``); ``list [--open|--waiting] [--limit N]`` (every
 request unless ``--limit``; ``more`` counts the ones left out) and ``show``
-read them (and notice finished assistant runs); ``reply``, ``ack`` and ``close``
-are the PM's. ``--open`` (``--waiting``) lists every request waiting on the
+read them (and notice finished assistant runs); ``wait`` blocks until
+something waits on the PM (:mod:`pmtool.request_wait`); ``reply``, ``ack``
+and ``close`` are the PM's. ``--open`` (``--waiting``) lists every request waiting on the
 PM, whatever its status (:mod:`pmtool.request_waiting`): until the PM
 replies, acknowledges or closes it.
 ``close N --status planned --sprint NAME`` ties a goal request (a big
@@ -21,7 +22,7 @@ import json
 import sys
 
 from pmtool import assistant, cli, db, request_waiting, requests_store as rs
-from pmtool import request_goal, text_mask
+from pmtool import request_goal, request_wait, text_mask
 from pmtool.sprint_label import sprint_label
 
 CLOSE_STATUSES = ("planned", "declined", "answered")
@@ -136,7 +137,8 @@ def cmd_add(ctx, args):
         db.upsert_project(ctx.conn, ctx.project)
     writer = text_mask.cli_writer()
     v = assistant.submit(ctx.conn, ctx.project, args.text, hint=ctx.repo,
-                         assistant=not args.no_assistant, writer=writer)
+                         assistant=not args.no_assistant, writer=writer,
+                         insight=args.insight)
     text_mask.cli_warn(writer, args.text)
     return v, "filed request #%d: %s" % (v["request"]["id"], v["label"])
 
@@ -285,6 +287,10 @@ def register(sub):
     a.add_argument("--no-assistant", dest="no_assistant",
                    action="store_true",
                    help="just store it for the PM")
+    a.add_argument("--insight", metavar="ID", help="asks about Insights "
+                   "finding ID (as pm insights --json gives it); pm "
+                   "insights then shows the request and the PM's reply "
+                   "under that finding")
     l = cli.add_command(rsub, "list", cmd_list, "list requests, newest "
                                                  "first")
     g = l.add_mutually_exclusive_group()
@@ -316,6 +322,7 @@ def register(sub):
                    help="with --status planned: the sprint a goal request "
                         "was planned into (its tasks: --task, or the "
                         "sprint's tasks filed with pm task add --request N)")
+    request_wait.add_parser(rsub, cli.add_command)
     k = cli.add_command(rsub, "ask", cmd_ask, "assistant only: ask the user "
                                               "multiple-choice questions")
     k.add_argument("id")

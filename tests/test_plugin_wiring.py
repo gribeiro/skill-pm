@@ -188,7 +188,8 @@ class EnabledPluginTest(WiringTestCase):
         self.gate()
         self.assertEqual(self.j("gate"), {"gate": True, "project": "demo"})
         self.assertIn("[plugin gate] a sample plugin command",
-                      self.ok("--help"))
+                      self.ok("gate", "--help"))
+        self.assertIn("pm plugin list shows the plugins", self.ok("--help"))
         self.ok("task", "add", "a", "Do A")
         self.assertIsNotNone(db._on_log)
         kinds = [e["kind"] for e in db.list_events(db.connect(), "demo",

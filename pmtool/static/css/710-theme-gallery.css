@@ -12,8 +12,12 @@
 /* contrast: muted on card text: a card's credit and description */
 /* contrast: fg on card text: a card's name and the "Trying ..." line */
 
-.tg-mode { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-2); }
+/* The mode: the first field of Settings > Board, label and buttons on one
+   line. The gallery is the section's last field, set off by a --line rule
+   (a sub-section, direction.md section 4). */
+.tg-mode { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .tg-mode .settings-help { flex: 1 1 100%; }
+.settings-section > .tg-field { margin-top: var(--space-6); padding-top: var(--space-5); border-top: var(--border-width) solid var(--line); }
 /* "Trying <name>. ...": under the cards, held at the bottom of the window
    while the gallery is taller than it, so nothing above the cards moves. */
 .tg-status { position: sticky; bottom: var(--space-3); z-index: var(--z-sticky); align-self: flex-start; max-width: 100%; margin: var(--space-2) 0 0; padding: var(--space-1-5) var(--space-3); color: var(--fg); background: var(--card); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--shadow-3); }
@@ -34,8 +38,15 @@
 .tg-tag { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-sm); font-family: var(--font-body); font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 18px; color: var(--accent); background: var(--accent-soft); }
 .tg-tag:empty { display: none; }
 .tg-card[data-trying] .tg-tag { color: var(--focus); background: var(--progress-soft); }
-.tg-credit, .tg-desc { font-size: var(--text-xs); color: var(--muted); line-height: var(--leading-tight); overflow-wrap: anywhere; }
-.tg-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* The credit and description are in the page's font, not the theme's: a
+   theme's bundled font arrives after the cards are drawn, and the long
+   credit wrapped to another number of lines in it, so the row reflowed.
+   The name and the miniature board show the theme's fonts. */
+.tg-credit, .tg-desc { font-family: var(--font-body); font-size: var(--text-xs); color: var(--muted); line-height: var(--leading-tight); overflow-wrap: anywhere; }
+/* Two lines; theme-gallery.js ends them at a word (the clamp is the
+   fallback until it has measured). The description is --fg: it says what
+   the theme looks like; the credit under it stays --muted. */
+.tg-desc { color: var(--fg); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 
 /* The miniature board: --tp-* only (the theme's own values). */
 .tg-mini { display: flex; flex-direction: column; gap: var(--space-1); aspect-ratio: 16 / 10; padding: var(--space-1); overflow: hidden; background: var(--tp-bg); border: var(--border-width) solid var(--tp-line); border-radius: var(--tp-radius-md); }

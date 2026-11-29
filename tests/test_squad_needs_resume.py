@@ -38,7 +38,7 @@ class NeedsResumeTest(SquadMergeTestCase):
         for pid in self.pids:
             try:
                 os.killpg(pid, signal.SIGKILL)  # wrapper and claude
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):  # EPERM: only zombies left (macOS)
                 pass
             proc = squad_runtime._CHILDREN.pop(pid, None)
             if proc is not None:

@@ -54,12 +54,21 @@ for arg in "$@"; do
 done
 
 # Everything below links under $HOME: refuse an unset or empty HOME (cron,
-# env -i, some sudo or launchd setups), "/" or a path that is not a
-# directory, rather than writing into /.agents, /.claude, /.gemini, /.local.
+# env -i, some sudo or launchd setups), "/", a relative path or a path that
+# is not a directory, rather than writing into /.agents, /.claude, /.gemini,
+# /.local, or making links whose relative text resolves from each link's
+# own folder (so they all dangle).
 if [ -z "${HOME:-}" ]; then
   echo "install.sh: HOME is not set; set it to your home directory and run again." >&2
   exit 2
 fi
+case "$HOME" in
+  /*) ;;
+  *)
+    echo "install.sh: HOME ($HOME) is a relative path; set it to the full path of your home directory and run again." >&2
+    exit 2
+    ;;
+esac
 if [ ! -d "$HOME" ]; then
   echo "install.sh: HOME ($HOME) is not a directory; set it to your home directory and run again." >&2
   exit 2

@@ -387,8 +387,14 @@ class TestKBPageInChrome(unittest.TestCase):
         b.key("Enter")
         b.wait("document.getElementById('kb-dialog').open")
         self.assertTrue(b.js("document.getElementById('kb-dialog').contains(document.activeElement)"))
+        # Wait for the dialog's close event, not just !open: open drops at
+        # once, but the page's close handler (which focuses the opener) runs
+        # a task later and would take focus back from the next step's link.
+        # This listener is added after the page's, so it runs after it.
+        b.js("window.__kbClosed = 0; document.getElementById('kb-dialog')"
+             ".addEventListener('close', function () { window.__kbClosed = 1; }, {once: true}); 1")
         b.key("Escape")
-        b.wait("!document.getElementById('kb-dialog').open")
+        b.wait("window.__kbClosed === 1 && !document.getElementById('kb-dialog').open")
         self.assertEqual(b.js("document.activeElement.dataset.k"), "edit")
         # Back to the list: the entry's row has focus again.
         b.js("document.querySelector('.kb-back').focus()")
@@ -414,7 +420,7 @@ class TestKBPageInChrome(unittest.TestCase):
         b.wait("document.getElementById('kb-attempt-3') && document.getElementById('kb-attempt-3').dataset.status === 'failed'")
         b.wait("document.activeElement.dataset.k === 'outcome:3'")
         self.assertEqual(b.js("document.activeElement.textContent"), "Correct outcome")
-        self.assertIn("Recorded by you", b.js("document.getElementById('kb-attempt-3').innerText"))
+        self.assertIn("Checked at review", b.js("document.getElementById('kb-attempt-3').innerText"))
         # A correction is shown under the first outcome, which stays.
         b.key("Enter")
         b.wait("document.getElementById('kb-dialog').open")
@@ -423,7 +429,7 @@ class TestKBPageInChrome(unittest.TestCase):
         b.wait("document.getElementById('kb-attempt-3').dataset.status === 'worked'")
         text = b.js("document.getElementById('kb-attempt-3').innerText")
         self.assertIn("Two lock errors on Monday.", text)
-        self.assertIn("Correction 1:", text)
+        self.assertIn("Corrected outcome:", text)
         self.assertIn("Worked (corrected)", text)
         # No way to edit an attempt's text.
         self.assertEqual(b.js("document.querySelectorAll('.kb-attempt [contenteditable], .kb-attempt textarea,"
@@ -435,7 +441,7 @@ class TestKBPageInChrome(unittest.TestCase):
         b.wait("document.querySelectorAll('.kb-attempt').length === 3")
         origins = b.js("[...document.querySelectorAll('.kb-origin')].map(n => n.dataset.origin + ':' + n.textContent)")
         self.assertIn("self:Self-reported", origins)
-        self.assertIn("pm:Recorded by the PM", origins)
+        self.assertIn("checked:Checked at review", origins)
         prov = b.js("document.querySelector('#kb-attempt-1 .kb-attempt-prov').textContent.replace(/\\s+/g, ' ')")
         for part in ("By a worker in Claude Code", "task ", "run ", "Transcript", "model claude-opus-5-5",
                      "commit 4f2a9c1"):
@@ -531,10 +537,22 @@ class TestKBPageInChrome(unittest.TestCase):
                     scheme(b, sch)
                     open_kb(b)
                     self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
+                    # Titles read as text (design pass 2): the --fg colour, not the accent.
+                    b.wait("document.querySelector('.kb-row-title') !== null")
+                    self.assertTrue(b.js(
+                        "(() => { const p = document.createElement('span'); p.style.color = 'var(--fg)';"
+                        " document.querySelector('.kb').append(p); const fg = getComputedStyle(p).color; p.remove();"
+                        " return [...document.querySelectorAll('.kb-row-title')]"
+                        ".every(a => getComputedStyle(a).color === fg); })()"))
                     b.shot("kb-list-%d-%s" % (w, sch))
                     open_kb(b, "entry=merge-lock-timeout")
                     b.wait("document.querySelectorAll('.kb-attempt').length === 3")
                     self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
+                    # Kind, slug, tags and who added it: one meta line, no dots.
+                    facts = b.js("document.querySelector('.kb-meta .kb-facts').textContent")
+                    self.assertIn("merge-lock-timeout", facts)
+                    self.assertIn("Added by ", facts)
+                    self.assertNotIn(" · ", b.js("document.querySelector('.kb-meta').textContent"))
                     side = b.js("(() => { const f = document.querySelectorAll('#kb-attempt-1 .kb-pvo > .kb-field');"
                                 " return Math.abs(f[0].getBoundingClientRect().top - f[1].getBoundingClientRect().top) < 2; })()")
                     self.assertEqual(side, w >= 1024)

@@ -720,7 +720,7 @@ class UsageMaskByPosition(unittest.TestCase):
                 self.assertIn(v, self.err(["task", "add", "a", "b", "x",
                                            v]))
 
-    @xfail(BUG_OVERMASK_USAGE)
+    # fixed in fix-s15-masking (marker removed)
     def test_ordinary_values_kept_under_unknown_flag(self):
         from pmtool import mask_rules
         bad = []
@@ -734,7 +734,6 @@ class UsageMaskByPosition(unittest.TestCase):
                     bad.append((v, argv[2], line))
         self.assertEqual(bad, [])
 
-    @xfail(BUG_OVERMASK_USAGE)
     def test_lead_example_through_pm(self):
         w = lib.World15(prefix="qa-s15-usage-")
         try:

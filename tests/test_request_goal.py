@@ -77,7 +77,7 @@ class GoalCLI(CLICase):
         self.assertEqual(len(v["goal"]["outline"]), 3)
         self.assertEqual([t["slug"] for t in self.pj("task", "list")["tasks"]
                           if "from-user" in t["labels"]], [])
-        self.assertIn("plans it on its next check", v["next"])
+        self.assertIn("then plans it: a new sprint", v["next"])
 
         st = self.pj("status")
         w = st["requests_waiting_on_pm"]

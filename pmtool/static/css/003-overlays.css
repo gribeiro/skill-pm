@@ -53,8 +53,8 @@
 :where([role="menu"]) [role^="menuitem"]:hover, :where([role="menu"]) [role^="menuitem"]:focus { background: var(--accent-soft); outline: none; }
 :where([role="menu"]) [role^="menuitem"]:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 :where(.menu-head, .move-head) {
-  padding: var(--space-1-5) var(--space-2) var(--space-1); font-size: var(--text-2xs);
-  font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted);
+  padding: var(--space-1-5) var(--space-2) var(--space-1); font-size: var(--text-xs);
+  font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted);
 }
 
 /* -- Toast: elevation 3, bottom centre (app code places it). ---------- */

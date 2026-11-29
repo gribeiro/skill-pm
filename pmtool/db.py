@@ -602,6 +602,79 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_route_rules_project
         ON route_rules(project, position);
     """,
+    # v16: the roadmap ("Plan future sprints"; roadmap-store;
+    # docs/roadmap.md). One roadmap per project: roadmaps holds the
+    # vision, roadmap_messages the dialogue between you and the product
+    # owner run, roadmap_items the proposed sprint goals in order with
+    # their state. Additive only and idempotent: three new tables, no
+    # existing table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS roadmaps (
+        project TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE,
+        vision TEXT NOT NULL DEFAULT '',
+        vision_updated TEXT,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS roadmap_messages (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        author TEXT NOT NULL CHECK (author IN ('you','owner')),
+        kind TEXT NOT NULL CHECK (kind IN ('text','questions','answers')),
+        body TEXT NOT NULL,
+        created TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_roadmap_messages_project
+        ON roadmap_messages(project, id);
+    CREATE TABLE IF NOT EXISTS roadmap_items (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        position INTEGER NOT NULL DEFAULT 0,
+        title TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        rationale TEXT NOT NULL DEFAULT '',
+        proposed_by TEXT NOT NULL CHECK (proposed_by IN ('you','owner')),
+        edited_by TEXT CHECK (edited_by IS NULL OR
+                              edited_by IN ('you','owner')),
+        state TEXT NOT NULL DEFAULT 'proposed' CHECK (state IN
+            ('proposed','approved','planned','removed')),
+        sprint TEXT,
+        approved_at TEXT,
+        planned_at TEXT,
+        created TEXT NOT NULL,
+        updated TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_roadmap_items_project
+        ON roadmap_items(project, state, position);
+    """,
+    # v17: a squad's message thread (squad-msg-store;
+    # docs/squad-messages.md). squad_messages is one stream per squad
+    # between you, the PM and the squad's lead; squad_reads holds how far
+    # each reader has read it. Both go with their squad (ON DELETE
+    # CASCADE). Additive only and idempotent: two new tables, no existing
+    # table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS squad_messages (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        squad_id INTEGER NOT NULL REFERENCES squads(id) ON DELETE CASCADE,
+        author TEXT NOT NULL CHECK (author IN ('you','pm','lead')),
+        kind TEXT NOT NULL CHECK (kind IN ('text','question','answer')),
+        body TEXT NOT NULL,
+        created TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_squad_messages_squad
+        ON squad_messages(squad_id, id);
+    CREATE INDEX IF NOT EXISTS idx_squad_messages_project
+        ON squad_messages(project, id);
+    CREATE TABLE IF NOT EXISTS squad_reads (
+        squad_id INTEGER NOT NULL REFERENCES squads(id) ON DELETE CASCADE,
+        reader TEXT NOT NULL CHECK (reader IN ('you','pm','lead')),
+        last_read INTEGER NOT NULL DEFAULT 0,
+        updated TEXT NOT NULL,
+        PRIMARY KEY (squad_id, reader)
+    );
+    """,
 ]
 
 
@@ -774,9 +847,16 @@ OPTIMIZE_ANALYSIS_LIMIT = 400  # rows ANALYZE samples per index
 def connect(path=None):
     """Open the store (default :func:`db_path`) and migrate it. WAL
     journal, ``synchronous = NORMAL`` (under WAL only), foreign keys on,
-    a busy timeout of :data:`BUSY_TIMEOUT_S`; a :class:`Connection`."""
-    from pmtool import home
+    a busy timeout of :data:`BUSY_TIMEOUT_S`; a :class:`Connection`.
+
+    Refused before anything is opened or created: the user's real
+    database from code that is not the installed app
+    (:mod:`pmtool.install_guard`), and a database ``pm home migrate``
+    moved away. A database newer than this code is refused by
+    :func:`migrate` (:class:`SchemaTooNew`)."""
+    from pmtool import home, install_guard
     p = pathlib.Path(path).expanduser() if path is not None else db_path()
+    install_guard.check(p)  # a checkout's code on the real data: refuse
     home.check_db_file(p)  # moved by `pm home migrate`: refuse it
     p.parent.mkdir(parents=True, exist_ok=True)
     if path is None:
@@ -790,7 +870,11 @@ def connect(path=None):
         # Safe with WAL: a power cut can lose the last commits, never
         # corrupt the file. Without WAL it keeps the default (FULL).
         conn.execute("PRAGMA synchronous = NORMAL")
-    migrate(conn)
+    try:
+        migrate(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
@@ -857,8 +941,13 @@ def migrate(conn):
     at once (the board server and a test, two ``pm`` commands) one applies
     each step and the others find it applied. Reading the version first
     and then running the step let two of them run the same ``ALTER
-    TABLE`` ("duplicate column name", "table ... already exists")."""
+    TABLE`` ("duplicate column name", "table ... already exists").
+
+    A database at a version this code doesn't know (newer than
+    ``len(MIGRATIONS)``: a newer pm upgraded it) raises
+    :class:`SchemaTooNew` instead of being used."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
+    _check_not_newer(conn, version)
     while version < len(MIGRATIONS):
         with write_tx(conn):
             version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -873,6 +962,29 @@ def migrate(conn):
             version += 1
             conn.execute("PRAGMA user_version = %d" % version)
     return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+class SchemaTooNew(ValueError):
+    """The database's schema is newer than this code knows."""
+
+
+def _check_not_newer(conn, version):
+    if version <= len(MIGRATIONS):
+        return
+    from pmtool import install_guard
+    name = "this database"
+    try:
+        row = conn.execute("PRAGMA database_list").fetchone()
+        if row is not None and row[2]:
+            name = row[2]
+    except sqlite3.Error:
+        pass
+    raise SchemaTooNew(
+        "%s is at schema version %d, newer than this pm knows (%d): a newer "
+        "pm upgraded it. This pm runs from %s; update it (git pull, or pm "
+        "merge in the installed checkout) or use the newer one. A board "
+        "started before the upgrade needs a restart"
+        % (name, version, len(MIGRATIONS), install_guard.running_checkout()))
 
 
 def _statements(script):
@@ -1230,13 +1342,16 @@ def rename_project(conn, old, new, paths=()):
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
              owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
-             source=None, via=None, writer=None, model=None, size=None):
+             source=None, via=None, writer=None, model=None, size=None,
+             log_extra=None):
     """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
     is recorded in the ``task_add`` event; so is ``via``, the event kind
     logged with it that tells the same step (``"triage_accept"``), so the
-    Activity feed shows one row for the two. ``writer``: who wrote the
-    title and detail (:mod:`pmtool.text_mask`; None: an agent, masked).
-    ``model`` (a registered, enabled model; it overrides the routing
+    Activity feed shows one row for the two. ``log_extra``: more keys for
+    that event's data (``insight``: the finding it was filed from,
+    :mod:`pmtool.findings_followup`); they may not replace its own.
+    ``writer``: who wrote the title and detail (:mod:`pmtool.text_mask`;
+    None: an agent, masked). ``model`` (a registered, enabled model; it overrides the routing
     rules) and ``size`` (S, M or L): see :mod:`pmtool.routing`."""
     from pmtool import routing  # routing imports db
     slug = _clean_slug(slug)
@@ -1291,6 +1406,10 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
             data["source"] = source
         if via:
             data["via"] = via
+        for k, v in (log_extra or {}).items():
+            if k in data:
+                raise ValueError("log_extra may not set %r" % k)
+            data[k] = v
         _log(conn, project, "task_add", tid, data)
     return get_task(conn, project, slug)
 

@@ -85,14 +85,15 @@ function buildGear() {
 }
 
 function buildView() {
-  view = el("section", "settings-view");
+  view = el("section", "settings-view page");
   view.id = "settings-view";
   view.setAttribute("aria-labelledby", "settings-title");
   view.hidden = true;
-  var head = el("div", "settings-head");
+  var head = el("div", "settings-head page-head"), titles = el("div", "page-head-titles");
   var h = el("h2", null, "Settings");
   h.id = "settings-title";
-  head.append(h, el("p", "muted small", "Each change is saved as you make it."));
+  titles.append(h, el("p", "page-head-sub", "Each change is saved as you make it."));
+  head.append(titles);
   nav = el("nav", "settings-nav");
   nav.setAttribute("aria-label", "Settings sections");
   var ul = el("ul");

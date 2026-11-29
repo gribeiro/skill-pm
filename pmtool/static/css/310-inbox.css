@@ -4,14 +4,16 @@
    The header button is quiet like Requests (010-header.css). Each section
    is one panel (docs/design/direction.md section 4) with rows divided by
    --line rules rather than a box per row; an unread row has the accent dot
-   and a semibold title, the selected row a 3 px --accent inset bar. The
+   and a semibold title (one mark: no "New" word), the selected row a 3 px
+   --accent inset bar. Under the title, the event's sentence and its time
+   share one quiet line (the time wraps under it only when it has to). The
    Snooze menu is a role="menu" popup and takes 003-overlays.css's look. */
 /* contrast: muted on bg text: the page's count line, empty text */
 /* contrast: muted on card text: a row's sentence and time */
 /* contrast: fg on card text: a row's title */
 /* contrast: fg on lane text: a row on its hover fill */
 /* contrast: muted on lane text: a row's sentence on its hover fill */
-/* contrast: accent on card text: the New mark */
+/* contrast: accent on card text: "5 new" on a roll-up */
 /* contrast: you on you-soft text: the count on the Inbox button */
 /* contrast: accent on accent-soft text: the project chip, the Inbox button on /inbox */
 /* contrast: accent on card ui: the selected row's edge, the unread dot */
@@ -39,17 +41,12 @@ header.top .bar .inbox-open:hover { background: var(--lane); border-color: trans
 
 /* The page */
 .inbox-view { padding-block: var(--space-6) var(--space-12); max-width: 860px; }
-.inbox-head { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2); }
-.inbox-titles { flex: 1 1 auto; min-width: 0; }
-.inbox-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; }
-.inbox-head h2:focus { outline: none; }
-.inbox-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.inbox-sub { margin: var(--space-1) 0 0; }
-.inbox-all { min-height: 32px; }
+/* The head: css/820-page-head.css. */
+.inbox-all { min-height: var(--control-h-dialog); }
 .inbox-sec { margin-top: var(--space-5); }
-.inbox-sec h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); }
+.inbox-sec h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); }
 .inbox-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
-.inbox-list:has(> li) { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+.inbox-list:has(> li) { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); }
 .inbox-item { position: relative; min-width: 0; background: transparent; }
 .inbox-line { position: relative; display: flex; align-items: stretch; min-width: 0; }
 .inbox-item + .inbox-item { border-top: var(--border-width) solid var(--line); }
@@ -63,11 +60,12 @@ header.top .bar .inbox-open:hover { background: var(--lane); border-color: trans
 .inbox-row:focus-visible { outline-offset: -2px; }
 .inbox-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; border: 1.5px solid transparent; }
 .inbox-item[data-unread="true"] > .inbox-line .inbox-dot, .inbox-member[data-unread="true"] .inbox-dot { background: var(--accent); }
-.inbox-text { display: flex; flex-direction: column; gap: var(--space-0); min-width: 0; }
-.inbox-title { overflow-wrap: anywhere; line-height: var(--leading-tight); }
+.inbox-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) var(--space-3); min-width: 0; }
+.inbox-title { flex: 1 1 100%; overflow-wrap: anywhere; line-height: var(--leading-tight); }
 .inbox-item[data-unread="true"] > .inbox-line .inbox-title { font-weight: var(--weight-semibold); }
-.inbox-summary { font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
-.inbox-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0) var(--space-3); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.inbox-summary { flex: 0 1 auto; min-width: 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+.inbox-summary:empty { display: none; }
+.inbox-meta { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0) var(--space-3); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .inbox-new { font-weight: var(--weight-semibold); color: var(--accent); }
 .inbox-acts { flex: none; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; }
 .inbox-act { min-height: 28px; font-size: var(--text-xs); transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
@@ -82,7 +80,7 @@ header.top .bar .inbox-open:hover { background: var(--lane); border-color: trans
 @media (prefers-reduced-motion: reduce) { .inbox-chev { transition: none; } }
 .inbox-members { list-style: none; margin: 0; padding: 0 0 var(--space-1); border-top: var(--border-width) solid var(--line); }
 .inbox-member .inbox-row { padding-inline-start: calc(var(--space-4) + var(--space-10)); min-height: 36px; font-size: var(--text-sm); }
-.inbox-member .inbox-text { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) var(--space-3); }
+.inbox-member .inbox-title { flex: 0 1 auto; }
 .inbox-warn { font-weight: var(--weight-semibold); color: var(--warn); }
 .inbox-calm { margin: var(--space-5) 0 0; font-size: var(--text-md); color: var(--fg); }
 .inbox-other-list { margin-top: var(--space-5); }

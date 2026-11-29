@@ -16,12 +16,16 @@ QA's Sprint 11 attack on the masking:
   ``--password v``, ``-storepass v``, ``:=``, ``=>``, ``name<TAB>v``,
   ``os.environ["NAME"] = v``, ``define('NAME', 'v')``,
   ``#define NAME "v"``, ``<password>v</password>``, ``key="..."
-  value="v"``, and inside escaped JSON) whose value is a secret
-  (:func:`assigned_secret`; every value read by one reader,
-  :class:`Values`: a quoted value runs to its closing quote, an unquoted
-  one to the next blank, any length), ``curl -uUSER:PW``, ``mysql
-  -pPW``, and two private-key body lines alone (``sed -n
-  4,5p key.pem``). ``tests/test_mask_grammar.py`` enumerates the forms.
+  value="v"``, Dockerfile's ``ENV NAME v``, YAML block scalars, tags and
+  anchors, ``name -> v``, prose (``the password is v``), and inside
+  escaped JSON) whose value is a secret (:func:`assigned_secret`: a value
+  after a secret's name is one unless it is plainly something else,
+  :func:`plain`; every value read by one reader, :class:`Values`: a
+  quoted value runs to its closing quote, an unquoted one to the next
+  blank, any length), ``curl -uUSER:PW``, ``mysql -pPW``, SQL's
+  ``IDENTIFIED BY v``, ``gh secret set N --body v``, ``redis-cli -a v``,
+  and two private-key body lines alone (``sed -n 4,5p key.pem``).
+  ``tests/test_mask_grammar.py`` enumerates the forms.
 * :func:`normalised`: the text as the rules see it a second time, with
   invisible characters (:func:`invisible`: format characters, Unicode's
   default-ignorable code points, control characters other than tab and
@@ -110,7 +114,8 @@ _PATH_SEG = re.compile(r"[a-z0-9_.\-~]*")
 def is_path(v):
     """Does ``v`` look like a file path (``/run/x``, ``./x``, ``~/x``,
     ``C:\\x``, ``a/b/c`` in lower case)?"""
-    if not v or v[0] in "/.~" or v[1:3] == ":\\":
+    if not v or v[0] in "/.~" or (v[1:3] == ":\\" and v[0].isalpha() and
+                                  v[3:4] not in "\"'"):
         return True
     return "/" in v and all(_PATH_SEG.fullmatch(s) for s in v.split("/"))
 
@@ -124,13 +129,20 @@ _WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
 _DIGIT = re.compile(r"\d")
 
 
-def random_value(v):
+def random_value(v, length=None):
     """Does ``v`` look like a generated secret rather than a word, path,
     number, URL, date or placeholder? 12+ characters, not a placeholder,
     not a path, not an ISO date or time, not a hex string under 16 (an
     abbreviated git SHA), and either three character classes (lower,
-    upper, digit, other) or letters with digits."""
-    if len(v) < 12 or placeholder(v) or "://" in v:
+    upper, digit, other) or letters with digits. A value holding blanks
+    is random when one of its words is (``Fix the login page`` is not).
+    ``length``: the length to judge it at, when that is not its own (a
+    value read without its closing punctuation)."""
+    if (len(v) if length is None else length) < 12:
+        return False
+    if _WS.search(v):
+        return any(random_value(w) for w in v.split())
+    if placeholder(v) or "://" in v:
         return False
     if is_path(v):
         return False
@@ -145,6 +157,101 @@ def random_value(v):
     dig = _DIGIT.search(v) is not None
     other = not v.isalnum()
     return low + up + dig + other >= 3 or ((low or up) and dig)
+
+
+# What is plainly not a secret, whatever comes before it (the explicit
+# list :func:`plain` checks): words, numbers and the punctuation between
+# words (``read:org,repo``, ``Sprint 15, Sprint 16``, ``(Home/Docs)``),
+# text that is mostly words (code, a regex: ``meta[name="pm-token"]``,
+# ``missing|wrong``), an e-mail address, besides what
+# :func:`random_value` already refuses (placeholders, paths, URLs, dates,
+# short SHAs, dotted and constant names, lower-case slugs).
+_OPENERS = "([{<\"'`_$@-"
+_CLOSERS = ")]}>\"'`.,;:!?=-_+"
+_WORD_SEP = r"(?:[-_./:,;+' ]{1,2})"
+_WORDS_VALUE = re.compile(r"[A-Za-z0-9]+(?:" + _WORD_SEP + r"[A-Za-z0-9]+)*")
+_ALNUM_RUN = re.compile(r"[A-Za-z0-9]+")
+_LETTER_RUN = re.compile(r"[A-Za-z]+")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}"
+                    r"\.[A-Za-z]{2,24}")
+
+
+def _a_word(p):
+    """Is ``p`` (letters or digits) a number or a word: one case or
+    capitalised, pronounceable (:func:`_pronounceable`; one letter goes)?
+    Words run together in mixed case (``CorrectHorseBattery``) are not
+    plain: a secret after a secret's name, kept after one that describes
+    it (:func:`assigned_secret`)."""
+    if p.isdigit():
+        return True
+    if not p.isalpha():
+        return False
+    if not (p.islower() or p.isupper() or (p[0].isupper() and
+                                           p[1:].islower())):
+        return False        # words run together: see assigned_secret
+    return len(p) == 1 or _pronounceable(p.lower())
+
+
+_NOT_CODE = re.compile(r"[!@#%&~]")
+
+
+def _wordy(v):
+    """Are most of the letters of ``v`` (letters of one case and symbols)
+    in words: runs of three letters or more that can be words
+    (``meta[name="pm-write-token"]``, ``(?:or)?d|passphrase|secret``): 70%
+    of them in runs of four letters or more that can be words, not the
+    short runs of a generated value (``[KG#+`#G!P&!``); and none of ``! @
+    # % & ~``, which code and regexes seldom hold and generators do?"""
+    if _NOT_CODE.search(v):
+        return False        # ! @ # % &: a generated value's, not code's
+    runs = _LETTER_RUN.findall(v)
+    total = sum(map(len, runs))
+    good = sum(len(r) for r in runs
+               if len(r) >= 4 and _pronounceable(r.lower()))
+    return total > 0 and good * 10 >= total * 7
+
+
+def plain(v):
+    """Is ``v`` plainly not a secret: a placeholder, path, URL, date,
+    number, short SHA, a dotted or constant name, a slug, an e-mail
+    address, words and numbers with the punctuation between words
+    (:func:`_a_word` for each), or symbols and letters of one case that
+    are mostly words (:func:`_wordy`)? Up to two brackets, quotes or
+    ``_ $ @ -`` before it and three closing marks after it are read past.
+    The explicit list of what a value after a secret's name may be and
+    stay."""
+    core = v
+    n = 0
+    while core and core[0] in _OPENERS and n < 2:
+        core, n = core[1:], n + 1
+    n = 0
+    while core and core[-1] in _CLOSERS and n < 3:
+        core, n = core[:-1], n + 1
+    if not core:
+        return placeholder(v)
+    if placeholder(core) or placeholder(v) or "://" in core or \
+            is_path(core) or _ISO_TIME.fullmatch(core) or \
+            (len(core) < 16 and _HEX.fullmatch(core)) or \
+            _DOTTED.fullmatch(core) or _CONST.fullmatch(core) or \
+            _WORDS.fullmatch(core) or _EMAIL.fullmatch(core):
+        return True
+    if _WORDS_VALUE.fullmatch(core) and \
+            all(_a_word(p) for p in _ALNUM_RUN.findall(core)):
+        return True
+    return not core.isalnum() and (core.lower() == core or
+                                   core.upper() == core) and _wordy(core)
+
+
+def secret_value(v, length=None):
+    """Is ``v``, read after a secret's name, the secret? Yes when it looks
+    generated (:func:`random_value`) or, 12 characters or more, is not
+    plainly something else (:func:`plain`): letters only in mixed case
+    (``FtLjnjzXbSZC``), one case with symbols (``[KG#+`#G!P&!``) are
+    secrets too. Under 12 characters: kept (``hunter2``, ``required``).
+    ``length``: as for :func:`random_value`."""
+    if (len(v) if length is None else length) < 12:
+        return False
+    return random_value(v, length) or not plain(v)
 
 
 # ------------------------------------------------------------ context rules
@@ -173,24 +280,78 @@ AWS_WINDOW = 300
 # character but a blank (see _url_password).
 _URL_HOST = (r"(?:[A-Za-z0-9._\-]{1,253}|"
              r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])")
+# (also a backslash: an escaped quote, \"redis://:pw@cache\" in escaped
+# JSON; and '|': a markdown table cell)
+_URL_END = (r"(?::[0-9]{1,5})?"
+            r"(?:[/?#\s\"'<>`\\|]|\Z|[.,;:!?)\]]+(?:[\s\"'<>`\\|]|\Z)|"
+            r"," + _URL_HOST + r")")
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
                       r"[^\s:/?#\[\]\"'<>]{0,1024}:"
                       r"(\S{1,1024}?)"
-                      r"@(?=" + _URL_HOST + r"(?::[0-9]{1,5})?"
-                      r"(?:[/?#\s\"'<>`]|\Z|[.,;:!?)\]]+(?:[\s\"'<>`]|\Z)|"
-                      r"," + _URL_HOST + r"))")
+                      r"@(?=" + _URL_HOST + _URL_END + r")")
+# A later '@' and host in the same word: the password's end when the host
+# first read has a capital letter (hosts are written in lower case: in
+# app:g-uun@NEo9MiZV?U@db.example.com the '@NEo9MiZV' is the password's)
+_HOST_AT = re.compile(r"(" + _URL_HOST + r")")
+_LATER_AT = re.compile(r"@(?=(" + _URL_HOST + r")" + _URL_END + r")")
+_UPPER = re.compile(r"[A-Z]")
+_BLANK_OR_QUOTE = re.compile(r"[\s\"'<>`]")
+_BLANK = re.compile(r"\s")
+_QUOTE = re.compile(r"[\"'`]")
 # http://localhost:8080/@user is a port and a path, not a password (also
 # http://host:8080?next=a@b, http://host:8080#a@b, "http://host:8080",
-# "a@b").
+# "a@b"); a path is in lower case (1#QMeMpPK&%i@db... is a password).
 _PORT_PATH = re.compile(r"[0-9]{1,5}[/?#\"'<>`]")
+_LOWER_PATH = re.compile(r"[a-z0-9._~\-/?#=&+%:!$*,;]*")
 # A password holding a quote, '<', '>' or '`' must look generated: they
 # also end a URL in text and HTML ("https://x:y","b":"c@d.com").
 _URL_ENDS = re.compile(r"[\"'<>`]")
 
 
+def _port_path(v):
+    m = _PORT_PATH.match(v)
+    if m is None:
+        return False
+    if v[m.end() - 1] in "/?#":
+        return _LOWER_PATH.fullmatch(v, m.end()) is not None
+    return not random_value(v[m.end():])     # "http://host:8080","a@b"
+
+
 def _url_password(v):
-    return not placeholder(v) and not _PORT_PATH.match(v) and (
+    return not placeholder(v) and not _port_path(v) and (
         _URL_ENDS.search(v) is None or random_value(v))
+
+
+def url_passwords(t):
+    """``[(start, end)]`` of the URL passwords in ``t``
+    (``scheme://user:password@host``): see URL_CRED, _LATER_AT."""
+    out = []
+    for m in URL_CRED.finditer(t):
+        s, e = m.span(1)
+        h = _HOST_AT.match(t, e + 1)
+        host = h.group(1) if h else "["
+        upper = _UPPER.search(host) is not None
+        if host[:1] != "[" and (upper or "." not in host):
+            # up to the next blank; past a quote only when the host read
+            # first can't be one (a capital: not the next JSON string)
+            stop = _BLANK.search(t, h.end())
+            stop = stop.start() if stop else len(t)
+            quote = _QUOTE.search(t, h.end(), stop)
+            quote = quote.start() if quote else stop
+            for later in _LATER_AT.finditer(t, h.end(), stop):
+                lh = later.group(1)
+                if later.start() > quote and not upper:
+                    break
+                if _UPPER.search(lh) is None and (
+                        upper or ("." in lh and t.startswith(
+                            ":", later.end(1)))):
+                    e = later.start()
+                    break
+        if _url_password(t[s:e]):
+            out.append((s, e))
+    return out
+
+
 # A name made of a secret word (``password``, ``token``...) and other
 # words joined by ``_``, ``-`` or ``.`` (``DB_PASSWORD``, ``aws.token``,
 # ``api.key``) or in camelCase (``dbPassword``, ``passwordValue``,
@@ -205,19 +366,28 @@ def _url_password(v):
 _WORDS_BEFORE = r"(?:[A-Za-z0-9]{1,40}[_.\-]){0,8}[A-Za-z0-9]{0,40}"
 _WORDS_AFTER = (r"(?:[0-9]{1,4})?(?:[_.\-][A-Za-z0-9]{1,40}|"
                 r"(?-i:[A-Z][a-z0-9]{1,39})){0,5}")
+# ``pw``, ``auth`` (docker's config.json, .npmrc's ``_auth``) and ``salt``
+# (wp-config's NONCE_SALT) count only as words of their own (``DB_PW``,
+# ``--pw``, ``_auth``; not ``oauth``, ``author``, ``saltstack``);
+# ``sshpass``'s own variable is SSHPASS; wp-config's keys are AUTH_KEY,
+# SECURE_AUTH_KEY, LOGGED_IN_KEY, NONCE_KEY; Azure's AccountKey; HMAC_KEY.
 _SECRET_ALTS = (r"passw(?:or)?d|passphrase|pwd|secret|token|apikey|"
                 r"credentials?|(?<![A-Za-z0-9])pass(?![A-Za-z])|"
                 r"(?<![A-Za-z0-9])(?:src|dest)?(?:store|key)pass"
                 r"(?![A-Za-z])|"
+                r"(?<![A-Za-z0-9])(?:pw|auth|salt)(?![A-Za-z])|"
+                r"sshpass(?![A-Za-z])|"
                 r"(?:api|access|private|secret|signing|encryption|master|"
-                r"client|app|license|deploy)[_.\-]?key")
+                r"client|app|license|deploy|account|auth|nonce|hmac|"
+                r"logged[_.\-]?in)[_.\-]?key")
 _SECRET_WORD = r"(?:" + _SECRET_ALTS + r")"
 # The name of an assignment, its words after the secret word captured
 # (``after``): ``token_expires_at`` names a time, ``secret_id`` an id.
 # A name starts only where one of the secret words' stems follows within
 # its length: a cheap look first, so ordinary words fail fast.
-_NAME = (r"(?=[A-Za-z0-9_.\-]{0,400}?(?:pass|pwd|secret|token|key|"
-         r"credential))" + _WORDS_BEFORE + _SECRET_WORD +
+_NAME = (r"(?=[A-Za-z0-9_.\-]{0,400}?(?:p(?:ass|w)|s(?:ecret|alt)|token|"
+         r"key|auth|credential))" + _WORDS_BEFORE + r"(?P<word>" +
+         _SECRET_WORD + r")" +
          r"(?P<after>" + _WORDS_AFTER + r")")
 # A quote around a name: also escaped, as JSON inside a JSON string shows
 # it (\"password\": in a log line, AWS SecretString, kubectl's
@@ -238,7 +408,8 @@ _OPEN = (r"(?P<open>(?:\([ \t]{0,4})?"
 _ANY_VALUE = _OPEN + r"?(?P<v>)"
 # (a flag's value may start with one '-': a generated password can; the
 # next flag, --host, is not random)
-_FLAG_VALUE = r"(?:" + _OPEN + r"|(?!--|-[ \t]|-\Z))(?P<v>)"
+_FLAG_VALUE = (r"(?:" + _OPEN + r"|(?!--[A-Za-z][A-Za-z0-9\-]*(?:[= \t]|\Z)|"
+               r"--[ \t]|--\Z|-[ \t]|-\Z))(?P<v>)")
 VALUE_JUDGED = 256   # characters of a value judged; the whole is masked
 URL_QUERY = re.compile(r"(?i)[?&]" + _WORDS_BEFORE +
                        r"(?:" + _SECRET_ALTS + r"|key|auth|sig|"
@@ -253,10 +424,42 @@ _QUOTED_AHEAD = (r"(?=(?:\([ \t]{0,4})?(?:[rbuf]{1,2}|\$|@)?\\{0,15}"
 # (aligned with any number of blanks), --name=value, a subscript
 # (os.environ["NAME"] = v, [NAME]=v), a quoted value after a comma or a
 # blank; starts only where a name can start (or at the dashes of a flag).
-ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?)?" + _NAME +
-                    _NAME_QUOTE + r"\]?(?:[ \t]*(?::=|=>|[:=])"
-                    r"[ \t]*|[ \t]*,[ \t]*" + _QUOTED_AHEAD +
-                    r"|[ \t]+" + _QUOTED_AHEAD + r")" + _ANY_VALUE)
+# A YAML tag or anchor before the value, after ':' (password: !!str v,
+# password: &pw v, !Ref, !secret): a lower-case or capitalised word, then
+# a blank.
+_TAGS = (r"(?:(?-i:!!?[a-z][a-z_]{0,29}|![A-Z][a-z]{1,15}|"
+         r"&[a-z][a-z0-9_\-]{0,63})[ \t]+){0,2}")
+# A YAML block or folded scalar: the value on the next, indented line
+# (password: |, password: >-)
+_BLOCK = r"(?:[|>][+\-]?[1-9]?[+\-]?[ \t]*\r?\n[ \t]+)?"
+# Prose: the database password is v, the token was v, the secret has been
+# set to v
+_PROSE = (r"[ \t]+(?:(?:is|was|has[ \t]+been|will[ \t]+be)[ \t]+"
+          r"(?:set|changed|reset)[ \t]+to|is|was|will[ \t]+be)[ \t]*:?[ \t]+")
+# (``sep``: what separates name and value, for the ``=>`` case in
+# :meth:`Values.span`)
+ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?|_{1,2})?" + _NAME +
+                    _NAME_QUOTE + r"\]?(?P<sep>[ \t]*(?::=|=>|->|=|"
+                    r":[ \t]*" + _TAGS + _BLOCK + r")[ \t]*" +
+                    r"|[ \t]*,[ \t]*" + _QUOTED_AHEAD +
+                    r"|[ \t]+" + _QUOTED_AHEAD + r"|" + _PROSE + r")" +
+                    _ANY_VALUE)
+# Dockerfile's legacy ENV NAME value (a blank, not '=')
+ENV_SPACE = re.compile(r"(?<![A-Za-z0-9_.\-])ENV[ \t]+(?i:" + _NAME +
+                       r")[ \t]+(?!=)" + _ANY_VALUE)
+# SQL: CREATE USER u IDENTIFIED BY 'v' (MySQL, Oracle: also unquoted),
+# IDENTIFIED WITH plugin BY 'v'
+SQL_IDENTIFIED = re.compile(r"(?i)\bidentified[ \t]+(?:with[ \t]+"
+                            r"[A-Za-z0-9_]{1,64}[ \t]+)?by[ \t]+" +
+                            _ANY_VALUE)
+# gh secret set NAME --body v (or -b v): the value of a secret, whatever
+# its name
+GH_SECRET = re.compile(r"\bgh[ \t]+secret[ \t]+set[ \t][^\n]{0,300}?"
+                       r"(?<![A-Za-z0-9_\-])(?:--body|-b)(?:[ \t]+|=)" +
+                       _FLAG_VALUE)
+# redis-cli -a v (redis-cli's password flag)
+REDIS_A = re.compile(r"\bredis-cli[ \t][^\n]{0,300}?(?<![A-Za-z0-9_\-])"
+                     r"-a[ \t]+" + _FLAG_VALUE)
 # --name value, -name value (a command-line flag and its value: keytool
 # -storepass v)
 FLAG = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])--?" + _NAME +
@@ -288,24 +491,50 @@ NETRC = re.compile(r"(?i)\blogin[ \t]+\S+\s+"
 # Where an unquoted value ends (see :meth:`Values.unquoted`).
 _WS = re.compile(r"\s")
 _HEAD_END = re.compile(r"[\s\"'`,;&|<>(){}\[\]]")
-_NEXT_ASSIGN = re.compile(r"[&;,|][A-Za-z_][A-Za-z0-9_.\-]{0,64}=")
+# The next setting of a list (a query string, a connection string): '&',
+# ';' or ',' and a name that reads as one (sslmode, AccountName, UID,
+# application_name), not any run of letters ('&hkL=' inside a generated
+# password)
+_NEXT_ASSIGN = re.compile(r"[&;,](?:[a-z][a-z0-9_\-]{1,63}|"
+                          r"[A-Z][A-Z0-9_]{1,63}|"
+                          r"[A-Za-z][a-z]+(?:[A-Z][a-z0-9]+){0,8}|"
+                          r"_[a-z][a-z0-9_]{0,63})=")
 _LT = re.compile(r"<")
 _NL = re.compile(r"\n")
 _XML_CLOSE = re.compile(r"[ \t]*</([A-Za-z0-9_.\-]+)[ \t]*>")
-# A call or a subscript (getpass(), os.getenv('X'), os.environ["X"]): code
-# that reads the secret, not the secret.
-_CODE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*"
-                   r"(?:\(.*\)|\[.*\])[;,`'\"]*")
-_CODE_MAX = 512
-# The start of a call or subscript left open before a blank
-# (os.environ.get("X", "")): a dotted name, a lower-case or camelCase
-# function name, then a bracket.
-_CALL = re.compile(r"(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*[(\[]|"
-                   r"[a-z_][a-z0-9_]*[(\[]|[a-z]+(?:[A-Z][a-z0-9]*)+[(\[]")
-# A regex (whsec_[A-Za-z0-9]{24,}, \d+): text about a secret's shape.
+# A call or a subscript, closed or left open before a blank (getpass(),
+# os.getenv('X'), os.environ["X"], os.environ.get("X", "")): code that
+# reads the secret, not the secret. It reads as code: a dotted name, or a
+# function name that is a word (getpass, get_secret, getSecret: not 'o'
+# or 'tDtQ'), a bracket, then what an argument starts with (a closing
+# bracket, a quote, a number or a name and then , ) ] . or a bracket).
+_CALL = re.compile(r"(?:(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*|"
+                   r"[a-z_$][a-z_]{1,62}[0-9]{0,3}(?<=...)|"
+                   r"[a-z]{2,}(?:[A-Z][a-z0-9]{2,})+|"
+                   r"[A-Z][a-z]{2,}(?:[A-Z][a-z0-9]{2,})*|"
+                   r"[A-Z][A-Z_]{3,})[(\[]"
+                   r"(?:[)\]{\[]|(?:[rbuf]{1,2})?[\"'`]|[0-9]+[,)\]]|"
+                   r"[A-Za-z_$][\w$.]*[,)\](\[])")
+# A regex (whsec_[A-Za-z0-9]{24,}, \d+): text about a secret's shape,
+# when what is left once its classes, quantifiers and escapes are taken
+# out is not itself a secret (_regex).
 _REGEX = re.compile(r"\[[^\]\s]*[A-Za-z0-9]-[A-Za-z0-9][^\]\s]*\]|"
                     r"\{[0-9]+,?[0-9]*\}|\\[dwsS]")
+_REGEX_PART = re.compile(r"\[[^\]\s]*\]|\{[0-9]+,?[0-9]*\}|\\[dwsSbB.]|"
+                         r"\(\?:|[()|^$+*?]")
 _TRAILING = ",;.)]}>\"'`"
+# What may follow a closing quote: else the value goes on unquoted
+# ("ab"cd is one shell word)
+_NEXT_ITEM = re.compile(r"[,;:)\]}]+[ \t]*\\{0,15}[\"'`{\[]")
+_AFTER_QUOTE = frozenset(" \t\r\n\x0b\x0c,;)]}>/:&|+.?!=#\\\"'`")
+
+
+def _regex(run):
+    if _REGEX.search(run) is None:
+        return False
+    rest = _REGEX_PART.sub("", run)
+    # what is left judged at the whole's length (9n&\Sy);L$?b is no regex)
+    return not secret_value(rest, len(run))
 
 # Words after a secret word that make the name describe the secret rather
 # than hold it: token_expires_at, secret_id, token-refresh, password_hash.
@@ -353,7 +582,6 @@ def meta_name(after):
 _WORD_PART = re.compile(r"[A-Z][a-z]+|[a-z]+|[A-Z]+(?![a-z])|"
                         r"[0-9]+[a-z]{0,2}(?![a-z])")
 _VOWEL = re.compile(r"[aeiouy]")
-_CONSONANTS = re.compile(r"[^aeiouy]{5}")
 
 
 def word_value(v):
@@ -373,20 +601,54 @@ def word_value(v):
     if len(caps) > 1 or any(len(p) > 5 for p in caps) or numbers > 2 or \
             len(words) < 2:
         return False
-    return all(len(w) >= 2 and _VOWEL.search(w) and
-               not _CONSONANTS.search(w) for w in words)
+    return all((len(w) > 2 or w in _TWO_LETTER) and _pronounceable(w)
+               for w in words)
 
 
-def assigned_secret(after, value):
+# Two-letter words written in names and phrases run together (TokenId,
+# SignedBy, FirstOfMonth); a generated value's two-letter parts are
+# mostly not (PbuTiXwoIMue)
+_TWO_LETTER = frozenset(
+    "id by of to on is at in it or up no ok my we me be do go so an as us "
+    "if ip db js ui os io pm am he hi ex re de".split())
+
+
+# Consonant pairs common inside English words (length, strength,
+# passphrase, watchful): a run of three or more consonants in a word has
+# at most one pair outside these (jtbd, xvkq have more).
+_PAIRS = frozenset((
+    "th ch sh ph gh wh ck ng nk nt nd ns nc nf nl ns st sp sc sk sl sm sn "
+    "sw ss ll tt rr nn mm pp ff cc dd gg rt rd rs rn rm rl rk rp rb rc rg rv "
+    "rf rh rw ld lt lk lm lp ls lv lf lc lb mp mb ms mn ts ps pr pl pt br bl "
+    "cr cl ct dr dl fr fl ft gr gl gn tr tw tl wr wn ws wl wd wk xt hr hl hn "
+    "hm hs hw kn ks kl ys yl yn ym yr tc dg lch").split())
+_CONSONANT_RUN = re.compile(r"[^aeiouy]{3,}")
+
+
+def _pronounceable(w):
+    """Can the lower-case letters ``w`` be a word: a vowel, no run of six
+    consonants, and in a run of three or more at most one pair of
+    consonants that is rare inside words (:data:`_PAIRS`)?"""
+    if _VOWEL.search(w) is None:
+        return False
+    for m in _CONSONANT_RUN.finditer(w):
+        r = m.group(0)
+        if len(r) >= 6 or sum(r[i:i + 2] not in _PAIRS
+                              for i in range(len(r) - 1)) > 1:
+            return False
+    return True
+
+
+def assigned_secret(after, value, length=None):
     """Is ``value``, assigned to a secret-like name whose words after the
-    secret word are ``after``, a secret? A random-looking value
-    (:func:`random_value`), unless the name describes the secret
-    (:func:`meta_name`) and the value is a hex string (a SHA, a hash), a
-    UUID or words run together (:func:`word_value`): ``password: Q7x...``
-    and ``api_key: <uuid>`` are, ``secret_id: <uuid>``, ``fix
+    secret word are ``after``, a secret? A value that is not plainly
+    something else (:func:`secret_value`), unless the name describes the
+    secret (:func:`meta_name`) and the value is a hex string (a SHA, a
+    hash), a UUID or words run together (:func:`word_value`): ``password:
+    Q7x...`` and ``api_key: <uuid>`` are, ``secret_id: <uuid>``, ``fix
     token-refresh: <sha>`` and ``passwordPolicy: MinLength12Chars`` are
-    not."""
-    if not random_value(value):
+    not. ``length``: as for :func:`random_value`."""
+    if not secret_value(value, length):
         return False
     if _HEX.fullmatch(value) or _UUID.fullmatch(value) or word_value(value):
         return not meta_name(after)
@@ -455,6 +717,17 @@ class _Next:
 
 
 CLOSE_LOOK = 256    # escaped quotes looked past for a closing quote
+_VOWELS = frozenset("aeiouAEIOU")
+_NO_VOWEL_SETTINGS = frozenset(("UID", "PWD", "DSN", "SSL", "TLS", "DB",
+                                 "pwd", "dsn", "ssl", "tls", "db", "pw"))
+
+
+def _setting_name(t, cut):
+    """Does the name of the setting at ``cut`` (``;AccountName=``) read as
+    a name: a vowel in it, or one of the few without (UID, PWD)?"""
+    name = t[cut + 1:t.find("=", cut)]
+    return (sum(c.isalpha() for c in name) >= 2 and
+            not _VOWELS.isdisjoint(name)) or name in _NO_VOWEL_SETTINGS
 
 
 class Values:
@@ -500,6 +773,24 @@ class Values:
             j = k + 1
         return -1
 
+    def closed(self, after):
+        """Does the quoted value whose closing quote ends at ``after`` end
+        there? Yes before a blank, the end, or punctuation that closes
+        (``"v"),``, ``"v","next":``); no when the word goes on (``"ab"cd``,
+        ``"ab"]>cd``: one shell word, the value read unquoted)."""
+        t = self.t
+        if after >= len(t):
+            return True
+        if t[after] not in _AFTER_QUOTE:
+            return False
+        # (a bounded look: minified JSON is one long word)
+        e = self._ws.find(after, min(len(t), after + 64))
+        rest = t[after:e if e != -1 else min(len(t), after + 64)]
+        # ("v".encode(), "v"[0]: code; "v","next": the next item)
+        return (not rest or rest[0] in ".[" or
+                not _ALNUM_RUN.search(rest) or
+                _NEXT_ITEM.match(rest) is not None)
+
     def unquoted(self, s, xml=False):
         """``(end, head end, run end)`` of an unquoted value at ``s``: it
         runs to the next blank or line end (a ``.env`` line, a YAML plain
@@ -519,7 +810,8 @@ class Values:
             if lt != -1:
                 e = lt
         cut = self._assign.find(s, e)
-        if cut != -1:
+        # (not after one or two characters: 6,Sak=o6J5C} is one value)
+        if cut > s + 2 and _setting_name(t, cut):
             e = cut
         raw, n = e, 0
         while e > s and t[e - 1] in _TRAILING and n < 16:
@@ -538,15 +830,20 @@ class Values:
         head is not looked at again."""
         t = self.t
         gd = m.groupdict()
+        s = m.end("v")
         if gd.get("q"):
             i = m.end("open")
-            k = self.closing(i, gd["q"], len(gd.get("bs") or ""))
+            n = len(gd.get("bs") or "")
+            k = self.closing(i, gd["q"], n)
             if k == i:
                 return None               # "" (empty)
-            if k > i:
+            after = k + n + len(gd["q"])
+            if k > i and (xml or self.closed(after)):
                 v = t[i:min(k, i + VALUE_JUDGED)]
                 return (i, k, i, (v,)) if _quoted_ok(v) else None
-        s = m.end("v")
+            # not closed on its line, or closed and going on ("ab"cd, one
+            # shell word): read unquoted from the quote
+            s = m.start("open")
         e, h, raw = self.unquoted(s, xml)
         if e <= s:
             return None
@@ -554,19 +851,37 @@ class Values:
             c = _XML_CLOSE.match(t, e)
             if not c or c.group(1).lower() != gd["tag"].lower():
                 return None
+        # ODBC and Azure quote a value in braces (PWD={v};): what is inside
+        # is judged ({db_pass}, a template's name, stays)
+        if t[s] == "{" and t[s + 1:s + 2] != "{":
+            k = t.find("}", s + 1, raw)
+            if k > s + 1:
+                v = normalised_text(t[s + 1:min(k, s + 1 + VALUE_JUDGED)])
+                return (s + 1, k, k, (v,))
         head = t[s:min(h, s + VALUE_JUDGED)]
-        if h >= e:
-            return (s, e, h, (head,))
+        judged = [head]
+        # 'name=>value' with no blank: the '>' may be the value's own
+        # (DB_PASSWORD=>>!9Mn...)
+        sep = gd.get("sep")
+        if sep and sep.endswith("=>") and not gd.get("q") and \
+                t[s - 1:s] == ">":
+            judged.append(t[s - 1:min(raw, s + VALUE_JUDGED)])
+        if h >= e and raw == e:
+            return (s, e, h, tuple(judged))
         run = normalised_text(t[s:min(e, s + VALUE_JUDGED)])
-        # the whole run counts when it reads like a generated password:
-        # not code, a regex, or words in brackets ((Home/Docs): one that
-        # starts with a bracket needs a digit)
-        if (run[:1] in "([{<" and _DIGIT.search(run) is None) or \
-                _REGEX.search(run) or _CALL.match(run) or (
-                raw - s <= _CODE_MAX and _CODE.fullmatch(
-                    normalised_text(t[s:raw]))):
-            return (s, e, h, (head,))
-        return (s, e, h, (head, run))
+        # the whole run counts (and the run with the closing punctuation
+        # it ends on: a 12-character password is not judged on 11) unless
+        # it reads as code or a regex (os.getenv('X'), whsec_[A-Za-z]{24})
+        whole = normalised_text(t[s:min(raw, s + VALUE_JUDGED)])
+        if _CALL.match(whole) or _regex(whole):
+            return (s, e, h, tuple(judged))
+        judged.append(run)
+        if raw > e and len(run) < 12 <= len(run) + raw - e:
+            # judged at its length with the closing punctuation, on its
+            # shape without it (';' after a short SHA doesn't make it
+            # random)
+            judged.append((run, len(run) + raw - e))
+        return (s, e, h, tuple(judged))
 
 
 # A quoted value holding blanks is a password only when none of its words
@@ -580,6 +895,29 @@ def _quoted_ok(v):
     words = v.split()
     return (0 < len(words) <= 4 and
             not any(_PLAIN_WORD.fullmatch(w) for w in words))
+
+
+_BASE64 = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
+_PRINTABLE = re.compile(r"[\x20-\x7e]*")
+_ENTITY = re.compile(r"&(?:quot|apos|#)")
+
+
+def _judged_secret(after, v, rx, weak):
+    """Is the judged text ``v`` (or ``(text, length)``) of a value read by
+    ``rx`` a secret? ``weak``: a bare 'auth' name (base64 only)."""
+    v, length = v if isinstance(v, tuple) else (v, None)
+    # judged as it reads: an invisible character inside a date or a
+    # dotted name doesn't make it random; and as written when the second
+    # look only decoded %XX (0%6DZn...: '%6D' is part of the password)
+    n = normalised_text(v)
+    secret = assigned_secret(after, n, length) or (
+        n != v and "%" in v and "\\" not in v and
+        _ENTITY.search(v) is None and _PRINTABLE.fullmatch(v) is not None and
+        assigned_secret(after, v, length))
+    return (secret and
+            (rx is not SHORT_P or _mixed(v)) and
+            (not weak or (_BASE64.fullmatch(v) is not None and
+                          random_value(v))))
 
 
 def _assigned(rxs, t):
@@ -601,11 +939,14 @@ def _assigned(rxs, t):
             span = values.span(m, xml=rx is XML_ELEM)
             if not span:
                 continue
-            after = m.groupdict().get("after") or ""
-            # judged as it reads: an invisible character inside a date or
-            # a dotted name doesn't make it random
-            if any(assigned_secret(after, normalised_text(v)) and
-                   (rx is not SHORT_P or _mixed(v)) for v in span[3]):
+            gd = m.groupdict()
+            after = gd.get("after") or ""
+            # 'auth' (docker's config.json, .npmrc's _auth) holds base64
+            # (user:password); 'auth: scram-sha-256' and 'auth_method:
+            # oauth2-github' name a method
+            weak = (gd.get("word") or "").lower() == "auth" and \
+                "key" not in after.lower()
+            if any(_judged_secret(after, v, rx, weak) for v in span[3]):
                 out.append(span[:2] + ("password",))
                 pos = max(pos, span[1])
             else:
@@ -626,14 +967,19 @@ def extra(t):
                                                 m.end()):
                     out.append(n.span() + ("AWS secret key",))
     if "://" in t:
-        out += [m.span(1) + ("URL password",) for m in URL_CRED.finditer(t)
-                if _url_password(m.group(1))]
+        out += [sp + ("URL password",) for sp in url_passwords(t)]
     if "=" in t:
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
-    rxs = ((ASSIGN,) if "=" in t or ":" in t or '"' in t or "'" in t
-           else ()) + \
+    rxs = ((ASSIGN,) if "=" in t or ":" in t or '"' in t or "'" in t or
+           "->" in t or " is " in t or " was " in t or " be " in t or
+           " been " in t else ()) + \
+        ((ENV_SPACE,) if "ENV" in t else ()) + \
+        ((SQL_IDENTIFIED,) if "dentified" in t or "DENTIFIED" in t
+         else ()) + \
+        ((GH_SECRET,) if "secret set" in t else ()) + \
+        ((REDIS_A,) if "redis-cli" in t else ()) + \
         ((FLAG,) if "-" in t else ()) + \
         ((XML_ELEM, XML_ATTR) if "<" in t else ()) + \
         ((KV_TAB,) if "\t" in t else ()) + \

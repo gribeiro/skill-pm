@@ -326,7 +326,10 @@ class TestStaticWiring(unittest.TestCase):
             self.assertLessEqual(len(text.splitlines()), 400, name)
         css = board_files.css()
         self.assertIn("html.view-insights", css)
-        self.assertIn("#nav-insights", css)
+        # The header link follows the rule for view links (nav-room.js),
+        # with no width rule of its own (insights-link-same-rule).
+        self.assertIn("#nav-insights", css)  # the phone's rules only
+        self.assertIn('link.dataset.navFit = "end";', board_files.read("insights.js"))
         self.assertIn("/* contrast: p1 on card ui:", css)
 
     def test_no_other_go_key_uses_n(self):

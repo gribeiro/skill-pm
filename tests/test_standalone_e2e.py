@@ -86,6 +86,9 @@ PM_ONLY_ARGV = {
         ("route", "rule", "update", "1", "--model", "fast"),
         ("route", "rule", "remove", "1"),
         ("route", "rule", "move", "1", "--down")],
+    "pmtool.roadmap_cli.cmd_planned": [("roadmap", "planned", "1",
+                                        "--sprint", "Sprint 2")],
+    "pmtool.roadmap_cli.cmd_ack": [("roadmap", "ack", "1")],
 }
 
 # What a session that isn't the PM still does as a worker or observer
@@ -590,7 +593,7 @@ class MigrationThenBothHostsTest(StandaloneCase):
         self.assertNotIn("your data is still in", self.install())
 
         # Both sessions carry on: the role, tasks and gate came along.
-        st = self.j("codex", "pm", "status")
+        st = self.j("user", "pm", "status")
         self.assertEqual((st["pm"]["host"], st["pm"]["session"]),
                          ("claude-code", self.claude_id))
         self.run_pm("codex", "comment", "add", "t-docs", "--author",

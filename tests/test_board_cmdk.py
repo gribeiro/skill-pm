@@ -48,7 +48,7 @@ class TestCmdkMarkup(unittest.TestCase):
 
     def test_phone_button_sits_in_the_filters_disclosure(self):
         # The phone header row has no room left: the button is a labelled
-        # row in the Filters disclosure there, as the theme switch.
+        # row in the Filters disclosure there, as the mode switch.
         self.assertIn('<span class="cmdk-open-text">Command menu</span></button>', self.html)
         css = read("app.css")
         block = css[css.index("/* Command menu (cmdk.js)"):]
@@ -242,7 +242,7 @@ class TestCmdkFunctions(unittest.TestCase):
     def test_task_row_shows_slug_and_lane(self):
         r = self.out["taskRow"]
         self.assertEqual(r["label"], "Add login")
-        self.assertEqual(r["hint"], "api-auth · In progress")
+        self.assertEqual(r["hint"], "api-auth, In progress")  # pass 2: no " · " in page text
         self.assertEqual(r["group"], "Open task")
 
 

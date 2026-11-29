@@ -152,28 +152,39 @@ after all, it appends v8; it never edits v7.
   or in a format with no fixed prefix and no telling name (a bare random
   password); a key split by a visible blank (a space, NBSP, U+3000, the
   Braille blank, U+2028: it reads as two words) or by a character shown
-  as a box (U+FFFC, U+FFFD); a YAML value on the line after its name or
-  after a tag (`!!str v`), a `-p` value (`mysql -pVALUE`, `docker login
+  as a box (U+FFFC, U+FFFD); a YAML value two lines or more after its
+  name, a `-p` value (`mysql -pVALUE`, `docker login
   -p v`) without upper and lower case and a digit (`-p` is also `pm -p
   PROJECT` and `ssh -p PORT`), a flag whose
-  name holds no secret word (`gh secret set NAME --body v`), a type
+  name holds no secret word (other than `gh secret set --body`,
+  `redis-cli -a`), a type
   between the name and `=` (`PASSWORD string = "v"`), an unquoted value
-  after a blank (`ENV NAME v`, `password v` in prose) or a backquoted
+  after a blank other than in `ENV NAME v` and prose (`the password is
+  v`), or a backquoted
   one (`` password `v` ``, as Markdown writes code), generic names such
-  as `auth=`, `auth_key=`, `session_key=`, `bearer=`, `pin=` or a cookie
-  name, names that run words together in upper case (`DBPASS`) or have
+  as `session_key=`, `bearer=`, `pin=` or a cookie name, an `auth` value
+  that is not base64 (`auth: scram-sha-256` names a method),
+  names that run words together in upper case (`DBPASS`) or have
   more than 8 words before the secret word (or a word over 40
   characters); an unquoted value holding a blank, or `&name=` / `;name=`
-  (read as the next setting: `?token=v&next=x`), one that reads as code
-  (`getpass()`, `os.environ["X"]`: a name, then brackets that close at
-  its end) or as a regex (`[A-Za-z0-9]{24,}`), one starting with a
-  bracket and holding no digit (`(Home/Docs)`), its last character when
-  that is closing punctuation (`, ; . ) ] } >` or a quote, kept as the
-  sentence's), a value with one `.` that reads as a dotted name, one
+  where the name reads as one (a vowel in it, or UID, PWD...: read as
+  the next setting: `?token=v&next=x`), one that reads as code
+  (`getpass()`, `os.environ["X"]`, `getSecret('db')`: a word or dotted
+  name, a bracket, then a quote, a number or a name) or as a regex
+  (`whsec_[A-Za-z0-9]{24,}`: what is left without its classes,
+  quantifiers and escapes is not a secret), a value with one `.` that
+  reads as a dotted name, one
   starting with `/`, `.`, `~`, `$`, `%`, `{` or `<` (a path or a
-  template, also in a URL password), holding an example word (`example`,
-  `your`), under 12 characters, or made of lower-case words; a hex or
-  UUID secret, or ordinary words run together (`MinLength12Chars`),
+  template, also in a URL password; `PWD={v}`, ODBC's braces, is read
+  inside), holding an example word (`example`,
+  `your`), under 12 characters (also with the closing punctuation it
+  ends on), or plainly not a secret (`mask_rules.plain`: words of one
+  case or capitalised that can be words, numbers and the punctuation
+  between them, an e-mail address, a slug, or symbols and letters of one
+  case that are mostly words, as code and regexes are: a generated value
+  of one case reads so about 1 time in 100); a hex or
+  UUID secret, or ordinary words run together (`MinLength12Chars`,
+  `CorrectHorseBattery`),
   under a name that describes it (Vault's AppRole `secret_id: <uuid>`
   and `passwordPolicy: MinLength12Chars` are kept, as such names
   usually hold an id or a setting; a generated value of letters and
@@ -278,17 +289,76 @@ from `pm home status` and, once a day per folder (a `.location-warned`
 stamp), from `db.connect` on stderr, never under `--json`; `pm home
 migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
 
+### Which code may open the real database
+
+On 2026-11-28 a worker ran `cli.build_parser([], plugins=True)` from its
+worktree with no `PM_DB`: building the parser read plugin state through
+`db.connect`, which migrates, and the real database went to an unmerged
+schema version. `pmtool/install_guard.py` closes that:
+
+- **The rule.** `db.connect` (and `pm home migrate`, which writes both
+  homes) calls `install_guard.check(path)` before anything is opened or
+  created. It refuses when the database is real (one of
+  `plugin_trust.default_db_paths()` for `$HOME` and the password
+  database's home, a file in one of those folders, or the resolved
+  database while `PM_HOME` is one), that user's `~/.servicepm/app` link
+  exists, and the running `pmtool` package is not `<app>/pmtool` by real
+  path. A dangling link refuses too, saying to run `./install.sh`. Reads
+  are refused as well as migrations.
+- **No `app` link, no check.** A fresh install before `install.sh`, a
+  hand-made home and every test's temp home behave as before.
+- **The message** (`install_guard.NotInstalledApp`, a ValueError: `pm`
+  exits 2): `refusing to open your real pm database ~/.servicepm/pm.db
+  from code that is not the installed app (it would upgrade it from
+  schema version X to Y): this pm runs from <checkout>/pmtool, and the
+  installed app (~/.servicepm/app) is <install>/pmtool. ... export
+  PM_DB="$(mktemp -d)/pm.db" (and PM_HOME next to it); or run the
+  installed pm`. The upgrade clause appears only when the file's header
+  says its version is lower.
+- **The override.** `PM_REAL_HOME_FROM_CHECKOUT` set to the real path of
+  the running checkout (the folder holding `pmtool`); any other value is
+  refused, so it can't be set by accident or once for every checkout.
+  Refused under an agent marker (`plugin_trust.agent_problem()`, as `pm
+  plugin disable`); each use is said on stderr once per process and
+  appended to `checkout-access.log` in that home.
+- **Cost.** The answer is cached per process for the same path and
+  environment: the first connect pays a `realpath` and a few `stat`s,
+  later ones a dict lookup (the board server connects per request).
+- **A newer schema.** `db.migrate` raises `db.SchemaTooNew` for a
+  database whose `user_version` is above `len(MIGRATIONS)`, for any
+  database. An upgrade never trips it: `git pull` or `pm merge` makes the
+  code on disk at least as new as the database. A process started before
+  the upgrade (a running board) is older than the database once a newer
+  `pm` migrated it, and is refused until restarted.
+- **Parse time opens nothing.** `cli._mount_plugins` reads plugin state
+  only for a command line that runs a command or names one that isn't
+  built in; `build_parser()`, `build_parser([])`, `pm`, `pm --help`, `pm
+  --version`, help for a built-in command, `cli_index` and `import
+  pmtool` open no database (`pm --help` therefore doesn't list plugin
+  commands). `plugins.state.read` opens the database read-only
+  (`mode=ro`), never migrates, and returns empty state when the guard
+  refuses or the schema is newer; the command that then connects says why.
+- **Tests.** `tests/__init__.py` gives a session started without
+  `PM_DB`/`PM_HOME` (a module run by hand) a temp `HOME`, `PM_HOME` and
+  `PM_DB`; `scripts/run_tests.py` sets the last two per child.
+  `tests/test_install_guard.py` checks all of the above against a fake
+  installed home.
+
 ### Moving to the ServicePM home
 
 `pm home migrate [--dry-run] [--to PATH] [--no-backups]` (`pmtool/home_migrate.py`)
 moves `~/.claude/pm` to `~/.servicepm` (or `PATH`). Checks first, all
 read-only (nothing is written or logged until they pass, and they run
-again under the locks): no `pm serve` recorded and alive, no squad lead,
-`pm worker` run or request assistant alive, no merge lock held; the
-destination empty (the installer's `app` link and rolled-back folders
-don't count) or holding this migration's journal, not in or around the old
-home, not on a network drive or in a sync folder; free space for the copy
-plus 10 % and 16 MB. Then, each step recorded in the journal:
+again under the locks): no `pm serve` alive on the old home, whether
+recorded in `serve.json` (`--ensure`) or started in a terminal; no squad
+lead, `pm worker` run or request assistant alive, no merge lock held; the
+destination empty (the installer's `app` link, rolled-back folders,
+`serve-running/` and a `migration.json.tmp-<pid>` / `migrated.json.tmp-<pid>`
+/ `moved.json.tmp-<pid>` whose process is gone don't count; the run removes
+those temp files once it holds the migration lock) or holding this
+migration's journal, not in or around the old home, not on a network drive
+or in a sync folder; free space for the copy plus 10 % and 16 MB. Then,
+each step recorded in the journal:
 
 | step | does |
 |---|---|
@@ -296,8 +366,8 @@ plus 10 % and 16 MB. Then, each step recorded in the journal:
 | `journal` | `migration.json` in the destination, `moved.json` (`migrating`) in the old home |
 | `copy_db` | SQLite backup API from a read snapshot to `pm.db.partial` |
 | `verify` | `integrity_check`, `user_version`, rows and SHA-256 per table equal the source |
-| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, lock or temp files |
-| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the copied `.json` state files and transcript-archive headers |
+| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, `serve-running/`, lock or temp files |
+| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the row count and SHA-256 of every table (`digests`, for the rollback check); then the copied `.json` state files and transcript-archive headers |
 | `place_db` | `pm.db.partial` renamed to `pm.db` |
 | `freeze` | the old database's write-refusing triggers, committed (the lock ends) |
 | `marker` | `migrated.json`, atomically (temp file, fsync, rename): pm now uses the new home |
@@ -321,9 +391,42 @@ one) or is undone with `pm home migrate --rollback`: the journal is written
 first, the marker set aside, the entries the migration created moved into
 `<dest>/rolled-back-<time>/` (never deleted), the triggers dropped, the
 pointer removed and the journal last. A finished migration can be rolled
-back the same way while the new database has no events newer than the
-migration's own; after that it refuses. `FaultTest` kills the process after
-every step (`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
+back the same way while the new database has nothing new; after that it
+refuses. `FaultTest` kills the process after every step
+(`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
+
+**What "nothing new" means** (`pmtool/home_guards.py`). The rollback moves
+the new database aside, so anything written there since the migration
+would be lost from what pm uses. Under `BEGIN EXCLUSIVE` on the new
+database it refuses when there are events newer than the migration's own,
+and then when any table's row count or SHA-256 differs from the marker's
+`digests`: that catches writes that log no event (a `prefs` launch claim
+left behind, a row written by a script or an older pm), whose loss the
+event check alone missed (qa-bug-rollback-drops-non-event-writes). The
+one exception is liveness rows, `LIVENESS_TABLES`: today only
+`host_sessions`, the heartbeats each host session's `pm` command writes
+(never an event, by design, see `docs/hosts.md`). They say only that a
+session was alive at some time; the role itself (`pm_roles`) logs events
+and is covered by the first check. Losing them loses no user data and the
+next `pm` command a host session runs writes them again, so the rollback
+goes ahead, drops them and prints `Not carried back: ...` naming the table
+and its row counts. A marker written before this rule (no `digests`) is
+compared by row count per table, so an update without an event is not
+seen there; an insert or delete is. A table added or removed since (a
+newer pm's schema change) counts as a change.
+
+**A board server on the home** (`pmtool/serve_presence.py`). `serve.json`
+records only the `--ensure` server, so a `pm serve` started in a terminal
+was not seen and the migration went ahead under it
+(qa-bug-migrate-misses-foreground-pm-serve). Every board server, either
+way it was started, now holds an exclusive `flock` on
+`<home>/serve-running/<pid>.json` (its pid, URL, port and database) while
+it runs. The check counts a file only while its lock is held, so a server
+killed with SIGKILL or SIGTERM leaves a file that never blocks; a clean stop
+(Ctrl-C) removes it and the next server to start removes leftovers. The
+refusal names the pid and address: stop it with Ctrl-C in its terminal or
+`kill <pid>`. A server from before this change holds no record and is seen
+only through `serve.json`.
 
 ## Making a claim atomic
 
@@ -493,6 +596,8 @@ insert and commit, measured on the 10× copy).
 | knowledge base (v12) | `kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history` | `pmtool/kb.py` (see below; design in `docs/kb/design.md`) |
 | host sessions and the PM role (v14) | `host_sessions`, `pm_roles` (+ prefs `hosts.preferred_pm`, `hosts.connected_minutes`, `hosts.pm_stale_minutes`) | `pmtool/hosts.py` (`detect`, `touch`, `claim`, `release`, `status`, `settings`, `set_settings`; the PM-only gate in `pmtool/pm_gate.py`; design in `docs/hosts.md`) |
 | model routing (v15) | `tasks.model`, `tasks.size`, `route_rules` | `pmtool/routing.py` (`add_rule`, `update_rule`, `remove_rule`, `move_rule`, `list_rules`, `decide`, `annotate`, `route_task`; design in `docs/routing.md`) |
+| roadmap (v16) | `roadmaps`, `roadmap_messages`, `roadmap_items` | `pmtool/roadmap.py` (`view`, `set_vision`, `say`, `ask`, `answer`, `add_item`, `update_item`, `move_item`, `remove_item`, `restore_item`, `approve`, `unapprove`, `mark_planned`, `approved_items`, `caller`, `check`; the contract in `docs/roadmap.md`) |
+| squad threads (v17) | `squad_messages`, `squad_reads` | `pmtool/squad_messages.py` (`view`, `say`, `ask`, `answer`, `mark_read`, `unread`, `summary`, `needs_you`, `for_prompt`, `caller`, `check`; the contract in `docs/squad-messages.md`) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`

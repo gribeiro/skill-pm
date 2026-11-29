@@ -10,7 +10,8 @@ bookkeeping. Code: `pmtool/hosts.py` (identity, heartbeat, claims),
 `pmtool/pm_gate.py` (the PM-only commands), `pmtool/hosts_cli.py`
 (`pm pm`, `pm host`), `pmtool/routes/hosts.py` and
 `pmtool/static/hosts-pm.js` (the board). Tests: `tests/test_hosts.py`,
-`tests/test_hosts_race.py`, `tests/test_hosts_subagents.py`.
+`tests/test_hosts_race.py`, `tests/test_hosts_subagents.py`,
+`tests/test_pm_role_s15.py`.
 
 ## Design decisions
 
@@ -92,7 +93,8 @@ session. An accepted one is a **sub-agent**:
   and its own `<parent id>/<id>` row, each at most once a minute;
 - it is listed under the parent, not as a row of its own;
 - it never claims (`pm pm claim` answers `won: null`, `acts_for_pm:
-  true`, `role: "subagent"`, exit 0), can't release the parent's role, and
+  true`, `role: "subagent"`, exit 0), can't release the parent's role
+  (`pm pm release --force` included), and
   may run exactly what the **worker** column below allows: every PM-only
   command is refused, `--force-pm` included.
 
@@ -158,7 +160,12 @@ dispatcher before parsing, so every command takes it and no parser
 changes) lets an *other* host session run a PM-only command when the
 user's instruction allows it; it is logged as a `pm_force` event. It does
 nothing for leads, workers and the assistant: no user is there to allow
-it. On a command that isn't PM-only it is an error.
+it. On a command that isn't PM-only it is an error. `pm pm release
+--force` follows the same rule: an other host session may release the
+PM's role with it (on the user's word, `by: forced`), while a sub-agent,
+a lead, a `pm worker` run and the request assistant are refused, `--force`
+or not ("... can't release the PM role of P (<who> holds it), --force
+included: only that session or the user can").
 
 ### Claims, demotion and the windows
 
@@ -194,12 +201,19 @@ replaced holder) only on a win.
   its PM-only commands are refused from then on. When the demoted session
   is of the preferred host (it was replaced while quiet), the notice says
   so instead and that `pm pm claim` takes the role back; the skill then
-  claims (`how: preferred`) and carries on.
+  claims (`how: preferred`) and carries on. When nobody took the role (the
+  user released it, or it was released with `--force`), the notice says
+  "its role was released at <time> and nobody holds it now" and asks the
+  session to check with the user before claiming again. `pm pm claim`
+  itself never prints the notice (it clears it): its own answer says where
+  the session stands, so a claim that wins the role doesn't also tell it
+  to act as a worker.
 - **A stale PM is never stripped eagerly.** A PM that runs no command for
   a while keeps the role until someone *else* claims after the window.
 - **The user** releases the role with `pm pm release` (any holder) and
   chooses the host with `pm pm set` or on the board. An agent can release
-  only its own role (or with `--force`, on the user's word).
+  only its own role (or, as an other host session, with `--force` on the
+  user's word; never as a sub-agent or one of pm's own agents).
 
 Windows (project prefs; `pm pm set --connected-minutes N --stale-minutes
 N`, 1 to 1440):
@@ -239,7 +253,14 @@ command runs (`pm_gate.check`, called once by the dispatcher):
 `PM_DB` or `PM_HOME` pointing away from the real home, nothing is recorded
 and nothing gated, so the suite and agents' own test runs (often inside a
 Claude Code session) see no change. `PM_HOSTS=1` turns it on there (the
-tests do), `PM_HOSTS=0` off anywhere.
+tests do). **On the real database hosts are always on**: `PM_HOSTS=0` is
+ignored there (pm prints "PM_HOSTS=0 is ignored: this is pm's real
+database, where the PM role is always enforced"), because any agent can
+set a variable and the PM-only gate must not depend on one, the same rule
+as `PM_PLUGIN_TRUST=1` (ignored on the real database). "Real" is
+`plugin_trust.real_state()`: no `PM_DB`, or `PM_DB` or `PM_HOME` pointing
+into the default home. `PM_HOSTS=0` on a temp database means what unset
+does there: off.
 
 Cost, measured with `tests/host_procs.run_commanders` (the contention
 test's pattern: each process opens a connection per command, heartbeats,
@@ -303,11 +324,55 @@ workers running when this lands:
 6. The PM's next `/pm` (the new skill) runs `pm pm claim --json` first and
    gets `how: "held"`.
 
+### What pm hands out about other sessions
+
+A session *is* its id ("What a session is"), so a process that learns the
+PM's id can set it and be the PM, and one that learns a Claude Code PM's
+`CLAUDE_PID` can claim as its `successor`. pm doesn't hand these out to
+any agent that asks: for a caller that is neither the user (no agent
+marker) nor the PM session, `pm pm status --json`, `pm status --json` and
+`pm orient --json` (`pm_role`), `pm host list --json` and a refused `pm pm
+claim --json` show every other session's id cut to 8 characters, `pid:
+null`, and `ids: "short"`; the text output only ever showed 8 characters.
+The caller's own id (`you.session`) stays full (a Codex PM's sub-agent
+line needs it). The user and the PM see full ids and the pid, as does the
+board (the user's).
+
+This makes impersonation less cheap; it doesn't prevent it. The PM's id
+and pid are still in its own processes' environments (readable with `ps`
+by any process of the same account) and in the database file, which any
+local process can read. pm's identity model still trusts the local
+processes of the user's account, as above.
+
 ## Not covered
+
+- **A session is its id, taken from the environment.** Any local process
+  that sets the PM's id (`CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`,
+  `ANTIGRAVITY_CONVERSATION_ID`) is the PM to pm, and one with the PM's
+  `CLAUDE_PID` is its successor; `PM_AGENT=1` without `PM_WORKER_TASK`
+  makes a process a squad lead. pm no longer hands those ids to other
+  agents ("What pm hands out" above) but doesn't verify them: this limit
+  is open.
 
 - A Codex or Antigravity sub-agent is tied to its PM only by what it
   says (`PM_PARENT_SESSION`, set from the skill's brief); one that leaves
   it out counts as another session of its host.
+- **A Claude Code sub-agent is the PM to pm.** A sub-agent started with
+  the host's own Agent tool (not `pm worker`) inherits the host's
+  session id (`CLAUDE_CODE_SESSION_ID`) and carries no `PM_AGENT`,
+  `PM_WORKER_TASK` or `PM_PARENT_SESSION`, so pm sees it as the PM
+  session, PM-only commands included. `CLAUDE_CODE_CHILD_SESSION` does
+  not tell them apart: it is set in the main session too (checked on
+  2026-11-28). Setting `PM_PARENT_SESSION` would not help as things
+  stand: pm ignores it when it names the session's own id, and the
+  skill's sub-agent line is written for Codex and Antigravity only
+  (skills/pm/SKILL.md, "Not in Claude Code"). What limits the harm today
+  is convention, not a check: the PM's worker brief tells workers to
+  write to the task store only through `pm` and to run every `pm`
+  command, test and server with a temp `PM_DB`, so their commands reach
+  a throwaway database, not the real one. A sub-agent that ignores its
+  brief can run PM-only commands on the real database as the PM: this
+  limit is open.
 - `pm prefs set|unset` refuses agents the `hosts.*` keys (pointing at
   `pm pm set`) and pm's launch claims, `launch.*`
   (`pmtool/prefs_cli.py`, `AGENT_REFUSED`). The board's `PUT /api/prefs`

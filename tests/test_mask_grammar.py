@@ -31,7 +31,7 @@ import unicodedata
 import unittest
 
 from pmtool import mask_rules, text_mask, transcript_mask as tm
-from tests.test_mask_gaps import B64, HEX, rand
+from tests.test_mask_gaps import ALNUM, B64, HEX, rand
 
 PW, TOK, SEC = "pass" + "word", "tok" + "en", "sec" + "ret"
 SQ, DQ = "'", '"'
@@ -54,6 +54,10 @@ NAMES = [(n, "secret") for n in (
     "bot_" + TOK, "webhook_" + SEC, "key" + PW.capitalize(),
     "keystore" + PW.capitalize(), "trustStore" + PW.capitalize(),
     "api-" + TOK, "process.env.DB_" + PW.upper(),
+    # Sprint 15: pw, auth (base64 values only: see VALUES' "b64auth"),
+    # salt, SSHPASS, AccountKey, wp-config's and HMAC keys
+    "DB_PW", "SSH" + "PASS", "AccountKey", "AUTH_KEY", "NONCE_SALT",
+    "HMAC_KEY", "LOGGED_IN_KEY", "SECURE_AUTH_SALT",
     # past the name rule's word caps (8 words before, 40 characters each)
     "SPRING_DATASOURCE_HIKARI_PRIMARY_DB_" + PW.upper(),
     "averyveryverylongservicenameprefix_" + PW)] + \
@@ -64,7 +68,8 @@ NAMES = [(n, "secret") for n in (
         SEC + "Rotation", TOK + "Type")] + \
     [(n, "plain") for n in (
         "bypass", "compass", TOK + "izer", SEC + "ary", "monkey", "design",
-        "passValue", "keypassx", "username", "host", "author", "turkey")]
+        "passValue", "keypassx", "username", "host", "author", "turkey",
+        "oauth", "authority", "saltstack", "pwned", "pword")]
 
 # (template, quotable, kind): {n} name, {v} value (quoted as QUOTES say
 # when quotable); kind "flag" takes no string-literal prefix, "quoted"
@@ -93,7 +98,17 @@ FORMS = [
     ("-{n} {v}", True, "flag"), ("cmd -x --{n} {v} -y", True, "flag"),
     ("define('{n}', {v});", True, "quoted"),
     ('os.environ.setdefault("{n}", {v})', True, "quoted"),
-    ("#define {n} {v}", True, "quoted"), ("ENV {n} {v}", True, "quoted"),
+    ("#define {n} {v}", True, "quoted"),
+    # Dockerfile's legacy ENV NAME value: unquoted too (Sprint 15)
+    ("ENV {n} {v}", True, "assign"),
+    # Sprint 15: YAML tags and anchors, '->', prose, YAML block scalars
+    ("  {n}: !!str {v}", True, "assign"), ("  {n}: &anchor {v}", True,
+                                            "assign"),
+    ("{n} -> {v}", True, "assign"), ("The {n} is {v} for now", True,
+                                      "assign"),
+    ("the {n} has been set to {v}", True, "assign"),
+    ("  {n}: |\n    {v}\n", False, "assign"),
+    ("  {n}: >-\n    {v}", False, "assign"),
     ("ALTER USER app WITH {n} {v};", True, "quoted"),
     ('{{"{n}": "{v}"}}', False, "json"), ('{{"{n}":"{v}"}}', False, "json"),
     ('{{\\"{n}\\":\\"{v}\\"}}', False, "json"),
@@ -123,6 +138,10 @@ FORMS = [
     ("mysql -uroot -p{v} app", False, "noname"),
     ("sshpass -p{v} ssh host", False, "noname"),
     ("docker login -u me -p {v} registry", False, "noname"),
+    # Sprint 15: no name, a telling place
+    ("CREATE USER app IDENTIFIED BY {v};", False, "noname"),
+    ("gh secret set DB_" + PW.upper() + " --body {v}", False, "noname"),
+    ("redis-cli -h cache -a {v} ping", False, "noname"),
 ]
 
 # (open, close): how a quotable value is quoted
@@ -181,6 +200,22 @@ VALUES = [
     (_A + ")" + _B, "punct"), (_A + " " + _B, "punct"),
     (_A + "\\" + DQ + _B, "punct-dq"), (_A + SQ + _B, "punct-dq"),
     (_A + DQ + _B, "punct-sq"),
+    # Sprint 15: letters only (both cases), one case with symbols, the
+    # shapes judged on a cut part or read as code (a word head then ( or
+    # [, a regex escape inside, a quote first, a setting name inside,
+    # trailing punctuation, '=>' first)
+    (rand("grammar-letters", 16, ALNUM[:52]), "random"),
+    (rand("grammar-letters12", 12, ALNUM[:52]), "random"),
+    ("Q" + rand("grammar-upper-sym", 13, "ABCDEFGHIJKLMNOPQRSTUVWXYZ#+!*"),
+     "random"),
+    ("q" + rand("grammar-lower-sym", 13, "abcdefghijklmnopqrstuvwxyz#+!*%"),
+     "random"),
+    ("o(" + _A + "#L/n[!-" + _B[:4], "punct"),
+    ("tDtQ[" + _A + _B[:4], "punct"),
+    (_A[:5] + ".Z\\w" + _B, "punct-dq"),
+    (_A[:5] + "&hk" + "L=" + _B, "punct"),
+    (_A + ";|)", "punct"),
+    (">>!" + _A, "punct"),
     (rand("grammar-hex", 40, HEX), "hex"),
     ("3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b", "uuid"),
     ("<" + PW + ">", "kept"), ("${DB_PASS}", "kept"), ("$DB_PASS", "kept"),
@@ -196,6 +231,10 @@ VALUES = [
     ("projects/123/" + SEC + "s/db-" + PW + "/versions/latest", "kept"),
     ("op://vault/item/" + PW, "kept"), ("%APPDATA%", "kept"),
     ("xxxxxxxxxxxxxxxx", "kept"),
+    # Sprint 15: plainly not a secret, after any name (mask_rules.plain)
+    ("notavailable", "kept"), ("CorrectHorseBattery", "word"),
+    ("read:org,repo,workflow", "kept"), ("ops@example.com", "kept"),
+    ("SEE_THE_VAULT", "kept"), ("Fix the login page", "kept-q"),
     ("see the vault", "kept-q"), ("Use step 2 first", "kept-q"),
     ("${{ secrets.DB_PASS }}", "kept-q"),
     ("{{ .Values.db." + PW + " }}", "kept-q"),
@@ -428,6 +467,14 @@ def url_passwords():
         out += [("mid %r" % c, base[:9] + c + base[9:]),
                 ("last %r" % c, base + c),
                 ("at then %r" % c, base[:7] + "@" + c + base[7:-1])]
+    # Sprint 15: '@', a word, then an end of a URL (/ ? #); 1 to 5 digits
+    # then one (not a port)
+    for i, c in enumerate("/?#"):
+        base = rand("url-s15-%d" % i, 19)
+        out += [("at word then %r" % c, base[:5] + "@" + base[5:13] + c +
+                 base[13:]),
+                ("digits then %r" % c, "1" + c + base),
+                ("5 digits then %r" % c, "40404" + c + base[:12])]
     out.append(("long", rand("url-long", 1000, B64)))
     return out
 
@@ -439,7 +486,9 @@ URL_HOSTS = ("db.example.com", "10.0.0.12", "[fe80::1]", "[fe80::1%25en0]",
 URL_TAILS = ("", "/app", "/app?sslmode=require", "#frag", ". Next", ")",
              ", then", "!")
 URL_CONTEXTS = (("", ""), ("DATABASE_URL=", ""), ('"url": "', '"'),
-                ("<", ">"), ("see ", " now"), ("[db](", ")"))
+                ("<", ">"), ("see ", " now"), ("[db](", ")"),
+                # Sprint 15: escaped JSON, a markdown table cell
+                ('{\\"url\\":\\"', '\\"}'), ("|", "|ok|"))
 URL_KEEP = ("http://localhost:8080/@user", "https://github.com/org/repo@main",
             "git+ssh://git@github.com:org/repo.git",
             "http://host:8080?next=a@b", "http://host:8080#a@b",
@@ -447,7 +496,9 @@ URL_KEEP = ("http://localhost:8080/@user", "https://github.com/org/repo@main",
             '{"a":"https://x:y","b":"c@d.com"}',
             '<a href="http://localhost:8080">x</a> me@example.com',
             "ssh://deploy@host:22/srv", "https://user@example.com/x",
-            "redis://:changeme@cache:6379", "smtp://user:${SMTP_PASS}@mx")
+            "redis://:changeme@cache:6379", "smtp://user:${SMTP_PASS}@mx",
+            "http://localhost:3000/users/me@example.com",
+            "| http://localhost:8080 | ok |", "https://u@x.com/a@b.com")
 
 
 def url_cases(seed=14):
@@ -721,6 +772,11 @@ class UsageGrammar(unittest.TestCase):
         text = self.error(["task", "add", "a", "b", "extra", "words",
                            "here", "now"])
         self.assertIn("unrecognized arguments", text)
+        # an ordinary value under an unknown flag stays (Sprint 15)
+        for v in ("Sprint 15", "worker", "qa-s15-cli-security",
+                  "Fix the login page", "2026-11-28", "pm/x-y"):
+            text = self.error(["task", "list", "--sprint", v])
+            self.assertIn("--sprint " + v, text)
 
 
 def json_escaped(s):

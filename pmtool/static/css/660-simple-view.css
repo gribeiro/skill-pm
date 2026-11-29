@@ -34,7 +34,7 @@
 
 /* ------------------------------------------------------------ the header */
 :root[data-simple] header.top > :not(.bar, #filter-row, #notice, #lane-bar),
-:root[data-simple] header.top .bar > :not(h1, .views, .summary, .spacer, label[for="project"], #squad-wrap, #sprint-wrap, .combo-pop, .sr-only, #filters-toggle, #settings-open, #live, #simple-head, #needs[aria-pressed="true"], #closed-wrap:has(input:checked), [aria-current="page"]),
+:root[data-simple] header.top .bar > :not(h1, .views, .spacer, label[for="project"], #squad-wrap, #sprint-wrap, .combo-pop, .sr-only, #filters-toggle, #settings-open, #live, #simple-head, #needs[aria-pressed="true"], #closed-wrap:has(input:checked), [aria-current="page"]),
 :root[data-simple] #filter-row > :not(label[for="filter-q"], #filter-q, #filter-count, #filter-clear, #simple-toggle) { display: none !important; }
 
 /* ------------------------------------------------------------ main's column */

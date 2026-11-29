@@ -49,9 +49,6 @@
   header.top:has(.triage-open.has-new:not([hidden])) #needs { font-size: 0; gap: var(--space-1); padding-inline: var(--space-1-5); }
   header.top:has(.triage-open.has-new:not([hidden])) #needs::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon-person) center / 16px no-repeat; mask: var(--icon-person) center / 16px no-repeat; }
   header.top:has(.triage-open.has-new:not([hidden])) #needs .count { font-size: var(--text-2xs); }
-  /* /squads: its summary line goes under the row (there is no lane bar). */
-  .bar:has(> .summary:not([hidden])) { flex-wrap: wrap; }
-  .bar .summary { order: 9; flex: 1 1 100%; }
 
   /* -- The Filters disclosure: under the row, the page links (Inbox,
         Triage, Settings, Command menu) as quiet full-width rows, a --line
@@ -73,17 +70,28 @@
   .closed-count { display: inline; }
 
   /* -- The lane bar: a segmented control. Quiet tabs (no box) in one
-        --line group on the card surface; the current lane is the solid
-        accent (direction.md: the one place besides the primary button). */
-  .lane-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-0); margin: 0 var(--space-4) var(--space-2); padding: var(--space-0); background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); }
+        --line group on the card surface. The current lane is the sunken
+        lane surface with its pipeline edge under it (pass-2.md: the lane
+        heads' status colours, 040-board.css), not a solid accent block.
+        Tabs are as wide as their names (the room left over is shared), so
+        "In progress", the lane's own name, fits at 320 px. */
+  /* contrast: fg on lane text: the current lane tab */
+  /* contrast: accent on lane ui: the Done tab's pipeline edge */
+  .lane-bar { display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: var(--space-0); margin: 0 var(--space-4) var(--space-2); padding: var(--space-0); background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); }
   .lane-tab { min-height: 44px; min-width: 0; padding: var(--space-0); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: var(--text-xs); line-height: 1.2; color: var(--fg); background: transparent; border: 0; border-radius: var(--radius); -webkit-tap-highlight-color: transparent; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
   .lane-tab:active { background: var(--surface-hover); }
   .lane-tab:focus-visible { position: relative; z-index: 1; outline-offset: 1px; }
   .lane-tab-name { font-weight: var(--weight-semibold); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lane-tab-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); transition: color var(--dur-fast) var(--ease-out); }
+  .lane-tab-count { font-family: var(--font-figures); font-variant-numeric: tabular-nums; color: var(--muted); transition: color var(--dur-fast) var(--ease-out); }
   .lane-tab.blocked:not(.is-empty) .lane-tab-name { color: var(--blocked); }
-  .lane-tab[aria-current="true"] { background: var(--accent); border-color: var(--accent); }
-  .lane-tab[aria-current="true"] .lane-tab-name, .lane-tab[aria-current="true"] .lane-tab-count { color: var(--accent-fg); }
+  .lane-tab { --lane-edge: var(--border); }
+  .lane-tab[data-status="in_progress"] { --lane-edge: var(--status-progress); }
+  .lane-tab[data-status="review"] { --lane-edge: var(--status-review); }
+  .lane-tab[data-status="blocked"] { --lane-edge: var(--status-blocked); }
+  .lane-tab[data-status="done"] { --lane-edge: var(--status-done); }
+  .lane-tab { border-bottom: 3px solid transparent; }
+  .lane-tab[aria-current="true"] { background: var(--lane); border-bottom-color: var(--lane-edge); border-radius: var(--radius) var(--radius) 0 0; }
+  .lane-tab[aria-current="true"] .lane-tab-count { color: var(--fg); }
 
   /* -- The page under the header: panels --space-3 apart. -------------- */
   main .wrap { padding-top: var(--space-3); }
@@ -99,7 +107,7 @@
   .compact .sprint-head h2 { font-size: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .compact .sprint-status, .compact .sprint-dates, .compact .closed-note { display: none; }
   .compact .sprint-count { margin-left: 0; white-space: nowrap; font-size: var(--text-xs); }
-  .compact .sprint-bar { flex: 1 1 48px; min-width: 40px; height: 6px; }
+  .compact .sprint-bar { flex: 1 1 48px; min-width: 40px; height: 8px; }
   .sprint-toggle { flex: none; width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--muted); -webkit-tap-highlight-color: transparent; }
   .sprint-toggle::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); transition: background-color var(--dur-fast) var(--ease-out); }
   .sprint-toggle:active::after { background: color-mix(in srgb, var(--lane) 50%, transparent); }

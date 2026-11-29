@@ -41,7 +41,7 @@ import re
 import subprocess
 import sys
 
-from pmtool import cli, db, kb, kb_brief, kb_import, text_mask
+from pmtool import cli, db, kb, kb_brief, kb_import, kb_review, text_mask
 
 OFF = ("the knowledge base is off: %s. Turn it on with `pm plugin enable kb`"
        " in a terminal (or Settings > Plugins on the board); its entries are"
@@ -98,6 +98,9 @@ def _writer(args):
 
 
 def _prov(ctx, args, writer):
+    # --author pm/lead/qa says the work was checked at review: only who
+    # the caller is decides whether it may say so (pmtool/kb_review.py).
+    kb_review.check(ctx.conn, ctx.project, getattr(args, "author", None))
     return kb.provenance(ctx.conn, ctx.project, writer=writer,
                          author=getattr(args, "author", None),
                          task=getattr(args, "prov_task", None),
@@ -387,7 +390,8 @@ def _prov_opts(p, author=True):
     if author:
         g.add_argument("--author", choices=kb.AUTHORS,
                        help="who is writing (default: you at a terminal, "
-                            "worker in a worker run, else agent)")
+                            "worker in a worker run, else agent); pm, lead "
+                            "and qa only for the session in that role")
     g.add_argument("--task", dest="prov_task", metavar="SLUG",
                    help="the task this came from (default: "
                         "$PM_WORKER_TASK)")

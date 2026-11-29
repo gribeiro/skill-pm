@@ -149,8 +149,11 @@ def cmd_squad_remove(ctx, args):
     text = "removed squad %s" % r["squad"]["name"]
     if r["unassigned"]:
         text += "; unassigned %s" % ", ".join(r["unassigned"])
+    if r["messages"]:
+        text += "; deleted its thread (%d message%s)" % (
+            r["messages"], "" if r["messages"] == 1 else "s")
     return {"removed": True, "squad": r["squad"],
-            "unassigned": r["unassigned"]}, text
+            "unassigned": r["unassigned"], "messages": r["messages"]}, text
 
 
 def cmd_squad_assign(ctx, args):
@@ -248,3 +251,7 @@ def register(sub):
 
     squad_runtime.register(ssub)
     squad_merge.register(ssub)
+    from pmtool import squad_messages_cmd
+    squad_messages_cmd.register(ssub)
+    from pmtool import squad_reach
+    squad_reach.register(ssub)

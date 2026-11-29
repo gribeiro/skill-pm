@@ -772,7 +772,10 @@ class DuplicateCounts(Base):
                 if width == "390" and not H.visible("#sprint-milestone"):
                     H.click("#sprint-toggle")
                     time.sleep(0.4)
-                legend = H.js("document.getElementById('sprint-legend').innerText")
+                # From 641 px the counts are written in the band's segments
+                # and the legend is hidden (design-board-pipeline).
+                legend = H.js("document.getElementById('sprint-legend').innerText") if width == "390" else \
+                    H.js("[...document.querySelectorAll('#sprint-bar .seg')].map(s => s.textContent).join(', ')")
                 for st, n in show["counts"].items():
                     if n:
                         word = st.replace("_", " ")

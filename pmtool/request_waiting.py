@@ -24,6 +24,8 @@ use it); :func:`reason` says why, from :func:`pmtool.assistant.view`'s
 parts. Standard library only.
 """
 
+import json
+
 from pmtool import db
 from pmtool.storage import require_project
 
@@ -133,6 +135,121 @@ def heard(req, msgs, waiting, close_notes=()):
     return None
 
 
+def reply_wait(req, msgs, close_notes=()):
+    """How long the PM took to reply: ``{since, at}`` (``since``: when the
+    newest thing before its latest reply arrived, as :func:`since` counts
+    it; ``at``: the PM's first reply after that), or None with no reply."""
+    replies = [m for m in msgs if is_reply(m, close_notes)]
+    if not replies:
+        return None
+    others = [m for m in msgs
+              if m["author"] != "pm" and m["id"] < replies[-1]["id"]]
+    start_id = others[-1]["id"] if others else 0
+    first = next(m for m in replies if m["id"] > start_id)
+    return {"since": others[-1]["created"] if others else req["created"],
+            "at": first["created"]}
+
+
+# ------------------------------------------------- the PM's last check
+#
+# When the PM session last ran a command whose output shows the requests
+# waiting on it (``pm status``, ``pm orient``, ``pm request list --open``):
+# one project pref row (no migration), written without an event and at most
+# once a minute, so the board can say "The PM last checked 2 min ago".
+
+CHECK_KEY = "requests.pm_checked"
+CHECK_EVERY_S = 60
+CHECK_BUSY_MS = 200     # like a host heartbeat: never wait long for the lock
+
+
+def note_pm_check(conn, project, environ=None):
+    """Record that the PM session just read the requests waiting on it.
+    Only the session holding the PM role counts (:mod:`pmtool.hosts`; the
+    user at a terminal, sub-agents, workers and the assistant don't), so
+    nothing is recorded while hosts are off (a test or temp database
+    without ``PM_HOSTS=1``). One small upsert, skipped when the stored
+    check is under :data:`CHECK_EVERY_S` old. Returns the stored time, or
+    None when nothing counts. Never raises: a read must not fail."""
+    from pmtool import hosts
+    try:
+        actor = hosts.detect(environ)
+        if actor["role"] != "host" or not actor["session"] or \
+                not hosts.active(environ):
+            return None
+        actor = hosts.resolve(conn, project, actor)
+        if actor["role"] != "host" or not hosts.whoami(
+                hosts.get_role(conn, project), actor)["is_pm"]:
+            return None
+        t = hosts._clock()
+        last = last_pm_check(conn, project)
+        if last is not None and hosts._secs(last) > t - CHECK_EVERY_S:
+            return last
+        ts = hosts._iso(t)
+        busy = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        conn.execute("PRAGMA busy_timeout = %d" % CHECK_BUSY_MS)
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO prefs (scope, project, key, value, updated)"
+                    " VALUES ('project', ?, ?, ?, ?) ON CONFLICT (scope,"
+                    " project, key) DO UPDATE SET value = excluded.value,"
+                    " updated = excluded.updated",
+                    (project, CHECK_KEY, json.dumps(ts), ts))
+        finally:
+            conn.execute("PRAGMA busy_timeout = %d" % busy)
+        return ts
+    except Exception:
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def last_pm_check(conn, project):
+    """When the PM session last read the waiting requests
+    (:func:`note_pm_check`), or None."""
+    from pmtool import hosts
+    r = conn.execute("SELECT value FROM prefs WHERE scope = 'project' AND"
+                     " project = ? AND key = ?", (project, CHECK_KEY)
+                     ).fetchone()
+    try:
+        ts = json.loads(r[0]) if r else None
+    except (TypeError, ValueError):
+        return None
+    return ts if isinstance(ts, str) and hosts._secs(ts) else None
+
+
+def pm_session(conn, project, environ=None):
+    """Is a PM session running, from the PM role holder's heartbeat
+    (:mod:`pmtool.hosts`, its connected and stale minutes): ``{state,
+    why, last_seen, host}`` with ``state`` ``running`` (seen within the
+    connected minutes), ``quiet`` (seen before that, not stale: it may be
+    waiting on long work) or ``gone`` (``why``: ``none``, nobody holds the
+    role; ``ended``, its process ended; ``stale``, no ``pm`` command for
+    the stale minutes). None while hosts are off: nobody is recorded, so
+    nothing can be said."""
+    from pmtool import hosts
+    if not hosts.active(environ):
+        return None
+    role = hosts.get_role(conn, project)
+    if role is None:
+        return {"state": "gone", "why": "none", "last_seen": None,
+                "host": None}
+    cfg = hosts.settings(conn, project)
+    age = hosts._clock() - (hosts._secs(role["last_seen"]) or 0)
+    state, why = "running", None
+    if not hosts._alive(role["pid"]):
+        state, why = "gone", "ended"
+    elif age > cfg["pm_stale_minutes"] * 60:
+        state, why = "gone", "stale"
+    elif age > cfg["connected_minutes"] * 60:
+        state = "quiet"
+    return {"state": state, "why": why, "last_seen": role["last_seen"],
+            "host": hosts.LABELS.get(role["host"], role["host"])}
+
+
 def minutes_since(ts, now):
     a, b = db._parse_now_ts(ts), db._parse_now_ts(now)
     if a is None or b is None:
@@ -166,3 +283,14 @@ def unstarted_from_user(conn, project):
         out.append({"slug": t["slug"], "title": t["title"],
                     "sprint": t["sprint"], "priority": t["priority"]})
     return out
+
+
+def roadmap_to_plan(conn, project):
+    """The roadmap goals the user approved that the PM has not planned yet
+    (``roadmap_to_plan`` in ``pm status --json``;
+    :func:`pmtool.roadmap_handoff.to_plan`): they wait on the PM as goal
+    requests do until it acknowledges them (``pm roadmap ack``; an entry's
+    ``pm_ack``), so :mod:`pmtool.needs_pm` counts the ones without it."""
+    from pmtool import roadmap_handoff
+    require_project(conn, project)
+    return roadmap_handoff.to_plan(conn, project)

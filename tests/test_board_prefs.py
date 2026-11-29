@@ -38,6 +38,9 @@ SESSION_USERS = {
     "board.js",      # the Done lane's "Show N more"
     "comments.js",   # each task's unsent comment draft
     "needs.js",      # the Needs you list unfolded
+    "roadmap-dialogue.js",  # the unsent message to the product owner
+    "roadmap.js",    # the Roadmap's unsaved vision
+    "squad-thread.js",  # a squad thread's unsent message, per squad
     "stale.js",      # scroll, open sheet and focus kept across the auto-reload
 }
 

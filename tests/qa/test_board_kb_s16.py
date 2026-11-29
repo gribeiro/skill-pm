@@ -306,7 +306,7 @@ class TestKnowledgePage(unittest.TestCase):
                  and not n.get("ignored") and not (n.get("name", {}).get("value") or "").strip()]
         self.assertEqual(named, [])
 
-    @unittest.expectedFailure  # qa-bug-kb-headings-uppercase-names
+    # qa-bug-kb-headings-uppercase-names: fixed in fix-s15-kb
     def test_3b_section_names_not_upper_case(self):
         """The entry's section headings (Diagnosis, Attempts, Summary, ...)
         and field labels are upper-cased by CSS, and Chrome exposes the
@@ -373,7 +373,7 @@ class TestKnowledgePage(unittest.TestCase):
         self.assertEqual(len(b.sql("SELECT a.id FROM kb_attempts a JOIN kb_entries e ON "
                                    "e.id=a.entry_id WHERE e.slug='labels'")), 2)
 
-    @unittest.expectedFailure  # qa-bug-kb-checked-label-cli-board-disagree
+    # qa-bug-kb-checked-label-cli-board-disagree: fixed in fix-s15-kb
     def test_6_board_and_cli_agree_on_who_checked(self):
         """CLI (kb.check_label) and board (kb-attempts.js origin()) label
         the same outcomes differently: the PM's attempt recorded with its
@@ -395,7 +395,7 @@ class TestKnowledgePage(unittest.TestCase):
         self.assertEqual([("Self-reported" in x) for x in board],
                          [x == "self-reported" for x in cli], board)
 
-    @unittest.expectedFailure  # qa-bug-kb-checked-label-cli-board-disagree
+    # qa-bug-kb-checked-label-cli-board-disagree: fixed in fix-s15-kb
     def test_6b_confirmation_is_not_a_correction(self):
         """The PM's --correct with the same status is a confirmation
         (pm kb show: "failed (confirmed)", "Confirmed outcome"); the board's

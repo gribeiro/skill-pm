@@ -31,7 +31,10 @@ Security, since any web page the user visits can talk to localhost:
 and records it in ``<state dir>/serve.json``; ``--stop`` and ``--status``
 act on that record. ``--ensure`` restarts a server whose ``build`` differs
 from the code on disk (or that has none), so a server started before a merge
-doesn't keep running old Python against new static files. The state dir is ``$PM_HOME`` if set, else the
+doesn't keep running old Python against new static files. The server
+``--ensure`` starts (``--detached``) also restarts itself when its code on
+disk changes, handing its socket and write token to a successor
+(:mod:`pmtool.serve_handover`). The state dir is ``$PM_HOME`` if set, else the
 directory holding the database (``pmtool.home``: ``~/.servicepm`` by default).
 
 Page routes: ``/``, ``/squads`` (squad overview), ``/squad/<name>`` (one
@@ -39,6 +42,7 @@ squad's lanes) and ``/settings[/<section>]`` all serve ``index.html``;
 ``app.js`` picks the view from the path.
 """
 
+import argparse
 import hashlib
 import http.client
 import http.server
@@ -52,11 +56,13 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import webbrowser
 
-from pmtool import board_assets, cli, db, paths, routes, state_file
+from pmtool import (board_assets, cli, db, paths, routes, serve_handover,
+                    serve_presence, state_file)
 from pmtool.routes import HTTPError
 # Re-exported for older callers and tests.
 from pmtool.routes.core import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT  # noqa: F401
@@ -84,14 +90,9 @@ _HOST_ALIASES = {"127.0.0.1": ("127.0.0.1", "localhost"),
                  "::1": ("[::1]", "localhost")}
 
 
-def code_fingerprint(root=PKG_DIR):
-    """Short hash of the board's code: every ``*.py`` under ``root`` (its
-    subpackages too, such as ``routes/``) and everything in ``<root>/static``.
-
-    Covers each file's path relative to ``root`` and its contents, skipping
-    ``__pycache__`` and dotfiles, so it changes whenever a merge changes the
-    Python or the page, and is stable otherwise.
-    """
+def _code_files(root):
+    """The files :func:`code_fingerprint` covers, relative to ``root``
+    with ``/`` separators, sorted."""
     files = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames
@@ -109,8 +110,33 @@ def code_fingerprint(root=PKG_DIR):
             if not name.startswith("."):
                 files.append(os.path.relpath(os.path.join(dirpath, name),
                                              root))
+    return sorted(f.replace(os.sep, "/") for f in files)
+
+
+def code_signature(root=PKG_DIR):
+    """``(path, size, mtime)`` of every file :func:`code_fingerprint`
+    covers: cheap to compute, and it changes whenever the files do
+    (:mod:`pmtool.serve_handover` hashes again only then)."""
+    out = []
+    for rel in _code_files(root):
+        try:
+            st = os.stat(os.path.join(root, *rel.split("/")))
+        except OSError:
+            continue
+        out.append((rel, st.st_size, st.st_mtime_ns))
+    return tuple(out)
+
+
+def code_fingerprint(root=PKG_DIR):
+    """Short hash of the board's code: every ``*.py`` under ``root`` (its
+    subpackages too, such as ``routes/``) and everything in ``<root>/static``.
+
+    Covers each file's path relative to ``root`` and its contents, skipping
+    ``__pycache__`` and dotfiles, so it changes whenever a merge changes the
+    Python or the page, and is stable otherwise.
+    """
     h = hashlib.sha256()
-    for rel in sorted(f.replace(os.sep, "/") for f in files):
+    for rel in _code_files(root):
         full = os.path.join(root, *rel.split("/"))
         if not os.path.isfile(full):
             continue
@@ -143,7 +169,8 @@ class BoardServer(http.server.ThreadingHTTPServer):
             return
         super().handle_error(request, client_address)
 
-    def __init__(self, host="127.0.0.1", port=8765, db_path=None):
+    def __init__(self, host="127.0.0.1", port=8765, db_path=None,
+                 sock_fd=None):
         if host not in LOOPBACK_HOSTS:
             raise ValueError(
                 "refusing to serve on %r: the board has no authentication, "
@@ -161,7 +188,24 @@ class BoardServer(http.server.ThreadingHTTPServer):
         # Where /api/x/gitlinks looks for the project's repository first (the
         # CLI's --repo, else the working directory).
         self.repo_hint = os.getcwd()
-        super().__init__((addr, port), BoardHandler)
+        # Requests being answered (writes among them), for a hand-over
+        # (pmtool.serve_handover): it waits for writes, then drains.
+        self._busy_lock = threading.Lock()
+        self._busy = [0, 0]
+        self.handing_over = False
+        self.watcher = None  # serve_handover.Watcher of a detached server
+        if sock_fd is None:
+            super().__init__((addr, port), BoardHandler)
+        else:
+            # A hand-over: serve on the old server's listening socket.
+            super().__init__((addr, port), BoardHandler,
+                             bind_and_activate=False)
+            self.socket.close()
+            self.socket = socket.socket(fileno=sock_fd)
+            self.server_address = self.socket.getsockname()
+        # Non-blocking accept: two processes share the socket during a
+        # hand-over, and the one that loses a connection must not block.
+        self.socket.setblocking(False)
         self.addr = addr
         self.port = self.server_address[1]
         names = _HOST_ALIASES[addr]
@@ -174,6 +218,31 @@ class BoardServer(http.server.ThreadingHTTPServer):
 
     def connect(self):
         return db.connect(self.db_path)
+
+    def get_request(self):
+        conn, addr = self.socket.accept()
+        conn.setblocking(True)
+        return conn, addr
+
+    def track(self, n, write):
+        with self._busy_lock:
+            self._busy[0] += n
+            if write:
+                self._busy[1] += n
+
+    def requests_in_flight(self):
+        return self._busy[0]
+
+    def writes_in_flight(self):
+        return self._busy[1]
+
+    def restart_status(self):
+        """What ``/api/build`` says about restarting by itself."""
+        if self.watcher is None:
+            return {"self_restart": False, "restarting": False,
+                    "waiting": None, "restart_error": None,
+                    "failed_build": None, "attempts": 0}
+        return self.watcher.status()
 
 
 class BoardHandler(http.server.BaseHTTPRequestHandler):
@@ -234,6 +303,20 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         self._send(status, body, "application/json; charset=utf-8", headers)
 
     def _dispatch(self, func):
+        srv = self.server
+        track = getattr(srv, "track", None)
+        write = self.command not in ("GET", "HEAD")
+        if track:
+            track(1, write)
+        if getattr(srv, "handing_over", False):
+            self.close_connection = True  # the next request goes to the new one
+        try:
+            self._dispatch_one(func)
+        finally:
+            if track:
+                track(-1, write)
+
+    def _dispatch_one(self, func):
         try:
             self._check_host()
             func()
@@ -815,7 +898,8 @@ def _spawn(addr, port, dbfile, repo=None):
         proc = subprocess.Popen(
             [sys.executable, BIN_PM]
             + (["--repo", os.path.abspath(repo)] if repo else [])
-            + ["serve", "--json", "--port", str(port), "--host", addr],
+            + ["serve", "--json", "--detached", "--port", str(port),
+               "--host", addr],
             stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
             env=env, start_new_session=True, close_fds=True)
     _CHILDREN[proc.pid] = proc
@@ -891,10 +975,33 @@ def ensure_server(host="127.0.0.1", port=8765, repo=None):
 
 def _reuse_or_restart(state, dbfile, repo=None):
     info = _info(state["host"], state["port"])
-    reason = stale_reason(info)
+    current = code_fingerprint()
+    reason = stale_reason(info, current)
     if reason is None:
         return state, True, None
+    if info and info.get("self_restart") and _own_code_is(state, current):
+        # It hands over to the new code itself, on the same socket and
+        # token, and keeps serving if the new code can't start.
+        return serve_handover.ask(state, info, dbfile), False, reason
     return _restart(state, info, dbfile, reason, repo), False, reason
+
+
+def handover_data(srv, fd, ready_fd, build):
+    """What a self-restarting server writes on its successor's stdin
+    (:mod:`pmtool.serve_handover`): the listening socket, the ready pipe,
+    the build it checked and the write token (only the server holds it)."""
+    return json.dumps({"fd": fd, "ready_fd": ready_fd, "build": build,
+                       "token": srv.write_token}).encode()
+
+
+def _own_code_is(state, build):
+    """True if the server ``state`` sees ``build`` on disk in its own
+    checkout (``/api/build``'s ``disk``): it can move there by itself. Not
+    so when this CLI runs from another checkout; then it is stopped and
+    started again from this one, as before self-restarts."""
+    res = _probe(state["host"], state["port"], "/api/build")
+    return bool(res and res[0] == 200 and isinstance(res[1], dict)
+                and res[1].get("disk") == build)
 
 
 def _terminate(pid):
@@ -936,6 +1043,12 @@ def stop_server():
 # ---------------------------------------------------------------- command
 
 def cmd_serve(ctx, args):
+    if getattr(args, "refresh", False) is True:
+        # pm merge's board restart, in a fresh process on the new code
+        # (pmtool.board_refresh).
+        from pmtool import board_refresh
+        board = board_refresh.refresh()
+        return {"board": board}, json.dumps(board)
     if args.ensure:
         state, reused, reason = ensure_server(args.host, args.port, ctx.repo)
         if args.open:
@@ -988,7 +1101,14 @@ def cmd_serve(ctx, args):
                      "restarts it" % reason)
         return data, text
 
-    server = BoardServer(args.host, args.port)
+    # A hand-over from the server this one replaces (pmtool.serve_handover):
+    # its listening socket and write token.
+    handover = (serve_handover.read_handover()
+                if getattr(args, "handover", False) is True else None)
+    server = BoardServer(args.host, args.port,
+                         sock_fd=handover["fd"] if handover else None)
+    if handover:
+        server.write_token = handover["token"]
     server.quiet = ctx.json
     server.repo_hint = os.path.abspath(ctx.repo)
     server.no_plugins = bool(getattr(args, "no_plugins", False))
@@ -996,6 +1116,18 @@ def cmd_serve(ctx, args):
         from pmtool.plugins import boot
         if boot.wanted():
             boot.mount_server(server)
+    # Seen by `pm home migrate`, which must not move the database from under
+    # a running board (pmtool.serve_presence).
+    presence = serve_presence.hold(state_dir(), {
+        "url": server.url, "port": server.port,
+        "db": os.path.abspath(server.db_path), "started": db.now()})
+    if getattr(args, "detached", False) is True:
+        # Restarts itself when its code on disk changes; a server in a
+        # terminal never does (its page shows the banner instead).
+        server.watcher = serve_handover.Watcher(server)
+        server.watcher.start()
+    if handover:
+        serve_handover.say_ready(handover, server)
     out = sys.stderr if ctx.json else sys.stdout
     out.write("pm: serving the local board at %s (Ctrl-C to stop)\n"
               % server.url)
@@ -1007,7 +1139,14 @@ def cmd_serve(ctx, args):
     except KeyboardInterrupt:
         pass
     finally:
+        if server.handing_over:
+            serve_handover.drain(server)
         server.server_close()
+        if presence:
+            serve_presence.release(presence)
+    if server.handing_over:
+        return ({"url": server.url, "stopped": True, "handed_over": True},
+                "pm: handed the board over to the new code")
     return {"url": server.url, "stopped": True}, "pm: board server stopped"
 
 
@@ -1032,6 +1171,13 @@ def register(sub):
                       help="stop the server started by --ensure")
     mode.add_argument("--status", action="store_true",
                       help="say whether the --ensure server is running")
+    # Internal (pmtool.serve_handover, pmtool.board_refresh): the server
+    # --ensure starts, the successor it hands over to, and pm merge's
+    # restart check in a fresh process.
+    mode.add_argument("--refresh", action="store_true",
+                      help=argparse.SUPPRESS)
+    p.add_argument("--detached", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--handover", action="store_true", help=argparse.SUPPRESS)
 
 
 __doc__ = __doc__.replace("<API>", routes.api_doc())

@@ -186,7 +186,10 @@ class TestPhoneFunctions(unittest.TestCase):
     def test_short_labels_cover_every_lane(self):
         self.assertEqual(sorted(self.out["short"]),
                          ["backlog", "blocked", "done", "in_progress", "review"])
-        self.assertTrue(all(len(v) <= 7 for v in self.out["short"].values()))
+        # The tabs use the lanes' own names (pass-2.md copy sheet: "Doing"
+        # was renamed); the lane bar sizes each tab to its name.
+        self.assertEqual(self.out["short"]["in_progress"], "In progress")
+        self.assertTrue(all(len(v) <= 7 for k, v in self.out["short"].items() if k != "in_progress"))
 
 
 if __name__ == "__main__":

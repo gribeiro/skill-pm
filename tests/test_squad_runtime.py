@@ -121,6 +121,11 @@ class SquadRuntimeCase(CLITestCase):
                 os.killpg(pid, signal.SIGKILL)  # the wrapper and its claude
             except ProcessLookupError:
                 pass
+            except PermissionError:
+                # macOS: EPERM when the group holds only zombies (the
+                # wrapper exited and nobody reaped it yet). The wait below
+                # reaps it and the check after the loop still holds.
+                pass
             proc = squad_runtime._CHILDREN.pop(pid, None)
             if proc is not None:
                 proc.wait(timeout=10)

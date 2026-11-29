@@ -23,7 +23,7 @@ h1 a { color: inherit; text-decoration: none; }
 /* Squads overview: one panel per squad (docs/design/direction.md section 4,
    Panels). The supervisor card sits a level down on --lane. */
 .squads { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--space-3); align-items: start; }
-.squad-card { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; box-shadow: var(--shadow-1); }
+.squad-card { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; box-shadow: var(--shadow-panel); }
 .squad-card.supervisor { background: var(--lane); box-shadow: none; }
 .squad-card.supervisor .squad-status { background: var(--card); }
 /* contrast: p1 on lane text: --escalation on the supervisor squad card */
@@ -40,11 +40,11 @@ h1 a { color: inherit; text-decoration: none; }
 .progress progress::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-pill); }
 .progress progress::-moz-progress-bar { background: var(--accent); border-radius: var(--radius-pill); }
 .squad-card.supervisor .progress progress, .squad-card.supervisor .progress progress::-webkit-progress-bar { background: var(--card); }
-.progress-text { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.progress-text { font-family: var(--font-figures); font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 /* Counts: plain "n label" pairs; needs you and escalations are status
    badges (needs you filled, escalations dashed: the cue beyond colour). */
 .stats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
-.stats b { font-family: var(--font-mono); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.stats b { font-family: var(--font-figures); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .stats .zero b { color: var(--muted); font-weight: var(--weight-regular); }
 /* contrast: you on you-soft text: the needs-you count on a squad card */
 .stats .you:not(.zero) { color: var(--needs-you); background: var(--needs-you-soft); padding: 0 var(--space-1-5); border-radius: var(--radius-sm); font-weight: var(--weight-semibold); }

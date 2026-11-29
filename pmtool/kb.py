@@ -349,7 +349,22 @@ def _attempts(conn, entry_id):
             a = by_id[o["attempt_id"]]
             a["outcomes"].append(_outcome(o))
             a["outcome"] = a["outcomes"][-1]
+    for a in attempts:
+        _label(a)
     return attempts
+
+
+def _label(a):
+    """The wording every reader shows for attempt ``a`` (pm kb show, the
+    briefs, export and the board's Knowledge page read these fields; none
+    words it again): ``a["status_label"]`` (:func:`status_word`), and per
+    outcome ``label`` (:func:`outcome_label`) and ``check``
+    (:func:`check_label`)."""
+    a["status_label"] = status_word(a)
+    for i, o in enumerate(a["outcomes"]):
+        o["label"] = outcome_label(a, i)
+        o["check"] = check_label(o)
+    return a
 
 
 def _counts(statuses):
@@ -983,7 +998,10 @@ def check_label(outcome):
     return "self-reported" if self_reported(outcome) else "checked at review"
 
 
-def _status_word(a):
+def status_word(a):
+    """An attempt's status as written: ``no outcome yet``, ``failed``,
+    ``failed (confirmed)`` (the last outcome repeats the one before) or
+    ``worked (corrected)`` (it changed it)."""
     o = a.get("outcome")
     if not o:
         return "no outcome yet"
@@ -992,6 +1010,19 @@ def _status_word(a):
         same = a["outcomes"][-2]["status"] == word
         word += " (confirmed)" if same else " (corrected)"
     return word
+
+
+def outcome_label(a, i):
+    """What outcome ``i`` of attempt ``a`` is: ``Outcome`` (the first),
+    ``Confirmed outcome`` (same status as the one before) or ``Corrected
+    outcome``."""
+    if not i:
+        return "Outcome"
+    same = a["outcomes"][i - 1]["status"] == a["outcomes"][i]["status"]
+    return "Confirmed outcome" if same else "Corrected outcome"
+
+
+_status_word = status_word
 
 
 _SECTION_RE = re.compile(r"^##\s+(.*?)\s*#*\s*$")
@@ -1084,7 +1115,9 @@ def entry_markdown(entry, history=False, brief=False):
     if e["attempts"]:
         c = e["counts"]
         out += ["## Attempts", "",
-                "%d attempts: %s." % (len(e["attempts"]), ", ".join(
+                "%d attempt%s: %s." % (len(e["attempts"]),
+                                       "" if len(e["attempts"]) == 1 else "s",
+                                       ", ".join(
                     "%d %s" % (c[k], k) for k in STATUSES + ("pending",)
                     if c[k])), ""]
     for a in e["attempts"]:
@@ -1103,11 +1136,7 @@ def entry_markdown(entry, history=False, brief=False):
         out.append("- **By:** %s, %s" % (_who(a["provenance"]),
                                           a["created"]))
         for i, o in enumerate(a["outcomes"]):
-            label = "Outcome"
-            if i:
-                label = ("Confirmed outcome" if a["outcomes"][i - 1]["status"]
-                         == o["status"] else "Corrected outcome")
-            line = "- **%s:** %s" % (label, o["status"])
+            line = "- **%s:** %s" % (outcome_label(a, i), o["status"])
             if o["observed"]:
                 line += ". " + _quote(o["observed"])
             line += " (%s, %s; %s)" % (_who(o["provenance"]), o["created"],

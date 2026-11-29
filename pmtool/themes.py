@@ -51,7 +51,7 @@ REQUIRED = (
 # Tokens a theme may set, with what a value may be. Anything else (roles,
 # spacing, control heights, z-index, motion, the focus ring) is fixed: the
 # layout and accessibility tests pin it.
-FONT_TOKENS = ("font-body", "font-mono", "font-heading")
+FONT_TOKENS = ("font-body", "font-mono", "font-heading", "font-figures")
 SHADOW_TOKENS = ("shadow-1", "shadow-2", "shadow-3", "shadow-4",
                  "sheet-shadow")
 FREE_COLOUR_TOKENS = ("selection", "backdrop", "surface-hover")
@@ -69,11 +69,16 @@ SIZE_TOKENS = {
 NUMBER_TOKENS = {
     "leading": (1.3, 1.6, ""), "leading-tight": (1.15, 1.35, ""),
     "tracking-tight": (-0.02, 0.0, "em"), "tracking-caps": (0.0, 0.1, "em"),
+    "label-tracking": (0.0, 0.1, "em"),
     "weight-regular": (300, 500, ""), "weight-medium": (400, 600, ""),
     "weight-semibold": (500, 700, ""), "weight-bold": (600, 800, ""),
 }
+# name: the values it may take. --label-caps is never uppercase: Chrome
+# spells an upper-cased label out as its accessible name (pass-2.md).
+CHOICE_TOKENS = {"label-caps": ("normal", "all-small-caps")}
 OPTIONAL = (FONT_TOKENS + SHADOW_TOKENS + FREE_COLOUR_TOKENS
-            + tuple(RADIUS_TOKENS) + tuple(SIZE_TOKENS) + tuple(NUMBER_TOKENS))
+            + tuple(RADIUS_TOKENS) + tuple(SIZE_TOKENS) + tuple(NUMBER_TOKENS)
+            + tuple(CHOICE_TOKENS))
 ALLOWED = REQUIRED + OPTIONAL
 
 GENERIC_FAMILIES = ("serif", "sans-serif", "monospace", "cursive", "fantasy",
@@ -280,6 +285,9 @@ def _token_problems(where, name, value):
             m = re.match(r"^(0)$", value)
         return [] if m and lo <= float(m.group(1)) <= hi else bad(
             "must be %g-%g%s" % (lo, hi, unit))
+    if name in CHOICE_TOKENS:
+        ok = CHOICE_TOKENS[name]
+        return [] if low in ok else bad("must be one of: %s" % ", ".join(ok))
     if name in FONT_TOKENS:
         fams = _families(value)
         if not fams or fams[-1].strip('"\'') not in GENERIC_FAMILIES:

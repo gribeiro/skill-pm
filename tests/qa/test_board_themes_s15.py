@@ -201,7 +201,6 @@ class ThemeFiles(unittest.TestCase):
     # on --amber-soft) are the very same colours in both modes (Delta E 0),
     # and in Gloaming they are 12.6 (light) and 14.8 (dark), under the
     # 15 floor. qa-bug-sprint-health-colours-not-told-apart.
-    @unittest.expectedFailure
     def test_sprint_health_colours_tell_apart(self):
         bad = {}
         for tid in IDS:
@@ -241,11 +240,10 @@ class ThemeFiles(unittest.TestCase):
         self.assertIn("the Ask the PM button that stands in for", css.split("*/", 1)[0])
 
     # Found by this QA: docs/design/direction.md (the Header section and its
-    # width table) still calls the header's System / Light / Dark switch "the
-    # theme switch", six times, against README_AGENTS.md's rule (the mode is
-    # light or dark; the theme is the named look).
+    # width table) still names the header's System / Light / Dark switch
+    # after the theme, six times, against README_AGENTS.md's rule (the mode
+    # is light or dark; the theme is the named look): it is the mode switch.
     # qa-bug-direction-md-calls-mode-switch-theme-swit.
-    @unittest.expectedFailure
     def test_direction_md_says_mode_switch(self):
         hits = lib.wording_hits(["docs/design/direction.md"])
         print("direction.md:", hits, file=sys.stderr)
@@ -284,7 +282,6 @@ class EveryThemeInChrome(Base):
                 if probs:
                     out["look"].append((key, probs))
                 pairs = lib.status_pairs(m, MIN_DE)
-                pairs = [p for p in pairs if p[0] != "sprint health"]   # filed: see ThemeFiles
                 if pairs:
                     out["status"].append((key, pairs))
         return out
@@ -476,7 +473,6 @@ class Gallery(Base):
     # (theme-gallery.js handles Escape on the grid's keydown only); after a
     # click elsewhere on the page or with focus on the page, the theme
     # stays tried. qa-bug-gallery-esc-ignored-for-a-hover-preview.
-    @unittest.expectedFailure
     def test_escape_ends_a_hover_preview(self):
         self.open_gallery()
         H.js("document.activeElement && document.activeElement.blur()")
@@ -496,8 +492,13 @@ class Gallery(Base):
     def test_keyboard_only_arrows_try_enter_and_space_pick(self):
         self.open_gallery()
         order = [r["id"] for r in lib.listing()]
-        # Tab from the Mode group's last button lands on the checked card.
-        H.focus('.tg-mode [data-theme-choice="dark"]')
+        # Tab from the control before the gallery lands on the checked card
+        # (design-settings-gallery: the Mode group is the section's first
+        # field now and the gallery its last, after the switches).
+        H.js("(() => { const g = document.querySelector('.tg-grid');"
+             " const all = [...document.querySelectorAll('#settings-board input, #settings-board button')]"
+             ".filter(n => !n.disabled && n.offsetParent && (g.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING));"
+             " all[all.length - 1].focus(); return 1; })()")
         H.key("Tab")
         st = self.st()
         self.assertEqual(st["focus"], "default")
@@ -665,7 +666,6 @@ class CommandMenuWording(Base):
     # menu has no "Go to Board" (cmdk.js onBoard is true on every view but
     # Squads); typing it, Enter runs the top match "Go to Inbox".
     # qa-bug-cmdk-no-go-to-board-off-the-board.
-    @unittest.expectedFailure
     def test_go_to_board_from_the_gallery(self):
         H.open("1440", "light", path="/settings/board")
         H.wait("document.querySelectorAll('.tg-card').length >= %d" % len(IDS), timeout=15, what="gallery")
@@ -882,7 +882,6 @@ class Sprint14Fixes(Base):
     # Found by this QA: run with a click on its row (not Enter), "Show
     # requests to the PM" opens nothing, Simple view on or off: the panel
     # is hidden again at once. qa-bug-cmdk-click-show-requests-does-nothing.
-    @unittest.expectedFailure
     def test_requests_command_by_click(self):
         out = {}
         for simple in (False, True):

@@ -49,7 +49,7 @@
 .su-actions { display: flex; align-items: center; gap: var(--space-3); }
 .su-submit { min-height: 28px; }
 .su-hint { font-size: var(--text-xs); }
-.su-hist { margin: var(--space-1) 0 0; font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--muted); border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); }
+.su-hist { margin: var(--space-1) 0 0; font-size: var(--text-xs); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); }
 .su-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .su-item { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .su-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }

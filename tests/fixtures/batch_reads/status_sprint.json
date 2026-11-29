@@ -88,6 +88,7 @@ rc=0
     "ids": [],
     "requests": []
   },
+  "roadmap_to_plan": [],
   "sprint": {
     "closed": "2026-01-20T15:26:00Z",
     "goal": "Goal s1",

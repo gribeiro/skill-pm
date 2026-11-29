@@ -1,4 +1,4 @@
-"""Board leftovers (board-polish-leftovers): the compact theme switch, the
+"""Board leftovers (board-polish-leftovers): the compact mode switch, the
 Filters button's aria-controls, the shortcuts dialog, app.js's module list,
 filters in nav hrefs, "//" paths and the Blocked lane colour.
 

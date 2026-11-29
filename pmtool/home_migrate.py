@@ -9,9 +9,10 @@ again) or rolls back (``pm home migrate --rollback``):
 
 0. **Checks** (:func:`preflight`), read-only, nothing written or logged
    until they all pass: the source is the old home and holds the database;
-   no ``pm serve``, squad lead, ``pm worker`` run or request assistant is
-   alive and no merge lock is held; the destination is empty (or holds
-   this migration's journal), is not inside the old home, and is not on a
+   no ``pm serve`` (recorded or in a terminal: :mod:`pmtool.serve_presence`),
+   squad lead, ``pm worker`` run or request assistant is alive and no merge
+   lock is held; the destination is empty (or holds this migration's
+   journal; a dead run's journal temp file doesn't count), is not inside the old home, and is not on a
    network drive or in a file-sync folder; there is room for the copy.
 1. ``lock``: ``BEGIN EXCLUSIVE`` on the old database (2 s, else another pm
    is writing: refused). Held until step 8, so nobody writes meanwhile.
@@ -25,8 +26,9 @@ again) or rolls back (``pm home migrate --rollback``):
 5. ``copy_files``: everything else in the old home (squad logs, worker
    and request state, the transcripts archive, plugins and plugin data,
    templates, ``backups/`` unless ``--no-backups``, ``secrets.json`` with
-   its mode). Not copied: the database's own files, ``serve.json`` and
-   ``serve.log`` (the server's, rewritten at its next start), lock files.
+   its mode). Not copied: the database's own files, ``serve.json``,
+   ``serve.log`` and ``serve-running/`` (the servers', rewritten at their
+   next start), lock files.
 6. ``rewrite``: in one transaction **on the copy only**, absolute paths
    into the old home stored in the database (:func:`scan_paths`: every
    JSON value and every whole-value path in every text column), then the
@@ -45,7 +47,8 @@ again) or rolls back (``pm home migrate --rollback``):
 The old home keeps every file as it was; only the pointer is added and the
 old database gets the freeze triggers (its rows are unchanged).
 ``--rollback`` undoes either an interrupted or a finished migration (a
-finished one only while the new database has nothing written since):
+finished one only while the new database has nothing written since, by
+event or by any table's rows, heartbeats aside: :mod:`pmtool.home_guards`):
 the destination's entries this migration created are moved aside into
 ``<dest>/rolled-back-<time>/`` (never deleted), the triggers are dropped,
 the pointer is removed and the journal last.
@@ -66,7 +69,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from pmtool import home
+from pmtool import home, home_guards, serve_presence, usage_mask
 
 STEPS = ("lock", "journal", "copy_db", "verify", "copy_files", "rewrite",
          "place_db", "freeze", "marker", "done")
@@ -84,6 +87,7 @@ DB_FILES = (home.DB_NAME, home.DB_NAME + "-wal", home.DB_NAME + "-shm",
 NOT_COPIED = {
     "serve.json": "the board server's state: rewritten when it next starts",
     "serve.log": "the board server's log: a new one starts with it",
+    serve_presence.FOLDER: "running board servers' records",
     home.POINTER: "the pointer this command writes",
     home.WARN_STAMP: "a warning stamp",
     "secrets.json.lock": "a lock file",
@@ -392,9 +396,12 @@ def running(old, old_db):
                         worker_runtime)
     out = []
     st = home.read_json(os.path.join(old, "serve.json")) or {}
-    if _pid_alive(st.get("pid")):
+    recorded = st.get("pid") if _pid_alive(st.get("pid")) else None
+    if recorded:
         out.append("pm serve is running (pid %s): stop it with `pm serve "
                    "--stop`" % st["pid"])
+    # Also a `pm serve` in a terminal, which writes no serve.json.
+    out.extend(home_guards.serve_problems(old, recorded))
     if os.path.exists(old_db):
         conn = _ro(old_db)
         try:
@@ -432,7 +439,10 @@ def running(old, old_db):
     for n in names:
         if n.startswith("merge") and n.endswith(".lock") \
                 and merge_train.lock_held(os.path.join(old, n)):
-            out.append("a `pm merge` holds the merge lock (%s)" % n)
+            # A name found on disk (merge-qa-s15-main.lock looks generated
+            # to the masker): readable in the error.
+            out.append("a `pm merge` holds the merge lock (%s)"
+                       % usage_mask.own(n))
     return out
 
 
@@ -462,8 +472,11 @@ def dest_state(dest, old):
         return "empty", []
     except OSError:
         return "busy", ["(can't list it)"]
-    extra = [n for n in names if n not in home.IGNORABLE
-             and not n.startswith(home.ROLLED_BACK_PREFIX)]
+    # Names found on disk, not typed: an error naming them keeps them
+    # readable (migration.json.tmp-12345 looks generated to the masker).
+    extra = [usage_mask.own(n) for n in names if n not in home.IGNORABLE
+             and not n.startswith(home.ROLLED_BACK_PREFIX)
+             and not home_guards.leftover_tmp(n)]
     return ("busy" if extra else "empty"), extra
 
 
@@ -649,6 +662,8 @@ def _migrate(old, dest, include_backups, out):
             lock.close()
             r.undo_dest()
             raise MigrateError("not migrating:\n  " + "\n  ".join(again))
+        # A run killed inside its first journal write left only a temp file.
+        home_guards.remove_leftover_tmp(r.dest)
         resumed = home.read_json(r.journal_path)
         r.journal = resumed or {
             "version": 1, "from": r.old, "to": r.dest, "from_db": r.old_db,
@@ -742,6 +757,9 @@ def _migrate(old, dest, include_backups, out):
                                        "foreign_key_check")
             counts = {t: conn.execute("SELECT COUNT(*) FROM %s" % _q(t))
                       .fetchone()[0] for t in _tables(conn)}
+            # What a rollback compares the new database with, every table
+            # (home_guards.rollback_changes): writes that log no event too.
+            digests = snapshot(conn)["tables"]
             max_event = conn.execute("SELECT MAX(id) FROM events") \
                 .fetchone()[0]
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -751,7 +769,8 @@ def _migrate(old, dest, include_backups, out):
         nfiles = sum(_rewrite_files(os.path.join(r.dest, c["name"]), rw)
                      for c in copy)
         r.write_journal(paths=found, files_rewritten=nfiles,
-                        events_max_id=max_event, rows=counts)
+                        events_max_id=max_event, rows=counts,
+                        digests=digests)
         r.step("rewrite")
         say("Rewrote stored paths: %d in the database, %d state files." % (
             sum(v.get("json", 0) + v.get("path", 0) for v in found.values()),
@@ -776,7 +795,7 @@ def _migrate(old, dest, include_backups, out):
         home.write_json_atomic(os.path.join(r.dest, home.MARKER), {
             "version": 1, "from": r.old, "to": r.dest, "db": r.new_db,
             "at": _now(), "events_max_id": max_event, "rows": counts,
-            "created": created})
+            "digests": digests, "created": created})
         r.step("marker")
         # 10. done
         return _finish(r, resumed, {
@@ -835,6 +854,7 @@ def _rollback(old, dest, out):
         info = journal or marker or {}
         r.journal = dict(info, state="rolling_back")
         new_lock = None
+        dropped = []
         if marker is not None and os.path.exists(r.new_db):
             new_lock = r.lock_db(r.new_db)
             top = new_lock.execute("SELECT MAX(id) FROM events").fetchone()[0]
@@ -846,6 +866,14 @@ def _rollback(old, dest, out):
                     "migration; rolling back would lose them. Copy what you "
                     "need first, or keep the new home" % (
                         r.new_db, top - (marker.get("events_max_id") or 0)))
+            kept, dropped = home_guards.rollback_changes(
+                snapshot(new_lock)["tables"], marker)
+            if kept:
+                new_lock.execute("ROLLBACK")
+                new_lock.close()
+                raise MigrateError(home_guards.kept_text(r.new_db, kept))
+            if dropped:
+                say(home_guards.dropped_text(dropped))
         # The journal first, without the marker: every pm refuses from here.
         r.write_journal()
         if marker is not None:
@@ -887,7 +915,9 @@ def _rollback(old, dest, out):
         os.unlink(r.journal_path)
         home.fsync_dir(r.dest)
         return {"from": r.old, "to": r.dest, "moved_aside": moved,
-                "aside": aside if moved else None}
+                "aside": aside if moved else None,
+                "dropped": [{"table": t, "rows_then": a, "rows_now": b}
+                            for t, a, b in dropped]}
     finally:
         r.release()
 

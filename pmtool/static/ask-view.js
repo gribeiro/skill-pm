@@ -15,13 +15,18 @@
 import { LANE_LABEL, ago, el } from "/core.js";
 import { sprintLabel } from "/sprint-label.js";
 import { goalSections, planLine } from "/request-goal.js";
+import { isWaiting, replyText, waitLines } from "/request-wait.js";
+import { fillMeta } from "/meta-line.js";
 
 export var OTHER = "\u0000other";
 
 // Whether the PM has picked the request up (pmtool/request_waiting.py):
 // pm_heard is "waiting", "replied" or null (the assistant or you have it).
-export var HEARD = { waiting: "The PM hasn't picked this up yet", replied: "The PM replied" };
-export function heardText(r) { return (r && HEARD[r.pm_heard]) || ""; }
+// The status line and the rows say "The PM replied after 6 min"; while it
+// waits, its wait lines (request-wait.js) say how long and when the PM
+// last checked.
+export var HEARD = { waiting: "Waiting for the PM", replied: "The PM replied" };
+export function heardText(r) { return r && r.pm_heard === "replied" ? replyText(r) : ""; }
 
 function section(cls, heading, id) {
   var s = el("section", "ask-sec " + cls);
@@ -55,7 +60,7 @@ export function statusText(v, sending) {
   if (v.phase === "running" && v.run && v.run.started) bits.push(clock(v.run.started));
   if (v.cost_usd) bits.push("$" + Number(v.cost_usd).toFixed(2));
   if (heardText(v)) bits.push(heardText(v));
-  return bits.join(" · ");
+  return bits.join(", ");
 }
 
 export function statusLine(v, sending) {
@@ -64,7 +69,12 @@ export function statusLine(v, sending) {
   p.tabIndex = -1;
   p.dataset.tone = sending ? "running" : v.phase;
   p.append(el("span", "ask-dot"), el("span", "ask-status-text", statusText(v, sending)));
-  return p;
+  // Waiting on the PM: the wait lines under it, in one block with it.
+  var wait = sending ? null : waitLines(v);
+  if (!wait) return p;
+  var box = el("div", "ask-status-wrap");
+  box.append(p, wait);
+  return box;
 }
 
 // ------------------------------------------------------------ questions
@@ -124,7 +134,7 @@ export function questionsForm(v, draft) {
   go.id = "ask-continue";
   var hint = el("span", "muted small ask-hint");
   hint.append(el("kbd", null, "1"), "–", el("kbd", null, String(Math.min(5, 1 + Math.max.apply(null, qs.map(function (q) { return q.options.length; }))))),
-              " pick · ", el("kbd", null, "Enter"), " continue");
+              " to pick, ", el("kbd", null, "Enter"), " to continue");
   var row = el("div", "row ask-actions");
   row.append(hint, go);
   form.append(err, row);
@@ -237,8 +247,14 @@ export function undoText(u) {
 }
 
 export function nextView(v) {
+  // A request sent straight to the PM: while it waits, its wait lines say
+  // what happens (how long, when the PM last checked, whether one runs),
+  // and once the PM replied the status line says so, in place of "The PM
+  // reads it on its next check and replies here".
+  var said = v.phase === "sent" && (isWaiting(v) && !!v.pm_session || v.pm_heard === "replied");
+  if (said && !v.turns && !v.cost_usd) return document.createDocumentFragment();
   var s = section("ask-next", "What happens next");
-  s.append(el("p", null, v.next));
+  if (!said) s.append(el("p", null, v.next));
   if (v.turns || v.cost_usd) {
     s.append(el("p", "muted small", "Assistant: " + v.turns + " turn" + (v.turns === 1 ? "" : "s") +
                 (v.cost_usd ? ", $" + Number(v.cost_usd).toFixed(2) : "")));
@@ -294,8 +310,10 @@ export function recentList(rows, onPick) {
     b.dataset.tone = r.phase;
     b.dataset.key = r.project + "/" + r.id;
     var heard = heardText(r);
-    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body),
-             el("span", "req-meta", "#" + r.id + " · " + ago(r.created) + (heard ? " · " + heard : "")));
+    var meta = fillMeta(el("span", "req-meta meta-line"), ["#" + r.id, ago(r.created), heard]);
+    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body), meta);
+    var wait = waitLines(r, true);
+    if (wait) b.append(wait);
     b.addEventListener("click", function () { onPick(r); });
     li.hidden = i >= 4;
     li.append(b);

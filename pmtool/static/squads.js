@@ -4,6 +4,7 @@ import {
   $, ALL, STATUS_LABEL, el, feature, go, hasSquads, routeUrl, squadLabel, state
 } from "/core.js";
 import { openDetail } from "/detail.js";
+import { metaGap } from "/meta-line.js";
 
 var squadSel = $("squad"), squadsGrid = $("squads-grid");
 
@@ -38,7 +39,6 @@ function stat(label, n, cls) {
   return s;
 }
 
-var ESC_HINT = "waiting on the supervisor PM";
 
 function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
 
@@ -60,8 +60,7 @@ function taskButton(slug, title) {
 // Blocked tasks owned by pm: they wait on the supervisor PM, not on you.
 function escalationList(slugs) {
   var box = el("div", "running squad-escalations");
-  var h = el("h3", null, "Escalations");
-  h.append(el("span", "muted", " · " + ESC_HINT));
+  var h = el("h3", null, "Waiting on the supervisor PM");
   box.append(h);
   var ul = el("ul");
   slugs.forEach(function (slug) {
@@ -110,7 +109,7 @@ function squadCard(r) {
   var esc = r.escalations || 0;
   if (esc) {
     var e = stat(esc === 1 ? "escalation" : "escalations", esc, "escalated");
-    e.title = plural(esc, "blocked task") + " " + ESC_HINT;
+    e.title = plural(esc, "blocked task") + " waiting on the supervisor PM";
     stats.append(e);
   }
   stats.append(stat("in progress", counts.in_progress || 0),
@@ -122,7 +121,7 @@ function squadCard(r) {
   var run = el("div", "running");
   var runHead = el("h3", null, "Running");
   if (!r.supervisor && r.squad && r.squad.lead_pid && r.status === "running") {
-    runHead.append(el("span", "muted", " · lead pid " + r.squad.lead_pid));
+    runHead.append(metaGap(), el("span", "muted", "lead pid " + r.squad.lead_pid));
   }
   run.append(runHead);
   var running = r.running || [];
@@ -140,7 +139,7 @@ function squadCard(r) {
   c.append(run);
   var escTasks = r.escalation_tasks || [];
   if (escTasks.length) c.append(escalationList(escTasks));
-  c.append(routeLink("Open board →", routeUrl("board", r.name), "open-board"));
+  c.append(routeLink("Open board", routeUrl("board", r.name), "open-board"));
   return c;
 }
 
@@ -152,7 +151,8 @@ export function renderSquads() {
   $("squads-empty").hidden = !loaded || any;
   $("squads-empty-project").textContent = state.project;
   squadsGrid.hidden = !any;
-  if (!any) { squadsGrid.textContent = ""; $("summary").textContent = ""; return; }
+  var sum = $("squads-summary");
+  if (!any) { squadsGrid.textContent = ""; sum.textContent = ""; return; }
   squadsGrid.replaceChildren.apply(squadsGrid, rows.map(squadCard));
   var open = 0, done = 0, needs = 0, esc = 0;
   rows.forEach(function (r) {
@@ -162,7 +162,9 @@ export function renderSquads() {
   var n = rows.filter(function (r) { return !r.supervisor; }).length;
   var parts = [plural(n, "squad"), open + " open", done + " done", needs + (needs === 1 ? " needs you" : " need you")];
   if (esc) parts.push(plural(esc, "escalation"));
-  $("summary").textContent = parts.join(" · ");
+  // The page head's one sentence (css/820-page-head.css).
+  var text = parts.join(", ");
+  if (sum.textContent !== text) sum.textContent = text;
 }
 
 export function bindSquads() {

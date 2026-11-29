@@ -1045,10 +1045,9 @@ class ArgparseValuesMasked(Case):
         self.check(run)
 
     # Since mask-gaps-s14 (746bbe3, pmtool/usage_mask.py) every value after
-    # an unknown flag is masked, ordinary words too ("--statsu [masked]",
-    # --sprint "Sprint 15"): qa-bug-usage-error-masks-ordinary-values
-    # (open). Marked by qa-s15-tidy.
-    @unittest.expectedFailure
+    # an unknown flag was masked, ordinary words too ("--statsu [masked]",
+    # --sprint "Sprint 15"): qa-bug-usage-error-masks-ordinary-values,
+    # fixed in fix-s15-masking (an ordinary value stays); marker removed.
     def test_ordinary_values_stay(self):
         err = self.fails("task", "list", "--statsu", "backlog")
         self.assertIn("--statsu backlog", err)

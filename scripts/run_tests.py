@@ -524,6 +524,26 @@ def _forked_child(msg):
         os._exit(rc)
 
 
+def sweep_chrome():
+    """Stop and remove the headless Chromes of test processes that were
+    killed (a timed-out unit gets SIGKILL and can't clean up): only
+    profiles whose owner is gone, matched by profile path, never by
+    process name (scripts/chrome_procs.py)."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "pm_chrome_procs", ROOT / "scripts" / "chrome_procs.py")
+        mod = sys.modules.get("pm_chrome_procs")
+        if mod is None:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        for path, pids in mod.sweep():
+            print(f"[run_tests] removed a leftover Chrome profile {path} "
+                  f"({len(pids)} processes)", file=sys.stderr)
+    except Exception as e:   # never fail a run over the sweep
+        print(f"[run_tests] Chrome sweep skipped: {e}", file=sys.stderr)
+
+
 def load_times():
     try:
         with open(TIMES) as f:
@@ -630,6 +650,7 @@ def main(argv=None):
             _FORK.close()
             _FORK = None
         shutil.rmtree(base_tmp, ignore_errors=True)
+        sweep_chrome()
     wall = time.monotonic() - t0
     return report(results, wall, jobs, args, names, flaky)
 
