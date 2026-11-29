@@ -8,7 +8,7 @@ board seed plus the qa-panels plugin):
 
 - its own free port (Sprint 14's 8937 may be in use by the tidy worker's
   run) and its own temp HOME (as well as PM_DB, PM_HOME, PM_SECRETS=file);
-- a guard that refuses the real stores (~/.servicepm, ~/.claude/pm) for
+- a guard that refuses the real stores (~/.skillpm, ~/.servicepm, ~/.claude/pm) for
   every path it sets, and an atexit hook that closes Chrome (its process
   group) if the module dies before tearDown;
 - ``self.chrome`` kept, so a second tab (Target.createTarget, the same
@@ -60,7 +60,7 @@ import s14_board_lib as s14  # noqa: E402
 
 bs = qa.bs
 P = qa.PROJECT
-REAL = tuple(os.path.realpath(os.path.expanduser(p)) for p in ("~/.servicepm", "~/.claude/pm"))
+REAL = tuple(os.path.realpath(os.path.expanduser(p)) for p in ("~/.skillpm", "~/.servicepm", "~/.claude/pm"))
 WIDTHS = {"390": (390, 844, 2, True), "1024": (1024, 768, 1, False), "1440": (1440, 900, 1, False)}
 # (mode, the OS's colour scheme): the System / Light / Dark switch, each
 # pinned mode on an OS that prefers the other one.
@@ -98,6 +98,8 @@ def temp_env(base=None):
     refuse_real(*env.values())
     for k in ("HOME", "PM_HOME"):
         pathlib.Path(env[k]).mkdir(parents=True, exist_ok=True)
+    # no Insights analyst at sprint close (insights-analyst-run, e670be5)
+    env["PM_INSIGHTS_AUTO"] = "0"
     return env
 
 
@@ -544,7 +546,8 @@ def measure_js(exp, mode_hex=None):
     lit = {}
     for key, prop, tok in (("font-body", "fontFamily", "font-body"), ("font-heading", "fontFamily", "font-heading"),
                            ("font-mono", "fontFamily", "font-mono"), ("radius-md", "borderTopRightRadius", "radius-md"),
-                           ("radius-lg", "borderTopRightRadius", "radius-lg"), ("shadow-1", "boxShadow", "shadow-1")):
+                           ("radius-lg", "borderTopRightRadius", "radius-lg"), ("shadow-1", "boxShadow", "shadow-1"),
+                           ("shadow-panel", "boxShadow", "shadow-panel")):
         v = t.get(tok)
         if v and "var(" not in v:
             lit[key] = [prop, v]
@@ -568,15 +571,21 @@ def look_problems(exp, m, eff):
     for k in ("h1", "cardTitle", "laneTitle"):
         if ap[k] is not None and families(ap[k]) != families(head):
             probs.append("%s font %r, the file's heading font is %r" % (k, ap[k], head))
-    if ap["mono"] is not None and families(ap["mono"]) != families(lit.get("font-mono")):
-        probs.append("card meta (mono) font %r, the file says %r" % (ap["mono"], lit.get("font-mono")))
+    # Design pass 2 (c771e58, docs/design/direction.md: "figures in the body
+    # font, flat panels"): the card's meta row is --font-figures (the body
+    # font), not the mono font; the sprint strip is a panel, --shadow-panel
+    # (none unless the theme sets one), not --shadow-1 (qa-s18-tidy).
+    if ap["mono"] is not None and families(ap["mono"]) != families(lit.get("font-body")):
+        probs.append("card meta font %r, the file's body font is %r" % (ap["mono"], lit.get("font-body")))
     if ap["cardRadius"] is not None and ap["cardRadius"] != lit.get("radius-md"):
         probs.append("card corner %s, the file's --radius-md is %s" % (ap["cardRadius"], lit.get("radius-md")))
     if ap["stripRadius"] is not None and ap["stripRadius"] != lit.get("radius-lg"):
         probs.append("sprint strip corner %s, the file's --radius-lg is %s" % (ap["stripRadius"], lit.get("radius-lg")))
-    for k in ("cardShadow", "stripShadow"):
-        if ap[k] is not None and ap[k] != lit.get("shadow-1"):
-            probs.append("%s %s, the file's --shadow-1 is %s" % (k, ap[k], lit.get("shadow-1")))
+    if ap["cardShadow"] is not None and ap["cardShadow"] != lit.get("shadow-1"):
+        probs.append("cardShadow %s, the file's --shadow-1 is %s" % (ap["cardShadow"], lit.get("shadow-1")))
+    if ap["stripShadow"] is not None and ap["stripShadow"] != lit.get("shadow-panel", "none"):
+        probs.append("stripShadow %s, the file's --shadow-panel is %s" % (ap["stripShadow"],
+                                                                       lit.get("shadow-panel", "none")))
     for fam in exp["fonts"]:
         st = [s for f, s in m["fonts"] if f == fam]
         if "loaded" not in st:

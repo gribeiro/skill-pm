@@ -214,7 +214,11 @@ class ThemeFiles(unittest.TestCase):
         hits = lib.wording_hits(["README.md", "README_AGENTS.md", "docs/design/themes.md"])
         self.assertEqual(hits, [])
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("The **mode** (System / Light / Dark, in the header) is separate", readme)
+        # The README no longer says the mode is "in the header": the header's
+        # switch gives way below 1280 px (qa-bug-docs-readme-pass2, fixed in
+        # 0c23175; qa-s18-report updated this pin).
+        self.assertIn("The **mode** (System / Light / Dark) is separate", readme)
+        self.assertIn("It is in Settings > Board and the command menu", readme)
         self.assertIn('"Theme: next"', readme)
         self.assertIn("22 looks", readme)
         agents = (ROOT / "README_AGENTS.md").read_text(encoding="utf-8")

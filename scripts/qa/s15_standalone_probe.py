@@ -145,6 +145,54 @@ def count_commands():
         b.cleanup()
 
 
+def two_migrations():
+    """HomeRaces.test_two_migrations_at_once, five times, with what each
+    of the two ``pm home migrate`` said (qa-s18-tidy)."""
+    for i in range(5):
+        b = lib.clone_seeded()
+        try:
+            ps = [b.popen(["home", "migrate"]) for _ in range(2)]
+            for n, p in enumerate(ps):
+                out, err = p.communicate(timeout=120)
+                print("== round %d, migrate %d -> %s\n%s%s" % (
+                    i, n, p.returncode, out[-700:], err[-700:]))
+            show("status", b.run(["home", "status"]))
+        finally:
+            b.cleanup()
+
+
+def redo_after_preflight():
+    """A migrate held between its checks and its lock while another one
+    runs to the end; a task written after the move; then the held one goes
+    on (qa-s18-tidy, qa-bug-migrate-after-preflight-redoes-migration)."""
+    b = lib.clone_seeded()
+    try:
+        new_db = os.path.join(b.new, "pm.db")
+        ready, go = os.path.join(b.tmp, "ready"), os.path.join(b.tmp, "go")
+        p = b.popen(["home", "migrate"], script=lib.KILLER,
+                    extra={"QA_S15_KILL": "gate:60", "QA_S15_READY": ready,
+                           "QA_S15_GO": go})
+        print("held at the gate:", lib.wait_for(
+            lambda: os.path.exists(ready), 30))
+        show("first migrate", b.run(["home", "migrate"]))
+        show("task add after the move", b.run(
+            ["-p", P, "task", "add", "after-move", "Written after the move"]))
+        print("new db before the held one goes on:", lib.counts(new_db))
+        with open(go, "w"):
+            pass
+        out, err = p.communicate(timeout=120)
+        print("== held migrate -> %s\n%s%s" % (p.returncode, out[-1500:],
+                                              err[-1500:]))
+        print("new db after:", lib.counts(new_db))
+        print("after-move still there:",
+              "after-move" in lib.slugs(new_db))
+        show("task show after-move", b.run(["-p", P, "task", "show",
+                                            "after-move"]))
+        show("status", b.run(["home", "status"]))
+    finally:
+        b.cleanup()
+
+
 class _Tee:
     def __init__(self, *fs):
         self.fs = fs

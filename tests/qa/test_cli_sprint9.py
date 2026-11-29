@@ -2,8 +2,8 @@
 
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and throwaway git repos; nothing
-touches the real database (~/.servicepm/pm.db; the old ~/.claude/pm/pm.db
-is frozen, and REAL_DB refuses both) or the live board on port
+touches the real database (~/.skillpm/pm.db; the older ~/.servicepm/pm.db
+and ~/.claude/pm/pm.db are frozen, and REAL_DB refuses all three) or the live board on port
 8765 (merges always pass ``--no-serve --no-push``; the API checks start
 their own ``pm serve --port 0``). ``PM_AGENT`` and ``CLAUDECODE`` are
 dropped from the child's environment so the plugin trust rules can be
@@ -35,7 +35,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 PM = os.path.join(ROOT, "bin", "pm")
 REAL_DB = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))  # the real DB, new and old home
+    "~/.skillpm/pm.db", "~/.servicepm/pm.db",
+    "~/.claude/pm/pm.db"))  # the real DB: the home since skillpm-home, older homes
 HELLO = os.path.join(ROOT, "examples", "plugins", "hello")
 PLANTED_KEY = "sk-qa-PLANTED-s9-7f3a9c2e1b5d"
 
@@ -71,7 +72,10 @@ class S9Case(unittest.TestCase):
         self.env.update(GIT_ENV)
         self.env.update({"PM_DB": self.db, "PM_HOME": self.home,
                          "HOME": self.userhome, "PM_SECRETS": "file",
-                         "PM_PLUGIN_TRUST": "1"})
+                         "PM_PLUGIN_TRUST": "1",
+                         # pm sprint close never starts the Insights
+                         # analyst (insights-analyst-run, e670be5)
+                         "PM_INSIGHTS_AUTO": "0"})
         self.repo = self.make_repo(self.PROJECT)
 
     # -------------------------------------------------------------- git
@@ -551,10 +555,14 @@ class PluginsCli(PluginCase):
         info = self.j("plugin", "info", "hello")
         self.assertIn("hello", json.dumps(info))
         self.assertIn("hello", self.pm("plugin", "info", "hello"))
-        self.assertIn("hello", self.pm("--help"))
+        # pm --help no longer lists plugin commands (it would open the
+        # database; real-db-migration-guard, 604b8cc): its epilog points at
+        # pm NAME --help, which works.
+        self.assertIn("pm plugin list", self.pm("--help"))
+        self.assertIn("who to greet", self.pm("hello", "--help"))
         self.assertEqual(self.pm("plugin", "doctor").count("error"), 0)
         self.pm("plugin", "disable", "hello")
-        self.assertNotIn("say hello", self.pm("--help"))
+        self.fails("hello")
         self.pm("plugin", "remove", "hello")
         self.assertNotIn("hello", self.plugins("--all"))
 

@@ -66,8 +66,8 @@ pm task add <slug> "<what is wrong>" --priority P0 --label qa --label bug \
 
 ## 7. This repo (claude-pm): board and CLI
 
-Never touch the real DB (`~/.servicepm/pm.db`, or the old `~/.claude/pm/pm.db`
-not yet migrated) or the user's live board on
+Never touch the real DB (`~/.skillpm/pm.db`, or the older `~/.servicepm/pm.db`
+and `~/.claude/pm/pm.db` not yet migrated) or the user's live board on
 port 8765: always set `PM_DB` to a temporary file and serve the board on a
 free port.
 
@@ -343,3 +343,101 @@ free port.
       values, URL ends); count kept values **by cause**, not only
       pass/fail, and give a converged / not converged verdict with the
       kept rate next to the last sprint's.
+
+## 10. Since Sprint 18
+
+- [ ] **Safe envs, the current homes:** the real data home is `~/.skillpm`
+      since skillpm-home (`2ed3399`); every QA guard refuses `~/.skillpm`,
+      `~/.servicepm` and `~/.claude/pm` (and their `pm.db`), and never lists
+      or reads them. Every QA env that can close a sprint sets
+      `PM_INSIGHTS_AUTO=0` (`pm sprint close` starts the Insights analyst, a
+      `claude` run, since `insights-analyst-run`); `tests/__init__.py` does
+      it for product tests, a QA helper that builds its own env must too.
+- [ ] **Browser modules headless:** `python3 scripts/qa/run_modules.py
+      --browser OUTDIR MODULE...` sets `PM_BROWSER_TESTS=1` (no env prefix
+      needed); `python3 scripts/qa/s18_board_lib.py tests -k CLASS` runs one
+      class of `test_board_s18.py`. Run Chrome modules one at a time.
+- [ ] **Roadmap end to end** (`tests/qa/test_roadmap_s18.py`,
+      `scripts/qa/s18_roadmap_lib.py`): vision, the product owner run with
+      the repo's `tests/fake_owner.py` as `claude` (never a real one; put
+      this checkout's `bin/pm` first in `PATH` for it), follow-up messages
+      resuming the same session, review (add, edit, move, remove and Undo,
+      approve, Approve all on the board API with the page token), double
+      start, a failed run and its retry.
+- [ ] **Owner run and rights:** every caller (you, the PM, another host
+      session, a sub-agent, `--force-pm`, a lead, a worker, the request
+      assistant, the owner run) against every roadmap write; the owner only
+      says, asks, adds and updates proposed goals; `PM_ROADMAP` (and
+      `PM_INSIGHTS`) only narrow, never widen, on any caller; refusals exit
+      2 and change nothing.
+- [ ] **Hand-off to the PM:** only approved goals in `roadmap_to_plan` and
+      `needs_pm`; `pm roadmap planned` and `task add --roadmap` refused for
+      proposed, removed, unplanned and wrong-sprint goals; `pm roadmap ack`
+      all or none; the re-wake rules (re-approve, the user editing a goal,
+      the 2-hour rule by back-dating the ack event in the temp DB, a sprint
+      delete sends the goal back to approved).
+- [ ] **Request wait** (`tests/qa/test_nudges_s18.py`): `pm request wait`
+      woken by a board request, a CLI request, an approved or edited goal,
+      a lead's message and question, each with its latency, stopped once
+      acknowledged and never looping; `needs_pm` at the head of the PM's
+      commands; the board's wait lines read as sentences
+      (`test_board_s18.SurfaceDetails.test_wait_lines_read_as_sentences`).
+- [ ] **Squad messages** (`test_nudges_s18.py`, `scripts/qa/s18_nudges_lib.py`):
+      judge from the reader's side (the lead's prompt and command output,
+      the PM's wait, the thread): a running lead gets each new message
+      fenced at the head of its next command, once, also with parallel
+      commands and a reader gone mid-read; a stopped lead is woken with the
+      message in its resume prompt; every failed wake is said once in the
+      thread (missing or crashing `claude`, caps, a lost session, the
+      folder gone, startup death); who may say, ask, answer, read and wake;
+      injection stays inside fences. The scripted fake lead only, never a
+      real `claude`.
+- [ ] **Real-db guard** (`tests/qa/test_guard_server_s18.py`,
+      `scripts/qa/s18_guard_lib.py`): against a **fake** real home only
+      (`~/.skillpm` with its `app` link, and a pre-rename `~/.servicepm`):
+      every non-installed tree x every way of running pm refuses, every leaf
+      command from a copy, `PM_DB`/`PM_HOME`/`HOME` spelled other ways and
+      subfolders of the home, parse time opens nothing, a newer schema is
+      left byte for byte, the installed path still works; also the files
+      that are not the database (`serve.json`, `serve-running/`,
+      `plugins/status.json`). Snapshot the fake home before and after.
+- [ ] **Self-restarting board** (same module, `ServeBox`): a temp clone
+      with its own `pm serve --ensure` on a free port: the hand-over keeps
+      port and token, no restart mid-merge, a broken new build keeps the
+      old server, rolled-back merges, merges in a row, requests and writes
+      in flight drained, one serve record at the end.
+- [ ] **Design pass rules** (`tests/qa/test_board_s18.py`,
+      `scripts/qa/s18_board_lib.py`): every surface at 390, 1024 and 1440,
+      light and dark, in at least six themes (Gruvbox and Gloaming among
+      them): no horizontal overflow, no ellipsis that cuts a word (CSS
+      `text-overflow`, `line-clamp`, and script ellipses against their full
+      text), no " · " in page text, no CSS capitals, one page head rule,
+      the sprint band pinned while the lanes scroll; keyboard reach and a
+      visible ring by real Tab presses; Chrome's AX names, none lost
+      against the board before the change; the header sweep (every view x
+      24 widths with each boundary x mouse and touch x a worst-case and a
+      `solo` project): one row from 641 px, the last view link gives way
+      first and the current page's link never; the docs against the board
+      (`DocsVsBoard.DOC_STRINGS`, one row per quoted string the board no
+      longer shows).
+- [ ] **Insights findings and the rebuilt Insights page:** `pm insights`
+      findings (one sentence each with tasks and an action, windows sprint
+      / N / all, the API agrees with the CLI, follow-ups by `pm task add
+      --insight`, an empty project, no secrets: `test_roadmap_s18`
+      `TestInsights`, the Insights plants of `test_security_s18`); the page
+      itself (`.ins-findings`, the window control, pref `board.insights`;
+      its capability probe of the reaction route answers 405, not a page
+      error) in the board suites; the product's own
+      `tests/test_insights_page.py` Chrome states with `PM_BROWSER_TESTS=1`.
+- [ ] **Masking, every round** (`tests/qa/test_security_s18.py`,
+      `scripts/qa/s18_security_lib.py`): re-run the module and the
+      generator with **fresh seed prefixes** (`python3
+      scripts/qa/s18_report_probe.py round8 SEED...`): a fix tuned on one
+      seed passes that seed's tests, only new seeds say whether the cause
+      is closed. Report kept values by cause and alphabet next to the last
+      round's rate. Plant on every new writer with the role that writes it
+      (`PM_MARK`, `lead_mark`, `owner_mark`).
+- [ ] **New modules since Sprint 18:** `test_nudges_s18.py`,
+      `test_guard_server_s18.py`, `test_roadmap_s18.py`,
+      `test_security_s18.py`, `test_board_s18.py` (their helpers and
+      probes are listed in tests/qa/README.md).

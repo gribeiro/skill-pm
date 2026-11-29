@@ -36,7 +36,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 PM = os.path.join(ROOT, "bin", "pm")
 REAL_DB = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))  # the real DB, new and old home
+    "~/.skillpm/pm.db", "~/.servicepm/pm.db",
+    "~/.claude/pm/pm.db"))  # the real DB: the home since skillpm-home, older homes
 FAKE_CLAUDE = os.path.join(ROOT, "scripts", "qa", "s11_secrets_fake_claude.py")
 PROJECT = "demo"
 AGENT_NAME = "qa-s11-security"
@@ -237,6 +238,8 @@ class World:
         env.update({"PM_DB": self.db, "PM_HOME": self.home,
                     "HOME": self.userhome, "PM_SECRETS": "file",
                     "PM_PLUGIN_TRUST": "1",
+                    # no Insights analyst at sprint close (e670be5)
+                    "PM_INSIGHTS_AUTO": "0",
                     "PM_CLAUDE_BIN": os.path.join(self.tmp, "bin",
                                                   "no-such-claude")})
         self.env = env

@@ -291,12 +291,22 @@ class HeaderWords(Base):
         time.sleep(0.3)
         return H.js(WORDS_JS)
 
+    # On the Board the row is full: the view links (Roadmap, Knowledge,
+    # Insights, plugins') take room first, and one of the steps that makes
+    # it is "the Inbox, Triage and Requests words (all three)"
+    # (docs/design/direction.md, "View links first"; static/nav-room.js).
+    # So on "/" at 1440-1599 the words may be gone, but always all three
+    # together; on the pages without the pickers they show (updated by
+    # qa-s18-tidy: seen gone on "/" at 1440 on cd18a64).
     def test_triage_word_at_1440(self):
         for theme in qa.THEMES:
             for path in ("/", "/settings", "/triage"):
                 with self.subTest(theme=theme, path=path):
                     w = self.words(1440, False, theme, path)
-                    self.assertEqual(w, {"triage": True, "inbox": True, "requests": True})
+                    if path == "/":
+                        self.assertEqual(len(set(w.values())), 1, w)
+                    else:
+                        self.assertEqual(w, {"triage": True, "inbox": True, "requests": True})
         H.shot("s11-header-words-1440-mouse")
 
     def test_words_agree_at_every_width(self):
@@ -306,7 +316,10 @@ class HeaderWords(Base):
             with self.subTest(width=width, touch=touch):
                 w = self.words(width, touch)
                 H.shot("s11-header-words-%d-%s" % (width, "touch" if touch else "mouse"))
-                self.assertEqual(w, {"triage": want, "inbox": want, "requests": want})
+                # all three or none; never shown below their breakpoint
+                self.assertEqual(len(set(w.values())), 1, w)
+                if not want:
+                    self.assertEqual(w, {"triage": False, "inbox": False, "requests": False})
 
 
 class TouchHeader(Base):

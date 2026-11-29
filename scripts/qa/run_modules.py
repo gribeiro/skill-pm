@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Run tests/qa modules one at a time and summarise each.
 
-    python3 scripts/qa/run_modules.py OUTDIR test_a.py [test_b.py ...]
+    python3 scripts/qa/run_modules.py [--browser] [-k NAME ...] OUTDIR test_a.py [...]
+
+``--browser`` sets PM_BROWSER_TESTS=1 for the modules (the Chrome tests).
+``-k NAME`` (repeatable) is passed to unittest: only matching tests run.
+Agent markers (CLAUDECODE, PM_AGENT, PM_SQUAD) and the session's PM_DB
+and PM_HOME are dropped from the child.
 
 Each module runs as ``python3 -m unittest discover -s <root>/tests/qa -t
 <root> -p <module> -v`` with cwd = this checkout's root (so imports resolve
@@ -38,6 +43,20 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
+    env = dict(os.environ)
+    only = []
+    while argv and argv[0] in ("--browser", "-k"):
+        if argv[0] == "--browser":
+            # the Chrome tests too (they skip unless PM_BROWSER_TESTS=1)
+            env["PM_BROWSER_TESTS"] = "1"
+            argv = argv[1:]
+        else:
+            only += ["-k", argv[1]]
+            argv = argv[2:]
+    # Agent markers, and the session's own PM_DB / PM_HOME / PM_SQUAD (an
+    # agent session may carry the real PM_DB): the modules set their own.
+    for k in ("CLAUDECODE", "PM_AGENT", "PM_SQUAD", "PM_DB", "PM_HOME"):
+        env.pop(k, None)
     outdir, mods = os.path.abspath(argv[0]), argv[1:]
     os.makedirs(outdir, exist_ok=True)
     summary = os.path.join(outdir, "summary.txt")
@@ -48,7 +67,7 @@ def main(argv):
             p = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s",
                  os.path.join(ROOT, "tests", "qa"), "-t", ROOT, "-p", mod,
-                 "-v"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
+                 "-v"] + only, cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT)
         with open(log) as f:
             c = counts(f.read())
         line = ("%s rc=%d %s ran=%d failures=%d errors=%d skipped=%d "

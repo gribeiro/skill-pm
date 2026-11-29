@@ -41,7 +41,8 @@ def child_env(tmp):
     os.makedirs(home, exist_ok=True)
     env.update({"PM_DB": os.path.join(tmp, "pm.db"),
                 "PM_HOME": os.path.join(tmp, "pmhome"), "HOME": home,
-                "PM_SECRETS": "file", "TMPDIR": tmp})
+                "PM_SECRETS": "file", "TMPDIR": tmp,
+                "PM_INSIGHTS_AUTO": "0"})  # no analyst at sprint close
     return env
 
 

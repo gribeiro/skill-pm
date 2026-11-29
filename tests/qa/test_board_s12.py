@@ -184,7 +184,7 @@ class S12Case(unittest.TestCase):
         if path != "/" or project != P:
             b.open(path, project=project)
         b.wait("document.querySelector('.card') || document.querySelector('.inbox-view') "
-               "|| document.querySelector('.ins-panel') || document.querySelector('.ins-status')"
+               "|| document.querySelector('.ins-findings')"  # the Insights page since b4f89bf
                "|| document.querySelector('.squads-view, #squads-grid .squad, .squad')", quiet=True)
         sweep.console_errors(b)
         return b
@@ -622,7 +622,15 @@ class CarriedOverDuplicate(S12Case):
                 if w < 641:
                     b.click("#filters-toggle")
                     b.settle(0.3)
-                b.click("#closed-toggle")
+                if b.visible("#closed-toggle"):
+                    b.click("#closed-toggle")
+                else:
+                    # "Show closed" gives way to the view links when the
+                    # Board's row is full (a step of "View links first",
+                    # 01f258e, docs/design/direction.md: Settings > Board
+                    # has it; seen at 1024 dark on cd18a64): the same
+                    # control, switched by script (updated by qa-s18-tidy).
+                    b.js("document.getElementById('closed-toggle').click();true")
                 b.settle(0.4)
                 b.js("var s=document.getElementById('sprint');s.value='s:Sprint 3';"
                      "s.dispatchEvent(new Event('change',{bubbles:true}));true")
@@ -928,14 +936,16 @@ class WritesWithToken(S12Case):
         self.assertEqual(after, before + 1)
         self.assertWritesOk("save a view")
         b.key("Escape")
-        # Insights: the range is a pref write
+        # Insights: the findings' time window is a pref write (the old
+        # page's range control went with it in insights-page-2, b4f89bf;
+        # its successor is the window control, board.insights {window})
         b.open("/insights")
-        b.wait("document.querySelector('.ins-range')")
-        b.click('.ins-range button[data-range="3"]')
+        b.wait("document.querySelector('.fnd-window button')")
+        b.click('.fnd-window button[data-window="sprint"]')
         b.settle(1.2)
-        b.click('.ins-range button[data-range="all"]')
+        b.click('.fnd-window button[data-window="all"]')
         b.settle(1.2)
-        w = self.assertWritesOk("Insights range")
+        w = self.assertWritesOk("Insights window")
         self.assertTrue(any("/api/prefs" in x["u"] for x in w), w)
         self.no_page_errors()
 
