@@ -35,7 +35,7 @@ The design points the brief left open, what was decided, and why.
 | Read marks | **One mark per squad and reader** (`you`, `pm`, `lead`): the id of the newest message that reader has read (table `squad_reads`). Marks only move forward and are clamped to the newest message. A mark logs no event. | Ids only grow, so one integer per reader says everything. A per-message table would grow with every message for nothing. No event because a read is bookkeeping, like the Inbox's last-seen mark (`inbox.set_last_seen`), and an event per read would wake every board's poll. |
 | Unread for whom | A message is **unread for reader R** when its id is above R's mark **and R didn't write it**. So the lead's unread messages are the user's and the PM's; yours are the lead's and the PM's; the PM's are yours and the lead's. Writing doesn't move your own mark. | Your own words are never news to you. Writing must not mark read what someone posted just before you wrote (from another tab or the CLI). |
 | Who has a mark | `you` (the user, any terminal or tab: one mark), `pm` (the PM role, whichever session holds it: one mark), `lead` (the squad's lead, across its launches and resumes: one mark). Other agents have none and can't use `--unread`. | These are the three parties of the thread. A new PM session or a resumed lead carries on where its predecessor stopped reading. |
-| What marks read | `pm squad thread` marks what it shows read for the caller (up to the newest message shown) unless `--no-mark`; `pm squad read NAME [--upto ID]` marks explicitly; `POST .../read` marks for you on the board; `squad_messages.for_prompt()` marks the lead's (unless `mark=False`). **A `GET` never marks.** | Reading a thread in a terminal means you read it. The board decides when the user has seen it (the thread scrolled into view), so it marks with an explicit POST, and a poll never marks anything. |
+| What marks read | `pm squad thread` marks what it shows read for the caller (up to the newest message shown) unless `--no-mark`; `pm squad read NAME [--upto ID]` marks explicitly; `POST .../read` marks for you on the board; `squad_messages.for_prompt()` marks the lead's (unless `mark=False`). The lead's mark moves only once its output was written, or its prompt delivered (12.1). **A `GET` never marks.** | Reading a thread in a terminal means you read it. The board decides when the user has seen it (the thread scrolled into view), so it marks with an explicit POST, and a poll never marks anything. |
 | What happens to the thread when a squad is removed | **It goes with the squad** (`ON DELETE CASCADE` on `squad_id`, messages and marks). `pm squad remove` says how many messages went (`deleted its thread (4 messages)`, `messages` in its JSON and in the `squad` remove event). The `squad_message` events stay in the log with their previews. A new squad of the same name starts with an empty thread. | The thread is the squad's, and a removed squad has no lead to talk to. Keeping orphan rows would need a name-based key, and a re-created squad would inherit a stranger's thread. The user also asked for a way to archive squads: archiving, not removing, is how a squad's thread will be kept (a later task). |
 | Id shape | **A plain integer**, unique across projects and squads, never reused. Text output writes `#3`. | The same as roadmap messages and request ids. The thread is ordered by id. |
 | Is `pm squad say` a PM-only command (`pm_gate`) | **No.** The rights are checked by `squad_messages.check()` from who the caller is, as for `pm roadmap say`. | The PM-only gate is for commands only the PM may run; `say` is open to you, the PM and the squad's lead, which no `pm_gate` rule expresses. A host session that isn't the PM is refused by `check()` in the same plain words. |
@@ -234,11 +234,14 @@ project and the squad must exist (`no squad 'nope' in project 'demo'`).
 
 `pm squad thread` marks what it shows read for the caller (you, the PM or
 the lead), up to the newest message shown, unless `--no-mark`; other
-agents have no mark. `--unread` shows only the caller's unread messages.
+agents have no mark. For the lead the mark moves once the output was
+written (12.1). `--unread` shows only the caller's unread messages.
 
 Text output:
 
-- `say`: `said in squad web's thread (message 1)`
+- `say`: `said in squad web's thread (message 1)`, then what happened
+  to the lead (12.2), e.g. `; its lead was never launched: pm squad
+  launch web puts it in its first prompt`
 - `ask`: `asked round 1 of questions in squad web's thread (message 4); go
   on with your work: the answer comes in the thread`
 - `answer`: `answered round 1 of squad web's questions (message 5)`
@@ -385,7 +388,10 @@ p = squad_messages.for_prompt(conn, project, squad_name, mark=True)
 - With `mark=True` (the default) the lead's mark moves to `upto` in the
   same call. When delivery can fail (a resume that may not start), pass
   `mark=False` and call `squad_messages.mark_read(conn, project, name,
-  "lead", upto)` once the prompt was delivered.
+  "lead", upto)` once the prompt was delivered. The lead's own
+  commands, `pm squad wake` and `pm squad launch` use
+  `squad_claim.take()` instead (the same shape, claimed for one reader,
+  then `squad_claim.confirm()` or `release()`: 12.1).
 - `squad_messages.render(project, squad, messages)` builds the same text
   from any list of messages.
 
@@ -459,15 +465,81 @@ output a lead pastes into a worker's brief (`pm kb brief`, `pm task show`,
 - Text output: `for_prompt()`'s fenced text (section 10), a blank line,
   then the command's own output.
 - `--json`: a top-level `lead_messages` field `{squad, messages, upto,
-  text}` (`for_prompt()`'s shape), and the same text on stderr (a lead
-  that pipes the JSON into a parser still sees it in its Bash output).
-- The lead's mark moves to `upto` only after the text was built for this
-  command's output, so a message is shown as new exactly once. A message
-  written while the command runs stays unread for the next one.
-- `pm squad thread NAME --unread` shows the same text and marks it read
-  (section 6). The lead's rules (`LEAD_RULES` in `squad_runtime.py`) say:
-  read and answer the thread between tasks, change course when told, and
-  read it once more before ending the turn.
+  text, shown_again}` (`for_prompt()`'s shape plus `shown_again`), and
+  the same text on stderr (a lead that pipes the JSON into a parser still
+  sees it in its Bash output).
+- A message written while the command runs stays unread for the next one.
+- `pm squad thread NAME --unread` shows the same text (section 6). The
+  lead's rules (`LEAD_RULES` in `squad_runtime.py`) say: read and answer
+  the thread between tasks, change course when told, and read it once
+  more before ending the turn.
+
+#### Delivered, and only once (fix-s18-lead-messages)
+
+The only channel to a running lead is the stdout of the `pm` commands it
+runs, and its host runs several of them at once (parallel tool calls).
+Two things went wrong with "mark read when the text is built": every
+command that built the text before the first one marked it showed it too
+(2 to 4 times), and a command whose output never reached the lead (a
+killed tool call, a closed pipe) still marked it read, so it was lost.
+Marking early loses messages and marking late repeats them, so delivery
+is two steps (`pmtool/squad_claim.py`):
+
+1. **Claim.** In one write transaction, the command claims the lead's
+   unread messages for itself: a lease, a prefs row (scope `project`, key
+   `launch.read.<squad>`, pm's internal keys; no migration) `{token, pid,
+   host, t, by, first, upto, again_upto}`. Only one live claim per squad:
+   a claim is live while its process is alive (same host) and it is
+   younger than `LEASE_S` (30 s; writing an output takes milliseconds). A
+   command that finds a live claim of another command shows none of its
+   messages; it leads with one line instead: `1 new message in squad
+   web's thread is being shown by another pm command running now (pid
+   N); not repeated here.` (on stderr with `--json`, and no
+   `lead_messages`). Messages written after a claim was taken are left
+   for the next command.
+2. **Confirm.** `cli._main` writes the output and flushes stdout
+   (`squad_claim.deliver`); only then does the lead's mark move to the
+   claim's `upto` and the claim go. A write or flush that fails (the
+   reader is gone: `BrokenPipeError`, any `OSError`) **releases** the
+   claim, marks nothing and exits 1 with `pm: error: the output could not
+   be written (Broken pipe); squad web's new messages stay unread for the
+   lead's next command`: the next command shows them as new.
+3. **A claim that is never confirmed** (its command was killed or hung
+   after the claim, for longer than the lease) expires. The next command
+   shows its messages again, with ` (shown again: the earlier output may
+   not have reached you)` at the end of the head line (`shown_again:
+   true` in `--json`), because pm can't tell whether the killed command's
+   output got out.
+
+The same claim covers the prompts: `pm squad wake` (12.2) and `pm squad
+launch` (12.3) claim the messages they put in the lead's prompt (`by:
+wake`, `by: launch`) before they start it, confirm once it started, and
+release when it couldn't be started. While such a claim is live the
+woken lead's own commands show nothing of it and say nothing (the
+messages are in its prompt). `pm squad thread` as the lead, an explicit
+read, takes no claim; its mark too moves only once its output was
+written.
+
+**What this guarantees.**
+
+- Several commands at once, with or without another writer holding the
+  database's write lock: a message leads exactly one output.
+- A reader that is gone before pm writes or flushes: nothing is marked;
+  the next command shows the message as new.
+- Exactly once **to the command's stdout**, when the command lives until
+  it confirms. pm can only see its own write and flush succeed: bytes
+  that reached the pipe and were then dropped by a reader that died after
+  reading nothing count as delivered. That is the one loss this can't
+  see.
+- **At least once** when a command dies between its claim and its
+  confirm (killed mid-write, a database error at confirm time): the
+  message is shown again, marked `(shown again: ...)`, so the lead can
+  tell a repeat from a new request.
+- The strong signal is the lead's own: its reply in the thread (`pm
+  squad say`) and `pm squad read`. A reply doesn't move the lead's mark
+  (section 1: writing never marks; a reply doesn't say which messages it
+  answers, and taking it as a read would bring the loss back); the
+  thread and the board show the user both the lead's mark and its reply.
 
 ### 12.2 A stopped lead: woken with the messages in its resume prompt
 
@@ -495,7 +567,9 @@ launch` and `resume` take) it builds the resume prompt from
 `for_prompt(mark=False)`, starts the lead (`--resume <session>`, the
 stored model, budget, turns and trust, in the cwd of the last run, which
 `claude --resume` needs), and only then moves the lead's mark to the
-prompt's `upto`. The prompt is:
+prompt's `upto`. The messages are claimed for the prompt before it is
+built (12.1, "Delivered, and only once"), so the woken lead's first
+commands don't show them again while the wake confirms. The prompt is:
 
 ```
 New messages in your squad's thread woke you up: you had stopped. Read them and answer them in the thread first (pm squad say NAME "..."), then carry on with your squad's work.
@@ -523,8 +597,12 @@ tasks`, `another launch of this squad is under way: ...`).
 ### 12.3 A lead that is launched
 
 `pm squad launch` also puts the unread messages (fenced, as above) after
-the goal in the first prompt, and marks them read once the lead started,
-so what you wrote before the first launch isn't lost either.
+the goal in the first prompt, claimed for it (12.1), and marks them read
+once the lead started, so what you wrote before the first launch isn't
+lost either. `pm squad say` to a squad never launched says so: `said in
+squad web's thread (message 1); its lead was never launched: pm squad
+launch web puts it in its first prompt`; `pm squad thread` ends with
+`Lead: not started`.
 
 ### 12.4 The races
 
@@ -533,8 +611,11 @@ so what you wrote before the first launch isn't lost either.
 | A message arrives while the lead is finishing its turn (it already ran its last `pm` command) | The lead is still alive, so `kick()` starts nothing. Its wrapper (`worker_wrap.py --then`) runs `pm squad wake NAME --after-run EXIT_FILE` once the lead's process ended and its exit record is written (so the lead counts as stopped), and waits for it; that sees the unread message and resumes it. The wrapper skips it when it received a signal (a stop is meant). |
 | Two messages in quick succession | Two `pm squad wake` at once: the launch claim lets one start the lead, the other starts nothing (`another launch ... under way`). A message the winner's prompt didn't include stays unread and reaches the lead through 12.1, or the after-run wake. |
 | A message arrives while a wake is starting the lead | Not in that prompt (built under the claim before it), so it stays unread: 12.1 or the after-run wake. Never twice: the mark moves only up to the prompt's `upto`. |
+| The woken lead runs a `pm` command before the wake confirmed | The prompt's messages are claimed by the wake (12.1): that command shows nothing of them. |
+| The lead runs several `pm` commands at once | One claims and shows the messages; the others say they are being shown by another command (12.1). |
 | The lead was stopped on purpose (`pm squad stop`, a signal) | The after-run wake does nothing (the exit record lists the signals). A new message wakes it. |
 | A resumed lead that never really started (the session can't be resumed, `claude` exits at once) | The after-run wake sees no assistant turn in the log since that run began: the messages of its prompt are given back (the lead's mark goes back to just before them, `squad_messages.give_back()`, the one exception to "a mark never moves back") and the thread gets an `unreachable` notice. It doesn't retry by itself (that could loop); the next message, or `pm squad wake NAME`, tries again with all of them. |
+| A resumed lead that stops at its budget or turn cap before its first turn (its log's last `result` is `error_max_budget_usd` or `error_max_turns`) | As above, but the notice names the cap, as `pm squad ps` does: `its session stopped at its budget cap before it took a turn (exit status 0 at T). Message #1 is still unread for it; pm squad resume web --budget USD resumes it with a higher cap, and it reads them at its first pm command.` (`--max-turns N` for the turn cap; the notice's `cause` is `budget` or `max_turns`, and the board says another message won't wake it). |
 | The lead can't be resumed at all (no `claude`, `ps` failing, the resume refused, its folder gone, any error while starting it) | Nothing is marked read and the thread gets a notice: `The lead could not be woken: <why>`. |
 | The detached `pm squad wake` never gets to say anything (it can't be spawned, `pm` exits at startup, it is killed) | 12.8: the thread still gets one notice. |
 
@@ -556,7 +637,8 @@ so what you wrote before the first launch isn't lost either.
   `The lead could not be woken: <why>. Messages #3 to #4 are still unread
   for it; the next message tries again (or pm squad wake web).`
 - `pm squad thread` (text) prints each notice as a `  -- <text>` line in
-  its place, and a last line `Lead: <state>`.
+  its place, and a last line `Lead: <state>` (`Lead: not started` for
+  `none`).
 
 ### 12.6 Event `squad_wake`
 
@@ -617,6 +699,7 @@ far. One mechanism covers all of those (`pmtool/squad_reach.py`, "pending"):
 | --- | --- |
 | The child can't be spawned (`python3` or `bin/pm` missing, no processes left) | `kick()` records it at once and returns `unreachable`: `pm squad wake could not be started: No such file or directory: PATH`. `pm squad say` adds "its lead had stopped and could not be woken (pm squad thread NAME says why)". |
 | `pm` exits at startup (unknown project, a refusal of the real database, a database at a newer schema, an import error in a half-updated checkout) | `pm squad wake stopped before it reported (exit status 2): <pm's own error line from the wake log> (more in <log>)`. |
+| Python dies before `pm` runs (a broken `PYTHONHOME`, a missing standard module) | The same, quoting Python's own error: its `Fatal Python error: ...` line, else a traceback's error line (`ModuleNotFoundError: ...`), never a frame or the `Current thread 0x... (most recent call first):` header. |
 | The child is killed | `pm squad wake stopped before it reported (signal 9) and wrote nothing (it may have been killed); its log is <log>` (the exit status is known when the writer was the board, which is the child's parent). |
 | The child hangs | After 10 minutes: `pm squad wake (pid N) has been running for more than 10 minutes without reporting; it was left alone; its log is <log>`. |
 | The wake log can't be written | The child starts anyway with its output discarded; if it then dies: `...; its output could not be written to <log>: <why>`. |
