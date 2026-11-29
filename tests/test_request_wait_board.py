@@ -345,10 +345,12 @@ class Wordings(unittest.TestCase):
         o = self.out
         gone = ("No PM session is running, so nobody will read this until "
                 "you start one: run /pm in your agent in this project")
+        # With no session and no check, the alert alone says nobody has
+        # checked (as for roadmap goals): no second, near-identical line.
         self.assertEqual((o["gone"]["check"], o["gone"]["note"],
                           o["gone"]["alert"]),
-                         ("No PM session has checked since you sent this",
-                          gone, True))
+                         ("", gone, True))
+        self.assertEqual(o["stale"]["check"], "")
         self.assertEqual((o["ended"]["check"], o["ended"]["note"]),
                          ("The PM last checked 2 min ago", gone))
         self.assertEqual(o["stale"]["note"],

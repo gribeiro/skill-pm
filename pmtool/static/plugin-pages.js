@@ -46,7 +46,7 @@ export function addPage(plugin, spec, allowed, guard) {
   if (pages[path] || pageView(path)) throw new Error("board.page(): " + path + " is taken");
   var view = "plugin" + path;
   var p = { plugin: plugin, spec: spec, path: path, view: view, guard: guard, on: false };
-  p.section = el("section", "plugin-page");
+  p.section = el("section", "plugin-page page");
   p.section.dataset.plugin = plugin;
   p.section.hidden = true;
   p.heading = el("h2", "plugin-page-title", str(spec.title));
@@ -54,7 +54,12 @@ export function addPage(plugin, spec, allowed, guard) {
   p.heading.tabIndex = -1;
   p.section.setAttribute("aria-labelledby", p.heading.id);
   p.box = el("div", "plugin-page-body");
-  p.section.append(p.heading, p.box);
+  // The shared page head (css/820-page-head.css): a plugin may put its one
+  // sentence under the title as a .page-head-sub in .page-head-titles.
+  var head = el("div", "page-head"), titles = el("div", "page-head-titles");
+  titles.append(p.heading);
+  head.append(titles);
+  p.section.append(head, p.box);
   var wrap = document.querySelector("main .wrap");
   if (wrap) wrap.append(p.section);
   pages[path] = p;
@@ -86,7 +91,7 @@ function unknownPath() {
 function waitFor() {
   if (!pending) return;
   if (!waitBox) {
-    waitBox = el("section", "plugin-page plugin-page-wait");
+    waitBox = el("section", "plugin-page plugin-page-wait page");
     waitBox.setAttribute("role", "status");
     var wrap = document.querySelector("main .wrap");
     if (wrap) wrap.append(waitBox);
@@ -101,7 +106,11 @@ function waitFor() {
     link.dataset.route = "";
     var p = el("p", null, "No plugin shows a page at " + pending + ": the plugin that adds it is off, failed or not installed. See ");
     p.append(link, ".");
-    waitBox.replaceChildren(el("h2", "plugin-page-title", "Page not available"), p);
+    var head = el("div", "page-head"), titles = el("div", "page-head-titles");
+    titles.append(el("h2", "plugin-page-title", "Page not available"), p);
+    head.append(titles);
+    p.className = "page-head-sub";
+    waitBox.replaceChildren(head);
   }, 6000);
 }
 

@@ -18,6 +18,7 @@
 // announced politely.
 import { ago, el, errorText, feature, state, when } from "/core.js";
 import { announce } from "/keys.js";
+import { metaSep } from "/meta-line.js";
 import { WHO, answer, deliveryTexts, loadThread, markRead, noteWrite, readLocally, receipt, say } from "/squad-thread-data.js";
 import { questionForm } from "/squad-thread-form.js";
 
@@ -191,7 +192,7 @@ function msgNode(m, open) {
   time.dateTime = m.created;
   time.dataset.ts = m.created;
   time.title = when(m.created);
-  head.append(who, time);
+  head.append(who, metaSep(), time);
   li.append(head);
   var d = m.data || {};
   if (m.kind === "question") {

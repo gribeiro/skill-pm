@@ -11,7 +11,7 @@ second Triage item, an empty project) and writes
 Usage:
     scripts/surface_shots.py OUT [SURFACE,SURFACE...] [--theme ID]
 
-Surfaces: board, lanes, simple, sheet, squads, roadmap, insights, triage,
+Surfaces: board, lanes, simple, sheet, squads, squad-board, roadmap, insights, triage,
 inbox, kb, kb-entry, settings-project, settings-board, gallery, ask,
 requests, cmdk, shortcuts, toast, empty, error, bulk (default: all).
 Standard library only. Not part of scripts/check.sh.
@@ -112,7 +112,8 @@ SCENES["empty"] = ("empty", _empty, None, None)
 SCENES["error"] = ("error", _error, None, None)
 SCENES["requests"] = ("requests", _requests, None, None)
 SCENES["gallery"] = ("gallery", _gallery, None, None)
-ORDER = ["board", "lanes", "simple", "sheet", "squads", "roadmap", "insights", "triage", "inbox", "kb", "kb-entry",
+SCENES["squad-board"] = ("squad-board", ta._path("/squad/web", "!document.getElementById('crumb').hidden"), None, None)
+ORDER = ["board", "lanes", "simple", "sheet", "squads", "squad-board", "roadmap", "insights", "triage", "inbox", "kb", "kb-entry",
          "settings-project", "settings-board", "gallery", "ask", "requests", "cmdk", "shortcuts", "toast",
          "empty", "error", "bulk"]
 VIEWS = (("1440", 1440, 900, 1, False), ("390", 390, 844, 2, True))

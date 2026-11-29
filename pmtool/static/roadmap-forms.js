@@ -45,7 +45,7 @@ export function goalForm(opts) {
   err.setAttribute("role", "alert");
   err.hidden = true;
   var row = el("div", "row rm-actions"), hint = el("span", "muted small rm-hint");
-  hint.append(el("kbd", null, "Ctrl"), "+", el("kbd", null, "Enter"), " saves · ", el("kbd", null, "Esc"), " cancels");
+  hint.append(el("kbd", null, "Ctrl"), "+", el("kbd", null, "Enter"), " saves, ", el("kbd", null, "Esc"), " cancels");
   var cancel = el("button", "rm-cancel", "Cancel"), save = el("button", "primary rm-save", opts.label);
   cancel.type = "button";
   save.type = "submit";

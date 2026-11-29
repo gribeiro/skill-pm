@@ -6,8 +6,9 @@
    first, step by step (nav-room.js STEPS, css/800-nav-room.css), before a
    view link is hidden; Insights is last in the views and gives way first
    (insights-link-same-rule), so its going moves no other link.
-2. /squads's summary wraps onto two lines inside the row without making
-   the header taller (it grew by 2 px in Simple view at 1024 px).
+2. /squads's summary was the header row's filler (wrapping onto two lines
+   there); the page heads pass (design-page-heads-meta) moved it into the
+   Squads page head, so the header is the same row on every view.
 3. The shortcuts help lists `/`, Shift+V, V and Ctrl/Cmd+B under "On the
    board", where they work; every key under "Anywhere" works off the Board.
 
@@ -67,10 +68,13 @@ class TestStatic(unittest.TestCase):
         self.assertIn("header.top .views a.nav-nofit { display: none; }", css)
         self.assertIn("/css/800-nav-room.css", board_files.board_assets.stylesheets())
 
-    def test_summary_lines_fit_the_controls(self):
-        css = read("css/800-nav-room.css")
-        self.assertIn("header.top .bar > .summary { line-height: min(calc(var(--leading-tight) * 1em), "
-                      "calc(var(--control-h) / 2)); }", css)
+    def test_squads_summary_is_in_the_page_head(self):
+        html, nav = read("index.html"), read("nav-room.js")
+        self.assertNotIn('id="summary"', html)
+        self.assertIn('<p class="page-head-sub" id="squads-summary"></p>', html)
+        self.assertNotIn(".summary", nav)
+        for name in ("css/010-header.css", "css/090-phone.css", "css/490-touch-header.css", "css/800-nav-room.css"):
+            self.assertNotIn(".summary", read(name), name)
 
     def test_board_keys_are_under_on_the_board(self):
         sections = {t: "\n".join(e) for _, t, e in board_files.board_assets.shortcut_sections()}
@@ -265,6 +269,8 @@ class TestSquadsSummaryHeight(unittest.TestCase):
         cls.b = Browser(cls, n_tasks=20)
 
     def test_header_keeps_its_height(self):
+        # The header on /squads is the Board's height; the summary is the
+        # Squads page head's sentence, not a header item.
         b = self.b
         for touch in (False, True):
             for w in WIDTHS:
@@ -280,13 +286,15 @@ class TestSquadsSummaryHeight(unittest.TestCase):
                         b.click(*b.center("#nav-squads"))
                         b.wait("location.pathname === '/squads'", 5)
                         time.sleep(0.5)
-                        got = b.js("""(() => { const s = document.getElementById('summary');
+                        got = b.js("""(() => { const s = document.getElementById('squads-summary');
                           return { h: document.querySelector('header.top .bar').getBoundingClientRect().height,
-                                   lines: Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)) }; })()""")
+                                   inHead: !!s.closest('#squads-view .page-head'), text: s.textContent,
+                                   inBar: !!document.querySelector('header.top .summary') }; })()""")
                         self.assertEqual(got["h"], h)
-                        self.assertLessEqual(got["lines"], 2)
+                        self.assertTrue(got["inHead"])
+                        self.assertFalse(got["inBar"])
+                        self.assertRegex(got["text"], r"^\d+ squads?, \d+ open, \d+ done, ")
                         if w == 1024 and simple and not touch:
-                            self.assertEqual(got["lines"], 2)  # the case that grew the header
                             b.shot("squads-simple-1024")
         b.click(4, 880)
         if b.js(SIMPLE):
@@ -392,12 +400,19 @@ class TestShortcutsWhereTheyWork(unittest.TestCase):
         key(b, "?", "Slash", 191, mods=8, text="?")
         b.wait("document.getElementById('shortcuts').open", 5)
         time.sleep(0.4)
-        heads = b.js("[...document.querySelectorAll('#shortcuts h3')].map(h => h.textContent)")
-        self.assertEqual(heads[:3], ["Anywhere", "On the board", "On a card"])
-        board = b.js("""(() => { const h = [...document.querySelectorAll('#shortcuts h3')].find(h => h.textContent === 'On the board');
-          return h.nextElementSibling.textContent; })()""")
+        # The dialog is grouped (keys-help.js): three group headings, the
+        # served sections as h4s under them, Anywhere and On the board first.
+        groups = b.js("[...document.querySelectorAll('#shortcuts h3')].map(h => h.textContent)")
+        self.assertEqual(groups[:3], ["Anywhere and on the board", "Cards", "Pages and dialogs"])
+        heads = b.js("[...document.querySelectorAll('#shortcuts h4')].map(h => h.textContent)")
+        self.assertEqual(heads[:2], ["Anywhere", "On the board"])
+        self.assertIn("On a card", heads)
+        sec = """(() => { const h = [...document.querySelectorAll('#shortcuts h4')].find(h => h.textContent === %r);
+          return h.nextElementSibling.textContent; })()"""
+        board, anywhere = b.js(sec % "On the board"), b.js(sec % "Anywhere")
         for word in ("Search tasks", "Display options", "Views:", "Switch between the board and the list"):
             self.assertIn(word, board)
+            self.assertNotIn(word, anywhere)
         b.shot("shortcuts-help-on-the-board")
         b.key("Escape")
 

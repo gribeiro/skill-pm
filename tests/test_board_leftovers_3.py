@@ -287,7 +287,7 @@ class TestGoKeysInChrome(unittest.TestCase):
         # test is about and the order, not the whole list.
         h = self.hint()
         self.assertTrue(h.startswith("G… "), h)
-        entries = h[len("G… "):].split(" · ")
+        entries = h[len("G… "):].split(", ")  # pass 2: gaps read as ", ", not " · "
         for want in ("I Inbox", "S Settings", "T Triage"):
             self.assertIn(want, entries)
         names = [e.split(" ", 1)[1] for e in entries]
@@ -541,7 +541,7 @@ class TestArchivedInChrome(unittest.TestCase):
         # A wide lane (the list layout): one line, with the separator.
         b.js("import('/display.js').then(m => m.setDisplay({layout: 'list'}))")
         b.wait("document.getElementById('board').dataset.layout === 'list'")
-        self.assertEqual(b.js("getComputedStyle(document.querySelector('#archive-note .archive-sep')).display"), "inline")
+        self.assertEqual(b.js("getComputedStyle(document.querySelector('#archive-note .archive-sep')).display"), "inline-block")  # pass 2: a gap (.meta-gap), not " · "
         self.assertEqual(b.js("[...document.querySelectorAll('#archive-note .archive-part')]"
                               ".map(x => x.getBoundingClientRect().top).filter((v, i, a) => a.indexOf(v) === i).length"), 1)
         b.js("import('/display.js').then(m => m.resetDisplay())")

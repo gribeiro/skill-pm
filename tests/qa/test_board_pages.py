@@ -749,7 +749,7 @@ class TestSquadPages(Base):
         H.wait("document.querySelectorAll('.squad-card').length >= 2", what="squad cards")
         names = H.texts(".squad-card .squad-head h2, .squad-card .squad-head h3")
         self.assertTrue(any("web" in n for n in names), names)
-        self.assertIn("2 squads", H.text("#summary"))
+        self.assertIn("2 squads", H.text("#squads-summary"))
         H.click('.squad-card:has(.squad-head :is(h2,h3)) a.open-board[href*="web"], '
                 '.squad-card a[href*="/squad/web"]')
         H.wait("location.pathname === '/squad/web'", what="squad board")

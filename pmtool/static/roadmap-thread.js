@@ -6,6 +6,7 @@
 // (every block is built with textContent).
 import { el } from "/core.js";
 import { since } from "/request-wait.js";
+import { metaSep } from "/meta-line.js";
 
 // A message's text as blocks: paragraphs at blank lines; lines starting
 // "- ", "* " or "• " as a list, "1. " or "1) " as a numbered one; a short
@@ -57,7 +58,7 @@ export function message(m, pending) {
   li.dataset.author = mine ? "you" : "owner";
   li.dataset.id = String(m.id);
   var head = el("p", "rm-msg-head meta-line");
-  head.append(el("span", "rm-msg-who", mine ? "You" : "Product owner"), el("span", null, since(m.created, Date.now())));
+  head.append(el("span", "rm-msg-who", mine ? "You" : "Product owner"), metaSep(), el("span", null, since(m.created, Date.now())));
   li.append(head);
   var d = m.data || {};
   if (m.kind === "questions") {

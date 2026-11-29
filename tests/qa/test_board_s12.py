@@ -256,7 +256,7 @@ class Insights(S12Case):
         self.assertEqual(st, 200)
         names = [s["name"] for s in d["sprints"]]
         self.assertEqual(names, seed.METRIC_SPRINTS)
-        self.assertEqual(b.text(".ins-sub"), "%s · All 5 closed sprints: Sprint 1 to Sprint 5" % seed.METRICS)
+        self.assertEqual(b.text(".ins-sub"), "All 5 closed sprints: Sprint 1 to Sprint 5")  # pass 2: the header names the project
         got = {p["chart"]: p for p in b.js(MARKS)}
         self.assertEqual(sorted(got), sorted(["cycle", "done", "first-pass", "models", "slowest",
                                               "breakdown", "qa", "squads"]))
@@ -338,7 +338,7 @@ class Insights(S12Case):
         b.shot("insights-empty-1440-light")
         # solo: one closed sprint, numbers and no charts
         b = self.open_insights(project=seed.SOLO, theme="dark")
-        self.assertEqual(b.text(".ins-sub"), "solo · All 1 closed sprint: First")
+        self.assertEqual(b.text(".ins-sub"), "All 1 closed sprint: First")
         got = {p["chart"]: p for p in b.js(MARKS)}
         self.assertTrue(all(p["svg"] == 0 for p in got.values()), got)
         self.assertIn("2 done", got["done"]["numbers"])
@@ -452,7 +452,7 @@ class Insights(S12Case):
         b = self.open_insights()
         try:
             self.set_range("3")
-            self.assertEqual(b.text(".ins-sub"), "%s · The last 3 closed sprints: Sprint 3 to Sprint 5" % seed.METRICS)
+            self.assertEqual(b.text(".ins-sub"), "The last 3 closed sprints: Sprint 3 to Sprint 5")
             self.assertEqual(len(b.js(MARKS)[1]["marks"]), 3)
             b.click('[data-chart="breakdown"] .ins-by button[data-by="priority"]')
             b.wait("document.querySelector('[data-chart=\"breakdown\"] .ins-by button[data-by=\"priority\"]').getAttribute('aria-pressed')==='true'")
@@ -1006,7 +1006,7 @@ class PeekFollowUps(S12Case):
         self.assertEqual(first, "<1m")
         b.wait("document.querySelector('#card-peek [data-since]').textContent === '1m'", timeout=45)
         self.assertIsNotNone(self.peek_now(), "the peek closed while waiting")
-        self.assertIn("Run 1 running · opus · 1m", self.peek_now()["text"])
+        self.assertIn("Run 1 running, opus, 1m", self.peek_now()["text"])  # pass 2: gaps, not " · "
         # the card's own run chip says the same
         self.assertIn("1m", b.text(b.card_sel("stock-alerts", part="[data-since]")))
         b.key("Escape")

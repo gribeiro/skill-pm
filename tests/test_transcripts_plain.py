@@ -421,8 +421,8 @@ class TestOutputRowsInNode(unittest.TestCase):
         self.assertEqual(out["tools"], 1)
         self.assertEqual(out["errors"], ["exit"])
         self.assertEqual(out["counts"], [
-            "3 output blocks", "2 messages · 1 tool call · 0 errors · 1 output block",
-            "1 error · 2 output blocks", "1 message · 2 tool calls · 0 errors"])
+            "3 output blocks", "2 messages, 1 tool call, 0 errors, 1 output block",
+            "1 error, 2 output blocks", "1 message, 2 tool calls, 0 errors"])
 
 
 class TestBoardWiring(unittest.TestCase):

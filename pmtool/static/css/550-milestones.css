@@ -24,7 +24,7 @@
 .ms-word { color: var(--muted); }
 .ms-name { color: var(--accent); font-weight: var(--weight-semibold); display: inline-block; min-height: 24px; }
 .ms-count { color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ms-meter { display: inline-flex; align-items: center; gap: var(--space-1-5); margin-left: var(--space-2); vertical-align: middle; white-space: nowrap; }
+.ms-meter { display: inline-flex; align-items: center; gap: var(--space-1-5); vertical-align: middle; white-space: nowrap; }
 .ms-bar { position: relative; display: inline-block; width: 96px; height: 6px; flex: none; border-radius: var(--radius-pill); background: var(--lane); box-shadow: inset 0 0 0 var(--border-width) var(--border); overflow: hidden; }
 .ms-fill { position: absolute; inset: 0 auto 0 0; background: var(--status-done); border-radius: var(--radius-pill); }
 .ms-pct { font-family: var(--font-figures); font-size: var(--text-xs); color: var(--fg); font-variant-numeric: tabular-nums; }

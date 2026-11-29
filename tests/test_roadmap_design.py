@@ -105,8 +105,10 @@ class TestMessageBody(unittest.TestCase):
         files = {
             "core.mjs": "export function el(t, c, x) { return globalThis.__el(t, c, x); }\n",
             "request-wait.mjs": "export function since() { return 'just now'; }\n",
+            "meta-line.mjs": read("meta-line.js").replace('from "/core.js"', 'from "./core.mjs"'),
             "roadmap-thread.mjs": read("roadmap-thread.js").replace('from "/core.js"', 'from "./core.mjs"')
-                                                         .replace('from "/request-wait.js"', 'from "./request-wait.mjs"'),
+                                                         .replace('from "/request-wait.js"', 'from "./request-wait.mjs"')
+                                                         .replace('from "/meta-line.js"', 'from "./meta-line.mjs"'),
             "run.mjs": PARSE % json.dumps(OWNER_LONG),
         }
         for name, text in files.items():

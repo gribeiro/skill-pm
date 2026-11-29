@@ -105,7 +105,7 @@ export function collect(c) {
   });
   state.tasks.slice().sort(byPriorityThenUpdated).forEach(function (t) {
     out.push({ key: "task:" + t.id, label: t.title || t.slug || "Untitled task", group: TASKS,
-               hint: t.slug + " · " + (LANE_LABEL[t.status] || t.status), text: t.slug + " " + (t.title || ""),
+               hint: t.slug + ", " + (LANE_LABEL[t.status] || t.status), text: t.slug + " " + (t.title || ""),
                run: function () { openTask(t.id); } });
   });
   return out;

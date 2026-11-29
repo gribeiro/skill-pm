@@ -334,3 +334,53 @@ surface's Chrome module run with `PM_BROWSER_TESTS=1`.
 5. **The Move button on every card.** Kept. Hiding it until hover or
    focus on desktop would calm the lanes further but makes the keyboard
    and touch path less visible.
+
+## 8. The consistency pass (`design-page-heads-meta`)
+
+The last pass-2 task: after seven surface tasks merged in parallel, one
+look across every surface at 1440 and 390, light and dark, for what does
+not yet read as one product. Before and after shots: `scripts/surface_shots.py
+OUT board,squads,squad-board,roadmap,insights,triage,inbox,kb,kb-entry,settings-board`
+(the `squad-board` surface is new).
+
+Built (direction.md, "Page heads" and "Meta lines"):
+
+- **One page head** (`css/820-page-head.css`) on Inbox, Triage, Insights,
+  Knowledge, Settings, Roadmap, Squads and every plugin page, and the same
+  rule on a squad's board (its crumb is the head, its goal the sentence,
+  without the "Squad goal:" label, as on its card). `--space-6` under the
+  header (it was about 48 px), one sentence at `--text-sm` (four pages had
+  12 px, Knowledge 13 px), actions on the right. Squads had no head; the
+  Triage head was two sentences; the Insights sentence repeated the
+  project the header already names; the Roadmap head stacked into a
+  column with a full-width button on a phone.
+- **The Squads summary left the header row** (proposal 3.8.1): it was a
+  mono, dotted line that wrapped to two lines as the row's filler. Now it
+  is the Squads page head's sentence ("2 squads, 20 open, 40 done, 12 need
+  you, 2 escalations"); `nav-room.js` no longer measures a filler.
+- **No " · " in page text.** Facts with a gap (`.meta-line`, or
+  `.meta-gap` in text flow) where they are separate facts; ", " where they
+  read as a sentence. Every meta line, old and new, reads its facts apart
+  to a screen reader (`meta-line.js`): before, "#1just now" and
+  "Youjust now" were what a reader heard in the request rows, the
+  Ask the PM list, roadmap cards, both threads, Inbox and Triage rows and
+  the Knowledge list.
+
+Left as they are (for the PM to file or decide):
+
+- The header link says "Knowledge", the page, the command menu ("Go to
+  Knowledge base") and README say "Knowledge base".
+- Chip casing: run chips are lower case ("running, run 1, 12m", "last
+  run failed", "rework 1"), status badges sentence case ("Review",
+  "Assigned to you").
+- Which page action is primary: Roadmap's "Plan future sprints" is a
+  filled primary in the head, the Knowledge base's "New entry" a primary
+  in its toolbar, Inbox's "Mark all read" a default button. A rule ("the
+  page's one action that starts work is primary") would settle it.
+- The command menu's task hint is mono, so the lane word is too ("api-auth,
+  In progress"); splitting it needs room `cmdk.js` (398 lines) lacks.
+- Section labels inside panels differ by surface: the squad card's
+  "Running" is `--text-xs`, Roadmap's "Planned" a step larger.
+- The Squads empty state's "No squads in this project" is an `h2` under
+  the page's `h2`.
+- A failed tool call's label reads "Failed: Bash: scripts/check.sh".

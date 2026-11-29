@@ -131,6 +131,9 @@ class FolderTest(WakeCase):
                       "starts a new lead with them in its first prompt", text)
         self.assertIn("recreate that folder and run pm squad wake api", text)
         self.assertNotIn("the next message tries again", text)
+        # The notice carries why another message won't help: the board's
+        # top line words it (squad-thread-data.js deliveryTexts).
+        self.assertEqual([n.get("cause") for n in self.failed()], ["folder_gone"])
         # No claude was started for it: it would work in another folder.
         self.assertEqual(len(self.records()), 1)
         # The wake ran with explicit -p and --repo (the project's checkout,
@@ -388,6 +391,7 @@ class WakeFailsInChrome(tb.SquadThreadChrome):
                      ".map(n => n.textContent)")
         self.assertEqual(len(notes), 1, notes)
         self.assertIn(needle, notes[0])
+        self.top = b.js("document.querySelector('#sq-lead .sq-lead-detail').textContent")
         time.sleep(0.4)
         b.shot(shot)
         self.close_sheet()
@@ -400,7 +404,11 @@ class WakeFailsInChrome(tb.SquadThreadChrome):
         self.addCleanup(squad_runtime.write_state, tb.PROJECT, "core", {})
         b = self.send("core", "Is anyone there?")
         note = self.unreachable(b, "is gone (a removed worktree?)", "wake-folder-gone-1440")
+        top = self.top
         self.assertIn("pm squad launch core", note)
+        # The top line words the cause: another message won't wake it.
+        self.assertIn("the folder its last run worked in is gone", top)
+        self.assertNotIn("Your next message tries again", top)
 
     def test_2_wake_dies_at_startup(self):
         self.launched("web", "stopped")
@@ -412,7 +420,9 @@ class WakeFailsInChrome(tb.SquadThreadChrome):
             b = self.send("web", "Wake up, please.")
             self.assertIn("Waking up", b.js("document.getElementById('sq-lead').innerText"))
             note = self.unreachable(b, "pm squad wake stopped before it reported", "wake-dies-1440")
+            top = self.top
         self.assertIn("half-merged checkout", note)
+        self.assertIn("Your next message tries again", top)  # a retry may work here
 
 
 if __name__ == "__main__":

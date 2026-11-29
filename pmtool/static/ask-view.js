@@ -16,6 +16,7 @@ import { LANE_LABEL, ago, el } from "/core.js";
 import { sprintLabel } from "/sprint-label.js";
 import { goalSections, planLine } from "/request-goal.js";
 import { isWaiting, replyText, waitLines } from "/request-wait.js";
+import { fillMeta } from "/meta-line.js";
 
 export var OTHER = "\u0000other";
 
@@ -309,8 +310,7 @@ export function recentList(rows, onPick) {
     b.dataset.tone = r.phase;
     b.dataset.key = r.project + "/" + r.id;
     var heard = heardText(r);
-    var meta = el("span", "req-meta meta-line");
-    ["#" + r.id, ago(r.created), heard].forEach(function (t) { if (t) meta.append(el("span", null, t)); });
+    var meta = fillMeta(el("span", "req-meta meta-line"), ["#" + r.id, ago(r.created), heard]);
     b.append(el("span", "req-state", r.label), el("span", "req-body", r.body), meta);
     var wait = waitLines(r, true);
     if (wait) b.append(wait);

@@ -7,7 +7,7 @@
 // duplicate pickers still find archived tasks; this module only keeps them
 // out of the lanes:
 //   - the Done lane ends with one line saying what it leaves out and why,
-//     "12 archived · 30 in closed sprints hidden", each part with its own
+//     "12 archived", "30 in closed sprints hidden" (a gap between), each with its own
 //     Show button. A task both archived and in a closed sprint is counted
 //     once, under closed sprints (that's what hides it first); once closed
 //     sprints are shown it counts as archived.
@@ -25,6 +25,7 @@ import { expandDone } from "/board.js";
 import { setShowClosed } from "/closed.js";
 import { filters, taskMatches } from "/filter.js";
 import { announce } from "/keys.js";
+import { metaGap } from "/meta-line.js";
 
 var KEY = "pm-local-board:archived-shown";
 var shown = false;     // "Show" in the Done lane's note
@@ -84,8 +85,8 @@ function noteNode() {
   aBtn.id = "archive-show";
   aBtn.addEventListener("click", function () { setShown(!shown); });
   a.append(aText, " ", aBtn);
-  var sep = el("span", "archive-sep", " · ");
-  sep.setAttribute("aria-hidden", "true");
+  var sep = metaGap();   // a gap, read as ", " (meta-line.js)
+  sep.classList.add("archive-sep");
   var c = el("span", "archive-part"), cText = el("span", null, ""), cBtn = el("button", "link", "Show");
   cBtn.type = "button";
   cBtn.id = "archive-closed-show";

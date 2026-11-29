@@ -5,10 +5,11 @@
   with a dialog or a menu open, not with Shift, Ctrl, Cmd or Alt. Esc closes
   it and leaves the user on the same view.
 - The Knowledge header link (the built-in kb plugin's board.navLink) stays on
-  Squads wherever it shows on the Board. /squads's summary line takes the
-  spacer's place in the row (css/010-header.css) and gives up room by
-  wrapping; plugin-pages.js fit() counted it as a fixed-size item, so any link
-  that narrowed it was refused.
+  Squads wherever it shows on the Board. /squads's summary line took the
+  spacer's place in the row and gave up room by wrapping; plugin-pages.js
+  fit() counted it as a fixed-size item, so any link that narrowed it was
+  refused. (Since design-page-heads-meta the summary is in the Squads page
+  head, not the row.)
 
 Static checks always run; the Chrome checks need PM_BROWSER_TESTS=1 (and
 Chrome); PM_SHOTS_DIR=<dir> keeps their screenshots."""
@@ -42,12 +43,14 @@ class TestStatic(unittest.TestCase):
         html = read("shortcuts/200-ask.html")
         self.assertRegex(html, r'title="Anywhere" -->\s*<dt><kbd>C</kbd>')
 
-    def test_fit_treats_the_summary_as_the_rows_filler(self):
-        # Moved to nav-room.js (header-and-shortcut-help-leftovers): the
-        # summary is measured by its lines, not as a fixed-size item.
+    def test_fit_has_no_summary_to_treat_as_filler(self):
+        # The summary was measured by its lines in nav-room.js until the
+        # page heads pass (design-page-heads-meta) moved it out of the
+        # header row into the Squads page head: the row has no filler now.
         js = read("nav-room.js")
-        self.assertIn('var s = b.querySelector(":scope > .summary");', js)
-        self.assertIn("lines: lines(b)", js)
+        self.assertNotIn(".summary", js)
+        self.assertNotIn("lines(b)", js)
+        self.assertIn('id="squads-summary"', read("index.html"))
 
 
 def plain_key(b, k, mods=0):

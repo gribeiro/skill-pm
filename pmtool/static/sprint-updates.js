@@ -117,7 +117,7 @@ function paintLine(name) {
     mini.replaceChildren();
     return;
   }
-  lineBtn.replaceChildren(badge(u.health), el("span", "su-text", text), el("span", "su-meta", who(u) + " · " + age));
+  lineBtn.replaceChildren(badge(u.health), el("span", "su-text", text), facts("su-meta", [who(u), age]));
   if (list.length > 1) lineBtn.append(el("span", "su-meta su-count", list.length + " updates"));
   lineBtn.title = when(u.created);
   lineBtn.setAttribute("aria-label", "Sprint update: " + LABEL[u.health] + ". " + text + " " +
@@ -225,11 +225,19 @@ function position() {
   pop.style.top = top + "px";
 }
 
+// Facts side by side in one span, a gap between them read as ", " (the
+// .meta-gap of meta-line.js, not imported: node tests load this file alone).
+function facts(cls, bits) {
+  var s = el("span", cls);
+  bits.forEach(function (b, i) { if (i) s.append(el("span", "meta-gap", ", ")); s.append(b); });
+  return s;
+}
+
 function item(u) {
   var li = el("li", "su-item");
   li.dataset.id = u.id;
   var head = el("div", "su-item-head");
-  var meta = el("span", "su-meta", who(u) + " · " + when(u.created) + " · " + ago(u.created));
+  var meta = facts("su-meta", [who(u), when(u.created), ago(u.created)]);
   head.append(badge(u.health), meta);
   if (u.author === "you") {
     if (confirmId === u.id) {

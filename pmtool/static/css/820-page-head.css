@@ -1,0 +1,39 @@
+/* Page heads (pass 2, A7; docs/design/direction.md, Page heads): one rule
+   for every page that is not the board itself (Inbox, Triage, Insights,
+   Knowledge, Settings, Roadmap, Squads) and for a squad's board. --space-6
+   above the title (main .wrap gives the first --space-4, or --space-3 on a
+   phone), the title, one plain sentence under it, the page's actions on
+   the right; --space-4 to what follows. Markup:
+     .page-head > .page-head-titles > h2 + p.page-head-sub
+                > .page-head-acts (optional)
+   The page's own section carries .page. */
+main .wrap > .page { padding-top: calc(var(--space-6) - var(--space-4)); }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-4); min-width: 0; }
+.page-head-titles { flex: 1 1 18rem; min-width: 0; }
+.page-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); width: fit-content; max-width: 100%; color: var(--fg); overflow-wrap: anywhere; }
+.page-head h2:focus { outline: none; }
+.page-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.page-head .page-head-sub { margin: var(--space-1) 0 0; font-size: var(--text-sm); line-height: var(--leading); color: var(--muted); max-width: 72ch; overflow-wrap: anywhere; }
+.page-head .page-head-sub:empty { display: none; }
+.page-head-acts { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: 100%; }
+
+/* A squad's board: its crumb is the page head (board.js renderNav): the
+   squad's name is the title, the way back and its status beside it, the
+   Messages button on the right; the squad's goal is the sentence. */
+main .wrap > #crumb { margin: calc(var(--space-6) - var(--space-4)) 0 var(--space-4); align-items: baseline; gap: var(--space-1) var(--space-2); }
+main .wrap > #crumb:has(+ #goal:not([hidden])) { margin-bottom: 0; }
+main .wrap > #crumb #crumb-name { font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); color: var(--fg); }
+main .wrap > #crumb .squad-status { align-self: center; }
+main .wrap > #crumb .sq-crumb-btn { margin-left: auto; align-self: center; }
+main .wrap > #crumb + #goal { margin: var(--space-1) 0 var(--space-4); font-size: var(--text-sm); color: var(--muted); max-width: 72ch; }
+
+@media (max-width: 640px) {
+  main .wrap > .page { padding-top: calc(var(--space-6) - var(--space-3)); }
+  main .wrap > #crumb { margin-top: calc(var(--space-6) - var(--space-3)); }
+}
+
+/* An inline line of facts (a sentence-like row in text flow, where a flex
+   .meta-line would not wrap like text): the gap between two facts is this
+   element, whose ", " is sized to 0, so it is still read aloud and is in
+   the line's textContent (meta-line.js metaGap()). */
+.meta-gap { display: inline-block; width: var(--space-3); font-size: 0; white-space: pre; }

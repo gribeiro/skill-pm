@@ -169,14 +169,14 @@ class TestItemsInNode(unittest.TestCase):
         self.assertEqual((out["tools"], out["errors"], out["search"]), (1, 1, 1))
         rows = out["rows"]
         self.assertIn("Hello <script>alert(1)</script>", rows[0]["text"])
-        self.assertIn("Bash · scripts/check.sh", rows[1]["text"])
+        self.assertIn("Bash: scripts/check.sh", rows[1]["text"])
         self.assertIn("Failed", rows[1]["text"])
         self.assertIn("Output (failed)", rows[1]["text"])
         self.assertIn("<img src=x onerror=alert(1)>", rows[1]["text"])
         self.assertIn("Cut to fit: 99,999 characters", rows[1]["text"])
-        self.assertTrue(rows[1]["label"].startswith("Failed: Bash · scripts/check.sh"))
+        self.assertTrue(rows[1]["label"].startswith("Failed: Bash: scripts/check.sh"))
         self.assertIn("Final report", rows[2]["text"])
-        self.assertEqual(out["counts"], "1 message · 2 tool calls · 0 errors")
+        self.assertEqual(out["counts"], "1 message, 2 tool calls, 0 errors")
         self.assertIn("Output:\n<img src=x onerror=alert(1)>", out["copy"])
 
 

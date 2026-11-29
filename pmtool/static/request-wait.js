@@ -13,8 +13,9 @@
 // Once the PM replies: "The PM replied after 6 min" (pm_reply_wait).
 // Roadmap goals you approved wait on the PM too (roadmap-rows.js): with
 // `goals` (how many) on the object, the same lines speak of the goals
-// ("No PM session has checked since you approved these goals"), and the
-// check line is left out while no session runs (the alert says it).
+// ("No PM session has checked since you approved these goals"). For both,
+// the check line is left out while no session runs and none has checked
+// since (the alert says it).
 // The lines are plain text (no live region: the minutes tick without being
 // announced; requests.js announces the reply). While a line shows, it is
 // updated in place every 30 s, and GET /api/projects/<p>/pm-check refreshes
@@ -76,7 +77,7 @@ export function waitTexts(r, now) {
   out.check = seen ? "The PM last checked " + since(r.pm_checked, now) : w.nocheck;
   if (s.state === "gone") {
     out.alert = true;
-    if (r.goals && !seen) out.check = "";  // the alert says it
+    if (!seen) out.check = "";  // the alert says it (requests and goals alike)
     out.note = s.why === "stale"
       ? "The PM session hasn't run a pm command for " + span(now - ms(s.last_seen)) + ": it may have stopped. " + w.ifso + START
       : w.nobody + START;
