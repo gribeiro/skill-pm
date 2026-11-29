@@ -8,15 +8,14 @@
    a ring, proposed ones dashed (and the line itself is dashed where the
    proposals start); the words say it too ("Now", "Planned", "Waiting for
    the PM to plan", the group titles).
-   The Roadmap link joins the header's views after Board. It shows only
-   where every other header item keeps its size and row with the widest
-   counts (measured on every view, mouse and touch, roadmap-view): with
-   Simple view off from 1720 px (1840 on touch screens), with Simple view on
-   from 1024 px. Below that the Board's row is full (from 1024 px the link narrows the
-   Project, Squad and Sprint pickers; from 641 to 1023 px it overflows or
-   wraps /squads's summary past two lines), so there it shows only on
-   /roadmap itself. On a phone it is a row of the Filters disclosure. G then
-   R and the command menu lead here at every width. */
+   The Roadmap link joins the header's views after Board. From 1024 px it
+   shows on every view in the same place: it carries data-nav-fit, and the
+   header's rule for view links (nav-room.js, css/800-nav-room.css) makes
+   the Board's full row give way for it (header-and-shortcut-help-
+   leftovers). From 641 to 1023 px it would overflow the row or wrap
+   /squads's summary past two lines, so there it shows only on /roadmap
+   itself. On a phone it is a row of the Filters disclosure. G then R and
+   the command menu lead here at every width. */
 /* contrast: fg on card text: goal titles, the vision, messages */
 /* contrast: muted on card text: notes, meta, why, timestamps */
 /* contrast: muted on bg text: the page's scope line and group notes */
@@ -40,12 +39,8 @@ html.view-roadmap #squad-wrap,
 html.view-roadmap #closed-wrap,
 html.view-roadmap .new-task-fab { display: none !important; }
 
-@media (min-width: 641px) and (max-width: 1719px),
-       (pointer: coarse) and (min-width: 641px) and (max-width: 1839px) {
-  :root:not([data-simple]) header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
-}
 @media (min-width: 641px) and (max-width: 1023px) {
-  :root[data-simple] header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
+  header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
 }
 header.top #nav-roadmap { white-space: nowrap; }
 
