@@ -364,7 +364,7 @@ class Insights(S12Case):
         b.key("n")
         b.wait("location.pathname === '/insights'")
         self.assertEqual(b.active()["id"], "insights-title")
-        self.assertRegex(b.js("document.title"), r"^(\(\d+\) )?Insights · ServicePM$")
+        self.assertRegex(b.js("document.title"), r"^(\(\d+\) )?Insights · SkillPM$")
         self.pick_project(seed.METRICS)
         b.wait("document.querySelectorAll('.ins-panel svg.ins-svg').length >= 6", timeout=8)
         # the range is a group of toggle buttons

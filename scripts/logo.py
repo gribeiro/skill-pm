@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the ServicePM logo files from the colour tokens in app.css.
+"""Generate the SkillPM logo files from the colour tokens in app.css.
 
 Usage:
     scripts/logo.py --check [--css PATH] [--out DIR]
@@ -39,7 +39,7 @@ _spec = importlib.util.spec_from_file_location("contrast_check", HERE / "contras
 contrast_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(contrast_check)
 
-TITLE = "ServicePM"
+TITLE = "SkillPM"
 SVG_NS = "http://www.w3.org/2000/svg"
 
 # The mark, in a 32 x 32 box: (element, attributes in output order).
@@ -49,22 +49,22 @@ MARK = [
               ("fill", "none"), ("stroke-width", "4"), ("stroke-linecap", "round")]),
     ("circle", [("class", "d"), ("cx", "9"), ("cy", "24"), ("r", "3")]),
 ]
-# The wordmark "ServicePM", drawn as one stroked path to the right of the mark.
+# The wordmark "SkillPM", drawn as one stroked path to the right of the mark:
+# 3.5 strokes, x-height 12.75, caps and ascenders 7.75, baseline 24.25, the
+# S, P and M of the old "ServicePM" wordmark kept, stems 6.5 apart.
 WORDMARK = [
     ("path", [("class", "w"), ("d", (
         "M54.75 7.75H47.88A4.12 4.12 0 0 0 47.88 16H50.62A4.12 4.12 0 0 1 50.62 24.25H43.75"
-        "M60.25 18.5H71.75A5.75 5.75 0 1 0 70.4 22.2"
-        "M77.25 24.25V17.25A4.5 4.5 0 0 1 81.75 12.75H83.25"
-        "M88.25 12.75L93.25 24.25L98.25 12.75"
-        "M103.75 12.75V24.25M103.75 7.5h0"
-        "M119.27 14.65A5.75 5.75 0 1 0 119.27 22.35"
-        "M124.77 18.5H136.27A5.75 5.75 0 1 0 134.93 22.2"
-        "M142.27 24.25V7.75H146.27A4.38 4.38 0 0 1 146.27 16.5H142.27"
-        "M156.15 24.25V7.75L162.65 19.25L169.15 7.75V24.25")),
+        "M60.75 7.75V24.25M69.25 12.75L60.75 19.5M64.25 16.72L69.5 24.25"
+        "M75 12.75V24.25M75 7.5h0"
+        "M81.5 7.75V24.25"
+        "M88 7.75V24.25"
+        "M94.5 24.25V7.75H98.5A4.38 4.38 0 0 1 98.5 16.5H94.5"
+        "M108.38 24.25V7.75L114.88 19.25L121.38 7.75V24.25")),
         ("fill", "none"), ("stroke-width", "3.5"), ("stroke-linecap", "round"),
         ("stroke-linejoin", "round")]),
 ]
-LOCKUP_BOX = [("viewBox", "0 0 170.9 32"), ("width", "342"), ("height", "64")]
+LOCKUP_BOX = [("viewBox", "0 0 123.1 32"), ("width", "246"), ("height", "64")]
 MARK_BOX = [("viewBox", "0 0 32 32")]
 
 # CSS class: (property, token). The S is stroked, the dot filled, both accent-fg.

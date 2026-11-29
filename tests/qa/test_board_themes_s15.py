@@ -170,7 +170,7 @@ class ThemeFiles(unittest.TestCase):
         originals = [t for t in IDS if t not in WELL_KNOWN and t not in ("default", "harbor")]
         self.assertEqual(len(originals), 10, originals)
         for tid in originals:
-            self.assertEqual(rows[tid]["author"], "ServicePM", tid)
+            self.assertEqual(rows[tid]["author"], "SkillPM", tid)
             self.assertIn("original", rows[tid]["licence"], tid)
             self.assertTrue(rows[tid]["description"], tid)
 
@@ -468,7 +468,7 @@ class Gallery(Base):
         self.assertEqual(H.pref("board.theme-name"), "default")
 
     # Found by this QA: while the mouse rests on a card the page shows
-    # "Trying Nord. Click or Enter keeps it; Esc goes back to ServicePM.",
+    # "Trying Nord. Click or Enter keeps it; Esc goes back to SkillPM.",
     # but Esc does nothing unless keyboard focus is inside the gallery
     # (theme-gallery.js handles Escape on the grid's keydown only); after a
     # click elsewhere on the page or with focus on the page, the theme
@@ -549,7 +549,7 @@ class Gallery(Base):
         ax = H.ax(".tg-grid")
         self.assertEqual((ax["self"]["role"], ax["self"]["name"]), ("radiogroup", "Theme"))
         self.assertEqual([r["name"] for r in ax["radios"]], names)
-        self.assertEqual([r["name"] for r in ax["radios"] if r["checked"] == "true"], ["ServicePM"])
+        self.assertEqual([r["name"] for r in ax["radios"] if r["checked"] == "true"], ["SkillPM"])
         self.assertEqual(len([r for r in ax["radios"] if r["checked"] == "false"]), 21)
         H.click(card("solarized"))
         time.sleep(0.4)
@@ -720,10 +720,10 @@ class CommandMenuWording(Base):
         self.assertEqual(H.js("document.documentElement.getAttribute('data-theme-name')"), lib.listing()[1]["id"])
         H.wait_pref("board.theme-name", lib.listing()[1]["id"])
         # The default theme is a row too, now that another one is in use.
-        rows = self.rows(self.menu("servicepm theme"))
+        rows = self.rows(self.menu("skillpm theme"))
         H.key("Escape")
         time.sleep(0.3)
-        self.assertIn("Theme: ServicePM", rows)
+        self.assertIn("Theme: SkillPM", rows)
         # Mode: Dark from the menu changes the mode, not the theme.
         self.menu("Mode: Dark")
         s12.press_enter(H)

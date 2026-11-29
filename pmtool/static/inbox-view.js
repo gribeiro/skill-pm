@@ -347,7 +347,7 @@ export function renderInbox() {
   if (!on && wasOn) closeMenu(false);
   wasOn = on;
   if (!on) return;
-  document.title = "Inbox · ServicePM";
+  document.title = "Inbox · SkillPM";
   paint();
 }
 

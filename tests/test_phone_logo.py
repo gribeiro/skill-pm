@@ -1,4 +1,4 @@
-"""The ServicePM mark and name on phones (qa-bug-logo-hidden-on-phone).
+"""The SkillPM mark and name on phones (qa-bug-logo-hidden-on-phone).
 
 PM decision: the phone header row stays as docs/design/direction.md has it
 (Board/Squads, Needs you, Filters, Activity, live dot); the mark and name
@@ -49,7 +49,7 @@ class TestPhoneLogo(unittest.TestCase):
         # The name is hidden only between 641 and 1439 px.
         self.assertIn("@media (min-width: 641px) and (max-width: 1439px) {\n  .brand-name",
                       self.logo)
-        self.assertIn('<span class="brand-name">ServicePM</span>', board_files.page())
+        self.assertIn('<span class="brand-name">SkillPM</span>', board_files.page())
 
 
 if __name__ == "__main__":

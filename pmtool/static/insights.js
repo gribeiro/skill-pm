@@ -241,7 +241,7 @@ function render() {
   if (!on && wasOn) hideTip();
   wasOn = on;
   if (!on) return;
-  document.title = "Insights · ServicePM";
+  document.title = "Insights · SkillPM";
   if (state.project !== ALL && key() !== dataKey && inflight !== key()) load();
   paint();
 }

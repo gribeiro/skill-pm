@@ -171,8 +171,8 @@ def cmd_migrate(ctx, args):
 
 def register(subparsers):
     p = cli.add_command(subparsers, "home", None,
-                        "where pm keeps its data, and moving it to the "
-                        "ServicePM home")
+                        "where pm keeps its data, and moving it out of "
+                        "~/.claude/pm")
     sub = p.add_subparsers(dest="home_command", metavar="COMMAND",
                            required=True)
     cli.add_command(sub, "status", cmd_status,
