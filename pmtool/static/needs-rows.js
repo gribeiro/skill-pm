@@ -6,7 +6,7 @@
 // it takes the row out of the list, and the answer shows under the list
 // ("Sent to the PM: Merge it ... Not read yet", Undo) until its reader
 // has read it. Also the empty and done lines.
-import { ALL, ago, el, state, when } from "/core.js";
+import { ALL, ago, el, errorText, state, when } from "/core.js";
 import { announce } from "/keys.js";
 import { askForm } from "/needs-ask.js";
 import { undoAnswer } from "/needs-ask-data.js";
@@ -149,7 +149,7 @@ function receipt(r, ctx) {
         ctx.afterUndo(r);
       }, function (x) {
         u.disabled = false;
-        announce("Couldn't take it back: " + ((x && x.message) || x));
+        announce(errorText("Couldn't take it back: ", x));
       });
     });
     li.append(u);

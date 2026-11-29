@@ -387,6 +387,8 @@ class TestUndo(Base):
         db.update_task(self.c, P, "blk", status="in_progress")
         e = self.post("/api/needs/%s/undo" % P, {"key": "task:blk"}, 400)
         self.assertIn("changed after you answered", e["error"])
+        # Moving the task acted on the answer: it no longer waits on the PM.
+        self.assertEqual([a["task"] for a in na.unread_for_pm(self.c, P)], [])
 
 
 class TestDeliveryToThePM(Base):

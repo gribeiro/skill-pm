@@ -89,7 +89,8 @@ task in review): `kept` in `GET /api/needs`.
   this?”: Merge it. Read the user's answers (pm task answers) and act on
   each" and `pm request wait` exits 0 with the same line, until the PM runs
   `pm task answers` (which prints them and logs `task_answer_read`; the
-  user running it marks nothing). Tested from the PM's side in
+  user running it marks nothing) or moves the task (its status or owner:
+  it acted on the answer; the board then shows it read). Tested from the PM's side in
   `TestDeliveryToThePM`: the PM's own `pm request wait --timeout 0` exit
   code and output, `pm status` and `pm next`'s first line.
 - **A squad's lead** (a question the lead asked, and the built-in ones on

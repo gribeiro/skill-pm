@@ -339,8 +339,8 @@ def _receipt(project, t, ans, now):
             "said": d.get("said", ""), "reader": d.get("reader"),
             "reader_label": asker_label(d.get("reader") or PM,
                                         d.get("squad")),
-            "read": ans["read"], "can_undo": not ans["acted"] and not
-            ans["read"], "keep": bool(d.get("keep"))}
+            "read": ans["read"] or ans["acted"], "can_undo": not ans["acted"]
+            and not ans["read"], "keep": bool(d.get("keep"))}
 
 
 def _lead_read(conn, project, d, marks):
@@ -730,8 +730,8 @@ def unread_for_pm(conn, project):
     for tid, es in evs.items():
         ans = replay(es)["answer"]
         t = tasks.get(tid)
-        if ans is None or t is None or ans["read"]:
-            continue
+        if ans is None or t is None or ans["read"] or ans["acted"]:
+            continue  # read, or the task moved since: it was acted on
         d = ans["data"]
         if d.get("reader") != PM:
             continue
