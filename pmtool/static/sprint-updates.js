@@ -58,7 +58,10 @@ function load() {
 export function firstLine(text) {
   var s = String(text || "").split(/\r?\n/).map(function (l) { return l.trim(); })
     .filter(Boolean)[0] || "";
-  return s.length > 140 ? s.slice(0, 139).trimEnd() + "…" : s;
+  if (s.length <= 140) return s;
+  // Ends at a word, as the line itself does (word-fit.js).
+  var cut = s.slice(0, 140), at = cut.lastIndexOf(" ");
+  return (at > 60 ? cut.slice(0, at) : cut.slice(0, 139)).replace(/[\s,;:.]+$/, "") + "…";
 }
 
 function badge(health) {

@@ -165,12 +165,14 @@ class TestHeaderPrefixInChrome(unittest.TestCase):
         b = self.b
         for touch in (False, True):
             with self.subTest(touch=touch):
-                b.size(1024, 900, touch=touch)
-                b.open("/?project=demo")
-                b.js(BIG_COUNTS)
+                b.size(1440, 900, touch=touch)
+                b.open("/squads?project=demo")
+                self.assertTrue(b.js("document.getElementById('nav-insights').getClientRects().length > 0"))
+                # A link far too wide for the row, before Insights, which fits.
                 b.js("""(() => { const nav = document.querySelector('header.top nav.views');
                   const a = document.createElement('a'); a.href = '#wide'; a.id = 'nav-wide';
                   a.dataset.navFit = ''; a.textContent = 'A very long plugin page name';
+                  a.style.minWidth = '900px';
                   nav.insertBefore(a, document.getElementById('nav-insights')); return 1; })()""")
                 b.js("import('/nav-room.js').then(m => m.fitNav())")
                 time.sleep(0.3)
@@ -182,10 +184,11 @@ class TestHeaderPrefixInChrome(unittest.TestCase):
                 self.assertFalse(shown["nav-insights"], links)
                 self.assertEqual(prefix_breaches(links), [])
                 self.assertEqual(b.js("document.documentElement.scrollWidth <= innerWidth"), True)
-                b.shot("fix-s18-header-wide-link-1024-%s" % ("touch" if touch else "mouse"))
+                b.shot("fix-s18-header-wide-link-1440-%s" % ("touch" if touch else "mouse"))
 
 
-LONG_UPDATE = "Transcripts need another pass; the model form is waiting on review."
+LONG_UPDATE = ("Transcripts need another pass; the model form is waiting on review, and the phone"
+               " layout waits for offline reading.")
 
 
 def strip_prepare(conn):
@@ -271,7 +274,9 @@ class TestWordsInChrome(unittest.TestCase):
                 b.open("/?project=demo")
                 b.wait("!!document.querySelector('#sprint-update-open .su-text')")
                 time.sleep(0.4)
-                self.assert_whole_words(b.js(ENDS % "#sprint-update-open .su-text"), LONG_UPDATE)
+                got = b.js(ENDS % "#sprint-update-open .su-text")
+                self.assert_whole_words(got, LONG_UPDATE)
+                self.assertNotEqual(got["text"], LONG_UPDATE)   # too long for one line: cut
                 self.assertIn(LONG_UPDATE, b.js("document.getElementById('sprint-update-open').getAttribute('aria-label')"))
         b.shot("fix-s18-update-line-1024")
 
@@ -298,7 +303,7 @@ class TestRequestsCommandInChrome(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         def prepare(conn):
-            from pmtool import requests as rq
+            from pmtool import requests_store as rq
             rq.add_request(conn, "demo", "Add a CSV export to the board")
         cls.b = Browser(cls, n_tasks=10, prepare=prepare)
 
