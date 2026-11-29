@@ -600,7 +600,11 @@ class TestRights(Seeded):
         tasks = sorted(t["slug"] for t in db.list_tasks(conn, P))
         kb = conn.execute("SELECT COUNT(*) FROM kb_entries").fetchone()[0]
         self.write()
-        run = self.settle()
+        # The fake analyst runs 15 pm commands one after another (a cold
+        # Python start each); under a full parallel check beside other
+        # agents that passed the usual 60 s. The wait is on the run ending
+        # (and its process); only its bound is longer.
+        run = self.settle(seconds=120)
         self.assertEqual(run["state"], "done", run)
         codes = self.codes()[-1]
         self.assertEqual(len(codes), 15)

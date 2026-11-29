@@ -1199,15 +1199,19 @@ def _deps_many(conn, tids):
     return out
 
 
-def _select_tasks(conn, where, args):
+def _select_tasks(conn, where, args, columns=None):
     """``SELECT * FROM tasks WHERE <where>`` as plain dicts, in
     :func:`list_tasks` order (priority as :data:`_PRIORITY_ORDER`, then
     created, then rowid). Sorted here rather than by SQLite, which copied
     every row (details included) into a temporary B-tree to sort it, and
-    built without ``sqlite3.Row``: half the time for a big project."""
+    built without ``sqlite3.Row``: half the time for a big project.
+    ``columns``: only these (they must include ``priority`` and
+    ``created``), for a caller that reads a few fields of many tasks
+    (``pm stats``)."""
     cur = conn.cursor()
     cur.row_factory = None
-    cur.execute("SELECT rowid, * FROM tasks"
+    cur.execute("SELECT rowid, %s FROM tasks"
+                % (", ".join(columns) if columns else "*")
                 + (" WHERE " + " AND ".join(where) if where else ""), args)
     cols = [c[0] for c in cur.description][1:]
     rows = cur.fetchall()
@@ -1933,6 +1937,7 @@ def add_sprint(conn, project, name, goal="", position=None, writer=None):
             (project, name, goal or "", int(position), ts, ts))
         _log(conn, project, "sprint_add", None,
              {"sprint": name, "goal": goal or "", "position": int(position)})
+        _sync_order(conn, project)
     return get_sprint(conn, project, name)
 
 
@@ -1972,15 +1977,29 @@ def start_sprint(conn, project, name):
         conn.execute("UPDATE sprints SET status = 'active', started = ?,"
                      " updated = ? WHERE id = ?", (ts, ts, s["id"]))
         _log(conn, project, "sprint_start", None, {"sprint": s["name"]})
+        _sync_order(conn, project)  # started out of order: it runs now
     return get_sprint(conn, project, s["name"])
 
 
-def _next_planned(conn, project, sprint):
-    planned = [s for s in list_sprints(conn, project)
-               if s["status"] == "planned" and s["id"] != sprint["id"]]
-    planned.sort(key=lambda s: (s["position"] <= sprint["position"],
-                                s["position"], s["id"]))
-    return planned[0] if planned else None
+def next_planned_sprint(conn, project, exclude=None):
+    """The next sprint to run: the first planned sprint in run order
+    (``position``, then id: :func:`list_sprints`), leaving out the sprint
+    named ``exclude``; None when there is none. The one rule for "the next
+    planned sprint" (sprint close's carry-over, QA's task, triage's snooze
+    until the next sprint, ``pm status``). The run order is the roadmap's
+    order of goals for the sprints planned from one, and can differ from
+    the sprints' names (docs/roadmap.md, section 15)."""
+    for s in list_sprints(conn, project):
+        if s["status"] == "planned" and s["name"] != exclude:
+            return s
+    return None
+
+
+def _sync_order(conn, project):
+    """Keep the roadmap's order and the sprints' run order one order
+    (:func:`pmtool.roadmap_order.sync`), inside the caller's write."""
+    from pmtool import roadmap_order  # it imports db
+    roadmap_order.sync(conn, project)
 
 
 def _sprint_task_events(conn, tids, since):
@@ -2137,7 +2156,8 @@ def close_sprint(conn, project, name, carry_to=None):
     """Close a sprint, move its unfinished tasks on, and return the retro.
 
     Unfinished tasks go to ``carry_to``; by default the next planned sprint
-    by position, else they become unscheduled. ``carry_to=""`` forces
+    in run order (:func:`next_planned_sprint`), else they become
+    unscheduled. ``carry_to=""`` forces
     unscheduled. The retro is stored on the sprint and returned::
 
         {done, carried, rework, blocked: [slugs], cycle_time_avg_s,
@@ -2147,7 +2167,7 @@ def close_sprint(conn, project, name, carry_to=None):
     if s["status"] == "closed":
         raise ValueError("sprint %r is already closed" % s["name"])
     if carry_to is None:
-        nxt = _next_planned(conn, project, s)
+        nxt = next_planned_sprint(conn, project, exclude=s["name"])
         target = nxt["name"] if nxt else None
     elif not str(carry_to).strip():
         target = None
@@ -2172,6 +2192,7 @@ def close_sprint(conn, project, name, carry_to=None):
                      " updated = ?, retro = ? WHERE id = ?",
                      (ts, ts, json.dumps(retro, sort_keys=True), s["id"]))
         _log(conn, project, "sprint_close", None, retro)
+        _sync_order(conn, project)
     return retro
 
 

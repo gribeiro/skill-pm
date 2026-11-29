@@ -124,7 +124,14 @@ class Watcher:
         self.failed_build = None
         self.attempts = 0       # hand-overs tried
 
-    def status(self):
+    def status(self, disk=None):
+        """The watcher's state for ``/api/build``. ``disk`` is the build the
+        caller just read: when it is the running build, nothing is pending
+        any more, so the state is cleared now rather than at the next tick
+        (a response never says "not stale" next to an old restart error)."""
+        if disk is not None and disk == self.srv.build:
+            self._set(candidate=None, waiting=None, restarting=False,
+                      error=None, failed_build=None)
         with self.lock:
             return {"self_restart": True, "restarting": self.restarting,
                     "waiting": self.waiting, "restart_error": self.error,

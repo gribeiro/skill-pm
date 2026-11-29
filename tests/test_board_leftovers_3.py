@@ -176,10 +176,54 @@ class Browser:
     def size(self, w, h):
         self.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
 
-    def open(self, path="/"):
-        self.cdp.call("Page.navigate", url=self.url.rstrip("/") + path)
-        time.sleep(0.2)
-        self.shots.wait_rendered(self.cdp)
+    def open(self, path="/", rendered=True):
+        # rendered=False: return once the page has loaded, for a test that
+        # then waits on its own conditions (wait_rendered's settling, three
+        # equal reads 0.15 s apart, is most of a 54-page sweep's time).
+        # No Runtime.evaluate until the new page has loaded: one sent while
+        # Chrome swaps the documents can go unanswered (the socket's 30 s
+        # TimeoutError in TestGalleryFontSwapInChrome and
+        # TestGalleryWordsInChrome under load). A fixed 0.2 s sleep used to
+        # stand in for the load; on a loaded machine wait_rendered's checks
+        # then ran mid-navigation. Wait for Page.navigate's reply, then for
+        # the new document's Page.loadEventFired (Page.enable is on; events
+        # come in order, so one after the reply is this navigation's).
+        # That wait is on the load itself, so it gets its own deadline: at a
+        # load average of 200 on a shared machine a page load took over the
+        # socket's 30 s.
+        import json
+        import socket
+        cdp = self.cdp
+        cdp.next_id += 1
+        mid = cdp.next_id
+        cdp.ws.send_text(json.dumps({"id": mid, "method": "Page.navigate",
+                                     "params": {"url": self.url.rstrip("/") + path}}))
+        replied = False
+        end = time.monotonic() + self.LOAD_S
+        was = cdp.ws.sock.gettimeout()
+        try:
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise AssertionError("%s did not load within %d s" % (path, self.LOAD_S))
+                cdp.ws.sock.settimeout(left)
+                try:
+                    msg = json.loads(cdp.ws.recv_text())
+                except socket.timeout:
+                    raise AssertionError("%s did not load within %d s" % (path, self.LOAD_S)) from None
+                if msg.get("id") == mid:
+                    err = msg.get("error") or msg.get("result", {}).get("errorText")
+                    if err:
+                        raise AssertionError("navigating to %s: %s" % (path, err))
+                    replied = True
+                elif replied and msg.get("method") == "Page.loadEventFired":
+                    break
+        finally:
+            cdp.ws.sock.settimeout(was)
+        if rendered:
+            self.shots.wait_rendered(cdp)
+
+    LOAD_S = 90
 
     def js(self, expr):
         return self.cdp.evaluate(expr)

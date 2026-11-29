@@ -277,6 +277,10 @@ menus), `--dur-slow` 240 ms (sheet and dialog entry); `--ease-out`
 for things that move and return. `--t` is kept as an alias of `--dur-fast`.
 Under `prefers-reduced-motion: reduce` every duration is 0 and animations
 are off.
+The one longer motion is the header mark's (`895-logo-draw.css`,
+`--dur-draw` 600 ms): on hover (only where there is a real hover) or
+keyboard focus the S draws itself and the dot drops in, once, from
+keyframes alone, so at rest and on leaving the mark is the still one.
 
 ### Base rules that new features inherit
 

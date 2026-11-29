@@ -896,8 +896,17 @@ def cmd_sprint_list(ctx, args):
                    if not t["sprint"]]
     if unscheduled:
         lines.append("Unscheduled: " + ", ".join(unscheduled))
+    # The list is the run order (docs/roadmap.md, section 15): say so when
+    # it isn't the sprints' numbers.
+    from pmtool import roadmap_order
+    note = roadmap_order.out_of_number_text(rows)
+    if note:
+        lines.append(note)
+    nxt = db.next_planned_sprint(ctx.conn, ctx.project)
     return ({"project": ctx.project, "sprints": rows,
-             "unscheduled": unscheduled}, "\n".join(lines) or "no sprints")
+             "unscheduled": unscheduled,
+             "next_sprint": nxt["name"] if nxt else None,
+             "run_order_note": note}, "\n".join(lines) or "no sprints")
 
 
 def cmd_sprint_start(ctx, args):
@@ -1112,7 +1121,10 @@ def _status_data_tx(ctx, args):
         n_arch = sum(1 for t in arch if name is None or t["sprint"] == name)
     columns = {s: [t for t in tasks if t["status"] == s] for s in STATUS_ORDER}
     counts = {s: len(columns[s]) for s in STATUS_ORDER}
-    active = db.active_sprint(ctx.conn, ctx.project) if exists else None
+    # One read for the active sprint and the next one (pm status's
+    # statement budget, tests/test_batch_reads.py); active_sprint's rule.
+    sprints = db.list_sprints(ctx.conn, ctx.project) if exists else []
+    active = next((s for s in sprints if s["status"] == "active"), None)
     # A lane view: Done lists every done task (as the board's Done lane),
     # and `duplicates` says how many of them are done duplicates, which the
     # other counts leave out (db.done_duplicate).
@@ -1128,7 +1140,8 @@ def _status_data_tx(ctx, args):
             "triage": {"new": triage.new_count(ctx.conn, ctx.project)},
             "archived": n_arch,
             "sprint": _sprint_brief(sprint),
-            "active_sprint": _sprint_brief(active)}
+            "active_sprint": _sprint_brief(active),
+            "_sprints": sprints}
 
 
 # The shared rule (db.needs_you / db.is_escalation) under the old names.
@@ -1261,6 +1274,7 @@ def cmd_status(ctx, args):
     if getattr(args, "all", False):
         return _cmd_status_all(ctx, args)
     data = _status_data(ctx, args)
+    sprints = data.pop("_sprints")
     _add_requests_waiting(ctx, data, data["exists"])
     from pmtool import ref_fence
     user = ref_fence.for_user()  # an agent reads others' text quoted
@@ -1273,6 +1287,14 @@ def cmd_status(ctx, args):
     elif active is not None:
         lines.append("All sprints (active: %s)" % _fmt_sprint_head(
             active, user=user))
+    if data["exists"]:  # the next sprint in run order (docs/roadmap.md 15)
+        from pmtool import roadmap_order
+        nxt, note = roadmap_order.next_sprint_note(
+            ctx.conn, ctx.project, lambda n: ref_fence.ident(n, user=user),
+            sprints=sprints)
+        data["next_sprint"] = _sprint_brief(nxt)
+        if note:
+            lines.append(note)
     lines.append(head)
     if not data["exists"]:
         lines.append("(project not in the DB yet)")
@@ -1483,6 +1505,12 @@ def cmd_orient(ctx, args):
             name, data["project"]["open_total"],
             ", ".join("%s %d" % (k, v) for k, v in open_counts.items())))
         lines.append(qa.fmt_settings(data["project"]["qa"]))
+        from pmtool import roadmap_order
+        nxt, note = roadmap_order.next_sprint_note(
+            ctx.conn, name, lambda n: ref_fence.ident(n, user=user))
+        data["project"]["next_sprint"] = nxt["name"] if nxt else None
+        if note:
+            lines.append(note)
         if data["project"]["requests_waiting"]["count"]:
             lines.append(_fmt_requests_waiting(
                 data["project"]["requests_waiting"]))

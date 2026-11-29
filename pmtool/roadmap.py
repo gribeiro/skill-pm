@@ -573,7 +573,7 @@ def _log_item(conn, project, action, item, by, extra=None):
     data = {"action": action, "item": item["id"], "title": item["title"],
             "state": item["state"], "by": by}
     data.update(extra or {})
-    db._log(conn, project, "roadmap_item", None, data)
+    return db._log(conn, project, "roadmap_item", None, data)
 
 
 def _at(at, n):
@@ -677,32 +677,15 @@ def update_item(conn, project, iid, by=YOU, writer=None, **fields):
 
 
 @db.atomic
-def move_item(conn, project, iid, to=None, by_step=None, by=YOU):
-    """Move an item (not removed) to position ``to`` (clamped) or
-    ``by_step`` places (-1 up, 1 down). Returns it."""
-    _by(by, "move")
-    item = get_item(conn, project, iid)
-    if item["state"] == "removed":
-        raise _state_error(item, "move")
-    if (to is None) == (by_step is None):
-        raise ValueError("give one of to (a position) or by (-1 or 1)")
-    for v in (to, by_step):
-        if v is not None and (isinstance(v, bool) or not isinstance(v, int)):
-            raise ValueError("to and by must be whole numbers")
-    ids = _active_ids(conn, project)
-    old = ids.index(item["id"]) + 1
-    new = to if to is not None else old + by_step
-    new = max(1, min(new, len(ids)))
-    if new == old:
-        return item
-    ids.remove(item["id"])
-    ids.insert(new - 1, item["id"])
-    ts = db.now()
-    _ensure(conn, project, ts)
-    _renumber(conn, ids, ts)
-    item = get_item(conn, project, item["id"])
-    _log_item(conn, project, "move", item, by, {"from": old, "to": new})
-    return item
+def move_item(conn, project, iid, to=None, by_step=None, by=YOU, **where):
+    """Move a goal that has not started to position ``to`` (clamped),
+    ``by_step`` places (-1 up, 1 down), or ``top=True``,
+    ``before=ID``, ``after=ID``; a planned goal's sprint moves with it
+    (:func:`pmtool.roadmap_order.move`, docs/roadmap.md section 15).
+    Returns the item."""
+    from pmtool import roadmap_order
+    return roadmap_order.move(conn, project, iid, to=to, by_step=by_step,
+                              by=by, **where)["item"]
 
 
 def _set_state(conn, project, item, state, action, by, extra=None,
@@ -824,9 +807,13 @@ def mark_planned(conn, project, iid, sprint, by=PM):
     if s["status"] == "closed":
         raise ValueError("sprint %r is closed: plan the goal into an open "
                          "sprint" % s["name"])
-    return _set_state(conn, project, item, "planned", "planned", by,
-                      {"sprint": s["name"]}, sprint=s["name"],
-                      planned_at=db.now())
+    _set_state(conn, project, item, "planned", "planned", by,
+               {"sprint": s["name"]}, sprint=s["name"], planned_at=db.now())
+    # Its sprint now runs in the goal's roadmap place (or, planned into a
+    # sprint that started, the goal moves to that sprint's place).
+    from pmtool import roadmap_order
+    roadmap_order.sync(conn, project)
+    return get_item(conn, project, item["id"])
 
 
 @db.atomic
@@ -880,6 +867,9 @@ def unplan_sprint(conn, project, sprint, by=PM):
         "SELECT * FROM roadmap_items WHERE project = ? AND state ="
         " 'planned' AND sprint = ? ORDER BY position, id",
         (project, sprint)).fetchall()
-    return [_set_state(conn, project, _item(conn, r), "approved", "unplan",
-                       by, {"sprint": sprint}, sprint=None, planned_at=None)
-            for r in rows]
+    out = [_set_state(conn, project, _item(conn, r), "approved", "unplan",
+                      by, {"sprint": sprint}, sprint=None, planned_at=None)
+           for r in rows]
+    from pmtool import roadmap_order
+    roadmap_order.sync(conn, project)
+    return out

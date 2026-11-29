@@ -20,14 +20,18 @@ missing it says so, with the command that adds the page by hand
 (``pm kb spike SLUG --from FILE``, :func:`cmd_spike`, also the backfill).
 
 **The page.** Kind ``page``, tag ``spike``, linked to the task, slug the
-task's slug (or the spike page already linked to it), title the task's
-title, summary the decision paragraph, body the whole write-up (up to
+page holding this task's write-up (:func:`owner`: each save records its
+task in its event; a link to a task is related reading and never makes a
+page its result), else the task's slug, title the task's title, summary the decision paragraph, body the whole write-up (up to
 ``kb.MAX_PAGE_BODY``) and a closing ``Source:`` line with the file and
 commit. Provenance: author ``pm`` (``you`` at a terminal), the task, its
 last run, the commit. A second finish edits the page (``kb_history`` keeps
 the old text) and writes nothing when nothing changed; a page the user
 removed is left alone, and one deleted for good is not added again
-without ``--force``. The file's text is masked when read, as git data is
+without ``--force``. An existing entry that isn't this task's page (not
+a page, not a spike page, another task's write-up: :func:`conflict`) is
+never overwritten: refused with the command to save a new page, unless
+``--replace`` (pages only). The file's text is masked when read, as git data is
 (``text_mask.mask_text``). Standard library only.
 """
 
@@ -199,29 +203,114 @@ def read_file(path):
 
 # ---------------------------------------------------------------- the page
 
-def _rows_for(conn, project, task_slug):
+# Whose write-up a page holds is data, not a link: every save writes its
+# task into the page's kb_add/kb_edit event (``spike``). A link from a task
+# to a page is related reading (a brief, the request assistant) and never
+# makes the page that task's result (kb-spike-overwrites-linked-page).
+OWNER_KEY = "spike"
+
+
+def _entry_events(conn, project, slug):
+    """The entry's add, edit and purge events, newest first."""
     return conn.execute(
-        "SELECT e.slug FROM kb_entries e JOIN kb_links l ON l.entry_id = e.id"
-        " WHERE e.project = ? AND l.task = ? ORDER BY e.id",
-        (project, task_slug)).fetchall()
+        "SELECT kind, data FROM events WHERE project = ? AND kind IN"
+        " ('kb_add', 'kb_edit', 'kb_purge') AND json_valid(data) AND"
+        " json_extract(data, '$.entry') = ? ORDER BY id DESC",
+        (project, slug)).fetchall()
+
+
+def owner(conn, project, slug):
+    """The spike task whose write-up the page ``slug`` holds: the task of
+    the last :func:`save` to it (its ``spike`` event data), else (a page
+    saved before that was recorded) the task its creator named. None when
+    neither says (a page added by hand, or not a spike's)."""
+    for kind, data in _entry_events(conn, project, slug):
+        d = json.loads(data)
+        if d.get(OWNER_KEY):
+            return d[OWNER_KEY]
+        # Created, deleted, or its body rewritten by something other than
+        # a save (a restore by hand): the last save no longer speaks.
+        if kind in ("kb_add", "kb_purge") or "body" in (d.get("fields")
+                                                        or ()):
+            break
+    row = conn.execute(
+        "SELECT h.task FROM kb_history h JOIN kb_entries e ON e.id ="
+        " h.entry_id WHERE e.project = ? AND e.slug = ? AND h.action ="
+        " 'add' ORDER BY h.id LIMIT 1", (project, slug)).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def _owned(conn, project, task_slug):
+    """Slugs of the pages holding spike ``task_slug``'s write-up (newest
+    save first)."""
+    seen = []
+    for (s,) in conn.execute(
+            "SELECT json_extract(data, '$.entry') FROM events WHERE project"
+            " = ? AND kind IN ('kb_add', 'kb_edit') AND json_valid(data) AND"
+            " json_extract(data, '$.%s') = ? ORDER BY id DESC" % OWNER_KEY,
+            (project, task_slug)).fetchall() + conn.execute(
+            "SELECT e.slug FROM kb_entries e JOIN kb_history h ON h.entry_id"
+            " = e.id WHERE e.project = ? AND h.action = 'add' AND h.task = ?"
+            " ORDER BY e.id DESC", (project, task_slug)).fetchall():
+        if s and s not in seen:
+            seen.append(s)
+    out = []
+    for s in seen:
+        try:
+            e = kb.get_entry(conn, project, s)
+        except KeyError:
+            continue
+        if e["kind"] == "page" and TAG in e["tags"] and \
+                owner(conn, project, s) == task_slug:
+            out.append(s)
+    return out
 
 
 def find_page(conn, project, task_slug, entry=None):
-    """The spike's page (removed ones too): ``entry`` when given, else a
-    page tagged ``spike`` linked to the task, else the entry whose slug is
-    the task's. ``(slug, entry or None)``."""
+    """The spike's page (removed ones too): ``entry`` when given, else the
+    page holding this task's write-up (:func:`owner`), else the entry whose
+    slug is the task's. A page merely linked to the task is never it.
+    ``(slug, entry or None)``."""
     if entry:
         slug = db._clean_slug(entry)
     else:
-        for (s,) in _rows_for(conn, project, task_slug):
-            e = kb.get_entry(conn, project, s)
-            if e["kind"] == "page" and TAG in e["tags"]:
-                return s, e
-        slug = task_slug
+        owned = _owned(conn, project, task_slug)
+        slug = owned[0] if owned else task_slug
     try:
         return slug, kb.get_entry(conn, project, slug)
     except KeyError:
         return slug, None
+
+
+def conflict(conn, project, task_slug, eslug, e):
+    """Why spike ``task_slug``'s write-up must not go to the existing entry
+    ``e`` (slug ``eslug``), or None when it is this task's page: one that
+    holds its write-up, or a spike page with the task's slug that no
+    other task's save wrote. ``(reason, other_task)``."""
+    if e["kind"] != "page":
+        return "is a %s, not a page" % e["kind"], None
+    own = owner(conn, project, eslug)
+    if own == task_slug:
+        return None
+    if own:
+        return "holds spike %s's write-up" % own, own
+    if TAG not in e["tags"]:
+        return "is not a spike page", None
+    if eslug != task_slug:
+        return ("is a spike page that no save of %s wrote" % task_slug,
+                None)
+    return None
+
+
+def new_slug(conn, project, task_slug):
+    """A free slug for the task's own page: ``SLUG-result`` (then
+    ``SLUG-result-2`` ...)."""
+    base = "%s-result" % task_slug
+    cand, n = base, 2
+    while conn.execute("SELECT 1 FROM kb_entries WHERE project = ? AND slug"
+                       " = ?", (project, cand)).fetchone():
+        cand, n = "%s-%d" % (base, n), n + 1
+    return cand
 
 
 def _purged(conn, project, slug):
@@ -266,14 +355,17 @@ def hand_command(task_slug, path=None, project=None):
 
 def save(conn, project, task, text, path, sha, decision_text=None,
          entry=None, writer=None, author=None, run=None, dry_run=False,
-         force=False):
+         force=False, replace=False):
     """Create or update the spike's page from write-up ``text`` (read from
     ``path`` at commit ``sha``). Returns ``{task, entry, action, path,
     commit, title, summary, chars, changed, warn, text}``: ``action`` is
-    ``add``, ``update``, ``unchanged`` or ``skipped`` (``warn`` True and
+    ``add``, ``update``, ``unchanged``, ``skipped`` (``warn`` True and
     ``text`` says why: no decision line, too long, the page was removed or
-    deleted for good, the slug belongs to another entry). ``dry_run``
-    writes nothing and says what it would do."""
+    deleted for good) or ``refused``: the target exists and isn't this
+    task's page (:func:`conflict`; ``reason`` and ``suggest``, the command
+    that saves it as a new page). ``replace`` overwrites such a page
+    anyway (never an entry that isn't a page); ``replaced`` then says what
+    it held. ``dry_run`` writes nothing and says what it would do."""
     slug = task["slug"]
     writer = text_mask.check_writer(writer or text_mask.cli_writer())
     if author is None:
@@ -291,6 +383,23 @@ def save(conn, project, task, text, path, sha, decision_text=None,
             slug, msg)
         return out
 
+    eslug, e = find_page(conn, project, slug, entry)
+    why = conflict(conn, project, slug, eslug, e) \
+        if e is not None and not e["removed"] else None
+    if why and (not replace or e["kind"] != "page"):
+        out["entry"] = eslug
+        out["action"] = "refused"
+        out["reason"] = why[0]
+        out["suggest"] = "pm kb spike %s --entry %s" % (
+            slug, new_slug(conn, project, slug))
+        out["text"] = (
+            "knowledge base: spike %s's write-up was not saved: the entry %s "
+            "%s, and a spike's write-up never overwrites another page. Save "
+            "it as a new page: `%s`%s" % (
+                slug, eslug, why[0], out["suggest"],
+                " (or replace it: add --replace)" if e["kind"] == "page"
+                else ""))
+        return out
     if not text.strip():
         return skip("%s is empty. Add it by hand: %s"
                     % (path, hand_command(slug, path)))
@@ -298,11 +407,9 @@ def save(conn, project, task, text, path, sha, decision_text=None,
         # No Decision: line, but the page exists (saved by hand with
         # --decision): keep its decision and update the rest, so the
         # backfill can be rerun without a warning for it.
-        _, have = find_page(conn, project, slug, entry)
-        if have is not None and not have["removed"] and \
-                have["kind"] == "page" and have["summary"] and \
-                (TAG in have["tags"] or slug in have["tasks"]):
-            summary = have["summary"]
+        if e is not None and not e["removed"] and not why and \
+                e["summary"]:
+            summary = e["summary"]
     if not summary:
         return skip("%s has no 'Decision:' line (the answer in one "
                     "paragraph). Add one to the doc, or add the page by "
@@ -319,7 +426,6 @@ def save(conn, project, task, text, path, sha, decision_text=None,
     if len(title) > kb.MAX_TITLE:
         title = title[:kb.MAX_TITLE - 1].rstrip() + "…"
     out["title"] = title
-    eslug, e = find_page(conn, project, slug, entry)
     out["entry"] = eslug
     if e is not None and e["removed"]:
         out["text"] = ("knowledge base: the page %s of spike %s was removed "
@@ -327,11 +433,8 @@ def save(conn, project, task, text, path, sha, decision_text=None,
                        "restore %s`, then run `pm kb spike %s`"
                        % (eslug, slug, e["removed"], eslug, slug))
         return out
-    if e is not None and (e["kind"] != "page" or (
-            TAG not in e["tags"] and slug not in e["tasks"])):
-        return skip("the entry %s already exists and isn't this spike's "
-                    "page. Pick another slug: `pm kb spike %s --entry "
-                    "%s-result`" % (eslug, slug, slug))
+    if why:
+        out["replaced"] = {"reason": why[0], "task": why[1]}
     if e is None and not force:
         gone = _purged(conn, project, eslug)
         if gone:
@@ -358,9 +461,13 @@ def save(conn, project, task, text, path, sha, decision_text=None,
                                              else "unchanged")
     out["warn"] = False
     where = "%s%s" % (path, " at %s" % sha[:7] if sha else "")
+    gone_hint = ("; the old text is in `pm kb show %s --history`: put it "
+                 "back with `pm kb edit %s --title ... --summary ... --body "
+                 "@FILE`" % (eslug, eslug))
     if dry_run:
-        verb = {"add": "would add", "update": "would update",
-                "unchanged": "would leave unchanged"}[out["action"]]
+        verb = {"add": "would add", "update": "would %s" % (
+            "replace" if why else "update"),
+            "unchanged": "would leave unchanged"}[out["action"]]
         out["text"] = ("knowledge base: %s page %s for spike %s from %s "
                        "(%d characters%s): %s" % (
                            verb, eslug, slug, where, len(body),
@@ -377,10 +484,11 @@ def save(conn, project, task, text, path, sha, decision_text=None,
         run = rs[-1]["run"] if rs else None
     prov = kb.provenance(conn, project, writer=writer, author=author,
                          task=slug, run=run, commit=sha)
+    mark = {OWNER_KEY: slug}
     if e is None:
         kb.add_entry(conn, project, eslug, title, kind="page",
                      summary=summary, body=body, tags=[TAG], tasks=[slug],
-                     writer=writer, prov=prov)
+                     writer=writer, prov=prov, event=mark)
         out["text"] = ("knowledge base: saved spike %s's write-up (%s) as "
                        "page %s: pm kb show %s" % (slug, where, eslug, eslug))
     else:
@@ -388,14 +496,20 @@ def save(conn, project, task, text, path, sha, decision_text=None,
                       title=title if "title" in changed else None,
                       summary=summary if "summary" in changed else None,
                       body=body if "body" in changed else None,
-                      add_tags=[TAG], writer=writer, prov=prov)
+                      add_tags=[TAG], writer=writer, prov=prov, event=mark)
         if slug not in e["tasks"]:
             kb.link_task(conn, project, eslug, slug, writer=writer,
                          prov=prov)
-        out["text"] = ("knowledge base: updated page %s from spike %s's "
-                       "write-up (%s; changed %s; the old text is in `pm kb "
-                       "show %s --history`)" % (eslug, slug, where,
-                                                ", ".join(changed), eslug))
+        if why:
+            out["text"] = ("knowledge base: replaced page %s (it %s) with "
+                           "spike %s's write-up (%s; changed %s)%s" % (
+                               eslug, why[0], slug, where,
+                               ", ".join(changed) or "nothing", gone_hint))
+        else:
+            out["text"] = ("knowledge base: updated page %s from spike %s's "
+                           "write-up (%s; changed %s; the old text is in `pm "
+                           "kb show %s --history`)" % (
+                               eslug, slug, where, ", ".join(changed), eslug))
     return out
 
 
@@ -526,14 +640,16 @@ def move_revs(ctx, task):
 
 def cmd_spike(ctx, args):
     """``pm kb spike [SLUG] [--from FILE] [--decision TEXT] [--entry E]
-    [--all] [--dry-run] [--force]``."""
+    [--replace] [--all] [--dry-run] [--force]``."""
     from pmtool import cli, kb_cli
     kb_cli._require_on(ctx)
     ctx.require_project()
     if bool(args.slug) == bool(args.all):
         raise ValueError("pass a spike task's slug or --all (not both)")
-    if args.all and (args.from_file or args.decision or args.entry):
-        raise ValueError("--from, --decision and --entry go with one SLUG")
+    if args.all and (args.from_file or args.decision or args.entry or
+                     args.replace):
+        raise ValueError("--from, --decision, --entry and --replace go with "
+                         "one SLUG")
     if args.author:
         from pmtool import kb_review
         kb_review.check(ctx.conn, ctx.project, args.author)
@@ -590,7 +706,16 @@ def cmd_spike(ctx, args):
         results.append(save(ctx.conn, ctx.project, t, text, path, sha,
                             decision_text=decision_text, entry=args.entry,
                             writer=kb_cli._writer(args), author=args.author,
-                            dry_run=args.dry_run, force=args.force))
+                            dry_run=args.dry_run, force=args.force,
+                            replace=args.replace))
+        r = results[-1]
+        if r["action"] == "refused" and not args.all:
+            # By hand, a refusal is an error (pm merge only warns).
+            msg = r["text"][len("knowledge base: "):]
+            if args.from_file:
+                msg = msg.replace("`%s`" % r["suggest"], "`%s --from %s`" % (
+                    r["suggest"], args.from_file))
+            raise ValueError(msg)
     data = {"project": ctx.project, "dry_run": bool(args.dry_run),
             "results": results}
     if not results:
@@ -618,8 +743,13 @@ def register(sub):
                    help="the decision in one paragraph, when the doc has no "
                         "'Decision:' line (@PATH reads a file)")
     s.add_argument("--entry", metavar="SLUG",
-                   help="the page's slug (default: the spike page linked to "
-                        "the task, else the task's slug)")
+                   help="the page's slug (default: the page holding this "
+                        "task's write-up, else the task's slug; a page "
+                        "linked to the task is never the default)")
+    s.add_argument("--replace", action="store_true",
+                   help="overwrite the page although it holds another "
+                        "task's write-up or isn't a spike page (its old "
+                        "text stays in its history)")
     s.add_argument("--all", action="store_true",
                    help="every finished spike task (label spike, done)")
     s.add_argument("--dry-run", action="store_true",
