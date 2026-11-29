@@ -20,14 +20,18 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   and that are in no sprint (filed for the user, not planned in yet).
   Ones already planned into a sprint are started in turn (``pm next``),
   so they don't count: they would keep the PM's wait returning at once.
-* ``roadmap_to_plan``: the hook for approved roadmap goals the PM has not
-  picked up (``roadmap-handoff`` fills :func:`_roadmap_to_plan`; it is
-  empty until then).
+* ``roadmap_to_plan``: approved roadmap goals waiting on the PM
+  (:func:`pmtool.roadmap_handoff.unacknowledged`): ``{id, title,
+  position, approved_at, pm_waiting, pm_ack}``. ``pm roadmap ack ID`` (or
+  ``pm roadmap planned``) clears one for
+  :data:`pmtool.roadmap.ACK_FRESH_MINUTES`; the user approving it again,
+  editing it or deleting its sprint makes it count again at once
+  (docs/roadmap.md, section 14).
 
 Each kind is one entry of :data:`KINDS`: add a kind by adding a function
 there, nothing else changes. Acknowledged goals still to plan are not in
-it: the PM said when it will plan them (``goals_to_plan`` in ``pm status``
-keeps them in view).
+it: the PM said when it will plan them (``goals_to_plan`` and
+``roadmap_to_plan`` in ``pm status`` keep them in view).
 
 :func:`decorate` adds ``needs_pm`` to the output of the commands the PM
 runs between its steps (:data:`COMMANDS`: ``pm status``, ``pm next``,
@@ -81,13 +85,27 @@ def _from_user(conn, project, hint, data):
 
 
 def _roadmap_to_plan(conn, project, hint, data):
-    """Approved roadmap goals the PM has not picked up: filled in by the
-    roadmap-handoff task (``roadmap_to_plan`` in ``pm status``). Must stay
-    cheap and must empty once the PM acknowledges a goal, or ``pm request
+    """Approved roadmap goals waiting on the PM: not acknowledged (``pm
+    roadmap ack``), or acknowledged more than
+    :data:`pmtool.roadmap.ACK_FRESH_MINUTES` ago and still not planned,
+    read from the database by every caller (``pm status`` passes its own
+    ``roadmap_to_plan``, read in the same command). One statement when no
+    goal is approved. A freshly acknowledged goal drops out, or ``pm request
     wait`` would return at once until it is planned."""
+    from pmtool import roadmap_handoff
     if data and isinstance(data.get("roadmap_to_plan"), list):
-        return data["roadmap_to_plan"]
-    return []
+        # pm status read it from the database a moment ago, in this same
+        # command (roadmap_handoff.to_plan, with pm_waiting).
+        items = data["roadmap_to_plan"]
+    elif conn.execute("SELECT 1 FROM roadmap_items WHERE project = ? AND"
+                      " state = 'approved' LIMIT 1",
+                      (project,)).fetchone() is None:
+        return []  # the usual case: one statement
+    else:
+        items = request_waiting.roadmap_to_plan(conn, project)
+    return [{k: g.get(k) for k in ("id", "title", "position", "approved_at",
+                                   "pm_waiting", "pm_ack")}
+            for g in roadmap_handoff.unacknowledged(items)]
 
 
 # (key, function(conn, project, hint, data) -> list), in report order.
@@ -115,7 +133,14 @@ def summary_line(n):
     to do now. Empty when nothing waits."""
     if not n or not n.get("count"):
         return ""
-    bits = []
+    bits, todo = [], []
+    if n.get("requests"):
+        todo.append("reply or ack each request now (pm request reply|ack ID)")
+    if n.get("from_user"):
+        todo.append("plan each task into a sprint")
+    if n.get("roadmap_to_plan"):
+        todo.append("ack each roadmap goal now (pm roadmap ack ID --note "
+                    "\"when you'll plan it\")")
     for r in n.get("requests", []):
         what = "goal to plan: %s" % r["goal"] if r.get("goal") \
             else r["reason"]
@@ -125,12 +150,12 @@ def summary_line(n):
         bits.append("task %s filed for the user, in no sprint" % t["slug"])
     for g in n.get("roadmap_to_plan", []):
         title = g.get("title") if isinstance(g, dict) else None
-        bits.append("roadmap goal %s to plan" % (
+        bits.append("roadmap goal %s approved by the user, to plan" % (
             "#%s %s" % (g.get("id"), title) if title else "#%s" % (
                 g.get("id") if isinstance(g, dict) else g)))
-    return ("Waiting on the PM, handle first: %s. Reply or ack each request "
-            "now (pm request reply|ack ID), then go on."
-            % "; ".join(bits))
+    todo = "; ".join(todo) or "handle each"
+    return ("Waiting on the PM, handle first: %s. %s, then go on."
+            % ("; ".join(bits), todo[0].upper() + todo[1:]))
 
 
 def for_pm(conn, project, environ=None):

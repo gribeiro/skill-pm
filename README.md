@@ -65,6 +65,21 @@ pm serve --ensure    # start the board (or find the running one) and print its a
 
 When the goal is done, or nothing is ready, the PM gives a final report. Run `/pm` again later to carry on.
 
+## Plan future sprints
+
+The board's Roadmap (`/roadmap`, or `G` then `R`) is where you plan the next few sprints with an AI product owner. Use **Ask the PM** for one thing you want now ("add a CSV export"); use the Roadmap for where the project should go over the next months ("offline, then phones, then teams"). The product owner only proposes: nothing becomes a sprint until you approve it, and the PM plans only what you approved.
+
+![The Roadmap view: the vision, the future sprints in order (planned, waiting for the PM, proposed) and the dialogue with the product owner](docs/design/shots/roadmap/roadmap-desk-light.png)
+
+1. **Write the vision:** a few sentences on where the project should be in a few months, in your own words.
+2. **Click Plan future sprints:** the product owner reads the vision and the project, and proposes a goal for each future sprint, each with why (from your vision, or its own suggestion). It may ask you a few multiple-choice questions first.
+3. **Talk it over:** write to it in the dialogue ("phones can wait"); it answers and changes its proposal.
+4. **Edit, reorder and remove** the goals until the order is the one you want; add your own with "+ Add a goal".
+5. **Approve** the goals you want planned, one by one or with Approve all. They move to "Waiting for the PM to plan"; the rest stay proposed.
+6. **The PM plans them:** it says it has seen each one (its note shows on the goal), then makes each one a sprint with its tasks, in your order. Planned sprints appear at the top of the line, with "Open sprint".
+
+The same works from a terminal: `pm roadmap vision`, `pm roadmap propose`, `pm roadmap approve` ([Roadmap](README_AGENTS.md#roadmap-plan-future-sprints)).
+
 ## One install, several hosts
 
 You can use ServicePM from Claude Code, Codex and Antigravity on the same machine, even on the same project at the same time. They share one install and one database, and nothing runs in the background.
