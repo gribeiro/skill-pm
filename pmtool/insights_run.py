@@ -285,8 +285,11 @@ def _kb_text(conn, project):
 
 
 def _ts(iso):
+    """Seconds since the epoch of a UTC ISO time (0 when unreadable)."""
+    import calendar
     try:
-        return time.mktime(time.strptime(str(iso)[:19], "%Y-%m-%dT%H:%M:%S"))
+        return float(calendar.timegm(time.strptime(str(iso)[:19],
+                                                   "%Y-%m-%dT%H:%M:%S")))
     except (TypeError, ValueError):
         return 0.0
 

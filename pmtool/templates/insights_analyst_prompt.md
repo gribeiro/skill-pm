@@ -97,9 +97,13 @@ Every `pm` command takes `-p {{PROJECT}}`; run one command per Bash call.
   QA reports (`docs/qa/`), docs, code, tests.
 - `pm -p {{PROJECT}} insights say "TEXT"`: what you are doing, shown on
   the page while you run. Say it at each step, with these words:
-  `Reading the findings`, `Reading the sprint figures`, `Reading the
-  knowledge base`, `Reading QA reports, 2 of 7`, `Reading the code`,
-  `Checking insight 2` (before each add), `Finishing`.
+  - `Reading the findings`
+  - `Reading the sprint figures`
+  - `Reading the knowledge base`
+  - `Reading QA reports, 2 of 7` (your numbers)
+  - `Reading the code`
+  - `Checking insight 2` (before each add)
+  - `Finishing`
 - `pm -p {{PROJECT}} insights add --data 'JSON'`: one insight (below).
 - `pm -p {{PROJECT}} insights done`: you finished. Always end with it.
 - `pm -p {{PROJECT}} insights fail "REASON"`: only if you cannot finish
@@ -289,7 +293,7 @@ and each is cited.
 
 Pass the insight on one line in single quotes with `--data` (heredocs,
 pipes and files are refused). Inside the JSON write an apostrophe as
-`'`:
+`\u0027`:
 
     pm -p {{PROJECT}} insights add --data '{"key": "...", "rank": 1, "headline": "...", "facts": "...", "receipts": [...]}'
 
