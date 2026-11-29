@@ -211,11 +211,16 @@ API"), and at the top of `pmtool/static/plugins.js`. In short:
 | `board.cardChip(fn)` | `fn(task)` returns `null`, a text or `{text, title, className?, label?, row?}`; applied on each board render |
 | `board.detailSection(spec)` | `{title, render(box, task)}`: a section of the task sheet |
 | `board.sprintStrip(fn)` | `fn(sprint, inSquad)` after each render of the sprint strip |
-| `board.onRender(fn)`, `board.refresh()` | `fn()` after each board render / re-apply the card chips now |
+| `board.onRender(fn)`, `board.refresh()` | `fn()` after each board render (one added after the board rendered, as from `mount`, also runs once at once for the board already drawn) / re-apply the card chips now |
 | `board.settingsSection(spec)` | `{title, build(box), render?(box)}` under Settings > Plugins |
 | `board.page(spec)` | `{path, title, render(box)}`: a page of its own at one of `provides.pages` (see [Pages and header links](#pages-and-header-links)) |
 | `board.navLink(spec)` | `{title, href}`: a link in the header's views; from 1024 px the header makes room for it on every view |
 | `board.name`, `board.el`, `board.enc`, `board.state`, `board.findTask` | the plugin's name and the board's DOM and state helpers |
+
+An `onRender` hook runs on every page, but a panel it puts in `main .wrap`
+shows on board views only: the other pages (Squads, Inbox, Triage,
+Insights, Roadmap, Settings, plugin pages) hide every child of `main .wrap`
+but their own section.
 
 Every registration returns an `off()` function, and all of them are
 removed when the plugin is disabled or fails, so `mount` doesn't need to
