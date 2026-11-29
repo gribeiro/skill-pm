@@ -236,13 +236,14 @@ class BoardServer(http.server.ThreadingHTTPServer):
     def writes_in_flight(self):
         return self._busy[1]
 
-    def restart_status(self):
-        """What ``/api/build`` says about restarting by itself."""
+    def restart_status(self, disk=None):
+        """What ``/api/build`` says about restarting by itself; ``disk`` is
+        the build on disk the caller just read (see ``Watcher.status``)."""
         if self.watcher is None:
             return {"self_restart": False, "restarting": False,
                     "waiting": None, "restart_error": None,
                     "failed_build": None, "attempts": 0}
-        return self.watcher.status()
+        return self.watcher.status(disk)
 
 
 class BoardHandler(http.server.BaseHTTPRequestHandler):
@@ -306,6 +307,7 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         srv = self.server
         track = getattr(srv, "track", None)
         write = self.command not in ("GET", "HEAD")
+        self._body_read = False  # per request: a kept-alive handler serves many
         if track:
             track(1, write)
         if getattr(srv, "handing_over", False):
@@ -333,6 +335,9 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             if e.field:
                 body["field"] = e.field
             self._send_json(e.status, body, e.headers)
+            if self.command not in ("GET", "HEAD") and \
+                    not getattr(self, "_body_read", False):
+                self._linger()
         except KeyError as e:
             self._send_json(404, {"error": cli._err_text(e)})
         except ValueError as e:
@@ -341,6 +346,36 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             self.log_error("internal error: %r", e)
             self._send_json(500, {"error": "internal error: %s"
                                   % type(e).__name__})
+
+    LINGER_S = 2.0
+    LINGER_BYTES = 8 << 20
+
+    def _linger(self):
+        """After refusing a write without reading its body (413, 415, a bad
+        token): half-close, then discard what the client still sends until
+        it closes (at most LINGER_S seconds, LINGER_BYTES bytes). Closing a
+        socket with unread data sends a reset, and a client still sending
+        its body got ConnectionResetError or BrokenPipeError instead of the
+        answer (1865 of 2000 1 MB POSTs; test_guards' 70 KB one under
+        load)."""
+        sock = self.connection
+        try:
+            self.wfile.flush()
+            sock.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + self.LINGER_S
+            got = 0
+            while got < self.LINGER_BYTES:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                sock.settimeout(left)
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                got += len(chunk)
+        except OSError:
+            pass
+        self.close_connection = True
 
     def _check_host(self):
         host = (self.headers.get("Host") or "").strip().lower()
@@ -466,6 +501,7 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
             raise HTTPError(413, "request body too large (max %d bytes)"
                             % MAX_BODY)
         raw = self.rfile.read(length)
+        self._body_read = True
         try:
             body = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
