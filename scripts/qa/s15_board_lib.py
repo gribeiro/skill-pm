@@ -546,7 +546,8 @@ def measure_js(exp, mode_hex=None):
     lit = {}
     for key, prop, tok in (("font-body", "fontFamily", "font-body"), ("font-heading", "fontFamily", "font-heading"),
                            ("font-mono", "fontFamily", "font-mono"), ("radius-md", "borderTopRightRadius", "radius-md"),
-                           ("radius-lg", "borderTopRightRadius", "radius-lg"), ("shadow-1", "boxShadow", "shadow-1")):
+                           ("radius-lg", "borderTopRightRadius", "radius-lg"), ("shadow-1", "boxShadow", "shadow-1"),
+                           ("shadow-panel", "boxShadow", "shadow-panel")):
         v = t.get(tok)
         if v and "var(" not in v:
             lit[key] = [prop, v]
@@ -570,15 +571,21 @@ def look_problems(exp, m, eff):
     for k in ("h1", "cardTitle", "laneTitle"):
         if ap[k] is not None and families(ap[k]) != families(head):
             probs.append("%s font %r, the file's heading font is %r" % (k, ap[k], head))
-    if ap["mono"] is not None and families(ap["mono"]) != families(lit.get("font-mono")):
-        probs.append("card meta (mono) font %r, the file says %r" % (ap["mono"], lit.get("font-mono")))
+    # Design pass 2 (c771e58, docs/design/direction.md: "figures in the body
+    # font, flat panels"): the card's meta row is --font-figures (the body
+    # font), not the mono font; the sprint strip is a panel, --shadow-panel
+    # (none unless the theme sets one), not --shadow-1 (qa-s18-tidy).
+    if ap["mono"] is not None and families(ap["mono"]) != families(lit.get("font-body")):
+        probs.append("card meta font %r, the file's body font is %r" % (ap["mono"], lit.get("font-body")))
     if ap["cardRadius"] is not None and ap["cardRadius"] != lit.get("radius-md"):
         probs.append("card corner %s, the file's --radius-md is %s" % (ap["cardRadius"], lit.get("radius-md")))
     if ap["stripRadius"] is not None and ap["stripRadius"] != lit.get("radius-lg"):
         probs.append("sprint strip corner %s, the file's --radius-lg is %s" % (ap["stripRadius"], lit.get("radius-lg")))
-    for k in ("cardShadow", "stripShadow"):
-        if ap[k] is not None and ap[k] != lit.get("shadow-1"):
-            probs.append("%s %s, the file's --shadow-1 is %s" % (k, ap[k], lit.get("shadow-1")))
+    if ap["cardShadow"] is not None and ap["cardShadow"] != lit.get("shadow-1"):
+        probs.append("cardShadow %s, the file's --shadow-1 is %s" % (ap["cardShadow"], lit.get("shadow-1")))
+    if ap["stripShadow"] is not None and ap["stripShadow"] != lit.get("shadow-panel", "none"):
+        probs.append("stripShadow %s, the file's --shadow-panel is %s" % (ap["stripShadow"],
+                                                                       lit.get("shadow-panel", "none")))
     for fam in exp["fonts"]:
         st = [s for f, s in m["fonts"] if f == fam]
         if "loaded" not in st:
