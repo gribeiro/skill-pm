@@ -23,7 +23,18 @@ var VERBS = {
   unplan: "put back to approved", ack: "saw"
 };
 
+// A move (docs/roadmap.md, section 15): "You moved Real Codex runs ahead
+// of Squads page revamp"; an undo says the order is back.
+function moveSentence(d) {
+  if (d.undo_of) return who(d.by) + " undid the move of " + d.title + ": the goals are back in their earlier order";
+  if (d.ahead_of) return who(d.by) + " moved " + d.title + " ahead of " + d.ahead_of.title;
+  if (d.behind) return who(d.by) + " moved " + d.title + " behind " + d.behind.title;
+  return null;
+}
+
 eventKind("roadmap_item", { board: false, sentence: function (d) {
+  var moved = d.action === "move" ? moveSentence(d) : null;
+  if (moved) return [moved];
   var verb = d.action === "add" && d.by !== "owner" ? "added" : VERBS[d.action] || d.action;
   var text = who(d.by) + " " + verb + " the roadmap goal “" + d.title + "”";
   if (d.action === "planned" && d.sprint) text += " as sprint " + d.sprint;

@@ -789,7 +789,7 @@ def _prepare_line(r, base):
                 else "already up to date with %s" % base)
         return "clean %s: %s" % (s, what)
     if st in ("conflict", "dirty"):
-        return "%s %s: %s" % (st, s, ", ".join(r["files"]))
+        return "%s %s: %s" % (st, s, _files(r["files"]))
     if st == "tests_failed":
         return "tests failed %s (rc %s):\n%s" % (
             s, r["returncode"], _indent(r["output_tail"]))
@@ -799,7 +799,19 @@ def _prepare_line(r, base):
 
 
 def _indent(text, pad="      "):
+    """The failing test output under its line: indented for the user,
+    inside a reference-data fence for an agent (pmtool/ref_fence.py)."""
+    from pmtool import ref_fence
+    if not ref_fence.for_user():
+        return ref_fence.wrap(pad + "test output", text,
+                              "what the branch's tests printed")
     return "\n".join(pad + l for l in text.splitlines())
+
+
+def _files(files):
+    """File names a branch's author chose: quoted for an agent."""
+    from pmtool import ref_fence
+    return ", ".join(ref_fence.name(f) for f in files)
 
 
 def _plugin_vetoes(ctx, args, tasks):
@@ -863,6 +875,10 @@ def _batch(ctx, args, root, base, tasks):
                      if l.startswith("warning: ")]
         merged.append(entry)
         lines.append("  merged %s (%s)" % (t["slug"], short))
+        # The rest (a spike's "saved page X" line) under its task: the
+        # warnings are listed at the end.
+        lines += ["    " + l for l in close_lines
+                  if not l.startswith("warning: ")]
     dropped = []
     for d in r["dropped"]:
         d = dict(d, slug=d.pop("key"))
@@ -916,7 +932,7 @@ def _batch(ctx, args, root, base, tasks):
 def _drop_line(d):
     s, why = d["slug"], d["reason"]
     if why == "conflict":
-        return "%s: conflicts in %s" % (s, ", ".join(d["files"]))
+        return "%s: conflicts in %s" % (s, _files(d["files"]))
     if why == "tests_failed":
         return "%s: tests failed (rc %s) with it on the batch:\n%s" % (
             s, d["returncode"], _indent(d["output_tail"]))

@@ -268,13 +268,20 @@ class TestSprintAPI(DBTestCase):
         self.assertIsNone(db.get_task(self.conn, "p", "t")["sprint"])
         self.assertIsNone(r["cycle_time_avg_s"])
 
-    def test_close_prefers_later_planned_sprint(self):
+    def test_close_carries_to_the_next_sprint_in_run_order(self):
+        # One rule for "the next planned sprint" (db.next_planned_sprint,
+        # docs/roadmap.md section 15): the first planned sprint in run
+        # order. "Early" hasn't run, so it runs next, also when the sprint
+        # closed sits before it (it used to prefer one after it).
         db.add_sprint(self.conn, "p", "Early", position=1)
         db.add_sprint(self.conn, "p", "Now", position=2)
         db.add_sprint(self.conn, "p", "Later", position=3)
         db.add_task(self.conn, "p", "t", "T", sprint="Now")
         self.assertEqual(db.close_sprint(self.conn, "p", "Now")["carried_to"],
-                         "Later")
+                         "Early")
+        # The closed sprint now runs before the planned ones.
+        self.assertEqual([s["name"] for s in db.list_sprints(self.conn, "p")],
+                         ["Now", "Early", "Later"])
 
 
 class TestSprintCLI(CLITestCase):

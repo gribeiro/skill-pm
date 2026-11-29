@@ -15,7 +15,8 @@ reach the PM through `pm status` and become sprints and tasks),
 `roadmap-view` (the board's Roadmap view, described in README_AGENTS.md,
 "The board"). `roadmap-docs-e2e` walked the whole path end to end and
 added section 14 (the PM's acknowledgement, so an approved goal wakes the
-PM once). The shapes below are fixed. A task that needs more adds new keys
+PM once). `roadmap-reorder-store` added section 15 (moving a planned goal
+moves its sprint: one order for the goals and the sprints). The shapes below are fixed. A task that needs more adds new keys
 or commands; it doesn't rename or remove these.
 
 Code: `pmtool/roadmap.py` (storage, rules, the permission check),
@@ -35,14 +36,14 @@ The design points the brief left open, what was decided, and why.
 | One roadmap per project, or several | **One per project.** There is no roadmap id; every command and route names the project. | The vision is the project's long-term direction, and the goals are an ordered queue of future sprints. Two roadmaps would be two queues for one sprint list. Several can be added later with a `roadmap_id` column, defaulting to the one there is. |
 | Are removed items kept | **Kept**, as state `removed` with `position: null`, and restorable (`pm roadmap item restore`). | The dialogue refers to them ("I dropped the offline goal because..."). The owner can see what you turned down and not propose it again. Undo on the board is a restore. Nothing is ever deleted, except when the project is deleted. |
 | How item ids look | **A plain integer** (`3`; the CLI also takes `#3`), unique across projects, never reused. Text output writes `#3`. | It is the same as request ids (`pm request show 3`). Slugs would have to be invented from free text the owner writes, and they would change when the title changes. `pm task add --roadmap ID` (from roadmap-handoff) takes this integer. |
-| Positions | `position` runs 1..N over the items that are not removed (proposed, approved and planned together). Each write renumbers in one transaction. | This is the routing rules' scheme. Planned items keep their place, so the list still reads as the order of the sprints. |
+| Positions | `position` runs 1..N over the items that are not removed (proposed, approved and planned together). Each write renumbers in one transaction. | This is the routing rules' scheme. Planned items keep their place, so the list still reads as the order of the sprints, and since section 15 the sprints run in it. |
 | How the dialogue reuses the request thread's kinds | **The same kind names and data shapes**: `text`, `questions` (`{kind, round, questions}`, checked by `assistant.clean_questions`: 1 to 3 questions, 2 to 4 options, no "Other") and `answers` (`{kind, round, answers: [{header, question, selected, other}]}`, checked by `assistant.clean_answers`). `kind` is also a column, so a reader doesn't parse JSON to filter. | The board's question and answer UI and the owner's prompt can reuse what Ask the PM has. There is no round limit (a roadmap dialogue is long), but only one round can be open at a time. |
 | Which questions are pending | The owner's latest `questions` message, until **any** message of yours comes after it (answers or text). | When you write a reply instead of picking options, you have answered in words. The owner reads it and can ask again. |
 | The owner run's marker | **`PM_ROADMAP=<project>`**, on a process pm starts (with `PM_AGENT=1`, as `squad_runtime.lead_env()` sets for the request assistant). `hosts.detect()` reports `role: "owner"` for it. | It works like `PM_REQUEST` for the assistant. One roadmap per project means the project is enough; no run id is needed. The marker can only narrow what a process may do, never widen it: it makes the owner of a process pm started for it (`PM_AGENT`, no `PM_WORKER_TASK`, `PM_REQUEST` or `PM_INSIGHTS`) and of your own terminal (no agent marker); the PM, a worker, the assistant or a sub-agent that sets it only reads the roadmap (`agent`). |
 | Does `planned` record the sprint by name | **By name** (`sprint`), checked at the time: the sprint must exist and not be closed. Reads add `sprint_status` (null when the sprint is gone). | A goal request's plan does the same (`request_goal.record_plan`). Sprints can't be renamed. A composite foreign key with `ON DELETE SET NULL` would also null `project`. |
 | Who writes the vision | Only you. | The vision is your own words. The owner writes in the dialogue and in its items. |
 | Can an approved item be edited | By you: yes, and it stays approved. By the owner: no (only proposed items). | You approved it, so you may adjust it. The owner can't change what you approved behind your back. It proposes a new goal or says why in the dialogue. |
-| Can a planned item change | It can't be edited, unapproved or removed; it can still be moved. | It has a sprint now. Changing the sprint is the PM's job through `pm sprint` and `pm task`. |
+| Can a planned item change | It can't be edited, unapproved or removed; it can still be moved while its sprint has not started, and its sprint moves with it (section 15). | It has a sprint now. Changing the sprint is the PM's job through `pm sprint` and `pm task`; when it runs is your priority. |
 | Approving several items | All or none: one item that is planned or removed refuses the whole command. Items already in the target state are left alone and log no event. | Approving twice is harmless, and nothing ends up half done. |
 | What the PM may do | Read, acknowledge approved items (`ack`, section 14), and mark them planned. Nothing else (no `say`, no items). | This is the brief's rule ("the PM may only mark approved items planned"); the acknowledgement only records that it saw a goal. The PM tells you what it planned through the sprint and the item's state, and what it will do through the acknowledgement's note. |
 
@@ -199,7 +200,7 @@ items in order, the list the PM has to plan, for roadmap-handoff.
 | removed | `restore` | proposed | you | Goes last. |
 | approved | `planned` | planned | the PM, you | The sprint must exist and be open. Sets `sprint` and `planned_at`. |
 | planned (same sprint) | `planned` | planned | the PM, you | No change, no event. |
-| any but removed | `move` | (same) | you | `--to N` (clamped) or `--up`/`--down`. |
+| proposed, approved, planned (its sprint not started) | `move` | (same) | you | `--top`, `--to N` (clamped), `--up`/`--down`, `--before ID`, `--after ID`; a planned goal's sprint moves with it, and `--undo` puts the order back (section 15). |
 | planned | `unplan` | approved | whoever deletes the sprint (`by`: `you` from the board, else `pm`) | Only as part of `pm sprint delete` (or `DELETE /api/sprints/...`) of the item's sprint, in the same transaction. Clears `sprint` and `planned_at`; `approved_at` stays. |
 | approved | `ack` | approved | the PM | Logs an `ack` event (section 14); the state doesn't change. Already acknowledged and no new note: no event. A planned item is left alone. |
 
@@ -216,7 +217,8 @@ Refused, exit 2 or HTTP 400 (the message says what to do):
 - `planned` of an item that is proposed ("only goals the user approved are
   planned"), removed or planned into another sprint
 - `planned` into a missing sprint or a closed sprint
-- `move` of a removed item
+- `move` of a removed item, of a goal whose sprint started or closed, or
+  in front of one (section 15)
 - `ack` of a proposed or removed item (all or none)
 
 A conditional write that lost a race with another writer raises
@@ -305,7 +307,8 @@ project must exist. Text arguments are masked by the rules in section 9.
 | `pm roadmap answer --file F \| --data JSON` | you | `{message, roadmap}`. Input `{"answers": [{"selected": [label...], "other": "..."}]}`, one per pending question, in order. |
 | `pm roadmap item add TITLE [--goal TEXT] [--rationale TEXT] [--at N]` | you, owner | `{item, roadmap}` |
 | `pm roadmap item update ID [--title T] [--goal TEXT] [--rationale TEXT]` | you, owner | `{item, roadmap}`. At least one flag; `--goal ""` clears it. |
-| `pm roadmap item move ID --to N \| --up \| --down` | you | `{item, roadmap}` |
+| `pm roadmap item move ID --top \| --to N \| --up \| --down \| --before ID \| --after ID [--dry-run]` | you | `{item, move, roadmap}` (`--dry-run`: `{item, move}`, nothing written; `move`: section 15) |
+| `pm roadmap item move --undo [--dry-run]` | you | `{item, move, roadmap}`: the order from before the latest move (section 15) |
 | `pm roadmap item remove ID` | you | `{item, roadmap}` |
 | `pm roadmap item restore ID` | you | `{item, roadmap}` |
 | `pm roadmap approve ID [ID ...]` | you | `{items, roadmap}` |
@@ -373,7 +376,9 @@ There is no route for `planned` or `ack` (they are the PM's) or for `ask`
 | `POST /api/roadmap/<project>/answers` | `{"answers": [{"selected": ["Offline"], "other": ""}]}` | 201 `{message, roadmap}` |
 | `POST /api/roadmap/<project>/items` | `{"title": "...", "goal": "...", "rationale": "...", "at": 2}` (`title` required) | 201 `{item, roadmap}` |
 | `POST /api/roadmap/<project>/items/<id>` | any of `{"title", "goal", "rationale"}` | `{item, roadmap}` |
-| `POST /api/roadmap/<project>/items/<id>/move` | `{"to": 1}` or `{"by": -1}` | `{item, roadmap}` |
+| `POST /api/roadmap/<project>/items/<id>/move` | one of `{"to": 1}`, `{"by": -1}`, `{"top": true}`, `{"before": 3}`, `{"after": 3}` | `{item, move, roadmap}` (section 15) |
+| `POST /api/roadmap/<project>/items/<id>/move/preview` | the same as `move` | `{move}`, nothing written (section 15) |
+| `POST /api/roadmap/<project>/moves/undo` | `{}` or `{"event": 812}` | `{move, item, roadmap}` (section 15) |
 | `DELETE /api/roadmap/<project>/items/<id>` | (none) | `{item, roadmap}` |
 | `POST /api/roadmap/<project>/items/<id>/restore` | `{}` | `{item, roadmap}` |
 | `POST /api/roadmap/<project>/approve` | `{"ids": [1, 2]}` | `{items, roadmap}` |
@@ -401,7 +406,7 @@ logs nothing.
 | --- | --- |
 | `roadmap_vision` | `{by: "you", chars, preview}` |
 | `roadmap_message` | `{message, author: you\|owner, kind: text\|questions\|answers, preview, round?}`. For questions and answers, `preview` is the words (questions joined by `; `, or `Header: choice`), not JSON. |
-| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`), `unplan` (`from: "planned"`, `sprint`: the deleted sprint), `ack` (`note`, when given; section 14) |
+| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`, and since section 15 `order_before`, `order_after`, `sprints_before`, `sprints_after`, `pairs`, `check`, `ahead_of` or `behind`, `undo_of`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`), `unplan` (`from: "planned"`, `sprint`: the deleted sprint), `ack` (`note`, when given; section 14) |
 
 `by` is `pm` when the PM marked an item planned, and `you` when you did it
 in a terminal. Approving three items logs three `roadmap_item` events. The
@@ -717,3 +722,173 @@ unseen goals' marks take its colour.
 while you work*): woken with a goal in `needs_pm.roadmap_to_plan`, run
 `pm roadmap ack <id> --note "<when you'll plan it>"` at once, then plan it
 at the next safe point and mark it planned.
+
+## 15. Moving a planned goal: one order for the goals and the sprints
+
+Added by `roadmap-reorder-store`. Additive only: **no migration** (both
+orders were already stored: `roadmap_items.position` and
+`sprints.position`), new keys on the move's result and event, two new
+routes, new flags on `pm roadmap item move`. The board's drag, keys and
+menu for it are the next task's; this section is what it calls.
+
+Code: `pmtool/roadmap_order.py` (the rule, the move, the preview, the
+undo), `pmtool/roadmap_order_text.py` (the text), `pmtool/routes/
+roadmap_order.py` (preview and undo routes), `db.next_planned_sprint`.
+Tests: `tests/test_roadmap_reorder.py`.
+
+### Decisions
+
+| Point | Decision | Why |
+| --- | --- | --- |
+| One order, not two | **Both orders are stored, and one function writes both in the same transaction**: `roadmap_order.sync`, called by every write that can make them disagree (a move and its undo, `pm roadmap planned`, the unplan of a sprint delete, `db.add_sprint`, `db.start_sprint`, `db.close_sprint`). | `sprints.position` already is the run order everything reads (`db.list_sprints`, the board's `/api/sprints`, the picker and the strip): storing it keeps every reader as it is. A derived order would make each sprint reader join the roadmap, and sprints with no goal need a stored place anyway. `roadmap_order.check` is the invariant, and the tests run it after every kind of write (move, undo, plan, unplan by sprint delete, approve, unapprove, add, remove, restore, a sprint added by the PM, QA's sprint at close, a start out of order, a close, a project rename). |
+| The invariant | 1. Planned goals' sprints run in the goals' order (goals of one sprint next to each other). 2. Every sprint that started (active or closed) runs before every planned one. 3. Positions are distinct. 4. The stored orders are what `roadmap_order.plan` gives (nothing left to fix). | What the user sees on the Roadmap is what runs. |
+| Who wins when they disagree | **For sprints that have not started, the roadmap's order** (yours): a goal the PM plans into a new sprint puts that sprint in the goal's place, not last. **For sprints that started, the sprints' order**: a goal planned into the active sprint moves up to that sprint's place, ahead of every goal whose sprint has not started. Proposed and approved goals keep their places. | Priority is yours; history isn't. |
+| Sprints with no roadmap goal | **They keep their slot**: their rank among the planned sprints stays the same, and the sprints that have a goal are refilled around them in the goals' order. With planned sprints `S21 (goal 3), Hardening, S25 (goal 7)`, moving goal 7 to the top gives `S25, Hardening, S21`. | Exact and predictable; the PM put that sprint there for a reason the roadmap doesn't know. |
+| What can move | Proposed and approved goals, and planned goals whose sprint has not started. **Not**: a goal whose sprint is active or closed, a removed goal. A planned goal moves with the other goals planned into the same sprint. | A sprint that started has run, or runs now. |
+| "To the top" | **First among the goals that have not started**: right after the last goal whose sprint started. `--to N` and `--after` are clamped to it; `--before` a goal whose sprint started is refused. Nothing is "behind" the last goal, so moving there is just the end. | The active sprint stays the active sprint. |
+| A sprint started out of order | **Allowed, and the order adapts**: `pm sprint start` of a planned sprint that isn't next moves it up to run right after the sprints that started before it, and its goal moves up the roadmap with it. `roadmap-reorder-pm` adds a refusal with an override. | The invariant stays true whatever the PM does. |
+| Builds on | **Only task dependencies**: sprint A builds on sprint B when a task in A depends on a task in B (`pm task add --dep`). The goals' texts are not parsed. With no dependency between two sprints that change places, there is no warning and the pair says `no dependency recorded between them`, never "safe". | A dependency is a fact someone recorded; reading the goals' words would be a guess. |
+| Undo | **Exact or nothing**: it puts back the goal order and the sprint positions from before the latest move, and only when nothing changed the order since (the move's event keeps a short hash of the order right after it). Otherwise it is refused with what changed (another move, a goal added, removed, restored, planned or unplanned, a sprint added, started, closed or deleted), and nothing is written. An undo is a move too (`undo_of`), so a second undo redoes it. | Never a partial restore. |
+| Who | **You only**: at a terminal (no agent marker) or on the board. Every agent caller is refused with the usual sentence, the PM included (`` `pm roadmap item move` is for you, and this is the PM: only the user orders the goals: ... ``); `--dry-run` and `--undo` too. | Priority is the user's. The PM never reorders. |
+
+### The move
+
+`pm roadmap item move ID --top | --to N | --up | --down | --before ID |
+--after ID [--dry-run]`, `pm roadmap item move --undo [--dry-run]`;
+`roadmap_order.move(conn, project, id, top=|to=|by_step=|before=|after=,
+by="you", dry_run=False)` and `roadmap_order.undo(conn, project,
+event=None, by="you", dry_run=False)`. `roadmap.move_item` (the old
+store call) still works and takes the same keywords.
+
+Its result, `move` in `--json` and in the routes:
+
+```json
+{"item": {"id": 7, "position": 3, "state": "planned", "sprint": "Sprint 25", "...": "..."},
+ "changed": true, "dry_run": false, "from": 7, "to": 3,
+ "goals": [{"id": 1, "position": 1, "title": "Board polish",
+            "state": "planned", "sprint": "Sprint 19"}, "..."],
+ "order_before": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+ "order_after": [1, 2, 7, 3, 4, 5, 6, 8, 9],
+ "sprints_before": ["Sprint 19", "Sprint 20", "Sprint 21", "..."],
+ "sprints_after": ["Sprint 19", "Sprint 20", "Sprint 25", "Sprint 21", "..."],
+ "next_sprint_before": "Sprint 21", "next_sprint": "Sprint 25",
+ "pairs": [{"first": "Sprint 25", "then": "Sprint 21",
+            "text": "Sprint 25 runs before Sprint 21",
+            "dependencies": [], "note": "no dependency recorded between them"},
+           {"first": "Sprint 25", "then": "Sprint 22",
+            "text": "Sprint 25 runs before Sprint 22",
+            "dependencies": [{"task": "codex-run", "depends_on": "squads-api"}],
+            "note": null}],
+ "warnings": [{"kind": "builds_on", "sprint": "Sprint 25",
+               "builds_on": "Sprint 22",
+               "tasks": [{"task": "codex-run", "depends_on": "squads-api"}],
+               "text": "Sprint 25 builds on Sprint 22: its task codex-run depends on squads-api, which would now run after it"}],
+ "ahead_of": {"item": 3, "title": "Squads page revamp"}, "behind": null,
+ "undo_of": null, "event": 812}
+```
+
+- `goals`: the goals that aren't removed, in the new order.
+  `sprints_*`: every sprint's name in run order, before and after.
+- `pairs`: every two sprints whose order changed (goal-less ones too),
+  the one that now runs first as `first`; `dependencies`: the tasks of
+  `first` that depend on tasks of `then` (each is also a warning);
+  `note`: `no dependency recorded between them` when there is none either
+  way, else `null`.
+- `ahead_of` (moved up: the goal it now comes just before) or `behind`
+  (moved down: the goal it now comes just after).
+- `changed: false`: already there; nothing written, no event.
+- `event`: the `roadmap_item` event's id (null on a dry run); the board
+  passes it to the undo route, so it never undoes someone else's later
+  move.
+
+Text: `roadmap item #7 is now at position 3 (Real Codex and Antigravity
+runs, ahead of #3 Squads page revamp)`, one line per pair (`Sprint 25
+runs before Sprint 21 (no dependency recorded between them)`), `warning:
+...` lines, `next planned sprint: Sprint 25 (was Sprint 21)` and `pm
+roadmap item move --undo puts the order back`. A dry run says `would be
+at position 3`, lists the new order and ends with `dry run: nothing
+changed`. An undo says `put back the order from before the move of #7
+...`.
+
+Refused (exit 2, HTTP 400), nothing written:
+
+- `roadmap item #2 is planned as Sprint 20, which has started: only goals
+  that have not started can be moved` (`which is closed` for a closed one)
+- `roadmap item #2 is planned as Sprint 20, which has started: nothing
+  moves ahead of a goal whose sprint started` (`--before` it)
+- a removed goal, or `--before`/`--after` a removed one: `roadmap item #4
+  was removed: restore it first (pm roadmap item restore 4)`
+- undo: `no move of a roadmap goal to undo`; `that move isn't the latest
+  one: the goals were moved again since, so it can't be undone` (the
+  route's `event`); `can't undo the move of #7 Real Codex and Antigravity
+  runs: since then, Sprint 20 closed; Sprint 25 started. Nothing was
+  changed; move the goals by hand (pm roadmap item move ID --before ID)`;
+  a move logged before this section: `the latest move was made before
+  moves could be undone: move the goal back with pm roadmap item move 7
+  --to 7`.
+
+### The event and the Activity sentence
+
+One `roadmap_item` event per move: `{action: "move", item, title, state,
+by: "you", from, to, order_before, order_after, sprints_before,
+sprints_after, pairs, check, ahead_of | behind, undo_of?}`.
+`sprints_before`/`sprints_after` are `{name: position}` for the sprints
+whose position changed; `pairs` the pairs' texts; `check` the hash undo
+compares. The Activity feed (`static/roadmap-feed.js`): "You moved Real
+Codex and Antigravity runs ahead of Squads page revamp" (or `behind`), and
+for an undo "You undid the move of Real Codex and Antigravity runs: the
+goals are back in their earlier order". `sync`'s own changes (a start out
+of order, a goal planned) log nothing more than the write that caused
+them.
+
+### Routes (for the board)
+
+Every write needs the page token and writes as you.
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `POST /api/roadmap/<project>/items/<id>/move` | exactly one of `{"to": N}`, `{"by": -1\|1}`, `{"top": true}`, `{"before": ID}`, `{"after": ID}` | `{item, move, roadmap}` |
+| `POST /api/roadmap/<project>/items/<id>/move/preview` | the same | `{move}` with `dry_run: true`; nothing written |
+| `POST /api/roadmap/<project>/moves/undo` | `{}` or `{"event": ID}` (the move's `event`), optionally `"dry_run": true` | `{move, item, roadmap}` |
+
+400: a bad body (`send one of to (a position), by (-1 or 1), top (true),
+before (a goal id) or after (a goal id)`) or a refusal above; 404: an
+unknown project or goal; 409: a lost race. For the board: preview on drag
+or menu, show `pairs` (`text`, `note`) and `warnings` (`text`), then post
+the same body to `move`; Undo posts `move.event` to `moves/undo` and
+shows its error sentence as it is when refused. The Roadmap view, the
+sprint picker and the strip need no change to follow the order: they read
+`items` by `position` and `/api/sprints` by `position`.
+
+### The next sprint, everywhere
+
+`db.next_planned_sprint(conn, project, exclude=None)`: the first planned
+sprint in run order. It is the only rule for "the next sprint", used by:
+
+- `pm sprint close`'s carry-over (`db.close_sprint`; it used to prefer a
+  planned sprint after the closed one by position, then wrap around);
+- QA's task at close (`qa.plan_after_close`; it adds a sprint only when
+  none is planned);
+- triage's "until the next sprint starts" snooze and the snoozes a sprint
+  delete moves on (`triage.next_sprint`, `GET /api/triage`'s
+  `next_sprint`);
+- `pm status --json` (`next_sprint`, as `{name, goal, status, position,
+  started, closed}`) and `pm orient --json` (`project.next_sprint`, the
+  name), with a text line when the next sprint isn't the lowest-numbered
+  planned one: `Next sprint to run: Sprint 25 (the roadmap's order: it
+  runs before Sprint 21, Sprint 22, Sprint 23, Sprint 24)`;
+- `pm sprint list` lists the run order (it always listed by position) and
+  says when it isn't the numbers' order: `Run order differs from the
+  sprint numbers (the roadmap's order): Sprint 25 runs before Sprint 21,
+  Sprint 22, Sprint 23, Sprint 24`; `--json` adds `next_sprint` (a name)
+  and `run_order_note` (that line, or `null`).
+
+The board's sprint picker and strip (`/api/sprints`), `pm roadmap show`,
+Insights' sprint list and `pm qa status` list sprints by position, so they
+follow with no change.
+
+### Not done
+
+- The board's drag, keys and menu for planned goals (next task).
+- A refusal of `pm sprint start` out of order (`roadmap-reorder-pm`).
+- Undo reaches back one move only (the latest; a second undo redoes it).

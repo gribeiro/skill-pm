@@ -16,7 +16,7 @@ they fail or time out (rc -1), 2 for pm's own errors.
 
 import os
 
-from pmtool import cli, flaky, gitops
+from pmtool import cli, flaky, gitops, ref_fence
 from pmtool.gitops import GitError
 
 TAIL_LINES = 40
@@ -83,7 +83,11 @@ def cmd_test(ctx, args):
     ctx.exit_code = 0 if rc == 0 else 1
     verdict = "PASS" if rc == 0 else "FAIL (rc %s)" % rc
     lines = ["$ %s" % test_cmd, "in %s" % path, ""]
-    lines += _tail(r["output"])
+    tail = _tail(r["output"])
+    if tail and not ref_fence.for_user():  # the tests' words: fenced
+        tail = [ref_fence.wrap("The output (last %d lines)" % TAIL_LINES,
+                               "\n".join(tail), "what the tests printed")]
+    lines += tail
     lines += ["", "(%.1fs)" % r["seconds"], verdict]
     lines += flaky.text_lines(found)
     return data, "\n".join(lines)

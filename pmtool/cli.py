@@ -295,12 +295,14 @@ def _base_branch(ctx, root):
 
 # ---------------------------------------------------------------- text
 
-def fmt_task(t, status=False, sprint=False, user=True):
-    """One task on one line. ``user`` False (an agent reads it, ``pm
-    status`` and ``pm next``): the title and the names someone wrote are
-    quoted (:mod:`pmtool.ref_fence`); slugs, labels and models are
-    checked identifiers."""
+def fmt_task(t, status=False, sprint=False, user=None):
+    """One task on one line. ``user`` False (an agent reads it; None:
+    :func:`pmtool.ref_fence.for_user` decides): the title and the names
+    someone wrote are quoted (:mod:`pmtool.ref_fence`); slugs, labels and
+    models are checked identifiers."""
     from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
     name = (lambda s: s) if user else (  # noqa: E731
         lambda s: ref_fence.ident(s, user=False))
     bits = [t["owner"]]
@@ -326,14 +328,23 @@ def fmt_task(t, status=False, sprint=False, user=True):
                                   "; ".join(bits))
 
 
-def fmt_task_full(t):
-    lines = ["%s  %s" % (t["slug"], t["title"]),
+def fmt_task_full(t, user=None):
+    """``pm task show``'s head. An agent reads the title quoted, the names
+    as identifiers or quoted, and the detail and notes inside one
+    reference-data fence (:mod:`pmtool.ref_fence`)."""
+    from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
+    name = (lambda s: s) if user else (  # noqa: E731
+        lambda s: ref_fence.ident(s, user=False))
+    lines = ["%s  %s" % (t["slug"], ref_fence.quote(t["title"], 200,
+                                                    user=user)),
              "  status: %s  priority: %s  owner: %s"
              % (t["status"], t["priority"], t["owner"])]
     if t.get("sprint"):
-        lines.append("  sprint: %s" % t["sprint"])
+        lines.append("  sprint: %s" % name(t["sprint"]))
     if t.get("branch"):
-        lines.append("  branch: %s" % t["branch"])
+        lines.append("  branch: %s" % name(t["branch"]))
     if t.get("depends_on"):
         lines.append("  depends on: %s" % ", ".join(t["depends_on"]))
     if t.get("squad"):
@@ -341,7 +352,7 @@ def fmt_task_full(t):
     if t.get("labels"):
         lines.append("  labels: %s" % ", ".join(t["labels"]))
     if t.get("size"):
-        lines.append("  size: %s" % t["size"])
+        lines.append("  size: %s" % name(t["size"]))
     if t.get("routed_model"):  # pmtool.routing (pm task show)
         lines.append("  model: %s (%s)" % (t["routed_model"],
                                            t.get("routed_why") or
@@ -349,31 +360,50 @@ def fmt_task_full(t):
     elif t.get("model"):
         lines.append("  model: %s (set on this task)" % t["model"])
     lines += relations.text_lines(t)
-    if t.get("detail"):
-        lines.append("  detail: %s" % t["detail"])
-    if t.get("notes"):
-        lines.append("  notes: %s" % t["notes"])
+    long = ["  %s: %s" % (k, t[k]) for k in ("detail", "notes") if t.get(k)]
+    if long:
+        lines.append(ref_fence.block(
+            "  The task's %s" % " and ".join(
+                k for k in ("detail", "notes") if t.get(k)),
+            "\n".join(long), "what the user, the PM or a worker wrote",
+            user=user))
     lines.append("  created: %s  updated: %s" % (t["created"], t["updated"]))
     return "\n".join(lines)
 
 
-def fmt_event(e, prefix_len=0):
+def fmt_event(e, prefix_len=0, user=None):
+    """One event on one line. An agent reads the data as valid JSON with
+    every non-ASCII character escaped (:func:`ref_fence.event_json`)."""
+    from pmtool import ref_fence
     tid = e.get("task_id") or ""
     if prefix_len and tid:
         tid = tid[prefix_len:]
-    data = json.dumps(e.get("data") or {}, sort_keys=True, ensure_ascii=False)
-    if len(data) > 160:
-        data = data[:157] + "..."
+    data = ref_fence.event_json(e.get("data"), user=user)
     return "%s  #%d %-11s %s %s" % (e["ts"], e["id"], e["kind"],
                                     tid, data)
 
 
-def fmt_project(p):
+def fmt_project(p, user=None):
+    """The project brief. An agent reads the goal quoted and the
+    conventions inside a reference-data fence (:mod:`pmtool.ref_fence`)."""
+    from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
     lines = ["project: %s" % p["name"]]
     for k in ("goal", "base", "test_cmd", "conventions", "max_workers",
               "worker_model"):
-        if p.get(k):
-            lines.append("  %s: %s" % (k, p[k]))
+        if not p.get(k):
+            continue
+        v = p[k]
+        if not user and k == "goal":
+            v = ref_fence.quote(v, 300, user=False)
+        elif not user and k == "base":
+            v = ref_fence.ident(v, user=False)
+        if not user and k == "conventions":
+            lines.append(ref_fence.wrap(
+                "  conventions", v, "what the user or the PM wrote"))
+        else:
+            lines.append("  %s: %s" % (k, v))
     if p.get("archive_after_days") is not None:
         n = p["archive_after_days"]
         lines.append("  archive done tasks after: %s" % (
@@ -427,8 +457,11 @@ def cmd_project_show(ctx, args):
 
 
 def cmd_project_list(ctx, args):
+    from pmtool import ref_fence
+    user = ref_fence.for_user()
     rows = [_project_out(r) for r in db.list_projects(ctx.conn)]
-    text = "\n".join("%s  %s" % (r["name"], r.get("goal") or "")
+    text = "\n".join("%s  %s" % (r["name"], ref_fence.quote(
+        r["goal"], user=user) if r.get("goal") else "")
                      for r in rows) or "no projects"
     return {"projects": rows}, text
 
@@ -883,7 +916,9 @@ def cmd_sprint_add(ctx, args):
     text_mask.cli_warn(writer, args.goal)
     # "added Sprint 9", not "added sprint Sprint 9"; "added sprint S2".
     from pmtool.sprint_label import sprint_label
-    return s, "added " + _fmt_sprint_head(s, sprint_label(s["name"], lower=True))
+    from pmtool import ref_fence
+    return s, "added " + _fmt_sprint_head(s, sprint_label(
+        ref_fence.name(s["name"]), lower=True))
 
 
 def cmd_sprint_list(ctx, args):
@@ -900,8 +935,17 @@ def cmd_sprint_list(ctx, args):
                    if not t["sprint"]]
     if unscheduled:
         lines.append("Unscheduled: " + ", ".join(unscheduled))
+    # The list is the run order (docs/roadmap.md, section 15): say so when
+    # it isn't the sprints' numbers.
+    from pmtool import roadmap_order
+    note = roadmap_order.out_of_number_text(rows)
+    if note:
+        lines.append(note)
+    nxt = db.next_planned_sprint(ctx.conn, ctx.project)
     return ({"project": ctx.project, "sprints": rows,
-             "unscheduled": unscheduled}, "\n".join(lines) or "no sprints")
+             "unscheduled": unscheduled,
+             "next_sprint": nxt["name"] if nxt else None,
+             "run_order_note": note}, "\n".join(lines) or "no sprints")
 
 
 def cmd_sprint_start(ctx, args):
@@ -911,16 +955,24 @@ def cmd_sprint_start(ctx, args):
     return s, "started " + _fmt_sprint_head(s)
 
 
-def fmt_retro(r):
-    lines = ["closed %s%s" % (r["sprint"],
-                              (": " + r["goal"]) if r.get("goal") else "")]
+def fmt_retro(r, user=None):
+    """The retro. An agent reads the sprint names as identifiers or
+    quoted and the goal quoted (:mod:`pmtool.ref_fence`)."""
+    from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
+    lines = ["closed %s%s" % (ref_fence.name(r["sprint"], user=user),
+                              (": " + ref_fence.quote(r["goal"], 200,
+                                                      user=user))
+                              if r.get("goal") else "")]
     for k, label in (("done", "Done"), ("carried", "Carried over"),
                      ("rework", "Rework"), ("blocked", "Blocked")):
         lines.append("  %s: %s" % (label, ", ".join(r[k]) or "none"))
     if r.get("duplicates"):
         lines.append("  Closed as duplicates: " + ", ".join(r["duplicates"]))
     if r["carried"]:
-        lines.append("  carried to: %s" % (r["carried_to"] or "unscheduled"))
+        lines.append("  carried to: %s" % (
+            ref_fence.name(r["carried_to"], user=user) or "unscheduled"))
     from pmtool.stats import fmt_duration   # stats imports db, not cli
     avg = r.get("cycle_time_avg_s")
     lines.append("  avg cycle time: %s" % (
@@ -1116,7 +1168,10 @@ def _status_data_tx(ctx, args):
         n_arch = sum(1 for t in arch if name is None or t["sprint"] == name)
     columns = {s: [t for t in tasks if t["status"] == s] for s in STATUS_ORDER}
     counts = {s: len(columns[s]) for s in STATUS_ORDER}
-    active = db.active_sprint(ctx.conn, ctx.project) if exists else None
+    # One read for the active sprint and the next one (pm status's
+    # statement budget, tests/test_batch_reads.py); active_sprint's rule.
+    sprints = db.list_sprints(ctx.conn, ctx.project) if exists else []
+    active = next((s for s in sprints if s["status"] == "active"), None)
     # A lane view: Done lists every done task (as the board's Done lane),
     # and `duplicates` says how many of them are done duplicates, which the
     # other counts leave out (db.done_duplicate).
@@ -1132,7 +1187,8 @@ def _status_data_tx(ctx, args):
             "triage": {"new": triage.new_count(ctx.conn, ctx.project)},
             "archived": n_arch,
             "sprint": _sprint_brief(sprint),
-            "active_sprint": _sprint_brief(active)}
+            "active_sprint": _sprint_brief(active),
+            "_sprints": sprints}
 
 
 # The shared rule (db.needs_you / db.is_escalation) under the old names.
@@ -1265,6 +1321,7 @@ def cmd_status(ctx, args):
     if getattr(args, "all", False):
         return _cmd_status_all(ctx, args)
     data = _status_data(ctx, args)
+    sprints = data.pop("_sprints")
     _add_requests_waiting(ctx, data, data["exists"])
     from pmtool import ref_fence
     user = ref_fence.for_user()  # an agent reads others' text quoted
@@ -1277,6 +1334,14 @@ def cmd_status(ctx, args):
     elif active is not None:
         lines.append("All sprints (active: %s)" % _fmt_sprint_head(
             active, user=user))
+    if data["exists"]:  # the next sprint in run order (docs/roadmap.md 15)
+        from pmtool import roadmap_order
+        nxt, note = roadmap_order.next_sprint_note(
+            ctx.conn, ctx.project, lambda n: ref_fence.ident(n, user=user),
+            sprints=sprints)
+        data["next_sprint"] = _sprint_brief(nxt)
+        if note:
+            lines.append(note)
     lines.append(head)
     if not data["exists"]:
         lines.append("(project not in the DB yet)")
@@ -1397,15 +1462,18 @@ def _fmt_requests_waiting(w):
                                         for r in w["requests"]))
 
 
-def _fmt_sprint_head(s, name=None, user=True):
-    """``NAME (status): goal``; ``user`` False (an agent reads it): the
-    name and the goal quoted (:mod:`pmtool.ref_fence`)."""
+def _fmt_sprint_head(s, name=None, user=None):
+    """``NAME (status): goal``; ``user`` False (an agent reads it; None:
+    :func:`pmtool.ref_fence.for_user` decides): the name and the goal
+    quoted (:mod:`pmtool.ref_fence`)."""
+    from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
     if user:
         line = "%s (%s)" % (name or s["name"], s["status"])
         if s.get("goal"):
             line += ": " + s["goal"]
         return line
-    from pmtool import ref_fence
     line = "%s (%s)" % (name or ref_fence.ident(s["name"], user=False),
                         s["status"])
     if s.get("goal"):
@@ -1487,6 +1555,12 @@ def cmd_orient(ctx, args):
             name, data["project"]["open_total"],
             ", ".join("%s %d" % (k, v) for k, v in open_counts.items())))
         lines.append(qa.fmt_settings(data["project"]["qa"]))
+        from pmtool import roadmap_order
+        nxt, note = roadmap_order.next_sprint_note(
+            ctx.conn, name, lambda n: ref_fence.ident(n, user=user))
+        data["project"]["next_sprint"] = nxt["name"] if nxt else None
+        if note:
+            lines.append(note)
         if data["project"]["requests_waiting"]["count"]:
             lines.append(_fmt_requests_waiting(
                 data["project"]["requests_waiting"]))
@@ -1558,10 +1632,16 @@ def cmd_review(ctx, args):
             "passed" if rc == 0 else "FAILED",
             "merge" if r["tests"]["target"] == "merge" else "branch alone",
             rc, r["tests"]["seconds"])
+    # An agent reads the branch's words quoted or fenced: commit subjects,
+    # file names, the test output (pmtool/ref_fence.py).
+    from pmtool import ref_fence
+    user = ref_fence.for_user()
+    name = (lambda x: x) if user else (  # noqa: E731
+        lambda x: ref_fence.ident(x, user=False))
     lines = ["review %s vs %s: %d commit(s), %d file(s), merge %s, %s"
-             % (branch, target, r["commits"], len(r["files"]),
+             % (name(branch), name(target), r["commits"], len(r["files"]),
                 "clean" if r["merge"]["clean"] else "CONFLICTS", tests)]
-    lines += ["  " + l for l in r["log"]]
+    lines += ["  " + (l if user else _quoted_commit(l)) for l in r["log"]]
     if r["sync_merges"]:
         lines.append("  (plus %d merge(s) of %s into the branch, not counted)"
                      % (r["sync_merges"], " or ".join(
@@ -1571,23 +1651,38 @@ def cmd_review(ctx, args):
                      " (not the branch's own)"
                      % (r["base_commits"], base, target))
     if r["diff_stat"]:
-        lines.append(r["diff_stat"])
+        lines.append(ref_fence.block(
+            "The diff stat", r["diff_stat"], "git's summary of the branch, "
+            "whose file names its author chose", user=user))
     if r["merge"]["conflicts"]:
-        lines.append("conflicts: " + ", ".join(r["merge"]["conflicts"]))
+        lines.append("conflicts: " + ", ".join(
+            name(x) for x in r["merge"]["conflicts"]))
     if scope is not None and scope.get("note"):
         lines.append("note: " + scope["note"])
     if scope is not None and scope["out_of_scope"]:
         lines.append("warning: %d file(s) outside squad %s's scope:"
                      % (len(scope["out_of_scope"]), scope["squad"]))
-        lines += ["  %s (%s)" % (x["path"], x["owner"])
+        lines += ["  %s (%s)" % (name(x["path"]), x["owner"])
                   for x in scope["out_of_scope"]]
     if r["tests"] is not None and r["tests"].get("note"):
         lines.append("note: " + r["tests"]["note"])
     if r["tests"] is not None and r["tests"]["returncode"] != 0:
         tail = r["tests"]["output"].splitlines()[-40:]
-        lines.append("test output (last %d lines):" % len(tail))
-        lines += ["  " + l for l in tail]
+        if user:
+            lines.append("test output (last %d lines):" % len(tail))
+            lines += ["  " + l for l in tail]
+        else:
+            lines.append(ref_fence.wrap(
+                "test output (last %d lines)" % len(tail), "\n".join(tail),
+                "what the branch's tests printed"))
     return data, "\n".join(lines)
+
+
+def _quoted_commit(line):
+    """``HASH subject`` with the subject quoted (an agent reads it)."""
+    from pmtool import ref_fence
+    sha, _, subject = line.partition(" ")
+    return "%s %s" % (sha, ref_fence.quote(subject, 200, user=False))
 
 
 def _review_target(ctx, t, root, base, against=None):
@@ -2229,6 +2324,10 @@ def _fail(msg, as_json, usage=None):
     keep = usage_mask.take_own()
     msg = usage_mask.elide(" ".join(str(msg).split()),
                            keep=() if usage else keep) or "error"
+    # An agent reads it without bidi, zero-width or control characters
+    # (names it echoes are quoted where it is built: pmtool/ref_fence.py).
+    from pmtool import ref_fence
+    msg = ref_fence.error_text(msg)
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")
@@ -2308,7 +2407,10 @@ def main(argv=None):
 
 def _main(argv, plugins=True):
     from pmtool import pm_gate  # the PM-only commands (docs/hosts.md)
+    from pmtool import ref_fence
     as_json = "--json" in argv
+    # --json is data: nothing in it is quoted for an agent reader.
+    ref_fence.json_run(as_json)
     argv, force_pm = pm_gate.take_force_flag(argv)
     try:
         parser = build_parser(argv, plugins=plugins, lazy=True)
@@ -2338,6 +2440,11 @@ def _main(argv, plugins=True):
         from pmtool import squad_reach
         data, text = squad_reach.decorate(ctx, args, data, text,
                                           pm_gate.handler_name(args.func))
+        # An output with others' words quoted in it says once, last, that
+        # quoted text is data (agent readers only; pmtool/ref_fence.py).
+        if not ctx.json:
+            from pmtool import ref_fence
+            text = ref_fence.framed(ref_fence.once(text))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
         # A command's own checks may fail before it opens the database:

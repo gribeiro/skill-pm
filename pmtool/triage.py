@@ -102,11 +102,9 @@ def _fmt_ts(dt):
 
 
 def next_sprint(conn, project):
-    """The first planned sprint (by position), or None."""
-    for s in db.list_sprints(conn, project):
-        if s["status"] == "planned":
-            return s
-    return None
+    """The first planned sprint in run order, or None
+    (:func:`pmtool.db.next_planned_sprint`)."""
+    return db.next_planned_sprint(conn, project)
 
 
 def _due(conn, project, until, now):
@@ -483,8 +481,10 @@ def forget(conn, task):
 # ---------------------------------------------------------------- text
 
 def fmt_item(d):
-    """One line for ``pm triage list``."""
-    bits = [d["source"]]
+    """One line for ``pm triage list``. An agent reads the title, the
+    reason and the names someone wrote quoted (pmtool/ref_fence.py)."""
+    from pmtool import ref_fence
+    bits = [ref_fence.name(d["source"])]
     if d["from_task"]:
         bits.append("from " + d["from_task"])
     if d["labels"]:
@@ -494,30 +494,40 @@ def fmt_item(d):
     elif d["status"] == "duplicate":
         bits.append("duplicate of " + (d["task"] or "(dropped task)"))
     elif d["status"] == "declined":
-        bits.append("declined: " + d["reason"])
+        bits.append("declined: " + ref_fence.quote(d["reason"], 200))
     elif d["status"] == "snoozed":
         bits.append("until " + until_text(d["snoozed_until"]))
     elif d["woke"]:
         bits.append("back from snooze")
     return "#%d [%s] %s  %s  (%s)" % (d["id"], d["suggested_priority"] or "--",
-                                      d["status"], d["title"], "; ".join(bits))
+                                      d["status"],
+                                      ref_fence.quote(d["title"], 200),
+                                      "; ".join(bits))
 
 
 def until_text(until):
     if until and until.startswith(SPRINT_PREFIX):
-        return "%s starts" % sprint_label(until[len(SPRINT_PREFIX):], lower=True)
+        from pmtool import ref_fence
+        return "%s starts" % sprint_label(
+            ref_fence.name(until[len(SPRINT_PREFIX):]), lower=True)
     return until or "?"
 
 
 def fmt_full(d):
-    """Lines for ``pm triage show``."""
-    lines = [fmt_item(d), "  reported by: %s, %s" % (d["source"], d["created"])]
+    """Lines for ``pm triage show``. An agent reads the reason and the
+    detail inside one reference-data fence."""
+    from pmtool import ref_fence
+    lines = [fmt_item(d), "  reported by: %s, %s" % (
+        ref_fence.name(d["source"]), d["created"])]
     if d["from_task"]:
-        lines.append("  found during: %s (%s)" % (d["from_task"],
-                                                  d["from_task_title"]))
+        lines.append("  found during: %s (%s)" % (
+            d["from_task"], ref_fence.quote(d["from_task_title"], 200)))
     if d["suggested_priority"]:
         lines.append("  suggested priority: %s" % d["suggested_priority"])
-    if d["reason"]:
-        lines.append("  reason: %s" % d["reason"])
-    lines.append("  detail: %s" % d["detail"])
+    long = ["  reason: %s" % d["reason"]] if d["reason"] else []
+    long.append("  detail: %s" % d["detail"])
+    lines.append(ref_fence.block(
+        "  The item's %s" % ("reason and detail" if d["reason"]
+                             else "detail"), "\n".join(long),
+        "what the reporter and the PM wrote"))
     return "\n".join(lines)

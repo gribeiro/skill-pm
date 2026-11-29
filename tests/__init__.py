@@ -39,3 +39,15 @@ ISOLATED_HOME = _isolate()
 # (pmtool.insights_run.after_close). tests/test_insights_run.py turns it
 # back on, with a fake analyst.
 os.environ.setdefault("PM_INSIGHTS_AUTO", "0")
+
+# The suite reads pm as the user at a terminal does, whoever runs it: an
+# agent running scripts/check.sh (the PM's pm merge, a worker's pm test)
+# has agent markers that make pm quote others' words in its text
+# (pmtool/ref_fence.py). A test that reads pm as an agent sets them
+# itself (tests/test_agent_text_quoted.py, tests/test_status_line_fence.py).
+for _name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID",
+              "PM_AGENT", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID",
+              "CODEX_THREAD_ID", "PM_WORKER_TASK", "PM_WORKER_RUN",
+              "PM_REQUEST", "PM_ROADMAP", "PM_INSIGHTS", "PM_SQUAD",
+              "PM_PARENT_SESSION", "PM_HOSTS"):
+    os.environ.pop(_name, None)

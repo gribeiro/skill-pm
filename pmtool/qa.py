@@ -22,7 +22,7 @@ import os
 import re
 import shlex
 
-from pmtool import db, prefs, squads
+from pmtool import db, prefs, ref_fence, squads
 from pmtool.sprint_label import sprint_label
 
 DEFAULT_SQUAD = "qa"
@@ -321,7 +321,8 @@ def plan_after_close(conn, project, sprint_name, base=None):
                          "don't count): no QA task"
                          % sprint_label(s["name"], lower=True))
         return out
-    nxt = db._next_planned(conn, project, s)
+    # The next sprint to run (the roadmap's order), not the next number.
+    nxt = db.next_planned_sprint(conn, project, exclude=s["name"])
     if nxt is None:
         nxt = db.add_sprint(conn, project,
                             _next_sprint_name(conn, project, s["name"]),
@@ -354,13 +355,15 @@ def fmt_plan(q):
         return lines
     if q["created_sprint"]:
         lines.append("qa: no planned sprint after this one: added planned "
-                     "%s" % sprint_label(q["created_sprint"], lower=True))
+                     "%s" % sprint_label(ref_fence.name(q["created_sprint"]),
+                                         lower=True))
     if q["created"]:
         lines.append("qa: added %s for squad %s in %s"
-                     % (q["task"], q["squad"], q["sprint"]))
+                     % (q["task"], q["squad"], ref_fence.name(q["sprint"])))
     else:
         lines.append("qa: %s already exists (in %s)"
-                     % (q["task"], q["sprint"] or "no sprint"))
+                     % (q["task"], ref_fence.name(q["sprint"])
+                        or "no sprint"))
     lines.append("qa: start it with: %s" % q["launch_cmd"])
     return lines
 

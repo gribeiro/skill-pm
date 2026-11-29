@@ -1006,7 +1006,8 @@ def _merge_here(where, branch, head, msg):
         if run_git(where, "rev-parse", "HEAD") != head:
             _git(where, ["reset", "--hard", head], check=False)
         raise MergeError("git merge %s failed: %s"
-                         % (branch, (proc.stderr or proc.stdout).strip()))
+                         % (branch, _others((proc.stderr or proc.stdout)
+                                            .strip())))
     return run_git(where, "rev-parse", "HEAD")
 
 
@@ -1054,11 +1055,20 @@ def regenerate_note(info):
     return None
 
 
+def _others(text, cap=600):
+    """Output that carries a branch's words (git's conflict lines, the
+    tests' output) inside one of pm's messages: quoted for an agent
+    reader, as it is for the user (pmtool/ref_fence.py)."""
+    from pmtool import ref_fence
+    return ref_fence.quote(text, cap)
+
+
 def _tests_failed(branch, tests, what):
     tail = "\n".join(tests["output"].splitlines()[-30:])
     return MergeError("tests failed after merging %s (rc %s); %s, branch "
                       "kept. Test output tail:\n%s"
-                      % (branch, tests["returncode"], what, tail), tests=tests)
+                      % (branch, tests["returncode"], what, _others(tail)),
+                      tests=tests)
 
 
 def _merge_tested_aside(root, where, target, label, branch, head, msg,
