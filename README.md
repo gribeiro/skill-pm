@@ -4,7 +4,7 @@ SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex an
 
 **Agents and contributors:** the full reference (every `pm` command, the board's JSON API, squad operations, storage and development) is in [README_AGENTS.md](README_AGENTS.md).
 
-![The SkillPM board: the sprint strip with its burn-up graph, the Needs you list and the task lanes](docs/design/shots/after/desk-light.png)
+![The SkillPM board: the active sprint with its progress band, the Needs you list, the task lanes and the activity feed](docs/design/shots/readme/board-desk-light.png)
 
 ## Features
 
