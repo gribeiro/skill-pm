@@ -444,22 +444,20 @@ names and room for a third view link (`css/560-header-tablet.css`,
 `phone.js` `FOLD_QUERY`; checked by `tests/test_header_tablet_widths.py`).
 
 What the header row shows, by width (words hidden are still the
-controls' names; "folded" means in the Filters disclosure). The Insights
-link is a third view where the row keeps 16 px or more to spare with the
-widest counts: 641-1023 px (touch screens: not 768-799 px) and from
-1600 px (1700 px on touch screens); elsewhere it shows only on /insights
-itself (`css/540-insights.css`):
+controls' names; "folded" means in the Filters disclosure). The view
+links (Roadmap, the plugins' links and Insights) follow "View links
+first" below; the table gives the Board with the widest counts:
 
 | Width | Row | Folded or gone |
 |---|---|---|
-| 1600 px and up | everything with its words | (touch, 1600-1699) the Insights link |
-| 1440-1599 | everything; "Show closed" reads "closed"; touch: no wordmark, no Requests, Triage, Inbox or live words, no Project label | the Insights link; (touch) words |
-| 1280-1439 | the mark without the wordmark, no Requests, Triage or Inbox words, "closed"; touch also drops the live word and the Project label | only words; the Insights link |
-| 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, mode switch (mouse: command button), the Insights link |
-| 768-1023 | mark, views (with Insights; touch: not at 768-799), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, mode switch |
-| 641-767 | mark, views (with Insights), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
+| 1600 px and up | everything with its words | |
+| 1440-1599 | everything; "Show closed" reads "closed"; touch: no wordmark, no Requests, Triage, Inbox or live words, no Project label | (touch) words |
+| 1280-1439 | the mark without the wordmark, no Requests, Triage or Inbox words, "closed"; touch also drops the live word and the Project label | only words |
+| 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, mode switch (mouse: command button); at 1024 px the Board's Insights link (every step taken) |
+| 768-1023 | mark, views (Roadmap only on /roadmap; Knowledge and Insights where they fit), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, mode switch |
+| 641-767 | mark, views (as above), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
 | 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, mode switch; Requests is on the Ask the PM button |
-| Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, Insights, command button, mode switch, plugin buttons |
+| Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, command button, mode switch, plugin buttons |
 | Simple view on, 641-1023 | mark, views, Filters, "Ask the PM" (with the Requests count; 641-767 its icon and count), "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
 | Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage; the floating Ask the PM button stays |
 
@@ -481,12 +479,29 @@ every render, resize and header change. Only when every step is taken is a
 link hidden, and then the command menu's "Go to TITLE" leads to its page.
 From 641 to 1023 px no step is taken, because the fold is the overflow.
 The Roadmap link (after Board) carries `data-nav-fit` too, and so does
-any built-in view link added later. Measured with the widest counts, Roadmap
-and Knowledge together take every step on the Board at 1024 px, the pickers
-narrowing included (mouse and touch). At 1440 px with a mouse they take
-labels, Needs you and the mode switch, and from 1920 px no step. Measure the Board at
-1024 px with the widest counts before adding another view link. Insights
-keeps its own rule above. A plugin
+Insights (`data-nav-fit="end"`: it stays last in the views, plugins' links
+go before it) and any built-in view link added later. Which link gives
+way: never the current page's; then the last in the views first, so its
+going moves no other link. That is Insights, then the plugins' links from
+the last, then Roadmap. Insights goes first because it is a look back at
+closed sprints, opened at a sprint's end, while Knowledge is read during
+the work; and the Board, the one view where it gives way, has its own
+way there ("Compare sprints in Insights" under the sprint strip's stats).
+A link that gives way is still in the command menu ("Go to TITLE") and
+behind its G-then key (Insights: G then N). Measured with the widest
+counts (insights-link-same-rule): on the Board at 1024 px Roadmap and
+Knowledge take every step, the pickers narrowing included, and Insights
+does not fit (mouse and touch), so it shows there only on /insights; from
+1280 px it shows on the Board too (1280: labels, Needs you, mode switch
+with a mouse, also the words, Activity and Show closed on touch; 1440
+with a mouse: also the words; 1920: no step). On every other view all
+three show at 1024 px with no step. A "More" control for the links that
+give way was weighed and left out: at 1024 px on the Board, with every
+step taken, the pickers can still give 68 px with a mouse but 43 px on
+touch, less than a 44 px button and the 16 px to spare, so on touch it
+would not fit where it is needed; it would hold one link, and the Board
+already leads to Insights from its sprint strip. Measure the Board
+at 1024 px with the widest counts before adding another view link. A plugin
 page hides the board's strip, lanes and filter row with one shared rule
 (`css/600-plugin-pages.css`).
 

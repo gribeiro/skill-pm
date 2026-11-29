@@ -1,10 +1,10 @@
 // PM local board: the Insights page (/insights): how the work is going over
 // closed sprints, from GET /api/insights (pmtool/insights.py, the same
 // numbers as `pm stats --by X --json`). This module:
-//   - registers the page (pageRoute) and its ways in: an "Insights" link in
-//     the header's views after Board and Squads (only where the header has
-//     room for it: 1600 px and up, 1700 on touch screens, and on /insights
-//     itself), "Compare sprints in Insights" under the sprint strip's stats,
+//   - registers the page (pageRoute) and its ways in: an "Insights" link
+//     last in the header's views (after the plugins' links; it follows the
+//     rule for view links, nav-room.js, and gives way first),
+//     "Compare sprints in Insights" under the sprint strip's stats,
 //     G then N, and a "Go to Insights" command-menu entry;
 //   - picks the sprints: the last 3, the last 6 or all closed sprints (closed
 //     ones whatever the board's Show closed choice: an open sprint's numbers
@@ -83,6 +83,10 @@ function build() {
   link.id = "nav-insights";
   link.dataset.route = "";
   link.title = "Insights (G then N)";
+  // The header's rule for view links (nav-room.js); "end": it stays last in
+  // the views (plugin-pages.js adds links before it), so when it gives way
+  // no other link moves.
+  link.dataset.navFit = "end";
   link.setAttribute("aria-current", "false");
   var nav = document.querySelector("header.top nav.views");
   if (nav) nav.append(link);
@@ -94,9 +98,8 @@ function build() {
   phoneLink.append(chartIcon(), el("span", null, "Insights"));
   var gear = $("settings-open"), bar = document.querySelector("header.top .bar");
   if (gear) gear.before(phoneLink); else if (bar) bar.append(phoneLink);
-  // The header has room for the link only where the pickers are folded and
-  // on wide screens (540-insights.css);
-  // the sprint strip's stats always lead here too.
+  // The sprint strip's stats always lead here too (also where the header's
+  // link gives way).
   factsLink = el("a", "ins-facts-link", "Compare sprints in Insights");
   factsLink.href = "/insights";
   factsLink.dataset.route = "";
