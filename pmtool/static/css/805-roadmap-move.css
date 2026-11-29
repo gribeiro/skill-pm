@@ -40,9 +40,10 @@
 .rm-order-note[hidden] { display: none; }
 
 /* The moved goal, for a moment. */
-.rm-item.is-moved .rm-card { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow-1); }
+.rm-item .rm-card { outline: 1px solid transparent; outline-offset: -2px; }
+.rm-item.is-moved .rm-card { border-color: var(--accent); outline-color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
-  .rm-item .rm-card { transition: border-color var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+  .rm-item .rm-card { transition: border-color var(--dur-slow) var(--ease-out), outline-color var(--dur-slow) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
 }
 
 /* A refused move, in place. */
