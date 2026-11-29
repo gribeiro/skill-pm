@@ -598,6 +598,41 @@ def gen_cases18(n=120, lengths=(12, 16, 20, 28), seed="s18/adv"):
     return out
 
 
+def quoted_under_12(v):
+    """The documented limit of round 8's fix (docs/storage.md; defined
+    exactly as tests/test_mask_generated_causes.py ``quoted_under_12``):
+    ``v`` opens with a quote after up to two string-prefix letters (r, b,
+    u, f) and what the quotes hold, up to the matching quote, is under 12
+    characters; the masker reads such a value as the short quoted
+    password inside and keeps it."""
+    i = 0
+    while i < 2 and v[i:i + 1].lower() in ("r", "b", "u", "f"):
+        i += 1
+    if v[i:i + 1] not in ("\"", "'", "`"):
+        return False
+    k = v.find(v[i], i + 1)
+    return k != -1 and k - i - 1 < 12
+
+
+URL_QUOTES = "<>\"'`"
+
+
+def cause18(v, form):
+    """s15_cli_lib.cause15, with round 8's limit counted first and apart
+    (``quoted-under-12``), whatever the form; and a URL password holding a
+    quote, ``<``, ``>`` or a backquote filed under ``url-quote-or-angle``
+    before the @-word and digits checks. cause15 checks those first, so it
+    filed 46 of the 1,429 quote-holding URL passwords of round 8's seeds
+    under ``url-at-word-then-slash`` (41) or ``url-digits-then-slash``
+    (5), among them round 8's one kept URL password (s18r8/a):
+    qa-s18-followup, scripts/qa/s18_followup_probe.py urls."""
+    if quoted_under_12(v):
+        return "quoted-under-12"
+    if form == "url" and any(q in v for q in URL_QUOTES):
+        return "url-quote-or-angle"
+    return s15.cause15(v, form)
+
+
 # ------------------------------------------------------------ world
 
 PROJECT = s11.PROJECT

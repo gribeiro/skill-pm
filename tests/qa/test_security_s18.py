@@ -107,7 +107,12 @@ FORM_BUGS.update({
 # a generated value of a cause (s15_cli_lib.cause15) kept on main
 GEN_BUGS = {"read-as-regex": BUG_GEN, "quote-or-bracket-start": BUG_GEN}
 GEN_LIMITS = {"url-quote-or-angle": "a URL password holding an unencoded "
-              "quote or < > (Sprint 14 QA judgement, docs/storage.md limit)"}
+              "quote or < > (Sprint 14 QA judgement, docs/storage.md limit)",
+              # qa-s18-followup: the limit round 8's fix documents
+              # (tests/test_mask_generated_causes.py quoted_under_12)
+              "quoted-under-12": "a value opening with a quote (after up to "
+              "two r/b/u/f prefix letters) whose quotes hold under 12 "
+              "characters (docs/storage.md limit, round 8's fix)"}
 
 
 def _name(s):
@@ -222,7 +227,7 @@ def _gen_rows(masker):
             skipped[why.split(" (")[0]] += 1
             continue
         if s15.kept15(v, mask(masker, text)):
-            kept[s15.cause15(v, fname)].append((cid, v))
+            kept[lib.cause18(v, fname)].append((cid, v))
     return kept, skipped
 
 
@@ -262,6 +267,10 @@ class Generated(unittest.TestCase):
     def test_url_quote_or_angle(self):
         self.assertEqual(self.values("text", {"url-quote-or-angle"}), [])
 
+    @unittest.skip("not a bug: " + GEN_LIMITS["quoted-under-12"])
+    def test_quoted_under_12(self):
+        self.assertEqual(self.values("text", {"quoted-under-12"}), [])
+
 
 for _cause, _bug in sorted(GEN_BUGS.items()):
     for _m in ("text", "transcript"):
@@ -278,26 +287,44 @@ for _cause, _bug in sorted(GEN_BUGS.items()):
 # full-ASCII alphabet, by six causes (read-as-code, next-assign-shape,
 # unquoted-trimmed, quote-or-bracket-start, read-as-regex,
 # url-at-word-then-slash): the round 7 rate (0.085 %) again.
+# (The url-at-word-then-slash one, from s18r8/a, holds a quote: cause15
+# misfiled it; lib.cause18 files it under url-quote-or-angle.)
+# Fixed on main (cffde17); re-tested by qa-s18-followup: 1 of 14,103 values
+# kept, the documented quoted-under-12 limit (s18r8/f), nothing else.
 BUG_GEN8 = "qa-bug-generated-full-ascii-values-kept-round-8"
+FIXED.add(BUG_GEN8)
 GEN8_SEEDS = ("s18r8/a", "s18r8/b", "s18r8/c", "s18r8/d", "s18r8/e", "s18r8/f")
+# qa-s18-followup: six seed prefixes nobody used before (not the fix's
+# r9final/..., not QA's s18/adv or s18r8/...)
+GEN9_SEEDS = ("qa19fu/a", "qa19fu/b", "qa19fu/c", "qa19fu/d", "qa19fu/e",
+              "qa19fu/f")
+
+
+def _kept_by_cause(seeds, masker="text"):
+    kept = collections.defaultdict(set)
+    values = set()
+    for seed in seeds:
+        for cid, text, v, aname, fname, n in lib.gen_cases18(seed=seed):
+            if s14.exempt(v):
+                continue
+            values.add(v)
+            if s15.kept15(v, mask(masker, text)):
+                kept[lib.cause18(v, fname)].add(v)
+    return kept, values
 
 
 class GeneratedRound8(unittest.TestCase):
-    """Fresh seeds, the text masker (what is stored)."""
+    """Round 8's seeds, the text masker (what is stored)."""
+
+    seeds = GEN8_SEEDS
+    label = "round 8"
 
     @classmethod
     def setUpClass(cls):
-        cls.kept = collections.defaultdict(set)
-        cls.values = set()
-        for seed in GEN8_SEEDS:
-            for cid, text, v, aname, fname, n in lib.gen_cases18(seed=seed):
-                if s14.exempt(v):
-                    continue
-                cls.values.add(v)
-                if s15.kept15(v, mask("text", text)):
-                    cls.kept[s15.cause15(v, fname)].add(v)
-        print("\n[s18] round 8: %d values, kept %s" % (
-            len(cls.values), {c: len(s) for c, s in cls.kept.items()}))
+        cls.kept, cls.values = _kept_by_cause(cls.seeds)
+        print("\n[s18] %s: %d values, kept %s" % (
+            cls.label, len(cls.values),
+            {c: len(s) for c, s in cls.kept.items()}))
 
     def test_sample_size(self):
         self.assertGreater(len(self.values), 14000)
@@ -305,6 +332,34 @@ class GeneratedRound8(unittest.TestCase):
     @xfail(BUG_GEN8)
     def test_no_generated_value_kept(self):
         self.assertEqual(sorted(c for c in self.kept if c not in GEN_LIMITS), [])
+
+
+class GeneratedFollowup(GeneratedRound8):
+    """qa-s18-followup: six fresh seed prefixes (GEN9_SEEDS)."""
+
+    seeds = GEN9_SEEDS
+    label = "follow-up (fresh seeds)"
+
+
+class Cause18(unittest.TestCase):
+    """QA's classifier: the limit as round 8's fix defines it, and URL
+    passwords holding a quote filed under the limit."""
+
+    def test_quoted_under_12_as_the_product_defines_it(self):
+        q = lib.quoted_under_12
+        self.assertTrue(q('"' + "XTv9kCBhGd" + '"'))
+        self.assertTrue(q("Br\"D*fVZ:51\""))
+        self.assertTrue(q("rb'abc'x"))
+        self.assertFalse(q("'!6l-c%4F*Yv"))
+        self.assertFalse(q('"' + s11.rand("q12", 14) + '"'))
+        self.assertFalse(q("rbu'abc'"))            # three prefix letters
+
+    def test_url_quote_before_at_word(self):
+        v = "ogJ@x?" + '"' + "-2;EQ"            # round 8's URL value
+        self.assertEqual(s15.cause15(v, "url"), "url-at-word-then-slash")
+        self.assertEqual(lib.cause18(v, "url"), "url-quote-or-angle")
+        self.assertEqual(lib.cause18("ogJ@x?-2;EQ", "url"),
+                         "url-at-word-then-slash")
 
 
 # ------------------------------------------------------------ 3. keep

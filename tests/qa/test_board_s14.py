@@ -221,8 +221,9 @@ class PluginRenderHook(Base):
         H.api("PUT", "/api/plugins/qa-panels", {"enabled": True})
         super().tearDown()
 
-    @unittest.expectedFailure  # qa-bug-plugin-render-hook-waits-for-next-render
     def test_on_render_hook_runs_for_the_board_already_drawn(self):
+        """qa-bug-plugin-render-hook-waits-for-next-render (fixed on main
+        a9908df; re-tested by qa-s18-followup): marker removed."""
         self.assertEqual(H.api("PUT", "/api/plugins/qa-panels", {"enabled": False})[0], 200)
         H.size("1440", "light")
         H.goto("/", project=s13.FLEET)

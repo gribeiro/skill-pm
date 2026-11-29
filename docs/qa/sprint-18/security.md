@@ -14,9 +14,10 @@ stopped in teardown; the product owner run's `claude` was a fake
 (`scripts/qa/s18_fake_owner.py`), no model was called. Planted values are
 built at run time from fragments; no complete key is in any file.
 
-Module: `tests/qa/test_security_s18.py` (391 tests: 241 pass, 132
-expected failures naming their bug, 18 skipped: limits and transcript
-masks by design). Helpers: `scripts/qa/s18_security_lib.py` (cases, the
+Module: `tests/qa/test_security_s18.py` (391 tests at this round: 241
+pass, 132 expected failures naming their bug, 18 skipped: limits and
+transcript masks by design; on `cffde17`, after the follow-up: 398 ran,
+OK, 0 expected failures, 19 skipped; see "Later re-tests"). Helpers: `scripts/qa/s18_security_lib.py` (cases, the
 world, role markers), `scripts/qa/s18_fake_owner.py`, `scripts/qa/s18_probe.py`
 (prints each form's result, the keep cases, the generator and this
 report's form table, in process). `python3 scripts/qa/s15_strict.py
@@ -276,6 +277,31 @@ width) instead of more forms; (2) separators as a class (any run of
 `=:<>-?+|&!` between a name and a value) instead of a list; (3) URL ends
 as "not a host character" instead of a list; (4) the provider list from
 a maintained source (gitleaks' or GitHub secret scanning's patterns).
+
+## Later re-tests: round 8 and the follow-up
+
+Re-tests on later mains, reported in [../sprint-18.md](../sprint-18.md):
+
+| | Round 8 (qa-s18-report, `b1052dd`) | Follow-up (qa-s18-followup, `cffde17`) |
+|---|---|---|
+| Round 7's bugs (this file) | all 8 fixed in `99d859d`, 132 markers removed; 393 ran OK with `GeneratedRound8` (1 expected failure) | still pass (398 ran, OK, 0 expected failures) |
+| Forms of this round kept | 0 of 97 | 0 of 97 |
+| Generated, round 8's seeds `s18r8/a`-`f` | 12 of 14,103 kept, filed `qa-bug-generated-full-ascii-values-kept-round-8` (P1) | **0 of 14,103 beyond the limits**; 1 kept, the documented `quoted-under-12` limit (seed f) |
+| Generated, fresh seeds | - | `qa19fu/a`-`r` (18 prefixes never used before): 42,349 values, 1 kept (`quoted-under-12`, seed a), **0 beyond the documented limits**, both maskers |
+| URL passwords with a quote or `< >` (limit) | 13 kept | 0 kept |
+
+From the follow-up on, `GEN_LIMITS` holds two limits: `url-quote-or-angle`
+(Sprint 14's judgement) and `quoted-under-12` (round 8's fix,
+docs/storage.md; defined exactly as `quoted_under_12` in
+`tests/test_mask_generated_causes.py`), counted apart by
+`s18_security_lib.cause18`. `cause18` also files a URL password holding a
+quote under `url-quote-or-angle` before the `@word` checks: Sprint 15's
+`cause15` filed 46 of round 8's 1,429 such passwords under
+`url-at-word-then-slash` or `url-digits-then-slash`, round 8's kept
+`url-at-word-then-slash` value among them (a QA classifier fault, fixed in
+QA code; the product keeps no URL password on `cffde17`). Pinned by
+`GeneratedRound8`, `GeneratedFollowup` (seeds `qa19fu/a`-`f`) and
+`Cause18`; probe `scripts/qa/s18_followup_probe.py`.
 
 ## Knowledge base
 
