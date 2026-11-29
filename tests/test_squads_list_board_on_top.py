@@ -189,11 +189,12 @@ class TestOnePlaceDecides(unittest.TestCase):
         self.assertIn("{ showPage(); load(); }", read("triage.js"))
 
     def test_squads_class_hides_the_boards_parts(self):
+        # Every child of main .wrap but the Squads list (and the notes every
+        # page keeps), not a list of the board's parts: a plugin's panel is
+        # one too (qa-bug-plugin-board-panel-shows-on-squads,
+        # test_board_only_off_other_views).
         css = served("app.css")
-        rule = re.search(r"html\.view-squads main \.wrap > :is\(([^)]*)\)", css)
-        self.assertIsNotNone(rule)
-        for part in (".board-layout", "#sprint-strip", "#needs-strip"):
-            self.assertIn(part, rule.group(1))
+        self.assertIn("html.view-squads main .wrap > :not(#squads-view):not(#empty):not(#plugins-banner)", css)
         self.assertIn("html.view-squads #filter-row", css)
 
 
