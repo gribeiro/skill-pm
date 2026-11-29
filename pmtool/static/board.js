@@ -34,7 +34,8 @@ export function renderProjectPicker() {
   projSel.value = state.project;
   projSel.disabled = names.length === 0;
   $("empty").hidden = names.length > 0;
-  boardEl.hidden = names.length === 0;
+  projectsKnown = true;
+  showView(); // never boardEl.hidden itself: a quiet poll calls this on /squads
 }
 
 export function renderSprintPicker() {
@@ -94,28 +95,38 @@ function renderNav() {
   document.title = title;
 }
 
-export function render() {
-  if (state.dragging) { state.renderQueued = true; return; }
-  state.renderQueued = false;
-  renderNav();
-
+// The one place that decides which of the board and the Squads list shows
+// (squads-list-board-on-top): render() and renderProjectPicker() call it, and
+// nothing else sets #board's or #squads-view's hidden attribute. Other pages
+// hide #board with their html.view-* class (so does /squads, 530-squads-header.css).
+var projectsKnown = false;
+export function showView() {
   var squadsView = state.view === "squads";
-  var noProjects = state.ready && !state.projects.length;
+  var noProjects = (state.ready || projectsKnown) && !state.projects.length;
+  var missing = !squadsView && !!state.squadMissing;
+  // Only closed sprints' tasks (all hidden): say so instead of empty lanes.
+  var onlyClosed = !squadsView && !missing && !noProjects && closedEmpty();
   $("squads-view").hidden = !squadsView || noProjects;
   $("needs").hidden = squadsView;
-  var missing = !squadsView && !!state.squadMissing;
   $("squad-missing").hidden = !missing;
+  boardEl.hidden = squadsView || missing || noProjects || onlyClosed;
+  // It targets a lane: only on the board view.
+  $("skip-board").hidden = boardEl.hidden || state.view !== "board";
+  return { squadsView: squadsView, noProjects: noProjects, missing: missing, onlyClosed: onlyClosed };
+}
+
+export function render() {
+  var v = showView(), squadsView = v.squadsView, noProjects = v.noProjects, missing = v.missing;
+  renderNav();
+  // A drag defers the lanes (drag.js renders at its end), never the view:
+  // a route change during a drag still swaps the board for the Squads list.
+  if (state.dragging && state.view === "board") { state.renderQueued = true; return; }
+  state.renderQueued = false;
   if (missing) {
     $("squad-missing-title").textContent = "No squad “" + state.squad + "”";
     $("squad-missing-text").textContent = state.squadMissing;
   }
-  // Only closed sprints' tasks (all hidden): say so instead of empty lanes.
-  var onlyClosed = !squadsView && !missing && !noProjects && closedEmpty();
-  renderClosed(onlyClosed);
-  boardEl.hidden = squadsView || missing || noProjects || onlyClosed;
-  // It targets a lane: only on the board view (other pages hide #board
-  // with their html.view-* class, not its hidden attribute).
-  $("skip-board").hidden = boardEl.hidden || state.view !== "board";
+  renderClosed(v.onlyClosed);
   if (squadsView || missing || noProjects) renderNeedsStrip(stripEl, [], openDetail);
   ui.renderSprint(state.tasks.filter(sprintMatch), squadsView || missing || noProjects);
   if (squadsView) { renderSquads(); return; }

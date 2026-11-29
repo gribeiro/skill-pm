@@ -40,7 +40,10 @@ def probe_api(b, out):
     from pmtool import stats
     with contextlib.closing(b.conn()) as c:
         for proj in (seed.METRICS, seed.SOLO, qa.OTHER_PROJECT, qa.PROJECT):
-            st, d = b.api("GET", "/api/insights?project=%s&range=all" % proj)
+            # pm stats --by's payload (GET /api/insights went with the old
+            # Insights page, insights-page-2).
+            from pmtool import insights
+            st, d = 200, insights.insights(c, proj)
             s = stats.stats(c, proj, "*")
             print("==", proj, st, "sprints", [(x["name"], x["done"], x["tasks"]) for x in d["sprints"]])
             print("   totals", d["totals"]["done"], d["totals"]["tasks"], d["totals"]["runs"])

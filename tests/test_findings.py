@@ -782,8 +782,11 @@ class TestCliAndApiAgree(ServerTestCase):
         self.assertIn("error", self.get(
             "/api/insights/findings?project=alpha&all=yes", status=400))
 
-    def test_old_insights_still_served(self):
-        self.assertIn("sprints", self.get("/api/insights?project=alpha"))
+    def test_old_insights_route_is_gone(self):
+        # GET /api/insights went with the old Insights page
+        # (insights-page-2); pm stats --by keeps its numbers.
+        self.assertIn("error", self.get("/api/insights?project=alpha",
+                                        status=404))
 
 
 STATEMENTS = 22

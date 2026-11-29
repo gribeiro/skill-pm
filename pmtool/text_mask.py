@@ -179,6 +179,30 @@ WRITERS = {
                                  "value)",
     "pmtool.squad_messages.answer": "answers (writer, JSON by value)",
     "pmtool.squad_messages.mark_read": "no free text (a message id)",
+    "pmtool.insights_store.start_run": "no free text (identifiers, "
+                                         "refused; counts)",
+    "pmtool.insights_store.update_run": "no free text (identifiers, "
+                                          "refused; numbers)",
+    "pmtool.insights_store.set_activity": "activity (always: the "
+                                            "analyst's)",
+    "pmtool.insights_store.finish_run": "no free text",
+    "pmtool.insights_store.fail_run": "reason (always)",
+    "pmtool.insights_store.add_insight": "headline, facts, why, change, "
+                                           "trend, actions, receipts "
+                                           "(always: the analyst's; JSON "
+                                           "by value)",
+    "pmtool.insights_store.refuse_insight": "events only (the check's "
+                                              "reasons)",
+    "pmtool.insights_store.add_reaction": "text (writer; an agent's "
+                                            "always)",
+    "pmtool.insights_reactions.act": "the task's title and detail, the "
+                                     "page's or goal's text (writer; the "
+                                     "PM's always)",
+    "pmtool.insights_reactions.react": "reason, also in the "
+                                       "analyst-corrections page (writer; "
+                                       "an agent's always)",
+    "pmtool.insights_reactions.record_task": "no free text (writer: the "
+                                             "acted reaction has none)",
     "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
                                "squads and a model name: identifiers, "
                                "refused)",

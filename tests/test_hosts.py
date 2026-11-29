@@ -480,6 +480,8 @@ COMMANDS = [
     (["worker", "launch", "t1"], "AARARR"),
     (["worker", "stop", "t1"], "AARARR"),
     (["recover", "--apply"], "AARARR"),
+    # The user is refused by pm task ask's own check (they answer, not ask).
+    (["task", "ask", "nope", "--data", "{}"], "AARARR"),
     (["route", "rule", "remove", "9"], "AARRRR"),  # no rule 9: no event
     (["roadmap", "planned", "9", "--sprint", "S9"], "AARRRR"),  # no item 9
     # The user is refused by the roadmap's own check (only the PM acks).

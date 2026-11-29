@@ -3,19 +3,18 @@
 //   - on each squad's card (Squads view): "Messages", your unread count
 //     ("2 new") and "Question for you" while its lead's question waits;
 //   - on a squad's board, beside its name in the crumb: the same button;
-//   - above the lanes, under Needs you: each lead's open question ("Squad
-//     leads ask you"), on the board of all squads and on the squad's own.
+//   - a lead's open question is a row of Needs you (needs-rows.js).
 // The counts come from GET /api/squad-messages/<project> (every squad in
 // brief), fetched when the project changes and on squad_message events. A
 // new message from a lead whose thread isn't open is announced politely.
 // Movable on purpose: nothing here is in squads.js (the Squads page will
 // be redesigned); the card button is added after each render of the card.
-import { $, ALL, SUPERVISOR, ago, el, feature, state, when } from "/core.js";
+import { $, ALL, SUPERVISOR, el, feature, state } from "/core.js";
 import { announce } from "/keys.js";
 import { brief, loadBrief, questionFor, unreadFor } from "/squad-thread-data.js";
 import { isOpen, onThreadChange, openThread } from "/squad-thread.js";
 
-var loadedFor = null, loading = null, again = false, cardFocus = null, asks = null, crumbBtn = null;
+var loadedFor = null, loading = null, again = false, cardFocus = null, crumbBtn = null;
 
 function load() {
   var p = state.project;
@@ -102,61 +101,14 @@ function paintCrumb() {
 }
 
 // ------------------------------------------------------------ lead questions
-
-function buildAsks() {
-  asks = el("section", "sq-asks");
-  asks.id = "sq-asks";
-  asks.setAttribute("aria-labelledby", "sq-asks-title");
-  asks.hidden = true;
-  var strip = $("needs-strip");
-  strip.parentNode.insertBefore(asks, strip.nextSibling);
-}
-
-function askRow(item) {
-  var q = item.question, qs = q.questions || [], li = el("li");
-  var b = el("button", "sq-ask-row");
-  b.type = "button";
-  b.dataset.squad = item.squad;
-  b.setAttribute("aria-haspopup", "dialog");
-  var text = qs.length ? qs[0].question + (qs.length > 1 ? " (and " + (qs.length - 1) + " more)" : "") : "A question";
-  var tag = el("span", "sq-ask-squad", "Squad " + item.squad);
-  var time = el("time", "sq-ask-age", ago(q.created));
-  time.dateTime = q.created;
-  time.dataset.ts = q.created;
-  time.title = "Asked " + when(q.created);
-  b.append(tag, el("span", "sq-ask-text", text), time, el("span", "sq-ask-go", "Answer"));
-  b.setAttribute("aria-label", "The lead of squad " + item.squad + " asks you: " + text + ". Answer");
-  b.addEventListener("click", function () { openThread(item.squad, { from: b, question: true }); });
-  li.append(b);
-  return li;
-}
-
-function paintAsks() {
-  if (!asks) buildAsks();
-  var on = state.view === "board" && state.project !== ALL && brief.project === state.project && !state.squadMissing;
-  var items = on ? brief.questions.filter(function (i) { return state.squad === ALL || i.squad === state.squad; }) : [];
-  var s = JSON.stringify(items.map(function (i) { return [i.squad, i.question.message]; }));
-  if (asks.dataset.sig === s) { asks.hidden = !items.length; return; }
-  asks.dataset.sig = s;
-  asks.hidden = !items.length;
-  var had = asks.contains(document.activeElement) ? document.activeElement.dataset.squad : null;
-  var h = el("h2", "sq-asks-title", items.length === 1 ? "A squad lead asks you" : "Squad leads ask you");
-  h.id = "sq-asks-title";
-  var ol = el("ol", "sq-asks-list");
-  items.forEach(function (i) { ol.append(askRow(i)); });
-  asks.replaceChildren(h, ol);
-  if (had) {
-    var back = asks.querySelector('.sq-ask-row[data-squad="' + had + '"]') || asks.querySelector(".sq-ask-row");
-    if (back) back.focus({ preventScroll: true });
-  }
-}
+// A lead's open question is one row of Needs you (needs.js, docs/needs-you.md),
+// answered there in place like every other question; no separate strip.
 
 // ------------------------------------------------------------ hooks
 
 function paint() {
   paintCards();
   paintCrumb();
-  paintAsks();
 }
 
 function render() {
