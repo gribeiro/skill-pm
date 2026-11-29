@@ -4,10 +4,14 @@
 html.view-squads #sprint-wrap,
 html.view-squads #closed-wrap { display: none !important; }
 
-/* /squads shows the Squads list only (squads-list-board-on-top): the board's
-   parts stay off whatever their hidden attributes say, from the first paint
-   (the class is set at load) and after a stray write, as html.view-inbox
-   does for /inbox. board.js showView() keeps the attributes right too. */
-html.view-squads main .wrap > :is(.board-layout, #sprint-strip, #needs-strip, #squad-missing, #crumb, #goal),
+/* /squads shows the Squads list only (squads-list-board-on-top): every other
+   child of main .wrap stays off whatever its hidden attribute says, from the
+   first paint (the class is set at load) and after a stray write, as
+   html.view-inbox does for /inbox. All of them, not a list of the board's
+   parts: a plugin's board.onRender panel, or a part added later, is hidden
+   too (qa-bug-plugin-board-panel-shows-on-squads). "No projects yet" and the
+   plugin failure banner keep their own attribute. board.js showView() keeps
+   the attributes right too. */
+html.view-squads main .wrap > :not(#squads-view):not(#empty):not(#plugins-banner),
 html.view-squads #filter-row,
 html.view-squads #needs { display: none !important; }
