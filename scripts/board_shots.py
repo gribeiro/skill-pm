@@ -147,7 +147,14 @@ class Chrome:
     # --use-mock-keychain and --password-store=basic: with a temp HOME a
     # macOS Chrome otherwise waits on a login keychain in that HOME and
     # hangs on its first navigation; with them it never asks the Keychain.
+    # --disable-renderer-backgrounding: Chrome keeps its spare renderers at
+    # macOS background priority (ps pri 4, against 47 for the page's), and
+    # a navigation can land in one; on a loaded shared machine that process
+    # got no CPU for over 30 s (runnable, its CPU time frozen) and the CDP
+    # call waiting on it timed out (TestGalleryFontSwapInChrome,
+    # TestGalleryWordsInChrome). With it every renderer runs at 47.
     FLAGS = ("--headless=new", "--window-size=1280,800",
+             "--disable-renderer-backgrounding",
              "--disable-gpu", "--hide-scrollbars",
              "--no-first-run", "--no-default-browser-check",
              "--disable-extensions", "--disable-background-networking",
