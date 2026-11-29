@@ -17,20 +17,17 @@
 //   board.detailSection(spec)         {title, render(box, task)} in the sheet
 //   board.cardChip(fn)                fn(task) -> null | text | {text, title,
 //                                     className?, label?, row?}
-//   board.sprintStrip(fn)             fn(sprint, inSquad) after each render
-//                                     of the sprint strip (sprint.js)
-//   board.onRender(fn)                fn() after each board render
+//   board.sprintStrip(fn)             fn(sprint, inSquad) after each sprint strip render (sprint.js)
+//   board.onRender(fn)                fn() after each render (and once at once if added after one)
 //   board.refresh()                   re-apply the card chips now
-//   board.settingsSection(spec)       {title, build(box), render?(box)} in
-//                                     Settings > Plugins
+//   board.settingsSection(spec)       {title, build(box), render?(box)} in Settings > Plugins
 //   board.page(spec), board.navLink(spec)  {path, title, render(box)} / {title,
 //                                     href}: a page, a header link (plugin-pages.js)
 //   board.el, board.enc, board.state, board.findTask   core.js helpers
-// Every registration returns an off() and is dropped when the plugin is
-// unloaded (disabled, failed, or gone from the list). A module that fails to
-// import, or a mount() or callback that throws, shows a banner and never
-// breaks the board. The list is refetched when a plugins.* pref changes,
-// every REFRESH_MS while the tab shows, and when Settings > Plugins opens.
+// Every registration returns an off() and is dropped when the plugin is unloaded (disabled,
+// failed, or gone from the list). A module that fails to import, or a mount() or callback
+// that throws, shows a banner and never breaks the board. The list is refetched when a
+// plugins.* pref changes, every REFRESH_MS while the tab shows, and when Settings > Plugins opens.
 import { $, api, boardEl, el, enc, feature, findTask, state } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { placeChips } from "/plugins-chips.js";
@@ -45,7 +42,7 @@ var regs = [];          // {plugin, kind, spec, off}
 var failures = {};      // name -> "what: message" (the banner)
 var listeners = [];
 var inflight = null, again = false, banner = null, keyList = null;
-var lastSprint = null;  // the arguments of the last sprint strip render
+var lastSprint = null, renders = 0; // the last sprint strip render's arguments; render() calls so far
 var reserved = { keys: [], go_keys: [] }; // GET /api/plugins's reserved_keys
 
 // The last GET /api/plugins, for Settings > Plugins (plugins-settings.js).
@@ -53,9 +50,7 @@ export var pluginList = { rows: [], safeMode: false, error: null, loadedAt: 0 };
 
 export function onPluginsChanged(fn) { listeners.push(fn); }
 
-function notify() {
-  listeners.forEach(function (fn) { try { fn(); } catch (e) { if (window.console) console.error(e); } });
-}
+function notify() { listeners.forEach(function (fn) { try { fn(); } catch (e) { if (window.console) console.error(e); } }); }
 
 // ------------------------------------------------------------ errors
 
@@ -65,9 +60,7 @@ export function reportPluginError(name, what, e) {
   renderBanner();
 }
 
-function guard(name, what, fn) {
-  try { return fn(); } catch (e) { reportPluginError(name, what, e); return undefined; }
-}
+function guard(name, what, fn) { try { return fn(); } catch (e) { reportPluginError(name, what, e); return undefined; } }
 
 function renderBanner() {
   var wrap = document.querySelector("main .wrap");
@@ -125,6 +118,7 @@ function add(entry, kind, spec, ok, need) {
   if (kind === "detail") syncSheet(true);
   if (kind === "settings") notify();
   if (kind === "sprint" && lastSprint) runSprint(r, lastSprint);
+  if (kind === "render" && renders) catchUp(r);
   return r.off;
 }
 
@@ -320,9 +314,7 @@ function syncSheet(force) {
 // sprint is the strip's sprint row (null when it shows no single sprint),
 // inSquad whether the board is filtered to a squad. A hook registered later
 // gets the last call's arguments at once, so it doesn't wait for a render.
-function runSprint(r, args) {
-  guard(r.plugin, "sprint strip", function () { r.spec(args[0], args[1]); });
-}
+function runSprint(r, args) { guard(r.plugin, "sprint strip", function () { r.spec(args[0], args[1]); }); }
 
 function renderSprintPlugins(sprint, inSquad) {
   lastSprint = [sprint || null, !!inSquad];
@@ -388,8 +380,17 @@ function bindPlugins() {
   loadPlugins();
 }
 
+function runHook(r) { guard(r.plugin, "onRender", function () { r.spec(); }); }
+// A hook added after a render (plugins mount after the first) runs once for the board already
+// drawn, after mount() returns, unless a render ran it first or it was dropped.
+function catchUp(r) {
+  var at = renders;
+  Promise.resolve().then(function () { if (renders === at && regs.indexOf(r) >= 0) runHook(r); });
+}
+
 function render() {
-  pluginRegs("render").forEach(function (r) { guard(r.plugin, "onRender", function () { r.spec(); }); });
+  renders++;
+  pluginRegs("render").forEach(runHook);
   decorate();
   syncSheet(false);
 }
