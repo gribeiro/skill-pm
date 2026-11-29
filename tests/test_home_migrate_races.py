@@ -200,7 +200,10 @@ class MigrateAfterMigrateTest(RaceCase):
                     [sys.executable, PM, "home", "migrate"], env=self.env,
                     cwd=self.tmp, text=True, stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE) for _ in range(2)]
-                res = [(p.wait(timeout=120),) + p.communicate() for p in ps]
+                res = []
+                for p in ps:
+                    out, err = p.communicate(timeout=120)
+                    res.append((p.returncode, out, err))
                 codes = sorted(r[0] for r in res)
                 self.assertEqual(codes, [0, 2], res)
                 loser = [r for r in res if r[0] == 2][0][2]
