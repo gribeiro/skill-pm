@@ -979,6 +979,12 @@ def _reuse_or_restart(state, dbfile, repo=None):
     reason = stale_reason(info, current)
     if reason is None:
         return state, True, None
+    other = _other_checkout(info)
+    if other:
+        # Another checkout's board (a worktree's --ensure on a shared
+        # database must not put its unmerged code behind it): reused as it
+        # is; it follows its own checkout.
+        return dict(state, other_checkout=other), True, None
     if info and info.get("self_restart") and _own_code_is(state, current):
         # It hands over to the new code itself, on the same socket and
         # token, and keeps serving if the new code can't start.
@@ -992,6 +998,23 @@ def handover_data(srv, fd, ready_fd, build):
     the build it checked and the write token (only the server holds it)."""
     return json.dumps({"fd": fd, "ready_fd": ready_fd, "build": build,
                        "token": srv.write_token}).encode()
+
+
+def _other_checkout(info):
+    """The checkout the server answering ``info`` runs from, when it names
+    one (``/api/info``'s ``code``) and it is not the one this CLI runs
+    from; else None (a server too old to say is treated as before)."""
+    code = (info or {}).get("code")
+    if not isinstance(code, str) or not code:
+        return None
+    from pmtool import install_guard
+    mine = install_guard.running_checkout()
+    try:
+        if os.path.exists(code) and os.path.samefile(code, mine):
+            return None
+    except OSError:
+        pass
+    return None if os.path.realpath(code) == mine else code
 
 
 def _own_code_is(state, build):
@@ -1061,6 +1084,13 @@ def cmd_serve(ctx, args):
             if not ctx.json:  # stdout stays just the URL
                 sys.stderr.write("pm: restarted the board server: %s\n"
                                  % reason)
+        if state.get("other_checkout"):
+            data["other_checkout"] = state["other_checkout"]
+            sys.stderr.write(
+                "pm: the board server runs from another checkout (%s), so it "
+                "was left as it is; to run this checkout's code instead: pm "
+                "serve --stop, then pm serve --ensure from here\n"
+                % state["other_checkout"])
         return data, state["url"]
     if args.stop:
         data = stop_server()
@@ -1101,6 +1131,9 @@ def cmd_serve(ctx, args):
                      "restarts it" % reason)
         return data, text
 
+    # The home first: code that is not the installed app is refused there
+    # (pmtool.install_guard) before a port is bound or a file written.
+    home_dir = state_dir()
     # A hand-over from the server this one replaces (pmtool.serve_handover):
     # its listening socket and write token.
     handover = (serve_handover.read_handover()
@@ -1118,7 +1151,7 @@ def cmd_serve(ctx, args):
             boot.mount_server(server)
     # Seen by `pm home migrate`, which must not move the database from under
     # a running board (pmtool.serve_presence).
-    presence = serve_presence.hold(state_dir(), {
+    presence = serve_presence.hold(home_dir, {
         "url": server.url, "port": server.port,
         "db": os.path.abspath(server.db_path), "started": db.now()})
     if getattr(args, "detached", False) is True:

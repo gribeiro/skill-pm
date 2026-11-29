@@ -195,6 +195,14 @@ WRITERS = {
                                               "reasons)",
     "pmtool.insights_store.add_reaction": "text (writer; an agent's "
                                             "always)",
+    "pmtool.insights_reactions.act": "the task's title and detail, the "
+                                     "page's or goal's text (writer; the "
+                                     "PM's always)",
+    "pmtool.insights_reactions.react": "reason, also in the "
+                                       "analyst-corrections page (writer; "
+                                       "an agent's always)",
+    "pmtool.insights_reactions.record_task": "no free text (writer: the "
+                                             "acted reaction has none)",
     "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
                                "squads and a model name: identifiers, "
                                "refused)",

@@ -752,9 +752,11 @@ def _backfill_ranks(conn):
 def db_path():
     """The database file: ``PM_DB``, else ``PM_HOME/pm.db``, else the
     SkillPM home's (:func:`pmtool.home.resolve` has the whole order;
-    it raises :class:`pmtool.home.MigrationInProgress` mid-migration)."""
-    from pmtool import home
-    return pathlib.Path(home.db_path())
+    it raises :class:`pmtool.home.MigrationInProgress` mid-migration).
+    Through :func:`pmtool.install_guard.resolve`: refused
+    (``NotInstalledApp``) for a real home this code may not touch."""
+    from pmtool import install_guard
+    return pathlib.Path(install_guard.resolve().db)
 
 
 class Connection(sqlite3.Connection):
@@ -928,6 +930,14 @@ def connect(path=None):
     conn = sqlite3.connect(str(p), timeout=BUSY_TIMEOUT_S,
                            factory=Connection)
     conn.row_factory = sqlite3.Row
+    try:
+        # Before WAL: switching a newer database's journal mode rewrites
+        # its header, and a refusal must not write.
+        _check_not_newer(conn, conn.execute(
+            "PRAGMA user_version").fetchone()[0])
+    except BaseException:
+        conn.close()
+        raise
     conn.execute("PRAGMA foreign_keys = ON")
     mode = _set_wal(conn)
     if str(mode).lower() == "wal":
