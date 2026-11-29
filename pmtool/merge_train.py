@@ -427,7 +427,8 @@ class _Train:
             proc = _git(self.wt, ["merge", "--no-ff", "--no-edit", "-m",
                                   it["message"], it["branch"]], check=False)
             if proc.returncode == 0:
-                head, info = gitops.regenerate(self.wt, self.regen)
+                head = run_git(self.wt, "rev-parse", "HEAD")
+                head, info = gitops.regenerate(self.wt, self.regen, head)
                 if info and (info["files"] or info["returncode"]):
                     self.regenerated.append(dict(info, key=it["key"]))
                 stack.append((it, head))

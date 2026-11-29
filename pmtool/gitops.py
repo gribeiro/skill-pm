@@ -1013,7 +1013,7 @@ def _merge_here(where, branch, head, msg):
 REGENERATE_TIMEOUT = 300
 
 
-def regenerate(where, cmd, timeout=REGENERATE_TIMEOUT):
+def regenerate(where, cmd, sha, timeout=REGENERATE_TIMEOUT):
     """Run ``cmd`` (the project pref ``merge.regenerate``) in ``where``
     right after a merge commit, and fold the tracked files it changes into
     that commit (``git commit --amend``: the merge keeps its parents and
@@ -1024,8 +1024,7 @@ def regenerate(where, cmd, timeout=REGENERATE_TIMEOUT):
 
     Returns ``(sha, info)``: ``info`` is None without ``cmd``, else
     ``{cmd, returncode, files, output?}`` (``output``: its tail, on
-    failure)."""
-    sha = run_git(where, "rev-parse", "HEAD")
+    failure). ``sha`` is the merge commit (HEAD)."""
     if not cmd:
         return sha, None
     res = _run_cmd(where, cmd, timeout)
@@ -1073,8 +1072,8 @@ def _merge_tested_aside(root, where, target, label, branch, head, msg,
     wt = os.path.join(tmp, "wt")
     try:
         _git(root, ["worktree", "add", "-q", "--detach", wt, head])
-        _merge_here(wt, branch, head, msg)
-        merge_sha, regen_info = regenerate(wt, regen)
+        merge_sha, regen_info = regenerate(
+            wt, regen, _merge_here(wt, branch, head, msg))
         tests = _run_cmd(wt, test_cmd, timeout)
         if tests["returncode"] != 0:
             raise _tests_failed(branch, tests, "%s not moved (still %s; the "
@@ -1150,8 +1149,8 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
                 root, where, target, label, branch, head, msg, test_cmd,
                 timeout, regen=regenerate_cmd)
         else:
-            _merge_here(where, branch, head, msg)
-            merge_sha, regen_info = regenerate(where, regenerate_cmd)
+            merge_sha, regen_info = regenerate(
+                where, regenerate_cmd, _merge_here(where, branch, head, msg))
             if test_cmd:
                 tests = _run_cmd(where, test_cmd, timeout)
                 if tests["returncode"] != 0:
