@@ -26,6 +26,13 @@ QA's Sprint 11 attack on the masking:
   ``IDENTIFIED BY v``, ``gh secret set N --body v``, ``redis-cli -a v``,
   and two private-key body lines alone (``sed -n 4,5p key.pem``).
   ``tests/test_mask_grammar.py`` enumerates the forms.
+* :func:`standing` (masking-judge-every-token): every run of key
+  characters judged by its value wherever it stands, so a prefix, name,
+  separator or line shape no rule lists doesn't keep a generated key;
+  hex, UUIDs and base64 data left to context; the one list is of what is
+  kept. :func:`prefixed_key_lines` finds a key's body lines whatever
+  prefix they have, :func:`continued` the lines a masked secret goes on
+  to.
 * :func:`normalised`: the text as the rules see it a second time, with
   invisible characters (:func:`invisible`: format characters, Unicode's
   default-ignorable code points, control characters other than tab and
