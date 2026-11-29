@@ -110,18 +110,19 @@ function emptyState() {
 // ------------------------------------------------------------ the vision
 
 function buildVision() {
+  // No label over the vision: the sentence speaks for itself; "Vision" is
+  // the region's name and the edit button's ("Edit the vision").
   visionSec = el("section", "rm-vision");
-  visionSec.setAttribute("aria-labelledby", "rm-vision-h");
-  var head = el("div", "rm-sec-head"), h = el("h3", "rm-sec-title", "Vision");
-  h.id = "rm-vision-h";
+  visionSec.setAttribute("aria-label", "Vision");
+  var head = el("div", "rm-vision-row");
   var edit = el("button", "quiet rm-vision-edit", "Edit");
   edit.type = "button";
   edit.id = "rm-vision-edit";
   edit.setAttribute("aria-label", "Edit the vision");
   edit.addEventListener("click", function () { openVision(); });
-  head.append(h, edit);
   visionText = el("p", "rm-vision-text");
   visionText.id = "rm-vision-text";
+  head.append(visionText, edit);
   visionForm = el("form", "rm-vision-form");
   visionForm.noValidate = true;
   visionForm.hidden = true;
@@ -153,7 +154,7 @@ function buildVision() {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveVision(); }
     else if (e.key === "Escape" && current() && current().vision) { e.preventDefault(); e.stopPropagation(); closeVision(true); }
   });
-  visionSec.append(head, visionText, visionForm);
+  visionSec.append(head, visionForm);
   return visionSec;
 }
 
@@ -206,7 +207,7 @@ function counts(d) {
   if (sprints) bits.push(sprints + (sprints === 1 ? " sprint planned" : " sprints planned"));
   if (c.approved) bits.push(c.approved + " waiting for the PM");
   if (c.proposed) bits.push(c.proposed + " proposed");
-  return bits.join(" · ");
+  return bits.join(", ");
 }
 
 function paint() {
@@ -225,7 +226,8 @@ function paint() {
     return;
   }
   status.textContent = "";
-  var bits = counts(d), text = state.project + (bits ? " · " + bits : "");
+  // The project is in the header: the line is the counts alone.
+  var text = counts(d);
   if (sub.textContent !== text) sub.textContent = text;
   var blank = !d.vision && !d.messages.length && !d.items.length;
   empty.hidden = !blank;

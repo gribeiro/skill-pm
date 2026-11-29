@@ -59,7 +59,7 @@ export function statusText(v, sending) {
   if (v.phase === "running" && v.run && v.run.started) bits.push(clock(v.run.started));
   if (v.cost_usd) bits.push("$" + Number(v.cost_usd).toFixed(2));
   if (heardText(v)) bits.push(heardText(v));
-  return bits.join(" · ");
+  return bits.join(", ");
 }
 
 export function statusLine(v, sending) {
@@ -133,7 +133,7 @@ export function questionsForm(v, draft) {
   go.id = "ask-continue";
   var hint = el("span", "muted small ask-hint");
   hint.append(el("kbd", null, "1"), "–", el("kbd", null, String(Math.min(5, 1 + Math.max.apply(null, qs.map(function (q) { return q.options.length; }))))),
-              " pick · ", el("kbd", null, "Enter"), " continue");
+              " to pick, ", el("kbd", null, "Enter"), " to continue");
   var row = el("div", "row ask-actions");
   row.append(hint, go);
   form.append(err, row);
@@ -309,8 +309,9 @@ export function recentList(rows, onPick) {
     b.dataset.tone = r.phase;
     b.dataset.key = r.project + "/" + r.id;
     var heard = heardText(r);
-    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body),
-             el("span", "req-meta", "#" + r.id + " · " + ago(r.created) + (heard ? " · " + heard : "")));
+    var meta = el("span", "req-meta meta-line");
+    ["#" + r.id, ago(r.created), heard].forEach(function (t) { if (t) meta.append(el("span", null, t)); });
+    b.append(el("span", "req-state", r.label), el("span", "req-body", r.body), meta);
     var wait = waitLines(r, true);
     if (wait) b.append(wait);
     b.addEventListener("click", function () { onPick(r); });
