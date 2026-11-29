@@ -33,7 +33,7 @@ class TestSources(unittest.TestCase):
     def test_board_section_order(self):
         sb = board_files.read("settings-board.js")
         self.assertIn('mode.field.className = "settings-field tg-mode";', sb)
-        self.assertIn("mode.field, density.field, simple, closed, rail, optionBox);", sb)
+        self.assertIn("mode.field, density.field, simple, closed, rail, optionBox, keys);", sb)
         self.assertIn("if (theme.field) box.append(theme.field);", sb)
         # The header's mode switch gives way on a crowded row: the help no
         # longer sends you there.

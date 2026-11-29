@@ -15,8 +15,12 @@ from pmtool import cli, sprint_delete
 
 def cmd_delete(ctx, args):
     ctx.require_project()
+    # The user at a terminal deletes as "you", as on the board, so a
+    # roadmap goal put back to approved waits on the PM again.
+    from pmtool import needs_pm
+    by = "you" if needs_pm.for_pm(ctx.conn, ctx.project) == "user" else "pm"
     out = sprint_delete.delete_sprint(ctx.conn, ctx.project, args.name,
-                                      force=args.force)
+                                      force=args.force, by=by)
     text = "deleted sprint %s" % out["sprint"]
     if out["plans"]:
         text += " (the plan of request%s %s now shows it as deleted)" % (

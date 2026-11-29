@@ -242,7 +242,6 @@ function renderStats(sc, inSquad) {
   var t = data && data.totals;
   box.hidden = !t;
   if (!t) { box.replaceChildren(); return; }
-  var label = sc.stats + (inSquad ? " (whole sprint, all squads)" : "");
   var list = el("ul", "sprint-stat-list");
   list.append(
     stat("avg cycle", duration(t.avg_cycle_seconds), t.avg_cycle_seconds),
@@ -251,13 +250,12 @@ function renderStats(sc, inSquad) {
     stat("rework", pct(t.rework_rate), t.rework_rate,
          t.done ? "(" + t.reworked + " of " + t.done + " done)" : ""));
   if (inSquad) list.append(stat("done", t.done + "/" + t.total, t.done + "/" + t.total));
-  // The facts speak for themselves (pass-2.md, copy sheet): the label
-  // names the section for screen readers, and shows only on a squad's
-  // board, where "whole sprint, all squads" is news.
-  var h = el("h3", inSquad ? null : "sr-only", label);
-  h.id = "sprint-stats-title";
-  box.setAttribute("aria-labelledby", h.id);
-  box.replaceChildren(h, list);
+  // The facts speak for themselves (pass-2.md, copy sheet: no "Sprint
+  // stats" label): the section's name is for screen readers only. On a
+  // squad's board the one visible line is the news: whose tasks these are.
+  box.setAttribute("aria-label", sc.stats + (inSquad ? ", whole sprint, all squads" : ""));
+  if (!inSquad) { box.replaceChildren(list); return; }
+  box.replaceChildren(el("h3", null, "Whole sprint, all squads"), list);
 }
 
 function renderRetro(s) {

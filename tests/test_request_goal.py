@@ -89,8 +89,9 @@ class GoalCLI(CLICase):
         self.assertEqual([g["id"] for g in st["goals_to_plan"]], [rid])
         self.assertFalse(st["goals_to_plan"][0]["acknowledged"])
         text = self.ok(*self.P, "status")
-        self.assertIn("Goals to plan as a sprint: #%d Offline mode for the "
-                      "board" % rid, text)
+        # Quoted when an agent runs the tests (pmtool/ref_fence.py).
+        self.assertRegex(text, "Goals to plan as a sprint: #%d “?Offline mode "
+                         "for the board" % rid)
         row = self.pj("request", "list")["requests"][0]
         self.assertEqual(row["goal"]["title"], "Offline mode for the board")
         self.assertIn("goal to plan as a sprint: Offline mode for the board",

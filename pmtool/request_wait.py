@@ -190,21 +190,27 @@ def fmt(out, project):
     if out["code"] == WAITING:
         n = out["needs_pm"]
         lines = []
-        from pmtool import needs_ask
+        from pmtool import needs_ask, ref_fence
+        # What others wrote is quoted for an agent reader
+        # (needs_pm.TEXT_DECISIONS); the user reads it as written.
+        user = ref_fence.for_user()
+        qt = lambda s, cap=ref_fence.QUOTE_CAP: ref_fence.quote(  # noqa: E731
+            s, cap=cap, user=user)
         for a in n.get("answers", []):
-            lines.append(needs_ask.line(a))
+            lines.append(needs_ask.line(a, user=user))
         for r in n["requests"]:
-            what = ("goal to plan as a sprint: %s" % r["goal"]
+            what = ("goal to plan as a sprint: %s" % qt(r["goal"])
                     if r.get("goal") else r["reason"])
+            body = " ".join(r["body"].split()) if user else qt(r["body"], 300)
             lines.append("request #%d waiting %d min: %s\n    %s" % (
-                r["id"], r["minutes"], what, " ".join(r["body"].split())))
+                r["id"], r["minutes"], what, body))
         for t in n["from_user"]:
             lines.append("task %s filed for the user, in no sprint: %s"
-                         % (t["slug"], t["title"]))
+                         % (t["slug"], qt(t["title"])))
         for g in n["roadmap_to_plan"]:
             lines.append("roadmap goal #%s approved by the user, to plan: %s"
-                         % ((g.get("id"), g.get("title"))
-                            if isinstance(g, dict) else ("?", g)))
+                         % ((g.get("id"), qt(g.get("title")))
+                            if isinstance(g, dict) else ("?", qt(g))))
         for q in n.get("squads", []):
             lines.append("squad %s's lead wrote %d message%s you haven't "
                          "read (#%d to #%d)" % (
@@ -214,7 +220,7 @@ def fmt(out, project):
         for kind, items in needs_pm.other_kinds(n):
             for item in items:
                 lines.append("%s: %s" % (needs_pm.kind_label(kind),
-                                         needs_pm.item_text(item)))
+                                         needs_pm.item_quote(item, user)))
         todo = []
         if n.get("answers"):
             todo.append("read the user's answers (pm task answers) and act "
@@ -235,7 +241,7 @@ def fmt(out, project):
         todo = "; ".join(todo) or "handle each"
         lines.append("%s, then run pm request wait again."
                      % (todo[0].upper() + todo[1:]))
-        return "\n".join(lines)
+        return ref_fence.framed("\n".join(lines), user=user)
     if out["code"] == PARENT_GONE:
         return "stopped waiting: %s" % out["why"]
     if out["code"] == CODE_CHANGED:

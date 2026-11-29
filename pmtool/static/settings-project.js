@@ -12,29 +12,30 @@ import { settingsProject, settingsSection, settingsUrl, storeProject } from "/se
 import { enabledModels, loadModels } from "/settings-models.js";
 
 // kind: text | textarea | switch | number | model. `effect` is the one line a
-// switch that changes what the PM does on its own carries.
+// switch that changes what the PM does on its own carries. `group` starts a
+// group of fields with a heading (one long flat list was hard to scan).
 var FIELDS = [
-  { key: "goal", label: "Goal", kind: "textarea", rows: 3,
+  { key: "goal", label: "Goal", kind: "textarea", rows: 3, group: "What the PM works from",
     help: "What the PM is working towards. It plans tasks from this." },
-  { key: "base", label: "Base branch", kind: "text", mono: true,
+  { key: "conventions", label: "Conventions", kind: "textarea", rows: 4,
+    help: "Rules every worker gets in its brief." },
+  { key: "base", label: "Base branch", kind: "text", mono: true, group: "Branches and merging",
     help: "Workers branch from it and the PM merges into it." },
   { key: "test_cmd", label: "Test command", kind: "text", mono: true,
     help: "Run on each branch before it is merged. Leave it empty to skip." },
   // The QA switch (settings-qa.js) goes after the test command, through
   // projectRow(): it has its own route.
-  { key: "conventions", label: "Conventions", kind: "textarea", rows: 4,
-    help: "Rules every worker gets in its brief." },
   { key: "auto_merge", label: "Merge without asking", kind: "switch",
     effect: "On: the PM merges a branch that passes review by itself. Off: the branch waits in Review, owned by you, until you say merge." },
   { key: "auto_push", label: "Push after each merge", kind: "switch",
     effect: "On: the PM pushes the base branch to its remote after every merge, without asking. A failed push pauses this until you turn it on again." },
   { key: "prefers_pr", label: "Use pull requests", kind: "switch",
     help: "The PM asks before its first push, then opens a pull request for each task instead of merging it locally." },
-  { key: "max_workers", label: "Workers at once", kind: "number", min: 1, max: 99,
+  { key: "max_workers", label: "Workers at once", kind: "number", min: 1, max: 99, group: "Workers and the PM",
     help: "How many workers the PM runs at the same time." },
   { key: "worker_model", label: "Worker model", kind: "model",
     help: "The model workers run on. Add or turn on models under " },
-  { key: "archive_after_days", label: "Archive done tasks after", kind: "number", min: 0, max: 3650, unit: "days",
+  { key: "archive_after_days", label: "Archive done tasks after", kind: "number", min: 0, max: 3650, unit: "days", group: "Archive",
     help: "How long a done task stays on the board. 0 keeps them." }
 ];
 var DEFAULTS = { auto_merge: true, auto_push: false, prefers_pr: false, max_workers: 6,
@@ -195,9 +196,18 @@ function build(box) {
   idHelp.append(el("code", "mono"), document.createTextNode(" (try it with --dry-run first)."));
   idBox.append(idLine, idHelp);
   formBox.append(idBox);
+  var group = formBox;
   FIELDS.forEach(function (f) {
-    formBox.append(fieldRow(f));
-    EXTRA.forEach(function (x) { if (x.after === f.key) formBox.append(x.build()); });
+    if (f.group) {
+      group = el("section", "settings-group");
+      var h = el("h4", "settings-group-title", f.group);
+      h.id = "set-group-" + f.key.replace(/_/g, "-");
+      group.setAttribute("aria-labelledby", h.id);
+      group.append(h);
+      formBox.append(group);
+    }
+    group.append(fieldRow(f));
+    EXTRA.forEach(function (x) { if (x.after === f.key) group.append(x.build()); });
   });
   box.append(el("p", "muted settings-intro", "The brief the PM works from for this project. It reads these again before each decision, so a change applies from its next step."),
              pickerBox, formBox);

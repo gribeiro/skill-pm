@@ -51,6 +51,11 @@ class TestStatic(unittest.TestCase):
         self.assertIn('<section id="squads-view" class="page" aria-labelledby="squads-title" hidden>', html)
         self.assertNotIn('id="summary"', html)
 
+    def test_kb_entry_keeps_the_sentence(self):
+        # The entry view puts its own sentence in the head (s20-small-design).
+        js = (ROOT / "pmtool" / "plugins" / "builtin" / "kb" / "static" / "kb-entry.js").read_text(encoding="utf-8")
+        self.assertIn('headSub(box, "One entry of what agents working on " + ctx.project', js)
+
     def test_no_dotted_joins_in_page_code(self):
         # A " · " is a document title's (the tab's convention) or a comment.
         static = ROOT / "pmtool" / "static"
@@ -112,12 +117,23 @@ class TestPagesInChrome(unittest.TestCase):
         b.wait(ready, 10)
         time.sleep(0.6)   # a poll and the fit after it
 
+    def entry_path(self):
+        """A knowledge entry's address (/kb#entry=<slug>), from the list."""
+        self.b.size(1440, 900)
+        self.visit("/kb?project=demo", "!!document.querySelector('a.kb-row-title')")
+        href = self.b.js("document.querySelector('a.kb-row-title').getAttribute('href')")
+        self.assertIn("#entry=", href)
+        return href
+
     def test_no_dots_and_one_head(self):
+        entry = self.entry_path()
         pages = (("/inbox", "!!document.querySelector('.inbox-row')", "Inbox"),
                  ("/triage", "!!document.querySelector('.triage-pick')", "Triage"),
                  ("/insights", "!!document.querySelector('.ins-sub') && document.querySelector('.ins-sub').textContent",
                   "Insights"),
                  ("/kb?project=demo", "!!document.querySelector('.kb-row-title')", "Knowledge base"),
+                 # The entry view keeps the page's head and its sentence (s20-small-design).
+                 (entry, "!!document.querySelector('.kb-entry-title')", "Knowledge base"),
                  ("/settings/board", "!!document.querySelector('.settings-section:not([hidden])')", "Settings"),
                  ("/settings/models", "!!document.querySelector('.settings-section:not([hidden])')", "Settings"),
                  ("/roadmap", "document.body.innerText.includes('Phone layout polish')", "Roadmap"),

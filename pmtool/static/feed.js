@@ -389,8 +389,9 @@ export function bindFeed(open) {
   });
   $("activity-close").addEventListener("click", function () { setOpen(false, true); });
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape" || !aside.classList.contains("open")) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !aside.classList.contains("open")) return;
     if ($("detail").open) return; // Esc closes the sheet first
+    e.preventDefault(); // one Escape, one thing: the drawer, then Filters (header-pin.js)
     setOpen(false, true);
   });
 }

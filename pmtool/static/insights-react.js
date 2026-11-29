@@ -56,7 +56,7 @@ export var drafts = new Map();
 var WORDS = {
   wrong: { label: "What is wrong with it?", button: "Mark as wrong", done: "Marked as wrong; saved as a correction",
            hint: "Saved to the knowledge base as a correction (analyst-corrections). The analyst reads it on every run and must not repeat the claim." },
-  dismissed: { label: "Why dismiss it?", button: "Dismiss", done: "Dismissed",
+  dismissed: { label: "Why dismiss it? (optional)", button: "Dismiss", done: "Dismissed",
                hint: "The analyst will not raise this again unless its evidence changes, and then it says what changed." }
 };
 
@@ -76,7 +76,7 @@ export function pushBack(art, ins, kind, reload, keepFocus) {
   ta.id = id;
   ta.rows = 3;
   ta.maxLength = 2000;
-  ta.required = true;
+  ta.required = kind === "wrong";  // a dismissal's reason is optional
   ta.value = d.text;
   var hint = el("p", "hint", w.hint), err = el("p", "field-error");
   hint.id = id + "-hint";
@@ -96,8 +96,8 @@ export function pushBack(art, ins, kind, reload, keepFocus) {
   f.addEventListener("submit", function (e) {
     e.preventDefault();
     var text = ta.value.trim();
-    if (!text) {
-      err.textContent = kind === "wrong" ? "Say what is wrong with it: the analyst learns from your words." : "Say why, so the analyst knows when to raise it again.";
+    if (!text && kind === "wrong") {
+      err.textContent = "Say what is wrong with it: the analyst learns from your words.";
       err.hidden = false;
       ta.setAttribute("aria-invalid", "true");
       ta.focus();

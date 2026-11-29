@@ -65,7 +65,9 @@ def why_not(conn, project, s):
                      " sprint = ?", (project, s["name"])).fetchone()[0]
     if n:
         return ("it has %d task%s (archived ones count); move them out "
-                "first" % (n, "" if n == 1 else "s"))
+                "first (pm task update SLUG --sprint OTHER, or --sprint \"\" "
+                "for none) or delete them (pm task drop SLUG)"
+                % (n, "" if n == 1 else "s"))
     n = conn.execute("SELECT COUNT(*) FROM sprint_updates WHERE project = ?"
                      " AND sprint = ?", (project, s["name"])).fetchone()[0]
     if n:

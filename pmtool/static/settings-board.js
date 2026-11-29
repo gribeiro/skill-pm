@@ -117,8 +117,14 @@ function buildBoard(box) {
     set: setActivityRail, help: "On: from 1280 px wide, the Activity feed stays open next to the lanes. Off: it opens from the Activity button in the header, and the lanes get the width. Saved for every browser." });
   optionBox = el("div", "settings-form settings-board-options");
   fillOptions();
+  // The keys are how the board is used, not the server's (it was under Server).
+  var keys = el("div", "settings-field settings-keys");
+  var keysBtn = el("button", null, "Show keyboard shortcuts");
+  keysBtn.type = "button";
+  keysBtn.addEventListener("click", function () { showHelp(); });
+  keys.append(keysBtn, el("p", "muted small settings-help", "Also the ? key."));
   box.append(el("p", "muted settings-intro", "How the board looks to you. Nothing here changes what the PM does."),
-             mode.field, density.field, simple, closed, rail, optionBox);
+             mode.field, density.field, simple, closed, rail, optionBox, keys);
   if (theme.field) box.append(theme.field);
 }
 
@@ -146,10 +152,7 @@ function fact(dl, name, value, mono) {
 
 function buildServer(box) {
   facts = el("dl", "settings-facts");
-  var keys = el("button", null, "Show keyboard shortcuts");
-  keys.type = "button";
-  keys.addEventListener("click", function () { showHelp(); });
-  box.append(el("p", "muted settings-intro", "The board server this page talks to (pm serve). Read-only."), facts, keys);
+  box.append(el("p", "muted settings-intro", "The board server this page talks to (pm serve). Read-only."), facts);
 }
 
 function showServer() {
@@ -170,9 +173,9 @@ function showServer() {
   });
 }
 
-settingsSection({ id: "board", title: "Board", order: 20, keywords: "theme themes gallery colours colors fonts palette mode appearance dark light density compact simple closed sprints activity rail feed burn-up display",
+settingsSection({ id: "board", title: "Board", order: 20, keywords: "theme themes gallery colours colors fonts palette mode appearance dark light density compact simple closed sprints activity rail feed burn-up display keyboard shortcuts keys help",
                   build: buildBoard, render: renderBoard });
-settingsSection({ id: "server", title: "Server", order: 40, keywords: "server database port build version keyboard shortcuts",
+settingsSection({ id: "server", title: "Server", order: 40, keywords: "server database port build version",
                   build: buildServer, show: showServer });
 
 feature({ name: "settings-board", order: 212 });

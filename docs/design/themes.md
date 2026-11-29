@@ -254,9 +254,10 @@ Chrome checks take about 15 minutes); `PM_SHOTS_DIR=<dir>` keeps the
 screenshots. To see every theme side by side: `scripts/board_shots.py
 --out <dir> --themes all` (each theme in both modes at 390 and 1440 px on
 the board, task sheet, Settings, Inbox and Insights, plus one contact
-sheet per page kind and size). The board at 1440 px in every theme and mode, as of theme-shots-qa:
-[shots/themes/board-desk.jpg](shots/themes/board-desk.jpg) (a reduced JPEG; the
-script writes full-size PNGs). `PM_THEME=<id>` works with any
+sheet per page kind and size). The board at 1440 px in every theme and mode, on the demo story:
+[shots/themes/board-desk.jpg](shots/themes/board-desk.jpg) (`--story --themes all
+--pages board --sheet-format jpeg`, reduced to 1100 px wide; the script writes
+full-size images). `PM_THEME=<id>` works with any
 Chrome test that uses the page driver in `tests/test_board_leftovers_3.py`
 (`tests/theme_env.py` sets the pick before each page's first paint), so
 `PM_THEME=<id> PM_BROWSER_TESTS=1 python3 scripts/run_tests.py <module>`

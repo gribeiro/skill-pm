@@ -374,7 +374,9 @@ class TestSprintCLI(CLITestCase):
         self.assertEqual((st["sprint"]["name"], st["total"], st["ready"]),
                          ("S1", 1, ["a"]))
         text = self.ok(*P, "status")
-        self.assertEqual(text.splitlines()[0], "S1 (active): first increment")
+        # An agent running the tests reads the goal quoted (ref_fence).
+        self.assertRegex(text.splitlines()[0],
+                         r"^S1 \(active\): “?first increment”?$")
         self.assertIn("demo: ", text.splitlines()[1])
         self.assertIn("Ready: a", text)
         st = self.j(*P, "status", "--sprint", "all")

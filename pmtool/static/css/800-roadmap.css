@@ -45,8 +45,9 @@ html.view-roadmap #filter-row,
 html.view-roadmap #needs,
 html.view-roadmap #sprint-wrap,
 html.view-roadmap #squad-wrap,
-html.view-roadmap #closed-wrap,
-html.view-roadmap .new-task-fab { display: none !important; }
+html.view-roadmap #closed-wrap { display: none !important; }
+/* The floating Ask the PM button stays: a project's work is in view
+   (view-controls.js). */
 
 @media (min-width: 641px) and (max-width: 1023px) {
   header.top #nav-roadmap:not([aria-current="page"]) { display: none; }

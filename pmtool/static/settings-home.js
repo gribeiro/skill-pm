@@ -48,8 +48,14 @@ function show(s) {
   notes.textContent = "";
   fact("Data folder", s.home, true);
   fact("Database", s.db + (s.db_exists ? "" : " (not created yet)"), true);
-  fact("Where", STATE[s.state] || s.state);
-  fact("Chosen because", s.why ? s.why.charAt(0).toUpperCase() + s.why.slice(1) : "");
+  if (s.state === "override") {
+    // One line, not "Set by PM_DB or PM_HOME" then "Chosen because: PM_DB is set".
+    fact("Where", /^PM_(DB|HOME)$/.test(s.source || "") ? "Set by " + s.source + " in the server's environment."
+      : STATE.override);
+  } else {
+    fact("Where", STATE[s.state] || s.state);
+    fact("Chosen because", s.why ? s.why.charAt(0).toUpperCase() + s.why.slice(1) : "");
+  }
   if (s.migrated && s.migrated.from) fact("Moved from", s.migrated.from, true);
   if (s.history && s.history.length) {
     fact("History", [s.history[0].from].concat(s.history.map(function (x) { return x.to; })).join(" → "), true);
