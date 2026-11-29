@@ -23,9 +23,11 @@ export function groupKeyOf(t, group) {
   return null;
 }
 
+// An archived squad's row says so, as the squad filter does (squads.js).
 export function groupName(key, group) {
   var g = group || currentDisplay().group;
-  if (key) return g === "squad" ? squadLabel(key) : key;
+  if (key && g === "squad") return squadLabel(key) + ((state.squadArchived || []).indexOf(key) >= 0 ? " (archived)" : "");
+  if (key) return key;
   return { priority: "No priority", owner: "No owner", sprint: "No sprint", squad: "No squad",
            label: "No label" }[g] || "";
 }
