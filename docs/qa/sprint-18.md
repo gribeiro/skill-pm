@@ -288,7 +288,44 @@ Every module once, one at a time per batch (`python3
 scripts/qa/run_modules.py OUTDIR ...`, the Chrome modules with
 `--browser`); the non-browser batch ran beside the browser batch.
 
-@@REG@@
+| Module | Ran | Result | Expected failures (open bug) | Skipped | Seconds |
+| --- | --- | --- | --- | --- | --- |
+| `test_cli_sprint9.py` | 61 | OK | 0 | 0 | 52 |
+| `test_cli_sprint10.py` | 46 | OK | 0 | 0 | 77 |
+| `test_cli_sprint11.py` | 35 | OK | 0 | 0 | 48 |
+| `test_cli_sprint12.py` | 41 | OK | 0 | 0 | 84 |
+| `test_cli_sprint13.py` | 14 | OK | 0 | 0 | 51 |
+| `test_cli_sprint14.py` | 53 | OK | 0 | 0 | 80 |
+| `test_cli_s15.py` | 34 | OK | 0 | 0 | 63 |
+| `test_kb_s16.py` | 51 | OK | 0 | 0 | 72 |
+| `test_nudges_s18.py` | 38 | OK | 0 | 0 | 133 |
+| `test_roadmap_s18.py` | 34 | OK (marker removed) | 0 | 0 | 77 |
+| `test_security_s11.py` | 151 | OK (`NotKeys` updated), with `BoardInChrome` | 0 | 0 | 383 |
+| `test_security_s12.py` | 313 | OK | 0 | 39 | 11 |
+| `test_security_s13.py` | 404 | OK | 0 | 54 | 19 |
+| `test_security_s14.py` | 182 | OK | 0 | 3 | 40 |
+| `test_security_s15.py` | 105 | OK | 0 | 1 | 17 |
+| `test_security_s18.py` | 393 | OK (132 markers removed, `GeneratedRound8` added) | 1 (`qa-bug-generated-full-ascii-values-kept-round-8`; `s15_strict.py`: fails on its assertion) | 18 (limits, transcript masks by design) | 29 |
+| `test_hosts_s14.py` | 29 | OK | 0 | 0 | 21 |
+| `test_standalone_s15.py` | 86 | OK (marker and `[0, 0]` escape removed; `HomeRaces` 5 more runs, 6 of 6 each) | 0 | 0 | 110 |
+| `test_guard_server_s18.py` | 49 | OK | 0 | 1 (by design) | 109 |
+| `test_board_s14.py` | 45 | OK (marker removed, 390 px back; `PluginRenderHook` added) | 1 (`qa-bug-plugin-render-hook-waits-for-next-render`) | 0 | 747 |
+@@REG18@@
+| `test_board_core.py` | 29 | OK | 0 | 0 | 156 |
+| `test_board_pages.py` | 57 | OK | 0 | 0 | 216 |
+| `test_board_pages_s10.py` | 31 | OK | 0 | 0 | 197 |
+| `test_board_pages_s11.py` | 32 | OK | 0 | 0 | 416 |
+| `test_board_pages_s12.py` | 29 | OK | 0 | 0 | 421 |
+| `test_board_s10.py` | 37 | OK | 0 | 0 | 287 |
+| `test_board_s11.py` | 27 | OK | 0 | 0 | 521 |
+| `test_board_s13.py` | 18 | OK | 0 | 0 | 327 |
+| `test_board_scroll_bottom.py` | 5 | OK | 0 | 0 | 42 |
+| `test_board_kb_s16.py` | 10 | OK | 0 | 0 | 55 |
+@@REG12@@
+
+Product test run by this report (not QA code): `tests/test_insights_page`
+`TestInsightsPageInChrome`: 7 ran, **6 subtests failed** (the `none`
+state), 1 skipped: `qa-bug-insights-page-test-stale-none-state`.
 
 ## Bugs filed this pass (Sprint 19, labels qa and bug)
 
