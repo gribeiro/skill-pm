@@ -145,12 +145,34 @@ after all, it appends v8; it never edits v7.
   joined to words, and usage errors.
 - **What masking can't catch.** Masking is a safety net against
   accidents (an agent pasting what it read), not a barrier against an
-  agent hiding a secret on purpose. Out of reach: a key encoded (base64,
-  hex, HTML entities such as `&#45;`, ROT13, reversed), split across two
+  agent hiding a secret on purpose. Every run of 16 or more key
+  characters (letters, digits, `- _ . ~`) that looks generated is masked
+  wherever it stands, whatever prefix, name or separator is next to it
+  (`mask_rules.standing`: letters outside words, two of lower case, upper
+  case and digits; about 99% of random runs of 24 characters, 93% of
+  16, fewer of one case), so the limits below that name a form (a flag,
+  a separator, a name, a look-alike prefix, an encoding) hold only for
+  values that this judge doesn't catch: under 16 characters, or a
+  generated password holding other symbols (it splits into short runs).
+  Left to context, and kept without it: hex strings and UUIDs (a hex
+  string is a key joined to a word that does not name a hash, as a URL
+  path segment outside a code host and after no commit or object
+  segment, or after a name ending in key, token, secret, password or
+  auth unless a word of it says lookup or hash: `cache_key`), base64
+  holding `+` or `/` (encoded data: a picture, a hash, a certificate; a
+  private key's body is found by its lines, whatever their prefix),
+  base64 of text, a run next to a base64 line or a PEM marker, a run
+  assigned to an id's name (`client_id=`, `username:`), ids with a known
+  prefix (`session_`, `msg_`, `req_`, `toolu_`), hashes after `sha256:`,
+  `sha512-`, `h1:`, `base64,`. Out of reach: a key encoded (base64,
+  hex, HTML entities such as `&#45;`, ROT13, reversed) when the encoded
+  form doesn't itself look generated, split across two
   fields, two writes or two commits, spelled with look-alike letters
-  (a Cyrillic `А` in `AKIA`), cut into pieces shorter than a rule needs,
-  or in a format with no fixed prefix and no telling name (a bare random
-  password); a key split by a visible blank (a space, NBSP, U+3000, the
+  (a Cyrillic `А` in `AKIA`) and a short rest, cut into pieces shorter
+  than a rule needs, or with no fixed prefix and no telling name and
+  under 16 characters or holding symbols (a bare random password); a
+  continuation line under 4 characters or after a line under 40 wide; a
+  key split by a visible blank (a space, NBSP, U+3000, the
   Braille blank, U+2028: it reads as two words) or by a character shown
   as a box (U+FFFC, U+FFFD); a YAML value two lines or more after its
   name, a `-p` value (`mysql -pVALUE`, `docker login

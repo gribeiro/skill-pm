@@ -269,7 +269,10 @@ def findings(text, keys=()):
     if not text or not isinstance(text, str):
         return []
     keys = [k for k in keys if k and len(k) >= KEY_RUN]
-    return sorted(mask_rules.through(text, lambda t: _findings(t, keys)))
+    found = mask_rules.through(text, lambda t: _findings(t, keys))
+    if found and "\n" in text:
+        found += mask_rules.continued(text, found)
+    return sorted(found)
 
 
 def _findings(text, keys):
@@ -287,7 +290,7 @@ def _findings(text, keys):
     if keys:
         out += [s + ("stored model key",)
                 for s in tm._key_spans(text, keys, KEY_RUN)]
-    return out
+    return mask_rules.with_standing(text, out)
 
 
 def kinds(text, keys=()):
