@@ -353,6 +353,10 @@ class TestMoveAndBackfill(SpikeCase):
         r = self.merge()["kb_spike"]
         self.assertTrue(r["warn"])
         self.assertIn("--entry att-result", r["text"])
+        self.assertEqual(r["action"], "refused")
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "att")
+        self.assertEqual(rc, 2)
+        self.assertIn("the entry att is a problem, not a page", err)
         self.ok(*self.P, "kb", "spike", "att", "--entry", "att-result")
         self.assertEqual(self.entry("att-result")["tasks"], ["att"])
 
@@ -412,6 +416,308 @@ class TestBackfilledSpike(SpikeCase):
         r = self.j(*self.P, "kb", "spike", "--all")["results"][0]
         self.assertEqual((r["action"], r["warn"], r["entry"]),
                          ("unchanged", False, "db-postgres-spike"))
+
+
+TECH_DOC = """# Spike: the stack
+
+**Decision: keep the stack.** Look again if pm ships as one binary.
+
+## Why
+
+Nothing here is slow because it is hand-written.
+"""
+
+TECH_DETAIL = """## Question
+
+Does the project need a library or Rust?
+
+## Deliverable
+
+Deliverable: docs/spikes/tech-stack.md
+
+## Done when
+
+- The doc exists."""
+
+
+class TestLinkedPageIsNotTheTarget(SpikeCase):
+    """kb-spike-overwrites-linked-page: a spike task linked to an older
+    spike's page (the request assistant's "related reading") merged, and
+    its write-up replaced that page. The page a write-up goes to is the
+    one holding this task's write-up, or the task's slug; never a link."""
+
+    def old_page(self, legacy=False):
+        """db-postgres-spike, done, with its page. ``legacy``: saved before
+        saves recorded their task (as on the real board): only its
+        creator's provenance names the task."""
+        self.ok(*self.P, "task", "add", "db-postgres-spike",
+                "Spike: Postgres?", "--label", "spike", "--detail",
+                OLD_DETAIL)
+        self.ok(*self.P, "task", "move", "db-postgres-spike", "done")
+        if legacy:
+            self.ok(*self.P, "kb", "add", "db-postgres-spike",
+                    "Spike: Postgres?", "--kind", "page", "--summary",
+                    "Decision: stay on SQLite.", "--body", DOC, "--tag",
+                    "spike", "--link", "db-postgres-spike", "--task",
+                    "db-postgres-spike", "--author", "pm")
+        else:
+            path = os.path.join(self.tmp, "db-spike.md")
+            with open(path, "w") as f:
+                f.write(DOC)
+            self.ok(*self.P, "kb", "spike", "db-postgres-spike", "--from",
+                    path)
+        return self.snapshot()
+
+    def snapshot(self, slug="db-postgres-spike"):
+        e = self.entry(slug)
+        return {k: e[k] for k in ("title", "summary", "body", "tags",
+                                  "kind", "removed")}
+
+    def tech(self, slug="tech-stack-spike", link=True):
+        self.spike(slug, detail=TECH_DETAIL, doc=TECH_DOC,
+                   path="docs/spikes/tech-stack.md")
+        if link:  # what the request assistant does (kb_brief's instructions)
+            self.ok(*self.P, "kb", "link", "db-postgres-spike", slug,
+                    "--author", "assistant")
+
+    def test_the_incident_merge(self):
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                if not legacy:
+                    self.setUp()
+                old = self.old_page(legacy=legacy)
+                self.tech()
+                rc, out, err = self.run_pm(*self.P, "merge",
+                                           "tech-stack-spike", "--no-tests")
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(self.snapshot(), old)
+                self.assertIn("knowledge base: saved spike tech-stack-spike's"
+                              " write-up (docs/spikes/tech-stack.md at ", out)
+                self.assertIn("as page tech-stack-spike", out)
+                e = self.entry("tech-stack-spike")
+                self.assertEqual((e["tags"], e["tasks"]),
+                                 (["spike"], ["tech-stack-spike"]))
+                self.assertTrue(e["summary"].startswith("Decision: keep the"))
+                self.assertEqual(kb_spike.owner(self.conn, "demo",
+                                                "tech-stack-spike"),
+                                 "tech-stack-spike")
+                self.assertEqual(kb_spike.owner(self.conn, "demo",
+                                                "db-postgres-spike"),
+                                 "db-postgres-spike")
+                # The link stays: related reading.
+                self.assertIn("tech-stack-spike",
+                              self.entry("db-postgres-spike")["tasks"])
+                # By hand afterwards (what the PM did next): the same page.
+                r = self.j(*self.P, "kb", "spike", "tech-stack-spike")
+                self.assertEqual((r["results"][0]["action"],
+                                  r["results"][0]["entry"]),
+                                 ("unchanged", "tech-stack-spike"))
+                path = os.path.join(self.tmp, "tech.md")
+                with open(path, "w") as f:
+                    f.write(TECH_DOC.replace("keep the stack", "keep it"))
+                r = self.j(*self.P, "kb", "spike", "tech-stack-spike",
+                           "--from", path)["results"][0]
+                self.assertEqual((r["action"], r["entry"]),
+                                 ("update", "tech-stack-spike"))
+                self.assertEqual(self.snapshot(), old)
+
+    def test_by_hand_in_the_same_state(self):
+        old = self.old_page()
+        # A spike with no deliverable line: its move to done saves nothing.
+        self.ok(*self.P, "task", "add", "tech", "Spike: stack", "--label",
+                "spike", "--detail", "Answer it. Done when written.")
+        self.ok(*self.P, "kb", "link", "db-postgres-spike", "tech",
+                "--author", "assistant")
+        self.ok(*self.P, "task", "move", "tech", "done")
+        self.assertEqual(self.snapshot(), old)
+        path = os.path.join(self.tmp, "tech.md")
+        with open(path, "w") as f:
+            f.write(TECH_DOC)
+        out = self.ok(*self.P, "kb", "spike", "tech", "--from", path)
+        self.assertIn("as page tech", out)
+        self.assertEqual(self.snapshot(), old)
+        self.assertEqual(self.entry("tech")["summary"][:18],
+                         "Decision: keep the")
+
+    def test_refusals(self):
+        old = self.old_page()
+        self.tech(link=False)
+        self.ok(*self.P, "task", "move", "tech-stack-spike", "done")
+        path = os.path.join(self.tmp, "tech.md")
+        with open(path, "w") as f:
+            f.write(TECH_DOC)
+        # --entry naming another task's page: an error, with the command.
+        rc, out, err = self.run_pm(*self.P, "kb", "spike",
+                                   "tech-stack-spike", "--entry",
+                                   "db-postgres-spike", "--from", path)
+        self.assertEqual(rc, 2)
+        self.assertIn("the entry db-postgres-spike holds spike "
+                      "db-postgres-spike's write-up", err)
+        self.assertIn("`pm kb spike tech-stack-spike --entry "
+                      "tech-stack-spike-result --from %s`" % path, err)
+        self.assertIn("add --replace", err)
+        self.assertEqual(self.snapshot(), old)
+        # A page that isn't a spike page.
+        self.ok(*self.P, "kb", "add", "conv-x", "A convention", "--kind",
+                "page", "--body", "Do it so.", "--tag", "convention")
+        conv = self.snapshot("conv-x")
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "tech-stack-spike",
+                                 "--entry", "conv-x", "--from", path)
+        self.assertEqual(rc, 2)
+        self.assertIn("conv-x is not a spike page", err)
+        self.assertEqual(self.snapshot("conv-x"), conv)
+        # The dry run refuses too (not "would update").
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "tech-stack-spike",
+                                 "--entry", "db-postgres-spike", "--from",
+                                 path, "--dry-run")
+        self.assertEqual(rc, 2)
+        self.assertIn("was not saved", err)
+
+    def test_task_slug_held_by_another_task_is_refused_at_merge(self):
+        # Spike "a" saved its write-up under "b" (by hand, --entry b); then
+        # spike "b" merges: page b holds a's write-up.
+        self.ok(*self.P, "task", "add", "a", "Spike A", "--label", "spike",
+                "--detail", "Done when written.")
+        self.ok(*self.P, "task", "move", "a", "done")
+        path = os.path.join(self.tmp, "a.md")
+        with open(path, "w") as f:
+            f.write(DOC)
+        self.ok(*self.P, "kb", "spike", "a", "--entry", "b", "--from", path)
+        held = self.snapshot("b")
+        self.tech("b", link=False)
+        rc, out, err = self.run_pm(*self.P, "merge", "b", "--no-tests")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(db.get_task(self.conn, "demo", "b")["status"],
+                         "done")
+        self.assertIn("warning: knowledge base: spike b's write-up was not "
+                      "saved: the entry b holds spike a's write-up", out)
+        self.assertIn("`pm kb spike b --entry b-result`", out)
+        self.assertEqual(self.snapshot("b"), held)
+        # By hand: an error.
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "b")
+        self.assertEqual(rc, 2)
+        self.assertIn("b holds spike a's write-up", err)
+        # Spike a still owns it: a's re-save updates it.
+        with open(path, "w") as f:
+            f.write(DOC.replace("as files", "as rows"))
+        r = self.j(*self.P, "kb", "spike", "a", "--from", path)["results"][0]
+        self.assertEqual((r["action"], r["entry"]), ("update", "b"))
+        # As told: b's own page.
+        self.ok(*self.P, "kb", "spike", "b", "--entry", "b-result")
+        self.assertEqual(self.entry("b-result")["summary"][:18],
+                         "Decision: keep the")
+        # And its next save finds it without --entry.
+        r = self.j(*self.P, "kb", "spike", "b")["results"][0]
+        self.assertEqual((r["action"], r["entry"]), ("unchanged",
+                                                     "b-result"))
+
+    def test_merge_json_names_the_refusal(self):
+        self.ok(*self.P, "task", "add", "a", "Spike A", "--label", "spike",
+                "--detail", "Done when written.")
+        self.ok(*self.P, "task", "move", "a", "done")
+        path = os.path.join(self.tmp, "a.md")
+        with open(path, "w") as f:
+            f.write(DOC)
+        self.ok(*self.P, "kb", "spike", "a", "--entry", "b", "--from", path)
+        self.tech("b", link=False)
+        r = self.merge("b")["kb_spike"]
+        self.assertEqual((r["action"], r["entry"], r["warn"], r["suggest"]),
+                         ("refused", "b", True, "pm kb spike b --entry "
+                          "b-result"))
+        self.assertEqual(r["reason"], "holds spike a's write-up")
+
+    def test_replace(self):
+        old = self.old_page()
+        self.tech()
+        self.merge("tech-stack-spike")
+        path = os.path.join(self.tmp, "tech.md")
+        with open(path, "w") as f:
+            f.write(TECH_DOC)
+        out = self.ok(*self.P, "kb", "spike", "tech-stack-spike", "--entry",
+                      "db-postgres-spike", "--from", path, "--replace")
+        self.assertIn("replaced page db-postgres-spike (it holds spike "
+                      "db-postgres-spike's write-up) with spike "
+                      "tech-stack-spike's write-up", out)
+        self.assertIn("pm kb show db-postgres-spike --history", out)
+        self.assertIn("pm kb edit db-postgres-spike", out)
+        e = self.entry("db-postgres-spike")
+        self.assertTrue(e["summary"].startswith("Decision: keep the"))
+        edit = [h for h in e["history"] if h["action"] == "edit"][-1]
+        self.assertEqual(edit["before"]["body"], old["body"])
+        self.assertEqual(kb_spike.owner(self.conn, "demo",
+                                        "db-postgres-spike"),
+                         "tech-stack-spike")
+        # Its old task's save is now the one refused.
+        db_path = os.path.join(self.tmp, "db-spike.md")
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "db-postgres-spike",
+                                 "--from", db_path)
+        self.assertEqual(rc, 2)
+        self.assertIn("holds spike tech-stack-spike's write-up", err)
+        # A restore by hand (pm kb edit of the body) gives it back to the
+        # task that created it.
+        self.ok(*self.P, "kb", "edit", "db-postgres-spike", "--title",
+                old["title"], "--summary", old["summary"], "--body",
+                old["body"])
+        self.assertEqual(self.snapshot(), old)
+        self.assertEqual(kb_spike.owner(self.conn, "demo",
+                                        "db-postgres-spike"),
+                         "db-postgres-spike")
+        # --replace never overwrites an entry that isn't a page.
+        self.pm("kb", "add", "prob", "A problem", "--summary", "x")
+        rc, _, err = self.run_pm(*self.P, "kb", "spike", "tech-stack-spike",
+                                 "--entry", "prob", "--from", path,
+                                 "--replace")
+        self.assertEqual(rc, 2)
+        self.assertIn("prob is a problem, not a page", err)
+        self.assertNotIn("--replace", err)
+
+    def test_own_page_under_another_slug_is_updated(self):
+        # The task's slug is a problem entry: its page went to att-result;
+        # a corrected doc after the merge updates that page.
+        self.pm("kb", "add", "att", "A problem", "--summary", "x")
+        self.spike()
+        self.merge()
+        self.ok(*self.P, "kb", "spike", "att", "--entry", "att-result")
+        path = os.path.join(self.tmp, "fixed.md")
+        with open(path, "w") as f:
+            f.write(DOC.replace("as files", "as rows"))
+        r = self.j(*self.P, "kb", "spike", "att", "--from", path)["results"][0]
+        self.assertEqual((r["action"], r["entry"]), ("update", "att-result"))
+        self.assertEqual(self.entry("att")["kind"], "problem")
+        self.assertEqual(self.entry("att")["summary"], "x")
+
+    def test_merge_train_prints_the_saved_line(self):
+        self.old_page()
+        self.tech()
+        self.spike("s2")
+        rc, out, err = self.run_pm(*self.P, "merge", "tech-stack-spike",
+                                   "s2", "--no-tests")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("    knowledge base: saved spike tech-stack-spike's "
+                      "write-up", out)
+        self.assertIn("    knowledge base: saved spike s2's write-up", out)
+
+    def test_saved_once_on_the_attempt_that_merges(self):
+        # The first attempt fails on a (flaky) test; the second merges.
+        flag = os.path.join(self.tmp, "second")
+        self.ok(*self.P, "project", "set", "--test-cmd",
+                "test -f %s || { touch %s; exit 1; }" % (flag, flag))
+        self.old_page()
+        old = self.snapshot()
+        self.tech()
+        rc, out, err = self.run_pm(*self.P, "merge", "tech-stack-spike")
+        self.assertNotEqual(rc, 0)
+        self.assertNotIn("knowledge base", out + err)
+        self.assertEqual([e for e in kb.list_entries(self.conn, "demo")
+                          if e["slug"] == "tech-stack-spike"], [])
+        d = self.j(*self.P, "merge", "tech-stack-spike")
+        self.assertEqual((d["kb_spike"]["action"], d["kb_spike"]["entry"]),
+                         ("add", "tech-stack-spike"))
+        self.assertIn("as page tech-stack-spike", d["kb_spike"]["text"])
+        adds = [x for k, x in self.events() if k == "kb_add"
+                and x["entry"] == "tech-stack-spike"]
+        self.assertEqual(len(adds), 1)
+        self.assertEqual(self.snapshot(), old)
 
 
 class TestBoardMove(SpikeCase):

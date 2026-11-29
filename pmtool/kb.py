@@ -883,11 +883,12 @@ def add_entry(conn, project, slug, title, kind="problem", summary="",
 
 def edit_entry(conn, project, slug, title=None, summary=None, body=None,
                kind=None, add_tags=(), remove_tags=(), writer=None,
-               prov=None):
+               prov=None, event=None):
     """Change an entry's title, summary, body, kind or tags (attempts are
     never edited). The change is a ``kb_history`` row with the changed
-    fields before and after, and a ``kb_edit`` event. Nothing changed
-    writes nothing. Returns :func:`get_entry` plus ``changed`` (names)."""
+    fields before and after, and a ``kb_edit`` event (``event``: extra
+    event data, as for :func:`add_entry`). Nothing changed writes
+    nothing. Returns :func:`get_entry` plus ``changed`` (names)."""
     slug = db._clean_slug(slug)
     row = _entry_row(conn, project, slug)
     p = _prov(conn, project, writer, prov)
@@ -925,9 +926,10 @@ def edit_entry(conn, project, slug, title=None, summary=None, body=None,
             conn.execute("UPDATE kb_entries SET %s, updated = ? WHERE id = ?"
                          % sets, vals + [ts, row["id"]])
             _record(conn, row["id"], "edit", before, after, p, ts)
-            db._log(conn, project, "kb_edit", None, _ev(p, {
+            db._log(conn, project, "kb_edit", None, _ev(p, dict(
+                event or {}, **{
                 "entry": slug, "fields": changed,
-                "before": _short(before), "after": _short(after)}))
+                "before": _short(before), "after": _short(after)})))
     e = get_entry(conn, project, slug)
     e["changed"] = changed
     return e

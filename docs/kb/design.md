@@ -792,13 +792,15 @@ A board move to Done does the same as `pm task move SLUG done`, after the
 move has succeeded (the task route, `POST /api/tasks/<project>/<slug>`,
 and a drag to the Done lane, `POST .../rank`; the answer carries
 `kb_spike` as the CLI's `--json` does). None of these paths blocks: when there is no deliverable line, no doc,
-no decision line, a doc over the page limit, or a slug taken by an entry
-that isn't this spike's page, the result is a `warning:` line with the
-exact command to add the page by hand, `pm kb spike SLUG --from FILE
---decision "..."`. The same command, with `--all` (every done task
+no decision line, or a doc over the page limit, the result is a
+`warning:` line with the exact command to add the page by hand,
+`pm kb spike SLUG --from FILE --decision "..."`; when the target is an
+existing entry that isn't this spike's page (see "Whose write-up a page
+holds" below), the merge or move still succeeds and the `warning:` line
+gives `pm kb spike SLUG --entry SLUG-result` (`action` `refused`). The same command, with `--all` (every done task
 labelled `spike`) and `--dry-run`, is the backfill; there a spike whose
-doc can't be read but which already has its page (tagged `spike` and
-linked to the task) is reported as having it, not as a warning, and so
+doc can't be read but which already has its page (the page holding its
+write-up) is reported as having it, not as a warning, and so
 is one whose doc has no decision line but whose page was saved by hand
 with `--decision`: the page keeps that decision and is updated from the
 doc otherwise, so the backfill can be rerun without warnings.
@@ -811,7 +813,7 @@ or by its base name outside one, never by a home-directory path (as
 `pm kb import` does).
 
 **The page.** Kind `page`, tag `spike`, linked to the task; its slug is
-the spike page already linked to the task, else the task's slug
+the page that holds this task's write-up, else the task's slug
 (`--entry` picks another); title the task's; summary the decision
 paragraph; body the doc as written, then a rule and `Source: \`PATH\` at
 commit SHA, from spike task SLUG.` The file's text is masked when read,
@@ -823,6 +825,30 @@ without its `Source:` line, so the same doc read at another commit
 writes nothing. A page the user removed is not touched (restore it
 first), and one the user purged is not added again without `--force`
 (the `kb_purge` event is the record).
+
+**Whose write-up a page holds** (kb-spike-overwrites-linked-page). A
+link between an entry and a task means "related": `pm kb link`, the
+request assistant (its brief tells it to link the entries a request is
+about, `--author assistant`), `pm kb add --link`, an import. It never
+makes a page a task's result: on 2026-11-29 the assistant linked an older
+spike's page (`db-postgres-spike`) to the new spike `tech-stack-spike`
+as related reading, and the merge, which took "the spike page linked to
+the task", wrote the new write-up over it (twice, with the PM's
+`pm kb spike` by hand). Now every save records its task in its `kb_add`
+or `kb_edit` event (`"spike": SLUG`, no schema change), and a page holds
+the write-up of the task of its last save, or, for a page saved before
+that was recorded, of the task its creator named (the `add` row's
+provenance); a body edited by anything else since (a restore with
+`pm kb edit`) falls back to the creator. A save goes to the page holding
+this task's write-up, else to the task's slug. An existing target that
+is not a page, is not tagged `spike`, holds another task's write-up, or
+(named with `--entry`) has no recorded save of this task is refused:
+`pm merge` and `pm task move` warn and still succeed, `pm kb spike`
+exits 2; both name `pm kb spike SLUG --entry SLUG-result`. `--replace`
+overwrites such a page anyway (never an entry that isn't a page), and
+the output says what it held and that `pm kb show ENTRY --history` has
+the old text, to put back with `pm kb edit`. The links stay as they
+are; no second kind of link.
 
 **Long write-ups.** A page body was capped at 16,384 characters like every
 other text; the spikes so far are 22,000 to 32,000 (`docs/db-spike.md`
