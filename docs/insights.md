@@ -18,7 +18,7 @@ returned.
 ```
 {project, generated, window: {kind, sprints, since, label, phrase},
  questions: [{id, title, findings: [...]}],
- findings: [...], notes: [...]}
+ findings: [...], notes: [{question, text}]}
 ```
 
 - `questions` holds only the questions with something to say, in a fixed
@@ -27,19 +27,22 @@ returned.
   so in one line (`pm insights` prints "Nothing stands out in ...").
 - `findings` is the same findings in one ranked list.
 - `notes` says what could not be looked at, such as too little history or
-  the knowledge base being off. They are not findings. The page can show
-  them small or leave them out.
+  the knowledge base being off: `{question, text}`, where `question` is the
+  one it is about (`wrong`, `stuck` or `cost`), so the page can put it with
+  that question. They are not findings. `pm insights` prints each as
+  `note: TEXT`.
 
 A finding:
 
 ```
-{id, kind, question, sentence, severity, rank, score,
+{id, kind, question, sentence, claim, detail, severity, rank, score,
  evidence: {tasks: [slug], kb: [entry slug], triage: [item id],
             requests: [request id], squads: [name], sprints: [name],
-            counts: {...}},
+            counts: {...}, trail: {kind, ...}},
  action: {kind: "file_task", label: "File a task", title, detail, labels,
           priority}
-       | {kind: "ask_pm", label: "Ask the PM", question}}
+       | {kind: "ask_pm", label: "Ask the PM", question},
+ followup: null | {kind: "task", ...} | {kind: "request", ...}}
 ```
 
 - `id` is `<kind>:<subject>` and stays the same from one call to the next
@@ -52,9 +55,15 @@ A finding:
 - Ranking: question order, then severity, then `score`, a measure each
   kind defines (number of bugs, how many times the usual, ...). `rank`
   numbers the result from 1. There are at most 5 findings per question.
+- `claim` and `detail` are the sentence's two halves: `sentence` is
+  `claim + "; " + detail`, or `claim + "."` when `detail` is empty (a
+  squad's cost, a lead that stopped with nothing left in progress). The
+  claim never ends in punctuation; a detail ends with a full stop. The
+  page sets the claim apart without splitting text itself.
 - Every key of `evidence` is always present. Lists may be empty.
-  `evidence.tasks` is what the page links. A task slug can be one whose
-  task was deleted since (knowledge base links are not checked).
+  `evidence.tasks` is what the page links, most relevant first (below). A
+  task slug can be one whose task was deleted since (knowledge base links
+  are not checked).
 - `action` is always set. `file_task` carries a title, detail and labels
   to prefill the new-task form. `ask_pm` carries a question to prefill
   "Ask the PM".
@@ -67,7 +76,7 @@ A finding:
 | `came_back` | wrong | a knowledge base problem with an attempt or outcome in the window whose latest attempt failed or only partly worked (with more than one attempt), or with a failed attempt, or with 3 or more attempts | The problem "Secret masking keeps slipping" has needed 7 attempts (3 failed, 2 mixed, 2 worked); the latest, on 27 Nov, failed: "Rewrite the scanner per field". | file a task for a lasting fix; ask the PM whether it holds if the latest worked |
 | `flaky_test` | wrong | a test seen flaky more than once, last seen in the window, still open in triage, still an open task, or seen again after its task was done | The test tests.test_serve.T.test_port has flaked 4 times, last on 28 Nov; it is in triage, not a task yet. | file a task (in triage, or back after a fix); ask the PM to schedule its task |
 | `sent_back` | wrong | a task that needed 3 or more worker runs (sent back more than once), one of them started in the window | The task header-overflow needed 4 worker runs (3 failed); the last reason it was sent back: "Tests fail at 390 px". | ask the PM what keeps it from passing, or whether its brief should change |
-| `rework_rate` | wrong | a sprint in the window whose share of tasks that needed more than one run stands out against earlier sprints, by at least 2 tasks | In Sprint 24, 6 of 10 tasks needed more than one worker run, against about 2 in 10 in a usual sprint: a, b, c, d and 2 more. | ask the PM |
+| `rework_rate` | wrong | a sprint in the window whose share of tasks that needed more than one run stands out against earlier sprints, by at least 2 tasks | In Sprint 24, 6 of 10 tasks needed more than one worker run, against about 2 in 10 in a usual sprint; they were a, b, c, d and 2 more. | ask the PM |
 | `stuck_task` | stuck | open tasks whose time in progress, in review or blocked stands out against every finished stretch in that status, grouped by who they wait on | The task export-pdf has been in review for 2 days, waiting on you; a task usually spends about 1 hour in review. | ask the PM |
 | `stuck_request` | stuck | requests waiting on the PM (the rule of `request_waiting.py`) for longer than the PM's earlier replies took | Request #12 ("Add a dark mode to the export page") has waited 6 hours for the PM; the PM usually replies within 12 minutes. | ask the PM |
 | `lead_stopped` | stuck | a squad lead that stopped before its work was done (ended early, the turn or budget cap, an error) twice or more in the window, or once with tasks still in progress and no lead running now | The qa squad's lead ended early twice in Sprint 24; 2 tasks are in progress with no lead running now: qa-s24 and qa-fix. | ask the PM to resume (stuck now); file a task to find out why |
@@ -78,6 +87,85 @@ The thresholds above that are counts, not comparisons ("2 or more bugs", "3
 or more runs", "more than once", "twice or more") follow from the
 question. One bug, one rework or one flake can happen to any task. The
 second one is a pattern.
+
+### Most relevant first
+
+`evidence.tasks`, per kind: `came_back`, the attempts' tasks newest first,
+then the entry's linked tasks; `bug_area`, the open bugs by priority
+(newest first within one), then the fixed ones, newest first;
+`flaky_test`, its open tasks, then the done ones, the latest fix first
+(`triage`: newest first); `rework_rate`, the tasks with the most runs
+first; `stuck_task` and `stuck_request`, the longest wait first; costs,
+the tasks that took most. The page shows the first 3.
+
+### The trail
+
+`evidence.trail` is the evidence in order, for the small drawing beside a
+finding (the design note's "trace"). It is additive: the page can ignore
+it, and nothing else depends on it. Timestamps are ISO, as everywhere.
+
+| kind | trail |
+|---|---|
+| `came_back` | `{kind: "attempts", items: [{seq, at, outcome, outcome_at, task}]}`, every attempt oldest first; `outcome` is `worked`, `failed`, `mixed`, `unknown` or `pending` (no outcome yet); `at` is when the attempt was recorded |
+| `flaky_test` | `{kind: "sightings", items: [ts], seen, fixed: {at, task} \| null, from, to}`: the sightings whose time is recorded, oldest first; `seen` is the count (it can be more than the items: see below); `fixed` is the latest done task for the test; `from` is the window's start (or the first sighting), `to` now |
+| `bug_area` | `{kind: "bugs", items: [{slug, open, priority, created, done}]}`, in filing order; `done` is when it was last moved to done |
+| `sent_back` | `{kind: "runs", items: [{run, started, finished, outcome}]}`, oldest first; `outcome` is the run's (`ok`, `failed`, `abandoned`), `running` while open |
+| `rework_rate` | `{kind: "tasks", items: [{slug, runs, reworked}]}`, every task of the sprint that ran, in filing order |
+| `lead_stopped` | `{kind: "stops", items: [{at, reason}]}`, the stops in the window, oldest first; `reason` is the event's `stop_reason` |
+| `stuck_task`, `stuck_request` | `{kind: "wait", now, usual, on}` in seconds; `on` is `you`, `pm` or `squad:<name>` |
+| `sprint_*`, `squad_*` | `{kind: "amount", now, usual, unit}`; `unit` is `seconds` or `usd` |
+
+The mock (`docs/design/mocks/insights/data.js`) drew today's attempts in
+an order it made up, because the payload had none; this is the real
+order. Its `sightings` items are dates, its `stops` items are dates and
+its `runs` items are bare outcomes; here they carry the time and, for
+stops and runs, the reason and run number, as the design note's section
+8 asks.
+
+### After acting: `followup`
+
+A task filed from a finding records the finding's id on its `task_add`
+event as `insight` (`pm task add --insight ID`, or `insight` in `POST
+/api/tasks`), and a request asking the PM about one does the same on its
+`request_add` event (`pm request add --insight ID`, `insight` in `POST
+/api/requests`). The id is checked: `<kind>:<subject>` with a known kind,
+one line, at most 300 characters; a bad one is refused (400 with `field:
+"insight"` from the API). No column and no migration.
+
+It is a key of its own, not the event's `source` as the design note
+proposed: the board's tasks keep `source: "local-board"`, which the Inbox
+uses to leave out what you did yourself, and a request assistant's tasks
+keep `source: "request:<id>"`.
+
+`followup` is the newest of them (by event), or null:
+
+```
+{kind: "task", slug, status, created, done}
+{kind: "request", id, status: "waiting" | "answered" | "closed",
+ created, replied, reply}
+```
+
+- A task: its status now; `created` is when it was filed; `done` is when
+  it was last moved to done (null while it is not done). A done task with
+  the finding still showing is the page's "File another task".
+- A request: `waiting` until the PM replies (also while its assistant
+  works on it, or after you wrote again); `answered` once the PM's reply
+  is the newest word; `closed` when it was closed or withdrawn without a
+  reply. `replied` is the PM's latest reply (`pm request reply` or `ack`;
+  a close note does not count), `reply` the request's reply text, masked
+  again as request text is shown, its first 240 characters.
+- A deleted task or request drops out; an older follow-up then shows.
+- `pm insights` prints it under the finding: `filed: SLUG, backlog`,
+  `filed: SLUG, done on 28 Nov`, `asked: request #52, waiting for a
+  reply`, `asked: request #49, answered on 28 Nov` or `asked: request #49,
+  closed with no reply`.
+
+### The window pref
+
+The rebuilt page keeps its window in the global pref `board.insights` as
+`{window}` (`sprint`, a number of sprints or `all`, as `window=` takes
+it). The engine does not read the pref: `pm insights` and the API default
+to 3 sprints whatever the page last chose.
 
 ## When something stands out
 
@@ -99,8 +187,17 @@ history, never with a fixed limit:
   as it is, and must be at least 2 tasks more than the usual share would
   give.
 - With fewer than 5 earlier values (`MIN_HISTORY`), nothing is compared.
-  The finding is left out and a note says why ("Too little history to
-  compare time and money: fewer than 5 earlier sprints.").
+  The finding is left out and a note says why.
+- For time and money, an earlier value is an earlier started sprint that
+  recorded some: worker-run time, or a cost (squad leads, the request
+  assistant). A sprint with none is not a value (the scale is a log
+  scale). Every sprint of the window is judged against the sprints before
+  it, so with `--window all` the first 5 sprints can never be compared,
+  and money recorded only in recent sprints leaves every older one
+  uncompared. The note names the sprints and the measure: "Too little
+  history to compare money in Sprint 16 to Sprint 18: fewer than 5 sprints
+  before each of them recorded a cost." (both measures with the same
+  sprints: "worker time and money", "any worker time or cost").
 - The sentence gives the median as "usual", so the comparison can be
   checked by eye.
 - An open sprint is counted until now ("so far"). It can only grow, so a
@@ -150,14 +247,16 @@ request is about now, whatever the window.
 ## Staying fast
 
 `findings.load()` reads everything in one snapshot (`db.read_tx`) with a
-fixed number of statements, whatever the size of the project (20 today):
+fixed number of statements, whatever the size of the project (22 today):
 the project, sprints, tasks (`db.list_tasks`, which batches deps,
 sub-tasks and relations), squads, one read of the events it needs (status,
 runs, squad stops, request messages; by `idx_events_kind`), the flaky
 triage items and their task comments, requests and their messages (each
 message's kind through `json_extract`, not its body), the knowledge base
-switch, and three knowledge base reads (entries, links, attempts with
-their latest outcome). The rest is Python over those rows.
+switch, three knowledge base reads (entries, links, attempts with
+their latest outcome), and the two follow-up reads (the `task_add` and
+`request_add` events with an `insight`, joined to their task or request,
+the request's reply with it). The rest is Python over those rows.
 `tests/test_findings.py` counts the statements at two sizes and requires
 them equal, as `tests/test_batch_reads.py` does. A 2,000-task project
 takes about 0.2 s.
@@ -173,6 +272,10 @@ takes about 0.2 s.
   history it is compared with is by status only.
 - **Why a lead ended early.** The stop event records the reason, not the
   tasks it left. "In progress with no lead" is the state now.
+- **Every flaky sighting's time.** "Seen N times, last at T" keeps the
+  count and the last time, not the times between. The trail has the
+  times that are recorded (each item and task, and each "last at"), and
+  `seen` the count.
 - **Flaky counts across a fix.** A flaky task's "Seen N times" comment
   starts at 2 (its triage item was the first). Counts from items and tasks
   are added up with that in mind, but a sighting the PM did not file (run

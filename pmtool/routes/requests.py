@@ -51,9 +51,11 @@ def _older(req, p):
     return {"count": len(rest), "need_you": need}
 
 
-@route("POST", "requests", doc="""{project, body, assistant?}: file a
-       request and start the PM assistant on it (unless ``assistant`` is
-       false); 201 + its view""")
+@route("POST", "requests", doc="""{project, body, assistant?, insight?}:
+       file a request and start the PM assistant on it (unless
+       ``assistant`` is false); ``insight``: the id of the Insights finding
+       it asks about (pmtool/findings_followup.py; a bad one: 400); 201 +
+       its view""")
 def add_request(req):
     body = req.body
     p = _project(req, body.get("project", ""))
@@ -61,8 +63,16 @@ def add_request(req):
     if not isinstance(text, str) or not text.strip():
         raise HTTPError(400, "Write what you'd like the PM to do.",
                         field="body")
+    insight = body.get("insight")
+    if insight is not None:
+        from pmtool import findings_followup
+        try:
+            insight = findings_followup.check_id(insight)
+        except ValueError as e:
+            raise HTTPError(400, str(e), field="insight") from None
     v = assistant.submit(req.conn, p, text, assistant=body.get(
-        "assistant", True) is not False, writer=text_mask.USER, **_ctx(req))
+        "assistant", True) is not False, writer=text_mask.USER,
+        insight=insight, **_ctx(req))
     return 201, v, {}
 
 
