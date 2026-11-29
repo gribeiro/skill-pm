@@ -19,6 +19,8 @@ UPGRADE_TESTS = (
     "tests.test_batch_reads.TestMigration13."
     "test_v12_db_with_data_upgrades_untouched",
     "tests.test_kb.TestMigration.test_v11_db_with_data_upgrades_untouched",
+    "tests.test_insights_store.Migration."
+    "test_v17_db_with_data_upgrades_untouched",
     "tests.test_manual_order.TestMigrationV10."
     "test_v9_db_with_data_upgrades_keeping_todays_order",
     "tests.test_relations.TestMigrationV8.test_v7_db_with_data_upgrades",

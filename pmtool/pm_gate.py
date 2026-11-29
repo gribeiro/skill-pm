@@ -73,6 +73,19 @@ OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
     "pmtool.hosts_cli.cmd_pm_status",
 )
 
+# The Insights analyst run (``PM_INSIGHTS``, docs/insights-store.md) only
+# writes insights into its own run: it may read the project and run the
+# Insights store's commands (pmtool.insights_store_cmd, whose commands
+# check the rest: add, say, done for the analyst; never a reaction), and
+# nothing else, so it never files, changes or approves anything. Checked
+# whether or not hosts are on. insights-analyst-run may widen the reads.
+ANALYST_PREFIX = "pmtool.insights_store_cmd."
+ANALYST_READS = OWNER_READS + (  # tests/test_insights_store.py names them
+    "pmtool.insights_cli.cmd_insights",         # pm insights (findings)
+    "pmtool.stats_cli.cmd_stats",               # pm stats
+    "pmtool.triage_cli.cmd_list",               # pm triage list
+)
+
 # Commands that never touch the database for the heartbeat: `pm home`
 # must run while a home migration is unfinished.
 NO_HEARTBEAT = ("pmtool.home_cli.",)
@@ -144,6 +157,8 @@ def check(ctx, args, force=False, environ=None):
         return None  # the user is never recorded, never refused
     if actor["role"] == "owner":
         return _owner(args, rule)
+    if actor["role"] == "analyst":
+        return _analyst(args, rule)
     if not hosts.active(environ):
         return None
     if hosts.ignored_off(environ):
@@ -245,6 +260,25 @@ def _owner(args, rule):
                   "approves a goal")
 
 
+def _analyst(args, rule):
+    """The Insights analyst run: :data:`ANALYST_READS` and the Insights
+    store's commands; anything else is refused."""
+    name = handler_name(getattr(args, "func", None))
+    if rule is not None:
+        raise Refused("`%s` is for the PM, and this is the Insights analyst "
+                      "run: it writes conclusions (pm insights add, say, "
+                      "done) and the user decides what to do with them"
+                      % rule[1])
+    if name.startswith(ANALYST_PREFIX) or name in ANALYST_READS:
+        return "analyst"
+    raise Refused("the Insights analyst run only reads and writes "
+                  "insights: it may read the project (pm insights, pm "
+                  "stats, pm task list|show, pm sprint list|show, pm kb "
+                  "search|show, pm triage list) and use pm insights add, "
+                  "say and done. It never files, changes or approves "
+                  "anything")
+
+
 def _delegate(args, rule, command, actor):
     """A process pm started: a lead may run its squad's share, nobody
     else (no --force-pm: no user is there to allow it)."""
@@ -258,7 +292,8 @@ def _delegate(args, rule, command, actor):
                hosts.PARENT_ENV))
     who = {"lead": "a squad lead", "worker": "a pm worker run",
            "assistant": "the request assistant",
-           "owner": "the product owner run"}[actor["role"]]
+           "owner": "the product owner run",
+           "analyst": "the Insights analyst run"}[actor["role"]]
     if actor["role"] == "lead":
         if rule == PM_OR_LEAD:
             return "lead"

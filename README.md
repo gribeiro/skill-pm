@@ -1,10 +1,10 @@
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="pmtool/static/logo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="pmtool/static/logo-light.svg"><img src="pmtool/static/logo-light.svg" alt="SkillPM" width="246" height="64"></picture></h1>
 
-SkillPM (`pm`, formerly ServicePM) is an autonomous project manager for Claude Code, OpenAI Codex and Antigravity. Type `$pm <goal>` in Codex or `/pm <goal>` in the other hosts in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
+SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex and Antigravity. Type `$pm <goal>` in Codex or `/pm <goal>` in the other hosts in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
 
 **Agents and contributors:** the full reference (every `pm` command, the board's JSON API, squad operations, storage and development) is in [README_AGENTS.md](README_AGENTS.md).
 
-![The SkillPM board: the sprint strip with its burn-up graph, the Needs you list and the task lanes](docs/design/shots/after/desk-light.png)
+![The SkillPM board: the active sprint with its progress band, the Needs you list, the task lanes and the activity feed](docs/design/shots/readme/board-desk-light.png)
 
 ## Features
 
@@ -120,6 +120,7 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to add a feature without touching shared files.
 - [`docs/storage.md`](docs/storage.md): the database tables and the functions each board feature uses, and where pm's files live.
 - [`docs/hosts.md`](docs/hosts.md): several hosts on one project: how the PM is chosen and who may run what.
+- [`docs/hosts-checklist.md`](docs/hosts-checklist.md): the checklist for a real sprint on each host, run after each release, with its results.
 - [`docs/routing.md`](docs/routing.md): which model each task runs on, and why.
 - [`docs/kb/design.md`](docs/kb/design.md): the knowledge base's design and the paper behind it.
 - [`docs/kb/guide.md`](docs/kb/guide.md): how to use the knowledge base: writing good entries, how briefs use them, masking, turning it off.

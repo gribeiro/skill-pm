@@ -1,0 +1,2 @@
+- docs/hosts-checklist.md: a checklist to run after each release on a real Claude Code, Codex and Antigravity session, step by step with what to see and how to check it from outside, and a results table per host (the Claude Code column filled from the tests and this project's use as a baseline).
+- `scripts/host_trial.sh` makes a throwaway trial project with its own pm home and prints the prompt to paste into each host; `scripts/host_trial_report.py` fills a host's column of the checklist from the trial's data.
