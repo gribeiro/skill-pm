@@ -184,7 +184,7 @@ class S12Case(unittest.TestCase):
         if path != "/" or project != P:
             b.open(path, project=project)
         b.wait("document.querySelector('.card') || document.querySelector('.inbox-view') "
-               "|| document.querySelector('.ins-panel') || document.querySelector('.ins-status')"
+               "|| document.querySelector('.ins-findings')"  # the Insights page since b4f89bf
                "|| document.querySelector('.squads-view, #squads-grid .squad, .squad')", quiet=True)
         sweep.console_errors(b)
         return b
@@ -230,271 +230,8 @@ def rect_of(b, sel):
 
 
 # ====================================================================== board-insights
-
-class Insights(S12Case):
-    """board-insights: the page against the API and pm stats, widths and
-    themes, empty and one-sprint states, keyboard and a11y basics."""
-
-    def open_insights(self, project=seed.METRICS, width=1440, theme="light", touch=None):
-        b = self.fresh("/insights", width=width, theme=theme, touch=touch, project=project)
-        b.wait("document.querySelector('.ins-panel') || /No closed sprints|Pick a project/.test("
-               "(document.querySelector('.ins-status')||{}).textContent||'')", timeout=10)
-        b.settle(0.6)
-        return b
-
-    def set_range(self, r):
-        b = self.b
-        b.click('.ins-range button[data-range="%s"]' % r)
-        b.wait("document.querySelector('.ins-range button[data-range=\"%s\"]').getAttribute('aria-pressed')==='true'" % r)
-        b.wait("!/Loading/.test(document.querySelector('.ins-status').textContent)")
-        b.settle(0.6)
-
-    def test_charts_match_the_api_and_pm_stats(self):
-        from pmtool import stats
-        b = self.open_insights()
-        st, d = b.api("GET", "/api/insights?project=%s&range=all" % seed.METRICS)
-        self.assertEqual(st, 200)
-        names = [s["name"] for s in d["sprints"]]
-        self.assertEqual(names, seed.METRIC_SPRINTS)
-        self.assertEqual(b.text(".ins-sub"), "All 5 closed sprints: Sprint 1 to Sprint 5")  # pass 2: the header names the project
-        got = {p["chart"]: p for p in b.js(MARKS)}
-        self.assertEqual(sorted(got), sorted(["cycle", "done", "first-pass", "models", "slowest",
-                                              "breakdown", "qa", "squads"]))
-        # Tasks done per sprint (stacked by priority)
-        self.assertEqual(got["done"]["marks"], [
-            "%s: %d done (P0 %d, P1 %d, P2 %d)" % (s["name"], s["done"], s["done_by_priority"]["P0"],
-                                                 s["done_by_priority"]["P1"], s["done_by_priority"]["P2"])
-            for s in d["sprints"]])
-        # Cycle time per sprint
-        self.assertEqual(got["cycle"]["marks"], ["%s: %s" % (s["name"], spread_text(s["cycle"])) for s in d["sprints"]])
-        # First-pass rate per sprint
-        self.assertEqual(got["first-pass"]["marks"], [
-            "%s: %s first pass (%d of %d)" % (s["name"], pct(s["first_pass"]["rate"]), s["first_pass"]["ok"],
-                                             s["first_pass"]["n"]) for s in d["sprints"]])
-        # Runs by model
-        self.assertEqual(got["models"]["marks"], [
-            "%s: %d finished runs, %d ok, %d failed, %d abandoned" % (m["model"], m["finished"], m["ok"],
-                                                                     m["failed"], m["abandoned"])
-            for m in d["models"] if m["runs"] and m["finished"] >= 3])
-        # Slowest tasks: the API's, in its order
-        self.assertEqual([m.split(" (")[0] for m in got["slowest"]["marks"]], [t["slug"] for t in d["slowest"]])
-        # every chart drew an SVG (5 sprints >= CHART_MIN)
-        for k in ("cycle", "done", "first-pass", "models", "slowest", "qa"):
-            self.assertEqual(got[k]["svg"], 1, k)
-        # KPIs
-        kpi = b.js("Array.from(document.querySelectorAll('.ins-kpi')).map(k=>k.innerText.split('\\n'))")
-        t = d["totals"]
-        self.assertEqual(kpi[0][:2], ["Done", str(t["done"])])
-        self.assertEqual(kpi[1][:2], ["Median cycle time", dur(t["cycle"]["median"])])
-        self.assertEqual(kpi[2][:2], ["First-pass rate", pct(t["first_pass"]["rate"])])
-        self.assertEqual(kpi[3][1], pct(t["runs"]["ok"] / float(t["runs"]["finished"])))
-        # pm stats --sprint all ("*"): the closed sprints' done counts and runs agree
-        with contextlib.closing(b.conn()) as c:
-            s = stats.stats(c, seed.METRICS, "*")
-        closed = [g for g in s["sprints"] if g["status"] == "closed"]
-        self.assertEqual([(g["name"], g["done"]) for g in closed], [(x["name"], x["done"]) for x in d["sprints"]])
-        self.assertEqual(sum(g["done"] for g in closed), t["done"])
-        self.assertEqual(sum(g["ok_runs"] for g in closed), t["runs"]["ok"])
-        self.assertEqual(sum(g["finished_runs"] for g in closed), t["runs"]["finished"])
-        self.assertEqual(sum(g["duplicates"] for g in closed), t["duplicates"])
-        # The "Show table" of Tasks done = the API, row by row
-        b.click('[data-chart="done"] .ins-table-toggle')
-        rows = b.js("Array.from(document.querySelectorAll('[data-chart=\"done\"] .ins-table tbody tr'))"
-                    ".map(r=>Array.from(r.children).map(c=>c.textContent))")
-        self.assertEqual([r[:5] for r in rows], [[x["name"], str(x["done"]), str(x["done_by_priority"]["P0"]),
-                                                  str(x["done_by_priority"]["P1"]), str(x["done_by_priority"]["P2"])]
-                                                 for x in d["sprints"]])
-        b.shot("insights-1440-light")
-        self.no_page_errors()
-
-    def test_widths_and_themes(self):
-        for w, th in WT:
-            with self.subTest(width=w, theme=th):
-                b = self.open_insights(width=w, theme=th)
-                b.wait("document.querySelectorAll('.ins-panel svg.ins-svg').length >= 6", timeout=8)
-                self.assertNoOverflow("Insights")
-                if w >= 1024:
-                    self.header_ok("Insights %d %s" % (w, th))
-                # every figure inside its panel
-                out = b.js("Array.from(document.querySelectorAll('.ins-panel')).filter(p=>{var r=p.getBoundingClientRect();"
-                           "return Array.from(p.querySelectorAll('svg.ins-svg')).some(s=>s.getBoundingClientRect().right>r.right+1)})"
-                           ".map(p=>p.dataset.chart)")
-                self.assertEqual(out, [], "charts wider than their panel")
-                self.assertEqual(b.js("__qa.contrast('#insights-view')"), [])
-                # the whole page, scrolled: contrast below the fold too
-                b.js("window.scrollTo(0, document.scrollingElement.scrollHeight);true")
-                b.settle(0.3)
-                self.assertEqual(b.js("__qa.contrast('#insights-view')"), [])
-                b.js("window.scrollTo(0,0);true")
-                b.shot("insights-%d-%s" % (w, th))
-                self.no_page_errors()
-
-    def test_empty_one_sprint_two_sprints_and_all_projects(self):
-        # the blog: no closed sprint
-        b = self.open_insights(project=qa.OTHER_PROJECT)
-        self.assertEqual(b.text(".ins-status"), "No closed sprints yet: Insights fill in once a sprint is closed.")
-        self.assertEqual(b.js("document.querySelectorAll('.ins-panel').length"), 0)
-        self.assertIn("No closed sprints yet", b.text(".ins-sub"))
-        b.shot("insights-empty-1440-light")
-        # solo: one closed sprint, numbers and no charts
-        b = self.open_insights(project=seed.SOLO, theme="dark")
-        self.assertEqual(b.text(".ins-sub"), "All 1 closed sprint: First")
-        got = {p["chart"]: p for p in b.js(MARKS)}
-        self.assertTrue(all(p["svg"] == 0 for p in got.values()), got)
-        self.assertIn("2 done", got["done"]["numbers"])
-        self.assertIn("median 5h 0m, range 3h–7h (n=2)", got["cycle"]["numbers"])
-        self.assertEqual(b.js("__qa.contrast('#insights-view')"), [])
-        b.shot("insights-one-sprint-1440-dark")
-        # the shop: two closed sprints, still numbers (fewer than 3)
-        b = self.open_insights(project=P)
-        got = {p["chart"]: p for p in b.js(MARKS)}
-        self.assertEqual(got["done"]["svg"], 0)
-        self.assertEqual(got["done"]["numbers"], "Sprint 1\n4 done\nSprint 2\n3 done")
-        # All projects: asks for one
-        self.pick_project("")
-        b.wait("/Pick a project/.test(document.querySelector('.ins-status').textContent)")
-        self.assertEqual(b.js("document.querySelectorAll('.ins-panel').length"), 0)
-        self.no_page_errors()
-
-    def test_keyboard_and_a11y(self):
-        b = self.fresh(width=1440)
-        self.blur()
-        # G then N from the board
-        b.key("g")
-        b.key("n")
-        b.wait("location.pathname === '/insights'")
-        self.assertEqual(b.active()["id"], "insights-title")
-        self.assertRegex(b.js("document.title"), r"^(\(\d+\) )?Insights · SkillPM$")
-        self.pick_project(seed.METRICS)
-        b.wait("document.querySelectorAll('.ins-panel svg.ins-svg').length >= 6", timeout=8)
-        # the range is a group of toggle buttons
-        self.assertEqual(b.js("document.querySelector('.ins-range').getAttribute('role')"), "group")
-        self.assertEqual(b.js("Array.from(document.querySelectorAll('.ins-range button')).map(n=>n.getAttribute('aria-pressed'))"),
-                         ["false", "false", "true"])
-        # each figure: a named group, one Tab stop
-        figs = b.js("Array.from(document.querySelectorAll('svg.ins-svg')).map(s=>({role:s.getAttribute('role'),"
-                    "name:(document.getElementById(s.getAttribute('aria-labelledby'))||{}).textContent,"
-                    "desc:!!document.getElementById(s.getAttribute('aria-describedby')),"
-                    "stops:s.querySelectorAll('[tabindex=\"0\"]').length, marks:s.querySelectorAll('.ins-mark').length}))")
-        self.assertGreaterEqual(len(figs), 6)
-        for f in figs:
-            self.assertEqual((f["role"], f["stops"], f["desc"]), ("group", 1, True), f)
-            self.assertTrue(f["name"], f)
-        # Tab through the page: every figure is reached once, plus the Show table buttons
-        b.js("document.getElementById('insights-title').focus();true")
-        seen = []
-        for _ in range(60):
-            b.key("Tab")
-            a = b.js("(function(){var a=document.activeElement;var p=a.closest&&a.closest('.ins-panel');"
-                     "return {mark:a.classList&&a.classList.contains('ins-mark'),chart:p?p.dataset.chart:null,"
-                     "text:(a.getAttribute('aria-label')||a.textContent||'').trim().slice(0,40),tag:a.tagName}})()")
-            if a["chart"] is None and any(s["mark"] for s in seen):
-                break  # past the last panel: the page wraps to the header
-            seen.append(a)
-        mark_charts = [a["chart"] for a in seen if a["mark"]]
-        self.assertEqual(sorted(mark_charts), sorted(set(mark_charts)), "a figure has more than one Tab stop: %r" % mark_charts)
-        self.assertTrue({"cycle", "done", "first-pass", "models", "slowest", "qa"} <= set(mark_charts), mark_charts)
-        self.assertTrue(any(a["text"] == "Show table" for a in seen))
-        # arrows move between a figure's marks; the tooltip says the value
-        b.js("document.querySelector('[data-chart=\"done\"] .ins-mark[tabindex=\"0\"]').focus();true")
-        first = b.active()
-        b.key("ArrowRight")
-        second = b.js("document.activeElement.getAttribute('aria-label')")
-        self.assertTrue(second.startswith("Sprint 2:"), second)
-        tip = b.js("(function(){var t=document.querySelector('.ins-tip');return t&&!t.hidden?t.textContent:null})()")
-        self.assertEqual(tip, second)
-        b.key("End")
-        self.assertTrue(b.js("document.activeElement.getAttribute('aria-label')").startswith("Sprint 5:"))
-        b.key("Home")
-        self.assertTrue(b.js("document.activeElement.getAttribute('aria-label')").startswith("Sprint 1:"))
-        self.assertEqual(b.js("document.querySelectorAll('[data-chart=\"done\"] .ins-mark[tabindex=\"0\"]').length"), 1)
-        del first
-        # Show table: a disclosure with a real table
-        b.js("document.querySelector('[data-chart=\"cycle\"] .ins-table-toggle').focus();true")
-        b.key("Enter")
-        self.assertEqual(b.js("document.querySelector('[data-chart=\"cycle\"] .ins-table-toggle').getAttribute('aria-expanded')"), "true")
-        self.assertTrue(b.visible('[data-chart="cycle"] .ins-table'))
-        self.assertEqual(b.js("document.querySelectorAll('[data-chart=\"cycle\"] .ins-table th[scope=\"row\"]').length"), 5)
-        b.shot("insights-keyboard-1440-light")
-        # the command menu has "Go to Insights" (from the board)
-        b.open("/")
-        b.focus_card("payment-retry")
-        b.key("k", "ctrl")
-        b.wait("document.getElementById('cmdk').open")
-        b.type("insights")
-        b.settle(0.3)
-        self.assertIn("Go to Insights", b.js("document.getElementById('cmdk').innerText"))
-        b.key("Escape")
-        # and the sprint strip's "Compare sprints in Insights"
-        self.assertTrue(b.js("!!document.querySelector('#sprint-strip .ins-facts-link[href^=\"/insights\"]')"))
-        self.no_page_errors()
-
-    # qa-bug-insights-one-plural-wording (filed by qa-s12-board-core; fixed
-    # in board-fixes-s12, d82fa51, merged 3040580; re-tested by qa-s13-board)
-    def test_one_is_singular(self):
-        # The seed's metrics project has one duplicate and one QA bug in
-        # Sprint 2: the Done KPI says "of 21 tasks, 1 duplicates left out"
-        # and the QA chart's mark (its name and tooltip) "Sprint 2: 1 QA
-        # bugs, 1 fixed" (insights-view.js kpis(), qaPanel()).
-        b = self.open_insights()
-        b.js("document.querySelectorAll('[data-chart=\"qa\"] .ins-mark')[1].focus();true")
-        b.settle(0.3)
-        b.into_view('[data-chart="qa"]')
-        b.shot("insights-qa-tooltip-1440-light")
-        kpi = b.text(".ins-kpi .ins-kpi-sub")
-        qa_mark = b.js("document.querySelectorAll('[data-chart=\"qa\"] .ins-mark')[1].getAttribute('aria-label')")
-        self.assertNotIn("1 duplicates", kpi)
-        self.assertNotIn(": 1 QA bugs", qa_mark)
-
-    # -- insights-milestones-leftovers (3): range and grouping kept across reloads
-
-    def test_range_and_grouping_kept_across_reloads(self):
-        b = self.open_insights()
-        try:
-            self.set_range("3")
-            self.assertEqual(b.text(".ins-sub"), "The last 3 closed sprints: Sprint 3 to Sprint 5")
-            self.assertEqual(len(b.js(MARKS)[1]["marks"]), 3)
-            b.click('[data-chart="breakdown"] .ins-by button[data-by="priority"]')
-            b.wait("document.querySelector('[data-chart=\"breakdown\"] .ins-by button[data-by=\"priority\"]').getAttribute('aria-pressed')==='true'")
-            b.settle(1.0)  # the pref save
-            b.reload()
-            b.wait("document.querySelector('.ins-panel')", timeout=10)
-            b.settle(0.6)
-            self.assertEqual(b.js("document.querySelector('.ins-range [aria-pressed=\"true\"]').dataset.range"), "3")
-            self.assertEqual(b.js("document.querySelector('.ins-by [aria-pressed=\"true\"]').dataset.by"), "priority")
-            self.assertIn("The last 3 closed sprints", b.text(".ins-sub"))
-            # (server side: the global pref board.insights)
-            st, prefs = b.api("GET", "/api/prefs")
-            self.assertEqual(st, 200)
-            self.assertIn('"range": "3"', json.dumps(prefs))
-        finally:
-            b.api("PUT", "/api/prefs", {"scope": "global", "key": "board.insights", "value": None})
-
-    # -- insights-milestones-leftovers (4): one slow task doesn't squash the boxes
-
-    def test_cycle_outlier_is_an_arrow(self):
-        b = self.open_insights()
-        got = {p["chart"]: p for p in b.js(MARKS)}
-        self.assertEqual(got["cycle"]["over"], ["20d"])
-        ticks = b.js("Array.from(document.querySelectorAll('[data-chart=\"cycle\"] .axis text')).map(t=>t.textContent)")
-        self.assertNotIn("20d", ticks)
-        boxes = b.js("Array.from(document.querySelectorAll('[data-chart=\"cycle\"] rect.box')).map(r=>r.getBBox().height)")
-        self.assertTrue(boxes and min(boxes) >= 8, "boxes squashed: %r" % boxes)
-
-    # -- insights-milestones-leftovers (5): "Most rework" never names the no-label group
-
-    def test_most_rework_names_a_real_group(self):
-        b = self.open_insights()
-        for by in ("label", "priority", "template", "model", "squad"):
-            with self.subTest(by=by):
-                b.click('[data-chart="breakdown"] .ins-by button[data-by="%s"]' % by)
-                b.settle(0.4)
-                f = b.text('[data-chart="breakdown"] .ins-finding')
-                self.assertNotRegex(f, r"\((no label|none|no run|no template|no squad)\)", f)
-        b.click('[data-chart="breakdown"] .ins-by button[data-by="label"]')
-        # the seed's unlabelled tasks have the most rework; the finding names ux
-        self.assertEqual(b.text('[data-chart="breakdown"] .ins-finding'), "Most rework: ux, 17% (1 of 6 done tasks).")
-
+# (The old Insights page and its checks went with insights-page-2; the new
+# page is tested in tests/test_insights_page.py.)
 
 # ====================================================================== insights-milestones-leftovers (1)
 
@@ -885,7 +622,15 @@ class CarriedOverDuplicate(S12Case):
                 if w < 641:
                     b.click("#filters-toggle")
                     b.settle(0.3)
-                b.click("#closed-toggle")
+                if b.visible("#closed-toggle"):
+                    b.click("#closed-toggle")
+                else:
+                    # "Show closed" gives way to the view links when the
+                    # Board's row is full (a step of "View links first",
+                    # 01f258e, docs/design/direction.md: Settings > Board
+                    # has it; seen at 1024 dark on cd18a64): the same
+                    # control, switched by script (updated by qa-s18-tidy).
+                    b.js("document.getElementById('closed-toggle').click();true")
                 b.settle(0.4)
                 b.js("var s=document.getElementById('sprint');s.value='s:Sprint 3';"
                      "s.dispatchEvent(new Event('change',{bubbles:true}));true")
@@ -1191,14 +936,16 @@ class WritesWithToken(S12Case):
         self.assertEqual(after, before + 1)
         self.assertWritesOk("save a view")
         b.key("Escape")
-        # Insights: the range is a pref write
+        # Insights: the findings' time window is a pref write (the old
+        # page's range control went with it in insights-page-2, b4f89bf;
+        # its successor is the window control, board.insights {window})
         b.open("/insights")
-        b.wait("document.querySelector('.ins-range')")
-        b.click('.ins-range button[data-range="3"]')
+        b.wait("document.querySelector('.fnd-window button')")
+        b.click('.fnd-window button[data-window="sprint"]')
         b.settle(1.2)
-        b.click('.ins-range button[data-range="all"]')
+        b.click('.fnd-window button[data-window="all"]')
         b.settle(1.2)
-        w = self.assertWritesOk("Insights range")
+        w = self.assertWritesOk("Insights window")
         self.assertTrue(any("/api/prefs" in x["u"] for x in w), w)
         self.no_page_errors()
 

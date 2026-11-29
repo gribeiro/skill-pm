@@ -1,10 +1,10 @@
-"""End to end: one ServicePM install and one database serving several
+"""End to end: one SkillPM install and one database serving several
 hosts (README.md, "One install, several hosts"; docs/storage.md,
 docs/hosts.md, docs/routing.md).
 
 Every step runs the real ``pm`` as a subprocess through the links
 ``install.sh`` made in a temp ``HOME`` (``$HOME/.local/bin/pm`` ->
-``$HOME/.servicepm/app/bin/pm`` -> this checkout), with no ``PM_DB`` or
+``$HOME/.skillpm/app/bin/pm`` -> this checkout), with no ``PM_DB`` or
 ``PM_HOME``: pm finds its home the way it does on a user's machine.
 ``PM_HOSTS=1`` is set although the home is a temp one (hosts are on for
 the real home anyway; the flag makes that explicit), ``PM_SECRETS=file``
@@ -81,6 +81,8 @@ PM_ONLY_ARGV = {
                                           "--brief", "{brief}")],
     "pmtool.worker_runtime.cmd_stop": [("worker", "stop", "t-ui")],
     "pmtool.cli.cmd_recover": [("recover", "--apply")],
+    "pmtool.needs_ask_cli.cmd_ask": [("task", "ask", "t-ui", "--data",
+                                      '{"questions": []}')],
     "pmtool.route_cli.cmd_route": [
         ("route", "rule", "add", "--label", "docs", "--model", "fast"),
         ("route", "rule", "update", "1", "--model", "fast"),
@@ -131,7 +133,7 @@ class ForcePmMessageTest(unittest.TestCase):
 
 
 class StandaloneCase(unittest.TestCase):
-    """A temp HOME with ServicePM installed for every host, a git repo
+    """A temp HOME with SkillPM installed for every host, a git repo
     ``demo`` and fake runners."""
 
     def setUp(self):
@@ -209,7 +211,7 @@ class StandaloneCase(unittest.TestCase):
         return json.loads(proc.stdout)
 
     def db_path(self):
-        return os.path.join(self.home, ".servicepm", "pm.db")
+        return os.path.join(self.home, ".skillpm", "pm.db")
 
     def sql(self, statement, *params, db=None):
         conn = sqlite3.connect(db or self.db_path())
@@ -270,11 +272,11 @@ class FreshInstallTest(StandaloneCase):
     finds the neutral home."""
 
     def test_each_host_flag(self):
-        app_rel = os.path.join(".servicepm", "app")
+        app_rel = os.path.join(".skillpm", "app")
         links = {"--claude": os.path.join(".claude", "skills", "pm"),
                  "--codex": os.path.join(".agents", "skills", "pm"),
                  "--antigravity": os.path.join(".gemini", "config",
-                                               "plugins", "servicepm")}
+                                               "plugins", "skillpm")}
         targets = {"--claude": os.path.join(app_rel, "skills", "pm"),
                    "--codex": os.path.join(app_rel, "skills", "pm"),
                    "--antigravity": app_rel}
@@ -305,7 +307,7 @@ class FreshInstallTest(StandaloneCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 st = json.loads(proc.stdout)
                 self.assertEqual((st["home"], st["source"]), (
-                    os.path.join(os.path.realpath(home), ".servicepm"),
+                    os.path.join(os.path.realpath(home), ".skillpm"),
                     "fresh"))
 
 
@@ -559,9 +561,9 @@ class CodexPmWithSubagentsTest(StandaloneCase):
 
 
 class MigrationThenBothHostsTest(StandaloneCase):
-    """Data from before the ServicePM home, in ``~/.claude/pm`` of the
+    """Data from before pm had a home of its own, in ``~/.claude/pm`` of the
     same temp HOME: both hosts work on it, the user migrates, and both
-    carry on in ``~/.servicepm`` with the same role."""
+    carry on in ``~/.skillpm`` with the same role."""
 
     def test_migrate_then_continue(self):
         old = os.path.join(self.home, ".claude", "pm")
@@ -588,7 +590,7 @@ class MigrationThenBothHostsTest(StandaloneCase):
         self.run_pm("user", "home", "migrate")
         st = self.j("user", "home", "status")
         self.assertEqual((st["home"], st["state"]), (
-            os.path.join(os.path.realpath(self.home), ".servicepm"),
+            os.path.join(os.path.realpath(self.home), ".skillpm"),
             "migrated"))
         self.assertNotIn("your data is still in", self.install())
 

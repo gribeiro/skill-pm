@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Run tests/qa modules one at a time and summarise each.
 
-    python3 scripts/qa/run_modules.py OUTDIR test_a.py [test_b.py ...]
+    python3 scripts/qa/run_modules.py [--browser] OUTDIR test_a.py [...]
+
+``--browser`` sets PM_BROWSER_TESTS=1 for the modules (the Chrome tests).
+Agent markers (CLAUDECODE, PM_AGENT) are dropped from the child.
 
 Each module runs as ``python3 -m unittest discover -s <root>/tests/qa -t
 <root> -p <module> -v`` with cwd = this checkout's root (so imports resolve
@@ -38,6 +41,13 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
+    env = dict(os.environ)
+    if argv[0] == "--browser":
+        # the Chrome tests too (they skip unless PM_BROWSER_TESTS=1)
+        env["PM_BROWSER_TESTS"] = "1"
+        argv = argv[1:]
+    for k in ("CLAUDECODE", "PM_AGENT"):
+        env.pop(k, None)
     outdir, mods = os.path.abspath(argv[0]), argv[1:]
     os.makedirs(outdir, exist_ok=True)
     summary = os.path.join(outdir, "summary.txt")
@@ -48,7 +58,7 @@ def main(argv):
             p = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s",
                  os.path.join(ROOT, "tests", "qa"), "-t", ROOT, "-p", mod,
-                 "-v"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
+                 "-v"], cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT)
         with open(log) as f:
             c = counts(f.read())
         line = ("%s rc=%d %s ran=%d failures=%d errors=%d skipped=%d "

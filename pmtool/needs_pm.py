@@ -33,8 +33,15 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   first, last}``. Reading the thread as the PM (``pm squad thread
   NAME``) clears one (docs/squad-messages.md, section 12.7).
 
+* ``answers``: the user's answers to questions in Needs you that the PM
+  hasn't read (:func:`pmtool.needs_ask.unread_for_pm`): ``{task, title,
+  question, choice, text, since, ...}``. ``pm task answers`` as the PM
+  marks them read (docs/needs-you.md).
+
 Each kind is one entry of :data:`KINDS`: add a kind by adding a function
-there, nothing else changes. Acknowledged goals still to plan are not in
+there, nothing else changes: the text of every decorated command and of
+``pm request wait`` shows a kind without words of its own from its data
+(:func:`other_kinds`), and ``--json`` has every kind's list. Acknowledged goals still to plan are not in
 it: the PM said when it will plan them (``goals_to_plan`` and
 ``roadmap_to_plan`` in ``pm status`` keep them in view).
 
@@ -120,8 +127,16 @@ def _squads(conn, project, hint, data):
     return squad_reach.for_pm(conn, project)
 
 
+def _answers(conn, project, hint, data):
+    """The user's answers in Needs you the PM hasn't read: one statement
+    when nobody ever answered."""
+    from pmtool import needs_ask
+    return needs_ask.unread_for_pm(conn, project)
+
+
 # (key, function(conn, project, hint, data) -> list), in report order.
 KINDS = (
+    ("answers", _answers),
     ("requests", _requests),
     ("from_user", _from_user),
     ("roadmap_to_plan", _roadmap_to_plan),
@@ -141,12 +156,42 @@ def check(conn, project, hint=None, data=None):
     return out
 
 
+# The kinds summary_line and pm request wait's text have their own words
+# for; any other kind in KINDS is shown by other_kinds, from the data.
+WORDED = ("answers", "requests", "from_user", "roadmap_to_plan", "squads")
+
+
+def other_kinds(n):
+    """``[(kind, items)]``: the kinds in ``n`` that have items and no words
+    of their own (:data:`WORDED`), in ``n``'s order: a kind added to
+    :data:`KINDS` is shown before anyone writes words for it."""
+    return [(k, v) for k, v in (n or {}).items()
+            if k != "count" and k not in WORDED and isinstance(v, list) and v]
+
+
+def kind_label(kind):
+    return str(kind).replace("_", " ")
+
+
+def item_text(item):
+    """One short phrase for an item of a kind with no words of its own."""
+    if isinstance(item, dict):
+        for key in ("title", "slug", "name", "squad", "summary", "text",
+                    "body", "id"):
+            if item.get(key) not in (None, ""):
+                return " ".join(str(item[key]).split())[:120]
+    return " ".join(str(item).split())[:120]
+
+
 def summary_line(n):
     """One line, for a command's first line of text: what waits and what
     to do now. Empty when nothing waits."""
     if not n or not n.get("count"):
         return ""
     bits, todo = [], []
+    if n.get("answers"):
+        todo.append("read the user's answers (pm task answers) and act on "
+                    "each")
     if n.get("requests"):
         todo.append("reply or ack each request now (pm request reply|ack ID)")
     if n.get("from_user"):
@@ -157,6 +202,9 @@ def summary_line(n):
     if n.get("squads"):
         todo.append("read each squad's thread (pm squad thread NAME) and "
                     "answer the lead there (pm squad say NAME \"...\")")
+    from pmtool import needs_ask
+    for a in n.get("answers", []):
+        bits.append(needs_ask.line(a))
     for r in n.get("requests", []):
         what = "goal to plan: %s" % r["goal"] if r.get("goal") \
             else r["reason"]
@@ -173,6 +221,10 @@ def summary_line(n):
         bits.append("squad %s's lead wrote %d message%s you haven't read"
                     % (q["squad"], q["unread"],
                        "" if q["unread"] == 1 else "s"))
+    for kind, items in other_kinds(n):
+        bits.append("%s: %s" % (kind_label(kind),
+                                ", ".join(item_text(i) for i in items)))
+        todo.append("handle each %s" % kind_label(kind))
     todo = "; ".join(todo) or "handle each"
     return ("Waiting on the PM, handle first: %s. %s, then go on."
             % ("; ".join(bits), todo[0].upper() + todo[1:]))

@@ -92,6 +92,15 @@ TABLES = {
     "prefs": {"project": PROJECT},
     "requests": {"project": PROJECT, "session_id": KEEP},
     "route_rules": {"project": PROJECT},
+    # insight_reactions.ref holds a task slug or kb slug, which a rename
+    # keeps; insights.run and insight_reactions.insight are row ids.
+    "insight_runs": {"project": PROJECT},
+    "insights": {"project": PROJECT, "run": KEEP},
+    "insight_reactions": {"project": PROJECT, "insight": KEEP,
+                          "ref": KEEP},
+    # insight_questions.insight and .run are row ids, .key the insight's.
+    "insight_questions": {"project": PROJECT, "insight": KEEP, "run": KEEP,
+                          "key": KEEP},
     "roadmaps": {"project": PROJECT},
     "roadmap_messages": {"project": PROJECT},
     "roadmap_items": {"project": PROJECT},

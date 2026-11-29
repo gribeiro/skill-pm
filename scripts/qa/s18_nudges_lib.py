@@ -17,8 +17,8 @@ nudges judged from the reader's side, and the Sprint 19 squad messages).
 * :class:`Waiter`: a ``pm request wait`` running in the background, with
   the wall-clock time it exited (wake latency).
 
-Safety: every path is a temp dir; the real DBs (~/.servicepm/pm.db and the
-frozen ~/.claude/pm/pm.db) and their folders are refused; servers run on
+Safety: every path is a temp dir; the real DBs (~/.skillpm/pm.db, ~/.servicepm/pm.db
+and the frozen ~/.claude/pm/pm.db) and their folders are refused; servers run on
 port 0 only (never 8765); the Keychain is never used (``PM_SECRETS=file``).
 Standard library only.
 """
@@ -42,7 +42,7 @@ import s14_hosts_lib as s14  # noqa: E402
 
 PM = os.path.join(ROOT, "bin", "pm")
 REAL_HOMES = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm", "~/.claude/pm"))
+    "~/.skillpm", "~/.servicepm", "~/.claude/pm"))
 SQUAD = "api"
 PM_ENV = {"CLAUDECODE": "1",
           "CLAUDE_CODE_SESSION_ID": "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a18"}

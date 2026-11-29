@@ -17,8 +17,8 @@ to every seventh. ``capture``: every API call and pm read of the fixture
 (``API_CALLS``/``CLI_CALLS``, JSON and text) plus ``pm task list
 --label``, with the SQL statements each took, as JSON.
 
-Safety: ``DB`` must be a temp file; the real DBs (~/.servicepm/pm.db,
-~/.claude/pm/pm.db) are refused, and ``PM_DB``/``PM_HOME``/``HOME`` are
+Safety: ``DB`` must be a temp file; the real DBs (~/.skillpm/pm.db,
+~/.servicepm/pm.db, ~/.claude/pm/pm.db) are refused, and ``PM_DB``/``PM_HOME``/``HOME`` are
 set to temp paths before pmtool is imported. The board server is the
 checkout's own, in process, on port 0. Standard library only.
 """
@@ -33,7 +33,7 @@ import threading
 import types
 
 REAL = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))
+    "~/.skillpm/pm.db", "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))
 
 
 def _setup(tree, dbfile):
@@ -44,6 +44,7 @@ def _setup(tree, dbfile):
     home = tempfile.mkdtemp(prefix="qa-s15-batch-home-")
     os.environ.update({"PM_DB": dbfile, "PM_HOME": os.path.join(home, "pm"),
                        "HOME": home, "PM_SECRETS": "file",
+                       "PM_INSIGHTS_AUTO": "0",
                        "PM_NO_PLUGINS": "1", "COLUMNS": "100",
                        "TZ": "UTC"})
     for k in ("PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT",

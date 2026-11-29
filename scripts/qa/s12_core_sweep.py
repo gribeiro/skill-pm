@@ -26,6 +26,7 @@ import argparse
 import contextlib
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -44,6 +45,13 @@ def enable_console(b):
         b.cdp.call("Log.enable")
 
 
+# The Insights page asks whether this pm has the reaction routes with a GET
+# that answers 405 when they exist (404 on an older pm): by design
+# (pmtool/static/insights-react.js probe(); insights-reactions 1422d61,
+# insights-page-2 b4f89bf). Chrome logs it as a failed load; not an error.
+CAPS_PROBE = re.compile(r"status of 40[45]\b.*/api/insights/[^/\s]+/0/react\b")
+
+
 def console_errors(b, clear=True):
     """console.error calls, uncaught exceptions and Chrome's error log
     entries seen since the last call (strings)."""
@@ -59,7 +67,9 @@ def console_errors(b, clear=True):
             out.append("exception: %s %s" % (d.get("text", ""), (d.get("exception") or {}).get("description", "")[:300]))
         elif meth == "Log.entryAdded" and p.get("entry", {}).get("level") == "error":
             e = p["entry"]
-            out.append("log: %s %s" % (e.get("text", "")[:300], e.get("url", "")))
+            line = "log: %s %s" % (e.get("text", "")[:300], e.get("url", ""))
+            if not CAPS_PROBE.search(line):
+                out.append(line)
     if clear:
         b.cdp.events[:] = [m for m in b.cdp.events if m.get("method") not in (
             "Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded")]
@@ -68,23 +78,31 @@ def console_errors(b, clear=True):
 
 # ---------------------------------------------------------------- Sprint 12 surfaces
 
+# The Insights page was rebuilt in insights-page-2 (b4f89bf): the old
+# panels, charts, tooltips and tables are gone; the analyst's insights come
+# first and the findings (.ins-findings) underneath. The three surfaces keep
+# their names and now look at the new page: the findings loaded, every
+# "and N more" evidence list opened, and a project with nothing closed.
+
 def _surface_insights(b):
     b.open("/insights", project=seed.METRICS)
-    b.wait("document.querySelectorAll('.ins-panel svg.ins-svg').length >= 5", timeout=10, quiet=True)
+    b.wait("document.querySelector('.ins-findings .fnd-body') && "
+           "document.querySelector('.ins-findings .fnd-body').children.length > 0", timeout=10, quiet=True)
     b.settle(0.5)
-    return ".ins-tip"
+    return None
 
 
 def _surface_insights_tables(b):
     _surface_insights(b)
-    b.js("document.querySelectorAll('.ins-table-toggle').forEach(n=>n.click());true")
+    b.js("document.querySelectorAll('.ins-findings .fnd-more').forEach(n=>n.click());true")
     b.settle(0.4)
     return None
 
 
 def _surface_insights_empty(b):
     b.open("/insights", project=qa.OTHER_PROJECT)
-    b.wait("/No closed sprints/.test(document.body.innerText)", quiet=True)
+    b.wait("!!document.querySelector('.ins-findings .fnd-body')", quiet=True)
+    b.settle(0.5)
     return None
 
 
@@ -124,8 +142,8 @@ def _surface_filters_open(b):
 
 
 SURFACES_S12 = [
-    ("insights", "Insights (5 closed sprints, charts)", _surface_insights),
-    ("insights-tables", "Insights with every table open", _surface_insights_tables),
+    ("insights", "Insights (5 closed sprints, findings)", _surface_insights),
+    ("insights-tables", "Insights with every evidence list open", _surface_insights_tables),
     ("insights-empty", "Insights, no closed sprint (blog)", _surface_insights_empty),
     ("pinned-peek", "Pinned peek (I)", _surface_pinned_peek),
     ("requests", "Requests panel, 112 failed requests (phone: the Ask box)", _surface_requests),

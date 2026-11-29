@@ -1,8 +1,12 @@
 // PM local board: why a task needs you, the `pm status` ranking, and the
-// "Needs you" strip above the lanes. The predicate itself is needsYou() in
-// state.js (it mirrors db.needs_you); this module only imports core.js.
-import { ALL, ago, el, isEscalation, needsYou, state, when } from "/core.js";
+// "Needs you" strip above the lanes: every row a question with choices,
+// answered in place (needs-rows.js, needs-ask.js; data from
+// needs-ask-data.js; docs/needs-you.md). The predicate itself is
+// needsYou() in state.js (it mirrors db.needs_you).
+import { $, ALL, ago, el, isEscalation, needsYou, state, when } from "/core.js";
 import { syncChildren } from "/reconcile.js";
+import { data, freshFor, onNeedsData, reload } from "/needs-ask-data.js";
+import { askLine, badgeFor, doneLine, fillRow, receiptList } from "/needs-rows.js";
 
 // db.NEEDS_YOU_RANK: blocked first, then review, then the rest.
 var RANK = { blocked: 0, review: 1, in_progress: 2, backlog: 3 };
@@ -153,10 +157,12 @@ function shell() {
 }
 
 // Fill the strip with `tasks` (already filtered to the ones needing you),
-// ranked like the CLI. Empty: the strip has no children and stays hidden.
-// Rows are reconciled by task id (reconcile.js), so focus on a kept row
-// stays; focus on a row that was rebuilt goes to its new node, and on one
-// that was hidden or removed to the Tab stop.
+// ranked like the CLI, each as its question (needs-ask-data.js), then the
+// squad leads' and the assistant's questions, then the answers you sent.
+// Empty: the strip has no children and stays hidden. Rows are reconciled
+// by task id (reconcile.js), so focus on a kept row stays; focus on a row
+// that was rebuilt goes to its new node, and on one that was hidden or
+// removed to the Tab stop.
 export function renderNeedsStrip(strip, tasks, open) {
   last = { strip: strip, tasks: tasks, open: open };
   bind(strip);
@@ -164,27 +170,32 @@ export function renderNeedsStrip(strip, tasks, open) {
   var inside = !!active && strip.contains(active) && !!active.classList;
   var focusedId = inside && active.classList.contains("needs-row") ? active.dataset.id : null;
   var moreFocused = inside && active.classList.contains("needs-more");
-  if (!tasks.length) {
+  var on = strip.id !== "needs-strip" || state.view === "board";
+  var entries = on ? entriesFor(tasks) : [];
+  var sent = on && data.loaded ? receipts(entries.length) : null;
+  if (on && tasks.length + entries.length) $("needs-count").textContent = String(entries.length);
+  if (!entries.length && !sent) {
     strip.hidden = true;
     rows = {};
     syncChildren(strip, []);
     return;
   }
   shell();
-  var ranked = tasks.slice().sort(byNeedsRank);
-  var shown = shownCount(ranked.length, !!mq && mq.matches, expanded);
-  if (count.textContent !== String(ranked.length)) count.textContent = String(ranked.length);
+  var shown = shownCount(entries.length, !!mq && mq.matches, expanded);
+  if (count.textContent !== String(entries.length)) count.textContent = String(entries.length);
   var next = {};
-  var lis = ranked.map(function (t, i) {
-    var r = rowFor(t, open);
-    next[t.id] = r;
+  var lis = entries.map(function (en, i) {
+    var r = rowFor(en.t, open, en);
+    next[en.id] = r;
     if (r.li.hidden !== (i >= shown)) r.li.hidden = i >= shown;
     return r.li;
   });
   rows = next;
   syncChildren(list, lis);
-  var want = [head, list];
-  if (ranked.length > shownCount(ranked.length, !!mq && mq.matches, false)) want.push(moreButton(ranked.length));
+  var want = [head];
+  if (entries.length) want.push(list); else want.push(done || (done = doneLine()));
+  if (entries.length > shownCount(entries.length, !!mq && mq.matches, false)) want.push(moreButton(entries.length));
+  if (sent) want.push(sent);
   syncChildren(strip, want);
   strip.hidden = false;
   var stop = applyRoving(strip);
@@ -193,55 +204,112 @@ export function renderNeedsStrip(strip, tasks, open) {
   if (now && now !== document.body && strip.contains(now) && !now.closest("[hidden]")) return;
   var again = focusedId && rows[focusedId] && !rows[focusedId].li.hidden ? rows[focusedId].b : null;
   var target = again || (moreFocused && more.isConnected && more) || stop;
+  if (!target && sent) target = sent.querySelector("button");
   if (target) target.focus({ preventScroll: true });
 }
 
-// The kept row for `t`, or a new one when what it shows changed. The age
-// label moves by itself (tickAgo); the name's "updated 5m ago" follows here.
-function rowFor(t, open) {
-  var key = JSON.stringify([t.title, t.priority, t.status, t.owner, t.updated, needsReason(t),
-                            reasonKey(t), !!state.pending[t.id], state.project === ALL && t.project]);
-  var r = rows[t.id];
+// [{id, t, item}]: the tasks first (ranked), then the questions that are
+// not about one task (on the board of every squad, or that squad's).
+var asked = null, done = null;
+function entriesFor(tasks) {
+  var kept = {};
+  data.kept.forEach(function (id) { kept[id] = true; });
+  var sig = tasks.map(function (t) { return t.id + "@" + t.updated; }).join(",");
+  if (!freshFor(tasks) && sig !== asked) { asked = sig; reload(); }
+  var out = tasks.filter(function (t) { return !kept[t.id]; }).sort(byNeedsRank).map(function (t) {
+    return { id: t.id, t: t, item: data.byTask[t.id] || null };
+  });
+  var squad = state.squad && state.squad !== ALL ? state.squad : null;
+  data.items.forEach(function (i) {
+    if (i.task || (squad && i.squad !== squad)) return;
+    out.push({ id: i.key, t: null, item: i });
+  });
+  return out;
+}
+
+var sentBox = null, sentSig = null;
+function receipts() {
+  var sig = JSON.stringify(data.answered);
+  if (sig === sentSig) return sentBox;
+  sentSig = sig;
+  sentBox = receiptList(data.answered, ctx);
+  return sentBox;
+}
+
+var ctx = {
+  openItem: function (item, from) {
+    if (item.task) { (last ? last.open : function () {})(item.task.id, from); return; }
+    if (item.squad) import("/squad-thread.js").then(function (m) { m.openThread(item.squad, { from: from, question: true }); });
+    else if (item.request) import("/ask.js").then(function (m) { m.openAsk({ id: item.request, project: item.project, from: from }); });
+  },
+  afterSend: function () { rerender(); },
+  afterUndo: function () { rerender(); }
+};
+
+onNeedsData(function () { rerender(); });
+
+// The kept row for an entry, or a new one when what it shows changed. The
+// age label moves by itself (tickAgo); the name's "updated 5m ago" follows here.
+function rowFor(t, open, en) {
+  var item = en.item, task = t || {};
+  var key = JSON.stringify([t && t.title, t && t.priority, t && t.status, t && t.owner, t && t.updated,
+                            t && needsReason(t), t && reasonKey(t), t ? !!state.pending[t.id] : false,
+                            state.project === ALL && (t ? t.project : item.project),
+                            item && [item.key, item.ask_id, item.asker.label, item.question,
+                                     item.questions.map(function (q) { return q.options.map(function (o) { return o.label; }); })]]);
+  var r = rows[en.id];
   if (!r || r.key !== key) {
     var li = el("li");
-    var b = row(t, function (id, from) { (last ? last.open : open)(id, from); });
+    var b = row(task, item, function (id, from) { (last ? last.open : open)(id, from); });
     li.append(b);
+    fillRow(li, b, item, ctx);
     r = { key: key, li: li, b: b };
   }
-  label(r.b, t);
+  label(r.b, task, item);
   return r;
 }
 
-function label(b, t) {
+function label(b, t, item) {
   var age = t.updated ? ago(t.updated) : "";
-  var name = (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") + ", " +
-             needsReason(t) + (age ? ", updated " + age : "");
+  var what = item ? ", " + askLine(item) : "";
+  var name = t.id ? (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") + ", " +
+             needsReason(t) + what + (age ? ", updated " + age : "") : (item ? askLine(item) : "");
   if (b.getAttribute("aria-label") !== name) b.setAttribute("aria-label", name);
 }
 
-function row(t, open) {
+function titleOf(item) {
+  if (item.squad) return "Squad " + item.squad;
+  if (item.request) return item.context || "Your request #" + item.request;
+  return "";
+}
+
+function row(t, item, open) {
   var b = el("button", "needs-row");
   b.type = "button";
-  b.dataset.id = t.id;
-  b.dataset.reason = reasonKey(t);
+  b.dataset.id = t.id || item.key;
+  b.dataset.reason = t.id ? reasonKey(t) : "you";
   b.tabIndex = -1; // applyRoving() picks the one Tab stop
   b.setAttribute("aria-haspopup", "dialog");
   if (state.pending[t.id]) b.classList.add("saving");
-  var title = t.title || "Untitled task";
+  var title = t.id ? t.title || "Untitled task" : titleOf(item);
   if (t.priority) b.append(el("span", "pri " + t.priority, t.priority));
   b.append(el("span", "needs-row-title", title));
   var meta = el("span", "needs-row-meta");
-  meta.append(badge(t));
-  if (state.project === ALL && t.project) meta.append(el("span", "proj", t.project));
-  var age = t.updated ? ago(t.updated) : "";
+  meta.append(t.id ? badge(t) : badgeFor(item, null));
+  var proj = t.project || (item && item.project);
+  if (state.project === ALL && proj) meta.append(el("span", "proj", proj));
+  var ts = t.updated || (item && item.since);
+  var age = ts ? ago(ts) : "";
   if (age) {
     var time = el("time", "needs-age", age);
-    time.dateTime = t.updated;
-    time.dataset.ts = t.updated; // tickAgo() (reconcile.js)
-    time.title = "Updated " + when(t.updated);
+    time.dateTime = ts;
+    if (t.updated) time.dataset.ts = t.updated; // tickAgo() (reconcile.js)
+    else time.dataset.ts = ts;
+    time.title = (t.id ? "Updated " : "Asked ") + when(ts);
     meta.append(time);
   }
   b.append(meta);
-  b.addEventListener("click", function () { open(t.id, b); });
+  // No question yet (still loading): the row opens the task, as before.
+  if (!item) b.addEventListener("click", function () { open(t.id, b); });
   return b;
 }

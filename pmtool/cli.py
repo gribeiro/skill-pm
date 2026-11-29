@@ -506,19 +506,32 @@ def cmd_task_add(ctx, args):
         source = task_source(ctx.conn, ctx.project, args.request)
     # "insight": filed from an Insights finding (--insight ID); its own
     # key, so the source above stays (pmtool/findings_followup.py).
-    extra = None
-    if args.insight is not None:
+    # With --insight-run RUN, --insight is the key of an analyst's insight
+    # in that run: the task is recorded as acted on it, in the same
+    # transaction (pmtool/insights_reactions.py; you or the PM only).
+    extra = link = None
+    if args.insight_run is not None:
+        from pmtool import insights_reactions, insights_store
+        link = insights_reactions.task_link(
+            ctx.conn, ctx.project, args.insight_run, args.insight,
+            insights_store.caller(ctx.conn, ctx.project))
+        extra = link["extra"]
+    elif args.insight is not None:
         from pmtool import findings_followup
         extra = {"insight": findings_followup.check_id(args.insight)}
     writer = text_mask.cli_writer()
-    t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
-                    detail=f["detail"], priority=f["priority"],
-                    owner=f["owner"], depends_on=deps, sprint=sprint,
-                    squad=_squad_opt(args.squad), labels=f["labels"],
-                    source=source, writer=writer,
-                    model=args.model or f.get("model"),
-                    size=args.size or f.get("size"),
-                    log_extra=extra)
+    with db.write_tx(ctx.conn):
+        t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
+                        detail=f["detail"], priority=f["priority"],
+                        owner=f["owner"], depends_on=deps, sprint=sprint,
+                        squad=_squad_opt(args.squad), labels=f["labels"],
+                        source=source, writer=writer,
+                        model=args.model or f.get("model"),
+                        size=args.size or f.get("size"),
+                        log_extra=extra)
+        if link is not None:
+            insights_reactions.record_task(ctx.conn, ctx.project, link,
+                                           t["slug"], writer=writer)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -730,7 +743,12 @@ def register_task(sub):
                    "then marks the goal planned)")
     a.add_argument("--insight", metavar="ID", help="filed from Insights "
                    "finding ID (as pm insights --json gives it); pm "
-                   "insights then shows the task under that finding")
+                   "insights then shows the task under that finding; with "
+                   "--insight-run, the key of the analyst's insight")
+    a.add_argument("--insight-run", dest="insight_run", type=int,
+                   metavar="RUN", help="filed from the analyst's insight "
+                   "--insight KEY of run RUN (you or the PM): pm insights "
+                   "show then says \"Filed as SLUG\" under it")
     a.add_argument("--model", metavar="NAME",
                    help="run its worker on this registered model (overrides "
                         "the routing rules; see pm route)")
@@ -2167,6 +2185,28 @@ def _fail(msg, as_json, usage=None):
     return 2
 
 
+def _unsettled_home(argv):
+    """The refusal every command gets while pm's data is being moved (an
+    unfinished ``pm home migrate``) or was moved from under ``PM_DB``, or
+    None. Asked when a command fails before it opens the database, which
+    would otherwise say something else first: argparse's usage error
+    (``pm insights answer`` with no arguments: its one required argument
+    is a group, which a filled-in command line missed) or the command's
+    own checks (``pm merge`` with no slug). ``pm home`` keeps its own
+    errors: it is how the move is finished."""
+    _, command = lazy_parser.next_command(list(argv), _TOP_VALUE_OPTS)
+    if command == "home":
+        return None
+    from pmtool import home
+    try:
+        home.check_db_file(db.db_path())
+    except (home.MigrationInProgress, home.DatabaseMoved) as e:
+        return str(e)
+    except Exception:  # noqa: BLE001 - anything else: the usage error
+        return None
+    return None
+
+
 def _err_text(e):
     if isinstance(e, KeyError) and e.args:
         return str(e.args[0])
@@ -2226,6 +2266,10 @@ def _main(argv, plugins=True):
             parser = build_parser(argv, plugins=plugins)
             args = parser.parse_args(argv)
     except _UsageError as e:
+        # The home's refusal comes first, as for a line that parses.
+        refused = _unsettled_home(argv)
+        if refused:
+            return _fail(refused, as_json)
         return _fail(e.args[0], as_json, usage=e.args[1])
     except SystemExit as e:  # --help
         return e.code if isinstance(e.code, int) else 0
@@ -2244,13 +2288,22 @@ def _main(argv, plugins=True):
                                           pm_gate.handler_name(args.func))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
-        return _fail(_err_text(e), ctx.json)
+        # A command's own checks may fail before it opens the database:
+        # the home's refusal still comes first.
+        return _fail(_unsettled_home(argv) or _err_text(e), ctx.json)
     finally:
         ctx.close()
-    if ctx.json:
-        _emit_json(data)
-    elif text:
-        sys.stdout.write(text + "\n")
+
+    def emit():
+        if ctx.json:
+            _emit_json(data)
+        elif text:
+            sys.stdout.write(text + "\n")
+    claim = getattr(ctx, "lead_claim", None)
+    if claim:  # a lead's messages are read once this output is out (12.1)
+        from pmtool import squad_claim
+        return squad_claim.deliver(claim, emit, ctx.exit_code)
+    emit()
     return ctx.exit_code
 
 

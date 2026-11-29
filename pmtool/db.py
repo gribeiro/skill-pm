@@ -675,6 +675,110 @@ MIGRATIONS = [
         PRIMARY KEY (squad_id, reader)
     );
     """,
+    # v18: the Insights store (insights-store; docs/insights-store.md).
+    # insight_runs is one analyst run (running, done or failed), insights
+    # the conclusions a run wrote (receipts, trend and actions as JSON),
+    # insight_reactions what the user did about one (acted, dismissed,
+    # wrong, undo). All go with their project (ON DELETE CASCADE).
+    # Additive only and idempotent: three new tables, no existing table or
+    # row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS insight_runs (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('close','manual')),
+        sprint TEXT,
+        state TEXT NOT NULL DEFAULT 'running' CHECK (state IN
+            ('running','done','failed')),
+        reason TEXT,
+        activity TEXT NOT NULL DEFAULT '',
+        sources TEXT NOT NULL DEFAULT '{}',
+        model TEXT,
+        session TEXT,
+        commit_sha TEXT,
+        cost_usd REAL,
+        turns INTEGER,
+        dropped INTEGER NOT NULL DEFAULT 0,
+        started_by TEXT NOT NULL CHECK (started_by IN ('you','pm')),
+        started TEXT NOT NULL,
+        ended TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_insight_runs_project
+        ON insight_runs(project, state, id);
+    CREATE TABLE IF NOT EXISTS insights (
+        id INTEGER PRIMARY KEY,
+        run INTEGER NOT NULL REFERENCES insight_runs(id) ON DELETE CASCADE,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        rank INTEGER NOT NULL,
+        headline TEXT NOT NULL,
+        facts TEXT NOT NULL,
+        why TEXT NOT NULL DEFAULT '',
+        change TEXT NOT NULL DEFAULT '',
+        trend TEXT,
+        actions TEXT NOT NULL DEFAULT '[]',
+        receipts TEXT NOT NULL DEFAULT '[]',
+        created TEXT NOT NULL,
+        UNIQUE (run, key),
+        UNIQUE (run, rank)
+    );
+    CREATE INDEX IF NOT EXISTS idx_insights_key
+        ON insights(project, key, run);
+    CREATE TABLE IF NOT EXISTS insight_reactions (
+        id INTEGER PRIMARY KEY,
+        insight INTEGER NOT NULL REFERENCES insights(id) ON DELETE CASCADE,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN
+            ('acted','dismissed','wrong','undo')),
+        text TEXT NOT NULL DEFAULT '',
+        action INTEGER,
+        ref TEXT,
+        author TEXT NOT NULL CHECK (author IN ('you','pm')),
+        at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_insight_reactions_insight
+        ON insight_reactions(insight, id);
+    """,
+    # v19: questions about an insight (insights-dialogue;
+    # docs/insights-store.md, section 14). One row per question the user
+    # asked and the analyst's checked answer to it (receipts as JSON), or
+    # why it has none. Goes with its insight (ON DELETE CASCADE) and its
+    # project. Additive only and idempotent: one new table, no existing
+    # table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS insight_questions (
+        id INTEGER PRIMARY KEY,
+        insight INTEGER NOT NULL REFERENCES insights(id) ON DELETE CASCADE,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        run INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        author TEXT NOT NULL CHECK (author IN ('you')),
+        state TEXT NOT NULL DEFAULT 'running' CHECK (state IN
+            ('running','answered','failed')),
+        answer TEXT NOT NULL DEFAULT '',
+        receipts TEXT NOT NULL DEFAULT '[]',
+        failure TEXT CHECK (failure IS NULL OR failure IN
+            ('stopped','refused')),
+        reason TEXT,
+        problems TEXT NOT NULL DEFAULT '[]',
+        refusals INTEGER NOT NULL DEFAULT 0,
+        spent INTEGER NOT NULL DEFAULT 1,
+        session TEXT,
+        resumed INTEGER NOT NULL DEFAULT 0,
+        commit_sha TEXT,
+        cost_usd REAL,
+        turns INTEGER,
+        asked TEXT NOT NULL,
+        ended TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_insight_questions_insight
+        ON insight_questions(insight, id);
+    CREATE INDEX IF NOT EXISTS idx_insight_questions_key
+        ON insight_questions(project, key, id);
+    CREATE INDEX IF NOT EXISTS idx_insight_questions_state
+        ON insight_questions(project, state);
+    """,
 ]
 
 
@@ -687,10 +791,12 @@ def _backfill_ranks(conn):
 
 def db_path():
     """The database file: ``PM_DB``, else ``PM_HOME/pm.db``, else the
-    ServicePM home's (:func:`pmtool.home.resolve` has the whole order;
-    it raises :class:`pmtool.home.MigrationInProgress` mid-migration)."""
-    from pmtool import home
-    return pathlib.Path(home.db_path())
+    SkillPM home's (:func:`pmtool.home.resolve` has the whole order;
+    it raises :class:`pmtool.home.MigrationInProgress` mid-migration).
+    Through :func:`pmtool.install_guard.resolve`: refused
+    (``NotInstalledApp``) for a real home this code may not touch."""
+    from pmtool import install_guard
+    return pathlib.Path(install_guard.resolve().db)
 
 
 class Connection(sqlite3.Connection):
@@ -864,6 +970,14 @@ def connect(path=None):
     conn = sqlite3.connect(str(p), timeout=BUSY_TIMEOUT_S,
                            factory=Connection)
     conn.row_factory = sqlite3.Row
+    try:
+        # Before WAL: switching a newer database's journal mode rewrites
+        # its header, and a refusal must not write.
+        _check_not_newer(conn, conn.execute(
+            "PRAGMA user_version").fetchone()[0])
+    except BaseException:
+        conn.close()
+        raise
     conn.execute("PRAGMA foreign_keys = ON")
     mode = _set_wal(conn)
     if str(mode).lower() == "wal":

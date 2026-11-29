@@ -1,0 +1,11 @@
+/* The sticky header keeps to its share of the screen (header-pin.js;
+   docs/design/direction.md, Header, "The header sticks while it fits").
+   Taller than 40 % of the visible screen (Filters open on a phone, a
+   landscape phone, the on-screen keyboard up), the header stops sticking
+   and scrolls with the page: its own rows and the board under it are
+   reached by scrolling. Nothing under it reserves room for a header that
+   no longer sticks: the lanes, the pinned sprint band and the Activity
+   rail measure from the top of the window (--top-h, board.js, is 0 for
+   them). Layout only: no colour, so no contrast pair. */
+header.top.is-unpinned { position: relative; }
+body:has(> header.top.is-unpinned) { --top-h: 0px; }

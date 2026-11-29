@@ -56,7 +56,7 @@ BUG_DEAD_READER = "qa-bug-lead-message-lost-when-output-unread"
 BUG_CAP_WHY = "qa-bug-wake-at-cap-says-exit-status-0"
 BUG_STARTUP_WORDS = "qa-bug-wake-startup-death-quotes-traceback-heade"
 
-EVIDENCE_DIR =os.path.join(os.path.realpath(tempfile.gettempdir()),
+EVIDENCE_DIR = os.path.join(os.path.realpath(tempfile.gettempdir()),
                             "qa-s18-nudges")
 HEAD = "New in squad api's thread"
 INTERVAL = 0.5     # pm request wait --interval for the latency checks
@@ -223,7 +223,7 @@ class RunningLeadDelivery(_W):
         self.assertEqual(json.loads(out)["needs_pm"]["squads"][0]["squad"],
                          "api")
 
-    @xfail(BUG_PARALLEL)
+    # was @xfail(BUG_PARALLEL); fixed by fix-s18-lead-messages (8f9bfeb)
     def test_concurrent_reads_by_the_lead_show_a_message_once(self):
         """A lead's host runs Bash calls in parallel: 4 of its commands
         at once must not all show the same message."""
@@ -262,7 +262,7 @@ class RunningLeadDelivery(_W):
         self.assertEqual(dup_rounds, [], "rounds where a message was shown "
                          "by more than one (or no) command: (round, times)")
 
-    @xfail(BUG_DEAD_READER)
+    # was @xfail(BUG_DEAD_READER); fixed by fix-s18-lead-messages (8f9bfeb)
     def test_lead_output_lost_mid_read_keeps_the_message(self):
         """The lead's reader is gone before pm writes (its pipe closed):
         nothing was delivered, so the message must stay unread."""
@@ -776,11 +776,11 @@ class FailedWakeSaid(_W):
         for sub in ("error_max_budget_usd",):
             self._at_cap(sub)
 
-    @xfail(BUG_CAP_WHY)
+    # was @xfail(BUG_CAP_WHY); fixed by fix-s18-lead-messages (8f9bfeb)
     def test_resumed_lead_at_budget_cap_says_budget(self):
         self.assertIn("budget", self._at_cap("error_max_budget_usd"))
 
-    @xfail(BUG_CAP_WHY)
+    # was @xfail(BUG_CAP_WHY); fixed by fix-s18-lead-messages (8f9bfeb)
     def test_resumed_lead_at_turn_cap_says_turn_cap(self):
         self.assertIn("turn cap", self._at_cap("error_max_turns"))
 
@@ -830,7 +830,7 @@ class FailedWakeSaid(_W):
         """The next reader says it, once, after the grace period."""
         self._startup_death()
 
-    @xfail(BUG_STARTUP_WORDS)
+    # was @xfail(BUG_STARTUP_WORDS); fixed by fix-s18-lead-messages (8f9bfeb)
     def test_startup_death_notice_names_the_error(self):
         note, tail = self._startup_death()
         self.assertIn("Fatal Python error", tail)   # what the log says
@@ -842,9 +842,12 @@ class FailedWakeSaid(_W):
         say the lead was never started, and launch carries the message."""
         w = self.w
         out = w.user("squad", "say", "api", "QA18 before launch")
-        # JSON (and the board's "Not started") say it; the text thread has
-        # no Lead line for a squad never launched (docs 12.5: by design)
+        # JSON (and the board's "Not started") say it; since
+        # fix-s18-lead-messages (8f9bfeb) the text thread ends with
+        # "Lead: not started" too (docs/squad-messages.md 12.5)
         self.assertEqual(w.thread()["lead"], "none")
+        self.assertIn("Lead: not started",
+                      w.user("squad", "thread", "api", "--no-mark"))
         self.assertEqual(self.wake_failures(), [])
         d = w.uj("squad", "wake", "api")
         self.assertFalse(d["woken"])

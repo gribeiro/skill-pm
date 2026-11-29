@@ -568,7 +568,7 @@ class TestBoard(unittest.TestCase):
             self.assertIn(guard, m.group(0))
         # Every view, not only the Board (ask-shortcut-every-view).
         self.assertNotIn("state.view", m.group(0))
-        self.assertIn('api("POST", "/api/requests", { project: project, body: text })', js)
+        self.assertIn('api("POST", "/api/requests", Object.assign({ project: project, body: text }, extra))', js)
         self.assertIn('"Write the task myself"', js)
 
     def test_page_and_shortcuts(self):

@@ -13,7 +13,10 @@ chosen point of ``pm home migrate``, or hold it there.
 * ``copy2:N`` - before the Nth file copy of the files step;
 * ``hold:NAME:SECONDS`` - sleep SECONDS after step NAME (writes
   ``$QA_S15_READY`` first), so other processes can race a migration that
-  is known to be in progress.
+  is known to be in progress;
+* ``gate:SECONDS`` - after the preflight checks, before the migration
+  lock: write ``$QA_S15_READY``, wait until ``$QA_S15_GO`` exists (at
+  most SECONDS), then go on.
 
 Refuses to run unless HOME is a temp folder and PM_SECRETS=file (the same
 guard as s15_standalone_lib). Standard library only.
@@ -100,6 +103,22 @@ def main():
                 kw["copy_function"] = copy2
             return orig_tree(src, dst, *a, **kw)
         shutil.copytree = copytree
+    elif kind == "gate":
+        # Between the preflight checks and the migration lock (qa-s18-tidy):
+        # write $QA_S15_READY, then wait (at most SECONDS) until the file
+        # $QA_S15_GO exists, then take the lock as usual.
+        orig = hm._Run.flock
+
+        def flock(self):
+            ready, go = os.environ.get("QA_S15_READY"), os.environ["QA_S15_GO"]
+            if ready:
+                with open(ready, "w") as f:
+                    f.write("gate")
+            end = time.time() + float(rest or 60)
+            while not os.path.exists(go) and time.time() < end:
+                time.sleep(0.05)
+            return orig(self)
+        hm._Run.flock = flock
     elif spec:
         sys.exit("bad QA_S15_KILL %r" % spec)
     from pmtool.cli import main as pm_main

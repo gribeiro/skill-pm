@@ -145,12 +145,34 @@ after all, it appends v8; it never edits v7.
   joined to words, and usage errors.
 - **What masking can't catch.** Masking is a safety net against
   accidents (an agent pasting what it read), not a barrier against an
-  agent hiding a secret on purpose. Out of reach: a key encoded (base64,
-  hex, HTML entities such as `&#45;`, ROT13, reversed), split across two
+  agent hiding a secret on purpose. Every run of 16 or more key
+  characters (letters, digits, `- _ . ~`) that looks generated is masked
+  wherever it stands, whatever prefix, name or separator is next to it
+  (`mask_rules.standing`: letters outside words, two of lower case, upper
+  case and digits; about 99% of random runs of 24 characters, 93% of
+  16, fewer of one case), so the limits below that name a form (a flag,
+  a separator, a name, a look-alike prefix, an encoding) hold only for
+  values that this judge doesn't catch: under 16 characters, or a
+  generated password holding other symbols (it splits into short runs).
+  Left to context, and kept without it: hex strings and UUIDs (a hex
+  string is a key joined to a word that does not name a hash, as a URL
+  path segment outside a code host and after no commit or object
+  segment, or after a name ending in key, token, secret, password or
+  auth unless a word of it says lookup or hash: `cache_key`), base64
+  holding `+` or `/` (encoded data: a picture, a hash, a certificate; a
+  private key's body is found by its lines, whatever their prefix),
+  base64 of text, a run next to a base64 line or a PEM marker, a run
+  assigned to an id's name (`client_id=`, `username:`), ids with a known
+  prefix (`session_`, `msg_`, `req_`, `toolu_`), hashes after `sha256:`,
+  `sha512-`, `h1:`, `base64,`. Out of reach: a key encoded (base64,
+  hex, HTML entities such as `&#45;`, ROT13, reversed) when the encoded
+  form doesn't itself look generated, split across two
   fields, two writes or two commits, spelled with look-alike letters
-  (a Cyrillic `А` in `AKIA`), cut into pieces shorter than a rule needs,
-  or in a format with no fixed prefix and no telling name (a bare random
-  password); a key split by a visible blank (a space, NBSP, U+3000, the
+  (a Cyrillic `А` in `AKIA`) and a short rest, cut into pieces shorter
+  than a rule needs, or with no fixed prefix and no telling name and
+  under 16 characters or holding symbols (a bare random password); a
+  continuation line under 4 characters or after a line under 40 wide; a
+  key split by a visible blank (a space, NBSP, U+3000, the
   Braille blank, U+2028: it reads as two words) or by a character shown
   as a box (U+FFFC, U+FFFD); a YAML value two lines or more after its
   name, a `-p` value (`mysql -pVALUE`, `docker login
@@ -214,11 +236,16 @@ after all, it appends v8; it never edits v7.
 ## Where pm's files live
 
 One install and one database serve every host (Claude Code, Codex,
-Antigravity): the ServicePM home, `~/.servicepm`. No service runs in the
-background; every `pm` process finds the home itself.
+Antigravity): the SkillPM home, `~/.skillpm`. No service runs in the
+background; every `pm` process finds the home itself. Two older homes may
+still exist: `~/.servicepm` (the home before the rename to SkillPM) and
+the oldest, `~/.claude/pm` (inside Claude Code's folder). Until `pm home
+migrate` moves the data, pm keeps using the older home that holds it; a
+moved home is left as it was, with a `moved.json` pointer to the next and
+a database that refuses writes.
 
 ```
-~/.servicepm/
+~/.skillpm/
   app -> <your checkout>   install.sh's link: the one install (skills, bin/pm)
   pm.db                    the database (WAL: pm.db-wal, pm.db-shm)
   secrets.json             API keys when not in the Keychain (0600)
@@ -230,6 +257,7 @@ background; every `pm` process finds the home itself.
   backups/                 database copies (pm project rename)
   merge-*.lock             merge locks
   migrated.json            written last by pm home migrate
+  rolled-back-<time>/      what a rolled-back migration made (never deleted)
 ```
 
 Worktrees are not here: they stay under `~/projects/.pm-worktrees/`.
@@ -240,47 +268,131 @@ Worktrees are not here: they stay under `~/projects/.pm-worktrees/`.
 (so `squad_runtime.state_dir()`, `server.state_dir()`, plugin folders,
 templates, transcripts), the secrets store's choice of backend and plugin
 trust's "real database" all go through `home.resolve()`. First match wins
-(`tests/test_home.py`, `ResolveTest`):
+(`tests/test_home.py`, `ResolveTest`; `tests/test_home_skillpm.py`,
+`ResolveChainTest`):
 
 1. `PM_DB`: the database file. The other files go in `PM_HOME` if set, else
    the database's folder (so a test's temp `PM_DB` keeps every file next to
    it, as before).
 2. `PM_HOME`: the home, and the database `PM_HOME/pm.db`.
-3. `~/.servicepm` when it holds `migrated.json` or `pm.db`.
-4. `~/.claude/pm` (the old home): when it holds `moved.json`, the folder
-   that names; else, when it holds `pm.db`, the old home itself.
-5. `~/.servicepm`, for a fresh install.
+3. `~/.skillpm` when it holds `migrated.json` or `pm.db` (only the `app`
+   link, a warning stamp or rolled-back folders: not a home yet).
+4. Each older home, newest first (`~/.servicepm`, then `~/.claude/pm`):
+   when it holds `moved.json`, the folder that names, following pointer
+   after pointer (`home.follow`) to the newest; a pointer whose
+   destination has no `migrated.json` yet is a migration in progress; a
+   loop (only a hand edit makes one) raises `home.PointerLoop`. Else, when
+   it holds `pm.db` or `migrated.json`, that older home itself.
+5. `~/.skillpm`, for a fresh install.
 
-`pm home status [--json]` shows the answer and why (`source`). The Keychain
-service stays `claude-pm`: it names no path, so nothing in the Keychain
-moves; the Keychain is used for any of `home.default_db_paths()` (the new
-home's, the old home's or a `--to` destination's database), the file
-backend for anything else, as before.
+So on a machine moved once already (`~/.claude/pm` frozen, pointing at
+`~/.servicepm`), pm keeps using `~/.servicepm` until `pm home migrate`
+moves it on; after that both older homes point on and pm uses
+`~/.skillpm`. `pm home status [--json]` shows the answer and why
+(`source`), the history of moves (each home's `migrated.json`: `history`)
+and what to run next. The Keychain service stays `claude-pm`: it names no
+path, so nothing in the Keychain moves; the Keychain is used for any of
+`home.default_db_paths()` (each of the three homes' databases and every
+`--to` destination a pointer names), the file backend for anything else,
+as before. `secrets.json`, when there is one, is copied with its mode.
 
 **Never two databases.** A migration in progress must not let one process
 write to the old database and another to the new one:
 
 - While the destination holds `migration.json` (the journal) and no
-  `migrated.json`, or the old home's `moved.json` says `migrating`, steps 3
-  and 4 raise `home.MigrationInProgress`: every command but `pm home`
-  refuses with "a ServicePM home migration ... has started and not
-  finished" and writes to neither side.
+  `migrated.json`, or an older home's `moved.json` names a destination
+  with no `migrated.json`, steps 3 and 4 raise `home.MigrationInProgress`:
+  every command but `pm home` refuses with "a SkillPM home migration ...
+  has started and not finished" and writes to neither side.
 - `db.connect` refuses a database whose folder holds a `moved.json` naming
   it (`home.check_db_file`): `PM_DB` set to the old file, a squad lead or
-  board started with it, gets `DatabaseMoved` ("was moved to ...").
+  board started with it, gets `DatabaseMoved` ("was moved to ...", naming
+  the newest home when the pointers go on). It also refuses the
+  destination's database while the migration is unfinished (a journal and
+  no marker), except in the migration's own process (the journal's
+  `pid`): a resume copies the database again, so a write made there with
+  `PM_DB` would be lost.
+- The detached board server never hands over to a successor while its
+  database is being moved or has been moved (`serve_handover.
+  home_unsettled`); the successor would refuse it anyway. `pm home migrate`
+  refuses while any board server runs, so this is a second line.
 - An older `pm` knows none of this and can't follow a pointer, so the
   migration leaves the old database in place (an older pm would otherwise
   create a new empty one there) with triggers on every table that abort
-  any write with "ServicePM moved this database to ...". SQLite checks the
+  any write with "SkillPM moved this database to ...". SQLite checks the
   schema on every statement, so this stops connections opened before the
   migration too. Reads still work there (stale data); writes can't.
 - The migration holds `BEGIN EXCLUSIVE` on the old database from before
   the journal is written until the triggers are committed, so a writer
   that resolved the old home just before waits, then hits the triggers.
+- **Two migrations never both run.** A migration takes the migration lock
+  (`flock` on `<dest>/.migration.lock`) and then the old database's
+  `BEGIN EXCLUSIVE`, and only then makes its decisions: every check is
+  made again under both locks, the journal is read after them, and
+  nothing that decides whether to copy was read before. A second `pm home
+  migrate` that passed its first checks while another was running and
+  gets the locks after it finished finds the pointer saying `done` (or the
+  marker, or the freeze) and refuses with exit 2: `nothing to migrate: the
+  data has already moved to ~/.skillpm; nothing to do`, the message a
+  moved home gets. Before this it ran the whole migration again and
+  copied the frozen old database over the new one, losing everything
+  written since (qa-bug-migrate-after-preflight-redoes-migration; two
+  migrations started together did it in a fifth to a half of the rounds on a small home).
+- **A rollback freezes the new database before it lets go of it.** It
+  checks "nothing new" (below) under `BEGIN EXCLUSIVE` on the new
+  database, writes its journal and sets the marker aside while holding
+  it, then commits the same freeze triggers in that transaction, naming
+  the old database ("SkillPM is rolling back the move of its data to this
+  database ...: nothing was written here. The data is back in ... once
+  the rollback finishes: run the command again"), and only then moves the
+  files aside. Before this it rolled the transaction back first: a `pm`
+  that had opened the new database before the journal existed, waiting on
+  the busy timeout, committed in between, its write went into the copy set
+  aside and it reported success
+  (rollback-freeze-before-move-aside). Holding the lock across the move
+  would not do: a rename leaves open files open (macOS and Linux alike),
+  so that writer would commit into the moved file once the lock went,
+  while the triggers are in the file itself and also stop a connection
+  that writes later. Such a writer now gets exit 2 with the
+  unfinished-migration refusal (the journal is still there when pm reports
+  it) or, after the rollback, the freeze's words. The copy set aside stays
+  frozen. A rollback killed or failing after the freeze leaves the journal:
+  every command refuses, `pm home migrate` says "a `pm home migrate
+  --rollback` ... stopped before it finished: run `pm home migrate
+  --rollback` again to finish it" (the journal's `state` is
+  `rolling_back`; it never copies forward over a database the rollback
+  froze), and running the rollback again finishes it.
+  The forward migration has no such gap: its `BEGIN EXCLUSIVE` on the old
+  database is taken before its copy reads anything and the freeze is
+  committed in that transaction, and the old file is never moved.
+- **The refusal comes first.** While a migration is unfinished (or
+  `PM_DB` names a moved database), a command that fails before it opens
+  the database (argparse's usage error, or its own checks: `pm insights
+  answer` with no `--file`/`--data`, `pm merge` with no slug) reports the
+  home's refusal instead (`cli._unsettled_home`); `pm home` keeps its own
+  errors.
+- **A migration never replaces a live database**
+  (`home_migrate.overwrite_problems`), whatever the checks said: before
+  the journal, at the copy and right before `place_db` it refuses when the
+  destination holds a `migrated.json`, when the journal there is not this
+  run's (pid and start time), or when a `pm.db` is there that this
+  migration did not place or that changed since: at `place_db` the journal
+  records the row counts and SHA-256 of what it placed (`placing` before
+  the rename, `placed` after), and a resume replaces only a file equal to
+  one of them.
 
 `tests/test_home.py`, `ConcurrentTest`, races writer processes against a
 migration (each write lands in exactly one database and none is lost) and
 checks that six processes started mid-migration all refuse.
+`tests/test_home_migrate_races.py` holds a migration (or a rollback)
+between its first checks and the lock while another runs to the end, then
+writes, then lets it go on; starts two migrations together for 20 rounds;
+and reaches the overwrite refusal with the checks bypassed.
+`tests/test_home_rollback_freeze.py` holds a `pm task add` that opened the
+database before a rollback (and before a migration) until the lock is
+taken, so it writes while it is held; kills or fails a rollback after
+`rb_frozen`, `rb_moved` and `rb_unfrozen`; and runs every command of the
+parser with no arguments mid-migration (each must give the refusal).
 
 A database or home on a network drive or in a file-sync folder (iCloud
 Drive, Dropbox, OneDrive, Google Drive; by path, and on macOS by the
@@ -291,27 +403,69 @@ migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
 
 ### Which code may open the real database
 
+**The rule, in one paragraph.** Only the installed app touches a real
+home. A real home is `~/.servicepm`, the old `~/.claude/pm` and a `pm home
+migrate --to` destination (for `$HOME` and the password database's home),
+with everything inside it at any depth: the database and its backups,
+`serve.json`, `serve-running/`, `plugins/`, `squads/`, `workers/`,
+`requests/`, `roadmap/`, logs, `secrets.json`, templates. The installed
+app is the `pmtool` that the home's `~/.servicepm/app` link names, by real
+path. Any other code (a worktree, a copy, another clone) is refused, with
+exit 2, before it reads or writes anything there and before it stops,
+signals or replaces a process recorded there (the board server, squad
+leads, workers, the request assistant). The check sits where pm finds its
+home, so no command can get around it. With no `app` link there is no
+check. The one way past it is the user's own `PM_REAL_HOME_FROM_CHECKOUT`.
+
 On 2026-11-28 a worker ran `cli.build_parser([], plugins=True)` from its
 worktree with no `PM_DB`: building the parser read plugin state through
 `db.connect`, which migrates, and the real database went to an unmerged
-schema version. `pmtool/install_guard.py` closes that:
+schema version. QA then found the same mistake beside the database
+(Sprint 18): a worktree's `pm serve --ensure` wrote the real home's serve
+records and replaced the user's board with its own code, `pm plugin
+doctor` wrote `plugins/status.json`, and a database in `backups/` was
+migrated. `pmtool/install_guard.py` closes the class:
 
-- **The rule.** `db.connect` (and `pm home migrate`, which writes both
-  homes) calls `install_guard.check(path)` before anything is opened or
-  created. It refuses when the database is real (one of
-  `plugin_trust.default_db_paths()` for `$HOME` and the password
-  database's home, a file in one of those folders, or the resolved
-  database while `PM_HOME` is one), that user's `~/.servicepm/app` link
-  exists, and the running `pmtool` package is not `<app>/pmtool` by real
-  path. A dangling link refuses too, saying to run `./install.sh`. Reads
-  are refused as well as migrations.
+- **One question, one place.** `install_guard.home_problem(path)`: is
+  `path` inside an installed real home (`install_guard.real_homes()`, from
+  `home.default_db_paths()`: `~/.skillpm`, `~/.servicepm`, `~/.claude/pm`
+  and pointer destinations, each guarded by that user's newest app link,
+  `home.app_link`: `~/.skillpm/app`, else the `~/.servicepm/app` an install
+  from before the rename left; by real path and file identity, so a link, a
+  hard link to a database or other letter case is found), and is the
+  running code not that home's installed app
+  (`install_guard.runs_installed_app(app)`)? It is asked by
+  `install_guard.resolve()`, which `db.db_path()` and `paths.pm_home()` /
+  `state_dir()` go through, and by `install_guard.check(path)` in every
+  `db.connect` (and `pm home migrate`, which writes both homes) for a path
+  given directly. Every state file is a path under the resolved home and
+  every process pm signals is found through a record there or in the
+  database, so the refusal comes first. `pm serve` resolves its home before
+  it binds a port.
+- **The board of another checkout.** `pm serve --ensure` from a checkout
+  other than the one the recorded board runs from (`/api/info`'s `code`)
+  reuses that board and says so on stderr (`other_checkout` in `--json`),
+  instead of stopping it and starting its own code on the port: a
+  worktree's `--ensure` on a shared temp database never puts unmerged code
+  behind the board. To move the board: `pm serve --stop`, then `pm serve
+  --ensure` from the checkout you want. A board too old to report `code`
+  is restarted as before.
+- **Across a move.** `pm home migrate` makes `~/.skillpm/app` point where
+  `~/.servicepm/app` does (when it has none), so the same checkout is the
+  installed app for all three homes before, during and after: the
+  installed pm is refused mid-migration only by the migration ("has
+  started and not finished"), never by the guard, and a copy is refused at
+  every step (`tests/test_home_skillpm.py`, `GuardAcrossTheMoveTest`). A
+  rollback leaves `~/.skillpm/app` (pm ignores it in a home with no data).
 - **No `app` link, no check.** A fresh install before `install.sh`, a
   hand-made home and every test's temp home behave as before.
 - **The message** (`install_guard.NotInstalledApp`, a ValueError: `pm`
-  exits 2): `refusing to open your real pm database ~/.servicepm/pm.db
+  exits 2): for the home, `refusing to open your real pm database's home
+  ~/.skillpm from code that is not the installed app: ...`; for the
+  database, `refusing to open your real pm database ~/.skillpm/pm.db
   from code that is not the installed app (it would upgrade it from
   schema version X to Y): this pm runs from <checkout>/pmtool, and the
-  installed app (~/.servicepm/app) is <install>/pmtool. ... export
+  installed app (~/.skillpm/app) is <install>/pmtool. ... export
   PM_DB="$(mktemp -d)/pm.db" (and PM_HOME next to it); or run the
   installed pm`. The upgrade clause appears only when the file's header
   says its version is lower.
@@ -322,11 +476,12 @@ schema version. `pmtool/install_guard.py` closes that:
   plugin disable`); each use is said on stderr once per process and
   appended to `checkout-access.log` in that home.
 - **Cost.** The answer is cached per process for the same path and
-  environment: the first connect pays a `realpath` and a few `stat`s,
-  later ones a dict lookup (the board server connects per request).
-- **A newer schema.** `db.migrate` raises `db.SchemaTooNew` for a
-  database whose `user_version` is above `len(MIGRATIONS)`, for any
-  database. An upgrade never trips it: `git pull` or `pm merge` makes the
+  environment: the first one pays a `realpath` and a `stat` per folder
+  level, later ones a dict lookup (the board server connects per request).
+- **A newer schema.** `db.connect` (and `db.migrate`) raise
+  `db.SchemaTooNew` for a database whose `user_version` is above
+  `len(MIGRATIONS)`, for any database, before switching it to WAL: a
+  refusal writes nothing, not even the journal-mode bytes of the header. An upgrade never trips it: `git pull` or `pm merge` makes the
   code on disk at least as new as the database. A process started before
   the upgrade (a running board) is older than the database once a newer
   `pm` migrated it, and is refused until restarted.
@@ -342,14 +497,27 @@ schema version. `pmtool/install_guard.py` closes that:
   `PM_DB`/`PM_HOME` (a module run by hand) a temp `HOME`, `PM_HOME` and
   `PM_DB`; `scripts/run_tests.py` sets the last two per child.
   `tests/test_install_guard.py` checks all of the above against a fake
-  installed home.
+  installed home; `tests/test_real_home_guard.py` runs every leaf command
+  from a copy under an audit hook and fails if a write, a SQLite open, a
+  signal to the recorded board or a `pm serve` start lands in the fake
+  real home, or if any file there changes.
 
-### Moving to the ServicePM home
+### Moving to the SkillPM home
 
-`pm home migrate [--dry-run] [--to PATH] [--no-backups]` (`pmtool/home_migrate.py`)
-moves `~/.claude/pm` to `~/.servicepm` (or `PATH`). Checks first, all
-read-only (nothing is written or logged until they pass, and they run
-again under the locks): no `pm serve` alive on the old home, whether
+`pm home migrate [--dry-run] [--to PATH] [--no-backups] [--rollback]`
+(`pmtool/home_migrate.py`) moves the older home that holds the data
+(`~/.servicepm`, or straight from `~/.claude/pm` when the data never moved)
+to `~/.skillpm` (or `PATH`). A home reached through a `--to` pointer is not
+offered a move. Checks first, all
+read-only (nothing is written or logged until they pass, and every one
+runs again under the locks, right before the journal is read; see "Two
+migrations never both run" above): the data has not moved already (the
+old home's `moved.json` says `done` or names another destination, the
+destination's `migrated.json` is from this home, or the old database is
+frozen: "nothing to migrate: the data has already moved to ..."); no
+other `pm home migrate` or rollback holds the destination's migration
+lock (so `--dry-run` says so instead of offering to resume a run that is
+alive); no `pm serve` alive on the old home, whether
 recorded in `serve.json` (`--ensure`) or started in a terminal; no squad
 lead, `pm worker` run or request assistant alive, no merge lock held; the
 destination empty (the installer's `app` link, rolled-back folders,
@@ -362,12 +530,12 @@ each step recorded in the journal:
 
 | step | does |
 |---|---|
-| `lock` | `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing") |
+| `lock` | the migration lock, then `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing"); then every check again |
 | `journal` | `migration.json` in the destination, `moved.json` (`migrating`) in the old home |
 | `copy_db` | SQLite backup API from a read snapshot to `pm.db.partial` |
 | `verify` | `integrity_check`, `user_version`, rows and SHA-256 per table equal the source |
-| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, `serve-running/`, lock or temp files |
-| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the row count and SHA-256 of every table (`digests`, for the rollback check); then the copied `.json` state files and transcript-archive headers |
+| `copy_files` | every other entry of the old home: `secrets.json` with its mode, `backups/` unless `--no-backups`; not `serve.json`, `serve.log`, `serve-running/`, lock or temp files, nor what an earlier migration left there (its `migrated.json`, a journal, `rolled-back-*/`, `pm.db.partial`). The `app` link is not copied: when the destination has none, `<dest>/app` is made with the same target |
+| `rewrite` | on the copy only, one transaction: stored paths into the old home (below), a `home_migrate` event; then the row count and SHA-256 of every table (`digests`, for the rollback check); then the copied `.json` state files (top level and in folders) and transcript-archive headers |
 | `place_db` | `pm.db.partial` renamed to `pm.db` |
 | `freeze` | the old database's write-refusing triggers, committed (the lock ends) |
 | `marker` | `migrated.json`, atomically (temp file, fsync, rename): pm now uses the new home |
@@ -392,7 +560,15 @@ first, the marker set aside, the entries the migration created moved into
 `<dest>/rolled-back-<time>/` (never deleted), the triggers dropped, the
 pointer removed and the journal last. A finished migration can be rolled
 back the same way while the new database has nothing new; after that it
-refuses. `FaultTest` kills the process after every step
+refuses. The rollback reads the journal, the marker, the pointer and the
+freeze again once it holds the migration lock, and checks that they name
+these two homes: a rollback that decided before a resume finished (and
+pm wrote to the new home) refuses over those writes instead of moving the
+live database aside, and one that decided before another rollback
+finished finds "there is no migration ... to roll back" instead of
+failing half-way with a journal left behind. `--rollback --dry-run` runs
+the same checks read-only and says `Would refuse:` (exit 1) when the real
+one would. `FaultTest` kills the process after every step
 (`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
 
 **What "nothing new" means** (`pmtool/home_guards.py`). The rollback moves
@@ -598,6 +774,8 @@ insert and commit, measured on the 10× copy).
 | model routing (v15) | `tasks.model`, `tasks.size`, `route_rules` | `pmtool/routing.py` (`add_rule`, `update_rule`, `remove_rule`, `move_rule`, `list_rules`, `decide`, `annotate`, `route_task`; design in `docs/routing.md`) |
 | roadmap (v16) | `roadmaps`, `roadmap_messages`, `roadmap_items` | `pmtool/roadmap.py` (`view`, `set_vision`, `say`, `ask`, `answer`, `add_item`, `update_item`, `move_item`, `remove_item`, `restore_item`, `approve`, `unapprove`, `mark_planned`, `approved_items`, `caller`, `check`; the contract in `docs/roadmap.md`) |
 | squad threads (v17) | `squad_messages`, `squad_reads` | `pmtool/squad_messages.py` (`view`, `say`, `ask`, `answer`, `mark_read`, `unread`, `summary`, `needs_you`, `for_prompt`, `caller`, `check`; the contract in `docs/squad-messages.md`) |
+| insights (v18) | `insight_runs`, `insights`, `insight_reactions` | `pmtool/insights_store.py` (`start_run`, `set_activity`, `update_run`, `finish_run`, `fail_run`, `clean_insight`, `verify`, `add_insight`, `refuse_insight`, `add_reaction`, `show`, `current`, `history`, `dismissed_keys`, `list_runs`, `get_run`, `get_insight`, `caller`, `check`; the contract in `docs/insights-store.md`) |
+| insight questions (v19) | `insight_questions` | `pmtool/insights_ask.py` (`add_question`, `can_ask`, `set_session`, `record`, `fail_question`, `clean_answer`, `verify`, `refuse_answer`, `store_answer`, `answer`, `read_shape`, `earlier`, `thread`, `running`, `get_question`; the session: `pmtool/insights_ask_run.py`; the contract in `docs/insights-store.md`, section 14) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`

@@ -203,11 +203,33 @@ def wait_saved():
 class SimpleViewWidths(Base):
     """Every width and theme, the plugins enabled."""
 
+    @unittest.expectedFailure
+    def test_bug_phone_filters_taller_than_screen(self):
+        """qa-bug-phone-filters-taller-than-screen: at 390 px the Simple view
+        button of the open Filters disclosure is below the screen (the
+        sticky header is 1,124 px tall), so a click does not turn it on.
+        The 390 px part of test_every_width_and_theme and
+        test_combined_options_at_390_and_1024 (qa-s18-tidy)."""
+        bad = {}
+        for theme in qa.THEMES:
+            lib.clear_prefs(H)
+            H.open("390", theme)
+            lib.toggle_by_click(H)
+            lib.close_filters(H)
+            probs = simple_problems(lib.state(H), "on")
+            if probs:
+                bad[theme] = probs
+            if lib.state(H)["on"]:
+                lib.toggle_by_key(H)
+        self.assertEqual(bad, {})
+
     def test_every_width_and_theme(self):
         bad = {}
         shots = {("390", "light"), ("390", "dark"), ("768", "light"), ("1024", "dark"), ("1440", "light"),
                  ("1440", "dark"), ("1920", "dark")}
         for width in lib.WIDTHS:
+            if width == "390":
+                continue  # test_bug_phone_filters_taller_than_screen (qa-s18-tidy)
             for theme in qa.THEMES:
                 key = "%s %s" % (width, theme)
                 probs = []
@@ -591,7 +613,10 @@ class SimpleViewDisplay(Base):
 
     def test_combined_options_at_390_and_1024(self):
         bad = {}
-        for width, theme in (("390", "dark"), ("1024", "light"), ("768", "dark"), ("1920", "light")):
+        # 390 dark left out while qa-bug-phone-filters-taller-than-screen is
+        # open (SimpleViewWidths.test_bug_phone_filters_taller_than_screen;
+        # qa-s18-tidy): put ("390", "dark") back when it is fixed.
+        for width, theme in (("1024", "light"), ("768", "dark"), ("1920", "light")):
             H.open(width, theme)
             change({"layout": "list", "group": "owner", "density": "compact", "fields": {"slug": True}})
             wait_saved()

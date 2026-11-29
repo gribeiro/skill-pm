@@ -1,0 +1,39 @@
+# s15_standalone_probe.py redo_after_preflight (temp HOME; main cd18a64)
+
+held at the gate: True
+== first migrate -> 0
+Locked /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-d5p2cbvo/user/.claude/pm/pm.db; journal at /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-d5p2cbvo/user/.skillpm/migration.json.
+Copied and verified the database (35 tables, 22 rows).
+Copied 1 entries (123 bytes); left 1 behind.
+Rewrote stored paths: 0 in the database, 0 state files.
+Froze /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-d5p2cbvo/user/.claude/pm/pm.db: writes to it now fail with a message naming the new database.
+Done: pm now uses ~/.skillpm/pm.db.
+The old home ~/.claude/pm is left as it was, with moved.json pointing here; its database refuses writes. To undo: `pm home migrate --rollback`.
+
+== task add after the move -> 0
+added [P1] after-move  Written after the move  (pm)
+
+new db before the held one goes on: {'projects': 1, 'tasks': 7, 'task_deps': 0, 'events': 12, 'sprints': 0, 'squads': 0, 'comments': 1, 'sprint_updates': 0, 'views': 0, 'favourites': 0, 'inbox_state': 0, 'inbox_seen': 0, 'prefs': 1, 'models': 3, 'requests': 0, 'request_messages': 0, 'task_relations': 0, 'triage': 0, 'milestones': 0, 'kb_entries': 0, 'kb_attempts': 0, 'kb_outcomes': 0, 'kb_links': 0, 'kb_history': 0, 'host_sessions': 0, 'pm_roles': 0, 'route_rules': 0, 'roadmaps': 0, 'roadmap_messages': 0, 'roadmap_items': 0, 'squad_messages': 0, 'squad_reads': 0, 'insight_runs': 0, 'insights': 0, 'insight_reactions': 0}
+== held migrate -> 0
+Locked /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-d5p2cbvo/user/.claude/pm/pm.db; journal at /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-d5p2cbvo/user/.skillpm/migration.json.
+Copied and verified the database (35 tables, 22 rows).
+Copied 1 entries (123 bytes); left 1 behind.
+Rewrote stored paths: 0 in the database, 0 state files.
+Froze /private/var/folders/4b/8qkhvd3x1151_x8m3tvgby700000gn/T/qa-s15-sa-d5p2cbvo/user/.claude/pm/pm.db: writes to it now fail with a message naming the new database.
+Done: pm now uses ~/.skillpm/pm.db.
+The old home ~/.claude/pm is left as it was, with moved.json pointing here; its database refuses writes. To undo: `pm home migrate --rollback`.
+
+new db after: {'projects': 1, 'tasks': 6, 'task_deps': 0, 'events': 11, 'sprints': 0, 'squads': 0, 'comments': 1, 'sprint_updates': 0, 'views': 0, 'favourites': 0, 'inbox_state': 0, 'inbox_seen': 0, 'prefs': 1, 'models': 3, 'requests': 0, 'request_messages': 0, 'task_relations': 0, 'triage': 0, 'milestones': 0, 'kb_entries': 0, 'kb_attempts': 0, 'kb_outcomes': 0, 'kb_links': 0, 'kb_history': 0, 'host_sessions': 0, 'pm_roles': 0, 'route_rules': 0, 'roadmaps': 0, 'roadmap_messages': 0, 'roadmap_items': 0, 'squad_messages': 0, 'squad_reads': 0, 'insight_runs': 0, 'insights': 0, 'insight_reactions': 0}
+after-move still there: False
+== task show after-move -> 2
+pm: error: no task 'after-move' in project 'demo'
+
+== status -> 0
+Data: ~/.skillpm (the SkillPM home; moved here by pm home migrate)
+  database: ~/.skillpm/pm.db (456.0 KB)
+  chosen because: the SkillPM home holds the database
+  history: ~/.claude/pm -> ~/.skillpm (moved 2026-11-29 05:54:00 UTC)
+  the older home is left as it was, its database refusing writes.
+  to undo the last move: `pm home migrate --rollback` (puts the data back in ~/.claude/pm; refused once anything new is written here)
+pm runs from: /Users/gribeiro/projects/.pm-worktrees/servicepm/qa-s18-tidy
+

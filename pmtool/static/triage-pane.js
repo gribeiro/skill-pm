@@ -4,6 +4,7 @@
 // its detail and its action buttons (triage-forms.js handles them).
 import { ALL, el, feature, state, when } from "/core.js";
 import { isOpen } from "/triage.js";
+import { keepFitting } from "/word-fit.js";
 
 export var SOURCE = { worker: "A worker", pm: "The PM", you: "You", qa: "QA", assistant: "The PM assistant" };
 var paneSig = "";
@@ -15,7 +16,11 @@ export function taskLink(prefix, project, slug, title) {
   b.type = "button";
   b.dataset.task = project + "--" + slug;
   if (prefix) b.append(el("span", "triage-task-pre", prefix));
-  b.append(el("span", "triage-task-name", title || slug));
+  // The name ends at a word where it doesn't fit (word-fit.js); the
+  // button's name keeps it whole.
+  var name = el("span", "triage-task-name");
+  b.append(name);
+  keepFitting(name, title || slug, { named: b, label: (prefix || "") + (title || slug) });
   return b;
 }
 

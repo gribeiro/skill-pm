@@ -4,8 +4,9 @@ self-restarting board server (board-restarts-itself-when-stale,
 ``pmtool/serve_handover.py``, ``checkout_lock.py``, ``board_refresh.py``,
 ``serve_presence.py``), on main, adversarially.
 
-A. The guard. A FAKE user home whose ``~/.servicepm/app`` links to a FAKE
-   installed checkout (a git repository with a copy of this code). Every
+A. The guard. A FAKE user home whose ``~/.skillpm/app`` links to a FAKE
+   installed checkout (the ``*ServicePM`` classes: ``~/.servicepm/app`` and
+   the data there, an install from before the rename not migrated yet) (a git repository with a copy of this code). Every
    way a non-installed copy could open, migrate or write that home: a git
    worktree and a clone of the installed repo, a copied tree, a symlinked
    tree, a tree whose ``pmtool`` is a link to a copy, this very worktree;
@@ -91,9 +92,13 @@ def first_line(text):
 
 class GuardCase(unittest.TestCase):
     link = True
+    # The fake real home: ~/.skillpm since skillpm-home (2ed3399); the
+    # *ServicePM subclasses rerun the core classes on a pre-rename
+    # ~/.servicepm that holds the data (not migrated yet).
+    home_name = ".skillpm"
 
     def setUp(self):
-        self.b = lib.Box(link=self.link)
+        self.b = lib.Box(link=self.link, home_name=self.home_name)
         self.addCleanup(self.b.cleanup)
 
     def assert_untouched(self, before, label):
@@ -136,7 +141,7 @@ class NonInstalledCopiesRefused(GuardCase):
                     changed = lib.diff(before, self.b.snap())
                     note("A1", kind, how, "rc %d" % rc,
                          changed or "pm.db %s unchanged" %
-                         lib.short_hash(before, ".servicepm/pm.db"))
+                         lib.short_hash(before, self.b.rel_db()))
                     self.assertEqual(changed, "", (kind, how, err[-800:]))
                     if "build_parser" in arg or "state.read" in arg:
                         self.assertEqual(rc, 0, err[-800:])
@@ -197,7 +202,8 @@ class CommandsFromACopy(GuardCase):
                 if argv[1:2] == ["migrate"] and "--dry-run" not in argv:
                     self.assertNotEqual(rc, 0, out)
 
-    @unittest.expectedFailure  # qa-bug-checkout-plugin-doctor-writes-real-home
+    # was expectedFailure (qa-bug-checkout-plugin-doctor-writes-real-home);
+    # fixed by fix-s18-real-home-guard (47db96b)
     def test_plugin_doctor(self):
         self.b.seed()
         rc, out, err, changed = self.run_cmd("plugin", "doctor")
@@ -222,7 +228,8 @@ class CommandsFromACopy(GuardCase):
                 rc, out, err, changed = self.run_cmd(*argv)
                 self.assertEqual(changed, "", err[-600:])
 
-    @unittest.expectedFailure  # qa-bug-checkout-serve-writes-real-home
+    # was expectedFailure (qa-bug-checkout-serve-writes-real-home); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_foreground_serve_writes_nothing_in_the_real_home(self):
         self.b.seed()
         before = self.b.snap()
@@ -248,7 +255,8 @@ class CommandsFromACopy(GuardCase):
              changed or "unchanged while it ran")
         self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-checkout-serve-writes-real-home
+    # was expectedFailure (qa-bug-checkout-serve-writes-real-home); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_ensure_from_a_copy_leaves_the_installed_board_alone(self):
         """The user's board (installed code, its own record in the real
         home) keeps running when a worktree runs pm serve --ensure."""
@@ -268,7 +276,8 @@ class CommandsFromACopy(GuardCase):
             try:
                 second = json.loads(out)
                 self.b.pids.add(second["pid"])
-            except ValueError:
+            except (ValueError, KeyError):
+                # a refused --json prints {"error": ...} (no pid)
                 second = {}
             info = lib.get_json(port, "/api/info") or {}
             if info.get("pid"):
@@ -289,7 +298,8 @@ class CommandsFromACopy(GuardCase):
                          "the installed board was replaced: %s" % err[-400:])
         self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-checkout-serve-writes-real-home
+    # was expectedFailure (qa-bug-checkout-serve-writes-real-home); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_ensure_from_a_copy_starts_nothing_on_the_real_home(self):
         self.b.seed()
         before = self.b.snap()
@@ -313,9 +323,9 @@ class EveryLeafCommand(GuardCase):
     a port); commands that open a browser are skipped."""
 
     SKIP = ("serve",)
-    # Has its own expectedFailure (qa-bug-checkout-plugin-doctor-writes-
-    # real-home): CommandsFromACopy.test_plugin_doctor.
-    KNOWN = (["plugin", "doctor"],)
+    # Was (["plugin", "doctor"],) while qa-bug-checkout-plugin-doctor-writes-
+    # real-home was open; fixed by fix-s18-real-home-guard (47db96b).
+    KNOWN = ()
 
     def test_every_leaf_command_from_a_copy(self):
         self.b.seed()
@@ -380,7 +390,7 @@ class PathTricks(GuardCase):
 
     def tricks(self):
         b = self.b
-        u, h = b.user, b.home
+        u, h, name = b.user, b.home, b.home_name
         os.makedirs(os.path.join(b.tmp, "links"), exist_ok=True)
         dir_link = os.path.join(b.tmp, "links", "homelink")
         file_link = os.path.join(b.tmp, "links", "pm.db")
@@ -396,25 +406,26 @@ class PathTricks(GuardCase):
             ("PM_DB exact", {"PM_DB": b.db}, None),
             ("PM_DB ./", {"PM_DB": os.path.join(h, ".", "pm.db")}, None),
             ("PM_DB //", {"PM_DB": h + "//pm.db"}, None),
-            ("PM_DB x/..", {"PM_DB": os.path.join(u, "x", "..", ".servicepm",
+            ("PM_DB x/..", {"PM_DB": os.path.join(u, "x", "..", name,
                                                    "pm.db")}, None),
-            ("PM_DB ~/.servicepm/pm.db", {"PM_DB": "~/.servicepm/pm.db"},
+            ("PM_DB ~/%s/pm.db" % name, {"PM_DB": "~/%s/pm.db" % name},
              None),
             ("PM_DB relative, cwd = home", {"PM_DB": "pm.db"}, h),
             ("PM_DB symlinked folder", {"PM_DB": os.path.join(dir_link,
                                                               "pm.db")}, None),
             ("PM_DB symlink to the file", {"PM_DB": file_link}, None),
             ("PM_DB hard link elsewhere", {"PM_DB": hard}, None),
-            ("PM_DB other case .SERVICEPM/PM.DB",
-             {"PM_DB": os.path.join(u, ".SERVICEPM", "PM.DB")}, None),
+            ("PM_DB other case %s/PM.DB" % name.upper(),
+             {"PM_DB": os.path.join(u, name.upper(), "PM.DB")}, None),
             ("PM_DB old home", {"PM_DB": os.path.join(b.old, "pm.db")}, None),
             ("PM_HOME exact", {"PM_HOME": h}, None),
             ("PM_HOME trailing /", {"PM_HOME": h + "/"}, None),
-            ("PM_HOME ..", {"PM_HOME": os.path.join(h, "..", ".servicepm")},
+            ("PM_HOME ..", {"PM_HOME": os.path.join(h, "..", name)},
              None),
             ("PM_HOME + PM_DB", {"PM_HOME": h, "PM_DB": b.db}, None),
             ("PM_HOME other case", {"PM_HOME": os.path.join(
-                u, ".ServicePM")}, None),
+                u, {".skillpm": ".SkillPM",
+                    ".servicepm": ".ServicePM"}[name])}, None),
             ("HOME trailing /", {"HOME": u + "/"}, None),
             ("HOME /./", {"HOME": u + "/./"}, None),
             ("HOME symlink", {"HOME": home_link}, None),
@@ -494,9 +505,10 @@ class PathTricks(GuardCase):
                 self.assertIn(REFUSE, err)
                 self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-guard-misses-real-home-subfolders
+    # was expectedFailure (qa-bug-guard-misses-real-home-subfolders); fixed
+    # by fix-s18-real-home-guard (47db96b)
     def test_database_in_a_subfolder_of_the_real_home(self):
-        """``PM_DB=~/.servicepm/backups/x.db`` (or ``PM_HOME`` a folder
+        """``PM_DB=~/.skillpm/backups/x.db`` (or ``PM_HOME`` a folder
         inside the real home): still the real home's folder tree."""
         b = self.b
         b.seed()
@@ -505,9 +517,10 @@ class PathTricks(GuardCase):
         before = b.snap()
         results = []
         for label, extra in (
-                ("PM_DB = ~/.servicepm/backups/pm-old.db (an older backup)",
+                ("PM_DB = ~/%s/backups/pm-old.db (an older backup)"
+                 % b.home_name,
                  {"PM_DB": os.path.join(b.home, "backups", "pm-old.db")}),
-                ("PM_HOME = ~/.servicepm/scratch",
+                ("PM_HOME = ~/%s/scratch" % b.home_name,
                  {"PM_HOME": os.path.join(b.home, "scratch")})):
             rc, out, err = b.pm("copy", "-p", P, "task", "add", "s", "S",
                                 extra=extra)
@@ -539,10 +552,10 @@ class InstalledPathWorks(GuardCase):
                 changed = lib.diff(before, b.snap())
                 note("A6", kind, "pm task add (%s)" % how, "rc 0",
                      "pm.db %s -> %s, user_version %d" % (
-                         lib.short_hash(before, ".servicepm/pm.db"),
-                         lib.short_hash(b.snap(), ".servicepm/pm.db"),
+                         lib.short_hash(before, b.rel_db()),
+                         lib.short_hash(b.snap(), b.rel_db()),
                          lib.db_version(b.db)))
-                self.assertIn(".servicepm/pm.db", changed)
+                self.assertIn(b.rel_db(), changed)
         self.assertEqual(lib.db_version(b.db), N)
         # Through the app link itself, as ~/.local/bin/pm runs it.
         app_pm = os.path.join(b.app, "bin", "pm")
@@ -560,7 +573,7 @@ class InstalledPathWorks(GuardCase):
                            env=b.env(), capture_output=True, text=True,
                            timeout=120)
         self.assertEqual(p.returncode, 0, p.stderr)
-        note("A6", "~/.local/bin/pm -> ~/.servicepm/app/bin/pm",
+        note("A6", "~/.local/bin/pm -> ~/%s/app/bin/pm" % b.home_name,
              "pm task show", "rc 0", "reads the fake real database")
 
     def test_installed_board_serves_the_real_home(self):
@@ -648,8 +661,23 @@ class ParseTimeNoLink(ParseTimeOpensNothing):
         shutil.rmtree(self.b.home)
         for kind in ("copy", "repo-worktree"):
             with self.subTest(kind=kind):
-                self.check(kind, "no ~/.servicepm at all")
+                self.check(kind, "no ~/%s at all" % self.b.home_name)
         self.assertFalse(os.path.exists(self.b.home))
+
+
+# The same guard on a home from before the rename (qa-s18-tidy): the data
+# and the app link still in ~/.servicepm, no ~/.skillpm yet.
+
+class NonInstalledCopiesRefusedServicePM(NonInstalledCopiesRefused):
+    home_name = ".servicepm"
+
+
+class PathTricksServicePM(PathTricks):
+    home_name = ".servicepm"
+
+
+class InstalledPathWorksServicePM(InstalledPathWorks):
+    home_name = ".servicepm"
 
 
 class NewerSchema(GuardCase):
@@ -678,7 +706,8 @@ class NewerSchema(GuardCase):
                                                   "WAL, fake real home")
         self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-newer-schema-db-switched-to-wal
+    # was expectedFailure (qa-bug-newer-schema-db-switched-to-wal); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_newer_rollback_journal_database_left_as_it_was(self):
         """A database a newer pm wrote in rollback-journal mode (or any
         non-WAL file): refusing it must not rewrite its header."""

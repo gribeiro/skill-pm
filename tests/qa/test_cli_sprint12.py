@@ -515,7 +515,9 @@ class BoardInsightsApi(S10Case, ApiMixin):
             self.pm("run", "finish", slug, "--outcome", o)
 
     def test_insights_agree_with_stats_over_all_sprints(self):
-        ins = self.api("GET", "/api/insights?project=demo&range=all")
+        # pm stats --by: the payload GET /api/insights served until the
+        # old Insights page went (insights-page-2).
+        ins = self.j("stats", "--by", "label")
         st = self.j("stats", "--sprint", "all")
         self.assertEqual(ins["scope"], {"mode": "closed", "last": None,
                                         "sprints": ["S1", "S2"]})
@@ -557,17 +559,15 @@ class BoardInsightsApi(S10Case, ApiMixin):
         self.assertEqual((labels["ui"]["tasks"], labels["ui"]["duplicates"]),
                          (2, 1))
         self.assertEqual(labels["api"]["rework_tasks"], 1)
-        self.assertEqual(set(ins["groups"]), {"label", "priority", "model",
-                                              "squad", "template"})
         self.assertNotIn("t4", [t["slug"] for t in ins["slowest"]])
         self.assertNotIn("t6", [t["slug"] for t in ins["slowest"]])
         self.assertEqual(ins["chart_min"], 3)
 
     def test_stats_by_is_the_same_payload(self):
-        api = self.api("GET", "/api/insights?project=demo")
-        for by in ("label", "priority", "model", "squad", "template"):
+        api = self.j("stats", "--by", "label")
+        for by in ("priority", "model", "squad", "template"):
             cli = self.j("stats", "--by", by)
-            self.assertEqual(cli["groups"], {by: api["groups"][by]})
+            self.assertEqual(set(cli["groups"]), {by})
             for k in ("sprints", "totals", "models", "slowest", "scope"):
                 self.assertEqual(cli[k], api[k], (by, k))
         text = self.pm("stats", "--by", "label")
@@ -576,19 +576,17 @@ class BoardInsightsApi(S10Case, ApiMixin):
         self.assertIn("(a task counts under each of its labels)", text)
         last = self.j("stats", "--by", "priority", "--last", "1")
         self.assertEqual(last["scope"]["sprints"], ["S2"])
-        self.assertEqual(self.api("GET", "/api/insights?project=demo&range=3")[
+        self.assertEqual(self.j("stats", "--by", "label", "--last", "3")[
             "scope"]["sprints"], ["S1", "S2"])
-        one = self.api("GET", "/api/insights?project=demo&sprint=S3")
+        one = self.j("stats", "--by", "label", "--sprint", "S3")
         self.assertEqual((one["scope"]["mode"], one["totals"]["done"]),
                          ("sprint", 1))
         self.assertEqual(self.j("stats", "--by", "label", "--sprint", "S3")[
             "sprints"], one["sprints"])
 
     def test_errors(self):
-        self.err("GET", "/api/insights?project=demo&range=7", field="range")
-        self.err("GET", "/api/insights?project=demo&sprint=Nope", status=404)
-        self.err("GET", "/api/insights?project=nope", status=404)
-        self.err("GET", "/api/insights")  # no project: 400
+        # GET /api/insights went with the old Insights page (insights-page-2).
+        self.err("GET", "/api/insights?project=demo", status=404)
         self.assertIn("--last goes with --by", self.fails("stats", "--last",
                                                           "1"))
         self.assertIn("don't go together", self.fails("stats", "--by",
@@ -817,9 +815,10 @@ class PluginReservedKeysAndPages(S10Case, ApiMixin):
             self.assertIn(k, plain)
         # "k": G then K opens the Knowledge base (the built-in kb plugin,
         # kb-events.js), a board key since Sprint 15 (updated by
-        # qa-s15-tidy).
+        # qa-s15-tidy). "r": G then R opens the Roadmap since roadmap-view
+        # (4a21d0c, merged 821bb4a; updated by qa-s18-tidy).
         self.assertEqual([g["key"] for g in r["go_keys"]],
-                         ["i", "k", "n", "s", "t"])
+                         ["i", "k", "n", "r", "s", "t"])
         self.make_plugin("qakeys", {"static": ["k.js"],
                                     "keys": ["i", "g n", "y", "g y"]})
         code, out, err = self.run_pm("--json", "plugin", "doctor")
@@ -1090,9 +1089,13 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
         self.assertEqual(got["prefs"]["board.insights"]["by"], "priority")
         self.assertIn("board.insights", self.pm("prefs", "get",
                                                 "board.insights"))
-        js = read("pmtool", "static", "insights.js")
-        self.assertIn('var PREF = "board.insights";', js)
-        self.assertNotRegex(js, r"localStorage|sessionStorage")
+        # The pref moved with the page's window control into
+        # insights-findings.js (insights-page-2, b4f89bf): {window} now.
+        js = read("pmtool", "static", "insights-findings.js")
+        self.assertIn('var PREF = "board.insights"', js)
+        for name in ("insights.js", "insights-findings.js"):
+            self.assertNotRegex(read("pmtool", "static", name),
+                                r"localStorage|sessionStorage")
 
     def test_readme_settings_sections(self):
         # Seven since Settings gained a section after Sprint 12 (Project,
@@ -1333,7 +1336,12 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         # log; GETs need none, writes do.
         token = self.page_token()
         info = self.api("GET", "/api/info")
-        self.assertEqual(set(info), {"pid", "db", "url", "build"})
+        # "self_restart" since board-restarts-itself-when-stale (2599dc8,
+        # merged 49f4fbd), "code" (the running checkout) since
+        # fix-s18-real-home-guard (9fb78f2, merged 47db96b); updated by
+        # qa-s18-tidy.
+        self.assertEqual(set(info), {"pid", "db", "url", "build", "code",
+                                     "self_restart"})
         self.assertNotIn(token, json.dumps(info))
         self.assertNotIn(token, json.dumps(self.state()))
         with open(os.path.join(self.home, "serve.log"), errors="replace") as f:

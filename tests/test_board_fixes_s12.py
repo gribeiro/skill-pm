@@ -459,63 +459,6 @@ class TestWriteWhileUnreachableInChrome(unittest.TestCase):
         self.assertEqual(msg, ["Couldn't reach the board server.", True, True])
 
 
-# ------------------------------------------- Insights: one is singular
-
-INS_CORE = """
-export function el(tag, cls, text) {
-  return { tag, cls, text: text == null ? "" : text, kids: [], append(...a) { this.kids.push(...a); },
-           setAttribute() {}, classList: { add() {}, toggle() {} } };
-}
-export function feature() {}
-"""
-INS_CHARTS = """
-export var PRI = [], CHART_MIN = 3;
-export var seen = [];
-export function countFigure(rows, value, label) { seen.push(rows.map(label)); return null; }
-export function barsFigure() { return null; } export function cycleFigure() { return null; }
-export function legend() { return null; } export function numbers() { return null; }
-export function panel(o) { return o; } export function rateFigure() { return null; }
-export function throughputFigure() { return null; }
-"""
-INS_RUN = r"""
-const V = await import("./insights-view.mjs");
-const sub = (d) => V.kpis(d).kids.map((box) => box.kids[2].text);
-const T = (o) => Object.assign({ done: 1, tasks: 1, duplicates: 1, cycle: { n: 0 }, first_pass: { ok: 1, n: 1 },
-                                 runs: { ok: 1, finished: 1 } }, o);
-console.log(JSON.stringify({
-  one: sub({ totals: T({}) }),
-  many: sub({ totals: T({ tasks: 21, duplicates: 2, first_pass: { ok: 1, n: 4 }, runs: { ok: 3, finished: 5 } }) }),
-  count: [V.count(0, "QA bug"), V.count(1, "QA bug"), V.count(2, "QA bug")]
-}));
-"""
-
-
-@unittest.skipUnless(NODE, "node is not installed")
-class TestInsightsSingular(unittest.TestCase):
-    """"of 21 tasks, 1 duplicate left out", "Sprint 2: 1 QA bug, 1 fixed":
-    one is singular in every count on the page."""
-
-    def test_kpis(self):
-        def fix(src):
-            return (src.replace('from "/core.js"', 'from "./core.mjs"')
-                    .replace('from "/insights-geom.js"', 'from "./geom.mjs"')
-                    .replace('from "/insights-charts.js"', 'from "./charts.mjs"'))
-        files = {"insights-view.mjs": fix(read("insights-view.js")), "geom.mjs": fix(read("insights-geom.js")),
-                 "core.mjs": INS_CORE, "charts.mjs": INS_CHARTS, "run.mjs": INS_RUN}
-        out = run_node(files, "run.mjs")
-        self.assertEqual(out["one"][0], "of 1 task, 1 duplicate left out")
-        self.assertEqual(out["one"][2:], ["1 of 1 task with a run", "1 of 1 finished run"])
-        self.assertEqual(out["many"][0], "of 21 tasks, 2 duplicates left out")
-        self.assertEqual(out["many"][2:], ["1 of 4 tasks with a run", "3 of 5 finished runs"])
-        self.assertEqual(out["count"], ["0 QA bugs", "1 QA bug", "2 QA bugs"])
-
-    def test_no_bare_plural_after_a_count(self):
-        import re
-        src = read("insights-view.js")
-        # (CHART_MIN, a constant above one, is the exception.)
-        self.assertEqual(re.findall(r'(?<!CHART_MIN )\+ " (?:QA bugs|duplicates|finished runs|runs|stops|tasks)\b', src), [])
-
-
 # ------------------------ the search row holds with a 32-character label
 
 LONG_LABEL = "needs-design-review-from-team-xx"  # 32, the longest a label may be

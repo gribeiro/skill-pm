@@ -1,16 +1,17 @@
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="pmtool/static/logo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="pmtool/static/logo-light.svg"><img src="pmtool/static/logo-light.svg" alt="SkillPM" width="246" height="64"></picture></h1>
 
-SkillPM (`pm`, formerly ServicePM) is an autonomous project manager for Claude Code, OpenAI Codex and Antigravity. Type `$pm <goal>` in Codex or `/pm <goal>` in the other hosts in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
+SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex and Antigravity. Type `$pm <goal>` in Codex or `/pm <goal>` in the other hosts in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
 
 **Agents and contributors:** the full reference (every `pm` command, the board's JSON API, squad operations, storage and development) is in [README_AGENTS.md](README_AGENTS.md).
 
-![The SkillPM board: the sprint strip with its burn-up graph, the Needs you list and the task lanes](docs/design/shots/after/desk-light.png)
+![The SkillPM board: the active sprint with its progress band, the Needs you list, the task lanes and the activity feed](docs/design/shots/readme/board-desk-light.png)
 
 ## Features
 
 - **The `/pm` skill and sprints:** a goal becomes prioritized tasks, each with a done definition you can check, grouped into sprints; the PM closes each sprint with a short retro and starts the next.
 - **The `pm` CLI:** a standard-library Python tool that holds every project, sprint, task and run in one local database and does the git work (review, test, merge, recover, clean up).
 - **The board** (`pm serve`): a local kanban page over the same data. Move a card, change a priority or set the owner to `you`, and the PM treats it as an instruction.
+  - **Needs you:** what waits on you, at the top of the board, each as a question with its choices ("Merge this?", then Merge it, Send it back or Drop the work); you answer in place and the PM, or the squad lead that asked, is told.
   - **Ask the PM:** write a request in your own words; an assistant files it as tasks or asks you a few multiple-choice questions first.
   - **Planner mode:** a request too big for one task is handed to the PM to plan as a sprint of its own.
   - **Roadmap:** write the vision, plan future sprints in a dialogue with an AI product owner, then edit, reorder and approve its sprint goals; the PM plans only what you approve (`G` then `R`).
@@ -18,12 +19,12 @@ SkillPM (`pm`, formerly ServicePM) is an autonomous project manager for Claude C
   - **Inbox:** only what waits on you, what failed, and a roll-up of what got merged.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
   - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
-  - **Insights:** charts of cycle time, rework, first-pass rate and cost across sprints.
+  - **Insights:** a few conclusions an AI analyst draws from the project's records, every figure linked to its evidence, and the findings: what keeps going wrong, where work gets stuck, what it cost.
   - **Milestones:** goals that span several sprints, with progress and a target date.
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
   - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras (an Ask the PM button stays in the header); press it again to get the full board back.
-  - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark, in the header) is separate: it picks the theme's light or dark version. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
+  - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark) is separate: it picks the theme's light or dark version. It is in Settings > Board and the command menu ("Mode: Dark"), and at the right of the header on a wide screen when there is room. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
@@ -43,7 +44,7 @@ cd skill-pm
 ./install.sh
 ```
 
-This installs SkillPM once, as `~/.servicepm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/servicepm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links (your data stays). It is safe to run again. Start a new session in each host to pick up the skill.
+This installs SkillPM once, as `~/.skillpm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/skillpm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links (your data stays). It is safe to run again. Start a new session in each host to pick up the skill.
 
 You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. Squads and Ask the PM also need the `claude` CLI on your `PATH`.
 
@@ -77,7 +78,7 @@ The board's Roadmap (`/roadmap`, or `G` then `R`) is where you plan the next few
 3. **Talk it over:** write to it in the dialogue ("phones can wait"); it answers and changes its proposal.
 4. **Edit, reorder and remove** the goals until the order is the one you want; add your own with "+ Add a goal".
 5. **Approve** the goals you want planned, one by one or with Approve all. They move to "Waiting for the PM to plan"; the rest stay proposed.
-6. **The PM plans them:** it says it has seen each one (its note shows on the goal), then makes each one a sprint with its tasks, in your order. Planned sprints appear at the top of the line, with "Open sprint".
+6. **The PM plans them:** it says it has seen each one (its note shows on the goal), then makes each one a sprint with its tasks, in your order. Planned sprints appear at the top of the line, each with "Open on the board".
 
 The same works from a terminal: `pm roadmap vision`, `pm roadmap propose`, `pm roadmap approve` ([Roadmap](README_AGENTS.md#roadmap-plan-future-sprints)).
 
@@ -85,14 +86,14 @@ The same works from a terminal: `pm roadmap vision`, `pm roadmap propose`, `pm r
 
 You can use SkillPM from Claude Code, Codex and Antigravity on the same machine, even on the same project at the same time. They share one install and one database, and nothing runs in the background.
 
-- **Where the data lives:** in `~/.servicepm`, for every host, so a task one host planned is the same task the others see. `pm home status` says where it is. Data from an older version is in `~/.claude/pm` until you move it (see below).
+- **Where the data lives:** in `~/.skillpm`, for every host, so a task one host planned is the same task the others see. `pm home status` says where it is. Data from an older version is in `~/.servicepm` (or, older still, `~/.claude/pm`) until you move it (see below).
 - **Who is the PM:** one session per project plans, merges and closes sprints. You pick the host in Settings > Project > Preferred PM (or run `pm pm set --preferred codex` in a terminal); with no choice, the first host to start `/pm` gets it. A `/pm` in another host is told who the PM is and offers to work on a task you name, or to watch and review. If the PM runs no `pm` command for an hour, the next host to start `/pm` takes over; the preferred host takes the role back when it returns. `pm pm status` says who it is.
 - **Which model a task runs on:** a model set on the task itself wins; otherwise the routing rules in Settings > Models (for example "label `ui` → sonnet"), in order; otherwise the project's worker model. `pm route <task>` says which and why, and what each host runs it as. Codex and Antigravity can run a registered model as a sub-agent only when it has a name in that host ([Model routing](README_AGENTS.md#model-routing)); otherwise the PM starts it with `pm worker launch`.
 
 ## Where your data lives
 
-- Everything is in one folder, `~/.servicepm`: one SQLite file, `pm.db`, plus logs and state (set `PM_DB` to use another database).
-- Data from before is in `~/.claude/pm` until you run `pm home migrate` (try `--dry-run` first, and stop the board and any workers): it copies everything over and checks the copy, and the old folder stays in place, read-only.
+- Everything is in one folder, `~/.skillpm`: one SQLite file, `pm.db`, plus logs and state (set `PM_DB` to use another database).
+- Data from before is in `~/.servicepm` (or `~/.claude/pm`) until you run `pm home migrate` (try `--dry-run` first, and stop the board and any workers): it copies everything over and checks the copy, and the old folder stays in place, read-only. Then run `./install.sh` again so the host links use `~/.skillpm/app`.
 - Each worker gets its own git worktree under `~/projects/.pm-worktrees/<project>/`, on a `pm/<task>` branch, so your own checkout and uncommitted changes are left alone.
 - API keys for other models are kept in the macOS Keychain (or a private file next to the database elsewhere), never in the database.
 
@@ -120,6 +121,7 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to add a feature without touching shared files.
 - [`docs/storage.md`](docs/storage.md): the database tables and the functions each board feature uses, and where pm's files live.
 - [`docs/hosts.md`](docs/hosts.md): several hosts on one project: how the PM is chosen and who may run what.
+- [`docs/hosts-checklist.md`](docs/hosts-checklist.md): the checklist for a real sprint on each host, run after each release, with its results.
 - [`docs/routing.md`](docs/routing.md): which model each task runs on, and why.
 - [`docs/kb/design.md`](docs/kb/design.md): the knowledge base's design and the paper behind it.
 - [`docs/kb/guide.md`](docs/kb/guide.md): how to use the knowledge base: writing good entries, how briefs use them, masking, turning it off.

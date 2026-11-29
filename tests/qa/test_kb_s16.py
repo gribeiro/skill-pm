@@ -1227,7 +1227,12 @@ class TestDocs(unittest.TestCase):
         readme = self.read("README.md")
         first = re.search(r"(?m)^## .*$", readme)
         self.assertIsNotNone(first)
-        self.assertIn("pm kb", readme[first.start():first.start() + 3000])
+        # In the first section (Features), however long it grows: it
+        # passed 3,000 characters before the "pm kb" line with the Sprint
+        # 18-19 features (qa-s18-tidy; was a fixed 3,000-character window).
+        nxt = re.search(r"(?m)^## .*$", readme[first.end():])
+        end = first.end() + nxt.start() if nxt else len(readme)
+        self.assertIn("pm kb", readme[first.start():end])
         tmpl = self.read("pmtool", "templates", "tasks", "spike.md")
         self.assertIn("Deliverable:", tmpl)
         self.assertIn("pm kb", tmpl)

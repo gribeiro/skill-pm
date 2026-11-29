@@ -1,7 +1,8 @@
-"""``pm home migrate``: move pm's data from the old home (``~/.claude/pm``)
-to the ServicePM home (``~/.servicepm``, or ``--to PATH``) without losing
-it and without ever leaving two writable databases (docs/storage.md,
-"Moving to the ServicePM home").
+"""``pm home migrate``: move pm's data from an older home (``~/.servicepm``
+from before the rename, or the oldest, ``~/.claude/pm``) to the SkillPM
+home (``~/.skillpm``, or ``--to PATH``) without losing it and without ever
+leaving two writable databases (docs/storage.md, "Moving to the SkillPM
+home").
 
 The steps, each recorded in a journal (``<dest>/migration.json``) before
 the next one starts, so an interrupted run resumes (``pm home migrate``
@@ -9,13 +10,27 @@ again) or rolls back (``pm home migrate --rollback``):
 
 0. **Checks** (:func:`preflight`), read-only, nothing written or logged
    until they all pass: the source is the old home and holds the database;
-   no ``pm serve`` (recorded or in a terminal: :mod:`pmtool.serve_presence`),
+   the data has not moved already (:func:`moved_away`: the old home's
+   pointer, the destination's marker, the old database's freeze); no
+   ``pm serve`` (recorded or in a terminal: :mod:`pmtool.serve_presence`),
    squad lead, ``pm worker`` run or request assistant is alive and no merge
-   lock is held; the destination is empty (or holds this migration's
-   journal; a dead run's journal temp file doesn't count), is not inside the old home, and is not on a
-   network drive or in a file-sync folder; there is room for the copy.
-1. ``lock``: ``BEGIN EXCLUSIVE`` on the old database (2 s, else another pm
-   is writing: refused). Held until step 8, so nobody writes meanwhile.
+   lock is held; no other migration holds the destination's lock; the
+   destination is empty (or holds this migration's journal; a dead run's
+   journal temp file doesn't count), is not inside the old home, and is
+   not on a network drive or in a file-sync folder; there is room for the
+   copy.
+1. ``lock``: the migration lock (an ``flock`` on
+   ``<dest>/.migration.lock``), then ``BEGIN EXCLUSIVE`` on the old
+   database (2 s, else another pm is writing: refused), held until step 8
+   so nobody writes meanwhile; then **every check of step 0 again**, under
+   both locks, and only then the journal is read: a migration that passed
+   its checks before another one finished finds the data moved and
+   refuses ("the data has already moved to ..."), instead of copying the
+   frozen old database over the new one.
+   :func:`overwrite_problems` is the second line, asked before the
+   journal, at the copy and right before ``place_db``: never over a
+   destination holding a marker, a journal not this run's, or a ``pm.db``
+   this migration did not place (or that changed since it did).
 2. ``journal``: the journal in the destination and the pointer
    (``moved.json``, state ``migrating``) in the old home. From here every
    other pm command refuses (:mod:`pmtool.home`).
@@ -26,17 +41,23 @@ again) or rolls back (``pm home migrate --rollback``):
 5. ``copy_files``: everything else in the old home (squad logs, worker
    and request state, the transcripts archive, plugins and plugin data,
    templates, ``backups/`` unless ``--no-backups``, ``secrets.json`` with
-   its mode). Not copied: the database's own files, ``serve.json``,
-   ``serve.log`` and ``serve-running/`` (the servers', rewritten at their
-   next start), lock files.
+   its mode). Not copied (:data:`NOT_COPIED`): the database's own files,
+   ``serve.json``, ``serve.log`` and ``serve-running/`` (the servers',
+   rewritten at their next start), lock and temp files, and what an
+   earlier migration left in that home (its ``migrated.json`` marker, a
+   journal, ``rolled-back-*`` folders). The installed app's link
+   (``app``) is not copied either: when the destination has none,
+   ``<dest>/app`` is made to point where the old one does, so the same
+   checkout stays the installed app (:mod:`pmtool.install_guard`); a
+   rollback leaves it (pm ignores it in a home without data).
 6. ``rewrite``: in one transaction **on the copy only**, absolute paths
    into the old home stored in the database (:func:`scan_paths`: every
    JSON value and every whole-value path in every text column), then the
-   same in the copied ``.json`` state files and transcript-archive headers;
-   a ``home_migrate`` event.
+   same in the copied ``.json`` state files (top level and in folders)
+   and transcript-archive headers; a ``home_migrate`` event.
 7. ``place_db``: ``pm.db.partial`` renamed to ``pm.db``.
 8. ``freeze``: triggers on every table of the old database that abort any
-   write with "ServicePM moved this database to ...", committed with the
+   write with "SkillPM moved this database to ...", committed with the
    lock released. An older pm (which can't know to follow the pointer),
    or anything with ``PM_DB`` set to the old file, can still read but can
    never write there.
@@ -51,10 +72,19 @@ finished one only while the new database has nothing written since, by
 event or by any table's rows, heartbeats aside: :mod:`pmtool.home_guards`):
 the destination's entries this migration created are moved aside into
 ``<dest>/rolled-back-<time>/`` (never deleted), the triggers are dropped,
-the pointer is removed and the journal last.
+the pointer is removed and the journal last. Its checks (journal, marker,
+pointer and freeze naming these two homes, nothing running) are made
+again under the migration lock before it acts, and the "nothing written
+since" check under ``BEGIN EXCLUSIVE`` on the new database; the new
+database is then frozen in that same transaction (:data:`ROLLBACK_FREEZE`)
+before the lock goes, so a pm that opened it before the journal and waits
+on the lock gets that refusal instead of writing into the copy about to be
+moved aside. A rollback stopped after that is finished by running it
+again (``pm home migrate`` refuses it: :data:`ROLLING_BACK`).
 
 ``PM_HOME_MIGRATE_FAULT=<step>:kill|raise`` (tests only) kills the process
-or raises right after ``<step>``.
+or raises right after ``<step>`` (a step above, or the rollback's
+``rb_frozen``, ``rb_moved``, ``rb_unfrozen``).
 """
 
 import contextlib
@@ -76,6 +106,8 @@ STEPS = ("lock", "journal", "copy_db", "verify", "copy_files", "rewrite",
 FAULT_ENV = "PM_HOME_MIGRATE_FAULT"
 EVENT = "home_migrate"
 PARTIAL = home.DB_NAME + ".partial"
+# Internal names, kept from the first migration: the oldest home's database
+# is frozen under them, and frozen()/unfreeze() must keep finding them.
 FREEZE_TABLE = "_servicepm_moved"
 FREEZE_PREFIX = "_servicepm_moved_"
 LOCK_TIMEOUT_S = 2.0
@@ -91,6 +123,15 @@ NOT_COPIED = {
     home.POINTER: "the pointer this command writes",
     home.WARN_STAMP: "a warning stamp",
     "secrets.json.lock": "a lock file",
+    home.MARKER: "the marker of the earlier move into this home; this "
+                 "migration writes its own",
+    home.JOURNAL: "an earlier migration's journal",
+    home.MARKER + ".rolled-back": "an earlier rolled-back migration's "
+                                  "marker",
+    PARTIAL: "an earlier migration's unfinished copy",
+    PARTIAL + "-wal": "an earlier migration's unfinished copy",
+    PARTIAL + "-shm": "an earlier migration's unfinished copy",
+    home.APP_LINK: "the installed app's link (see Linked above)",
 }
 
 
@@ -253,9 +294,12 @@ def scan_paths(conn, old, new, apply=False):
     return found
 
 
-def freeze_sql(conn, to_db):
-    msg = ("ServicePM moved this database to %s (pm home migrate). Use the "
-           "current pm: run install.sh from your ServicePM checkout"
+def freeze_sql(conn, to_db, msg=None):
+    """The statements that freeze the database on ``conn``: a table naming
+    ``to_db`` and, on every table, triggers aborting any write with ``msg``
+    (by default "SkillPM moved this database to ``to_db``")."""
+    msg = (msg or "SkillPM moved this database to %s (pm home migrate). Use "
+           "the current pm: run install.sh from your SkillPM checkout"
            % to_db).replace("'", "''")
     out = ["CREATE TABLE IF NOT EXISTS %s (to_db TEXT, at TEXT)"
            % FREEZE_TABLE,
@@ -285,18 +329,32 @@ def unfreeze(conn):
 
 def frozen(path):
     """True when the database at ``path`` has the freeze table."""
-    if not os.path.exists(path):
-        return False
-    try:
-        conn = _ro(path)
+    return frozen_to(path) is not None
+
+
+def frozen_to(path=None, conn=None):
+    """The database a freeze names (``"?"`` when it names none), or None
+    when the database at ``path`` (or on ``conn``, a connection the caller
+    holds, e.g. under its lock) is not frozen."""
+    if conn is None:
+        if not path or not os.path.exists(path):
+            return None
         try:
-            return conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE name = ?",
-                (FREEZE_TABLE,)).fetchone() is not None
+            c = _ro(path)
+        except sqlite3.Error:
+            return None
+        try:
+            return frozen_to(conn=c)
         finally:
-            conn.close()
+            c.close()
+    try:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?",
+                        (FREEZE_TABLE,)).fetchone() is None:
+            return None
+        row = conn.execute("SELECT to_db FROM %s" % FREEZE_TABLE).fetchone()
     except sqlite3.Error:
-        return False
+        return None
+    return (row[0] if row and row[0] else "?")
 
 
 # ---------------------------------------------------------------- files
@@ -337,6 +395,9 @@ def file_plan(old, include_backups=True):
             continue
         if n in NOT_COPIED:
             skip.append({"name": n, "why": NOT_COPIED[n]})
+        elif n.startswith(home.ROLLED_BACK_PREFIX):
+            skip.append({"name": n, "why": "set aside by an earlier "
+                                           "rollback"})
         elif n.endswith(".lock") and os.path.isfile(p):
             skip.append({"name": n, "why": "a lock file"})
         elif ".tmp" in n and os.path.isfile(p):
@@ -366,10 +427,86 @@ def _copy_entry(src, dst):
 
 
 def _rewrite_files(path, rw):
+    """Rewrite paths in the copied entry ``path``: the ``.json`` files
+    (and transcript headers) in a folder, or a top-level ``.json`` file
+    (never ``secrets.json``, which holds keys and no paths)."""
     from pmtool import project_rename
-    if os.path.isdir(path) and not os.path.islink(path):
+    if os.path.islink(path):
+        return 0
+    if os.path.isdir(path):
         return project_rename.rewrite_files(path, rw)
+    if path.endswith(".json") and os.path.basename(path) != "secrets.json":
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return 0
+        before = rw.n
+        out = rw.value(data)
+        if rw.n != before:
+            home.write_json_atomic(path, out)
+            return 1
     return 0
+
+
+def mentions(old, copy):
+    """``[name]``: the copied ``.json`` state files and transcript
+    archives (by path under the old home) that name a path into ``old``,
+    so the copy rewrites them. Read-only, for the dry run."""
+    needles = [a.encode("utf-8") for a, _ in _spellings(old, old)]
+    out = []
+
+    def check(p, rel):
+        try:
+            with open(p, "rb") as f:
+                head = f.read() if p.endswith(".json") else f.readline()
+        except OSError:
+            return
+        if any(n in head for n in needles):
+            out.append(rel)
+
+    for c in copy:
+        p = os.path.join(old, c["name"])
+        if os.path.islink(p) or c["kind"] == "secrets":
+            continue
+        if os.path.isfile(p) and p.endswith(".json"):
+            check(p, c["name"])
+        elif os.path.isdir(p):
+            for base, _, names in os.walk(p):
+                for n in sorted(names):
+                    if n.endswith(".json") or n.endswith(".jsonl"):
+                        q = os.path.join(base, n)
+                        check(q, os.path.relpath(q, old))
+    return sorted(out)
+
+
+def link_plan(old, dest):
+    """What happens to the installed app's link: ``{"from": the old
+    home's link or None, "target": its text, "action": "make" (dest gets
+    one pointing at the same checkout), "keep" (dest has one) or "none"}``."""
+    src = os.path.join(old, home.APP_LINK)
+    if not os.path.islink(src):
+        # Straight from ~/.claude/pm, which never had one: the link an
+        # older install left in ~/.servicepm, if any.
+        src = next((p for p in (os.path.join(h, home.APP_LINK)
+                                for h in home.older_homes())
+                    if os.path.islink(p)), src)
+    dst = os.path.join(dest, home.APP_LINK)
+    target = os.readlink(src) if os.path.islink(src) else None
+    if os.path.lexists(dst):
+        return {"from": src if target else None, "target": target,
+                "dest": dst, "action": "keep",
+                "dest_target": os.readlink(dst) if os.path.islink(dst)
+                else None}
+    return {"from": src if target else None, "target": target, "dest": dst,
+            "action": "make" if target else "none", "dest_target": None}
+
+
+def _link_app(old, dest):
+    plan = link_plan(old, dest)
+    if plan["action"] == "make":
+        os.symlink(plan["target"], plan["dest"])
+    return plan
 
 
 # ---------------------------------------------------------------- checks
@@ -480,24 +617,124 @@ def dest_state(dest, old):
     return ("busy" if extra else "empty"), extra
 
 
+LOCK_NAME = ".migration.lock"
+
+
+def _same(a, b):
+    """True when paths ``a`` and ``b`` (either may be None) name the same
+    place, however spelled (a link in HOME, /var and /private/var)."""
+    if not a or not b:
+        return False
+    return os.path.realpath(os.path.abspath(str(a))) == \
+        os.path.realpath(os.path.abspath(str(b)))
+
+
+def migration_running(dest):
+    """True while a ``pm home migrate`` (or ``--rollback``) holds the
+    migration lock on ``dest``. Read-only: creates nothing."""
+    path = os.path.join(dest, LOCK_NAME)
+    try:
+        f = open(path)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        f.close()  # closing it lets go of the probe's own lock
+    return False
+
+
+def running_text(dest):
+    return ("another `pm home migrate` (or `--rollback`) is running on %s: "
+            "wait for it to finish" % dest)
+
+
+def moved_text(to):
+    """The refusal when the data has already moved: nothing to do (``pm``
+    exits 2, as for a home moved earlier)."""
+    h = home.user_home()
+    if to == h or to.startswith(h + os.sep):
+        to = "~" + to[len(h):]
+    return ("nothing to migrate: the data has already moved to %s; nothing "
+            "to do" % to)
+
+
+def moved_away(old, dest, conn=None):
+    """Why there is nothing to migrate from ``old`` to ``dest`` any more,
+    or None: a migration has moved the data (to ``dest`` or elsewhere) or
+    is moving it elsewhere since the caller decided to migrate. From the
+    old home's pointer, the destination's journal and marker, and the old
+    database's freeze (read on ``conn`` when the caller holds its lock).
+    This migration's own journal in ``dest`` (a resume) is never refused
+    here."""
+    old, dest = os.path.abspath(old), os.path.abspath(dest)
+    journal = home.read_json(os.path.join(dest, home.JOURNAL))
+    if journal is not None and _same(journal.get("from"), old):
+        return None
+    pointer = home.read_json(os.path.join(old, home.POINTER)) or {}
+    to = home._expand(str(pointer["to"]), os.environ) \
+        if pointer.get("to") else None
+    if to and pointer.get("state") == "done":
+        return moved_text(to)
+    if to and not _same(to, dest):
+        return ("a migration from %s to %s has started and not finished: "
+                "run `pm home status`, then `pm home migrate` to finish it "
+                "or `pm home migrate --rollback` to undo it" % (old, to))
+    marker = home.read_json(os.path.join(dest, home.MARKER))
+    if marker is not None and _same(marker.get("from"), old):
+        return moved_text(dest)
+    old_db = os.path.join(old, home.DB_NAME)
+    froze = frozen_to(old_db, conn)
+    if froze is not None:
+        return ("nothing to migrate: %s refuses writes (an earlier `pm home "
+                "migrate` moved its data to %s); nothing to do"
+                % (old_db, froze))
+    return None
+
+
 def preflight(old, dest, include_backups=True):
     """Every check, read-only: ``{problems: [text], warnings, copy, skip,
-    bytes, free, dest_state, paths, db_bytes}``."""
+    bytes, free, dest_state, paths, db_bytes}``, and ``moved`` (the text)
+    when the data has already moved."""
     with pinned(old):
         return _preflight(old, dest, include_backups)
 
 
-def _preflight(old, dest, include_backups):
+def _preflight(old, dest, include_backups, lock=None):
+    """The checks. With ``lock`` (the caller holds the migration lock and
+    ``lock``, the old database's ``BEGIN EXCLUSIVE``) they are the same
+    decisions made again right before acting: the lock probe is skipped
+    (it would find the caller), the freeze is read on ``lock``, and what
+    only the dry run prints (stored paths, state files naming the old
+    home) is not computed."""
     old, dest = os.path.abspath(old), os.path.abspath(dest)
     old_db = os.path.join(old, home.DB_NAME)
     problems, warnings = [], []
     out = {"from": old, "to": dest, "from_db": old_db,
            "to_db": os.path.join(dest, home.DB_NAME), "problems": problems,
-           "warnings": warnings}
+           "warnings": warnings, "moved": None}
+    empty = dict(copy=[], skip=[], bytes=0, free=None, paths={},
+                 dest_state="empty", db_bytes=0, rewrites=[])
     if not os.path.exists(old_db):
         problems.append("%s has no database: nothing to migrate" % old)
-        out.update(copy=[], skip=[], bytes=0, free=None, paths={},
-                   dest_state="empty", db_bytes=0)
+        out.update(empty, link=link_plan(old, dest))
+        return out
+    # First: has the data moved since the caller chose to migrate it (a
+    # migration that finished, or started elsewhere, meanwhile)? Then that
+    # is the one answer.
+    moved = moved_away(old, dest, lock)
+    if moved:
+        problems.append(moved)
+        out.update(empty, moved=moved, link=link_plan(old, dest))
+        return out
+    # A rollback of this migration stopped half-way (its journal says so):
+    # finish that, never copy forward over a database it froze.
+    j = home.read_json(os.path.join(dest, home.JOURNAL)) or {}
+    if j.get("state") == "rolling_back" and _same(j.get("from"), old):
+        problems.append(ROLLING_BACK % (old, dest))
+        out.update(empty, link=link_plan(old, dest))
         return out
     ro, rd = os.path.realpath(old), os.path.realpath(_existing_parent(dest))
     rdest = os.path.join(rd, os.path.relpath(dest, _existing_parent(dest)))
@@ -513,6 +750,8 @@ def _preflight(old, dest, include_backups):
                         "empty folder with --to PATH" % (
                             dest, ", ".join(extra[:5]) or "a migration "
                             "from somewhere else"))
+    if lock is None and migration_running(dest):
+        problems.append(running_text(dest))
     risks = home.location_risks(dest)
     if risks:
         problems.append("the destination %s is in %s, where SQLite's "
@@ -531,6 +770,13 @@ def _preflight(old, dest, include_backups):
                         "%s and %s is free" % (dest, _human(need * 1.1 +
                                                             SPACE_MARGIN),
                                                _human(free)))
+    if lock is not None:
+        # Under the lock: the copy reads the database itself (and checks
+        # every row); the paths and state files are for the dry run's plan.
+        out.update(copy=copy, skip=skip, bytes=need, free=free,
+                   db_bytes=db_bytes, link=link_plan(old, dest), paths={},
+                   rewrites=[])
+        return out
     try:
         conn = _ro(old_db)
         try:
@@ -548,7 +794,8 @@ def _preflight(old, dest, include_backups):
                             c["bytes"] for c in copy
                             if c["kind"] == "backup")))
     out.update(copy=copy, skip=skip, bytes=need, free=free,
-               db_bytes=db_bytes)
+               db_bytes=db_bytes, link=link_plan(old, dest),
+               rewrites=mentions(old, copy))
     return out
 
 
@@ -577,19 +824,43 @@ class _Run:
         self.journal = None
         self.lock_file = None
         self.made_dest = False
+        # The destination databases this run may replace (overwrite_
+        # problems): the snapshots an earlier run of this migration placed.
+        self.placed = []
+        self.placed_legacy = False
+
+    def adopt(self, journal):
+        """Take over ``journal`` (an interrupted run of this migration, or
+        None for a new one)."""
+        if journal is not None:
+            self.placed = [t for t in (journal.get("placed"),
+                                       journal.get("placing")) if t]
+            # A journal from before ``placed`` was recorded.
+            self.placed_legacy = not self.placed and "place_db" in (
+                journal.get("steps") or [])
 
     def flock(self):
-        if not os.path.isdir(self.dest):
+        try:
             os.makedirs(self.dest, mode=0o700)
             self.made_dest = True
-        self.lock_file = open(os.path.join(self.dest, ".migration.lock"),
-                              "a+")
+        except FileExistsError:  # (also: another run made it just now)
+            pass
+        self.lock_file = open(os.path.join(self.dest, LOCK_NAME), "a+")
         try:
             fcntl.flock(self.lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             self.release()
-            raise MigrateError("another `pm home migrate` is running on %s"
-                               % self.dest) from None
+            raise MigrateError(running_text(self.dest)) from None
+        # The lock is on the file now at that name, not on one a refused
+        # run (undo_dest) removed after this one opened it.
+        try:
+            same = os.fstat(self.lock_file.fileno()).st_ino == os.stat(
+                os.path.join(self.dest, LOCK_NAME)).st_ino
+        except OSError:
+            same = False
+        if not same:
+            self.release()
+            raise MigrateError(running_text(self.dest)) from None
 
     def release(self):
         if self.lock_file is not None:
@@ -599,13 +870,14 @@ class _Run:
     def undo_dest(self):
         """A refused start: remove the destination folder if this run made
         it and it holds only the lock file."""
-        self.release()
         if self.made_dest:
+            # Still holding the lock: nobody takes it on this file now.
             try:
-                os.unlink(os.path.join(self.dest, ".migration.lock"))
+                os.unlink(os.path.join(self.dest, LOCK_NAME))
                 os.rmdir(self.dest)
             except OSError:
                 pass
+        self.release()
 
     def write_journal(self, **changes):
         self.journal.update(changes)
@@ -620,8 +892,13 @@ class _Run:
         _fault(name)
 
     def lock_db(self, path):
-        conn = sqlite3.connect(path, timeout=LOCK_TIMEOUT_S,
-                               isolation_level=None)
+        # mode=rw: a database that is gone is an error, never a new file.
+        try:
+            conn = sqlite3.connect("file:%s?mode=rw" % path, uri=True,
+                                   timeout=LOCK_TIMEOUT_S,
+                                   isolation_level=None)
+        except sqlite3.OperationalError as e:
+            raise MigrateError("can't open %s: %s" % (path, e)) from None
         try:
             conn.execute("BEGIN EXCLUSIVE")
         except sqlite3.OperationalError as e:
@@ -630,6 +907,55 @@ class _Run:
                 "another pm process is writing to %s (%s): wait for it to "
                 "finish and run this again" % (path, e)) from None
         return conn
+
+
+def overwrite_problems(r, journal_written=True):
+    """Why this run must not write the destination's database, ``[text]``
+    (empty when it may): the second line behind the checks under the
+    locks, asked again right before each write that could replace a
+    database (before the journal, at the copy, at ``place_db``). A
+    migration never replaces a live database: not when the destination
+    holds a finished migration's marker, not when its journal (once
+    written) is not this run's, and not over a ``pm.db`` this migration
+    did not place there or that changed since it did (``r.placed``: the
+    row counts and hashes the journal recorded at ``place_db``, before
+    the rename as ``placing`` and after it as ``placed``, so a run killed
+    between the two still resumes)."""
+    out = []
+    if os.path.lexists(os.path.join(r.dest, home.MARKER)):
+        out.append("%s holds %s: a finished migration's database is in use "
+                   "there" % (r.dest, home.MARKER))
+    if journal_written:
+        j = home.read_json(r.journal_path) or {}
+        if j.get("pid") != os.getpid() \
+                or j.get("started") != r.journal.get("started"):
+            out.append("the journal %s is not this run's" % r.journal_path)
+    if os.path.lexists(r.new_db):
+        if not r.placed and not r.placed_legacy:
+            out.append("%s is there and this migration did not put it "
+                       "there" % r.new_db)
+        elif r.placed:
+            try:
+                conn = _ro(r.new_db)
+                try:
+                    now = snapshot(conn)["tables"]
+                finally:
+                    conn.close()
+            except sqlite3.Error as e:
+                now = "unreadable (%s)" % e
+            if now not in r.placed:
+                out.append("%s changed since this migration put it there"
+                           % r.new_db)
+    return out
+
+
+def _check_overwrite(r, journal_written=True):
+    bad = overwrite_problems(r, journal_written)
+    if bad:
+        raise MigrateError(
+            "not replacing the database in %s:\n  %s\nNothing was copied "
+            "over it. Run `pm home status` to see where the data is"
+            % (r.dest, "\n  ".join(bad)))
 
 
 def migrate(old, dest, include_backups=True, out=None):
@@ -641,30 +967,50 @@ def migrate(old, dest, include_backups=True, out=None):
         return _migrate(old, dest, include_backups, out)
 
 
+def _refusal(pre):
+    """The error for checks that found problems: the plain "the data has
+    already moved" alone, else every problem."""
+    if pre.get("moved"):
+        return MigrateError(pre["moved"])
+    return MigrateError("not migrating:\n  " + "\n  ".join(pre["problems"]))
+
+
 def _migrate(old, dest, include_backups, out):
     say = out or (lambda s: None)
+    # The checks, once without the locks (a refusal costs nothing and
+    # creates nothing) ...
     pre = _preflight(old, dest, include_backups)
     if pre["problems"]:
-        raise MigrateError("not migrating:\n  " + "\n  ".join(
-            pre["problems"]))
+        raise _refusal(pre)
     r = _Run(old, dest)
     r.flock()
     lock = None
     try:
+        if not os.path.exists(r.old_db):
+            r.undo_dest()
+            raise MigrateError("%s has no database: nothing to migrate"
+                               % r.old)
         try:
             lock = r.lock_db(r.old_db)
         except MigrateError:
             r.undo_dest()
             raise
-        # Checked again under the locks: nothing started meanwhile.
-        again = running(r.old, r.old_db)
-        if again:
-            lock.close()
-            r.undo_dest()
-            raise MigrateError("not migrating:\n  " + "\n  ".join(again))
         # A run killed inside its first journal write left only a temp file.
         home_guards.remove_leftover_tmp(r.dest)
+        # ... and every one again under both locks, right before acting: a
+        # migration that finished (or started elsewhere) since the first
+        # look, a destination no longer empty, a process started meanwhile
+        # (qa-bug-migrate-after-preflight-redoes-migration). Nothing can
+        # change these now until the locks are let go.
+        again = _preflight(r.old, r.dest, include_backups, lock=lock)
+        if again["problems"]:
+            lock.execute("ROLLBACK")
+            lock.close()
+            lock = None
+            r.undo_dest()
+            raise _refusal(again)
         resumed = home.read_json(r.journal_path)
+        r.adopt(resumed)
         r.journal = resumed or {
             "version": 1, "from": r.old, "to": r.dest, "from_db": r.old_db,
             "to_db": r.new_db, "started": _now(), "steps": [],
@@ -682,6 +1028,8 @@ def _migrate(old, dest, include_backups, out):
             lock.close()
             lock = None
             return _finish(r, resumed)
+        # Never over a live database, whatever the checks said.
+        _check_overwrite(r, journal_written=False)
         # 2. journal and pointer
         r.write_journal()
         home.write_json_atomic(r.pointer_path, {
@@ -690,6 +1038,7 @@ def _migrate(old, dest, include_backups, out):
         r.step("journal")
         say("Locked %s; journal at %s." % (r.old_db, r.journal_path))
         # 3. copy the database from a snapshot
+        _check_overwrite(r)
         partial = os.path.join(r.dest, PARTIAL)
         for suffix in ("", "-wal", "-shm", "-journal"):
             if os.path.exists(partial + suffix):
@@ -739,6 +1088,10 @@ def _migrate(old, dest, include_backups, out):
                 r.write_journal(created=created)
             _copy_entry(os.path.join(r.old, c["name"]),
                         os.path.join(r.dest, c["name"]))
+        link = _link_app(r.old, r.dest)
+        if link["action"] == "make":
+            say("Linked %s -> %s (the installed app, as in the old home)."
+                % (link["dest"], link["target"]))
         r.step("copy_files")
         say("Copied %d entries (%s); left %d behind." % (
             len(copy), _human(sum(c["bytes"] for c in copy)), len(skip)))
@@ -779,8 +1132,17 @@ def _migrate(old, dest, include_backups, out):
         for suffix in ("-wal", "-shm"):
             if os.path.exists(partial + suffix):
                 os.unlink(partial + suffix)
+        r.write_journal(placing=digests)
+        _check_overwrite(r)
+        # The replaced copy's own WAL files (this run's earlier placement,
+        # just checked): never left to be read as the new file's.
+        for suffix in ("-wal", "-shm", "-journal"):
+            if os.path.lexists(r.new_db + suffix):
+                os.unlink(r.new_db + suffix)
         os.replace(partial, r.new_db)
         home.fsync_dir(r.dest)
+        r.journal.pop("placing", None)
+        r.write_journal(placed=digests)
         r.step("place_db")
         # 8. freeze the old database, then let go of it
         for sql in freeze_sql(lock, r.new_db):
@@ -835,43 +1197,128 @@ def rollback(old, dest, out=None):
         return _rollback(old, dest, out)
 
 
-def _rollback(old, dest, out):
-    say = out or (lambda s: None)
-    r = _Run(old, dest)
+NOTHING_TO_ROLL_BACK = "there is no migration"
+# The new database's freeze while a rollback sets it aside: what a writer
+# that opened it before the rollback's journal gets instead of a write
+# into a file about to be moved away.
+ROLLBACK_FREEZE = ("SkillPM is rolling back the move of its data to this "
+                   "database (pm home migrate --rollback): nothing was "
+                   "written here. The data is back in %s once the rollback "
+                   "finishes: run the command again")
+ROLLING_BACK = ("a `pm home migrate --rollback` from %s to %s stopped "
+                "before it finished: run `pm home migrate --rollback` again "
+                "to finish it")
+
+
+def _rollback_state(r, probe=True):
+    """What a rollback of ``r`` decides from, read now: ``(journal,
+    marker, problems)``. ``problems`` is empty when it may go ahead:
+    there is a migration from ``r.old`` to ``r.dest`` to undo (a journal,
+    a marker, a pointer or a freeze), the journal, marker, pointer and
+    freeze name these two homes and no other, and nothing runs on either
+    home. ``probe``: also refuse while the migration lock is held (False
+    for the caller holding it)."""
     journal = home.read_json(r.journal_path)
     marker = home.read_json(os.path.join(r.dest, home.MARKER))
     pointer = home.read_json(r.pointer_path)
+    froze = frozen_to(r.old_db)
     if journal is None and marker is None and pointer is None \
-            and not frozen(r.old_db):
-        raise MigrateError("there is no migration from %s to %s to roll "
-                           "back" % (r.old, r.dest))
-    problems = running(r.old, r.old_db) + (
+            and froze is None:
+        return journal, marker, [NOTHING_TO_ROLL_BACK + " from %s to %s to "
+                                 "roll back" % (r.old, r.dest)]
+    problems = []
+    for what, d in (("journal", journal), ("marker", marker)):
+        src = os.path.abspath(str((d or {}).get("from") or r.old))
+        if not _same(src, r.old):
+            problems.append("the %s in %s is of a migration from %s, not "
+                            "from %s" % (what, r.dest, src, r.old))
+    to = home._expand(str(pointer["to"]), os.environ) \
+        if pointer and pointer.get("to") else None
+    if to and not _same(to, r.dest):
+        problems.append("%s says the data moved to %s, not %s"
+                        % (r.pointer_path, to, r.dest))
+    if froze not in (None, "?") and not _same(froze, r.new_db):
+        problems.append("%s refuses writes for a move to %s, not %s"
+                        % (r.old_db, froze, r.new_db))
+    if probe and migration_running(r.dest):
+        problems.append(running_text(r.dest))
+    problems += running(r.old, r.old_db) + (
         running(r.dest, r.new_db) if marker is not None else [])
+    return journal, marker, problems
+
+
+def _new_db_problems(conn, new_db, marker):
+    """``(problem text or None, dropped)``: what rolling back a finished
+    migration would lose from ``new_db`` (read on ``conn``)."""
+    top = conn.execute("SELECT MAX(id) FROM events").fetchone()[0]
+    if (top or 0) > (marker.get("events_max_id") or 0):
+        return ("the new database %s has %d events written after the "
+                "migration; rolling back would lose them. Copy what you "
+                "need first, or keep the new home" % (
+                    new_db, top - (marker.get("events_max_id") or 0))), []
+    kept, dropped = home_guards.rollback_changes(
+        snapshot(conn)["tables"], marker)
+    if kept:
+        return home_guards.kept_text(new_db, kept), dropped
+    return None, dropped
+
+
+def rollback_preflight(old, dest):
+    """The rollback's checks, read-only (``--rollback --dry-run``):
+    ``{problems, dropped}``."""
+    with pinned(old):
+        r = _Run(old, dest)
+        journal, marker, problems = _rollback_state(r)
+        dropped = []
+        if not problems and marker is not None \
+                and os.path.exists(r.new_db):
+            try:
+                conn = _ro(r.new_db)
+                try:
+                    bad, dropped = _new_db_problems(conn, r.new_db, marker)
+                finally:
+                    conn.close()
+            except sqlite3.Error as e:
+                bad = "can't read %s: %s" % (r.new_db, e)
+            if bad:
+                problems.append(bad)
+        return {"from": r.old, "to": r.dest, "problems": problems,
+                "dropped": dropped, "finished": marker is not None}
+
+
+def _rb_refusal(problems):
+    if problems[0].startswith(NOTHING_TO_ROLL_BACK):
+        return MigrateError(problems[0])
+    return MigrateError("not rolling back:\n  " + "\n  ".join(problems))
+
+
+def _rollback(old, dest, out):
+    say = out or (lambda s: None)
+    r = _Run(old, dest)
+    # The checks once without the lock (a refusal creates nothing) ...
+    journal, marker, problems = _rollback_state(r)
     if problems:
-        raise MigrateError("not rolling back:\n  " + "\n  ".join(problems))
+        raise _rb_refusal(problems)
     r.flock()
     try:
+        # ... and again under it, right before acting: a migrate or another
+        # rollback may have finished meanwhile (a resume that finished and
+        # was written to, a rollback that already undid it), and what was
+        # read first no longer says what is there.
+        journal, marker, problems = _rollback_state(r, probe=False)
+        if problems:
+            raise _rb_refusal(problems)
         info = journal or marker or {}
         r.journal = dict(info, state="rolling_back")
         new_lock = None
         dropped = []
         if marker is not None and os.path.exists(r.new_db):
             new_lock = r.lock_db(r.new_db)
-            top = new_lock.execute("SELECT MAX(id) FROM events").fetchone()[0]
-            if (top or 0) > (marker.get("events_max_id") or 0):
+            bad, dropped = _new_db_problems(new_lock, r.new_db, marker)
+            if bad:
                 new_lock.execute("ROLLBACK")
                 new_lock.close()
-                raise MigrateError(
-                    "the new database %s has %d events written after the "
-                    "migration; rolling back would lose them. Copy what you "
-                    "need first, or keep the new home" % (
-                        r.new_db, top - (marker.get("events_max_id") or 0)))
-            kept, dropped = home_guards.rollback_changes(
-                snapshot(new_lock)["tables"], marker)
-            if kept:
-                new_lock.execute("ROLLBACK")
-                new_lock.close()
-                raise MigrateError(home_guards.kept_text(r.new_db, kept))
+                raise MigrateError(bad)
             if dropped:
                 say(home_guards.dropped_text(dropped))
         # The journal first, without the marker: every pm refuses from here.
@@ -882,10 +1329,24 @@ def _rollback(old, dest, out):
             r.journal.setdefault("created", marker.get("created") or [])
             r.write_journal()
         if new_lock is not None:
-            new_lock.execute("ROLLBACK")
+            # Freeze it before letting go (as the migration freezes the old
+            # one): a pm that opened it before the journal and waits on the
+            # lock, or writes later through its open file, would otherwise
+            # commit into the copy moved aside below and lose that write
+            # silently. The triggers travel with the file; a lock would not.
+            for sql in freeze_sql(new_lock, r.old_db,
+                                  ROLLBACK_FREEZE % r.old_db):
+                new_lock.execute(sql)
+            new_lock.execute("COMMIT")
             new_lock.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             new_lock.close()
+        _fault("rb_frozen")
         aside = os.path.join(r.dest, home.ROLLED_BACK_PREFIX + _stamp())
+        n = 1
+        while os.path.lexists(aside):  # two rollbacks in the same second
+            n += 1
+            aside = os.path.join(r.dest, "%s%s-%d" % (
+                home.ROLLED_BACK_PREFIX, _stamp(), n))
         moved = []
         names = list(r.journal.get("created") or []) + list(DB_FILES) + [
             PARTIAL, PARTIAL + "-wal", PARTIAL + "-shm",
@@ -927,19 +1388,90 @@ def _rollback(old, dest, out):
 SOURCE_TEXT = {
     "PM_DB": "PM_DB is set",
     "PM_HOME": "PM_HOME is set",
-    "new": "the ServicePM home holds the database",
-    "pointer": "the old home points here (moved by pm home migrate --to)",
-    "old": "the old home holds the database (not migrated yet)",
+    "new": "the SkillPM home holds the database",
+    "pointer": "an older home points here (moved by pm home migrate --to)",
+    "old": "the SkillPM home holds no data yet, and this older home holds "
+           "the database (not moved yet)",
     "fresh": "no database yet: a fresh install starts here",
 }
 
+# Where install.sh puts each host's link (they point through the app link).
+HOST_LINKS = (
+    (".local", "bin", "pm"),
+    (".claude", "skills", "pm"),
+    (".agents", "skills", "pm"),
+    (".gemini", "config", "plugins", "skillpm"),
+    (".gemini", "config", "plugins", "servicepm"),
+)
+
 
 def _install(env=None):
-    app = os.path.join(home.new_home(env), home.APP_LINK)
+    newest = home.app_link(env)
+    app = newest or os.path.join(home.new_home(env), home.APP_LINK)
     code = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    user = home.user_home(env)
+    old_apps = [os.path.join(h, home.APP_LINK) for h in home.older_homes(env)]
+    legacy = [a for a in old_apps if os.path.islink(a)]
+    via_old = []
+    for parts in HOST_LINKS:
+        p = os.path.join(user, *parts)
+        if not os.path.islink(p):
+            continue
+        text = os.readlink(p)
+        if any(text == a or text.startswith(a + os.sep) for a in old_apps):
+            via_old.append(p)
     return {"app": app,
             "app_target": os.readlink(app) if os.path.islink(app) else None,
+            "old_app_links": [{"link": a, "target": os.readlink(a)}
+                              for a in legacy],
+            "hosts_via_old_app": via_old,
             "running_from": code}
+
+
+def history(start):
+    """``[{from, to, at}]``, oldest first: the moves that brought the data
+    to home ``start``, read from each home's ``migrated.json`` marker."""
+    out, seen, h = [], set(), os.path.abspath(start)
+    while h not in seen:
+        seen.add(h)
+        m = home.read_json(os.path.join(h, home.MARKER))
+        if not m or not m.get("from"):
+            break
+        src = os.path.abspath(str(m["from"]))
+        out.append({"from": src, "to": h, "at": m.get("at")})
+        h = src
+    return list(reversed(out))
+
+
+def _frozen_if_allowed(dbf):
+    """:func:`frozen`, but only from code allowed to open that database
+    (pmtool.install_guard): opening it, even read-only, can write its WAL
+    files, and a checkout's ``pm home status`` must leave a real home as it
+    is. None when not allowed (unknown)."""
+    from pmtool import install_guard
+    if install_guard.problem(dbf):
+        return None
+    return frozen(dbf)
+
+
+def _homes_seen(env, res, hist):
+    """``[{path, db, db_bytes, frozen, pointer}]`` for each of the three
+    homes that exists."""
+    out = []
+    for h in home.homes(env):
+        if not os.path.isdir(h):
+            continue
+        dbf = os.path.join(h, home.DB_NAME)
+        p = home.read_json(os.path.join(h, home.POINTER))
+        out.append({"path": h, "db": os.path.exists(dbf),
+                    "db_bytes": os.path.getsize(dbf)
+                    if os.path.exists(dbf) else 0,
+                    "frozen": _frozen_if_allowed(dbf),
+                    "pointer": ({"state": p.get("state"), "to": p.get("to")}
+                                if p else None),
+                    "in_use": os.path.abspath(h) == os.path.abspath(
+                        res.home)})
+    return out
 
 
 def status(env=None):
@@ -948,10 +1480,14 @@ def status(env=None):
     res = home.resolve(env, strict=False)
     journal = res.journal
     dest = res.new
-    if res.pointer and res.pointer.get("to"):
+    if journal is not None and journal.get("to"):
+        dest = os.path.abspath(journal["to"])
+    elif res.pointer and res.pointer.get("to") \
+            and res.pointer.get("state") != "done":
         dest = os.path.abspath(res.pointer["to"])
-        if journal is None:
-            journal = home.read_json(os.path.join(dest, home.JOURNAL))
+        journal = home.read_json(os.path.join(dest, home.JOURNAL)) or {
+            "from": res.home, "to": dest, "step": None,
+            "state": "migrating", "started": res.pointer.get("at")}
     if res.source in ("PM_DB", "PM_HOME"):
         state = "override"
     elif journal is not None:
@@ -969,11 +1505,21 @@ def status(env=None):
     risks = home.location_risks(res.home, env)
     if risks:
         warnings.append(home.risk_text(res.home, risks))
-    old_db = os.path.join(res.old, home.DB_NAME)
-    if state == "home" and os.path.exists(old_db) and not frozen(old_db):
-        warnings.append(
-            "the old home %s also holds a database, which pm no longer "
-            "uses (the ServicePM home has its own)" % res.old)
+    hist = history(res.home) if state != "override" else []
+    in_history = {os.path.abspath(x["from"]) for x in hist}
+    seen = _homes_seen(env, res, hist)
+    if state not in ("override", "migrating"):
+        for h in seen:
+            if h["in_use"] or not h["db"] or h["frozen"] is not False \
+                    or os.path.abspath(h["path"]) in in_history \
+                    or (h["pointer"] or {}).get("state") == "done":
+                continue
+            warnings.append(
+                "%s also holds a database (%s) that pm does not use: pm "
+                "uses %s because %s. If your data is in %s, move %s aside "
+                "and run `pm home migrate --dry-run`" % (
+                    h["path"], _human(h["db_bytes"]), res.home,
+                    SOURCE_TEXT[res.source], h["path"], res.home))
     if res.source == "PM_DB":
         try:
             home.check_db_file(res.db)
@@ -995,6 +1541,9 @@ def status(env=None):
                        if journal is not None else None),
            "migrated": ({"from": res.marker.get("from"),
                          "at": res.marker.get("at")}
-                        if res.marker is not None else None),
+                        if res.marker is not None and state != "old"
+                        else None),
+           "history": hist, "homes": seen,
+           "rollback_available": state == "migrated",
            "warnings": warnings, "install": _install(env)}
     return out

@@ -1107,10 +1107,14 @@ class PluginPages(Base):
         H.js("document.getElementById('nav-board').click()")
         H.wait("location.pathname === '/' && !document.documentElement.classList.contains('view-plugin')", what="board")
         self.assertTrue(H.js(SHOWN_JS + "('#board')"))
-        # The crowded 1024-1599 row has no room for it; the command menu goes.
+        # "View links first" (01f258e, static/nav-room.js; docs/design/
+        # direction.md): a plugin's link shows on every view from 1024 px,
+        # the Board included, the row's other items giving way; it used to
+        # be hidden on the crowded 1024-1599 row (updated by qa-s18-tidy).
+        # The command menu's Go to Hello still leads there.
         H.goto("/", "1024", "light")
         time.sleep(0.4)
-        self.assertFalse(H.js(SHOWN_JS + "('a.plugin-nav')"), "no room at 1024")
+        self.assertTrue(H.js(SHOWN_JS + "('a.plugin-nav')"), "the Hello link shows at 1024")
         self.assertEqual(qa.layout_problems(H.layout(), "1024"), [])
         H.js("document.activeElement && document.activeElement.blur()")
         H.js("document.getElementById('cmdk-open').click()")

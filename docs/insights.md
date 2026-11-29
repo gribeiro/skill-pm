@@ -2,16 +2,24 @@
 
 `pm insights` and `GET /api/insights/findings` (code: `pmtool/findings.py`)
 turn the project's history into a short list of findings a person can act
-on. They replace the statistics of the old Insights page (cycle time per
+on. They replaced the statistics of the old Insights page (cycle time per
 sprint, tasks done, first-pass rate, runs by model, slowest tasks, the
-breakdown table), which stay served by `GET /api/insights` until the new
-page lands. The page renders exactly what this returns.
+breakdown table), which went with it, as did `GET /api/insights`
+(insights-page-2; `pm stats --by` keeps those numbers). The page's
+findings section, under the analyst's insights, renders exactly what this
+returns, claim and detail joined as `sentence` joins them.
 
 A finding is one plain sentence that says what happened, with the evidence
 behind it (task slugs, a knowledge base entry, triage items, requests,
 squads, counts) and one suggested action. "Cycle time averaged 47 minutes"
 is a statistic and is never returned. If nothing stands out, nothing is
 returned.
+
+The analyst's conclusions above the findings (the second design,
+[design/insights-2.md](design/insights-2.md)) have their own store and
+contract: [insights-store.md](insights-store.md) (`pm insights
+runs|show|history|add|say|done|fail`, `GET /api/insights/<project>/...`).
+`pm insights` alone, as below, is unchanged.
 
 ## The payload
 

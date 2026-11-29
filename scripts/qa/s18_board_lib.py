@@ -343,7 +343,9 @@ SURFACES = [
     ("ask", "Ask the PM (its list and wait lines)", _ask, "#ask", False),
     ("squads", "Squads", _path("/squads", "!!document.querySelector('.squad-card')"), None, True),
     ("thread", "Squad thread (Sprint 19)", _thread, "#sq-thread", False),
-    ("insights", "Insights (as it is)", _path("/insights", "!!document.querySelector('main svg, .insights-empty')"),
+    # the rebuilt page (insights-page-2, b4f89bf): no charts panel any more;
+    # ready when the findings section has loaded
+    ("insights", "Insights (as it is)", _path("/insights", "!!document.querySelector('.ins-findings .fnd-body')"),
      None, True),
 ]
 SURFACE = {s[0]: s for s in SURFACES}
@@ -603,12 +605,16 @@ def tab_walk(h, scope=None, extra=20):
             reached.add(f["k"])
     limit = len(cands) + extra
     seen_twice = 0
+    strays = []   # focus stops that were not marked (appeared after marking)
     while steps < limit and len(reached) < len(keys):
         h.tab()
         steps += 1
         f = h.js(FOCUS_NOW_JS)
         if f.get("body"):
+            strays.append("(body)")
             continue
+        if f.get("k") is None:
+            strays.append(f.get("desc", "?"))
         k = f.get("k")
         if not f["shown"]:
             hidden.append(f["desc"])
@@ -625,7 +631,7 @@ def tab_walk(h, scope=None, extra=20):
             break
     missed = [keys[k] for k in keys if k not in reached]
     return {"cands": len(keys), "missed": missed, "noring": sorted(set(noring)), "hidden": sorted(set(hidden)),
-            "steps": steps}
+            "steps": steps, "strays": strays[:40]}
 
 
 # ---------------------------------------------------------------- names

@@ -10,7 +10,7 @@
 // Data: GET /api/sprint-updates/<project> once per project, again when a
 // sprint event arrives. The popover lives outside the strip, so polls never
 // touch the form; the strip's line is rebuilt only when its text changes.
-import { $, SPRINT_PREFIX, ago, api, el, enc, errorText, eventKind, feature, state, when } from "/core.js";
+import { $, SPRINT_PREFIX, ago, api, el, enc, errorText, eventKind, feature, state, ui, when } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
 
@@ -57,7 +57,10 @@ function load() {
 export function firstLine(text) {
   var s = String(text || "").split(/\r?\n/).map(function (l) { return l.trim(); })
     .filter(Boolean)[0] || "";
-  return s.length > 140 ? s.slice(0, 139).trimEnd() + "…" : s;
+  if (s.length <= 140) return s;
+  // Ends at a word, as the line itself does (word-fit.js).
+  var cut = s.slice(0, 140), at = cut.lastIndexOf(" ");
+  return (at > 60 ? cut.slice(0, at) : cut.slice(0, 139)).replace(/[\s,;:.]+$/, "") + "…";
 }
 
 function badge(health) {
@@ -117,7 +120,10 @@ function paintLine(name) {
     mini.replaceChildren();
     return;
   }
-  lineBtn.replaceChildren(badge(u.health), el("span", "su-text", text), facts("su-meta", [who(u), age]));
+  // The one line ends at a word (word-fit.js); the button's name has it all.
+  var said = el("span", "su-text");
+  lineBtn.replaceChildren(badge(u.health), said, facts("su-meta", [who(u), age]));
+  if (ui.keepFitting) ui.keepFitting(said, text); else said.textContent = text;
   if (list.length > 1) lineBtn.append(el("span", "su-meta su-count", list.length + " updates"));
   lineBtn.title = when(u.created);
   lineBtn.setAttribute("aria-label", "Sprint update: " + LABEL[u.health] + ". " + text + " " +

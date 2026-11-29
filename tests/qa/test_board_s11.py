@@ -248,9 +248,13 @@ class ClosedLeftovers(S11Case):
                 if w == 390:
                     b.click("#filters-toggle")
                     b.settle(0.3)
-                # (the board itself has both)
+                # (the board itself has both; Show closed may have given way
+                # to the view links: a step of "View links first", 01f258e,
+                # docs/design/direction.md, Settings > Board has it; seen at
+                # 1024 on cd18a64, updated by qa-s18-tidy)
                 self.assertTrue(b.visible("#sprint-wrap"))
-                self.assertTrue(b.visible("#closed-wrap"))
+                self.assertTrue(b.visible("#closed-wrap") or b.js(
+                    "/(^| )closed( |$)/.test(document.querySelector('header.top .bar').dataset.room || '')"))
                 b.open("/squads")
                 b.settle(0.5)
                 if w == 390 and b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')") != "true":

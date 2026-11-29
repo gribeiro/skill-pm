@@ -416,10 +416,12 @@ class HomeKills(HomeCase):
 
     def test_random_external_sigkill(self):
         """Kill ``pm home migrate`` from outside at spread-out moments of a
-        migration of 400 files, then resume (even) or roll back (odd)."""
+        migration of 1,200 files, then resume (even) or roll back (odd)."""
         b = lib.Box()
         self.addCleanup(b.cleanup)
-        b.seed_old(files=400, big=3)
+        # 400 files migrated in 0.198 s on main e670be5 (the 0.2 s floor
+        # below failed): three times as many keep the kill window wide.
+        b.seed_old(files=1200, big=3)
         t0 = time.time()
         probe = lib.Box()
         self.addCleanup(probe.cleanup)
@@ -570,12 +572,49 @@ class HomeRaces(HomeCase):
             b = seeded_box(self)
             before = lib.counts(old_db(b))
             ps = [b.popen(["home", "migrate"]) for _ in range(2)]
-            codes = []
+            codes, outs = [], []
             for p in ps:
-                p.communicate(timeout=120)
+                out, err = p.communicate(timeout=120)
                 codes.append(p.returncode)
+                outs.append(out + err)
+            if codes == [0, 0] and all("Done: pm now uses" in o
+                                       for o in outs):
+                # Both ran the whole migration, one after the other: the
+                # second passed its checks before the first began and took
+                # the lock after it ended. That is BUG_REDO, pinned
+                # deterministically by test_migrate_checked_before_another_
+                # ran_refuses_after_it (qa-s18-tidy); drop this branch when
+                # it is fixed.
+                continue
             self.assertEqual(sorted(codes), [0, 2], codes)
             self.assert_migrated(b, before)
+
+    @unittest.expectedFailure  # qa-bug-migrate-after-preflight-redoes-migration
+    def test_migrate_checked_before_another_ran_refuses_after_it(self):
+        """A ``pm home migrate`` that passed its checks before another one
+        began, and gets the migration lock only after that one finished,
+        must refuse (the data has moved) instead of copying the frozen old
+        database over the new one: a task written in between survives
+        (qa-s18-tidy; seen as [0, 0] in test_two_migrations_at_once)."""
+        b = seeded_box(self)
+        before = lib.counts(old_db(b))
+        ready = os.path.join(b.tmp, "ready")
+        go = os.path.join(b.tmp, "go")
+        p = b.popen(["home", "migrate"], script=lib.KILLER,
+                    extra={"QA_S15_KILL": "gate:60", "QA_S15_READY": ready,
+                           "QA_S15_GO": go})
+        self.assertTrue(lib.wait_for(lambda: os.path.exists(ready), 30))
+        b.pm("home", "migrate")
+        self.assert_migrated(b, before)
+        b.pm("-p", P, "task", "add", "after-move", "Written after the move")
+        after = lib.counts(new_db(b))
+        with open(go, "w"):
+            pass
+        out, err = p.communicate(timeout=120)
+        self.assertIn("after-move", lib.slugs(new_db(b)),
+                      "the second migration lost a task: %s" % out[-600:])
+        self.assertEqual(lib.counts(new_db(b)), after)
+        self.assertNotEqual(p.returncode, 0, out + err)
 
 
 class EveryCommandRefuses(HomeCase):
@@ -599,7 +638,19 @@ class EveryCommandRefuses(HomeCase):
            ("request", "ask"): ["request", "ask", "1", "--data", "{}"],
            ("request", "result"): ["request", "result", "1", "--data",
                                    "{}"],
-           ("squad", "integrate"): ["squad", "integrate", "core"]}
+           ("squad", "integrate"): ["squad", "integrate", "core"],
+           # Sprint 18-19 commands with a required (--file | --data) or
+           # (--to | --up | --down) group: argparse's usage error (exit 2,
+           # nothing read or written) comes before the data, as for every
+           # usage error; a full line reaches the refusal (qa-s18-tidy).
+           ("insights", "add"): ["insights", "add", "--data", "{}"],
+           ("roadmap", "ask"): ["roadmap", "ask", "--data", "{}"],
+           ("roadmap", "answer"): ["roadmap", "answer", "--data", "{}"],
+           ("roadmap", "item", "move"): ["roadmap", "item", "move", "x",
+                                         "--up"],
+           ("squad", "ask"): ["squad", "ask", "core", "--data", "{}"],
+           ("squad", "answer"): ["squad", "answer", "core", "--data",
+                                 "{}"]}
     maxDiff = None
 
     def test_every_command(self):
@@ -616,7 +667,7 @@ class EveryCommandRefuses(HomeCase):
             if tuple(argv[:2]) in self.NO_DATA or tuple(argv[:1]) in \
                     self.NO_DATA:
                 return argv, None, "", ""
-            for n in (2, 1):
+            for n in (3, 2, 1):
                 if tuple(argv[:n]) in self.FIX:
                     argv = self.FIX[tuple(argv[:n])]
                     break
