@@ -6,15 +6,122 @@ is not done or has no such events, e.g. imported or backfilled tasks).
 Runs come from :mod:`pmtool.runs`. Standard library only.
 """
 
-from pmtool import db, runs
+from pmtool import db, relations, runs
 
 OUTCOMES = runs.OUTCOMES
 SLOWEST = 5
 
+# The event data is read by SQLite (json_extract), never decoded in
+# Python: data that isn't valid JSON, or isn't an object, has no field,
+# as when it was decoded (archive.last_done does the same).
+_FIELD = "CASE WHEN json_valid(data) THEN json_extract(data, '$.%s') END"
 
-def _status_events(conn, project):
-    """``{task_id: [(ts, to), ...]}`` oldest first."""
-    return db.status_history(conn, project=project)
+# What stats reads of each task (list_tasks order needs priority, created).
+_COLUMNS = ("id", "project", "slug", "title", "status", "sprint",
+            "priority", "created")
+
+# Up to this many tasks in scope (a sprint's), their events are read task
+# by task (idx_events_task); above it, by kind over the whole project
+# (idx_events_kind), which SQLite picks on its own. On 5,000 tasks and
+# 50,000 events (CPU, at load 50 to 70): 0.1 ms instead of 13 for a
+# sprint of 4 tasks, 19 instead of 33 for 714, but 120 instead of 46 for
+# 3,892.
+PROBE_MAX = 1000
+
+
+def _events(conn, project, select, kinds, task_ids):
+    """``SELECT <select> FROM events`` of ``project`` with a kind in
+    ``kinds``, oldest first: of every task (``task_ids`` None) or of
+    those tasks only."""
+    args = [project] + list(kinds)
+    if task_ids is None:
+        index, tasks = "", "IS NOT NULL"
+    else:
+        index = (" INDEXED BY idx_events_task"
+                 if len(task_ids) <= PROBE_MAX else "")
+        tasks = db.IN_IDS
+        args.append(db.id_list(task_ids))
+    sql = ("SELECT %s FROM events%s WHERE project = ? AND kind IN (%s) AND"
+           " task_id %s" % (select, index, ", ".join("?" * len(kinds)),
+                            tasks))
+    return conn.execute(sql + " ORDER BY id", args)
+
+
+def _status_events(conn, project, task_ids=None):
+    """``{task_id: [(ts, to), ...]}`` for the done tasks of ``project``
+    (or of ``task_ids``), reduced to what :func:`cycle_seconds` reads:
+    the first move into ``in_progress`` and the last into ``done``, in
+    that order, each read by SQLite from the event data. Same cycle times
+    as the whole :func:`db.status_history` (a task that is not done has
+    none either way)."""
+    if task_ids is None:
+        task_ids = [r[0] for r in conn.execute(
+            "SELECT id FROM tasks WHERE project = ? AND status = 'done'",
+            (project,))]
+    out = {}
+    if not task_ids:
+        return out
+    first, last = {}, {}
+    for tid, ts, to in _events(conn, project, "task_id, ts, " + _FIELD % "to",
+                               ("status",), task_ids):
+        if to == "in_progress":
+            first.setdefault(tid, ts)
+        elif to == "done":
+            last[tid] = ts
+    for tid in set(first) | set(last):
+        out[tid] = ([(first[tid], "in_progress")] if tid in first else []) \
+            + ([(last[tid], "done")] if tid in last else [])
+    return out
+
+
+def _tasks(conn, project, sprint=None):
+    """The project's tasks (``sprint``: only that sprint's) in
+    :func:`db.list_tasks` order, with only the fields stats reads
+    (``duplicate_of`` too, from the relations), in two statements: no
+    deps, labels, sub-tasks or details."""
+    where, args = ["project = ?"], [project]
+    if sprint is not None:
+        where.append("sprint = ?")
+        args.append(sprint)
+    tasks = db._select_tasks(conn, where, args, _COLUMNS)
+    dup_of = {}
+    # The last non-"related" row naming the task first, in primary key
+    # order, as relations.decorate_many picks it.
+    for tid, other in conn.execute(
+            "SELECT task_id, other_id FROM task_relations WHERE task_id IN"
+            " (SELECT id FROM tasks WHERE " + " AND ".join(where) + ") AND"
+            " kind != 'related' ORDER BY task_id, other_id, kind", args):
+        dup_of[tid] = other
+    for t in tasks:
+        other = dup_of.get(t["id"])
+        t["duplicate_of"] = relations._slug_of(project, other) if other \
+            else None
+    return tasks
+
+
+def _runs_by_task(conn, project, task_ids=None):
+    """``{task_id: [run, ...]}`` with what stats reads of a run (how many,
+    ``finished``, ``outcome``), from the start and finish events only and
+    only the finish's ``outcome``, read by SQLite; of every task, or of
+    ``task_ids``. As in :func:`runs.runs_by_task`, each start is a run
+    and a finish closes an open run if there is one (which one doesn't
+    change a count) and is ignored otherwise; ``seconds`` is not read."""
+    by = {}
+    if task_ids is not None and not task_ids:
+        return by
+    for tid, kind, ts, outcome in _events(
+            conn, project, "task_id, kind, ts, CASE WHEN kind = '%s' THEN %s"
+            " END" % (runs.FINISH, _FIELD % "outcome"),
+            (runs.START, runs.FINISH), task_ids):
+        rs, open_runs = by.setdefault(tid, ([], []))
+        if kind == runs.START:
+            r = {"finished": None, "outcome": None, "seconds": None}
+            rs.append(r)
+            open_runs.append(r)
+        elif open_runs:
+            r = open_runs.pop()
+            r["finished"], r["outcome"] = ts, outcome
+    return {tid: rs for tid, (rs, _) in by.items()}
 
 
 # One definition for pm stats and the sprint retro (lives in db, which
@@ -87,14 +194,15 @@ def stats(conn, project, sprint=None):
             raise KeyError("no sprint %r in project %r" % (sprint, project))
         return empty
     name = db.sprint_scope(conn, project, sprint)
-    all_tasks = db.list_tasks(conn, project)
-    if name is not None:
-        sprints = [db.get_sprint(conn, project, name)]
-        all_tasks = [t for t in all_tasks if t["sprint"] == name]
-    else:
-        sprints = db.list_sprints(conn, project)
-    sevents = _status_events(conn, project)
-    by_task = runs.runs_by_task(conn, project)  # one read, not one per task
+    # One snapshot; only the tasks in scope (and their events) are read.
+    with db.read_tx(conn):
+        all_tasks = _tasks(conn, project, name)
+        sprints = ([db.get_sprint(conn, project, name)] if name is not None
+                   else db.list_sprints(conn, project))
+        ids = None if name is None else [t["id"] for t in all_tasks]
+        sevents = _status_events(conn, project, [
+            t["id"] for t in all_tasks if t["status"] == "done"])
+        by_task = _runs_by_task(conn, project, ids)
     tstats = [task_stats(conn, project, t, sevents.get(t["id"], []),
                          by_task.get(t["id"], []))
               for t in all_tasks]
