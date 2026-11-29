@@ -1,0 +1,498 @@
+"""scripts/host_trial.sh and scripts/host_trial_report.py
+(docs/hosts-checklist.md).
+
+The script runs with HOME and TMPDIR in a temp folder and stub host CLIs
+(``codex``, ``claude``, ``antigravity``, ``agy``) first on PATH that only
+record a call, so a test fails if it ever starts a host. The refusal tests
+also put stub ``mkdir``, ``ln``, ``mv``, ``git``, ``mktemp`` and ``rm``
+first (knowledge base ``conv-test-installers-with-stubs``): a broken guard
+records a call instead of writing anything. The report test plays a whole
+Codex trial through the trial's own ``bin/pm`` (a PM session, two
+sub-agents, a ``pm worker launch`` worker on a fake ``codex``, a request,
+reviews, merges, the sprint's close, a second session), then fills the
+checklist from it.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import uuid
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "scripts", "host_trial.sh")
+REPORT = os.path.join(ROOT, "scripts", "host_trial_report.py")
+CHECKLIST = os.path.join(ROOT, "docs", "hosts-checklist.md")
+
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import host_trial_report as report  # noqa: E402
+
+HOST_CLIS = ("codex", "claude", "antigravity", "agy")
+WRITERS = ("mkdir", "ln", "mv", "git", "mktemp", "rm")
+
+FAKE_CODEX = r'''#!/bin/sh
+# Fake `codex exec`: reads the brief, writes the CLI task, commits it.
+cat > /dev/null
+cat > textkit/__main__.py <<'EOF'
+import sys
+
+from textkit import count_words, top_words
+
+text = open(sys.argv[1]).read()
+print(count_words(text), top_words(text))
+EOF
+git add textkit/__main__.py
+git commit -q -m "textkit: a command line"
+echo '{"type": "turn.completed"}'
+'''
+
+
+def _stub(path, record):
+    with open(path, "w") as f:
+        f.write('#!/bin/sh\necho "$(basename "$0") $*" >> "%s"\n' % record)
+    os.chmod(path, 0o755)
+
+
+def _real_home():
+    import pwd
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
+class TrialCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = os.path.realpath(self._tmp.name)
+        self.home = os.path.join(self.tmp, "home")
+        os.makedirs(self.home)
+        self.stubs = os.path.join(self.tmp, "stubs")
+        os.makedirs(self.stubs)
+        self.calls = os.path.join(self.tmp, "host-calls")
+        for name in HOST_CLIS:
+            _stub(os.path.join(self.stubs, name), self.calls)
+        # python3 and git through a folder of their own, so nothing else
+        # of their install folders (a real codex, say) is on PATH.
+        tools = os.path.join(self.tmp, "tools")
+        os.makedirs(tools)
+        os.symlink(sys.executable, os.path.join(tools, "python3"))
+        os.symlink(shutil.which("git") or "/usr/bin/git",
+                   os.path.join(tools, "git"))
+        self.path = os.pathsep.join(
+            [self.stubs, tools, "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+
+    def env(self, **extra):
+        env = {"HOME": self.home, "PATH": self.path, "TMPDIR": self.tmp,
+               "LANG": "C"}
+        env.update(extra)
+        return env
+
+    def script(self, *args, rc=0, env=None):
+        proc = subprocess.run(["bash", SCRIPT] + list(args),
+                              env=env or self.env(), text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=120)
+        self.assertEqual(proc.returncode, rc,
+                         "stdout:\n%s\nstderr:\n%s" % (proc.stdout,
+                                                       proc.stderr))
+        return proc
+
+    def assert_no_host_started(self):
+        self.assertFalse(os.path.exists(self.calls),
+                         "a host CLI was started: %s" % (
+                             open(self.calls).read()
+                             if os.path.exists(self.calls) else ""))
+
+
+class HostTrialScriptTest(TrialCase):
+    def test_creates_the_project_and_prints_the_prompt(self):
+        trial = os.path.join(self.tmp, "trial")
+        out = self.script("--dir", trial, "--host", "codex").stdout
+        self.assert_no_host_started()
+        # Nothing in HOME: the install check used the trial's own HOME.
+        self.assertEqual(os.listdir(self.home), [])
+        with open(os.path.join(trial, "trial.json")) as f:
+            t = json.load(f)
+        self.assertEqual(t["format"], "skillpm-host-trial")
+        self.assertTrue(t["project"].startswith("hosttrial-"))
+        self.assertEqual(t["pm_db"], os.path.join(trial, "pmhome", "pm.db"))
+        self.assertEqual(t["install_check"]["rc"], 0)
+        for host in ("codex", "claude-code", "antigravity"):
+            self.assertTrue(t["install_check"][host], host)
+            self.assertEqual(t["real_links"][host]["state"], "missing")
+        self.assertEqual(t["cli_runner"], "codex")  # the stub is on PATH
+        project = os.path.join(trial, "project")
+        for rel in ("textkit/words.py", "tests/test_words.py", "README.md",
+                    ".gitignore",
+                    "AGENTS.md", "GEMINI.md", "CLAUDE.md"):
+            self.assertTrue(os.path.isfile(os.path.join(project, rel)), rel)
+        with open(os.path.join(project, "AGENTS.md")) as f:
+            self.assertIn(os.path.join(trial, "bin", "pm"), f.read())
+        git = lambda *a: subprocess.run(  # noqa: E731
+            ["git", "-C", project] + list(a), text=True,
+            stdout=subprocess.PIPE, env=self.env()).stdout.strip()
+        self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD"), "main")
+        self.assertEqual(len(git("log", "--format=%H").splitlines()), 1)
+        self.assertEqual(git("status", "--porcelain"), "")
+        self.assertEqual(git("config", "pm.project"), t["project"])
+        tests = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
+            cwd=project, env=self.env(), stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(tests.returncode, 0, tests.stdout)
+        # The wrappers: only the trial's home; host recording on / off.
+        for name, flag in (("pm", "PM_HOSTS=1"), ("pm-look", "PM_HOSTS=0")):
+            path = os.path.join(trial, "bin", name)
+            self.assertTrue(os.access(path, os.X_OK))
+            with open(path) as f:
+                text = f.read()
+            self.assertIn(flag, text)
+            self.assertIn(os.path.join(trial, "pmhome"), text)
+        look = subprocess.run(
+            [os.path.join(trial, "bin", "pm-look"), "project", "show",
+             "--json"], cwd=project, env=self.env(), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(look.returncode, 0, look.stderr)
+        brief = json.loads(look.stdout)
+        self.assertIn("top_words()", brief["goal"])
+        self.assertEqual(brief["test_cmd"],
+                         "python3 -m unittest discover -s tests")
+        models = subprocess.run(
+            [os.path.join(trial, "bin", "pm-look"), "model", "show",
+             "trial-cli", "--json"], cwd=project, env=self.env(), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(models.returncode, 0, models.stderr)
+        self.assertEqual(json.loads(models.stdout)["runner"], "codex")
+        # The prompt, printed and saved.
+        with open(os.path.join(trial, "prompt-codex.txt")) as f:
+            prompt = f.read()
+        self.assertTrue(prompt.startswith("$pm Make textkit"))
+        self.assertIn(prompt.strip().splitlines()[-1], out)
+        self.assertIn("PM_PARENT_SESSION=codex:", prompt)
+        self.assertIn("--model trial-cli", prompt)
+        self.assertIn("pm request add", out)
+        self.assertIn("host_trial_report.py --trial %s" % trial, out)
+        self.assertIn("never touches", out)
+        self.assertFalse(os.path.exists(
+            os.path.join(trial, "prompt-antigravity.txt")))
+
+    def test_every_host_gets_its_prompt(self):
+        trial = os.path.join(self.tmp, "trial")
+        self.script("--dir", trial, "--cli-runner", "none")
+        with open(os.path.join(trial, "prompt-antigravity.txt")) as f:
+            agy = f.read()
+        self.assertTrue(agy.startswith("/pm Make textkit"))
+        self.assertIn("PM_PARENT_SESSION=antigravity:", agy)
+        self.assertIn("as a sub-agent too", agy)
+        with open(os.path.join(trial, "prompt-claude-code.txt")) as f:
+            cc = f.read()
+        self.assertNotIn("PM_PARENT_SESSION", cc)
+        self.assert_no_host_started()
+
+    def test_dry_run_writes_nothing(self):
+        trial = os.path.join(self.tmp, "trial")
+        out = self.script("--dir", trial, "--dry-run").stdout
+        self.assertIn("Dry run: nothing is written.", out)
+        self.assertIn("$pm Make textkit", out)
+        self.assertFalse(os.path.exists(trial))
+        out = self.script("--dry-run").stdout
+        self.assertEqual([n for n in os.listdir(self.tmp)
+                          if n.startswith("skillpm-trial")], [])
+        self.assertIn("worker worktrees in %s/projects/.pm-worktrees/"
+                      % self.home, out)
+        self.assert_no_host_started()
+
+    def test_refuses_the_real_home(self):
+        record = os.path.join(self.tmp, "writes")
+        for name in WRITERS:
+            _stub(os.path.join(self.stubs, name), record)
+        fake = os.path.join(self.tmp, "fakehome")
+        env = self.env(HOST_TRIAL_PROTECT=fake)
+        real = _real_home()
+        targets = [fake, os.path.join(fake, ".servicepm", "trial"),
+                   os.path.join(fake, ".claude", "pm", "t"),
+                   os.path.join(fake, ".codex", "t"),
+                   os.path.join(fake, ".gemini", "t"),
+                   os.path.join(fake, ".agents", "t"), self.home,
+                   os.path.join(self.home, ".servicepm"),
+                   os.path.join(real, ".servicepm", "host-trial-test"),
+                   os.path.join(real, ".claude", "pm", "host-trial-test")]
+        for target in targets:
+            for args in (["--dir", target], ["--dir", target, "--dry-run"],
+                         ["--clean", target]):
+                proc = self.script(*args, rc=2, env=env)
+                self.assertIn("refusing", proc.stderr, (args, proc.stderr))
+                self.assertFalse(os.path.lexists(target) and target.startswith(
+                    real + os.sep), target)
+        self.assertFalse(os.path.exists(record),
+                         open(record).read() if os.path.exists(record)
+                         else "")
+        self.assertFalse(os.path.exists(fake))
+        self.assert_no_host_started()
+
+    def test_refuses_a_folder_in_use(self):
+        trial = os.path.join(self.tmp, "trial")
+        os.makedirs(trial)
+        open(os.path.join(trial, "x"), "w").close()
+        proc = self.script("--dir", trial, rc=2)
+        self.assertIn("not empty", proc.stderr)
+        self.script("--clean", trial, rc=2)  # no trial.json: left alone
+        self.assertTrue(os.path.exists(os.path.join(trial, "x")))
+
+    def test_clean_removes_the_trial_and_its_worktrees(self):
+        trial = os.path.join(self.tmp, "trial")
+        self.script("--dir", trial, "--cli-runner", "none")
+        with open(os.path.join(trial, "trial.json")) as f:
+            project = json.load(f)["project"]
+        wt = os.path.join(self.home, "projects", ".pm-worktrees", project,
+                          "t1")
+        subprocess.run(["git", "-C", os.path.join(trial, "project"),
+                        "worktree", "add", "-q", wt, "-b", "pm/t1"],
+                       check=True, env=self.env())
+        other = os.path.join(self.home, "projects", "keep-me")
+        os.makedirs(other)
+        out = self.script("--clean", trial).stdout
+        self.assertIn("Removed worktree %s" % wt, out)
+        self.assertFalse(os.path.exists(trial))
+        self.assertFalse(os.path.exists(os.path.dirname(wt)))
+        self.assertTrue(os.path.isdir(other))
+
+
+class HostTrialReportTest(TrialCase):
+    """A whole Codex trial played through the trial's own pm."""
+
+    def setUp(self):
+        super().setUp()
+        fake = os.path.join(self.tmp, "fake-codex")
+        with open(fake, "w") as f:
+            f.write(FAKE_CODEX)
+        os.chmod(fake, 0o755)
+        self.fake_codex = fake
+        self.trial = os.path.join(self.tmp, "trial")
+        self.script("--dir", self.trial, "--host", "codex")
+        with open(os.path.join(self.trial, "trial.json")) as f:
+            self.t = json.load(f)
+        self.project = os.path.join(self.trial, "project")
+        self.pm_id = str(uuid.uuid4())
+
+    def pm(self, *argv, who="pm", rc=0):
+        extra = {"PM_CODEX_BIN": self.fake_codex}
+        if who == "pm":
+            extra["CODEX_THREAD_ID"] = self.pm_id
+        elif who.startswith("sub"):
+            extra.update(CODEX_THREAD_ID="%s-%s" % (who, self.pm_id[:8]),
+                         PM_PARENT_SESSION="codex:" + self.pm_id)
+        elif who == "second":
+            extra["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        proc = subprocess.run([os.path.join(self.trial, "bin", "pm")]
+                              + list(argv), cwd=self.project,
+                              env=self.env(**extra), text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=120)
+        self.assertEqual(proc.returncode, rc, "%s\n%s\n%s" % (
+            argv, proc.stdout, proc.stderr))
+        return proc.stdout
+
+    def worker_commit(self, slug, rel, text):
+        wt = os.path.join(self.home, "projects", ".pm-worktrees",
+                          self.t["project"], slug)
+        subprocess.run(["git", "-C", self.project, "worktree", "add", "-q",
+                        wt, "-b", "pm/" + slug], check=True, env=self.env())
+        with open(os.path.join(wt, rel), "w") as f:
+            f.write(text)
+        subprocess.run(["git", "-C", wt, "add", rel], check=True,
+                       env=self.env())
+        subprocess.run(["git", "-C", wt, "commit", "-q", "-m", slug],
+                       check=True, env=self.env())
+
+    def play(self):
+        self.assertTrue(json.loads(self.pm("pm", "claim", "--json"))["won"])
+        self.pm("sprint", "add", "Sprint 1", "--goal", "textkit")
+        self.pm("sprint", "start", "Sprint 1")
+        for slug, title, extra in (
+                ("top-words-case", "top_words ignores case", []),
+                ("reading-time", "reading_time()", []),
+                ("textkit-cli", "A command line", ["--model", "trial-cli"])):
+            self.pm("task", "add", slug, title, "--sprint", "Sprint 1",
+                    "--priority", "P1", "--detail",
+                    "%s. Done when the tests pass." % title, *extra)
+        transcript = os.path.join(self.tmp, "agent-1.jsonl")
+        with open(transcript, "w") as f:
+            f.write(json.dumps({"type": "result", "subtype": "success",
+                                "total_cost_usd": 0.12, "num_turns": 3})
+                    + "\n")
+        for n, (slug, rel) in enumerate((
+                ("top-words-case", "tests/test_case.py"),
+                ("reading-time", "textkit/timing.py")), 1):
+            self.pm("task", "move", slug, "in_progress", "--owner",
+                    "worker", "--branch", "pm/" + slug)
+            self.pm("run", "start", slug)
+            self.worker_commit(slug, rel, "# %s\n" % slug)
+            self.pm("comment", "add", slug, "--author", "worker", "started",
+                    who="sub%d" % n)
+        self.pm("run", "attach", "top-words-case", "--transcript", transcript)
+        brief = os.path.join(self.tmp, "brief.md")
+        with open(brief, "w") as f:
+            f.write("Add the command line. Done when the tests pass.\n")
+        self.pm("worker", "launch", "textkit-cli", "--brief", brief,
+                "--json")
+        for _ in range(100):
+            ps = json.loads(self.pm("worker", "ps", "--json"))["workers"]
+            if ps and ps[0]["status"] != "running":
+                break
+            time.sleep(0.1)
+        self.assertEqual(ps[0]["status"], "exited", ps)
+        # The user files a request while the runs are open; the PM answers.
+        self.pm("request", "add", "Add a usage line to README.md",
+                "--no-assistant", who="user")
+        req = json.loads(self.pm("request", "list", "--json"))
+        rid = str((req.get("requests") or req)[0]["id"]) if isinstance(
+            req, dict) else str(req[0]["id"])
+        self.pm("request", "reply", rid, "Done after the merges.")
+        self.pm("request", "close", rid, "--status", "answered")
+        for slug in ("top-words-case", "reading-time", "textkit-cli"):
+            self.pm("run", "finish", slug, "--outcome", "ok", "--verdict",
+                    "meets the done definition")
+            self.pm("merge", slug, "--json")
+        self.pm("sprint", "close", "--json")
+        # A second Codex session is refused the role.
+        self.pm("pm", "claim", "--json", who="second", rc=1)
+        with open(os.path.join(self.trial, "pmhome", "serve.json"),
+                  "w") as f:
+            json.dump({"port": 8790, "pid": 0}, f)
+
+    def report(self, *args, rc=0):
+        proc = subprocess.run(
+            [sys.executable, REPORT, "--trial", self.trial] + list(args),
+            env=self.env(), text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=120)
+        self.assertEqual(proc.returncode, rc, proc.stderr)
+        return proc
+
+    def test_report_fills_the_codex_column(self):
+        self.play()
+        self.assert_no_host_started()
+        got = json.loads(self.report("--json").stdout)
+        self.assertEqual(got["host"], "codex")  # the PM role's host
+        res = {s["key"]: s["result"] for s in got["steps"]}
+        # No link in this HOME, yet a Codex session ran pm.
+        self.assertTrue(res["install"].startswith("works with limits: "),
+                        res["install"])
+        self.assertIn("found the skill another way", res["install"])
+        for key in ("skill", "session", "claim", "board", "plan",
+                    "subagents", "parent", "launch", "wait",
+                    "request", "review", "merge", "close"):
+            self.assertTrue(res[key].startswith("works"), (key, res[key]))
+            self.assertFalse(res[key].startswith("works with limits"),
+                             (key, res[key]))
+        self.assertIn("2 sub-agent(s) listed under the PM", res["parent"])
+        self.assertIn("runner codex, model trial-cli, exit 0",
+                      res["launch"])
+        self.assertIn("3 of 3 tasks merged; 3 merge commit(s)", res["merge"])
+        self.assertIn("first reply", res["wait"])
+        # The fake codex log has no cost; the claude -p result line has.
+        self.assertTrue(res["cost"].startswith(
+            "works with limits: a cost in 1 of 2 transcripts"), res["cost"])
+        self.assertTrue(res["transcripts"].startswith(
+            "works with limits: 2 of 3 runs; none for reading-time"),
+            res["transcripts"])
+        self.assertIn("Codex sub-agent transcripts", res["transcripts"])
+        self.assertTrue(res["second"].startswith("works with limits: 1"),
+                        res["second"])
+        for key in ("shows", "squads", "assistant", "owner", "leak"):
+            self.assertIsNone(res[key], key)
+        out = os.path.join(self.tmp, "filled.md")
+        self.report("--host", "codex", "--out", out)
+        with open(out) as f:
+            filled = f.read()
+        rows = {}
+        table = filled.split(report.START)[1].split(report.END)[0]
+        for line in table.splitlines():
+            cells = report._cells(line) if line.startswith("|") else []
+            if cells and cells[0].isdigit():
+                rows[int(cells[0])] = cells
+        self.assertTrue(rows[4][3].startswith("works: "), rows[4])
+        self.assertTrue(rows[9][3].startswith("works: runner codex"))
+        # Not observed: the checklist's text stays.
+        self.assertTrue(rows[19][3].startswith("Claude-only today"))
+        self.assertEqual(rows[22][3], "not tried")
+        # The other columns are untouched.
+        with open(CHECKLIST) as f:
+            orig = f.read()
+        before = report._cells([ln for ln in orig.splitlines()
+                                if ln.startswith("| 4 |")][0])
+        self.assertEqual(rows[4][2], before[2])
+        self.assertEqual(rows[4][4], before[4])
+        self.assertEqual(filled.split(report.START)[0],
+                         orig.split(report.START)[0])
+
+    def test_an_empty_trial_is_not_tried(self):
+        got = json.loads(self.report("--host", "antigravity",
+                                     "--json").stdout)
+        res = {s["key"]: s["result"] for s in got["steps"]}
+        for key in ("skill", "session", "claim", "plan", "subagents",
+                    "parent", "transcripts", "wait", "request", "merge",
+                    "close", "second"):
+            self.assertEqual(res[key], "not tried", key)
+        # Nobody holds the role: --host is needed.
+        self.assertIn("pass --host", self.report(rc=2).stderr)
+
+    def test_refuses_a_real_pm_home(self):
+        fake = os.path.join(self.tmp, "fakehome")
+        t = dict(self.t, pm_db=os.path.join(fake, ".servicepm", "pm.db"))
+        with open(os.path.join(self.trial, "trial.json"), "w") as f:
+            json.dump(t, f)
+        proc = subprocess.run(
+            [sys.executable, REPORT, "--trial", self.trial, "--host",
+             "codex"], env=self.env(HOST_TRIAL_PROTECT=fake), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("real pm home", proc.stderr)
+
+
+class ChecklistTest(unittest.TestCase):
+    def setUp(self):
+        with open(CHECKLIST) as f:
+            self.text = f.read()
+
+    def test_the_table_matches_the_report_steps(self):
+        rows = report.table_rows(self.text)
+        self.assertEqual(rows, {n: title for n, _, title in report.STEPS})
+        for n, _, title in report.STEPS:
+            self.assertIn("### %d. %s\n" % (n, title), self.text)
+
+    def test_every_cell_is_a_result(self):
+        table = self.text.split(report.START)[1].split(report.END)[0]
+        ok = ("works", "works with limits: ", "does not work: ",
+              "not tried", "Claude-only today")
+        for line in table.splitlines():
+            cells = report._cells(line) if line.startswith("|") else []
+            if not cells or not cells[0].isdigit():
+                continue
+            self.assertEqual(len(cells), 6, line)
+            for cell in cells[2:5]:
+                self.assertTrue(cell.startswith(ok), (cells[0], cell))
+        # Claude-only rows name the next sprint for the other hosts.
+        for n in (19, 20, 21):
+            row = [report._cells(ln) for ln in table.splitlines()
+                   if ln.startswith("| %d |" % n)][0]
+            for cell in row[3:5]:
+                self.assertTrue(cell.startswith("Claude-only today"), cell)
+                self.assertIn("next sprint", cell)
+
+    def test_fill_keeps_filled_cells_from_not_tried(self):
+        results = [{"n": n, "key": k, "title": t, "result": "not tried"}
+                   for n, k, t in report.STEPS]
+        self.assertEqual(report.fill(self.text, "claude-code", results),
+                         self.text)
+        results[3]["result"] = "does not work: x | y"
+        filled = report.fill(self.text, "antigravity", results)
+        row = [ln for ln in filled.splitlines() if ln.startswith("| 4 |")][0]
+        self.assertEqual(report._cells(row)[4], "does not work: x / y")
+
+
+if __name__ == "__main__":
+    unittest.main()
