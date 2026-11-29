@@ -460,7 +460,7 @@ first" below; the table gives the Board with the widest counts:
 | 1024-1279 | mark, views, pickers (capped), Needs you icon and count, page buttons as icons and counts, Activity, Settings, live dot; touch: command button, corner badges | Project label, "Show ", live word, mode switch (mouse: command button); at 1024 px the Board's Insights link (every step taken) |
 | 768-1023 | mark, views (Roadmap only on /roadmap; Knowledge and Insights where they fit), Needs you, Filters, Inbox, Triage, Requests, Activity and Settings icons (touch: command button), live dot | pickers, Show closed, mode switch |
 | 641-767 | mark, views (as above), Needs you, Filters, Requests, Activity, live dot; Triage with new items; the current page's button | as above plus Inbox, Settings, command button, Triage without new items |
-| 640 and less (phone) | Board/Squads, Needs you, Filters, Activity, live dot; Triage with new items | the mark, page links, pickers, search row, mode switch; Requests is on the Ask the PM button |
+| 640 and less (phone) | Board/Squads, Needs you, Filters, Activity (board views only), live dot; Triage with new items | the mark, page links, pickers, search row; the mode switch is in Settings > Board; Requests is on the Ask the PM button |
 | Simple view on, 1024 px and up | mark, views, pickers, "Ask the PM" (with the Requests count), Settings, live dot (Needs you and Show closed only while they are on; the current page's button); "Simple view" (pressed) only on a page without the search row | Needs you, Show closed, Inbox, Triage, Requests, Activity, command button, mode switch, plugin buttons |
 | Simple view on, 641-1023 | mark, views, Filters, "Ask the PM" (with the Requests count; 641-767 its icon and count), "Simple view" (pressed), Settings (768 px and up), live dot | as off, plus Needs you and the page buttons but Settings |
 | Simple view on, 640 and less | Board/Squads, Filters, "Simple view" (pressed), live dot | as off, plus Needs you, Activity and Triage; the floating Ask the PM button stays |
@@ -473,10 +473,27 @@ pushes the row onto a second line (`static/nav-room.js`,
 move. Where the row is full (the Board's, with its pickers and counts) the
 items after the spacer give way first, one step at a time and only as far
 as the links need. Each step is a look the header already has at a narrower
-width: the Project label, "Show " and the live word, then Needs you as its
-icon and count, then the mode switch (last in the row), then the Inbox,
-Triage and Requests words (all three), then Activity as its icon, then Show
-closed (Settings > Board has it), and last the pickers narrowing to their 4.5rem floor. With
+width: the Project label, "Show ", the live word and (with a mouse) the
+command button, then Needs you as its icon and count, then the mode switch
+(last in the row), then Show closed while it is off (Settings > Board has
+it), then the Project, Squad and Sprint pickers narrowing to 8rem each (or
+their own width, if less; a long name ends in an ellipsis, the whole of it
+in the box's tooltip and its list), then the Inbox, Triage and Requests
+words (all three), then Activity as its icon, and last the pickers
+narrowing to their 4.5rem floor. The words come after Show closed and the
+pickers' names by the PM's decision (Sprint 20): 1440 px is the most common
+desktop width, and there the words show with ordinary content (a project
+name of about 14 characters such as "clinic-booking", a sprint name of
+about 22 such as "Reminders and waitlist", counts up to two digits, the
+default view links, no plugin links); measured on the Board at 1440 px
+with a mouse, the row with the words needs 1,445 px with the demo's counts
+and 1,508 px with two-digit Needs you, Inbox, Triage and Requests counts,
+against 1,424 px (1,440 less the 16 to spare); the command button gives
+38 px and Show closed 78 px, so the row fits with 33 and 48 px to spare;
+with the 14- and 22-character names and two-digit counts the pickers'
+names step is taken too and the words still show.
+With unusual content (a long project name, plugin links, three-digit
+counts) the words may give way: that is the rule working. With
 the steps taken, nothing overflows, the row keeps its height and 16 px stay
 free. This is measured after
 every render, resize and header change. Only when every step is taken is a
@@ -500,8 +517,10 @@ counts (insights-link-same-rule): on the Board at 1024 px Roadmap and
 Knowledge take every step, the pickers narrowing included, and Insights
 does not fit (mouse and touch), so it shows there only on /insights; from
 1280 px it shows on the Board too (1280: labels, Needs you, mode switch
-with a mouse, also the words, Activity and Show closed on touch; 1440
-with a mouse: also the words; 1920: no step). On every other view all
+with a mouse, also Show closed, the words and Activity on touch; 1440
+with a mouse: Show closed with two-digit or three-digit counts, the
+words only with longer content still, such as a long project name or a
+plugin's link; 1920: no step). On every other view all
 three show at 1024 px with no step. A "More" control for the links that
 give way was weighed and left out: at 1024 px on the Board, with every
 step taken, the pickers can still give 68 px with a mouse but 43 px on
@@ -511,6 +530,21 @@ already leads to Insights from its sprint strip. Measure the Board
 at 1024 px with the widest counts before adding another view link. A plugin
 page hides the board's strip, lanes and filter row with one shared rule
 (`css/600-plugin-pages.css`).
+
+A control shows where it acts (`static/view-controls.js`,
+`css/870-view-controls.css`; Sprint 20). A header control shows only on
+views where it does something there. The Activity button opens the
+Activity rail, which is part of the board's layout, so it shows on the
+Board and a squad's board only: after every render it is hidden while the
+board's layout is not laid out (Squads, Roadmap, Insights, plugin pages,
+Inbox, Triage, Settings, and any page added later that hides the layout),
+and an open drawer closes on the way out. The floating Ask the PM button
+(a phone's; it also carries the Requests count there) shows on the views
+of one project's work, where asking is about what is in view: the Board,
+a squad's board, Squads, Roadmap, Insights and plugin pages; Inbox, Triage
+and Settings hide it (their rows carry their own actions, and Settings is
+not a project's work). Checked on every view at 390, 1024 and 1440 px by
+`tests/test_view_controls.py`, which also fails until a new page is listed.
 
 The search row under it (the board only) is one line from 840 px (900 px
 on touch screens). From 641 to 839 px (641-899 on touch) it is two lines
@@ -567,7 +601,24 @@ Off, the header row and the search row are exactly as above.
 
 On a phone the row holds Board/Squads, Needs you, Filters, Activity and
 the live dot; page links live in the Filters disclosure, except Triage
-while it has new items (its signal). Then the row is "crowded": Triage and
+while it has new items (its signal).
+
+Phone: the Filters disclosure (`css/880-phone-filters.css`,
+`static/filters-foot.js`; Sprint 20). It holds navigation and filters, so
+each is as compact as a pattern the header already has: the mark and the
+page links (Inbox, Triage, Roadmap, the plugins' pages, Insights,
+Settings, Command menu, in their page order, which is the keyboard's) are
+one wrapping row of 44 px quiet links as wide as their words; a `--line`
+rule; the pickers two to a row with each label over its control (Project
+and Squad, then Sprint and Show closed); the search row with Views,
+Display and Simple view sharing its first line; and a Close filters
+button (a default button) at the foot, which closes the disclosure and
+puts focus on Filters. The mode switch is not in it on a phone: Settings >
+Board ("Mode") and the command menu have it. Measured at 390 x 844 on the
+Board with the Hello plugin and the Knowledge base: 1,064 px open before,
+674 px after (under one screen). `Esc` closes one thing at a time: an
+open Activity drawer first (it lies over the page; `feed.js` marks the key
+used), then Filters. Then the row is "crowded": Triage and
 the Filters count become corner badges on square icon buttons, gaps go to
 4 px, and Needs you shows `--icon-person` plus its count (the words are
 sized to 0, so its name is still "Needs you N"); as a last resort the row
@@ -578,8 +629,9 @@ wraps, it never overflows 390 px.
 only while it is at most 40 % of the visible screen (the visual
 viewport, which the on-screen keyboard shortens); taller, it scrolls with
 the page like any other block. That is the case on a phone with Filters
-open (the page links, the plugins' pages, the pickers, Show closed, the
-mode switch and the search row make it about 1,100 px tall), on a
+open (the page links, the plugins' pages, the pickers, Show closed and
+the search row make it about 670 px tall; it was about 1,100 px before the
+disclosure was shortened), on a
 landscape phone (844 x 390: the row and the search row are 181 px), and
 with the keyboard up. Every row of the open disclosure and the board
 under it are then reached by scrolling, and nothing under the header
@@ -646,9 +698,15 @@ count list) they are joined with ", " in plain sight instead.
 
 **Floating toolbar** (the bulk-edit selection bar). The toast's look
 (`--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`), bottom
-centre, full width less 16 px on phones above the FAB; its actions are
+centre, full width less 16 px on phones; its actions are
 quiet buttons at `--control-h` (`--accent-soft` while their menu is open),
-the confirming action is the primary button, its menus are menus.
+the confirming action is the primary button, its menus are menus. On a
+phone it is one row (`css/881-phone-selection-bar.css`): the count, then
+the actions in a row that scrolls sideways with Clear held at its end, and
+the floating Ask the PM button hides while cards are selected, so the bar
+takes its place. At 360 x 640 with three cards selected the fixed chrome
+(header and lane tabs, the bar, the button's room) went from 50 % of the
+screen (115 + 131 + 76 px) to 28 % (115 + 62 px).
 
 ## 5. Shared component files: how a new feature uses them
 

@@ -3,8 +3,8 @@
    shows (html.view-plugin), the board's own parts are hidden whatever their
    modules set: the sprint strip, the lanes and everything else in main's
    column but the plugin pages and the plugin banner, the search and filter
-   row, the header's board pickers and Needs you, the phone lane tabs and
-   the new-task button. The header keeps the project picker and the views.
+   row, the header's board pickers and Needs you, the phone lane tabs (the
+   floating Ask the PM button stays). The header keeps the project picker and the views.
    A plugin link in the header's views follows the rule for view links
    (nav-room.js, css/800-nav-room.css): hidden (nav-nofit) only where the
    row cannot make room for it; the command menu always leads there. Structural rules on the board's tokens only. */
@@ -16,8 +16,9 @@ html.view-plugin #filter-row,
 html.view-plugin #needs,
 html.view-plugin #sprint-wrap,
 html.view-plugin #squad-wrap,
-html.view-plugin #closed-wrap,
-html.view-plugin .new-task-fab { display: none !important; }
+html.view-plugin #closed-wrap { display: none !important; }
+/* The floating Ask the PM button stays: a project's work is in view
+   (view-controls.js). */
 
 .plugin-page { padding-block: var(--space-6) var(--space-12); min-width: 0; overflow-wrap: anywhere; }
 .plugin-page[hidden] { display: none; }

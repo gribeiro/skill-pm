@@ -1,0 +1,61 @@
+/* The phone's open Filters disclosure, shortened (filters-foot.js;
+   docs/design/direction.md, Header, "Phone: the Filters disclosure";
+   s20-header-and-phone). It was about 1,060 px of full-width rows at
+   390 x 844: the mark, seven page links, four pickers, the mode switch,
+   then the search row's own rows. Navigation and filters now read as two
+   groups, each as compact as the patterns already in the header:
+   - the mark and the page links (Inbox, Triage, Roadmap, Insights, the
+     plugins' pages, Settings, Command menu) are one wrapping row of 44 px
+     quiet links, as wide as their words, under the header row;
+   - a --line rule, then the pickers two to a row, each with its label over
+     its control (Project and Squad, then Sprint and Show closed), so a long
+     name keeps the cell's whole width before its ellipsis;
+   - the mode switch is not in it: Settings > Board ("Mode") and the command
+     menu have it, as with a mouse below 1280 px;
+   - the search row's Views, Display and Simple view buttons share one row;
+   - a Close filters button at the foot, so the disclosure closes where the
+     reading ends (it scrolls with the page while open: header-pin.js).
+   Two zero-height flex items (the row's ::before and ::after, the latter
+   drawing the --line rule) end the header row's line and the links' line,
+   so nothing joins a line it does not belong to. Tokens only. */
+/* contrast: fg on bg text: the page links */
+/* contrast: fg on card text: the Close filters button (a default button) */
+/* contrast: muted on bg text: the pickers' labels */
+@media (max-width: 640px) {
+  header.top.filters-open .bar::before,
+  header.top.filters-open .bar::after { content: ""; flex: 0 0 100%; height: 0; }
+  header.top.filters-open .bar::before { order: 1; }
+  /* The rule between navigation and filters. */
+  header.top.filters-open .bar::after { order: 8; height: var(--border-width); margin-block: var(--space-1); background: var(--line); }
+
+  /* Navigation: the mark and the page links, one wrapping row, in their
+     order in the page (so the keyboard meets them as they are drawn). */
+  header.top.filters-open .bar > :is(h1, #inbox-open, .triage-open, .settings-open, .cmdk-open, #insights-open, #roadmap-open, .plugin-nav-row) {
+    order: 2; flex: 0 0 auto; gap: var(--space-2); padding-inline: var(--space-2); white-space: nowrap;
+  }
+  header.top.filters-open h1 a { padding-inline: 0; }
+
+  /* Filters: the pickers two to a row, the label over the control. */
+  header.top.filters-open .bar > label.filter:not(.closed-filter) {
+    flex: 1 1 calc(50% - var(--space-2)); min-width: 0; flex-direction: column; align-items: stretch;
+    justify-content: flex-start; gap: var(--space-1); font-size: var(--text-sm); color: var(--muted);
+  }
+  header.top.filters-open .bar > label.filter:not(.closed-filter) .filter-name { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  header.top.filters-open .bar > label.filter:not(.closed-filter) :is(select, .combo) { max-width: none; width: 100%; color: var(--fg); }
+  header.top.filters-open .bar > label.filter[for="project"] { margin-top: 0; padding-top: 0; border-top: 0; }
+  header.top.filters-open .bar > label.closed-filter { flex: 1 1 calc(50% - var(--space-2)); align-self: flex-end; justify-content: flex-start; gap: var(--space-2); }
+  header.top.filters-open .theme-switch { display: none; }
+
+  /* The search row: Views, Display and Simple view share one row. */
+  header.top.filters-open .filter-row > :is(.views-ctl, .display-btn, .simple-toggle) { order: -2; flex: 1 1 0; min-width: 0; margin: 0; }
+  header.top.filters-open .filter-row > .display-btn { justify-content: center; }
+  header.top.filters-open .filter-row > .simple-toggle { justify-content: center; }
+
+  /* The foot: Close filters. */
+  header.top .filters-foot { display: none; }
+  header.top.filters-open .filters-foot { display: flex; justify-content: flex-end; padding-block: 0 var(--space-3); }
+  .filters-close { min-height: 44px; padding-inline: var(--space-4); }
+}
+@media (min-width: 641px) {
+  header.top .filters-foot { display: none; }
+}

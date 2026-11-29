@@ -108,6 +108,28 @@ REACH = """(() => {
 })()"""
 
 
+# With cards selected: the bar's height, whether the floating button shows,
+# the share of the screen the fixed chrome (header, lane tabs, bar) takes,
+# and the bar's buttons that cannot be scrolled to and tapped.
+SELECTED = """(() => {
+  const bar = document.getElementById('bulk-bar'), br = bar.getBoundingClientRect();
+  const fab = document.getElementById('new-task-fab');
+  const top = Math.max(...[...document.querySelectorAll('header.top, .lane-bar')]
+    .filter(n => n.getClientRects().length).map(n => n.getBoundingClientRect().bottom));
+  const unreached = [];
+  for (const n of bar.querySelectorAll('.bulk-actions button')) {
+    if (!n.getClientRects().length) continue;
+    n.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    const r = n.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!at || !(at === n || n.contains(at))) unreached.push(n.textContent);
+  }
+  const d = document.documentElement;
+  return {bar: Math.round(br.height), fab: !!fab.getClientRects().length, unreached: unreached,
+          share: Math.round(100 * (top + innerHeight - br.top) / innerHeight) / 100,
+          overflowX: d.scrollWidth > d.clientWidth};
+})()"""
+
+
 class Browser(_Browser):
     """A phone or tablet: mobile viewport and touch."""
 
@@ -203,6 +225,25 @@ class TestHeaderPinStatic(unittest.TestCase):
         self.assertIn('e.key !== "Escape"', js)
         self.assertIn("toggle.focus()", js)
 
+    def test_escape_one_thing_at_a_time(self):
+        # The open Activity drawer takes the first Escape and says so, so
+        # header-pin.js leaves an open Filters disclosure for the next one.
+        feed = read("feed.js")
+        self.assertIn('if (e.key !== "Escape" || e.defaultPrevented || !aside.classList.contains("open")) return;', feed)
+        self.assertIn("e.preventDefault(); // one Escape, one thing", feed)
+        self.assertIn("e.defaultPrevented", read("header-pin.js"))
+        self.assertLess(board_files.features()["feed"][1], board_files.features()["header-pin"][1])
+
+    def test_short_disclosure_rules(self):
+        self.assertIn("/css/880-phone-filters.css", board_files.board_assets.stylesheets())
+        self.assertIn("/css/881-phone-selection-bar.css", board_files.board_assets.stylesheets())
+        self.assertIn("filters-foot", board_files.features())
+        css = read("css/880-phone-filters.css")
+        # The mode switch is in Settings > Board on a phone, not in Filters.
+        self.assertIn("header.top.filters-open .theme-switch { display: none; }", css)
+        self.assertIn('segmented("Mode", "set-mode"', read("settings-board.js"))
+        self.assertIn("body.bulk-on .new-task-fab { display: none; }", read("css/881-phone-selection-bar.css"))
+
     def test_direction_states_the_rule(self):
         doc = read_doc("docs/design/direction.md")
         self.assertIn("40 % of the visible screen", doc)
@@ -262,6 +303,80 @@ class TestHeaderPinInChrome(unittest.TestCase):
         b.js("document.getElementById('needs').focus(), 1")
         b.key("Escape")
         self.assertEqual(b.js("document.activeElement.id"), "needs")
+
+    def test_open_filters_is_about_one_screen(self):
+        # It was about 1,060 px at 390 x 844 (the mark, seven page links in
+        # rows, the pickers in rows, the mode switch, the search row's rows).
+        b = self.b
+        for scheme in ("light", "dark"):
+            m = enter(b, SIZES[1], "open", scheme)
+            self.assertTrue(m["open"])
+            self.assertLessEqual(m["h"], m["vh"], "390x844 %s: open Filters %d px, the screen %d px"
+                                 % (scheme, m["h"], m["vh"]))
+            out = os.environ.get("PM_SHOTS_DIR")
+            if out:
+                shot(b, os.path.join(out, "phone-filters-open-%s.png" % scheme))
+            # The page links share rows; the pickers go two to a row.
+            rows = b.js("new Set([...document.querySelectorAll('header.top .bar > :is(#inbox-open, .triage-open,"
+                        " .settings-open, .cmdk-open, #roadmap-open, #insights-open, .plugin-nav-row)')]"
+                        ".filter(n => n.getClientRects().length).map(n => Math.round(n.getBoundingClientRect().top))).size")
+            self.assertLessEqual(rows, 3, "390x844: the page links in at most three rows")
+            tops = b.js("[...document.querySelectorAll('header.top .bar > label.filter:not(.closed-filter)')]"
+                        ".filter(n => n.getClientRects().length).map(n => Math.round(n.getBoundingClientRect().top))")
+            self.assertEqual(tops[0], tops[1], "390x844: Project and Squad share a row")
+
+    def test_close_at_the_foot(self):
+        b = self.b
+        for size in (SIZES[0], SIZES[1]):
+            enter(b, size, "open")
+            b.tap("#filters-close")
+            self.assertEqual(b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')"), "false",
+                             "%dx%d: Close filters closes" % size[:2])
+            self.assertEqual(b.js("document.activeElement.id"), "filters-toggle")
+            r = b.js("(() => { const r = document.getElementById('filters-toggle').getBoundingClientRect();"
+                     " return r.top >= 0 && r.bottom <= innerHeight; })()")
+            self.assertTrue(r, "%dx%d: Filters is on screen after closing at the foot" % size[:2])
+            self.assertFalse(b.js("!!document.getElementById('filters-close').getClientRects().length"))
+
+    def test_escape_closes_the_drawer_before_filters(self):
+        b = self.b
+        enter(b, SIZES[1], "open")
+        b.js("document.getElementById('activity-toggle').click(), 1")
+        b.wait("document.getElementById('activity').classList.contains('open')")
+        b.key("Escape")
+        time.sleep(0.2)
+        self.assertFalse(b.js("document.getElementById('activity').classList.contains('open')"))
+        self.assertEqual(b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')"), "true",
+                         "the first Escape closes only the Activity drawer")
+        b.js("document.getElementById('filters-toggle').focus(), 1")
+        b.key("Escape")
+        time.sleep(0.2)
+        self.assertEqual(b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')"), "false")
+
+    def test_selection_bar_is_one_row(self):
+        # With cards selected at 360 x 640 the header (115), the bar (131)
+        # and the floating button's room (76) covered half the screen.
+        b = self.b
+        for scheme in ("light", "dark"):
+            enter(b, SIZES[0], "closed", scheme)
+            b.js("""(async () => { const be = await import('/bulk-edit.js'); be.clearSelection(true);
+              [...document.querySelectorAll('#board .card')].slice(0, 3).forEach(n => be.toggleCard(n.dataset.id)); })()""")
+            b.wait("!document.getElementById('bulk-bar').hidden")
+            time.sleep(0.3)
+            g = b.js(SELECTED)
+            self.assertFalse(g["fab"], "360x640: the floating button hides while cards are selected")
+            self.assertLessEqual(g["bar"], 60, "360x640 %s: the selection bar is one row (%r)" % (scheme, g))
+            self.assertLessEqual(g["share"], 0.3, "360x640 %s: fixed chrome %r" % (scheme, g))
+            self.assertFalse(g["overflowX"])
+            # Every action can be scrolled to and is under its own centre; Clear stays in sight.
+            self.assertEqual(g["unreached"], [], "360x640 %s" % scheme)
+            out = os.environ.get("PM_SHOTS_DIR")
+            if out:
+                shot(b, os.path.join(out, "phone-selected-360-%s.png" % scheme))
+            b.js("import('/bulk-edit.js').then(be => be.clearSelection(true)), 1")
+            b.wait("document.getElementById('bulk-bar').hidden")
+            self.assertTrue(b.js("!!document.getElementById('new-task-fab').getClientRects().length"),
+                            "the floating button is back once the selection is cleared")
 
     def test_simple_view_reached_by_a_tap(self):
         # The QA case: at 390 px, open Filters and tap Simple view.
