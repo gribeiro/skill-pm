@@ -1975,7 +1975,8 @@ def _merge_into_base(ctx, args, t):
     from pmtool import merge_train
     r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
                             message="Merge %s: %s" % (branch, t["title"]),
-                            test_in_checkout=merge_train.test_in_checkout(ctx))
+                            test_in_checkout=merge_train.test_in_checkout(ctx),
+                            regenerate_cmd=merge_train.regenerate_cmd(ctx))
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (base, short))
@@ -1994,12 +1995,17 @@ def _merge_into_base(ctx, args, t):
             "worktree_removed": r["worktree_removed"],
             "branch_deleted": r["branch_deleted"],
             "warnings": r["warnings"], "push": push}
+    if r["regenerated"]:     # only with the pref merge.regenerate
+        data["regenerated"] = r["regenerated"]
     if tests is None:
         ttext = "tests skipped" if args.no_tests else "no test_cmd"
     else:
         ttext = "tests passed (%ss)" % tests["seconds"]
     lines = ["merged %s into %s (%s), %s; %s done"
              % (branch, base, short, ttext, t["slug"])]
+    note = gitops.regenerate_note(r["regenerated"])
+    if note:
+        lines.append(note)
     if r["worktree_removed"]:
         lines.append("removed worktree %s" % r["worktree"])
     if push and push["pushed"]:

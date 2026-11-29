@@ -187,7 +187,8 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
     r = gitops.merge_branch(root, base, sbranch, test_cmd=test_cmd,
                             keep_branch=True,
                             message="Merge %s into %s" % (sbranch, base),
-                            test_in_checkout=merge_train.test_in_checkout(ctx))
+                            test_in_checkout=merge_train.test_in_checkout(ctx),
+                            regenerate_cmd=merge_train.regenerate_cmd(ctx))
     tests = _tests_brief(r["tests"])
     review = {"commits": rv["commits"], "files": len(rv["files"]),
               "log": rv["log"]}
@@ -206,6 +207,8 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
             "head_before": r["head_before"], "tests": tests,
             "review": review, "branch_kept": True,
             "warnings": r["warnings"], "push": push, "released": released}
+    if r["regenerated"]:     # only with the pref merge.regenerate
+        data["regenerated"] = r["regenerated"]
     if tests is None:
         ttext = "tests skipped" if args.no_tests else "no test_cmd"
     else:
@@ -213,6 +216,9 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
     lines = ["integrated %s into %s (%s): %d commit(s), %d file(s), %s; "
              "%s kept" % (sbranch, base, r["merge_sha"][:7], rv["commits"],
                           len(rv["files"]), ttext, sbranch)]
+    note = gitops.regenerate_note(r["regenerated"])
+    if note:
+        lines.append(note)
     if push and push["pushed"]:
         lines.append("pushed %s to %s" % (base, push["remote"]))
     lines += rlines

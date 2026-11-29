@@ -176,6 +176,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 ### The SkillPM home
 
+<!-- generated: the-skillpm-home.commands from reference/ by scripts/reference.py, e07a7d9e -->
 | command | does |
 |---|---|
 | `pm home migrate [--dry-run] [--to PATH] [--no-backups] [--rollback]` | move the data from `~/.servicepm` (or `~/.claude/pm`) to `~/.skillpm` (or `PATH`), checking first; `--dry-run` prints the plan (copied, linked, rewritten, left, how to undo) and every check (exit 1 if one fails); run again to resume; `--rollback` undoes it |
@@ -189,6 +190,7 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 Several AI hosts (Claude Code, Codex, Antigravity) can work on one project; one host session is its PM. The user picks the preferred host per project (Settings > Project > Preferred PM, or `pm pm set --preferred`); while that host isn't connected, the first connected host to claim the role gets it, and gives it back when the preferred one claims. No service runs: each `pm` command a host session runs records a heartbeat (at most once a minute, never an event, never a failure), and a session is "connected" while it ran one in the last 10 minutes. A session is its host's id (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`); Claude Code sub-agents share their parent's, while a Codex or Antigravity subagent has its own and names its parent with `PM_PARENT_SESSION=<host>:<id>`, which makes it a sub-agent of that session: listed under it, keeping it fresh, allowed what a worker is ([Using with Codex](#using-with-codex)). Nothing is recorded or refused for you at a terminal, nor for the squad leads, `pm worker` runs and request assistant pm starts (`PM_AGENT`), and nothing at all for a test or temp database (`PM_HOSTS=1` turns it on there; on the real database it is always on and `PM_HOSTS=0` is ignored). The preferred host takes the role from a fallback PM, whose next `pm` command says so; a PM keeps it until someone claims after it ran no pm command for 60 minutes (or its process ended). Design, the who-may-run-what table and the measurements: [`docs/hosts.md`](docs/hosts.md).
 
+<!-- generated: hosts-and-the-pm-role.commands from reference/ by scripts/reference.py, 8c9a64a6 -->
 | command | does |
 |---|---|
 | `pm host list [--all]` | host sessions that ran pm in this project in the connected window (`--all`: also older ones, kept 24 h), the PM marked |
@@ -203,6 +205,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, b78d3f36 -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -231,6 +234,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm status [--sprint NAME\|all] [--all] [--squads] [--archived]` | standup summary by column (archived done tasks left out and counted unless `--archived`) |
 | `pm log [--task SLUG] [--limit N]` | recent events (every write is logged; default 20) |
 
+<!-- generated: project-and-tasks.notes from reference/ by scripts/reference.py, 8c321ee8 -->
 - `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...` (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
 - Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME`, `--sprint NAME` `--request N` (filed for request N: its `task_add` event records `source: "request:<N>"`, as for the tasks a request's assistant files) and `--roadmap ID` (filed for approved roadmap goal ID, into its sprint: `source: "roadmap:<ID>"`; refused for a goal that isn't approved, into another sprint than a planned goal's, or by an agent that isn't the PM; `pm task show --json` has `roadmap_item: {id, title, state, sprint}`) and `--insight ID` (filed from Insights finding ID, as `pm insights --json` gives it: its `task_add` event records `insight: "<ID>"` beside its usual source, and the finding's `followup` then shows the task), or `--insight-run RUN --insight KEY` (filed from the analyst's insight KEY of run RUN, by you or the PM: its `task_add` event records `insight_run`, `insight_key` and `insight_id`, and the insight records it as acted in the same transaction: "Filed as SLUG", or "The PM filed SLUG from this"); new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
 - `pm task move` takes `--owner` and `--branch`. `--note TEXT` sets the notes and logs a `note` event; `--append-note TEXT` adds TEXT on a new line instead.
@@ -266,6 +270,7 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 
 ### Sprints
 
+<!-- generated: sprints.commands from reference/ by scripts/reference.py, 5e7afd33 -->
 | command | does |
 |---|---|
 | `pm sprint add NAME [--goal G] [--milestone M]` | add a planned sprint (in milestone `M`) |
@@ -286,6 +291,7 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 
 A milestone (the idea of Linear's project milestones) names a goal that takes several sprints, so "where are we on X" has one answer. A sprint belongs to at most one.
 
+<!-- generated: milestones.commands from reference/ by scripts/reference.py, 8c30289d -->
 | command | does |
 |---|---|
 | `pm milestone add NAME [--goal G] [--target YYYY-MM-DD]` | add an open milestone |
@@ -303,6 +309,7 @@ Progress counts the tasks in the milestone's sprints as `pm stats` does (a task 
 
 `pm kb` is the project's knowledge base: shared knowledge for agents, readable by the user. A **problem** entry is something that keeps coming back, with its diagnosis and the ordered record of every attempt to fix it (the change, why, what it should do, what it did, who did it where), failed attempts included; a **page** is a plain wiki page (how the project works, a convention). It is the built-in plugin `kb`, on by default: `pm plugin disable kb --this-project` turns it off for one project (its entries are kept), and then every `pm kb` command fails with "the knowledge base is off: ..." (exit 2), as it does under `--no-plugins`. How to write good entries, how briefs use them, masking and what it is not are in the guide, [`docs/kb/guide.md`](docs/kb/guide.md); the design, and the paper it follows, are in [`docs/kb/design.md`](docs/kb/design.md).
 
+<!-- generated: knowledge-base.commands from reference/ by scripts/reference.py, 49cb9909 -->
 | command | does |
 |---|---|
 | `pm kb add SLUG TITLE [--kind problem\|page] [--summary S] [--body B] [--tag T]... [--link TASK]...` | add an entry; `--summary` is a problem's diagnosis, `--body` a page's text |
@@ -320,6 +327,7 @@ Progress counts the tasks in the milestone's sprints as `pm stats` does (a task 
 | `pm kb show ENTRY [--history]` | an entry with every attempt and outcome, as Markdown; `--history` adds every add, edit, link and removal |
 | `pm kb spike SLUG\|--all [--from FILE] [--decision D] [--entry E] [--replace] [--dry-run] [--force]` | save a finished spike's write-up as its knowledge base page, by hand or as a backfill (`pm merge` and `pm task move SLUG done` do it themselves); SLUG must be a finished spike; exit 1 with a `warning:` line when a spike has no page, 2 when the page is another task's (`--replace`: overwrite it) |
 
+<!-- generated: knowledge-base.notes from reference/ by scripts/reference.py, 5fdf6a42 -->
 - **Claimed and observed.** Every outcome says who saw it: **claimed** (recorded by the author of the change or by whoever merged it, from its own tests) or **observed** (seen afterwards by someone else: QA, you, a later task or run). It is derived from who wrote it and where, for old outcomes too (nothing is stored or rewritten): with its attempt in one command, by the change's own worker, or by the PM or a lead in the change's task: claimed; by `qa` or you, naming another task than the attempt's (`--observed-by`), or a correction by an author new to the attempt that isn't from the change's own task: observed ([`docs/kb/design.md`](docs/kb/design.md) section 7, "Claimed and observed", has the rule in order). A claimed status never reads plain: `worked (claimed, not yet observed)`, `worked (claimed)` on the outcome line, "2 worked (1 claimed)" in lists. A claimed failure is labelled but doesn't wait on anyone (not in `--claimed` or the counts). `pm kb confirm` records an observation; the board's Confirm and Refute are yours.
 - **Append-only.** Nothing changes an attempt's change, rationale, prediction or files once written, and an outcome is recorded once; `pm kb outcome ... --correct` adds a new outcome that names the one it corrects, and both are shown. Agents add and edit entries without approval; removing, restoring and purging are yours (an agent gets "removing an entry is the user's action").
 - **Provenance**, on every attempt, outcome and change: `writer` (`user` or `agent`, decided as for all `pm` writes), `author` (`--author`: `pm`, `worker`, `lead`, `assistant`, `qa`, `agent`; `you` for the user only; `pm`, `lead` and `qa` only for who is in that role: you, the host session holding the PM role, a squad lead as `lead`, the QA task's run as `qa`; refused for a `pm worker` run, the request assistant and a host's sub-agent, "--author pm means the PM recorded it, and ...", exit 2; on a temp database without `PM_HOSTS=1` every host session counts as the PM: [`docs/kb/design.md`](docs/kb/design.md) section 7, "Who may write as a reviewer"), `host` (`terminal`, `claude-code`, `codex`, `antigravity`, `pm-agent`, `script`, from the environment; `board` for what you write on the board; `import` for rows `pm kb import` copied from a file), `task`, `run` and `model` (`--task`, `--run`, `--model`, defaulting to `PM_WORKER_TASK`, `PM_WORKER_RUN`, `PM_WORKER_MODEL` in a worker run; the task and run must exist) and `commit` (`--commit SHA\|REF`). Every writing command takes these options.
@@ -336,6 +344,7 @@ Progress counts the tasks in the milestone's sprints as `pm stats` does (a task 
 
 ### QA
 
+<!-- generated: qa.commands from reference/ by scripts/reference.py, 973d4c2d -->
 | command | does |
 |---|---|
 | `pm qa checklist` | print the built-in QA checklist template (to copy to `docs/qa/checklist.md`) |
@@ -347,6 +356,7 @@ Progress counts the tasks in the milestone's sprints as `pm stats` does (a task 
 
 Problems a worker (or the PM, or QA) finds outside its task's scope go to a triage queue instead of straight into the backlog (`pmtool/triage.py`, table `triage`). The PM triages when idle or at sprint planning, and you can triage on the board's [Triage page](#triage-page).
 
+<!-- generated: triage.commands from reference/ by scripts/reference.py, 812f365a -->
 | command | does |
 |---|---|
 | `pm triage add TITLE --detail D [--from SLUG] [--label L ...] [--priority P] [--source worker\|pm\|qa]` | file a finding (`--from`: the task it was found during; `--priority`: a suggestion; source `pm` by default) |
@@ -358,6 +368,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm triage snooze ID --until TIME` | hide it until a time, or until the next sprint starts |
 | `pm triage reopen ID` | put a declined, duplicate or snoozed item back to `new` |
 
+<!-- generated: triage.notes from reference/ by scripts/reference.py, 724c1b92 -->
 - Accepting makes the task with the item's title and detail, priority the suggested one (else `P2`), no sprint unless `--sprint` (the PM plans it), the item's labels plus `triaged` (and any `--label`), owner `pm`, and the note "From triage #N (found during SLUG)"; the item keeps the task as `task`. `--parent` makes it a sub-task.
 - Marking a duplicate adds the item's detail to the task as a comment while the task is open, so nothing is lost.
 - Flaky tests file themselves: `pm merge` and `pm squad integrate` add an item `Flaky test: <id>` (labels `flaky`, `test`) for each `FLAKY:` line of a passing test run, once; a repeat bumps its "Seen N times" line (event `triage_seen`). See [`pm merge`](#git-review-test-merge-recover-gc).
@@ -366,6 +377,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Runs and stats
 
+<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, d6969c35 -->
 | command | does |
 |---|---|
 | `pm insights [--window sprint\|N\|all] [--all]` | findings to act on, one sentence each: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints; at most 5 per question, `--all`: every one; `--json`: as `GET /api/insights/findings`) |
@@ -394,6 +406,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm stats --burnup [--sprint NAME]` | a sprint's burn-up series: scope, started and completed over time |
 | `pm stats --by label\|priority\|model\|squad\|template [--sprint NAME\|--last N]` | closed sprints' tasks split by a grouping: median cycle time, rework, first pass, run outcomes (`--json`: the board's Insights numbers) |
 
+<!-- generated: runs-and-stats.notes from reference/ by scripts/reference.py, e2e3b410 -->
 - Runs are stored as `run_start` and `run_finish` events, numbered per task from 1. A task has at most one open run: `pm run start` refuses while one is open unless `--force`, which first closes it as `abandoned`; the check and the start are one write transaction, so of two `pm run start` at once on a task one starts the run and the other is refused. `pm merge` closes the open run as `ok`.
 - **Transcripts.** A run can record its agent's transcript: a Claude Code session JSONL (the Agent tool's `output_file`, a symlink into `~/.claude/projects/`, is stored resolved, so it outlives the temp folder), an Antigravity session JSONL (`~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`), a `claude -p --output-format stream-json` log (squad leads, `pm worker launch`), or a plain-text log (`pm worker launch` with the `codex` and `command` runners). Lines that aren't a known JSON shape (plain text, a banner before stream-json) show as output blocks: consecutive lines grouped, split on a blank line, every 100 lines or 4,000 characters, and while the file is being written when it pauses for 3 s; terminal colour codes are stripped and secrets masked like everything else. When the run's exit record exists (`exit.json` next to a worker's `transcript.log`, `<log>-<n>.exit.json` for the request assistant and squad leads) it is the last item: "Exited with status 0 after 4m 12s", "Killed by SIGTERM" or the error. It is a `run_transcript` event, so no migration. `pm run finish` (and `pm merge`, when it closes a run) copies it, compacted, to `<db dir>/transcripts/<project>/<slug>-run<N>.jsonl`: secrets masked, long tool output cut, at most 2 MB (the oldest items dropped, with a marker). pm reads a transcript only inside the DB folder, `~/.claude/projects`, `~/.gemini/antigravity*/brain` (and `$ANTIGRAVITY_APP_DATA_DIR/brain`), the squad logs folder and the system temp folders (plus `PM_TRANSCRIPT_ROOTS`), after resolving symlinks, and masks API keys, tokens (JWTs too), `Authorization` headers, `.env`-style secrets, private key blocks and the models' keys before showing it, before anything is cut: a key block or token that crosses an output block, a page, a live read or the cut of a long item is masked whole on both sides. `pm worker logs` and `pm squad logs` mask the same way.
 - `pm insights` ([docs/insights.md](docs/insights.md), `pmtool/findings.py`) gives findings, not statistics, under three questions, each question shown only when it has something to say. What keeps going wrong: QA bugs (tasks labelled `qa` and `bug`) grouped by area (their other labels, else their parent task, else the tasks they are related to) when an area has 2 or more; knowledge base problems that came back (the latest attempt failed or only partly worked, an attempt failed, or 3 or more attempts); tests that flaked more than once (triage items and tasks titled "Flaky test: ...", with their "Seen N times" lines), also when one flaked again after its task was done; tasks that needed 3 or more worker runs, with the last verdict; a sprint whose share of reworked tasks stands out. Where the work gets stuck: open tasks in progress, in review or blocked for far longer than usual, grouped by who they wait on (you, a squad, the PM); requests waiting on the PM for longer than its earlier replies took; squad leads that stopped before their work was done (ended early, a cap, an error) twice or more, or once with tasks still in progress and no lead running. What it cost: a sprint's worker-run time or money (squad leads and the request assistant), or a squad's, that stands out against the earlier sprints. "Stands out" is above the upper Tukey fence of the project's own earlier values (on a log scale for time and money, and at least twice the usual); with fewer than 5 earlier values nothing is compared and a `notes` line says so. Each finding is `{id, kind, question, sentence, claim, detail, severity, rank, score, evidence: {tasks, kb, triage, requests, squads, sprints, counts, trail}, action, followup}`, where `sentence` is `claim; detail.`, `evidence.tasks` is most relevant first, `trail` is the evidence in order for the page's small drawing (attempts, flakes and the fix, bugs open and fixed, worker runs, lead stops, now against usual), `action` is `{kind: file_task, title, detail, labels, priority}` or `{kind: ask_pm, question}` and `followup` is what was done about it (a task filed with `pm task add --insight ID`, or a request with `pm request add --insight ID`, and the PM's reply; `pm insights` prints it as `filed: SLUG, backlog` or `asked: request #N, ...`); at most 5 per question, with `more: {question: n}` counting what the cap left out (`pm insights --all`, `?all=1`: every finding in the same order and shapes, for the analyst); `notes` are `{question, text}`. It reads a fixed number of statements whatever the project's size.
@@ -407,6 +420,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, 415aba50 -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
@@ -433,6 +447,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 - It refuses if the checkout is dirty, not on the base, or the merge would conflict.
 - It also refuses a task you're holding (owner `you`, `backlog`, `blocked`) or one already done, unless `--force`; other checks still apply. It closes the task's open worker run as `ok`.
 - `--into squad/NAME` merges into a squad's integration branch instead (see [Integration branches](#integration-branches)).
+- **Generated files.** With the project pref `merge.regenerate` set to a shell command (this repo: `pm prefs set merge.regenerate "python3 scripts/reference.py --write"`), every merge onto a branch (single, batch, `pm squad integrate`) runs it in the merged tree right after the merge commit, before the tests, and folds the tracked files it changes into that commit: a file generated from others (README_AGENTS.md from `reference/`) stays current on the base while feature branches leave it alone. A failing command is a warning and the merge stays as git made it; with the pref set, `--json` has `regenerated` (`{cmd, returncode, files}`, a list for a batch).
 - **Flaky tests.** A `test_cmd` can report a test that failed, then passed on a retry, with a line of its own: `FLAKY: <test id> :: <one-line error>` (`scripts/run_tests.py --retry-failed` prints one per test; see `pmtool/flaky.py`). After a passing run, single merges, batches, `--into` and `pm squad integrate` return them as `flaky: [{test, error}]` (with `flaky_triage`: what was filed) and print `warning: flaky test <id> ...` each, and file each in triage (source `pm`, labels `flaky` and `test`, title `Flaky test: <id>`, the error and the merge in the detail). If a new or snoozed item, or an open task, already has that title, its "Seen N times, last at <time>" line is bumped instead (in the item's detail, or in a `pm` comment on the task). `--no-triage` only shows them. A triage problem is a warning, never a failed merge.
 
 **Batches** (`pm merge a b c`, or `pm merge --ready`) land several branches with one test run instead of one each.
@@ -460,6 +475,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Board server
 
+<!-- generated: board-server.commands from reference/ by scripts/reference.py, 2944dd8b -->
 | command | does |
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
@@ -467,12 +483,14 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 
+<!-- generated: board-server.notes from reference/ by scripts/reference.py, 6e5c7539 -->
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.
 - `--ensure` reuses the recorded server, else starts one, trying the next 20 ports if `--port` is taken. It restarts a server that runs older code than the checkout (one it can identify as a `pm serve` for the same DB); its output then has `restarted` and `reason`. The server is recorded in `serve.json` in the state directory (`$PM_HOME`, else the database's directory).
 - The server `--ensure` starts restarts itself (`pmtool/serve_handover.py`): every 5 seconds it compares the code on disk with its own, and when they differ and the checkout is settled it starts a successor on the same listening socket with the same write token, waits until the successor has imported the new code and says it is ready, then stops accepting, finishes its requests and exits. Settled means: no `pm merge` working in the checkout (`pm merge` holds `<git dir>/pm-checkout-busy.lock`, `pmtool/checkout_lock.py`, until the merge is final, tests in the checkout and a rollback included), no git merge, rebase, cherry-pick or revert half done, the index not locked, the same new code on two checks at least 3 seconds apart, and no board write in flight. A successor that fails is killed and the old server keeps serving; it tries again when the code changes. A `pm serve` in a terminal never restarts itself. `serve.json` and the `serve-running/` records follow the successor; at every instant one of them holds a record.
 
 ### Preferences
 
+<!-- generated: preferences.commands from reference/ by scripts/reference.py, 1b1ad887 -->
 | command | does |
 |---|---|
 | `pm prefs get [KEY] [--global] [--all]` | the project's prefs merged over the global ones, with where each comes from (`--global`: global only); pm's internal keys (`launch.*`) only with `--all` or by name |
@@ -480,11 +498,13 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm prefs set KEY VALUE [--global]` | set a project pref (`--global`: a global one); VALUE is JSON (`true`, `3`, `"x"`, `[1]`), other text is a string; `board.theme-name` takes only a listed theme's id or `default` |
 | `pm prefs unset KEY [--global]` | delete a pref |
 
+<!-- generated: preferences.notes from reference/ by scripts/reference.py, 499988b9 -->
 - Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a stuck one is cleared by the user with `pm prefs unset KEY`). `plugins.*` is refused for everyone ([Plugins](#plugins)).
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 
 ### Inbox
 
+<!-- generated: inbox.commands from reference/ by scripts/reference.py, cfcf34e3 -->
 | command | does |
 |---|---|
 | `pm inbox [--unread] [--snoozed] [--tasks] [--limit N]` | the board's Inbox: "Waiting on you", "Failures and QA bugs", "Results" (a roll-up per sprint; `--tasks` lists its merges), then a summary line; marks nothing read |
@@ -492,9 +512,11 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm inbox seen` | record that you looked (items after it are marked New on the board); nothing becomes read |
 | `pm inbox snooze KEY --until TIME\|--until-change\|--clear` | hide an item until a UTC time (or `1h`, `30m`, `2d`), until its task gets a new event, or show it again |
 
+<!-- generated: inbox.notes from reference/ by scripts/reference.py, 19831217 -->
 - Items are computed from the event log of the last 30 days (`pmtool/inbox_feed.py`, the same function as `GET /api/inbox`), in three sections, newest first in each; a section with nothing in it is left out. **Waiting on you**: one item per task that needs you now (ready for your review, blocked, sent to you; key `task:<slug>`), with why and since when, gone by itself once the task no longer needs you; the assistant's questions or failure on a request you haven't answered (`request:<id>`); auto-push paused (`push`). These can't be marked read away, only snoozed. **Failures and QA bugs**, until resolved: a failed or abandoned run (until a later run went fine or the task merged), a QA bug (until it is done), a plugin refusal (until the merge or run went through), a squad lead that needs a resume (`squad:<name>`, until it is resumed), a failed push (until a push succeeds). **Results**: one roll-up per sprint of merged tasks (`sprint:<name>:merged`, whitespace as `_`; `nosprint:merged`), naming merges whose tests failed or that had warnings and the sprint's close; read again unread when a newer merge joins it ("2 new"); closed sprints beyond the last two share one "Earlier sprints" row (`sprints:earlier:merged`, never unread); QA reports, and the PM's answers to your requests. Everything else (comments from the PM or workers, tasks sent back after review, sprints started, renames, problems resolved, tasks with routine updates) is one summary line with counts for the last 7 days. What you did on the board (events with source `local-board`), your own comments and requests are not items. An item is unread until you read it, and again when a newer event joins it; read and snooze state is stored in the database (`inbox_state`), so every browser and the CLI agree; a merged task read under its old `task:<slug>` key stays read in its roll-up.
 ### Saved views
 
+<!-- generated: saved-views.commands from reference/ by scripts/reference.py, b36ca341 -->
 | command | does |
 |---|---|
 | `pm view list` | the project's saved views in the board's order, each with its filters (`*`: a favourite) |
@@ -502,10 +524,12 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm view add NAME --definition JSON` | save a view from a script, e.g. `'{"owner": ["you"], "pri": ["P0"]}'` (keys: `views.VIEW_KEYS` in `pmtool/views.py`) |
 | `pm view delete NAME` | delete a saved view (and its favourite) |
 
+<!-- generated: saved-views.notes from reference/ by scripts/reference.py, 522f2a86 -->
 - Views are saved on the board (see [What it shows](#what-it-shows)) and stored in the `views` table; the built-in views (All tasks, Needs me, Running now, Recently done) are part of the board, not stored, and their names can't be used.
 
 ### Requests (Ask the PM)
 
+<!-- generated: requests-ask-the-pm.commands from reference/ by scripts/reference.py, 2732df02 -->
 | command | does |
 |---|---|
 | `pm request ack ID [TEXT]` | acknowledge a request: a short reply (default "The PM has seen this and is on it."), so it stops waiting on the PM |
@@ -518,6 +542,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm request ask ID --file F\|--data JSON` | assistant only: up to 3 multiple-choice questions for the user (`--file -` reads stdin) |
 | `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions, or a `goal` (`{title, outcome, outline, constraints}`) for the PM to plan as a sprint |
 
+<!-- generated: requests-ask-the-pm.notes from reference/ by scripts/reference.py, a58c82e7 -->
 - The assistant (`pmtool/assistant.py`, prompt in `pmtool/templates/assistant_prompt.md`) is a headless `claude -p` session started like a squad lead (detached, stream-json log, pid, `--resume`), with Bash limited to `pm *` plus Read, Glob and Grep, the project's repository as its working directory when the board knows it, and the same `PM_DB`. It reads the request and the board, then asks the user multiple-choice questions (at most 2 rounds) or files backlog tasks labelled `from-user` and/or records an instruction for the PM. Its JSON is validated (`pm request ask`/`result` print what's wrong, so it can fix it); a run that ends without writing anything is reminded once, then marked failed.
 - No cost cap by default and `--max-turns 40`; project prefs change that: `pm prefs set assistant.budget_usd 0.5`, `assistant.max_turns`, `assistant.model`, and `assistant.enabled false` to store requests without the assistant. Logs and run state are in `requests/<project>/` in the state directory (`$PM_HOME`, else the database's directory); each run's `claude` runs under `pmtool/worker_wrap.py`, which writes its exit status, signal and end time to `<id>-<session>-<n>.exit.json` there, so a failure's details always start with the exit status (`exit status 3`, `killed by signal SIGTERM`), then the last stderr lines, even when a different server process notices the end.
 - **Big goals (planner mode):** there is no switch. When the assistant sees a bigger goal in the request (several pieces of work that depend on each other, more than one worker can finish in one task, e.g. "make the board work offline"), it files no tasks and records a `goal` (`title`, `outcome`, `outline`: the pieces of work it sees, possibly none, `constraints`) for the PM; a result with both tasks and a goal is refused, and so is a goal while a task the assistant filed for the request is still there, listed or not (the assistant runs with `PM_REQUEST=<project>:<id>`, and `pm task add` records `source: "request:<id>"` in the task's `task_add` event). The request then waits on the PM with the reason "goal to plan as a sprint", `pm status --json` lists it in `requests_waiting` (each entry has `goal`) and in `goals_to_plan` (every goal not planned yet, acknowledged or not; the text output has a "Goals to plan as a sprint" line). The PM plans it (the /pm skill's *Plan a goal request*): `pm sprint add NAME --goal TITLE`, `pm task add ... --sprint NAME --request ID --dep ... --label from-user`, queued after the active sprint unless you said it's urgent, then `pm request close ID --status planned --sprint NAME`, which links the sprint's tasks tied to the request (never another request's or a task merely filed after it; with none tied it refuses: name them with `--task`) and records `plan` (`{sprint, sprint_status, new_sprint, task_slugs, tasks}` in `pm request show ID --json`). The request card in the Requests panel and the Ask box says "Handed to the PM to plan", then "Planned as sprint NAME" with its tasks and an "Open sprint NAME" button that selects it in the Sprint picker; the Inbox and the Activity feed say "Request N handed to the PM to plan as a sprint" and "Request N planned as sprint NAME: K tasks", and the Inbox row of a planned goal has its own "Open sprint" button (next to Mark read; the item's `sprint` in `GET /api/inbox`, while the sprint exists). Undo before the plan withdraws the goal; after it, Undo drops the plan's tasks still untouched in Backlog and the request waits on the PM again; when that leaves the sprint made for the plan empty (and still planned), Undo deletes it too and says so ("Deleted the empty sprint “NAME” made for the plan."), and the plan shows the sprint as deleted. Stored in the request's messages (no migration).
@@ -570,6 +595,7 @@ Not run by the test (each is listed in `SKIPPED`): `pm model set-key` and `clear
 
 For the long-term vision, where Ask the PM is for one feature now. You write the vision, the product owner run (an AI started by pm with `PM_ROADMAP=<project>`) answers in a dialogue and proposes a goal per future sprint, you edit, reorder, remove and approve goals, and the PM plans only the approved ones as sprints. One roadmap per project; schema v16 (`roadmaps`, `roadmap_messages`, `roadmap_items`). The contract (JSON shapes, state machine, who may do what, events) is [docs/roadmap.md](docs/roadmap.md).
 
+<!-- generated: roadmap-plan-future-sprints.commands from reference/ by scripts/reference.py, eb54edf7 -->
 | command | what it does |
 |---|---|
 | `pm roadmap ack ID [ID ...] [--note TEXT]` | the PM: it has seen approved goals and will plan them (PM-only); they stop waking `pm request wait` and leading `needs_pm`, and the note shows on the goal on the board |
@@ -586,6 +612,7 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 | `pm roadmap show` | the vision, the dialogue, the pending questions and the goals in order with their state; for any caller but the user the text is inside a reference-data fence (`--json` unchanged) |
 | `pm roadmap vision TEXT` | you: set the vision (`""` clears it, `-` reads stdin) |
 
+<!-- generated: roadmap-plan-future-sprints.notes from reference/ by scripts/reference.py, 357db1e3 -->
 - Who may do what comes from who runs the command, never from a flag: only you approve, unapprove, remove, restore, reorder, answer and write the vision; an agent session is refused. The product owner run may only say, ask, add goals and update proposed ones; outside `pm roadmap` it may only read (`pm status`, `pm task list|show`, `pm sprint list|show`, `pm kb search|show`, ...), so it never creates sprints or tasks (`pm_gate.OWNER_READS`). The PM may only acknowledge approved goals and mark them planned; other agents read only.
 - The product owner run (`pm roadmap propose`, the board's `POST /api/roadmap/<project>/run`): a headless `claude -p` session started like the request assistant (same settings: `assistant.model`, `assistant.max_turns`, `assistant.budget_usd`, `assistant.enabled`; no cost cap by default), with `PM_ROADMAP=<project>`. Its prompt carries the vision, the dialogue, the goals, the sprints, recent done work, the open backlog, triage and the knowledge brief inside one reference-data fence. It proposes a goal per future sprint (each rationale starts `From your vision:` or `Suggestion:`) or asks questions, and always ends with `pm roadmap say` or `ask`. One run at a time (a launch claim); a failed run shows on the board and `propose` retries it in a new session. Event: `roadmap_run` (`action`: start, resume, retry, queued, failed). Code: `pmtool/roadmap_run.py`; prompt: `pmtool/templates/roadmap_owner_prompt.md`.
 - States: `proposed` -> `approved` -> `planned` (with the sprint's name), `unapprove` back to `proposed`, `removed` and `restore`. A planned goal can't be edited, unapproved or removed, but while its sprint has not started you can move it, and its sprint moves with it: the goals' order and the sprints' run order are one order (`pmtool/roadmap_order.py`, no migration; a sprint with no goal keeps its slot; a goal planned by the PM puts its sprint in the goal's place); deleting its sprint (`pm sprint delete`, once its tasks are out) puts it back to `approved` (`unplan`). Text is masked like task text. Events: `roadmap_vision`, `roadmap_message`, `roadmap_item` (`action`: add, update, move, remove, restore, approve, unapprove, planned, unplan, ack).
@@ -594,6 +621,7 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 
 ### Models and API keys
 
+<!-- generated: models-and-api-keys.commands from reference/ by scripts/reference.py, 223434bb -->
 | command | does |
 |---|---|
 | `pm model list [--enabled\|--disabled]` / `pm model show NAME` | the registry: provider, model id, base URL, whether a key is stored (and its last 4 characters), who uses it |
@@ -604,6 +632,7 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 | `pm model set-key NAME` / `pm model clear-key NAME` | store an API key, read from stdin when piped (`pbpaste \| pm model set-key gpt`) or a hidden prompt; delete it |
 | `pm model test NAME` | check it works: `GET {base_url}/models` with the key (5 s timeout), says whether the model id is listed; exits 1 on failure |
 
+<!-- generated: models-and-api-keys.notes from reference/ by scripts/reference.py, f549f8fb -->
 - Presets: `openai` = provider `openai`, `https://api.openai.com/v1`, `--api-key-env OPENAI_API_KEY`; `ollama` = `openai-compatible`, `http://localhost:11434/v1`; `lmstudio` = `openai-compatible`, `http://localhost:1234/v1`. A local (loopback) server is tested without a key. `opus`, `sonnet` and `haiku` run through Claude Code's Agent tool (runner `agent`) and need no key.
 - **Where keys live.** On macOS, in your login Keychain: a generic password with service `claude-pm` and account = the model name (see it in Keychain Access, or `security find-generic-password -s claude-pm -a NAME`). Elsewhere, or with `PM_SECRETS=file`, or when `PM_DB` points at a non-default database, in `secrets.json` next to the database (`~/.skillpm/secrets.json` by default; `pm home migrate` copies it with its mode), mode 0600, in plain text protected by file permissions; `pm` warns if its permissions are too open. `PM_SECRETS=keychain` forces the Keychain. The database holds only whether a key is stored and its last 4 characters.
 - **Removing a key:** `pm model clear-key NAME`, or `pm model remove NAME` (removes the model too). By hand: `security delete-generic-password -s claude-pm -a NAME`, or delete the entry from `secrets.json`.
@@ -613,6 +642,7 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 
 Which registered model a task's worker runs on ([docs/routing.md](docs/routing.md) has the design). First answer wins: the task's own model (`pm task add|update --model NAME`, the task sheet; it overrides everything), else the project's routing rules in order (first match wins), else the squad's `worker_model` for a task in a squad, else the project's `worker_model`. Schema v15 (`tasks.model`, `tasks.size`, table `route_rules`).
 
+<!-- generated: model-routing.commands from reference/ by scripts/reference.py, 6e095658 -->
 | command | does |
 |---|---|
 | `pm route SLUG [--host claude-code\|codex\|antigravity]` | which model the task runs on and why: the task model, each rule checked (match, no match and why, or skipped), the default; what `pm worker launch` would run and each host's sub-agent choice (this host's only when pm runs in one); the size, or a suggested one when it isn't set |
@@ -621,6 +651,7 @@ Which registered model a task's worker runs on ([docs/routing.md](docs/routing.m
 | `pm route rule update N [--label ...] [--no-labels] [--priority ...] [--no-priorities] [--size ...] [--no-sizes] [--squad ...] [--no-squads] [--model M]` | change rule N; a condition flag replaces that condition, `--no-...` drops it |
 | `pm route rule remove N` / `pm route rule move N --up\|--down\|--to K` | remove rule N (the later ones move up) / move it |
 
+<!-- generated: model-routing.notes from reference/ by scripts/reference.py, 8a2f701f -->
 - **Rules.** A rule has one or more conditions, all of which must hold: label (the task has any of the labels), priority, size, squad (its value is any of the given ones; each flag repeats, or `a,b`), and a model. A task with no size never matches a size condition. Rules are checked when written: values must be valid, squads must exist, the model must be registered and on, and a rule needs a condition (for every task, set the project's worker model instead); at most 50 per project. A rule whose model was removed or turned off later is skipped with a warning (`pm route`, `pm run start`, the board), never an error at launch. Editing rules is for you or the PM: workers, squad leads and the request assistant are refused (a PM-only command, see [Hosts and the PM role](#hosts-and-the-pm-role)). Events: `route_rule` `{action: add|update|remove|move, rule, model, conditions}`.
 - **Size** is an explicit `S`, `M` or `L` you or the PM set (`pm task add|update --size`, `""` or `-` clears; the task sheet; bulk edit). When it isn't set, `pm route` suggests one from the detail's length, its sub-task count and the files it names, labelled as a suggestion: it never changes which model runs.
 - **Where it takes effect.** `pm next --json` and every task of `pm task show --json` carry `routed_model`, `routed_by` (`task`, `rule`, `squad` or `project`) and `routed_rule` (the rule's number or null); `pm task show` also `routed_why` and `route_warnings`, and its text a `model:` line. `pm run start` defaults `--model` to the routed model and records `routed_model` and `routed_by` (`task`, `rule N`, `squad`, `project`) on the run next to the model used, so a run that used another model (the routed one wasn't available in the host) says so; `pm run list --json` shows both. `pm worker launch` uses the routed model and its runner unless `--model` names another. Squad leads' rules list each open task's routed model.
@@ -630,6 +661,7 @@ Which registered model a task's worker runs on ([docs/routing.md](docs/routing.m
 
 Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that add `pm` commands, react to events, or refuse a merge or a worker run. They are local code run as you, with no sandbox, so only you add and enable them: `pm plugin add`, `pm plugin enable` and `pm hooks add` refuse when `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT` or `PM_AGENT` is set (an agent is running them; pm sets `PM_AGENT=1` for the squad leads, worker runs and request assistant it starts) or when stdin or stdout is not a terminal. `PM_PLUGIN_TRUST=1` skips only the terminal check, and only when `PM_DB` points at a database other than your real one (tests, temp databases). Turning a plugin off is yours too: `pm plugin disable` and `pm plugin remove` refuse under those same markers ("`pm plugin disable` is the user's action: ...", exit 2), with no terminal needed for you. Settings that decide what code runs (such as the hooks-bridge's list of `hooks.json` files) are changed only with the plugin's own command; `pm prefs` refuses them. These checks stop an agent driving `pm` from granting trust by accident, not a local process set on editing your files. The design, manifest and API are in [`docs/plugins/design.md`](docs/plugins/design.md).
 
+<!-- generated: plugins.commands from reference/ by scripts/reference.py, e8a5ff9a -->
 | command | does |
 |---|---|
 | `pm hooks add PATH` / `pm hooks list` / `pm hooks remove PATH` | with the built-in `hooks-bridge` plugin enabled: pin, list or drop a Claude-Code-style `hooks.json` whose commands run on events, merges and run starts |
@@ -641,6 +673,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm plugin list [--all]` | installed plugins: version, origin, enabled, status, what they provide |
 | `pm plugin remove NAME` | disable and delete a user plugin |
 
+<!-- generated: plugins.notes from reference/ by scripts/reference.py, fb7d276b -->
 - Plugins live in `<pm home>/plugins/<name>/` (user), `pmtool/plugins/builtin/` (shipped with pm, e.g. `hooks-bridge`) or a repo's `.pm/plugins/` (never enabled just by being there). Which ones run is kept in the reserved prefs `plugins.enabled` / `plugins.disabled`, which `pm prefs` and `PUT /api/prefs` refuse to write (403). A plugin whose files change after it was enabled stops mounting until it is enabled again.
 - **Vetoes.** A plugin's `before_merge` hook can refuse `pm merge` (`pm: error: merge refused by plugin NAME: reason`, exit 2, nothing merged and no tests run) and `pm squad integrate`; in a batch the refused task is dropped with `reason: "plugin_veto"` and the rest go on. A `before_run_start` hook can refuse `pm run start` and `pm worker launch`. `--force` does not skip a veto; `pm --no-plugins` does. Each refusal is logged as a `plugin_veto` event (on the task) and shows in the Activity feed.
 - **Failures never break pm.** A plugin that fails to import or mount is skipped (`pm plugin list` shows `failed` and why); a hook that raises or times out is logged in `<pm home>/plugins/plugins.log` and as a `plugin_error` event, and the command carries on. With no plugin enabled pm builds no plugin kernel, imports no plugin code and pays one pref read per command.
@@ -648,6 +681,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, b2673950 -->
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M]` | add a squad |
@@ -680,6 +714,7 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 
 ### What it shows
 
+<!-- generated: what-it-shows.list from reference/ by scripts/reference.py, af92d785 -->
 - **Lanes** for Backlog, In progress, Review, Blocked and Done, with project, sprint and squad filters. Each lane scrolls on its own under a sticky name and count. The Done lane shows the 10 most recently updated tasks with a "Show N more" button (remembered for the session); empty lanes shrink to a narrow column on wide boards.
 - **Cards** show the priority, owner and notes (clamped to 2 lines). They say "waits on X" only for unfinished dependencies (red, "(blocked)", when one is blocked) and hide a `pm/<slug>` branch. Run badges show "running, run N, 12m" for an open worker run, "rework N", and a red "last run failed", kept current from `GET /api/stats`.
 - **Selecting several cards** (the idea of Linear's multi-select): `X` on a focused card picks it, `Shift+click` or `Shift+X` / `Shift+↑`/`↓` extend through the cards next to it (its lane, a row's lane, or the whole list layout), `Cmd`/`Ctrl+click` toggles one and `Cmd`/`Ctrl+A` on a card picks its lane. Picked cards get a ring and a check box. A bar at the bottom says "N selected" with Move to…, Priority…, Owner…, Sprint…, Labels… (add or remove), Model… ("Use the rules" or a model that is on; hidden while none is) and Size… (Not set, S, M, L; `static/bulk-route-menu.js`) and Clear; `S`/`P`/`A`, `Shift+←`/`→` and dragging one picked card by its grip act on all of them (a drop in a swimlane row also sets that row's value). One Undo puts the whole batch back, skipping and naming tasks that changed since; tasks the server refuses go back and are named ("Moved 4 tasks to Review; 1 refused: …"). Moving 10 or more tasks, or tasks in progress with a worker running, asks first in the bar ("Move 12 tasks to Backlog? 3 have a worker running."): a moved card is an instruction to the PM. On a phone, "Select" in a card's Move menu starts selecting and taps then toggle cards; the bar's menus open as bottom sheets. `Esc` clears the selection; it also clears on a project, sprint, squad or view change.
@@ -707,7 +742,7 @@ The board is a local web page served by `pm serve` from the same SQLite store (`
 - **Labels:** cards show up to 3 label chips in the meta row, then "+N". The detail sheet's Labels section adds a label (with suggestions from the board's other labels) and removes one with its × button. A Label select next to the filters (shown once any task has a label) keeps tasks with that label, as `?label=NAME` in the URL. A chip's colour comes from its name and is only decoration: the name is the text.
 - **Simple view.** Click Simple view at the end of the filter row (on a tablet or phone, under Filters), press `M`, or pick Toggle Simple view in the command menu or Settings > Board. Cards then show only the title, priority, sprint and labels, and the Activity rail, the needs-you strip, the burn-up and the extra header and filter controls are hidden (an Ask the PM button with the requests count takes Requests' place in the header row; on a phone the floating one stays); your Display options and saved views stay as they were. It is remembered per project in every browser; click it again to get the full board back.
 
-<!-- New board features: add a bullet to the list above (and one line under "The board" in README.md's Features). -->
+<!-- New board features: add a bullet to the list above in your reference/ fragment (region what-it-shows.list, see reference/README.md), and one line under "The board" in README.md's Features. -->
 
 The board lets you change a task's status (drag a card by its grip, the dotted handle next to Move, or use the Move button; card text stays selectable), priority, owner, sprint and notes; those edits are written to the DB directly, so there is nothing to sync.
 
@@ -725,6 +760,7 @@ The "Needs you" strip and toggle list the tasks waiting on you: in review, owned
 
 `?` opens the full list on the board.
 
+<!-- generated: keyboard-shortcuts.list from reference/ by scripts/reference.py, 2c038040 -->
 - **Anywhere:** `Esc` closes a dialog or menu; `?` shows the shortcuts; `C` opens Ask the PM (in it, `Ctrl+Enter` or `⌘+Enter` sends; `1`–`5` picks an answer to the question you're on and `Enter` sends your answers; its "Write the task myself" opens the New task form, where `Ctrl+Enter` creates the task); `G` then a letter goes to a page (a hint lists the letters for a second; `Esc` or waiting cancels), such as `G` then `S` to open [Settings](#settings); `M` turns Simple view on or off (cards show only the title, priority, sprint and labels; a card that needs you keeps its purple left edge).
 - **On the board:** `/` searches tasks (focuses the search box); `Esc` clears the search box; `Shift+V` opens the display options; `Ctrl+B` (`⌘B`) switches between the board and the list; `V` opens the Views menu (`↑`/`↓` move between views, `Enter` applies one, `Esc` closes).
 - **On a card:** `↑`/`↓` previous or next card in the lane; `←`/`→` card in the lane to the left or right; `Shift+←`/`Shift+→` move the card to that lane; `Enter` or `Space` opens the card; `Tab` goes to the card's Move button, then out of the lanes; `U` opens the task it is part of (its parent); `Alt+↑`/`↓` move the card one place up or down and `Alt+Shift+↑`/`↓` move the card to the top or bottom of its lane (Manual order). Only one card's title and Move button are in the Tab order.
@@ -791,6 +827,7 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 
 `/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has seven sections, each also at `/settings/<section>`:
 
+<!-- generated: settings.list from reference/ by scripts/reference.py, 6d778c54 -->
 - **Project:** every `pm project set` field for the project picked in the header, in four groups: *What the PM works from* (goal, conventions), *Branches and merging* (base branch, test command, [QA at sprint end](#qa-at-sprint-end), Insights at sprint end, merge without asking, push after each merge, pull requests), *Workers and the PM* (workers at once, worker model, the Preferred PM with who is the PM now and the connected hosts ([Hosts and the PM role](#hosts-and-the-pm-role))) and *Archive* (how many days done tasks stay before they are archived), under a read-only line with the project id and the `pm project rename` command that changes it. Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions. The QA switch runs the code of `pm project set --qa/--no-qa` (turning it on creates the QA squad or adopts an existing one, and says so); the squad's name and scope are shown read-only and change with `--qa-squad`/`--qa-scope`.
 - **Milestones:** the project's milestones, open first, each with its progress, target, goal and sprints; add one (name, optional target date and goal), edit its name, target or goal, close it (with sprints still open it says which and asks first) or reopen it. Put a sprint in an open milestone with its Add a sprint picker (a sprint in another milestone moves) and take one out with Remove, as `pm sprint set NAME --milestone M` does; `pm sprint add NAME --milestone M` works too. Move up and Move down change a milestone's place among those of its status (open ones stay first), as `pm milestone move NAME` does.
 - **Board:** in this order, the mode (System / Light / Dark), card density (Comfortable or Compact; the project's display options, as the Display popover saves them), "Simple view" (as `M`), "Show closed sprints", "Show the Activity rail on wide screens" (off: from 1280 px the feed opens from the Activity button, as on smaller screens, and the lanes get the width) and, while the burnup plugin is on, "Show the burn-up graph" (its fold in the sprint strip), "Show keyboard shortcuts" (as `?`), and last the theme gallery (see [Themes](#themes-and-browser-requirements)). Each is the same choice as its control on the board, and all but the theme are saved in the database, so every browser shows the same ("Saved for every browser"; the theme and the mode say "Kept on this device").
@@ -816,6 +853,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 503b61e1 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1088,9 +1126,11 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 ## Development
 
+<!-- generated: development.list from reference/ by scripts/reference.py, 9b68b4a5 -->
 - **`scripts/check.sh`** compiles the package, runs the unit tests in parallel (with `scripts/run_tests.py`) and a CLI smoke test, all against a temporary `PM_DB` (never the real one). `CHECK_VERBOSE=1` gives verbose output; `CHECK_JOBS=N` sets the number of test processes, `CHECK_SERIAL=1` runs the tests in one process and `CHECK_QA=1` adds the QA squad's slow `tests/qa/` suites. It reruns a failed test class once on its own (`CHECK_RETRY=N`, `0` for none) and prints the FLAKY banner when one only passed on that retry. Run it before committing.
 - **`scripts/run_tests.py [NAME ...] [--jobs N] [--serial] [--qa] [-v] [--slowest N] [--retry-failed N] [--flaky] [--flaky-clear] [--list]`** runs the tests. With no NAME it runs every `tests/test_*.py` (new files are picked up automatically), in child processes, `--jobs` (default: the core count) at a time: one per test class, a big class split into chunks and quick classes grouped, slowest first (the times are remembered in the system temp directory). Each child gets its own `TMPDIR`, `PM_DB`, `PM_HOME` and working directory, even if the caller set none. Failures are printed in full with the test id, then the 10 slowest tests and a summary line with the number of tests run; it exits 1 on any failure or error. `--serial` runs the same tests in one process. `--qa` adds the QA squad's `tests/qa/test*.py` suites (slow; the browser ones start headless Chrome), in either mode; without it neither mode runs them. A NAME runs just that module, class or test, e.g. `scripts/run_tests.py test_cli` or `scripts/run_tests.py test_cli.ProjectTest.test_set_show_list`. `--retry-failed N` reruns a failed item on its own up to N times: one that then passes doesn't fail the run but is reported as FLAKY (a banner before the summary, `FLAKY=K` in it, and an entry with a `pm triage add` line to file it in `claude-pm-flaky.log` next to the times file; inside the banner, a `FLAKY: <test id> :: <error>` line per test, which `pm merge` files in triage); `--flaky` prints that log and `--flaky-clear` empties it. `--list` prints the sorted ids of the tests a full run runs (with `--qa`, the QA suites' too), to compare two versions of the suite. In the parallel pass each child is forked from one fork-server process that has imported unittest and pmtool once (a spawned child spends about a third of a CPU-second on that); it gets the same environment, working directory, stdio and argv, and exits the same way. Retries, `--serial` and a NAME start their child from scratch, and so does everything with `PM_TEST_FORK=0`.
 - **Changelog entries** go in `changes/<task-slug>.md` (one or more `- ` bullets), not in `CHANGELOG.md`, so parallel branches never conflict there. **`scripts/changelog.py check|preview|collect`** validates the fragments (a `scripts/check.sh` step), shows `[Unreleased]` with them, or moves them into `CHANGELOG.md` at release time. `CONTRIBUTING.md` lists where every other kind of addition goes.
+- **`scripts/reference.py --check|--write|--list [REGION]|--print|--diff [--strict]`** assembles README_AGENTS.md's shared tables and lists (the command tables and the notes under them, the JSON API table, the board's lists, this list and Docs) from the fragments in `reference/` (`reference/README.md`): each region is marked by an HTML comment and its entries are sorted by their key, then by file name. `--check` (in `scripts/check.sh`) fails on a broken fragment, a line twice or a region edited by hand, and passes a file that is only behind its fragments, as on a feature branch; `pm merge` regenerates it on the base (pref `merge.regenerate`); `--list REGION` shows the keys in use.
 - **Tests** are `unittest` files in `tests/` (`test_*.py`, by area: CLI, DB, git, server, board static files, squads, stats and so on), with recorded data in `tests/fixtures/`. They set `PM_DB` to a temp file; `tests/__init__.py` also gives a module run by hand (`python3 -m unittest tests.test_x`, without `scripts/run_tests.py`) a temp `HOME`, `PM_HOME` and `PM_DB` when `PM_DB` or `PM_HOME` is unset, so it can't reach a default home. Run them alone with `scripts/run_tests.py` (parallel), `scripts/run_tests.py --serial` (serial; plain `python3 -m unittest discover -s tests` also picks up `tests/qa/`), or one module with `scripts/run_tests.py test_cli`. Tests must not depend on each other, on fixed ports (bind port 0 and keep the socket, or take one from `tests/test_serve_ensure.py`'s `free_port()`), on shared temp paths or on the cwd, since they run side by side. `tests/test_readme.py` checks that README.md and this file together name every `pm` subcommand, every script and every file in `docs/`, that no table cell is longer than 300 characters, that README.md stays short (no command or API tables) and links here, and that every relative link in both files resolves.
 - **Chrome checks** (layout sweeps at several widths, the header, the Simple view, the knowledge page, screenshots) start headless Chrome and are skipped unless `PM_BROWSER_TESTS=1` is set and Chrome is found (`$CHROME`, as for `scripts/board_shots.py`), so a green `scripts/check.sh` says nothing about the board's layout: when you change it, run your module with `PM_BROWSER_TESTS=1 scripts/run_tests.py test_<feature>` (slow); `scripts/browser_sweep.py` runs every one of them, one class at a time (about an hour). `PM_THEME=<id>` runs those checks with the board in that theme (`tests/theme_env.py`; an unknown id fails with the list of themes), and `PM_SHOTS_DIR=DIR` keeps the screenshots the tests that take them write there. A few tests (some `tests/test_board_settings.py` ones) start Chrome whenever it is installed.
 - **`scripts/browser_sweep.py [--only PATTERN ...] [--resume] [--state FILE] [--list] [--json]`** runs every Chrome test class under `tests/` (not `tests/qa`), each in its own `scripts/run_tests.py module.Class` call with `PM_BROWSER_TESTS=1`, one after another (one Chrome at a time; about an hour). It finds them by importing each module with and without `PM_BROWSER_TESTS=1`: a class with tests that only exists, or is only run, with it set (classes under an `if` block and subclasses of gated base classes included; a base class with no tests of its own left out). Everything runs with a temp `HOME`, `PM_HOME`, `PM_DB`, `TMPDIR` and `PM_CHROME_ROOT` of its own, refused when they would be in your home or a pm home (`pmtool/install_guard.py`). A failed class is retried once and is "flaky" if it then passes. The summary lists each class (pass, fail, flaky, skipped, passed earlier), its seconds and the first failing line; it exits 1 when a class failed twice, 0 otherwise. `--only` takes a glob or a substring of `module.Class`; `--resume` skips the classes the state file (default `pm-browser-sweep-<hash>.json` in the system temp folder, never in the repo) says passed; `--list` prints the classes. On exit, Ctrl-C or SIGTERM it stops the running tests and every Chrome under its profile folder.
@@ -1116,6 +1156,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
+<!-- generated: docs.list from reference/ by scripts/reference.py, f9abc5d3 -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
