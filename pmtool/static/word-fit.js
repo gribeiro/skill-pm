@@ -15,6 +15,8 @@
 //   named   an element whose aria-label carries the full text while it is
 //           cut (a heading or button the cut text names)
 //   label   that aria-label (default: the full text)
+import { ui } from "/core.js";
+
 export var ELLIPSIS = "…";
 
 function cut(words, n) { return words.slice(0, n).join(" ").replace(/[\s,;:.(–—-]+$/, "") + ELLIPSIS; }
@@ -89,3 +91,7 @@ export function keepFitting(node, text, opts) {
   kept.set(node, { text: text, shown: null, named: opts.named || null, label: opts.label || text });
   apply(node);
 }
+
+// For modules that are also run outside the page (sprint.js, sprint-updates.js:
+// tests load them with only core.js stubbed).
+ui.keepFitting = keepFitting;

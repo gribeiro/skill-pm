@@ -9,7 +9,6 @@
 // board.js calls renderSprint() through `ui` (app.js wires it).
 import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, feature, state, ui } from "/core.js";
 import { duration, statsPayload } from "/runs.js";
-import { keepFitting } from "/word-fit.js";
 
 // Bar segments, left to right; backlog (and a closed sprint's carried-over
 // tasks, carriedOver()) is the unfilled rest of the track.
@@ -164,9 +163,10 @@ export function renderSprint(tasks, hide) {
   var inSquad = state.squad !== ALL;
 
   // On a phone the folded strip's name may not fit: it ends at a word
-  // (word-fit.js), the heading keeps the whole name as its accessible name.
+  // (word-fit.js, through ui), the heading keeps the whole name as its
+  // accessible name.
   var name = $("sprint-name");
-  keepFitting(name, sc.title, { named: name });
+  if (ui.keepFitting) ui.keepFitting(name, sc.title, { named: name }); else setText(name, sc.title);
   var st = $("sprint-status");
   st.hidden = !sc.status;
   setText(st, sc.status || "");

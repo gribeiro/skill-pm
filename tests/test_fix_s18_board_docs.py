@@ -63,8 +63,9 @@ class TestStatic(unittest.TestCase):
         self.assertIn("export function keepFitting(node, text, opts)", wf)
         self.assertIn('import { fitWords } from "/word-fit.js";', read("theme-gallery.js"))
         self.assertNotIn("function cut(", read("theme-gallery.js"))
-        self.assertIn("keepFitting(name, sc.title, { named: name });", read("sprint.js"))
-        self.assertIn("keepFitting(said, text);", read("sprint-updates.js"))
+        self.assertIn("ui.keepFitting(name, sc.title, { named: name });", read("sprint.js"))
+        self.assertIn("ui.keepFitting(said, text);", read("sprint-updates.js"))
+        self.assertIn("ui.keepFitting = keepFitting;", wf)
         self.assertIn('keepFitting(name, title || slug, { named: b, label: (prefix || "") + (title || slug) });',
                       read("triage-pane.js"))
         self.assertIn("-webkit-line-clamp: 2;", read("css/840-word-fit.css"))
