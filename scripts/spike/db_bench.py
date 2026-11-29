@@ -3,7 +3,7 @@
 
 Measurements behind docs/db-spike.md. Standard library only. Every command
 works on a database path you give it and refuses the real store
-(home.default_db_paths: ~/.servicepm/pm.db, ~/.claude/pm/pm.db); nothing here is imported by pmtool or the tests.
+(home.default_db_paths: ~/.skillpm/pm.db, ~/.servicepm/pm.db, ~/.claude/pm/pm.db); nothing here is imported by pmtool or the tests.
 
     db_bench.py stats DB                 sizes, row counts, growth per sprint
     db_bench.py scale SRC DST K          DST = SRC with every task cloned K times

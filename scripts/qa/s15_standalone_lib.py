@@ -62,11 +62,12 @@ def real_home():
 
 
 def real_data_dirs():
-    """The real data folders: ``~/.servicepm`` and ``~/.claude/pm`` of the
-    real home (from the password database: a child run with a temp
-    ``$HOME`` still finds the real ones)."""
+    """The real data folders: ``~/.skillpm``, ``~/.servicepm`` and
+    ``~/.claude/pm`` of the real home (from the password database: a child
+    run with a temp ``$HOME`` still finds the real ones)."""
     h = real_home()
-    return [os.path.join(h, ".servicepm"), os.path.join(h, ".claude", "pm")]
+    return [os.path.join(h, ".skillpm"), os.path.join(h, ".servicepm"),
+            os.path.join(h, ".claude", "pm")]
 
 
 def _within(path, folder):
@@ -102,7 +103,8 @@ def guard(env, root):
             if v and (_within(v, d) or _within(d, v) and k != "HOME"):
                 raise Unsafe("%s=%s reaches the real data folder %s"
                              % (k, v, d))
-        if _within(os.path.join(home, ".servicepm"), d) or \
+        if _within(os.path.join(home, ".skillpm"), d) or \
+                _within(os.path.join(home, ".servicepm"), d) or \
                 _within(os.path.join(home, ".claude", "pm"), d):
             raise Unsafe("HOME resolves into the real data folder %s" % d)
     if env.get("PM_SECRETS") != "file":
@@ -161,7 +163,7 @@ def sid(tag):
 
 class Box:
     """A temp root with a fake user home (``user``), its old home
-    (``user/.claude/pm``) and new home (``user/.servicepm``), and a temp
+    (``user/.claude/pm``) and new home (``user/.skillpm``), and a temp
     pm home (``t``) for runs with ``PM_DB`` set.
 
     ``run(argv, mode=...)``: ``home`` runs with ``HOME`` only (the
@@ -173,7 +175,7 @@ class Box:
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix=prefix))
         self.user = os.path.join(self.tmp, "user")
         self.old = os.path.join(self.user, ".claude", "pm")
-        self.new = os.path.join(self.user, ".servicepm")
+        self.new = os.path.join(self.user, ".skillpm")
         self.t = os.path.join(self.tmp, "t")
         self.repo = os.path.join(self.tmp, PROJECT)
         self.logs = os.path.join(self.tmp, "logs")
@@ -427,15 +429,15 @@ def write_probe(path):
 
 TARGETS = {"codex": (".agents", "skills", "pm"),
            "claude": (".claude", "skills", "pm"),
-           "antigravity": (".gemini", "config", "plugins", "servicepm"),
+           "antigravity": (".gemini", "config", "plugins", "skillpm"),
            "cli": (".local", "bin", "pm"),
-           "app": (".servicepm", "app")}
+           "app": (".skillpm", "app")}
 SOURCES = {"codex": os.path.join(ROOT, "skills", "pm"),
            "claude": os.path.join(ROOT, "skills", "pm"),
            "antigravity": ROOT,
            "cli": os.path.join(ROOT, "bin", "pm"),
            "app": ROOT}
-# install.sh links each host to the one install (~/.servicepm/app/...).
+# install.sh links each host to the one install (~/.skillpm/app/...).
 VIA_APP = {"codex": "skills/pm", "claude": "skills/pm", "antigravity": "",
            "cli": "bin/pm"}
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -562,7 +564,7 @@ class InstallBox:
 
     def linked(self, home=None):
         """``{host: True/False}``: does the host's target resolve to its
-        source (through ~/.servicepm/app)?"""
+        source (through ~/.skillpm/app)?"""
         out = {}
         for h in TARGETS:
             t = self.target(h, home)
@@ -571,11 +573,11 @@ class InstallBox:
         return out
 
     def via_app(self, host, home=None):
-        """The link text of ``host``'s target is ``$HOME/.servicepm/app/...``."""
+        """The link text of ``host``'s target is ``$HOME/.skillpm/app/...``."""
         t = self.target(host, home)
         if not os.path.islink(t):
             return False
-        want = os.path.join(home or self.home, ".servicepm", "app")
+        want = os.path.join(home or self.home, ".skillpm", "app")
         rel = VIA_APP[host]
         return os.readlink(t) == (want + ("/" + rel if rel else ""))
 

@@ -40,7 +40,7 @@ class GuardCase(unittest.TestCase):
         self.user = os.path.join(self.tmp, "user")
         os.makedirs(self.user)
         self.old = os.path.join(self.user, ".claude", "pm")
-        self.new = os.path.join(self.user, ".servicepm")
+        self.new = os.path.join(self.user, ".skillpm")
         self.env = clean_env(self.user)
         self.old_db = seed(self.old)
         self.new_db = os.path.join(self.new, "pm.db")

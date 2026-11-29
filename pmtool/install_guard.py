@@ -13,12 +13,18 @@ app for the home it is about to touch?", refused when all of these hold:
 
 1. The path is inside a real home, at any depth, or is one of its
    databases by another name (a link, a hard link, other letter case):
-   :func:`real_homes` lists them (the ServicePM home, the old
-   ``~/.claude/pm`` and a ``pm home migrate --to`` destination, for
-   ``$HOME`` and the password database's home).
-2. That home is installed: its user's ``~/.servicepm/app`` link exists
-   (``install.sh``'s link to the installed checkout). No link (a fresh or
-   hand-made home, every test's temp home): no check, exactly as before.
+   :func:`real_homes` lists them (the SkillPM home ``~/.skillpm``, the
+   older ``~/.servicepm`` and ``~/.claude/pm``, and a ``pm home migrate
+   --to`` destination, for ``$HOME`` and the password database's home).
+2. That home is installed: its user has an installed app's link
+   (``install.sh``'s link to the installed checkout): ``~/.skillpm/app``,
+   else the ``~/.servicepm/app`` an install from before the rename left
+   (:func:`pmtool.home.app_link`, the newest that exists). No link (a
+   fresh or hand-made home, every test's temp home): no check, exactly as
+   before. The one link guards all three homes, so the same checkout stays
+   "the installed app" before, during and after ``pm home migrate`` moves
+   the data from ``~/.servicepm`` to ``~/.skillpm`` (the migration makes
+   ``~/.skillpm/app`` point where ``~/.servicepm/app`` does).
 3. The running ``pmtool`` is not ``<app>/pmtool`` by real path
    (:func:`runs_installed_app`): a worktree, a copy, another clone. A
    dangling link counts as "not the same": run ``./install.sh``.
@@ -105,15 +111,17 @@ def _user_homes(env):
 def real_homes(env=None):
     """``[(home folder, app link)]``: every real home, and the link that
     says which code is installed for it. From :mod:`pmtool.home`: for each
-    user home, the folders of ``home.default_db_paths`` (the ServicePM
-    home, the old ``~/.claude/pm``, where a pointer says a migration moved
-    it), each guarded by that user's ``home.new_home()/app``."""
+    user home, the folders of ``home.default_db_paths`` (``~/.skillpm``,
+    ``~/.servicepm``, ``~/.claude/pm``, where a pointer says a migration
+    moved it), each guarded by that user's newest app link
+    (``home.app_link``: ``~/.skillpm/app``, else ``~/.servicepm/app``)."""
     from pmtool import home
     env = os.environ if env is None else env
     out = []
     for h in _user_homes(env):
         henv = dict(env, HOME=h)
-        app = os.path.join(home.new_home(henv), home.APP_LINK)
+        app = home.app_link(henv) or os.path.join(home.new_home(henv),
+                                                  home.APP_LINK)
         for d in home.default_db_paths(henv):
             pair = (os.path.dirname(d), app)
             if pair not in out:
