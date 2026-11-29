@@ -14,3 +14,7 @@
   the priority column with a quiet marker (the person icon in a
   priority-sized box), so its title lines up with the task rows' titles at
   every width (`static/needs.js`).
+- Board cards: a done card says its merge once. A note that says only
+  "Merged into main (c161650)" is hidden on the card while it shows the
+  "merged c161650" chip; a note that says more stays, and the task sheet
+  shows the whole note (`static/merge-note.js`).

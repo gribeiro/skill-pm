@@ -30,3 +30,8 @@
   content: ""; position: absolute; inset: 0; margin: auto; width: 12px; height: 12px;
   background: var(--muted); -webkit-mask: var(--icon-person) center / 12px no-repeat; mask: var(--icon-person) center / 12px no-repeat;
 }
+
+/* -- A done card's merge, once (merge-note.js): a note that says only
+      "Merged into main (c161650)" goes while the card shows the gitlinks
+      plugin's "merged c161650" chip; the sheet keeps the whole note. */
+.card:has(.run-chip.merged) > p.note[data-merge-only] { display: none; }

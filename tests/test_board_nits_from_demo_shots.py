@@ -11,6 +11,9 @@ screenshots (board-nits-from-demo-shots):
 3. In Needs you, a row with no priority (a squad's question) keeps the
    priority column with a neutral marker, so every title starts at the
    same place.
+4. A done card says its merge once: a note that says only "Merged into
+   main (c161650)" is hidden while the card has the "merged c161650" chip;
+   a note that says more stays, and the task sheet keeps the whole note.
 
 Static checks always run; the Chrome checks need PM_BROWSER_TESTS=1 (and
 Chrome) and run on the demo story (scripts/demo_story.py, project
@@ -300,6 +303,67 @@ class TestNeedsMarkInChrome(unittest.TestCase):
                     self.assertTrue(all("P0" not in (r["name"] or "") for r in asks), asks)
                     self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
                     b.shot("nits-needs-%d-%s" % (w, scheme))
+
+
+# ------------------------------------------- 4. the merge said once
+
+NOTES = """Object.fromEntries([...document.querySelectorAll('#board .card')].map(c => {
+  const p = c.querySelector(':scope > p.note'), chip = c.querySelector('.run-chip.merged');
+  return [c.dataset.slug, { note: p ? p.textContent : null, shown: !!p && p.getClientRects().length > 0,
+                           chip: chip && chip.getClientRects().length ? chip.textContent : null }]; }))"""
+
+
+class TestMergeNoteStatic(unittest.TestCase):
+    def test_module_and_rule(self):
+        self.assertEqual(board_files.features()["merge-note"][:2], ("merge-note.js", 262))
+        js = read("merge-note.js")
+        self.assertIn(r'export var MERGE_ONLY = /^\s*Merged into \S+ \([0-9a-f]{7,40}\)\.?\s*$/;', js)
+        self.assertIn('feature({ name: "merge-note", order: 262, render: markMergeNotes, taskFetched: markMergeNotes });', js)
+        self.assertIn(".card:has(.run-chip.merged) > p.note[data-merge-only] { display: none; }", css("css/895-board-nits.css"))
+        # The merge's own note is the sentence the rule knows.
+        self.assertIn('notes="Merged into %s (%s)" % (base, short)', (ROOT / "pmtool" / "cli.py").read_text())
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestMergeNoteInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls)
+        conn = db.connect(cls.b.db_path)
+        try:
+            db.update_task(conn, "bookings", "waitlist-join",
+                           notes="Merged into main (fb68f81). The waitlist page still says nothing when nobody waits.")
+        finally:
+            conn.close()
+
+    def test_once_on_the_card_whole_in_the_sheet(self):
+        b = self.b
+        for w in (390, 1024, 1440):
+            with self.subTest(w=w):
+                if w < 641:
+                    b.phone()
+                else:
+                    b.size(w)
+                b.go("/")
+                b.wait("!!document.querySelector('#board .card .run-chip.merged')", 15)
+                time.sleep(0.3)
+                cards = b.js(NOTES)
+                only = cards["reply-c-to-cancel"]
+                self.assertEqual(only["note"], "Merged into main (c161650)")
+                self.assertEqual(only["chip"], "merged c161650")
+                self.assertFalse(only["shown"], only)
+                more = cards["waitlist-join"]
+                self.assertTrue(more["shown"], more)
+                self.assertEqual(more["chip"], "merged fb68f81")
+                # Other notes are untouched.
+                self.assertTrue(cards["stop-double-bookings"]["shown"])
+                self.assertTrue(cards["confirmation-map"]["shown"])
+                if w == 1440:
+                    b.shot("nits-done-lane-1440")
+        # The sheet keeps the whole note.
+        b.js("document.querySelector('.card[data-slug=\"reply-c-to-cancel\"] .card-title').click(), 1")
+        b.wait("document.getElementById('detail').open", 5)
+        b.wait("document.getElementById('detail-notes').value === 'Merged into main (c161650)'", 5)
 
 
 if __name__ == "__main__":
