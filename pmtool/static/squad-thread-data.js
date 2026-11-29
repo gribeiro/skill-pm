@@ -1,0 +1,165 @@
+// PM local board: the data behind a squad's message thread (squad-thread.js
+// draws it, squad-thread-entry.js puts its counts where you look). Every
+// call goes through the board API of docs/squad-messages.md, section 7:
+//   - the thread (GET /api/squads/<p>/<name>/messages) with its delivery
+//     (GET .../delivery: when each reader last read it, and the lead's
+//     process as the Squads view sees it);
+//   - every squad in brief (GET /api/squad-messages/<p>): your unread
+//     counts and the lead's open questions;
+//   - writes as you: a message, answers, a read mark.
+// And the words for delivery, in the request wait lines' pattern
+// (request-wait.js): "Waiting for the lead for 4 min", "The lead last
+// checked 2 min ago", and whether the lead is running, stopped (it is
+// woken), or can't be reached.
+import { api, enc, squadRow } from "/core.js";
+import { span } from "/request-wait.js";
+
+// The brief of every squad's thread for one project: {project, by: {name: row}}.
+export var brief = { project: null, by: {}, questions: [] };
+
+function base(project, name) { return "/api/squads/" + enc(project) + "/" + enc(name); }
+
+export function loadBrief(project) {
+  return api("GET", "/api/squad-messages/" + enc(project)).then(function (d) {
+    var by = {}, qs = [];
+    (d.squads || []).forEach(function (r) {
+      by[r.squad] = r;
+      if (r.question) qs.push({ squad: r.squad, question: r.question });
+    });
+    qs.sort(function (a, b) { return a.question.message - b.question.message; });
+    brief.project = project;
+    brief.by = by;
+    brief.questions = qs;
+    return brief;
+  });
+}
+
+// {thread, delivery} for one squad; delivery is null if its route is missing.
+export function loadThread(project, name) {
+  return Promise.all([
+    api("GET", base(project, name) + "/messages"),
+    api("GET", base(project, name) + "/delivery").catch(function () { return null; })
+  ]).then(function (r) { return { thread: r[0], delivery: r[1] }; });
+}
+
+export function say(project, name, body) {
+  return api("POST", base(project, name) + "/messages", { body: body });
+}
+
+export function answer(project, name, answers) {
+  return api("POST", base(project, name) + "/answers", { answers: answers });
+}
+
+export function markRead(project, name, upto) {
+  return api("POST", base(project, name) + "/read", { upto: upto });
+}
+
+// Your unread count and open question for squad `name` (from the brief).
+export function unreadFor(name) {
+  var r = brief.by[name];
+  return r ? (r.unread && r.unread.you) || 0 : 0;
+}
+
+export function questionFor(name) {
+  var r = brief.by[name];
+  return (r && r.question) || null;
+}
+
+// After you read a thread: its unread count is 0 at once, without a refetch.
+export function readLocally(name, thread) {
+  var r = brief.by[name];
+  if (!r) return;
+  r.unread = Object.assign({}, r.unread, { you: 0 });
+  if (thread) r.question = thread.question;
+}
+
+// ------------------------------------------------------------ words
+
+function ms(iso) { var t = Date.parse(iso || ""); return isNaN(t) ? null : t; }
+
+function since(iso, now) {
+  var t = ms(iso);
+  if (t === null) return "";
+  return now - t < 60000 ? "just now" : span(now - t) + " ago";
+}
+
+// The lead's state: the thread's own `lead` field when the lead's side
+// gives one (docs/squad-messages.md 12.5: none, running, waking, stopped,
+// unreachable), else the delivery route's, else the squad row's liveness
+// (the Squads view's "Running"). `own`: the lead's side wakes a stopped
+// lead when you write (squad_reach.kick()).
+export function leadOf(d, name) {
+  var t = d && d.thread, own = t && t.lead, del = d && d.delivery && d.delivery.lead;
+  if (own && typeof own === "object") own = own.state;
+  if (own) {
+    // Just after a write woke it, the thread may still say "stopped"
+    // until the detached wake takes the squad's claim: say "waking"
+    // until a notice or another state shows the outcome.
+    var w = woke[t.project + "/" + name];
+    if (own === "stopped" && w && Date.now() - w.at < WAKE_MS && (t.notices || []).length === w.notes) own = "waking";
+    return { state: own === "none" ? "idle" : own, own: true };
+  }
+  if (del && del.state) return { state: del.state, own: false };
+  var row = squadRow(name);
+  if (!row) return { state: "unknown", own: false };
+  return { state: row.alive ? "running" : row.status === "idle" ? "idle" : "stopped", own: false };
+}
+
+var WAKE_MS = 90000, woke = {};
+
+// A write you made: the POST's `lead` says what it did for the lead.
+export function noteWrite(project, name, lead, thread) {
+  var k = project + "/" + name;
+  if (lead === "waking") woke[k] = { at: Date.now(), notes: ((thread && thread.notices) || []).length };
+  else delete woke[k];
+  if (thread && lead && thread.lead === "stopped" && lead === "waking") thread.lead = "waking";
+}
+
+// The lines at the top of a thread: {state, head, detail, wait, check, alert}.
+export function deliveryTexts(d, name, now) {
+  now = now === undefined ? Date.now() : now;
+  var lead = leadOf(d, name), t = d.thread, out = { state: lead.state, head: "", detail: "", wait: "", check: "", alert: false };
+  if (lead.state === "running") {
+    out.head = "Running";
+    out.detail = "The lead is running and reads new messages between tasks.";
+  } else if (lead.state === "waking") {
+    out.head = "Waking up";
+    out.detail = "The lead had stopped and is being woken up to read your messages.";
+  } else if (lead.state === "stopped") {
+    out.head = "Stopped";
+    out.detail = lead.own ? "The lead is stopped: your next message wakes it up to read the thread."
+                          : "The lead is stopped: it reads your messages when it runs again (pm squad resume " + name + ").";
+  } else if (lead.state === "idle") {
+    out.head = "Not started";
+    out.detail = "The lead hasn't been started: it reads your messages when the squad is launched (pm squad launch " + name + ").";
+  } else if (lead.state === "unreachable") {
+    out.head = "Can't be reached";
+    out.alert = true;
+    // Why is in the thread's notice, in its place.
+    out.detail = "The lead could not be woken, so nobody has read your messages yet. Your next message tries again, " +
+      "or run pm squad wake " + name + ".";
+  }
+  var mark = (t.reads && t.reads.lead) || 0;
+  var sent = t.messages.filter(function (m) { return m.author !== "lead"; });
+  if (!sent.length) return out;
+  var waiting = sent.filter(function (m) { return m.id > mark; });
+  var at = d.delivery && d.delivery.read_at ? d.delivery.read_at.lead : null;
+  if (waiting.length) {
+    var start = ms(waiting[0].created);
+    out.wait = start === null ? "Waiting for the lead" : "Waiting for the lead for " + span(now - start);
+  } else {
+    out.wait = "The lead has read every message";
+  }
+  if (at) out.check = "The lead last checked " + since(at, now);
+  else if (!mark) out.check = "The lead hasn't checked the thread yet";
+  return out;
+}
+
+// Under each message you or the PM wrote: whether the lead has read it.
+export function receipt(m, t) {
+  if (m.author === "lead") return null;
+  var mark = (t.reads && t.reads.lead) || 0;
+  return m.id <= mark ? { read: true, text: "Read by the lead" } : { read: false, text: "Not read by the lead yet" };
+}
+
+export var WHO = { you: "You", pm: "The PM", lead: "The lead" };

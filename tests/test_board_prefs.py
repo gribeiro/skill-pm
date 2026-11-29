@@ -40,6 +40,7 @@ SESSION_USERS = {
     "needs.js",      # the Needs you list unfolded
     "roadmap-dialogue.js",  # the unsent message to the product owner
     "roadmap.js",    # the Roadmap's unsaved vision
+    "squad-thread.js",  # a squad thread's unsent message, per squad
     "stale.js",      # scroll, open sheet and focus kept across the auto-reload
 }
 
