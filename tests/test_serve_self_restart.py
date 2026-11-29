@@ -345,6 +345,35 @@ class TestSelfRestart(CopyCase):
         self.assertIsNone(proc.poll())
 
 
+class TestBuildAnswerIsConsistent(CopyCase):
+    """The flake in test_broken_new_build_keeps_the_old_server: /api/build
+    read the disk itself but took restart_error from the watcher's last
+    tick, so once the file was fixed it said "not stale" next to the old
+    error until the next tick (a loaded machine delays it). A slow watcher
+    makes that gap wide: the first answer after the fix must be clean."""
+
+    RECHECK = "30"  # the watcher ticks only when /api/build wakes it
+
+    def test_fixed_build_clears_the_error_in_the_same_answer(self):
+        first = self.ensure()
+        good = os.path.join(self.co, "pmtool", "routes", "core.py")
+        with open(good) as f:
+            text = f.read()
+        self.change("routes/core.py", "\ndef (\n")
+        wait_for(lambda: (self.get("/api/build") or {}).get("restart_error"),
+                 "restart_error")
+        self.assertEqual(self.info()["pid"], first["pid"])
+        # Not a wait for a condition: it lets the watcher finish the tick
+        # the last poll woke and go back to its 30 s wait, so the old code
+        # would fail here. The fixed code passes whatever the timing.
+        time.sleep(0.5)
+        with open(good, "w") as f:
+            f.write(text)
+        b = self.get("/api/build")
+        self.assertEqual((b["stale"], b["restart_error"], b["failed_build"]),
+                         (False, None, None))
+
+
 class TestMergeRestartsFromAFreshProcess(CopyCase):
     """Today's failure: a merge adds a module that imports a new name from
     a module the merging ``pm`` already loaded."""
