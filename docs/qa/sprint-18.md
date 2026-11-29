@@ -41,13 +41,15 @@ own run on `b1052dd`.
 | Sprint 24 (findings) | 2 | 2 | 0 | 2 | 0 |
 | **All** | **25** | **16** | **8** | **24** | **1** |
 
-**29 bugs filed this pass (27 by the parts, 2 by this report): 13 P0, 6 P1,
-10 P2.** All 27 earlier ones are done on main and **every one passes its
-test on `b1052dd`, run by this report** (Part A below). The two new ones
-are open: `qa-bug-generated-full-ascii-values-kept-round-8` (P1, the only
-expected failure left in `tests/qa`) and
+**30 bugs filed this pass (27 by the parts, 3 by this report): 13 P0, 6 P1,
+11 P2.** All 27 earlier ones are done on main and **every one passes its
+test on `b1052dd`, run by this report** (Part A below). The three new ones
+are open: `qa-bug-generated-full-ascii-values-kept-round-8` (P1),
+`qa-bug-plugin-render-hook-waits-for-next-render` (P2; the cause of
+`test_board_s14`'s occasional wide-width failure) and
 `qa-bug-insights-page-test-stale-none-state` (P2, a product Chrome test
-that fails on main). **Masking: the forms converged,
+that fails on main). The first two are the only expected failures left in
+`tests/qa`. **Masking: the forms converged,
 the value judge sits at a floor it has had since round 7** (see "Masking
 convergence").
 
@@ -74,20 +76,33 @@ what this report saw.
 | Fixed before this report, re-tested by the tidy | fix-s18-lead-messages (`8f9bfeb`), fix-s18-real-home-guard (`47db96b`) | T removed 5 markers in `test_nudges_s18.py` and 6 in `test_guard_server_s18.py` | **pass** again here (see the regression table) |
 
 `test_board_s14.SimpleViewWidths.test_every_width_and_theme` failing now and
-then at 1440 and 1920: a timing problem in the test, not the board.
-`s14_board_lib.Harness.open` waited at most 4 s for qa-panels' main panel
-and **gave up silently**, and did not wait for its header button at all;
-the test compares the board before entering Simple view with the board
-after leaving it (`full_sig()`: header items, main items, panels), so a
-plugin that mounted after the first look made "exit differs". `open()`
-now asks `/api/plugins` whether qa-panels is mounted and, if so, waits up
-to 20 s for both the panel and the `#qa-head-btn` button (failing loudly),
-then until the header row's shown items and their give-way marks read the
-same twice 0.3 s apart (nav-room lets items give way once the button is
-in). With it: `SimpleViewWidths` 4 runs of 4 pass, and the module's full
-run below. The flake did not show in this pass before the change either
-(not run without it), so the cause is the reading of the code, not a
-repro; nothing points at the board. Not filed.
+then at 1440 and 1920: **both: the test waited wrong, and the board is
+wrong underneath.** `s14_board_lib.Harness.open` waited at most 4 s for
+qa-panels' main panel and **gave up silently**, and never waited for its
+header button; the test compares the board before entering Simple view
+with the board after leaving it (`full_sig()`: header items, main items,
+panels), so a plugin part that came between the two looks made "exit
+differs". Making the wait strict (20 s, failing loudly) turned five other
+tests into errors on the `fleet` project, where the parts never came in
+time; the probe (`scripts/qa/s18_report_s14_probe.py`) showed why: on
+`fleet` the panel and button are missing at 1, 5 and 15 s and come at 35 s,
+with the board's next refetch, while one `ui.render()` by hand puts them in
+at once. A plugin's `board.onRender` hook registered when the plugin loads
+(after the board's first render) runs only at the **next** render
+(`plugins.js` `add()` runs a new chip, detail or sprint registration at
+once, not a render one). On `demo` a second render usually follows within
+a second, which is why the matrix only failed now and then. Filed
+`qa-bug-plugin-render-hook-waits-for-next-render` (P2), pinned by
+`test_board_s14.PluginRenderHook.test_on_render_hook_runs_for_the_board_already_drawn`
+(expectedFailure), made deterministic: the fleet board drawn with qa-panels
+off, the plugin turned on and loaded (`loadPlugins()`), its card chip
+there after 0.3 s (mounted), its render parts still absent 16 s later
+(`scripts/qa/s18_report_s14_hook_probe.py`). `open()` now renders the board
+by hand (`core.js` `ui.render()`, as `tests/test_insights_page.py` does)
+until qa-panels' parts are in when the plugin is mounted, failing after 20
+s, then waits for the header row to settle (shown items and give-way marks
+the same twice, 0.3 s apart). With it: `SimpleViewWidths` 4 runs of 4 and
+the five `fleet` tests pass.
 
 `tests/test_insights_page.TestInsightsPageInChrome` (a product test, run
 with `python3 scripts/qa/run_product_browser.py test_insights_page -k
@@ -155,13 +170,13 @@ part's run: their done definitions held). Row 6 is not tested.
 | Section | Result | How |
 | --- | --- | --- |
 | 1. Delivered tasks | done | One row per task above, each on `b1052dd` (Q) and on the part's main. |
-| 2. Tests (`pm test`) | @@PMTEST@@ | `pm test` on the worktree at the end of this report. |
+| 2. Tests (`pm test`) | **PASS** | `pm test <worktree>` (`scripts/check.sh`: compile, changelog, logo, tests, smoke) on `b1052dd` plus this branch: PASS in 224 s (run while the Chrome batch ran). |
 | 3. Use the product as a user would | done | Web UI in headless Chrome at 390/1024/1440 (and 320-1920 for the header), 6 themes, light and dark (D, T); CLI against temp stores, error paths included (N, G, R, S). |
 | 4. Regression | done | Every `tests/qa` module on `b1052dd`, one at a time (table below). |
-| 5. Bugs | done | 29 bugs, each its own supervisor-level task in Sprint 19, labels `qa` and `bug` (list below). |
+| 5. Bugs | done | 30 bugs, each its own supervisor-level task in Sprint 19, labels `qa` and `bug` (list below). |
 | 6. Report | done | This file, the six sub-reports, the regression tests named in each. |
 | 7. This repo: done definitions against main | done | Every part tested main, never a task branch; this report on `b1052dd`. |
-| 7. Tests | @@PMTEST@@ | as section 2. |
+| 7. Tests | **PASS** | as section 2. |
 | 7. Board, every surface | done | 18 surfaces x 3 widths x 2 modes x 6 themes (D, Q: 648 looks); the header on 10 views x 24 widths (D, Q). |
 | 7. Drag and drop | done (regression only) | `test_board_s10` real drags re-run (table below); no Sprint 18 task changed drag. |
 | 7. CLI | done | Every new command with and without `--json`, its error paths and exit 2 (R, N, G, S Errors). |
@@ -261,8 +276,10 @@ adds: `run_modules.py -k NAME` and drops the session's `PM_DB` / `PM_HOME`
 / `PM_SQUAD` from the child (an agent session carries the real `PM_DB`;
 every module sets its own, this makes sure); `run_product_browser.py` (a
 product test module with its Chrome classes on); `s18_bugs.py`;
-`s18_report_probe.py`; `gen_cases18(seed=)`; `s14_board_lib.Harness.open`
-waits for qa-panels (above); `test_board_s18`'s `KNOWN` is empty, its
+`s18_report_probe.py`; `s18_report_s14_probe.py` and
+`s18_report_s14_hook_probe.py` (the late render hook);
+`gen_cases18(seed=)`; `s14_board_lib.Harness.open` waits for qa-panels
+(above); `test_board_s18`'s `KNOWN` is empty, its
 fixed bugs' findings kept as `FIXED` for each bug's own test.
 
 ## Regression run on `b1052dd`
@@ -309,6 +326,7 @@ scripts/qa/run_modules.py OUTDIR ...`, the Chrome modules with
 | `qa-bug-plugin-board-panel-shows-on-squads` | P2 | done | [T](sprint-18/tidy.md) | `test_board_s18.SurfaceDetails.test_bug_plugin_board_panel_shows_on_squads` | fixed, re-tested (Q) |
 | `qa-bug-phone-filters-taller-than-screen` | P1 | done | [T](sprint-18/tidy.md) | `test_board_s14.SimpleViewWidths.test_bug_phone_filters_taller_than_screen` | fixed, re-tested (Q, 4 of 4) |
 | `qa-bug-generated-full-ascii-values-kept-round-8` | P1 | **open** (backlog) | Q (this file) | `test_security_s18.GeneratedRound8.test_no_generated_value_kept` (expectedFailure) | open |
+| `qa-bug-plugin-render-hook-waits-for-next-render` | P2 | **open** (backlog) | Q (this file) | `test_board_s14.PluginRenderHook.test_on_render_hook_runs_for_the_board_already_drawn` (expectedFailure) | open |
 | `qa-bug-insights-page-test-stale-none-state` | P2 | **open** (backlog) | Q (this file) | `tests/test_insights_page.TestInsightsPageInChrome.test_1_every_state_at_every_width_and_mode` (a product test, not edited) | open |
 
 Triage (not bugs), from `pm triage list`: #91 (N; accepted as
@@ -339,10 +357,9 @@ looks like its fix).
   each form family, and the text masker is what `pm` stores with). No
   value is printed or written anywhere: the probe prints counts, causes
   and forms only.
-- The `test_board_s14` wide-width flake was not reproduced before the
-  wait change; the fix is from reading the code (see Part A). If it comes
-  back, the test now fails with "timed out waiting for qa-panels panel and
-  header button", which would point at the plugin loader.
+- The `test_board_s14` wide-width failure itself did not show in this
+  pass's runs; its cause was found through the `fleet` errors of the strict
+  wait (Part A) and pinned deterministically, not caught in the act at 1440.
 - `home-migration-never-two-dbs` attempt 5 (rollback freezes the new
   database before moving it aside, `ae88e77`): the standalone module's
   rollback tests pass on `b1052dd`, but none of them holds a writer on the
