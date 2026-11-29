@@ -1,0 +1,1 @@
+- Board server: once the code on disk is back to the build the server runs, `/api/build` clears `restart_error` in the same answer that says it is no longer stale, instead of reporting both until the watcher's next check (a loaded machine delayed it); this was the flaky `test_broken_new_build_keeps_the_old_server` (`serve_handover.py`, `routes/board_refresh.py`).

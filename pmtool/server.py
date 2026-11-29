@@ -236,13 +236,14 @@ class BoardServer(http.server.ThreadingHTTPServer):
     def writes_in_flight(self):
         return self._busy[1]
 
-    def restart_status(self):
-        """What ``/api/build`` says about restarting by itself."""
+    def restart_status(self, disk=None):
+        """What ``/api/build`` says about restarting by itself; ``disk`` is
+        the build on disk the caller just read (see ``Watcher.status``)."""
         if self.watcher is None:
             return {"self_restart": False, "restarting": False,
                     "waiting": None, "restart_error": None,
                     "failed_build": None, "attempts": 0}
-        return self.watcher.status()
+        return self.watcher.status(disk)
 
 
 class BoardHandler(http.server.BaseHTTPRequestHandler):
