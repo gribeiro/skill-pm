@@ -98,7 +98,7 @@ class TestWiring(unittest.TestCase):
         # The mode is the section's first field on its own (the header's
         # switch gives way first on a crowded row); the gallery comes last.
         self.assertIn("var theme = { field: ui.themeGallery ? ui.themeGallery() : null };", sb)
-        self.assertIn("mode.field, density.field, simple, closed, rail, optionBox);", sb)
+        self.assertIn("mode.field, density.field, simple, closed, rail, optionBox, keys);", sb)
         self.assertIn("if (theme.field) box.append(theme.field);", sb)
         g = board_files.read("theme-gallery.js")
         for want in ('grid.setAttribute("role", "radiogroup");', 'c.setAttribute("role", "radio");',

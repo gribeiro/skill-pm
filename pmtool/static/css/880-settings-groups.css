@@ -1,0 +1,6 @@
+/* Settings > Project in groups (s20-small-design; settings-project.js
+   FIELDS' `group`): What the PM works from, Branches and merging, Workers
+   and the PM, Archive. A sub-section: a --line rule above, a sentence-case
+   heading one step under the section title (direction.md section 4). */
+.settings-group { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; padding-top: var(--space-5); border-top: var(--border-width) solid var(--line); }
+.settings-group-title { margin: 0 0 calc(var(--space-2) - var(--space-5)); font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: var(--leading-tight); color: var(--fg); }

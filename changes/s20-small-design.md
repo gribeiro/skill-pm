@@ -11,3 +11,7 @@
   `pm task update SLUG --sprint` and `pm task drop`. The PM's last check of the requests waiting on it is
   also recorded from `pm request wait` and the commands that lead with `needs_pm` (a hook looked up a
   function that did not exist).
+- Settings: Project is in four groups (What the PM works from, Branches and merging, Workers and the PM,
+  Archive); "Connected" says when no host session is connected instead of showing nothing; Data says once
+  that PM_DB or PM_HOME chose the database; "Show keyboard shortcuts" moved from Server to Board; a theme
+  card's credit stays within two lines.
