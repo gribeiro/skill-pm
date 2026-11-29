@@ -885,7 +885,8 @@ def _insight(conn, row, reactions, history, changed=None):
         "provenance": _provenance(receipts), "created": d["created"],
         "state": state, "folded": folded,
         "acted": [dict(a, followup=_followup(
-            conn, d["project"], (by_index.get(a["action"]) or {}).get("kind"),
+            conn, d["project"], "file_task" if a["action"] is None else
+            (by_index.get(a["action"]) or {}).get("kind"),
             a["ref"], by_index.get(a["action"]))) for a in acted],
         "reactions": rs, "history": history, "changed": changed}
 
@@ -1076,8 +1077,9 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
     * ``acted``: action number ``action`` (its ``index``) was taken on an
       open insight; ``ref`` is what it made (``file_task``: the task's
       slug, ``convention``: the entry's slug, ``goal``: the roadmap item
-      id, ``setting``: the setting's name, optional). The same action and
-      ref twice: refused.
+      id, ``setting``: the setting's name, optional). ``action`` None: a
+      task filed from it that is none of its actions (``ref``: the task's
+      slug). The same action and ref twice: refused.
 
     ``text`` is stored as typed for the user (``writer``), masked for an
     agent. Returns the insight, folded."""
@@ -1103,12 +1105,19 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
                              "wrong: nothing to undo" % ins["id"])
         text, action, ref = "", None, None
     if kind == "acted":
-        if isinstance(action, bool) or not isinstance(action, int) or \
+        if action is None:
+            # A task filed from the insight that isn't one of its actions
+            # (pm task add --insight-run on an insight offering none).
+            made = "file_task"
+        elif isinstance(action, bool) or not isinstance(action, int) or \
                 not 0 <= action < len(ins["actions"]):
             raise ValueError("insight #%d has %d action(s): action must be"
-                             " 0 to %d" % (ins["id"], len(ins["actions"]),
-                                           len(ins["actions"]) - 1))
-        ref = _clean_ref(conn, project, ins["actions"][action]["kind"], ref)
+                             " 0 to %d (its 0-based index)" % (
+                                 ins["id"], len(ins["actions"]),
+                                 len(ins["actions"]) - 1))
+        else:
+            made = ins["actions"][action]["kind"]
+        ref = _clean_ref(conn, project, made, ref)
         if any(a["action"] == action and a["ref"] == ref
                for a in ins["acted"]):
             raise ValueError("that action is already recorded for insight "
@@ -1127,6 +1136,6 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
         "reaction": cur.lastrowid, "insight": ins["id"], "run": ins["run"],
         "key": ins["key"], "headline": preview(ins["headline"]),
         "kind": kind, "action": action, "ref": ref, "by": by,
-        "made": ins["actions"][action]["kind"] if kind == "acted" else None,
+        "made": made if kind == "acted" else None,
         "preview": preview(text) if text else ""})
     return get_insight(conn, project, ins["id"])
