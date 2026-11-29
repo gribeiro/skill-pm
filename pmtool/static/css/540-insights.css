@@ -31,8 +31,9 @@ html.view-insights #filter-row,
 html.view-insights #needs,
 html.view-insights #sprint-wrap,
 html.view-insights #squad-wrap,
-html.view-insights #closed-wrap,
-html.view-insights .new-task-fab { display: none !important; }
+html.view-insights #closed-wrap { display: none !important; }
+/* The floating Ask the PM button stays: a project's work is in view
+   (view-controls.js). */
 
 .ins-facts-link { align-self: center; font-size: var(--text-xs); color: var(--accent); min-height: 24px; display: inline-flex; align-items: center; }
 #sprint-strip[hidden] .ins-facts-link { display: none; }

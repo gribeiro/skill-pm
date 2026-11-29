@@ -8,17 +8,25 @@
 // give way first, one step at a time and only as far as the links need,
 // each step a state the header already has at a narrower width (STEPS,
 // css/800-nav-room.css):
-//   labels    the Project label, "Show " and the live word (as below 1280 px)
+//   labels    the Project label, "Show ", the live word and, with a mouse,
+//             the command button (Ctrl+K opens the menu; as below 1280 px)
 //   needs     Needs you as its icon and count (as below 1280 px)
 //   mode      the mode switch, last in the row (as below 1280 px with a
 //             mouse; Settings > Board and the command menu have it)
+//   closed    Show closed while it is off (Settings > Board has it; the
+//             sprint strip's note says what it hides)
+//   names     the Project, Squad and Sprint pickers narrow, each down to
+//             8rem (or its own width, if less): a long name ends in an
+//             ellipsis, the whole of it in the box's tooltip and its list
 //   words     the Inbox, Triage and Requests words (all three; as below 1440 px)
 //   activity  Activity as its icon (as from 641 to 1023 px)
-//   closed    Show closed (Settings > Board has it; the sprint strip's
-//             note says what it hides)
-//   pickers   the Project, Squad and Sprint pickers narrow (the row's last
-//             resort, down to 4.5rem; their lists show names in full); what
-//             they can still give counts as the room to spare
+//   pickers   the pickers narrow further (the row's last resort, down to
+//             4.5rem); what they can still give counts as the room to spare
+// The words come after Show closed and the pickers' names so that they show
+// at 1440 px with ordinary content (s20-header-and-phone: a project name of
+// about 14 characters, a sprint name of about 22, counts up to two digits,
+// the default view links, no plugin links); only unusual content (longer
+// names, plugin links, three-digit counts) takes them.
 // Only when every step is taken and a link still does not fit is it
 // hidden; the command menu's "Go to <title>" leads to its page. The row
 // stays one row and keeps its height; nothing overflows and 16 px stay
@@ -36,8 +44,10 @@ import { feature } from "/core.js";
 import { PHONE_QUERY } from "/phone.js";
 
 export var DESKTOP_QUERY = "(min-width: 1024px)";
-export var STEPS = ["labels", "needs", "mode", "words", "activity", "closed", "pickers"];
-var PICKERS = STEPS.indexOf("pickers") + 1;   // the level from which the pickers may narrow
+export var STEPS = ["labels", "needs", "mode", "closed", "names", "words", "activity", "pickers"];
+var NAMES = STEPS.indexOf("names") + 1;       // the level from which the pickers may narrow to FLOOR_REM
+var PICKERS = STEPS.indexOf("pickers") + 1;   // the level from which they may narrow to their 4.5rem floor
+export var FLOOR_REM = 8;
 var SPARE = 16;           // px the row keeps free with the links
 var queued = false;
 
@@ -102,12 +112,19 @@ function fits(base, now, level) {
   });
   if (!row) return false;
   if (now.pick.w.length !== base.pick.w.length) return false;
-  if (level < PICKERS) {
-    for (var i = 0; i < now.pick.w.length; i++) if (now.pick.w[i] < base.pick.w[i] - 0.5) return false;
+  // Before "names" a picker keeps its own width; before "pickers", at least
+  // FLOOR_REM (or its own width, if less).
+  var floor = FLOOR_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+  var give = 0;
+  for (var i = 0; i < now.pick.w.length; i++) {
+    var min = level < NAMES ? base.pick.w[i] : Math.min(base.pick.w[i], floor);
+    if (level < PICKERS && now.pick.w[i] < min - 0.5) return false;
+    give += Math.max(0, now.pick.w[i] - min);
   }
   if (now.spare === null || base.spare === null) return true;
   // Once the pickers may narrow, what they can still give is room too.
-  return now.spare + (level >= PICKERS ? now.pick.give : 0) >= Math.min(SPARE, base.spare);
+  give = level >= PICKERS ? now.pick.give : level >= NAMES ? give : 0;
+  return now.spare + give >= Math.min(SPARE, base.spare);
 }
 
 function setLevel(b, level) {
@@ -131,7 +148,13 @@ export function fitNav() {
     return;
   }
   var top = matches(DESKTOP_QUERY) ? STEPS.length : 0;
+  // The base is the roomiest row (every step taken, no link): the pickers
+  // at their own widths and the most room to spare. Measured at no step, a
+  // row already full without the links (two-digit counts at 1440 px) had
+  // squeezed pickers and no spare as its base, and any step "fitted".
+  setLevel(b, top);
   var base = measure(b);
+  setLevel(b, 0);
   if (base.over) return;
   var level = 0, gone = false;
   // One link at a time, from the level reached so far: true when it fits.
