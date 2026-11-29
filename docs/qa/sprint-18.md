@@ -143,7 +143,7 @@ it).
 
 | Bug | Fix | Test | Result on `cffde17` |
 | --- | --- | --- | --- |
-| `qa-bug-plugin-render-hook-waits-for-next-render` | `a9908df` | `test_board_s14.PluginRenderHook.test_on_render_hook_runs_for_the_board_already_drawn`, marker removed | **pass** (alone: 1 of 1, 13 s; in the full module: BOARD14_RESULT) |
+| `qa-bug-plugin-render-hook-waits-for-next-render` | `a9908df` | `test_board_s14.PluginRenderHook.test_on_render_hook_runs_for_the_board_already_drawn`, marker removed | **pass** (alone: 1 of 1, 13 s; in the full module: 45 ran, OK, 0 expected failures, `SimpleViewWidths.test_every_width_and_theme` passing too) |
 | `qa-bug-insights-page-test-stale-none-state` | `a9908df` (with the render hook task) | `python3 scripts/qa/run_product_browser.py test_insights_page` (product test, not edited) | **pass**: 16 ran, OK, 1 skipped ("this pm has the reaction routes"); `test_1_every_state_at_every_width_and_mode` passes, `none` state included |
 | `qa-bug-generated-full-ascii-values-kept-round-8` | `602c546`, `e5accb7` (merged `cffde17`) | `test_security_s18.GeneratedRound8.test_no_generated_value_kept`, marker removed (`BUG_GEN8` in `FIXED`) | **pass**: 1 of 14,103 values kept, the documented `quoted-under-12` limit (seed `s18r8/f`), nothing else |
 
@@ -432,8 +432,11 @@ Follow-up on `cffde17` (qa-s18-followup), the modules it touched:
 | Module | Ran | Result | Expected failures | Skipped | Seconds |
 | --- | --- | --- | --- | --- | --- |
 | `test_security_s18.py` | 398 | OK (`GeneratedRound8` marker removed; `GeneratedFollowup`, `Cause18` and the `quoted-under-12` skip added) | 0 | 19 (limits, transcript masks by design) | 46 |
-| `test_board_s14.py` (`--browser`) | BOARD14_RAN | BOARD14_OK (`PluginRenderHook` marker removed) | 0 | BOARD14_SKIP | BOARD14_SECS |
+| `test_board_s14.py` (`--browser`) | 45 | OK (`PluginRenderHook` marker removed) | 0 | 0 | 847 |
 | product `tests/test_insights_page` (`run_product_browser.py`) | 16 | OK | - | 1 | 65 |
+
+`pm test <worktree>` (`scripts/check.sh`: compile, changelog, logo,
+tests, smoke) on `cffde17` plus `pm/qa-s18-followup`: **PASS** in 347 s.
 
 ## Bugs filed this pass (Sprint 19, labels qa and bug)
 
