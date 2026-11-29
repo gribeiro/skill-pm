@@ -11,18 +11,13 @@
    contrast: error on card ui: failed outcomes in a chart, the "marked wrong" rule
    contrast: p1 on card ui: partly-worked outcomes in a chart */
 
-/* -- The page head (the page-head pattern: title, one sentence, actions) - */
-.ins-page { padding-block: var(--space-6) var(--space-12); max-width: 1120px; min-width: 0; }
-.ins-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3) var(--space-6); }
-.ins-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); }
-.ins-head h2:focus { outline: none; }
-.ins-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.ins-sub { margin: var(--space-1) 0 0; max-width: 78ch; color: var(--muted); font-size: var(--text-md); text-wrap: pretty; }
+/* -- The page head: the board's shared page-head pattern (css/820-page-head.css,
+   docs/design/direction.md, Page heads); only the sentence's emphasis is ours. */
+.ins-page { padding-bottom: var(--space-12); max-width: 1120px; min-width: 0; }
 .ins-sub strong { color: var(--fg); font-weight: var(--weight-medium); }
-.ins-head-acts { flex: none; display: flex; gap: var(--space-2); align-items: center; }
 
 /* The run's state under the head: running, failed. */
-.ins-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--surface); font-size: var(--text-sm); color: var(--fg); }
+.ins-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: 0; padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--surface); font-size: var(--text-sm); color: var(--fg); }
 .ins-run p { margin: 0; flex: 1 1 24rem; min-width: 0; }
 .ins-run .ins-run-sub { color: var(--muted); }
 .ins-run[data-state="failed"] { border-left: 3px solid var(--danger); }
@@ -33,7 +28,7 @@
 @keyframes ins-pulse { 50% { opacity: .3; } }
 
 /* -- The list of insights ------------------------------------------------ */
-.ins-list { list-style: none; margin: var(--space-6) 0 0; padding: 0; display: grid; gap: var(--space-4); }
+.ins-list { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: grid; gap: var(--space-4); }
 .ins-list[data-stale="true"] .ins { opacity: .72; }
 .ins { position: relative; background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-6); min-width: 0; }
 .ins-grid { display: grid; grid-template-columns: minmax(0, 68ch) 248px; justify-content: space-between; column-gap: var(--space-8); margin-top: var(--space-1); }
@@ -134,7 +129,7 @@ a.ins-cite[aria-current="true"] { background: var(--accent-soft); text-decoratio
 .ins-talk .hint { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--muted); }
 
 /* -- Nothing written yet --------------------------------------------------- */
-.ins-empty { margin-top: var(--space-6); padding: var(--space-6); border: var(--border-width) dashed var(--border); border-radius: var(--radius-lg); max-width: 80ch; }
+.ins-empty { margin-top: var(--space-4); padding: var(--space-6); border: var(--border-width) dashed var(--border); border-radius: var(--radius-lg); max-width: 80ch; }
 .ins-empty p { margin: 0 0 var(--space-3); font-size: var(--text-lg); line-height: 1.55; color: var(--fg); }
 .ins-empty .hint { font-size: var(--text-sm); color: var(--muted); margin: var(--space-3) 0 0; }
 
@@ -152,8 +147,7 @@ a.ins-cite[aria-current="true"] { background: var(--accent-soft); text-decoratio
   .ins-aside { padding-top: 0; margin-top: var(--space-4); max-width: 420px; }
 }
 @media (max-width: 640px) {
-  .ins-page { padding-top: var(--space-4); }
-  .ins-head { flex-direction: column; align-items: stretch; }
+  .ins-head-acts { width: 100%; }
   .ins-head-acts > button { flex: 1 1 100%; }
   .ins { padding: var(--space-4); }
   .ins h3 { font-size: var(--text-lg); }

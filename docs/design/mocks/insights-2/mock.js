@@ -223,15 +223,15 @@
   }
 
   function head(root, st) {
-    var h = el("div", "ins-head"), t = el("div"), h2 = el("h2", null, "Insights");
+    var h = el("div", "page-head"), t = el("div", "page-head-titles"), h2 = el("h2", null, "Insights");
     h2.id = "insights-title"; h2.tabIndex = -1;
-    var sub = el("p", "ins-sub");
+    var sub = el("p", "page-head-sub ins-sub");
     if (st.state === "none") sub.textContent = "Conclusions about how this project goes, written by an AI analyst from the project's own records. None yet.";
     else {
       sub.append(el("strong", null, plural(D.insights.length, "conclusion")), " the analyst, an AI, drew on " + D.run.at + " from " + D.run.read + ". Every figure links to where it comes from.");
     }
     t.append(h2, sub);
-    var acts = el("div", "ins-head-acts");
+    var acts = el("div", "page-head-acts ins-head-acts");
     var again = button(st.state === "none" ? "Write insights now" : "Look again", st.state === "none" ? "primary" : null, function () { toast("Starts the analyst (pm insights write): it reads the project and replaces these when it finishes"); });
     if (st.state === "running") { again.disabled = true; again.title = "The analyst is already reading"; }
     if (st.state !== "none") acts.append(again);
