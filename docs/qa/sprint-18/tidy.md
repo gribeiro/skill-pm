@@ -3,7 +3,10 @@
 Task `qa-s18-tidy`, branch `pm/qa-s18-tidy`. Run 1 (cut off by a usage
 limit, its work checkpoint-committed) and run 2 (this file), 2026-11-29.
 Main merged into the branch twice: `723c362` (run 1, main at `e670be5`)
-and `75629cf` (run 2, main at `cd18a64`). No conflicts in QA files.
+and `75629cf` (run 2, main at `cd18a64`; no conflicts). Main's own updates
+to `test_board_s12/s13`, `test_cli_sprint12/13` and `s12_core_probe.py`
+(`b4f89bf`) are kept as main wrote them; this run only adds to them where
+they still drove the old Insights page.
 
 Every module ran with `python3 scripts/qa/run_modules.py` (the browser
 modules with `--browser`, new in this run: it sets `PM_BROWSER_TESTS=1`),
@@ -74,8 +77,63 @@ gives those commands a full line, and each reaches the migration refusal.
 
 ## Results
 
-RESULTS
+On `pm/qa-s18-tidy` (main `cd18a64` merged), final run of each module
+(after its fixes; `--browser` for the Chrome ones):
+
+| Module | Ran | Result | Expected failures (open bugs) | Seconds |
+| --- | --- | --- | --- | --- |
+| `test_cli_sprint9.py` | 61 | OK | 0 | 56 |
+| `test_cli_sprint10.py` | 46 | OK | 0 | 87 |
+| `test_cli_sprint11.py` | 35 | OK | 0 | 54 |
+| `test_cli_sprint12.py` | 41 | OK (3 stale pins fixed) | 0 | 210 |
+| `test_cli_sprint13.py` | 14 | OK | 0 | 61 |
+| `test_cli_sprint14.py` | 53 | OK | 0 | 181 |
+| `test_cli_s15.py` | 34 | OK | 0 | 142 |
+| `test_kb_s16.py` | 51 | OK (1 stale pin fixed) | 0 | 203 |
+| `test_roadmap_s18.py` | 34 | OK | 1 (`qa-bug-pm-roadmap-env-widens-rights`) | 211 |
+| `test_nudges_s18.py` | 38 | OK | 0 (5 removed: all pass) | 192 |
+| `test_security_s11.py` | 150 | OK | 0 | 259 |
+| `test_security_s12.py` | 313 | OK, 39 skipped (strict/browser) | 0 | 12 |
+| `test_security_s13.py` | 404 | OK, 54 skipped | 0 | 21 |
+| `test_security_s14.py` | 182 | OK, 3 skipped | 0 | 45 |
+| `test_security_s15.py` | 105 | OK, 1 skipped | 0 | 37 |
+| `test_security_s18.py` | 391 | OK, 18 skipped | 132 (masking round 8 and `qa-bug-run-failure-detail-masked-whole`, being fixed by supervisor workers: kept) | 44 |
+| `test_hosts_s14.py` | 29 | OK | 0 | 39 |
+| `test_standalone_s15.py` | 86 | OK | 1 (`qa-bug-migrate-after-preflight-redoes-migration`) | 239 |
+| `test_guard_server_s18.py` | 49 | OK, 1 skipped (by design: `ParseTimeNoLink.test_fresh_home_with_app_link`) | 0 (6 removed: all pass, in both homes) | 143 |
+| `test_board_s18.py` | 31 | OK | 8 (the 7 open board bugs, `qa-bug-plugin-board-panel-shows-on-squads`) | 660 |
+| `test_board_s12.py` | 24 | OK | 0 | 1919 |
+| `test_board_core.py` | 29 | OK | 0 | 161 |
+| `test_board_kb_s16.py` | 10 | OK | 0 | 47 |
+| `test_board_pages.py` | 57 | OK | 0 | 216 |
+| `test_board_pages_s10.py` | 31 | OK | 0 | 195 |
+| `test_board_pages_s11.py` | 32 | OK | 0 | 403 |
+| `test_board_pages_s12.py` | 29 | OK | 0 | 398 |
+| `test_board_s10.py` | 37 | OK | 0 | 269 |
+| `test_board_s11.py` | 27 | OK | 0 | 488 |
+| `test_board_s13.py` | 18 | OK | 0 | 310 |
+| `test_board_s14.py` | 44 | OK | 1 (`qa-bug-phone-filters-taller-than-screen`) | 780 |
+| `test_board_scroll_bottom.py` | 5 | OK | 0 | 36 |
+| `test_board_themes_s15.py` | 34 | OK | 0 | 370 |
+
+`pm test` on the worktree: PASS (3,359 tests, 170 s), with one FLAKY
+product test, `test_host_trial.HostTrialReportTest.test_report_fills_the_codex_column`
+(the host trial's sprint close started the Insights analyst, `claude -p`):
+not QA code, filed to triage #109.
+
+Not reproduced: in the first full `test_board_s18` run (two other suites
+and a probe running at once) `Keyboard.test_tab_reaches_every_control`
+missed 17 stops of the Squads list at 1440 (56 presses for 36 stops). Run
+alone, and in the second full run, every stop was reached (36 of 36), with
+no stray stop; `tab_walk` now records strays so a repeat says where focus
+went. Treated as load, not filed.
 
 ## Bugs filed
 
-BUGS
+| Slug | Priority | One line | Test |
+| --- | --- | --- | --- |
+| `qa-bug-migrate-after-preflight-redoes-migration` | P0 | A `pm home migrate` that passed its checks before another one finished takes the lock after it and runs the whole migration again, copying the frozen old database over the new one: a task written after the move is lost (7 -> 6 tasks). Happens on its own about 1 round in 5 with two migrations at once | `test_standalone_s15.HomeRaces.test_migrate_checked_before_another_ran_refuses_after_it` |
+| `qa-bug-phone-filters-taller-than-screen` | P1 | At 390 x 844 the sticky header with Filters open is 1,124 px tall: Views, Display, Simple view, the search box, the chips and the label filter are below the screen and stay there when the page scrolls | `test_board_s14.SimpleViewWidths.test_bug_phone_filters_taller_than_screen` |
+| `qa-bug-plugin-board-panel-shows-on-squads` | P2 | After the board's refetch on `/squads` (about 15 s) a plugin's board panel (`board.onRender`) shows above the Squads list and moves its head 20 px down; Inbox, Triage and Insights hide it | `test_board_s18.SurfaceDetails.test_bug_plugin_board_panel_shows_on_squads` |
+
+Triage #109 (not QA code): the flaky host-trial product test above.
