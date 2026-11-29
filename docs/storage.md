@@ -291,24 +291,56 @@ migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
 
 ### Which code may open the real database
 
+**The rule, in one paragraph.** Only the installed app touches a real
+home. A real home is `~/.servicepm`, the old `~/.claude/pm` and a `pm home
+migrate --to` destination (for `$HOME` and the password database's home),
+with everything inside it at any depth: the database and its backups,
+`serve.json`, `serve-running/`, `plugins/`, `squads/`, `workers/`,
+`requests/`, `roadmap/`, logs, `secrets.json`, templates. The installed
+app is the `pmtool` that the home's `~/.servicepm/app` link names, by real
+path. Any other code (a worktree, a copy, another clone) is refused, with
+exit 2, before it reads or writes anything there and before it stops,
+signals or replaces a process recorded there (the board server, squad
+leads, workers, the request assistant). The check sits where pm finds its
+home, so no command can get around it. With no `app` link there is no
+check. The one way past it is the user's own `PM_REAL_HOME_FROM_CHECKOUT`.
+
 On 2026-11-28 a worker ran `cli.build_parser([], plugins=True)` from its
 worktree with no `PM_DB`: building the parser read plugin state through
 `db.connect`, which migrates, and the real database went to an unmerged
-schema version. `pmtool/install_guard.py` closes that:
+schema version. QA then found the same mistake beside the database
+(Sprint 18): a worktree's `pm serve --ensure` wrote the real home's serve
+records and replaced the user's board with its own code, `pm plugin
+doctor` wrote `plugins/status.json`, and a database in `backups/` was
+migrated. `pmtool/install_guard.py` closes the class:
 
-- **The rule.** `db.connect` (and `pm home migrate`, which writes both
-  homes) calls `install_guard.check(path)` before anything is opened or
-  created. It refuses when the database is real (one of
-  `plugin_trust.default_db_paths()` for `$HOME` and the password
-  database's home, a file in one of those folders, or the resolved
-  database while `PM_HOME` is one), that user's `~/.servicepm/app` link
-  exists, and the running `pmtool` package is not `<app>/pmtool` by real
-  path. A dangling link refuses too, saying to run `./install.sh`. Reads
-  are refused as well as migrations.
+- **One question, one place.** `install_guard.home_problem(path)`: is
+  `path` inside an installed real home (`install_guard.real_homes()`, from
+  `home.default_db_paths()`; by real path and file identity, so a link, a
+  hard link to a database or other letter case is found), and is the
+  running code not that home's installed app
+  (`install_guard.runs_installed_app(app)`)? It is asked by
+  `install_guard.resolve()`, which `db.db_path()` and `paths.pm_home()` /
+  `state_dir()` go through, and by `install_guard.check(path)` in every
+  `db.connect` (and `pm home migrate`, which writes both homes) for a path
+  given directly. Every state file is a path under the resolved home and
+  every process pm signals is found through a record there or in the
+  database, so the refusal comes first. `pm serve` resolves its home before
+  it binds a port.
+- **The board of another checkout.** `pm serve --ensure` from a checkout
+  other than the one the recorded board runs from (`/api/info`'s `code`)
+  reuses that board and says so on stderr (`other_checkout` in `--json`),
+  instead of stopping it and starting its own code on the port: a
+  worktree's `--ensure` on a shared temp database never puts unmerged code
+  behind the board. To move the board: `pm serve --stop`, then `pm serve
+  --ensure` from the checkout you want. A board too old to report `code`
+  is restarted as before.
 - **No `app` link, no check.** A fresh install before `install.sh`, a
   hand-made home and every test's temp home behave as before.
 - **The message** (`install_guard.NotInstalledApp`, a ValueError: `pm`
-  exits 2): `refusing to open your real pm database ~/.servicepm/pm.db
+  exits 2): for the home, `refusing to open your real pm database's home
+  ~/.servicepm from code that is not the installed app: ...`; for the
+  database, `refusing to open your real pm database ~/.servicepm/pm.db
   from code that is not the installed app (it would upgrade it from
   schema version X to Y): this pm runs from <checkout>/pmtool, and the
   installed app (~/.servicepm/app) is <install>/pmtool. ... export
@@ -322,11 +354,12 @@ schema version. `pmtool/install_guard.py` closes that:
   plugin disable`); each use is said on stderr once per process and
   appended to `checkout-access.log` in that home.
 - **Cost.** The answer is cached per process for the same path and
-  environment: the first connect pays a `realpath` and a few `stat`s,
-  later ones a dict lookup (the board server connects per request).
-- **A newer schema.** `db.migrate` raises `db.SchemaTooNew` for a
-  database whose `user_version` is above `len(MIGRATIONS)`, for any
-  database. An upgrade never trips it: `git pull` or `pm merge` makes the
+  environment: the first one pays a `realpath` and a `stat` per folder
+  level, later ones a dict lookup (the board server connects per request).
+- **A newer schema.** `db.connect` (and `db.migrate`) raise
+  `db.SchemaTooNew` for a database whose `user_version` is above
+  `len(MIGRATIONS)`, for any database, before switching it to WAL: a
+  refusal writes nothing, not even the journal-mode bytes of the header. An upgrade never trips it: `git pull` or `pm merge` makes the
   code on disk at least as new as the database. A process started before
   the upgrade (a running board) is older than the database once a newer
   `pm` migrated it, and is refused until restarted.
@@ -342,7 +375,10 @@ schema version. `pmtool/install_guard.py` closes that:
   `PM_DB`/`PM_HOME` (a module run by hand) a temp `HOME`, `PM_HOME` and
   `PM_DB`; `scripts/run_tests.py` sets the last two per child.
   `tests/test_install_guard.py` checks all of the above against a fake
-  installed home.
+  installed home; `tests/test_real_home_guard.py` runs every leaf command
+  from a copy under an audit hook and fails if a write, a SQLite open, a
+  signal to the recorded board or a `pm serve` start lands in the fake
+  real home, or if any file there changes.
 
 ### Moving to the ServicePM home
 

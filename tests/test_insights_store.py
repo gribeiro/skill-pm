@@ -109,6 +109,13 @@ class Base(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(plain)
         self.addCleanup(os.chdir, cwd)
+        # These tests are about the store: the check (insights-check,
+        # tests/test_insights_check.py) is replaced by one that passes.
+        passes = types.ModuleType("pmtool.insights_check")
+        passes.check = lambda conn, project, run, ins, repo=None: []
+        p = mock.patch.dict(sys.modules, {"pmtool.insights_check": passes})
+        p.start()
+        self.addCleanup(p.stop)
         self.conn = db.connect(self.dbfile)
         self.addCleanup(self.conn.close)
         db.upsert_project(self.conn, "demo", goal="g")

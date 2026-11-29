@@ -92,12 +92,18 @@ ALLOWED = {
     "fail": (ANALYST, YOU, PM),
     "record": (YOU, PM),
     "react": (YOU,),
+    # Recording that an action of an insight was taken (a task filed from
+    # it): the user, and the PM, which reads the insights at a sprint
+    # close and files what it agrees with. Dismissing, marking wrong and
+    # undoing stay the user's (insights-reactions).
+    "act": (YOU, PM),
 }
 COMMANDS = {"show": "pm insights show", "start": "pm insights write",
             "activity": "pm insights say", "add": "pm insights add",
             "finish": "pm insights done", "fail": "pm insights fail",
             "record": "insights_store.update_run",
-            "react": "pm insights react"}
+            "react": "pm insights dismiss|wrong|undo",
+            "act": "pm insights act"}
 _WHO = {YOU: "you", PM: "the PM", ANALYST: "the Insights analyst run",
         AGENT: "an agent"}
 _HINT = {
@@ -107,6 +113,9 @@ _HINT = {
     "react": "only the user reacts to an insight: on the board's Insights "
              "page, or with %s in a terminal",
     "start": "the user or the PM starts the analyst",
+    "act": "the user or the PM records what was done about an insight (pm "
+           "task add --insight-run RUN --insight KEY, or %s); dismissing "
+           "and marking wrong are the user's",
 }
 
 
@@ -619,7 +628,13 @@ def clean_actions(actions):
 
 
 FIELDS = ("key", "rank", "headline", "facts", "why", "change", "trend",
-          "actions", "receipts")
+          "actions", "receipts", "changed")
+# ``changed``: what changed in the evidence since the user dismissed this
+# key or marked it wrong (required to raise such a key again:
+# :func:`raised_again`). Not a column: it is kept in the insight's
+# ``insight_run`` ``add`` event (no migration) and read back as the
+# insight's ``changed``.
+CHANGED_MAX = 1000
 
 
 def clean_insight(data):
@@ -654,8 +669,9 @@ def clean_insight(data):
            "change": _str("change", data.get("change"), PROSE_MAX),
            "receipts": receipts,
            "actions": clean_actions(data.get("actions")),
-           "trend": clean_trend(data.get("trend"), ids)}
-    for field in ("facts", "why", "change"):
+           "trend": clean_trend(data.get("trend"), ids),
+           "changed": _str("changed", data.get("changed"), CHANGED_MAX)}
+    for field in ("facts", "why", "change", "changed"):
         for text, rid in citations(out[field]):
             if rid not in ids:
                 raise ValueError("%s cites receipt %r, which the insight "
@@ -668,15 +684,46 @@ def clean_insight(data):
 def verify(conn, project, run, insight):
     """The check of design note 5.2: the reasons ``insight`` (as
     :func:`clean_insight` returns it) may not be stored, ``[]`` when it
-    may. **The seam for insights-check:** it adds
-    ``pmtool/insights_check.py`` with ``check(conn, project, run,
-    insight) -> [reason, ...]``, and this calls it; until then nothing is
-    refused here."""
+    may. Two rules: the dismissed-key rule (:func:`raised_again`,
+    insights-reactions) and :func:`pmtool.insights_check.check` (every
+    figure and quote backed by a receipt; rules: docs/insights-check.md).
+    Without that module only the first refuses."""
+    import importlib
+    problems = raised_again(conn, project, insight)
     try:
-        from pmtool import insights_check
+        # import_module, not ``from pmtool import``: it reads sys.modules
+        # first, so a test can put a stand-in there even after the real
+        # module was imported in the same process.
+        insights_check = importlib.import_module("pmtool.insights_check")
     except ImportError:
+        return problems
+    return problems + list(insights_check.check(conn, project, run, insight))
+
+
+def raised_again(conn, project, insight):
+    """The dismissed-key rule (design note 5.3, 5.4): a key whose newest
+    insight the user dismissed or marked wrong (:func:`dismissed_keys`)
+    may be raised again only with ``changed``, what changed in its
+    evidence since. ``[reason]`` when ``insight`` (as :func:`clean_insight`
+    returns it) breaks it, else ``[]``."""
+    if (insight.get("changed") or "").strip():
         return []
-    return list(insights_check.check(conn, project, run, insight))
+    prev = _dismissed(conn, project, insight.get("key"))
+    if prev is None:
+        return []
+    return ["the user %s the conclusion %s on %s%s: raise it again only "
+            "with \"changed\", what changed in its evidence since then"
+            % ("dismissed" if prev["state"] == "dismissed" else
+               "marked wrong", prev["key"], (prev["at"] or "?")[:10],
+               ' ("%s")' % preview(prev["text"], 200) if prev["text"]
+               else "")]
+
+
+def _dismissed(conn, project, key):
+    for d in dismissed_keys(conn, project):
+        if d["key"] == key:
+            return d
+    return None
 
 
 def _dump(value):
@@ -695,6 +742,10 @@ def add_insight(conn, project, run, insight, by=ANALYST):
     _own_run(by, r)
     _require_running(r)
     f = clean_insight(insight)
+    again = raised_again(conn, project, f)
+    if again:
+        raise ValueError(again[0])
+    after = _dismissed(conn, project, f["key"]) if f["changed"] else None
     taken = {row[0]: row[1] for row in conn.execute(
         "SELECT rank, key FROM insights WHERE run = ?", (r["id"],))}
     if len(taken) >= MAX_INSIGHTS:
@@ -716,9 +767,14 @@ def add_insight(conn, project, run, insight, by=ANALYST):
          f["why"], f["change"],
          None if f["trend"] is None else _dump(f["trend"]),
          _dump(f["actions"]), _dump(f["receipts"]), db.now()))
-    _log_run(conn, project, "add", r, by, {
-        "insight": cur.lastrowid, "key": f["key"], "rank": rank,
-        "headline": preview(f["headline"])})
+    extra = {"insight": cur.lastrowid, "key": f["key"], "rank": rank,
+             "headline": preview(f["headline"])}
+    if f["changed"]:
+        extra["changed"] = f["changed"]
+        if after is not None:
+            extra["after"] = {k: after[k] for k in ("insight", "run",
+                                                    "state", "at")}
+    _log_run(conn, project, "add", r, by, extra)
     return get_insight(conn, project, cur.lastrowid)
 
 
@@ -781,11 +837,13 @@ def fold(reactions):
     return state, folded, acted
 
 
-def _followup(conn, project, kind, ref):
+def _followup(conn, project, kind, ref, action=None):
     """What became of an action taken: the task's status now, whether the
-    knowledge base entry or roadmap goal is still there."""
+    knowledge base entry or roadmap goal is still there, a project
+    setting's value now against the one suggested."""
     if not ref:
         return None
+    kind = kind or ""
     if kind == "file_task":
         t = db.get_task(conn, project, ref)
         return {"kind": "task", "slug": ref,
@@ -799,16 +857,26 @@ def _followup(conn, project, kind, ref):
                            " ? AND id = ?", (project, ref)).fetchone()
         return {"kind": "goal", "id": int(ref),
                 "state": row["state"] if row else None}
-    return {"kind": "setting", "name": ref}
+    out = {"kind": "setting", "name": ref}
+    if ref in db.PROJECT_FIELDS:
+        row = db.get_project(conn, project) or {}
+        now = row.get(ref)
+        if ref in db.BOOL_PROJECT_FIELDS and now is not None:
+            now = bool(now)
+        out["value"] = now
+        if action and "value" in action:
+            out["suggested"] = action["value"]
+            out["set"] = now == action["value"]
+    return out
 
 
-def _insight(conn, row, reactions, history):
+def _insight(conn, row, reactions, history, changed=None):
     d = dict(row)
     receipts = load_json(d["receipts"], [])
     actions = load_json(d["actions"], [])
     rs = [_reaction(x) for x in reactions]
     state, folded, acted = fold(rs)
-    kinds = {a.get("index"): a.get("kind") for a in actions}
+    by_index = {a.get("index"): a for a in actions}
     return {
         "id": d["id"], "run": d["run"], "key": d["key"], "rank": d["rank"],
         "headline": d["headline"], "facts": d["facts"], "why": d["why"],
@@ -816,10 +884,30 @@ def _insight(conn, row, reactions, history):
         "actions": actions, "receipts": receipts,
         "provenance": _provenance(receipts), "created": d["created"],
         "state": state, "folded": folded,
-        "acted": [dict(a, followup=_followup(conn, d["project"],
-                                             kinds.get(a["action"]),
-                                             a["ref"])) for a in acted],
-        "reactions": rs, "history": history}
+        "acted": [dict(a, followup=_followup(
+            conn, d["project"], (by_index.get(a["action"]) or {}).get("kind"),
+            a["ref"], by_index.get(a["action"]))) for a in acted],
+        "reactions": rs, "history": history, "changed": changed}
+
+
+def _changed_of(conn, project, ids):
+    """``{insight id: {text, after}}`` for the insights sent with
+    ``changed`` (raised again after a dismissal or a "wrong"), from their
+    ``add`` events. ``after``: ``{insight, run, state, at}``, the earlier
+    insight it was raised again after, or null."""
+    out = {}
+    if not ids:
+        return out
+    for (data,) in conn.execute(
+            "SELECT data FROM events WHERE project = ? AND kind ="
+            " 'insight_run' AND json_extract(data, '$.action') = 'add' AND"
+            " json_extract(data, '$.changed') IS NOT NULL AND"
+            " json_extract(data, '$.insight') IN (%s) ORDER BY id"
+            % ",".join("?" * len(ids)), [project] + list(ids)):
+        d = load_json(data, {})
+        out[d.get("insight")] = {"text": d.get("changed"),
+                                 "after": d.get("after")}
+    return out
 
 
 def _reactions_of(conn, ids):
@@ -863,7 +951,9 @@ def _insights_of(conn, project, run):
                         " rank", (run,)).fetchall()
     rx = _reactions_of(conn, [r["id"] for r in rows])
     hist = _occurrences(conn, project, [r["key"] for r in rows], before=run)
-    return [_insight(conn, r, rx[r["id"]], hist[r["key"]]) for r in rows]
+    ch = _changed_of(conn, project, [r["id"] for r in rows])
+    return [_insight(conn, r, rx[r["id"]], hist[r["key"]], ch.get(r["id"]))
+            for r in rows]
 
 
 def get_insight(conn, project, iid):
@@ -875,7 +965,8 @@ def get_insight(conn, project, iid):
         raise KeyError("no insight #%d in project %r" % (iid, project))
     hist = _occurrences(conn, project, [row["key"]], before=row["run"])
     return _insight(conn, row, _reactions_of(conn, [iid])[iid],
-                    hist[row["key"]])
+                    hist[row["key"]], _changed_of(conn, project, [iid]).get(
+                        iid))
 
 
 def _counts(items):
@@ -990,9 +1081,9 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
 
     ``text`` is stored as typed for the user (``writer``), masked for an
     agent. Returns the insight, folded."""
-    _by(by, "react")
     if kind not in REACTIONS:
         raise ValueError("reaction must be one of %s" % ", ".join(REACTIONS))
+    _by(by, "act" if kind == "acted" else "react")
     ins = get_insight(conn, project, insight)
     run = get_run(conn, project, ins["run"])
     if run["state"] != "done":
@@ -1036,5 +1127,6 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
         "reaction": cur.lastrowid, "insight": ins["id"], "run": ins["run"],
         "key": ins["key"], "headline": preview(ins["headline"]),
         "kind": kind, "action": action, "ref": ref, "by": by,
+        "made": ins["actions"][action]["kind"] if kind == "acted" else None,
         "preview": preview(text) if text else ""})
     return get_insight(conn, project, ins["id"])

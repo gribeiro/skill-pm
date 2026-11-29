@@ -21,7 +21,7 @@ The six tasks that build on this code against this page:
 | Task | Fills |
 |---|---|
 | `insights-check` | `pmtool/insights_check.py` with `check(conn, project, run, insight) -> [reason]` (section 10.1) |
-| `insights-reactions` | the reaction commands and routes on `add_reaction`, the `analyst-corrections` page, filing with `--insight-run ID --insight KEY` (10.2) |
+| `insights-reactions` | the reaction commands and routes on `add_reaction`, the `analyst-corrections` page, filing with `--insight-run ID --insight KEY` (10.2; built: section 12) |
 | `insights-analyst-run` | `pm insights write`, `POST /api/insights/<project>/run`, the launcher on `start_run` / `update_run` / `fail_run`, the prompt, the sprint-close start (10.3) |
 | `insights-page-2` | the board page on `GET /api/insights/<project>/current` (10.4) |
 | `insights-dialogue` | `POST /api/insights/<project>/<insight>/ask` (10.5) |
@@ -88,16 +88,18 @@ Each open point of the design note, decided here, with its reason.
     of the page sentence ("from 24 sprints, 7 QA reports, ..."), counted
     by pm, not written by the analyst.
 12. **The reactor column is `author`** (`by` is an SQL keyword); the JSON
-    says `by`. It allows `pm` in the schema for later, but only `you`
-    reacts today (`ALLOWED`).
+    says `by`. Only `you` dismisses, marks wrong and undoes (`ALLOWED`
+    `react`); `you` and `pm` record an action taken (`ALLOWED` `act`,
+    insights-reactions: the PM files the tasks it agrees with at a
+    sprint close).
 13. **The page's actions name their kind**: `file_task`, `convention`,
     `goal`, `setting` (labels "File a task", "Add as a convention", "Add a
     roadmap goal", "Change the setting"). "Ask about this" is on every
     insight, not an action.
 14. **The API here is read-only.** Writes come with the tasks that own
     their logic: the run start (`insights-analyst-run`), reactions
-    (`insights-reactions`, which also writes the knowledge base), the
-    question (`insights-dialogue`).
+    (`insights-reactions`, which also writes the knowledge base: section
+    12), the question (`insights-dialogue`).
 
 ## 2. Data model (migration v18)
 
@@ -180,6 +182,7 @@ started it.
 | refs | optional at the store, typed when given; what `verify` resolves: `finding` (a finding id, `finding`), `stat` (`sprint`, `measure`), `kb` (`entry`, `attempt` number), `qa`/`doc`/`code` (`path`, `line` number), `task` (`task`). Other keys (`derive`, `values`, ...) are kept as sent, for the check |
 | `trend` | null, or one of four forms (design note 6), each with `caption` and `receipt` (one of the insight's): `rows` `{x, rows: [{label, tone strong\|quiet, values}]}`, `stack` `{x, series: [...same]}`, `split` `{bars: [{label, parts: [[name, count]]}]}`, `bars` `{x, values, unit?, n?}`; every value list has one number per `x` label |
 | `actions` | 0 to 4: `{kind: file_task\|convention\|goal\|setting, label?, title, detail?, priority? P0-P2, labels?, field?, value?}`; `label` defaults from the kind |
+| `changed` | optional, at most 1,000 characters, may cite receipts: what changed in the evidence since the user dismissed this key or marked it wrong. **Required to raise such a key again** (section 12.4); kept in the `add` event, read back as the insight's `changed` |
 
 Each of `receipts`, `actions` and `trend` is at most 64 KB of JSON. Any
 other field is refused.
@@ -225,6 +228,13 @@ receipt's `kind`; and the folded reactions and history:
 - `history`: the same key in earlier `done` runs, newest first (at most
   20), with the state each was left in. Empty: a new conclusion. The page's
   "Also on {date}" is `history[0].at`.
+- `changed`: null, or `{text, after: {insight, run, state, at} | null}`
+  when the analyst raised a dismissed or wrong key again (section 12.4):
+  `text` is what it says changed (cited like the prose), `after` the
+  earlier insight and the reaction it overrides.
+- A `setting` follow-up names a project setting (`db.PROJECT_FIELDS`):
+  then it also has `value` (now) and, when the action suggested one,
+  `suggested` and `set` (whether it is set as suggested now).
 
 ### 3.4 The page's payload (`pm insights show [RUN] --json`, `GET .../current`)
 
@@ -300,7 +310,8 @@ any host session with hosts off) is `pm`, anyone else is `agent`.
 | add an insight (`add_insight`, `refuse_insight`, `pm insights add`) | no | no | its own run | no |
 | finish (`finish_run`, `pm insights done`) | yes | yes | its own run | no |
 | fail (`fail_run`, `pm insights fail`) | yes | yes | its own run | no |
-| react (`add_reaction`) | yes | no | no | no |
+| dismiss, mark wrong, undo (`add_reaction` dismissed/wrong/undo, `insights_reactions.react`) | yes | no | no | no |
+| record an action taken (`add_reaction` acted, `insights_reactions.act`, `pm task add --insight-run`) | yes | yes (not a roadmap goal: the roadmap's rule) | no | no |
 
 The store functions take `by=` and check it against `ALLOWED` themselves
 (`Refused`), and with `by="analyst"` that the marker names the run. Outside
@@ -318,6 +329,9 @@ The store functions take `by=` and check it against `ALLOWED` themselves
 | `pm insights say TEXT\|-` | analyst | the run's `activity` |
 | `pm insights done [--run N]` | analyst, you, PM | the run is done |
 | `pm insights fail REASON [--run N]` | analyst, you, PM | the run failed; nothing kept |
+
+The reaction commands (`dismiss`, `wrong`, `undo`, `act`, `memory`) are
+in section 12.3.
 
 `pm insights` alone, with `--window`, is the findings, as before. Every
 command takes `--json`. Text of `show`:
@@ -344,7 +358,8 @@ Insights for servicepm: 5 conclusions the analyst wrote on 29 Nov (run #2)
 | `GET /api/insights/<project>/runs/<run>` | 3.4 for that run |
 | `GET /api/insights/<project>/history/<key>` | 3.5 |
 
-Unknown project, run or insight: 404; a bad key or limit: 400.
+Unknown project, run or insight: 404; a bad key or limit: 400. The
+reaction writes are in section 12.5.
 `/api/insights/findings` keeps its path (its module registers first).
 
 ## 8. Events
@@ -352,7 +367,7 @@ Unknown project, run or insight: 404; a bad key or limit: 400.
 | Kind | Data | Feed row |
 |---|---|---|
 | `insight_run` | `{action, run, kind, state, by, ...}`; `start` (+`sprint`), `activity` (+`activity`), `update` (+`fields`), `add` (+`insight, key, rank, headline`), `refused` (+`key, refusal, problems`), `dropped` (+`key`), `done` (+`insights, dropped`), `failed` (+`reason, discarded`) | `start`, `done`, `failed`, `dropped` only: "The analyst started reading the project (after sprint S closed)", "The analyst wrote 5 insights", "The analyst stopped before it finished: {reason}", "An insight was dropped: its figures could not be checked ({key})" |
-| `insight_reaction` | `{reaction, insight, run, key, headline, kind, action, ref, by, preview}` | "You dismissed / marked as wrong / restored / acted on the insight “{headline}”: {ref or text}" |
+| `insight_reaction` | `{reaction, insight, run, key, headline, kind, action, ref, by, made, preview}` (`made`: the action's kind, for `acted`) | "You filed SLUG from the insight “{headline}”" (the PM: "The PM filed ..."), "You added the convention SLUG from ...", "You proposed roadmap goal #N from ...", "You went to the setting NAME from ...", "You dismissed the insight “…”: {reason}", "You marked the insight “…” wrong: {reason}", "You brought back the insight “…”" |
 
 Both are `board: false` (no task list changes).
 
@@ -369,6 +384,14 @@ identifiers: a secret in one is refused.
 
 ### 10.1 insights-check
 
+Built: the rules are [insights-check.md](insights-check.md). Besides the
+refs above, a receipt may carry `findings` (a list of finding ids),
+`attempts` (a list of attempt numbers), `tasks`, `status` and `label`
+(task receipts), `measure` with `values` or `sprint` and `value` (stat
+receipts), `end` (a line range), `derive`, `uses` and `chart`; any other
+field is refused by the check. `verify` imports the module with
+`importlib.import_module`, so a test can replace it in `sys.modules`.
+
 Add `pmtool/insights_check.py` with `check(conn, project, run, insight)
 -> [reason]`; `insights_store.verify` imports it when it exists (no edit to
 the store needed). `insight` is `clean_insight`'s output (receipts typed,
@@ -379,7 +402,7 @@ refusal and drops the second) or `add_insight`. Use
 mock's five as fixtures, map its receipt types `sprints` to `stat` and
 `repo` to `code`, and add the refs (`path`/`line`, `entry`/`attempt`).
 
-### 10.2 insights-reactions
+### 10.2 insights-reactions (built: section 12)
 
 Build `pm insights react|dismiss|wrong|undo` (or one `react` with a kind)
 and `POST /api/insights/<project>/<insight>/react` on
@@ -416,8 +439,164 @@ decided here.
 
 ## 11. Not done here
 
-- Reaction commands and routes, the knowledge base corrections, the run
-  launcher, `pm insights write`, `POST .../run`, the page, the dialogue:
-  the tasks above.
+- The run launcher, `pm insights write`, `POST .../run`, the page, the
+  dialogue: the tasks above. (The reactions are section 12.)
 - "Getting worse since {date}": not a field (decision 10).
 - A run's log path ("Open the log"): the launcher's state file names it.
+
+## 12. Reactions (insights-reactions)
+
+Code: `pmtool/insights_reactions.py` (act, react, the corrections page,
+what the next run is given), `pmtool/insights_reactions_cmd.py` (`pm
+insights dismiss|wrong|undo|act|memory`, mounted by
+`insights_store_cmd.add_to`), `pmtool/routes/insights_reactions.py` (the
+board's writes), `pm task add --insight-run RUN --insight KEY`
+(`pmtool/cli.py`). Tests: `tests/test_insights_reactions.py`. No
+migration: the reactions table and its kinds are v18's.
+
+### 12.1 What each reaction does
+
+| Reaction | Writes, in one transaction | Leaves in the read shape (3.3) |
+|---|---|---|
+| act `file_task` | a backlog task (`db.add_task`; its `task_add` event carries `insight_run`, `insight_key`, `insight_id` beside its `source`, which is `local-board` from the board), an `acted` reaction with `ref` = the slug | `acted[]` `{by, ref, action, at, followup: {kind: task, slug, status}}`; `status` read now, null once the task is deleted |
+| act `convention` | a knowledge base page (kind `page`, tags `convention`, `insights`; briefs include it as a project-wide page), by you (or the PM); its `kb_add` event names the insight | `followup: {kind: kb, slug, exists}` |
+| act `goal` | a proposed roadmap goal by you (`roadmap.add_item`; the PM may not propose goals: refused) | `followup: {kind: goal, id, state}` |
+| act `setting` | only the reaction, `ref` = the setting's name: pm doesn't change settings from here, the page links to Settings | `followup: {kind: setting, name, value?, suggested?, set?}` (`value`: now, for a project setting) |
+| act with `ref` | links what exists (a task, entry, goal or setting) | as above |
+| dismiss | a `dismissed` reaction with your reason (required) | `state: dismissed`, `folded: {kind, text, at, by}`; the key is in `dismissed_keys` |
+| wrong | your reason appended to the knowledge base page `analyst-corrections` (created on first use, by you; restored if you had removed it), a `wrong` reaction with `ref: analyst-corrections` | `state: wrong`, `folded: {kind, text, ref: "analyst-corrections", at, by}` |
+| undo | an `undo` reaction; for a "wrong", its section is removed from `analyst-corrections` | `state: open`, `folded: null`; `acted` unchanged (what was done stays) |
+
+Refused: a reason missing for dismiss or wrong ("say why you dismiss it
+...", "say what is wrong with it ..."); acting on, dismissing or marking
+wrong a folded insight ("undo that first"); undo of an open one; the same
+action and ref twice; an insight of a run that isn't done; and every
+refusal of section 4.
+
+### 12.2 Who
+
+| | you | the PM | the analyst run | other agents |
+|---|---|---|---|---|
+| dismiss, wrong, undo | yes | no | no (pm_gate) | no |
+| act: file a task, add a convention, record a setting, link with `--ref` | yes | yes: shown as "The PM filed SLUG from this" | no (pm_gate) | no |
+| act: propose a roadmap goal | yes | no (the roadmap's rule: the PM plans approved goals, it doesn't propose them) | no | no |
+| `pm insights memory` | yes | yes | (it gets it in its prompt) | yes |
+
+A refusal is a plain sentence, as for approving a roadmap goal:
+"`pm insights dismiss|wrong|undo` is for you, and this is the PM: only
+the user reacts to an insight: on the board's Insights page, or with pm
+insights dismiss|wrong|undo in a terminal" (exit 2; 403 on the board,
+which always writes as you).
+
+### 12.3 Commands
+
+| Command | Example |
+|---|---|
+| `pm insights act INSIGHT [N] [--ref REF] [--slug S] [--title T] [--detail TEXT\|-] [--priority P] [--sprint NAME] [--label L] [--dry-run]` | `pm insights act review-passes-what-qa-fails --slug merge-runs-area-qa` → `Filed as merge-runs-area-qa, backlog on 29 Nov` |
+| `pm task add SLUG TITLE --insight-run RUN --insight KEY` | `pm task add reader-side-tests "Reader-side tests" --insight-run 2 --insight pm-signals-unread` (the PM's sprint-close path; the first `file_task` action not taken yet) |
+| `pm insights dismiss INSIGHT REASON\|-` | `pm insights dismiss merge-conflicts-flat "Not now: the fragments land next sprint"` |
+| `pm insights wrong INSIGHT REASON\|-` | `pm insights wrong pm-signals-unread "The waits are fixed since Sprint 22."` |
+| `pm insights undo INSIGHT` | `pm insights undo '#14'` → `insight #14 (pm-signals-unread) shows again` / `Its correction was removed from analyst-corrections.` / `Undo doesn't undo what was done from it: filed as ...` |
+| `pm insights memory` | prints what the next run is given (12.4) |
+
+`INSIGHT` is `#12`, `12` or a key (the newest finished run's insight
+with it). `N` defaults to the first action not taken yet. Every command
+takes `--json` (the route's body).
+
+### 12.4 What every later run is given, and the dismissed-key rule
+
+`insights_reactions.memory(conn, project)` is `{corrections: {slug, body,
+updated} | null, dismissed: dismissed_keys(...)}`;
+`insights_reactions.memory_text(conn, project)` is the same as the text
+the analyst's prompt carries inside its reference-data fence
+(insights-analyst-run puts it there):
+
+```
+Corrections (knowledge base page analyst-corrections):
+
+<the page's body, as stored>
+
+Conclusions the user dismissed or marked wrong, newest first. Do not raise one of these keys again unless its evidence changed; to raise it, send "changed": what changed in its evidence since that date.
+
+- merge-conflicts-flat: dismissed on 2026-11-29 ("Not now: the fragments land next sprint")
+- pm-signals-unread: marked wrong on 2026-11-29 ("The waits are fixed since Sprint 22.")
+```
+
+**The rule lives in the store's add path**: `insights_store.raised_again
+(conn, project, insight) -> [reason]`, called first by
+`insights_store.verify` (so `pm insights add` refuses it like a check
+failure: once returned to the analyst to fix, dropped the second time)
+and again by `add_insight` (so no other path stores it). A key in
+`dismissed_keys` is refused unless the insight has a non-empty `changed`:
+"the user dismissed the conclusion merge-conflicts-flat on 2026-11-29
+("Not now"): raise it again only with "changed", what changed in its
+evidence since then". `insights_check.check` doesn't need to know it.
+
+### 12.5 Board API
+
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/insights/<project>/<insight>/react` | `{kind: dismissed\|wrong\|undo, text}` | `{insight, corrections: {slug, added} \| {slug, removed} \| null, kept: [acted, ...]}` |
+| `GET /api/insights/<project>/<insight>/actions/<n>` | | the dialog's draft: `{insight, action, kind, label, fields}` |
+| `POST /api/insights/<project>/<insight>/actions/<n>` | the dialog's fields (any left out keep the draft's), or `{ref}` | 201 + `{insight, made}` (`made`: the follow-up) |
+
+`fields` by kind: `file_task` `{slug, title, detail, priority, labels,
+sprint}` (slug: a free one from the title; detail: "What to change. ..."
+from the insight, then the action's detail, then "From the insight “…”
+on the Insights page (key K, run #R, insight #I)."; sprint: the active
+one); `convention` `{slug (conv-...), title, summary, body, tags}`;
+`goal` `{title, goal, rationale}`; `setting` `{field, value, href:
+"/settings"}`. The page opens the board's own dialog with them and posts
+them when you confirm; nothing is saved before. Example:
+
+```
+POST /api/insights/servicepm/12/actions/0  {"title": "Merge check runs the QA modules", "priority": "P1"}
+201 {"insight": {...acted: [{"by": "you", "ref": "merge-check-runs-the-qa-modules", ...}]},
+     "made": {"kind": "task", "slug": "merge-check-runs-the-qa-modules", "status": "backlog"}}
+POST /api/insights/servicepm/14/react  {"kind": "wrong", "text": "The waits are fixed since Sprint 22."}
+200 {"insight": {"state": "wrong", ...}, "corrections": {"slug": "analyst-corrections", "added": true}, "kept": []}
+```
+
+Errors: 400 (a missing reason has `field: "text"`; a folded insight;
+unknown fields), 403 (refused), 404 (unknown project, insight, action,
+or a `ref` that doesn't exist), 409 (a race).
+
+### 12.6 The page's words for each state (design note 8)
+
+| State (read shape) | Copy |
+|---|---|
+| `acted[]` task, `by: you` | `Filed as SLUG on {date}.` + `followup.status` badge |
+| `acted[]` task, `by: pm` | `The PM filed SLUG from this on {date}.` + badge |
+| `acted[]` kb | `Added as the convention SLUG on {date}; briefs include it from now on.` (`exists: false`: removed since) |
+| `acted[]` goal | `Proposed as roadmap goal #N on {date}.` + `followup.state` |
+| `acted[]` setting | `You went to the setting NAME on {date}.` (+ `Now {value}` when known) |
+| `state: dismissed` | `You dismissed this on {date}` + `Your reason: "{folded.text}"` |
+| `state: wrong` | `You marked this wrong on {date}` + `Saved as a correction in the knowledge base (analyst-corrections): "{folded.text}"` |
+| after undo, `acted` not empty | `Undo brings it back; what you did from it stays (SLUG stays filed).` |
+| `changed` set | `Raised again after you dismissed it (or marked it wrong) on {after.at}: {changed.text}` |
+
+### 12.7 The `analyst-corrections` page
+
+Kind `page`, title "Analyst corrections", tags `insights`, written by you
+(provenance: author `you`, host `terminal` or `board`). Its body, which
+the analyst reads verbatim:
+
+```
+# Analyst corrections
+
+What the user marked wrong on the Insights page, in the user's own words. The Insights analyst is given this page on every run: do not repeat a claim corrected here, and do not raise its key again unless its evidence changed (then say what changed). One section per correction, oldest first. pm writes this page when the user marks an insight wrong, and removes the section when the user undoes it.
+
+## 2026-11-29: “Signals meant for the PM keep being written where the PM does not read”
+
+Key `pm-signals-unread`, insight #14 of run #2. Marked wrong by the user on 2026-11-29 at 08:00 UTC. What is wrong with it, in the user's words:
+
+> The waits are fixed since Sprint 22.
+```
+
+Each line of the reason is quoted (`> `), so nothing in it reads as a
+heading or as a section's key line; the headline is the analyst's
+(masked) text without its citation marks. Undo removes the section whose
+key line names that insight and run; a section you edited away is simply
+not found (`corrections.removed: false`). You may edit the page like any
+other; at 48,000 characters it is full and marking wrong asks you to
+shorten it first.
