@@ -11,7 +11,8 @@ report (docs/qa/sprint-18/guard-server.md).
 Safety (the first half of this file):
 
 * Everything happens under one temp root (``mkdtemp`` in ``$TMPDIR``):
-  a FAKE user home (``<box>/user``) whose ``~/.servicepm/app`` links to a
+  a FAKE user home (``<box>/user``) whose ``~/.skillpm/app`` (or, for an
+  install from before the rename, ``~/.servicepm/app``) links to a
   FAKE installed checkout (``<root>/trees/installed``, a git repository
   holding a copy of this checkout's ``pmtool``, ``bin`` and ``tests``),
   and the non-installed copies (a git worktree and a clone of it, a copied
@@ -29,7 +30,8 @@ Safety (the first half of this file):
   ``pm serve`` by its command line first) and every process it started.
 * The real home is never listed, read or written by this file. (The
   product's own guard ``lstat``s the password-database home's
-  ``~/.servicepm/app`` in each child: that is the code under test.)
+  ``~/.skillpm/app`` / ``~/.servicepm/app`` in each child: that is the
+  code under test.)
 
 Standard library only.
 """
@@ -450,16 +452,28 @@ INSTALLED_WAYS = ("installed", "installed-link", "installed-case")
 
 # ------------------------------------------------------------ the box
 
-class Box:
-    """A fake user home (``user``) whose ``~/.servicepm/app`` links to
-    the fake installed checkout, plus a temp pm home (``t``) for runs that
-    set ``PM_DB``."""
+HOME_NAMES = (".skillpm", ".servicepm")
 
-    def __init__(self, link=True):
+
+class Box:
+    """A fake user home (``user``) whose ``~/<home_name>/app`` links to
+    the fake installed checkout, plus a temp pm home (``t``) for runs that
+    set ``PM_DB``.
+
+    ``home_name`` is ``.skillpm`` (the home since skillpm-home, 2ed3399) or
+    ``.servicepm`` (an install from before the rename that has not run
+    ``pm home migrate`` yet: :meth:`seed` then starts from an existing
+    database there, as such a user has; with no database there the resolver
+    would pick a fresh ``~/.skillpm``)."""
+
+    def __init__(self, link=True, home_name=".skillpm"):
+        if home_name not in HOME_NAMES:
+            raise Unsafe("unknown home name %r" % home_name)
+        self.home_name = home_name
         self.trees = Trees.get()
         self.tmp = tempfile.mkdtemp(prefix="box-", dir=self.trees.root)
         self.user = os.path.join(self.tmp, "user")
-        self.home = os.path.join(self.user, ".servicepm")
+        self.home = os.path.join(self.user, home_name)
         self.old = os.path.join(self.user, ".claude", "pm")
         self.db = os.path.join(self.home, "pm.db")
         self.app = os.path.join(self.home, "app")
@@ -545,13 +559,24 @@ class Box:
     # ---- the fake real data
     def seed(self, tasks=2):
         """The fake real database, made by the INSTALLED pm (the installed
-        path works)."""
+        path works). In a pre-rename home it upgrades an existing schema 0
+        database there (the installed app migrates it)."""
+        if self.home_name != ".skillpm" and not os.path.exists(self.db):
+            self.make_db(0)
         for i in range(tasks):
             rc, out, err = self.pm("installed", "-p", PROJECT, "task", "add",
                                    "t%d" % i, "Task %d" % i)
             if rc:
                 raise AssertionError("seeding: %s%s" % (out, err))
+        if not os.path.exists(self.db):
+            raise AssertionError("seeding made no %s (the resolver chose "
+                                 "another home)" % self.db)
         return self.db
+
+    def rel_db(self):
+        """The fake real database relative to the fake user home, e.g.
+        ``.skillpm/pm.db`` (as :func:`diff` names it)."""
+        return os.path.relpath(self.db, self.user)
 
     def make_db(self, version, wal=False, path=None):
         path = path or self.db

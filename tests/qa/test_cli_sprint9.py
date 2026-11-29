@@ -552,10 +552,14 @@ class PluginsCli(PluginCase):
         info = self.j("plugin", "info", "hello")
         self.assertIn("hello", json.dumps(info))
         self.assertIn("hello", self.pm("plugin", "info", "hello"))
-        self.assertIn("hello", self.pm("--help"))
+        # pm --help no longer lists plugin commands (it would open the
+        # database; real-db-migration-guard, 604b8cc): its epilog points at
+        # pm NAME --help, which works.
+        self.assertIn("pm plugin list", self.pm("--help"))
+        self.assertIn("who to greet", self.pm("hello", "--help"))
         self.assertEqual(self.pm("plugin", "doctor").count("error"), 0)
         self.pm("plugin", "disable", "hello")
-        self.assertNotIn("say hello", self.pm("--help"))
+        self.fails("hello")
         self.pm("plugin", "remove", "hello")
         self.assertNotIn("hello", self.plugins("--all"))
 

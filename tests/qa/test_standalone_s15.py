@@ -416,10 +416,12 @@ class HomeKills(HomeCase):
 
     def test_random_external_sigkill(self):
         """Kill ``pm home migrate`` from outside at spread-out moments of a
-        migration of 400 files, then resume (even) or roll back (odd)."""
+        migration of 1,200 files, then resume (even) or roll back (odd)."""
         b = lib.Box()
         self.addCleanup(b.cleanup)
-        b.seed_old(files=400, big=3)
+        # 400 files migrated in 0.198 s on main e670be5 (the 0.2 s floor
+        # below failed): three times as many keep the kill window wide.
+        b.seed_old(files=1200, big=3)
         t0 = time.time()
         probe = lib.Box()
         self.addCleanup(probe.cleanup)
