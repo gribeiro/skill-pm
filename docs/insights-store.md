@@ -369,6 +369,14 @@ identifiers: a secret in one is refused.
 
 ### 10.1 insights-check
 
+Built: the rules are [insights-check.md](insights-check.md). Besides the
+refs above, a receipt may carry `findings` (a list of finding ids),
+`attempts` (a list of attempt numbers), `tasks`, `status` and `label`
+(task receipts), `measure` with `values` or `sprint` and `value` (stat
+receipts), `end` (a line range), `derive`, `uses` and `chart`; any other
+field is refused by the check. `verify` imports the module with
+`importlib.import_module`, so a test can replace it in `sys.modules`.
+
 Add `pmtool/insights_check.py` with `check(conn, project, run, insight)
 -> [reason]`; `insights_store.verify` imports it when it exists (no edit to
 the store needed). `insight` is `clean_insight`'s output (receipts typed,
