@@ -88,7 +88,9 @@ class TestStripWiring(unittest.TestCase):
         self.assertIn('var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog", "carried"];', js)
         self.assertIn('var LABEL = { carried: "carried over" };', js)
         self.assertIn("c.carried = carriedOver(sc.sprint);\n  c.total += c.carried;", js)
-        self.assertIn('if (k !== "backlog" && k !== "carried" && n) {', js)
+        # The backlog is a segment too (its count sits in the band); the
+        # carried-over tasks stay the unfilled rest of the track.
+        self.assertIn('if (k !== "carried" && n) {', js)
 
     def test_legend_key_is_styled(self):
         self.assertIn(".key.carried .swatch {", board_files.css())

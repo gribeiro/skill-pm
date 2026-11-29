@@ -48,13 +48,14 @@ export function escalationBadge(t) {
 }
 
 // ------------------------------------------------------------ the strip
-// It shows the first SHOWN rows (SHOWN_PHONE at phone width), then one
+// It shows the first SHOWN rows (SHOWN_PHONE at phone width; both 3 since
+// pass 2, so the lanes start in the first screen), then one
 // "Show all N" / "Show fewer" button; the choice is kept for the session.
 // Hidden rows are [hidden] (not focusable, not announced). The rows are one
 // Tab stop (roving tabindex): Up/Down/Home/End move between the shown rows.
 // The strip sits outside #board, so keys.js's card arrows never see them.
 export var PHONE_QUERY = "(max-width: 640px)"; // phone.js's breakpoint
-export var SHOWN = 5, SHOWN_PHONE = 3;
+export var SHOWN = 3, SHOWN_PHONE = 3;
 var KEY = "pm-needs-expanded";
 var mq = window.matchMedia ? window.matchMedia(PHONE_QUERY) : null;
 var expanded = false;

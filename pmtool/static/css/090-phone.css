@@ -75,10 +75,12 @@
   /* -- The lane bar: a segmented control. Quiet tabs (no box) in one
         --line group on the card surface. The current lane is the sunken
         lane surface with its pipeline edge under it (pass-2.md: the lane
-        heads' status colours, 040-board.css), not a solid accent block. */
+        heads' status colours, 040-board.css), not a solid accent block.
+        Tabs are as wide as their names (the room left over is shared), so
+        "In progress", the lane's own name, fits at 320 px. */
   /* contrast: fg on lane text: the current lane tab */
   /* contrast: accent on lane ui: the Done tab's pipeline edge */
-  .lane-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-0); margin: 0 var(--space-4) var(--space-2); padding: var(--space-0); background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); }
+  .lane-bar { display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: var(--space-0); margin: 0 var(--space-4) var(--space-2); padding: var(--space-0); background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); }
   .lane-tab { min-height: 44px; min-width: 0; padding: var(--space-0); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: var(--text-xs); line-height: 1.2; color: var(--fg); background: transparent; border: 0; border-radius: var(--radius); -webkit-tap-highlight-color: transparent; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
   .lane-tab:active { background: var(--surface-hover); }
   .lane-tab:focus-visible { position: relative; z-index: 1; outline-offset: 1px; }

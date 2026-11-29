@@ -235,6 +235,10 @@ const fake = { sprintStrip() {}, onEvents() {}, api() { return new Promise(() =>
 const unmount = U.mount(fake);
 out.option = !!$("set-burnup");
 out.burnupStart = [U.burnupOpen(), $("set-burnup").checked];
+// Folded by default (pass-2.md section 7): open it first, then fold it.
+$("set-burnup").checked = true;
+$("set-burnup").fire("change");
+out.burnupOpened = [U.burnupOpen(), globalThis.__prefs["board.burnup-open"]];
 $("set-burnup").checked = false;
 $("set-burnup").fire("change");
 out.burnupOff = [U.burnupOpen(), globalThis.__prefs["board.burnup-open"]];
@@ -325,7 +329,8 @@ class TestSetters(unittest.TestCase):
     def test_burnup_fold(self):
         o = self.out
         self.assertTrue(o["option"])
-        self.assertEqual(o["burnupStart"], [True, True])
+        self.assertEqual(o["burnupStart"], [False, False])
+        self.assertEqual(o["burnupOpened"], [True, True])
         self.assertEqual(o["burnupOff"], [False, False])
         self.assertEqual(o["toggleExpanded"], "false")
         self.assertEqual(o["burnupOn"], [True, True, "true"])
