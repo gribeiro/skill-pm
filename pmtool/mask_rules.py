@@ -1043,7 +1043,7 @@ _HASH_SEGMENT = re.compile(r"(?i)(?:commits?|tree|blob|compare|raw|"
                            r"pull|ipfs|releases?|tags?|actions|runs)\Z")
 _HEX_HOSTS = re.compile(r"(?i)(?:^|\.)(?:github\.com|gitlab\.com|"
                         r"bitbucket\.org|githubusercontent\.com)\Z")
-# Letter pairs inside English words (from the project's docs): a word
+# Letter pairs inside English words (from the project's docs and a dictionary): a word
 # made of them, with at most one other in five letters or more, reads as
 # one; a generated value's letter runs mostly don't.
 _COMMON_PAIRS = frozenset((
@@ -1061,7 +1061,10 @@ _COMMON_PAIRS = frozenset((
     "ru rv rw ry sa sb sc se sh si sk sl sm sn so sp sq sr ss st su sw sy "
     "ta tc td te tf th ti tl to tp tr ts tt tu tw ty ua ub uc ud ue ug ui "
     "ul um un uo up ur us ut va ve vi vo wa wd we wh wi wl wn wo wr ws xa "
-    "xc xe xi xp xt yc ye yi yl ym yn yo yp ys yt yw ze zo").split())
+    "xc xe xi xp xt yc ye yi yl ym yn yo yp ys yt yw ze zo "
+    # and pairs in 500+ words of a dictionary (/usr/share/dict/words)
+    "ae ah az dj fy gy hl hn iu ja ko lc lg lm ln mn my nh nw oh oy rh tm "
+    "uf xo xy ya yd yg yr za zi").split())
 STANDING_NOISE = 8      # letters outside words a generated run holds
 STANDING_SHARE = 0.5    # and their share of its letters
 
@@ -1171,9 +1174,6 @@ def _url_host(t, s):
     return host.rsplit("@", 1)[-1].split(":", 1)[0]
 
 
-# The name a value is assigned to (``client_id=``, ``"requestId": "``)
-_NAME_BEFORE = re.compile(r"([A-Za-z0-9_.\-]{1,64})[\"']?[ \t]{0,3}[:=]"
-                          r"[ \t]{0,3}[\"']?\Z")
 # A name whose last word says the value is an id or a digest, not a secret
 _ID_WORDS = frozenset((
     "id", "ids", "uuid", "guid", "name", "names", "user", "username",
@@ -1222,14 +1222,38 @@ _LOOKUP_WORDS = frozenset(("cache", "idempotency", "etag", "partition",
                            "dict", "hash", "sha", "digest", "commit"))
 
 
+_NAME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                        "0123456789_.-")
+
+
+def _name_before(t, s):
+    """The name a value at ``s`` is assigned to (``client_id=``,
+    ``"requestId": "``, ``Key: ``), or None; read backwards, a bounded
+    look."""
+    i = s
+    n = 0
+    while i > 0 and t[i - 1] in " \t\"'" and n < 4:
+        i, n = i - 1, n + 1
+    if i == 0 or t[i - 1] not in ":=":
+        return None
+    i -= 1
+    n = 0
+    while i > 0 and t[i - 1] in " \t\"'" and n < 4:
+        i, n = i - 1, n + 1
+    j = i
+    while j > 0 and t[j - 1] in _NAME_CHARS and i - j < 64:
+        j -= 1
+    return t[j:i] or None
+
+
 def _key_name_before(t, s):
     """Is the value at ``s`` (a hex string) assigned to a name whose last
     word holds a key (``Ocp-Apim-Subscription-Key:``), not a lookup key or
     hash (``cache_key:``)?"""
-    m = _NAME_BEFORE.search(t, max(0, s - 72), s)
-    if m is None:
+    name = _name_before(t, s)
+    if name is None:
         return False
-    words = [w.lower() for w in _AFTER_WORD.findall(m.group(1))]
+    words = [w.lower() for w in _AFTER_WORD.findall(name)]
     return bool(words) and words[-1] in _KEY_WORDS and \
         not _LOOKUP_WORDS.intersection(words) and \
         not _ID_WORDS.intersection(words[:-1])
@@ -1238,10 +1262,10 @@ def _key_name_before(t, s):
 def _id_value(t, s):
     """Is the run at ``s`` assigned to a name ending in an id word
     (``client_id=``, ``requestId:``)?"""
-    m = _NAME_BEFORE.search(t, max(0, s - 72), s)
-    if m is None:
+    name = _name_before(t, s)
+    if name is None:
         return False
-    words = _AFTER_WORD.findall(m.group(1))
+    words = _AFTER_WORD.findall(name)
     return bool(words) and words[-1].lower() in _ID_WORDS
 
 
