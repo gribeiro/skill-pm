@@ -35,9 +35,9 @@ class TestHelpers(DBTestCase):
         with tempfile.TemporaryDirectory() as home, \
                 mock.patch.dict(os.environ, {"HOME": home}, clear=True):
             home = pathlib.Path(home).resolve()
-            # A fresh install uses the ServicePM home.
+            # A fresh install uses the SkillPM home.
             self.assertEqual(pathlib.Path(db.db_path()).resolve(),
-                             home / ".servicepm" / "pm.db")
+                             home / ".skillpm" / "pm.db")
             # Data still in the old home, not migrated: pm keeps using it.
             old = home / ".claude" / "pm"
             old.mkdir(parents=True)

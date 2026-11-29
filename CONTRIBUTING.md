@@ -2,8 +2,9 @@
 
 Run `scripts/check.sh` before committing; it must pass. Python is stdlib
 only and the board's static files are plain ES modules with no build step
-and no dependencies. Tests never touch the real database: they set `PM_DB`
-to a temp file.
+and no dependencies. Tests never touch the real database (`~/.skillpm/pm.db`,
+or the older `~/.servicepm/pm.db` and `~/.claude/pm/pm.db`): they set
+`PM_DB` to a temp file.
 
 Agents (the PM, squad leads, workers, the request assistant) write to the
 task store only through `pm`; never call the board's HTTP API. The board's

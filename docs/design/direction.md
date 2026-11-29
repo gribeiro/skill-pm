@@ -482,10 +482,11 @@ Insights (`data-nav-fit="end"`: it stays last in the views, plugins' links
 go before it) and any built-in view link added later. Which link gives
 way: never the current page's; then the last in the views first, so its
 going moves no other link. That is Insights, then the plugins' links from
-the last, then Roadmap. Insights goes first because it is a look back at
-closed sprints, opened at a sprint's end, while Knowledge is read during
-the work; and the Board, the one view where it gives way, has its own
-way there ("Compare sprints in Insights" under the sprint strip's stats).
+the last, then Roadmap. Insights goes first because it is read at a
+sprint's end (the analyst's conclusions and the findings), while Knowledge
+is read during the work; and the Board, the one view where it gives way,
+has its own way there ("See what stands out in Insights" under the sprint
+strip's stats).
 A link that gives way is still in the command menu ("Go to TITLE") and
 behind its G-then key (Insights: G then N). Measured with the widest
 counts (insights-link-same-rule): on the Board at 1024 px Roadmap and

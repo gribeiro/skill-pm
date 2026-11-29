@@ -225,16 +225,17 @@ class World14(s11.World):
 
 TARGETS = {"codex": (".agents", "skills", "pm"),
            "claude": (".claude", "skills", "pm"),
-           "antigravity": (".gemini", "config", "plugins", "servicepm"),
+           "antigravity": (".gemini", "config", "plugins", "skillpm"),
            "cli": (".local", "bin", "pm")}
 SOURCES = {"codex": os.path.join(ROOT, "skills", "pm"),
            "claude": os.path.join(ROOT, "skills", "pm"),
            "antigravity": ROOT,
            "cli": os.path.join(ROOT, "bin", "pm")}
 # Since standalone-home (b068eda) install.sh makes one install,
-# ~/.servicepm/app -> this checkout, and each target links into it (so a
-# target's link text is under the temp HOME; its realpath is still SOURCES).
-APP = (".servicepm", "app")
+# ~/.skillpm/app -> this checkout (~/.servicepm/app before skillpm-home),
+# and each target links into it (so a target's link text is under the temp
+# HOME; its realpath is still SOURCES).
+APP = (".skillpm", "app")
 APP_REL = {"codex": ("skills", "pm"), "claude": ("skills", "pm"),
            "antigravity": (), "cli": ("bin", "pm")}
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -302,7 +303,7 @@ class InstallBox:
         return os.path.join(self.home, *TARGETS[host])
 
     def app(self):
-        """The one install's link, ``$HOME/.servicepm/app``."""
+        """The one install's link, ``$HOME/.skillpm/app``."""
         return os.path.join(self.home, *APP)
 
     def link_text(self, host):

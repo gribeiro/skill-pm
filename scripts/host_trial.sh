@@ -479,7 +479,7 @@ data = {
         "claude-code": ok(os.path.join(home, ".claude", "skills", "pm"),
                           "SKILL.md"),
         "antigravity": ok(os.path.join(home, ".gemini", "config", "plugins",
-                                       "servicepm"),
+                                       "skillpm"),
                           os.path.join("skills", "pm", "SKILL.md")),
     },
     "real_links": links,

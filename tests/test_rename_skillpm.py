@@ -45,12 +45,9 @@ class TestSkillPMName(unittest.TestCase):
         self.assertNotIn("ServicePM", p.stdout)
 
     def test_no_old_name_on_board_pages(self):
-        # The data home's own words (settings-home.js, "the ServicePM home")
-        # move with the folder itself (task skillpm-home).
         self.assertNotIn("ServicePM", board_files.page())
         for name in board_files.MODULES:
-            if name != "settings-home.js":
-                self.assertNotIn("ServicePM", board_files.served(name), name)
+            self.assertNotIn("ServicePM", board_files.served(name), name)
         for name in ("favicon.svg", "logo.svg", "logo-light.svg", "logo-dark.svg"):
             self.assertIn("<title>SkillPM</title>", board_files.read(name))
 

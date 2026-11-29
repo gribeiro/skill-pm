@@ -454,7 +454,7 @@ SCENES = [
     ("simple", _simple, _simple_end, None),
     ("inbox", _path("/inbox", "!!document.querySelector('.inbox-row, .inbox-empty, [class*=inbox] li')"), None, None),
     ("triage", _path("/triage", "!!document.querySelector('[class*=triage] li, .triage-empty, .triage-item, .tr-row')"), None, None),
-    ("insights", _path("/insights", "!!document.querySelector('main svg, .insights-empty')"), None, None),
+    ("insights", _path("/insights", "!!document.querySelector('#insights-view[data-caps=\"known\"] .fnd-body > *')"), None, None),
     ("squads", _path("/squads", "!!document.querySelector('.squad-card, #squads-empty:not([hidden])')"), None, None),
     ("kb", _path("/kb", "document.querySelectorAll('.kb-row, .kb-empty').length > 0"), None, None),
     ("kb-entry", _path("/kb#entry=flaky-browser-test", "document.querySelectorAll('.kb-attempt').length > 0"), None, None),

@@ -515,7 +515,9 @@ class BoardInsightsApi(S10Case, ApiMixin):
             self.pm("run", "finish", slug, "--outcome", o)
 
     def test_insights_agree_with_stats_over_all_sprints(self):
-        ins = self.api("GET", "/api/insights?project=demo&range=all")
+        # pm stats --by: the payload GET /api/insights served until the
+        # old Insights page went (insights-page-2).
+        ins = self.j("stats", "--by", "label")
         st = self.j("stats", "--sprint", "all")
         self.assertEqual(ins["scope"], {"mode": "closed", "last": None,
                                         "sprints": ["S1", "S2"]})
@@ -557,17 +559,15 @@ class BoardInsightsApi(S10Case, ApiMixin):
         self.assertEqual((labels["ui"]["tasks"], labels["ui"]["duplicates"]),
                          (2, 1))
         self.assertEqual(labels["api"]["rework_tasks"], 1)
-        self.assertEqual(set(ins["groups"]), {"label", "priority", "model",
-                                              "squad", "template"})
         self.assertNotIn("t4", [t["slug"] for t in ins["slowest"]])
         self.assertNotIn("t6", [t["slug"] for t in ins["slowest"]])
         self.assertEqual(ins["chart_min"], 3)
 
     def test_stats_by_is_the_same_payload(self):
-        api = self.api("GET", "/api/insights?project=demo")
-        for by in ("label", "priority", "model", "squad", "template"):
+        api = self.j("stats", "--by", "label")
+        for by in ("priority", "model", "squad", "template"):
             cli = self.j("stats", "--by", by)
-            self.assertEqual(cli["groups"], {by: api["groups"][by]})
+            self.assertEqual(set(cli["groups"]), {by})
             for k in ("sprints", "totals", "models", "slowest", "scope"):
                 self.assertEqual(cli[k], api[k], (by, k))
         text = self.pm("stats", "--by", "label")
@@ -576,19 +576,17 @@ class BoardInsightsApi(S10Case, ApiMixin):
         self.assertIn("(a task counts under each of its labels)", text)
         last = self.j("stats", "--by", "priority", "--last", "1")
         self.assertEqual(last["scope"]["sprints"], ["S2"])
-        self.assertEqual(self.api("GET", "/api/insights?project=demo&range=3")[
+        self.assertEqual(self.j("stats", "--by", "label", "--last", "3")[
             "scope"]["sprints"], ["S1", "S2"])
-        one = self.api("GET", "/api/insights?project=demo&sprint=S3")
+        one = self.j("stats", "--by", "label", "--sprint", "S3")
         self.assertEqual((one["scope"]["mode"], one["totals"]["done"]),
                          ("sprint", 1))
         self.assertEqual(self.j("stats", "--by", "label", "--sprint", "S3")[
             "sprints"], one["sprints"])
 
     def test_errors(self):
-        self.err("GET", "/api/insights?project=demo&range=7", field="range")
-        self.err("GET", "/api/insights?project=demo&sprint=Nope", status=404)
-        self.err("GET", "/api/insights?project=nope", status=404)
-        self.err("GET", "/api/insights")  # no project: 400
+        # GET /api/insights went with the old Insights page (insights-page-2).
+        self.err("GET", "/api/insights?project=demo", status=404)
         self.assertIn("--last goes with --by", self.fails("stats", "--last",
                                                           "1"))
         self.assertIn("don't go together", self.fails("stats", "--by",

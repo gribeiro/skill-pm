@@ -189,16 +189,40 @@ DECOY = ("import time\nwhile True:\n    time.sleep(1)\n")
 
 
 class FakeRealHome(unittest.TestCase):
-    """``user/.servicepm`` with ``app`` linking to this checkout."""
+    """``user/.servicepm`` with ``app`` linking to this checkout (an
+    install from before the rename to SkillPM). ``LAYOUT = "skillpm"``:
+    ``user/.skillpm`` with its ``app`` link. ``LAYOUT = "chain"``: the
+    data moved ``~/.claude/pm`` -> ``~/.servicepm`` -> ``~/.skillpm`` by
+    ``pm home migrate`` (both older homes frozen, with ``moved.json``),
+    ``~/.servicepm/app`` and the ``~/.skillpm/app`` the migration made
+    (skillpm-home)."""
+
+    LAYOUT = "servicepm"
 
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="pm-rhg-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.user = os.path.join(self.tmp, "user")
-        self.home = os.path.join(self.user, ".servicepm")
+        self.homes = [os.path.join(self.user, *p) for p in (
+            (".skillpm",), (".servicepm",), (".claude", "pm"))]
+        if self.LAYOUT == "chain":
+            from pmtool import home_migrate
+            claude, svc, new = self.homes[2], self.homes[1], self.homes[0]
+            os.makedirs(claude)
+            c = db.connect(os.path.join(claude, "pm.db"))
+            db.upsert_project(c, "demo", goal="g")
+            c.close()
+            home_migrate.migrate(claude, svc)
+            os.symlink(ROOT, os.path.join(svc, "app"))
+            home_migrate.migrate(svc, new)
+            self.home = new
+        else:
+            self.home = self.homes[0 if self.LAYOUT == "skillpm" else 1]
+            os.makedirs(self.home)
+            os.symlink(ROOT, os.path.join(self.home, "app"))
+            if self.LAYOUT == "servicepm":  # its data, not moved yet
+                db.connect(os.path.join(self.home, "pm.db")).close()
         self.db = os.path.join(self.home, "pm.db")
-        os.makedirs(self.home)
-        os.symlink(ROOT, os.path.join(self.home, "app"))
         self.copy = _copy("copy")
         self.procs = []
         self.addCleanup(self._stop_procs)
@@ -383,7 +407,8 @@ class ServeFromACopy(FakeRealHome):
         self.assertTrue(json.loads(out)["answering"])
         after = snapshot(self.user)
         changed = [c for c in diff(before, after).split("; ")
-                   if c and not c.startswith(".servicepm/pm.db-")]
+                   if c and not c.startswith(os.path.relpath(
+                       self.db, self.user) + "-")]  # the board's own WAL
         self.assertEqual(changed, [])
 
 
@@ -532,7 +557,7 @@ class EveryCommandFromACopy(FakeRealHome):
         not by the code under test)."""
         path = path.replace("file:", "").split("?")[0]
         p = os.path.realpath(path).lower()
-        for d in (self.home, os.path.join(self.user, ".claude", "pm")):
+        for d in [self.home] + self.homes:
             d = os.path.realpath(d).lower()
             if p == d or p.startswith(d + os.sep):
                 return True
@@ -591,6 +616,50 @@ class EveryCommandFromACopy(FakeRealHome):
         refused = [k for k, (rc, err, rows) in results.items()
                    if REFUSE in err]
         self.assertGreater(len(refused), 100)
+
+
+class EveryCommandFromACopySkillPM(EveryCommandFromACopy):
+    """The same sweep on a ``~/.skillpm`` home (skillpm-home)."""
+
+    LAYOUT = "skillpm"
+
+
+class EveryCommandFromACopyChain(EveryCommandFromACopy):
+    """The same sweep after two moves: the data in ``~/.skillpm``, the
+    frozen ``~/.servicepm`` and ``~/.claude/pm`` pointing on; nothing in
+    any of the three changes (skillpm-home)."""
+
+    LAYOUT = "chain"
+
+
+class ChainHomes(FakeRealHome):
+    LAYOUT = "chain"
+
+    def test_every_generation_is_the_installed_home(self):
+        env = dict(os.environ, HOME=self.user)
+        for h in self.homes:
+            for p in (h, os.path.join(h, "pm.db"),
+                      os.path.join(h, "squads", "x.json")):
+                found = install_guard.home_of(p, env)
+                self.assertIsNotNone(found, p)
+                self.assertEqual(found[1], os.path.join(self.home, "app"))
+        before = self.snap()
+        for h in self.homes:
+            for extra in ({"PM_DB": os.path.join(h, "pm.db")},
+                          {"PM_HOME": h}):
+                with self.subTest(home=h, extra=extra):
+                    rc, out, err = self.pm(self.copy, "-p", "demo",
+                                           "status", **extra)
+                    self.assertEqual(rc, 2, err)
+                    self.assertIn(REFUSE, err)
+        rc, out, err = self.pm(self.copy, "-p", "demo", "status")
+        self.assertEqual(rc, 2, err)
+        self.assertIn(REFUSE, err)
+        self.assertIn("~/.skillpm", err)  # names the home actually found
+        self.assertNotIn(".servicepm", err)
+        self.assert_untouched(before, "a copy on the three homes")
+        rc, out, err = self.pm(ROOT, "-p", "demo", "status")
+        self.assertEqual(rc, 0, err)
 
 
 class CostTest(unittest.TestCase):

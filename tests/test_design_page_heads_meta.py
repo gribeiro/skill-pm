@@ -60,7 +60,7 @@ class TestStatic(unittest.TestCase):
             for n, ln in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 code = ln.split("//")[0] if not ln.lstrip().startswith("//") else ""
                 if (" · " in code or "\\u00b7" in code or '"·"' in code) and "document.title" not in code \
-                        and "title = " not in code and f.name != "insights-charts.js":
+                        and "title = " not in code:
                     bad.append("%s:%d %s" % (f.name, n, ln.strip()))
         self.assertEqual(bad, [])
 

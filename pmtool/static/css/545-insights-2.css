@@ -1,0 +1,169 @@
+/* The analyst's insights, the top of the Insights page
+   (docs/design/insights-2.md; insights-run.js, insights-cards.js,
+   insights-receipts.js, insights-trend.js, insights-react.js): the mock's
+   insights2.css on the board's tokens only, so every theme reaches it. The
+   findings under it: css/540-insights.css.
+
+   contrast: fg on card text: the headline, the prose, cited figures, receipts
+   contrast: muted on card text: the source line, run-in heads, receipt places and quotes, chart captions
+   contrast: muted on bg text: the page sentence, the section sentence
+   contrast: fg on bg text: the empty box's sentence
+   contrast: accent on card ui: the rule of "What to change", cited-figure underlines, the strong chart series
+   contrast: fg on accent-soft text: a cited figure whose receipt shows, the receipt it points to
+   contrast: border on card ui: the quiet chart series
+   contrast: error on card ui: failed outcomes in a chart, the "marked wrong" rule, the failed band's rule
+   contrast: p1 on card ui: partly-worked outcomes in a chart
+   contrast: card on accent text: a value inside a worked bar
+   contrast: muted on bg text: why a control is off */
+
+/* -- The page head: the board's page-head pattern (css/820-page-head.css);
+   only the sentence's emphasis is ours. */
+.ins-page { padding-bottom: var(--space-12); max-width: 1120px; min-width: 0; }
+.ins-sub strong { color: var(--fg); font-weight: var(--weight-medium); }
+/* Why a control is off (the analyst or the reactions are not in this
+   version of pm yet): one plain line, never only a disabled button. */
+.ins-off { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--muted); max-width: 72ch; }
+.ins-off[hidden] { display: none; }
+.ins-page-off { margin: 0 0 var(--space-4); }
+
+/* The run's state under the head: running, failed. */
+.ins-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--surface); font-size: var(--text-sm); color: var(--fg); }
+.ins-run[hidden] { display: none; }
+.ins-run p { margin: 0; flex: 1 1 24rem; min-width: 0; }
+.ins-run .ins-run-sub { color: var(--muted); }
+.ins-run[data-state="failed"] { border-left: 3px solid var(--danger); }
+.ins-run[data-state="running"] .ins-pulse { flex: none; width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .ins-run[data-state="running"] .ins-pulse { animation: ins-pulse 1.6s var(--ease-in-out) infinite; }
+}
+@keyframes ins-pulse { 50% { opacity: .3; } }
+
+/* -- The list of insights ------------------------------------------------ */
+.ins-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.ins-list[hidden] { display: none; }
+.ins-list[data-stale="true"] .ins { opacity: .72; }
+.ins { position: relative; background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-6); min-width: 0; }
+.ins-grid { display: grid; grid-template-columns: minmax(0, 68ch) 248px; justify-content: space-between; column-gap: var(--space-8); margin-top: var(--space-1); }
+.ins-grid[data-trend="none"] { grid-template-columns: minmax(0, 1fr); }
+.ins-main { min-width: 0; max-width: 68ch; }
+.ins-aside { min-width: 0; padding-top: var(--space-3); }
+
+.ins h3 { margin: 0; max-width: 60ch; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.35; letter-spacing: var(--tracking-tight); color: var(--fg); text-wrap: balance; overflow-wrap: anywhere; }
+.ins-src { margin: var(--space-1) 0 0; font-size: var(--text-xs); color: var(--muted); }
+.ins-p { margin: var(--space-3) 0 0; font-size: var(--text-lg); line-height: 1.55; color: var(--fg); text-wrap: pretty; overflow-wrap: anywhere; }
+.ins-run-in { font-weight: var(--weight-semibold); }
+.ins-change { margin-top: var(--space-4); padding: var(--space-1) 0 var(--space-1) var(--space-4); border-left: 3px solid var(--accent); }
+
+/* A cited figure: the text the receipt stands behind. The one bold element:
+   every number on the page is a link to where it comes from. */
+a.ins-cite { color: inherit; text-decoration: underline; text-decoration-style: dotted; text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 4px; font-variant-numeric: tabular-nums; border-radius: var(--radius-sm); }
+a.ins-cite:hover { text-decoration-style: solid; }
+a.ins-cite[aria-current="true"] { background: var(--accent-soft); color: var(--fg); text-decoration-style: solid; }
+
+/* -- The foot: act, look, push back ---------------------------------------- */
+.ins-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-5); }
+.ins-foot .spacer { flex: 1 1 auto; }
+.ins-foot button[aria-expanded] .chev { display: inline-block; margin-left: var(--space-1); transition: transform var(--dur-fast) var(--ease-out); }
+.ins-foot button[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+/* The receipts: what each figure rests on. */
+.ins-ev { margin-top: var(--space-4); border-top: var(--border-width) solid var(--line); padding-top: var(--space-3); }
+.ins-ev[hidden] { display: none; }
+.ins-ev ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.rcpt { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: var(--space-4); padding: var(--space-2); border-radius: var(--radius-md); font-size: var(--text-sm); }
+.rcpt:focus { outline: none; }
+.rcpt[data-hit="true"] { background: var(--accent-soft); }
+.rcpt:focus-visible { outline: var(--focus-ring); outline-offset: 0; }
+.rcpt-kind { color: var(--muted); }
+.rcpt[data-hit="true"] .rcpt-kind, .rcpt[data-hit="true"] .rcpt-where, .rcpt[data-hit="true"] .rcpt-quote { color: var(--fg); }
+.rcpt-body { min-width: 0; }
+.rcpt-title { margin: 0; color: var(--fg); }
+.rcpt-where { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.rcpt-where a, .rcpt-where code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); background: none; padding: 0; }
+.rcpt-where a { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.rcpt-where a:hover { color: var(--accent); }
+.rcpt-quote { margin: var(--space-1) 0 0; padding-left: var(--space-3); border-left: 2px solid var(--line); color: var(--muted); max-width: 72ch; overflow-wrap: anywhere; }
+.ins-ev-foot { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--muted); }
+
+/* -- A trend, attached to its claim (insights-trend.js) -------------------- */
+.trend { margin: 0; }
+.trend figcaption { font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--muted); margin-bottom: var(--space-2); text-wrap: balance; }
+.trend svg { display: block; width: 100%; max-width: 300px; height: auto; overflow: visible; }
+.trend .tk-strong, .trend .tk-worked { fill: var(--accent); }
+.trend .tk-quiet { fill: var(--border); }
+.trend .tk-partly { fill: var(--p1); }
+.trend .tk-failed { fill: var(--danger); }
+.trend .tk-none { fill: var(--line); }
+.trend .tk-base { stroke: var(--line); stroke-width: 1; }
+.trend text { fill: var(--muted); font-family: var(--font-figures); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.trend text.tk-val { fill: var(--fg); }
+.trend text.tk-in { fill: var(--card); }
+.trend-key { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--text-xs); color: var(--muted); }
+.trend-key li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.trend-key i { width: 10px; height: 10px; border-radius: var(--radius-sm); flex: none; }
+.trend-key i.tk-strong, .trend-key i.tk-worked { background: var(--accent); }
+.trend-key i.tk-quiet { background: var(--border); }
+.trend-key i.tk-partly { background: var(--p1); }
+.trend-key i.tk-failed { background: var(--danger); }
+.trend-key i.tk-none { background: var(--line); }
+.trend-key.trend-x { justify-content: space-between; }
+.trend-key.trend-x li { max-width: 33%; }
+
+/* -- After the user acted ------------------------------------------------- */
+.ins-done { margin: var(--space-4) 0 0; font-size: var(--text-sm); color: var(--muted); }
+.ins-done a { color: var(--fg); font-family: var(--font-mono); font-size: var(--text-xs); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.ins-done .badge { margin-left: var(--space-2); vertical-align: 1px; }
+/* Dismissed or marked wrong: folded to one line, the reason kept. */
+.ins[data-folded] { padding: var(--space-3) var(--space-5); }
+.ins[data-folded="wrong"] { border-left: 3px solid var(--danger); }
+.ins-fold { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.ins .ins-fold h3 { flex: 1 1 100%; max-width: none; order: 3; font-size: var(--text-md); font-weight: var(--weight-regular); color: var(--muted); }
+.ins-fold .ins-fold-why { order: 4; }
+.ins-fold-what { font-size: var(--text-sm); color: var(--fg); font-weight: var(--weight-medium); }
+.ins-fold-why { flex: 1 1 100%; margin: 0; font-size: var(--text-sm); color: var(--muted); max-width: 80ch; overflow-wrap: anywhere; }
+.ins-fold-why .ins-fold-text { color: var(--fg); }
+.ins-fold-why a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.ins-fold .spacer { flex: 1 1 auto; }
+
+/* The push-back form (Dismiss, This is wrong): inline, under the foot. */
+.ins-why-form { margin-top: var(--space-3); display: grid; gap: var(--space-2); max-width: 68ch; }
+.ins-why-form label { font-size: var(--text-sm); color: var(--fg); font-weight: var(--weight-medium); }
+.ins-why-form textarea { width: 100%; min-height: 4.5em; resize: vertical; font: inherit; font-size: var(--text-md); }
+.ins-why-form .hint { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.ins-why-form .row { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
+
+/* The action's dialog (insights-react.js): the board's sheet. */
+.ins-act-dialog .sheet { max-width: 640px; }
+.ins-act-dialog .field textarea { width: 100%; resize: vertical; }
+
+/* -- Nothing written yet --------------------------------------------------- */
+.ins-empty { margin: 0; padding: var(--space-6); border: var(--border-width) dashed var(--border); border-radius: var(--radius-lg); max-width: 80ch; }
+.ins-empty[hidden] { display: none; }
+.ins-empty p { margin: 0 0 var(--space-3); font-size: var(--text-lg); line-height: 1.55; color: var(--fg); }
+.ins-empty .hint { font-size: var(--text-sm); color: var(--muted); margin: var(--space-3) 0 0; }
+.ins-nothing { margin: 0; font-size: var(--text-lg); color: var(--fg); max-width: 72ch; }
+.ins-nothing[hidden] { display: none; }
+
+/* -- Narrower ------------------------------------------------------------- */
+@media (max-width: 1023px) {
+  .ins-grid { grid-template-columns: minmax(0, 1fr); }
+  .ins-aside { padding-top: 0; margin-top: var(--space-4); max-width: 420px; }
+}
+@media (max-width: 640px) {
+  .ins-head-acts { width: 100%; }
+  .ins-head-acts > button { flex: 1 1 100%; }
+  .ins { padding: var(--space-4); }
+  .ins h3 { font-size: var(--text-lg); }
+  .ins-p { font-size: var(--text-md); }
+  .ins-empty { padding: var(--space-4); }
+  .ins-empty p { font-size: var(--text-md); }
+  .ins-empty > button { width: 100%; }
+  .ins-foot > button:not(.ins-quiet) { flex: 1 1 100%; }
+  .ins-foot .spacer { display: none; }
+  .ins-foot .ins-quiet { flex: 1 1 0; padding-inline: var(--space-1); }
+  .rcpt { grid-template-columns: minmax(0, 1fr); }
+  .ins-run > button { flex: 1 1 100%; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .ins-foot > button, .ins-head-acts > button, .ins-why-form button, .ins-empty > button, .ins-run > button, .ins-fold button { min-height: 44px; }
+}

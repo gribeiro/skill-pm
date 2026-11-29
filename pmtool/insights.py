@@ -1,5 +1,7 @@
-"""Insights over a set of sprints: the numbers behind ``pm stats --by`` and
-the board's /insights page (``GET /api/insights``).
+"""Insights over a set of sprints: the numbers behind ``pm stats --by``
+(the board's old /insights page and its ``GET /api/insights`` went with
+insights-page-2; the page now shows the analyst's insights and the
+findings, ``pmtool/findings.py``).
 
 Read-only, no schema of its own: everything is replayed from the event log
 and the task rows, with the rules ``pm stats`` uses (:mod:`pmtool.stats`):

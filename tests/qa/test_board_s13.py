@@ -822,27 +822,6 @@ class DuplicateCounts(Base):
             H.api("PUT", "/api/prefs", {"scope": "global", "key": "board.show-closed", "value": False})
         self.assertNoErrors()
 
-    def test_insights_match_pm_stats(self):
-        stats = qa.run_pm(H, DUPS, "stats", "--sprint", "all")
-        closed = [s for s in stats["sprints"] if s["status"] == "closed"]
-        done, total, dups = (sum(s["done"] for s in closed), sum(s["total"] for s in closed),
-                             sum(s["duplicates"] for s in closed))
-        st, api = H.api("GET", "/api/insights?project=%s&range=all" % DUPS)
-        self.assertEqual((api["totals"]["done"], api["totals"]["tasks"], api["totals"]["duplicates"]), (done, total, dups))
-        for width, theme in (("1440", "light"), ("390", "dark")):
-            with self.subTest(width=width, theme=theme):
-                H.goto("/insights", width, theme, project=DUPS)
-                H.wait("!!document.querySelector('.ins-kpi')", what="KPIs")
-                time.sleep(0.4)
-                kpi = H.js("Array.from(document.querySelectorAll('.ins-kpi')).map(k=>k.innerText.split('\\n'))")
-                self.assertEqual(kpi[0][:2], ["Done", str(done)])
-                want = "of %d %s, %d %s left out" % (total, "task" if total == 1 else "tasks",
-                                                     dups, "duplicate" if dups == 1 else "duplicates")
-                self.assertEqual(kpi[0][2], want)
-                if (width, theme) == ("1440", "light"):
-                    s12.shot_clip(H, "s13-dups-insights-kpi-1440-light", ".ins-kpi", 8)
-        self.assertNoErrors()
-
 
 if __name__ == "__main__":
     unittest.main()
