@@ -46,5 +46,5 @@ def build(req):
         watcher.wake.set()  # look now rather than at the next timer tick
     out = {"build": running, "disk": disk, "stale": running != disk}
     status = getattr(req.server, "restart_status", None)
-    out.update(status() if status else {"self_restart": False})
+    out.update(status(disk) if status else {"self_restart": False})
     return out

@@ -269,7 +269,12 @@ class TestRights(Base):
         finally:
             conn.close()
         self.propose()
-        s = self.settle("demo")
+        # The fake owner runs 17 pm commands one after another (a cold
+        # Python start each): about 20 s at a load average of 50, past the
+        # usual 40 s when a full parallel check runs beside other agents
+        # ("the product owner run is still running"). The wait is on the
+        # run ending; only its bound is longer.
+        s = self.settle("demo", seconds=120)
         self.assertEqual(s["state"], "idle")
         v = self.view("demo")
         reply = [m for m in v["messages"] if m["author"] == "owner"][-1]
