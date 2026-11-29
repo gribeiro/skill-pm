@@ -815,9 +815,10 @@ class PluginReservedKeysAndPages(S10Case, ApiMixin):
             self.assertIn(k, plain)
         # "k": G then K opens the Knowledge base (the built-in kb plugin,
         # kb-events.js), a board key since Sprint 15 (updated by
-        # qa-s15-tidy).
+        # qa-s15-tidy). "r": G then R opens the Roadmap since roadmap-view
+        # (4a21d0c, merged 821bb4a; updated by qa-s18-tidy).
         self.assertEqual([g["key"] for g in r["go_keys"]],
-                         ["i", "k", "n", "s", "t"])
+                         ["i", "k", "n", "r", "s", "t"])
         self.make_plugin("qakeys", {"static": ["k.js"],
                                     "keys": ["i", "g n", "y", "g y"]})
         code, out, err = self.run_pm("--json", "plugin", "doctor")
@@ -1088,9 +1089,13 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
         self.assertEqual(got["prefs"]["board.insights"]["by"], "priority")
         self.assertIn("board.insights", self.pm("prefs", "get",
                                                 "board.insights"))
-        js = read("pmtool", "static", "insights.js")
-        self.assertIn('var PREF = "board.insights";', js)
-        self.assertNotRegex(js, r"localStorage|sessionStorage")
+        # The pref moved with the page's window control into
+        # insights-findings.js (insights-page-2, b4f89bf): {window} now.
+        js = read("pmtool", "static", "insights-findings.js")
+        self.assertIn('var PREF = "board.insights"', js)
+        for name in ("insights.js", "insights-findings.js"):
+            self.assertNotRegex(read("pmtool", "static", name),
+                                r"localStorage|sessionStorage")
 
     def test_readme_settings_sections(self):
         # Seven since Settings gained a section after Sprint 12 (Project,
@@ -1331,7 +1336,12 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         # log; GETs need none, writes do.
         token = self.page_token()
         info = self.api("GET", "/api/info")
-        self.assertEqual(set(info), {"pid", "db", "url", "build"})
+        # "self_restart" since board-restarts-itself-when-stale (2599dc8,
+        # merged 49f4fbd), "code" (the running checkout) since
+        # fix-s18-real-home-guard (9fb78f2, merged 47db96b); updated by
+        # qa-s18-tidy.
+        self.assertEqual(set(info), {"pid", "db", "url", "build", "code",
+                                     "self_restart"})
         self.assertNotIn(token, json.dumps(info))
         self.assertNotIn(token, json.dumps(self.state()))
         with open(os.path.join(self.home, "serve.log"), errors="replace") as f:

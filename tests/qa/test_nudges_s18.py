@@ -56,7 +56,7 @@ BUG_DEAD_READER = "qa-bug-lead-message-lost-when-output-unread"
 BUG_CAP_WHY = "qa-bug-wake-at-cap-says-exit-status-0"
 BUG_STARTUP_WORDS = "qa-bug-wake-startup-death-quotes-traceback-heade"
 
-EVIDENCE_DIR =os.path.join(os.path.realpath(tempfile.gettempdir()),
+EVIDENCE_DIR = os.path.join(os.path.realpath(tempfile.gettempdir()),
                             "qa-s18-nudges")
 HEAD = "New in squad api's thread"
 INTERVAL = 0.5     # pm request wait --interval for the latency checks
