@@ -156,22 +156,21 @@ def fingerprint(items, sprints):
 def _write(conn, project, items, sprints, ids, positions):
     """Store goal order ``ids`` and sprint ``positions``; True if any
     changed."""
-    ts = db.now()
-    changed = False
     old = {it["id"]: it["position"] for it in items}
-    for i, iid in enumerate(ids, 1):
-        if old.get(iid) != i:
-            conn.execute("UPDATE roadmap_items SET position = ?, updated = ?"
-                         " WHERE id = ?", (i, ts, iid))
-            changed = True
-    if changed:
+    goals = [(i, iid) for i, iid in enumerate(ids, 1) if old.get(iid) != i]
+    moved = [s for s in sprints if positions[s["name"]] != s["position"]]
+    if not goals and not moved:
+        return False  # no clock read, no write
+    ts = db.now()
+    for i, iid in goals:
+        conn.execute("UPDATE roadmap_items SET position = ?, updated = ?"
+                     " WHERE id = ?", (i, ts, iid))
+    if goals:
         rm._ensure(conn, project, ts)
-    for s in sprints:
-        if positions[s["name"]] != s["position"]:
-            conn.execute("UPDATE sprints SET position = ?, updated = ? WHERE"
-                         " id = ?", (positions[s["name"]], ts, s["id"]))
-            changed = True
-    return changed
+    for s in moved:
+        conn.execute("UPDATE sprints SET position = ?, updated = ? WHERE"
+                     " id = ?", (positions[s["name"]], ts, s["id"]))
+    return True
 
 
 @db.atomic
@@ -382,8 +381,8 @@ _SINCE = {"move": "the goals were moved again (#%(item)s %(title)s)",
           "remove": "goal #%(item)s %(title)s was removed",
           "restore": "goal #%(item)s %(title)s was restored",
           "planned": "goal #%(item)s %(title)s was planned as %(sprint)s",
-          "unplan": "goal #%(item)s %(title)s went back to approved (%(sprint)s"
-                    " was deleted)"}
+          "unplan": "goal #%(item)s %(title)s went back to approved "
+                    "(%(sprint)s was deleted)"}
 _SPRINT_SINCE = {"sprint_add": "%s was added", "sprint_start": "%s started",
                  "sprint_close": "%s closed",
                  "sprint_delete": "%s was deleted"}
@@ -494,20 +493,21 @@ def out_of_number_text(sprints):
 
 
 
-def next_sprint_note(conn, project, ident=str):
-    """``(the next sprint's name or None, a line or None)`` for ``pm
+def next_sprint_note(conn, project, ident=str, sprints=None):
+    """``(the next sprint, as a dict, or None; a line or None)`` for ``pm
     status`` and ``pm orient``: the line only when the next sprint to run
     isn't the lowest-numbered planned one, so nobody starts the sprints by
     their names. ``ident`` formats a sprint's name (``ref_fence.ident`` for
-    an agent reader)."""
-    nxt = db.next_planned_sprint(conn, project)
+    an agent reader); ``sprints``: :func:`pmtool.db.list_sprints`'s list,
+    when the caller has it already."""
+    planned = [s for s in (db.list_sprints(conn, project) if sprints is None
+                           else sprints) if s["status"] == "planned"]
+    nxt = planned[0] if planned else None  # db.next_planned_sprint's rule
     if nxt is None:
         return None, None
-    planned = [s for s in db.list_sprints(conn, project)
-               if s["status"] == "planned"]
     lower = dict(out_of_number(planned)).get(nxt["name"])
     if not lower:
-        return nxt["name"], None
-    return nxt["name"], ("Next sprint to run: %s (the roadmap's order: it "
+        return nxt, None
+    return nxt, ("Next sprint to run: %s (the roadmap's order: it "
                          "runs before %s)" % (ident(nxt["name"]), ", ".join(
                              ident(n) for n in lower)))
