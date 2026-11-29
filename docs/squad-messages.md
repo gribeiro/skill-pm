@@ -493,7 +493,7 @@ so what you wrote before the first launch isn't lost either.
 
 | Race | What happens |
 | --- | --- |
-| A message arrives while the lead is finishing its turn (it already ran its last `pm` command) | The lead is still alive, so `kick()` starts nothing. Its wrapper (`worker_wrap.py --then`) runs `pm squad wake NAME --after-run EXIT_FILE` detached once the lead's process ended; that sees the unread message and resumes it. |
+| A message arrives while the lead is finishing its turn (it already ran its last `pm` command) | The lead is still alive, so `kick()` starts nothing. Its wrapper (`worker_wrap.py --then`) runs `pm squad wake NAME --after-run EXIT_FILE` once the lead's process ended and its exit record is written (so the lead counts as stopped), and waits for it; that sees the unread message and resumes it. The wrapper skips it when it received a signal (a stop is meant). |
 | Two messages in quick succession | Two `pm squad wake` at once: the launch claim lets one start the lead, the other starts nothing (`another launch ... under way`). A message the winner's prompt didn't include stays unread and reaches the lead through 12.1, or the after-run wake. |
 | A message arrives while a wake is starting the lead | Not in that prompt (built under the claim before it), so it stays unread: 12.1 or the after-run wake. Never twice: the mark moves only up to the prompt's `upto`. |
 | The lead was stopped on purpose (`pm squad stop`, a signal) | The after-run wake does nothing (the exit record lists the signals). A new message wakes it. |

@@ -597,6 +597,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad answer NAME --file F\|--data JSON` | you: answer the lead's open questions |
 | `pm squad read NAME [--upto ID]` | mark the thread read (you, the PM, the squad's own lead) |
 | `pm squad threads` | every squad's thread in brief: messages, unread for you, open questions |
+| `pm squad wake NAME [--after-run EXIT_FILE]` | resume a stopped lead with the messages it hasn't read, under the launch claim (you, the PM, the squad's own lead; `pm squad say`/`answer` and the board start it detached, the lead's wrapper with `--after-run`) ([docs/squad-messages.md](docs/squad-messages.md), section 12) |
 | `pm squad launch NAME [--goal G] [--model M] [--max-turns N] [--budget USD\|--no-budget] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start the squad's lead as a detached headless Claude Code session |
 | `pm squad ps` | each lead's status, pid (alive, dead or unknown), budget, exit record, session totals and last result |
 | `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
@@ -767,8 +768,8 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/transcripts/<project>` | `{tasks: {slug: {run, open}}}`: tasks with a transcript recorded (the cards' Transcript button) |
 | `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
 | `GET /api/squads/<project>/<name>` | one such row |
-| `GET /api/squads/<project>/<name>/messages?after=&limit=` | the squad's message thread as you (`pm squad thread NAME --json`; never marks it read): `{project, squad, messages: [{id, author, kind, body, data, created}], total, last_id, question, reads, unread, caller}` ([docs/squad-messages.md](docs/squad-messages.md)) |
-| `POST /api/squads/<project>/<name>/messages` / `POST /api/squads/<project>/<name>/answers` | your message to the squad (`{body}`) / your answers to its lead's open question (`{answers: [{selected, other}]}`); 201 and `{message, thread}` |
+| `GET /api/squads/<project>/<name>/messages?after=&limit=` | the squad's message thread as you (`pm squad thread NAME --json`; never marks it read): `{project, squad, messages: [{id, author, kind, body, data, created}], total, last_id, question, reads, unread, caller, lead (none, running, waking, stopped, unreachable), notices: [{id, after, kind, text, messages, created}]}` ([docs/squad-messages.md](docs/squad-messages.md)) |
+| `POST /api/squads/<project>/<name>/messages` / `POST /api/squads/<project>/<name>/answers` | your message to the squad (`{body}`) / your answers to its lead's open question (`{answers: [{selected, other}]}`); 201 and `{message, thread}`; a stopped lead is woken with it (`pm squad wake`, detached) |
 | `POST /api/squads/<project>/<name>/read` | `{upto?}`: you read the thread up to that message (default: the newest); `{reads, thread}` |
 | `GET /api/squad-messages/<project>` | every squad's thread in brief: `{project, squads: [{squad, total, last_id, unread: {you, pm, lead}, question}], questions}` |
 | `GET /api/home` | `pm home status --json`: where the data is, why, and whether a migration is available or in progress |

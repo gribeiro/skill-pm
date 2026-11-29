@@ -177,6 +177,12 @@ def fmt(out, project):
             lines.append("roadmap goal #%s approved by the user, to plan: %s"
                          % ((g.get("id"), g.get("title"))
                             if isinstance(g, dict) else ("?", g)))
+        for q in n.get("squads", []):
+            lines.append("squad %s's lead wrote %d message%s you haven't "
+                         "read (#%d to #%d)" % (
+                             q["squad"], q["unread"],
+                             "" if q["unread"] == 1 else "s", q["first"],
+                             q["last"]))
         todo = []
         if n["requests"]:
             todo.append("reply or ack each request now (pm request "
@@ -186,6 +192,9 @@ def fmt(out, project):
         if n["roadmap_to_plan"]:
             todo.append("ack each roadmap goal now (pm roadmap ack ID "
                         "--note \"when you'll plan it\")")
+        if n.get("squads"):
+            todo.append("read each squad's thread (pm squad thread NAME) "
+                        "and answer its lead (pm squad say NAME \"...\")")
         todo = "; ".join(todo) or "handle each"
         lines.append("%s, then run pm request wait again."
                      % (todo[0].upper() + todo[1:]))

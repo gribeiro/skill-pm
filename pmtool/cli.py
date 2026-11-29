@@ -1268,6 +1268,8 @@ def cmd_status(ctx, args):
         lines.append(_fmt_roadmap(data["roadmap_to_plan"]))
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
+    from pmtool import squad_reach  # the leads' questions: needs you
+    squad_reach.add_questions(ctx, data, data["exists"], lines)
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
     return data, "\n".join(lines)
@@ -1428,6 +1430,8 @@ def cmd_orient(ctx, args):
         if data["project"]["from_user_unstarted"]:
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
+    from pmtool import squad_reach  # the leads' questions: needs you
+    squad_reach.add_questions(ctx, data["project"], proj is not None, lines)
     _add_knowledge(ctx, data["project"], proj is not None, lines)
     _add_pm_role(ctx, data["project"], proj is not None, lines)
     return data, "\n".join(lines)
@@ -2223,6 +2227,11 @@ def _main(argv, plugins=True):
         from pmtool import needs_pm
         data, text = needs_pm.decorate(ctx, args, data, text,
                                        pm_gate.handler_name(args.func))
+        # A squad lead's unread messages lead the commands it runs
+        # between tasks (docs/squad-messages.md, section 12.1).
+        from pmtool import squad_reach
+        data, text = squad_reach.decorate(ctx, args, data, text,
+                                          pm_gate.handler_name(args.func))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
         return _fail(_err_text(e), ctx.json)
