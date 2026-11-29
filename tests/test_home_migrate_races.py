@@ -186,9 +186,17 @@ class MigrateAfterMigrateTest(RaceCase):
         self.assertEqual(tasks(self.new_db), {"t1", "t2", "w1", "w2"})
 
     def test_two_migrations_started_together(self):
-        """Many rounds of two ``pm home migrate`` started at once: one
-        migrates, the other refuses (exit 2), and a task written after
-        both is in the database pm uses."""
+        """Many rounds of two ``pm home migrate`` started at once. The
+        loser refuses in whichever way its timing gives, all correct: at
+        the migration lock ("is running on"), at its unlocked checks ("not
+        migrating: ... is running on", or the winner's files make the
+        destination "not empty"), or after the winner finished ("already
+        moved to", "the data is the SkillPM home"). So what is asserted is
+        the outcome, on the data: one migrated (exit 0), the other refused
+        (exit 2, an error line, no traceback, no "Done"), pm uses the new
+        database, the old one is frozen and refuses a raw write, and a task
+        written after both is kept. The loser's sentence used to be
+        asserted and a fourth correct refusal failed the run under load."""
         rounds = 20
         for i in range(rounds):
             with self.subTest(round=i):
@@ -204,14 +212,43 @@ class MigrateAfterMigrateTest(RaceCase):
                 for p in ps:
                     out, err = p.communicate(timeout=120)
                     res.append((p.returncode, out, err))
-                codes = sorted(r[0] for r in res)
-                self.assertEqual(codes, [0, 2], res)
-                loser = [r for r in res if r[0] == 2][0][2]
-                self.assertTrue(
-                    "is running on" in loser or MOVED in loser
-                    or "nothing to migrate" in loser, loser)
+                said = "\n".join("process %d: exit %s\n stdout: %r\n stderr: %r"
+                                 % (n, rc, out, err)
+                                 for n, (rc, out, err) in enumerate(res))
+                self.assertEqual(sorted(r[0] for r in res), [0, 2], said)
+                won = [r for r in res if r[0] == 0][0]
+                lost = [r for r in res if r[0] == 2][0]
+                self.assertIn("Done: pm now uses", won[1], said)
+                self.assertIn("pm: error: ", lost[2], said)
+                self.assertNotIn("Traceback", lost[2], said)
+                self.assertNotIn("Done", lost[1], said)
+                # The data: one live database, the new one.
+                s = hm.status(self.env)
+                self.assertEqual((s["state"], s["db"], s["journal"]),
+                                 ("migrated", self.new_db, None), said)
+                self.assertTrue(hm.frozen(self.old_db), said)
+                with self.assertRaises(sqlite3.DatabaseError, msg=said):
+                    c = sqlite3.connect(self.old_db)
+                    try:
+                        c.execute("INSERT INTO tasks (id, project, slug, title)"
+                                  " VALUES ('x', 'demo', 'raw', 'Raw')")
+                        c.commit()
+                    finally:
+                        c.close()
                 self.pm("-p", "demo", "task", "add", "after", "After")
-                self.assertEqual(tasks(self.new_db), {"t1", "t2", "after"})
+                self.assertEqual(tasks(self.new_db), {"t1", "t2", "after"}, said)
+                self.assertEqual(tasks(self.old_db), {"t1", "t2"}, said)
+
+
+class VanishedFileTest(unittest.TestCase):
+    def test_a_file_gone_between_check_and_size_counts_zero(self):
+        """A migration racing another once failed with a bare "[Errno 2]":
+        a size read after an exists check, of a file the other process
+        removed in between (SQLite drops pm.db-wal and -shm on close)."""
+        with mock.patch("os.path.getsize", side_effect=FileNotFoundError(
+                2, "No such file or directory")):
+            self.assertEqual(hm._size(__file__), 0)
+            self.assertEqual(hm._getsize(__file__), 0)
 
 
 class RollbackRaceTest(RaceCase):

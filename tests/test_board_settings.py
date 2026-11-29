@@ -1,7 +1,7 @@
 """The board's Settings page: POST /api/projects/<name> (pm project set from
 the board), the /settings page routes, the Test route's ``model_ids``, the
-page's modules and, in headless Chrome when it is installed, that an API key
-typed in Settings > Models reaches nothing but its one PUT."""
+page's modules and, in headless Chrome (PM_BROWSER_TESTS=1), that an API
+key typed in Settings > Models reaches nothing but its one PUT."""
 import contextlib
 import importlib.util
 import json
@@ -203,7 +203,18 @@ class _CDP(SHOTS.CDP):
                 self.events.append(msg)
 
 
-@unittest.skipUnless(CHROME, "Chrome not installed")
+# Like every Chrome class, only with PM_BROWSER_TESTS=1: it was the one
+# Chrome start in the default check, so every parallel check.sh on a shared
+# machine launched a Chrome under load ("Chrome did not open its DevTools
+# port in 20s"), and the browser sweep, which finds Chrome classes by that
+# flag, never ran it. The default check keeps the static guard
+# (TestModules.test_key_field_is_write_only).
+BROWSER = os.environ.get("PM_BROWSER_TESTS") == "1"
+
+
+@unittest.skipUnless(BROWSER and CHROME,
+                     "set PM_BROWSER_TESTS=1 (and install Chrome) to run "
+                     "Chrome checks")
 class TestKeyStaysSecretInBrowser(unittest.TestCase):
     def setUp(self):
         stack = contextlib.ExitStack()
@@ -283,9 +294,38 @@ class TestKeyStaysSecretInBrowser(unittest.TestCase):
         self.click(sel)
         self.cdp.call("Input.insertText", text=text)
 
+    def navigate(self, url, timeout=90):
+        """Page.navigate, then its Page.loadEventFired, before any
+        evaluate: one sent while Chrome swaps the documents can go
+        unanswered (a TimeoutError 30 s later; see Browser.open in
+        tests/test_board_leftovers_3.py). Events read here are kept."""
+        cdp = self.cdp
+        cdp.next_id += 1
+        mid = cdp.next_id
+        cdp.ws.send_text(json.dumps({"id": mid, "method": "Page.navigate",
+                                     "params": {"url": url}}))
+        end = time.monotonic() + timeout
+        replied, was = False, cdp.ws.sock.gettimeout()
+        try:
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    self.fail("%s did not load within %d s" % (url, timeout))
+                cdp.ws.sock.settimeout(left)
+                msg = json.loads(cdp.ws.recv_text())
+                if msg.get("id") == mid:
+                    if "error" in msg or msg.get("result", {}).get("errorText"):
+                        self.fail("navigating to %s: %s" % (url, msg))
+                    replied = True
+                elif "method" in msg:
+                    cdp.events.append(msg)
+                    if replied and msg["method"] == "Page.loadEventFired":
+                        return
+        finally:
+            cdp.ws.sock.settimeout(was)
+
     def test_key_reaches_only_its_put(self):
-        self.cdp.call("Page.navigate",
-                      url=self.base + "/settings/models?project=demo")
+        self.navigate(self.base + "/settings/models?project=demo")
         self.wait("document.querySelector('.model-row')")
         self.click("#model-add")
         self.click("input[name=mf-provider][value=openai-compatible]")
