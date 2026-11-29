@@ -1,7 +1,8 @@
 // PM local board, knowledge base: the list of entries (kb.js shows it at
 // /kb). A search box (plain text, every word must match: GET
 // /api/x/kb/<project>?q=, which also searches attempts), Kind (All,
-// Problems, Pages), Tag, Removed and New entry; then one row per entry:
+// Problems, Pages), Tag, Claimed (entries with a claimed outcome nobody else
+// has observed yet), Removed and New entry; then one row per entry:
 // its title (a link to the entry, in the text colour: a list to read, not a
 // page of links), the first line of its diagnosis or summary (or the search
 // snippet), and one meta line: kind, attempts by outcome, tags and age.
@@ -23,11 +24,16 @@ var ORDER = ["worked", "failed", "mixed", "unknown", "pending"];
 
 export function plural(n, one, many) { return n + " " + (n === 1 ? one : many || one + "s"); }
 
-// "4 attempts: 1 worked, 2 failed, 1 awaiting an outcome" ("" for none).
-export function tally(counts, n) {
+// "4 attempts: 1 worked (claimed), 2 failed, 1 awaiting an outcome" ("" for
+// none): a claimed status never reads plain (kb.counts_text). claims:
+// {status: n} of the claims nobody else has observed yet.
+export function tally(counts, n, claims) {
   if (!n) return "";
   var parts = ORDER.filter(function (k) { return counts && counts[k]; })
-    .map(function (k) { return counts[k] + " " + WORDS[k]; });
+    .map(function (k) {
+      var m = (claims && claims[k]) || 0;
+      return counts[k] + " " + WORDS[k] + (m ? (m === counts[k] ? " (claimed)" : " (" + m + " claimed)") : "");
+    });
   return plural(n, "attempt") + (parts.length ? ": " + parts.join(", ") : "");
 }
 
@@ -124,12 +130,15 @@ export function renderList(box, ctx) {
   // Spikes: the spike results (pages tagged spike), shown once there is one.
   var spikes = button("Spikes", "kb-spikes", "spikes");
   spikes.title = "Show the spike results: what each spike found and decided";
+  // Claimed: entries whose outcome only its author or merger has seen.
+  var claimed = button("Claimed", "kb-claimed", "claimed");
+  claimed.title = "Show the entries with a claimed outcome nobody else has observed yet, to confirm or refute";
   var removed = button("Removed", "kb-removed", "removed");
   removed.title = "Show the entries you removed, to read or restore them";
   var add = button("New entry", "primary", "new");
   var bar = el("div", "kb-toolbar");
   bar.setAttribute("role", "search");
-  bar.append(q, kinds, tag, spikes, removed, add);
+  bar.append(q, kinds, tag, spikes, claimed, removed, add);
   var count = el("p", "kb-count");
   var list = el("ul", "kb-list");
   list.setAttribute("aria-label", "Entries");
@@ -155,6 +164,7 @@ export function renderList(box, ctx) {
   });
   tag.addEventListener("change", function () { st.tag = tag.value; st.shown = PAGE; draw(true); });
   spikes.addEventListener("click", function () { st.tag = st.tag === SPIKE ? "" : SPIKE; st.shown = PAGE; draw(true); });
+  claimed.addEventListener("click", function () { st.claimed = !st.claimed; st.shown = PAGE; draw(true); });
   removed.addEventListener("click", function () { st.removed = !st.removed; st.shown = PAGE; all = null; load(true); });
   add.addEventListener("click", function () { newEntry(ctx); });
   more.addEventListener("click", function () {
@@ -187,6 +197,7 @@ export function renderList(box, ctx) {
     return src.filter(function (e) {
       if (st.kind && e.kind !== st.kind) return false;
       if (st.tag && e.tags.indexOf(st.tag) < 0) return false;
+      if (st.claimed && !st.removed && !(e.counts && e.counts.claimed)) return false;
       if (st.removed && st.q) {
         var hay = (e.title + " " + e.slug + " " + e.summary + " " + e.tags.join(" ")).toLowerCase();
         return st.q.toLowerCase().split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
@@ -216,6 +227,9 @@ export function renderList(box, ctx) {
     tag.hidden = !names.length;
     spikes.hidden = !n[SPIKE] && st.tag !== SPIKE;
     spikes.setAttribute("aria-pressed", st.tag === SPIKE ? "true" : "false");
+    var anyClaim = (all || []).some(function (e) { return e.counts && e.counts.claimed; });
+    claimed.hidden = st.removed || (!anyClaim && !st.claimed);
+    claimed.setAttribute("aria-pressed", st.claimed ? "true" : "false");
   }
 
   function row(e) {
@@ -232,7 +246,7 @@ export function renderList(box, ctx) {
       tags = el("span", "kb-tags");
       e.tags.forEach(function (x) { tags.append(el("span", "tag", x)); });
     }
-    fillMeta(meta, [el("span", "kb-kind-word", kindLabel(e.kind)), tally(e.counts, e.attempts), tags,
+    fillMeta(meta, [el("span", "kb-kind-word", kindLabel(e.kind)), tally(e.counts, e.attempts, e.claims), tags,
                     e.removed ? stamp(e.removed, "removed ") : stamp(e.updated, "updated ")]);
     li.append(meta);
     if (e.removed) {
@@ -273,7 +287,7 @@ export function renderList(box, ctx) {
       return;
     }
     if (!all) { count.textContent = "Loading…"; more.hidden = true; return; }
-    var filtered = !!(st.q || st.kind || st.tag);
+    var filtered = !!(st.q || st.kind || st.tag || (st.claimed && !st.removed));
     if (!total && !st.removed && !filtered) {
       count.textContent = "";
       list.replaceChildren();
@@ -295,7 +309,7 @@ export function renderList(box, ctx) {
       none.append(st.removed && !filtered ? "No removed entries." : "No entries match. ");
       if (filtered) {
         var clear = button("Clear search and filters", "link", "clear");
-        clear.addEventListener("click", function () { st.q = ""; st.kind = ""; st.tag = ""; q.value = ""; load(true); q.focus(); });
+        clear.addEventListener("click", function () { st.q = ""; st.kind = ""; st.tag = ""; st.claimed = false; q.value = ""; load(true); q.focus(); });
         none.append(clear);
       }
       list.append(none);

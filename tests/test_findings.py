@@ -129,7 +129,9 @@ class Fixture:
         return rid
 
     def kb_entry(self, slug, title, attempts, tasks=()):
-        """attempts: [(day, change, outcome or None, task)]."""
+        """attempts: [(day, change, outcome or None, task)]; an outcome
+        is a status (the PM's, at the attempt's time: a claim) or
+        ``(status, author)``."""
         kb.add_entry(self.conn, self.project, slug, title,
                      summary="diagnosis", tasks=tasks, writer="agent",
                      prov={"author": "pm", "writer": "agent"})
@@ -144,11 +146,13 @@ class Fixture:
                     " 'pm', 'claude-code', ?, ?)",
                     (e, seq, change, task, day(d))).lastrowid
                 if outcome:
+                    status, author = outcome if isinstance(
+                        outcome, tuple) else (outcome, "pm")
                     self.conn.execute(
                         "INSERT INTO kb_outcomes (attempt_id, status,"
                         " observed, writer, author, host, created) VALUES"
-                        " (?, ?, 'seen', 'agent', 'pm', 'claude-code', ?)",
-                        (aid, outcome, day(d)))
+                        " (?, ?, 'seen', 'agent', ?, 'claude-code', ?)",
+                        (aid, status, author, day(d)))
 
 
 class Case(unittest.TestCase):
@@ -305,18 +309,40 @@ class TestWhatGoesWrong(Case):
             (2, "Two at a time", "worked", None)])
         self.f.kb_entry("one-mixed", "One mixed", [(1, "x", "mixed", None)])
         self.f.kb_entry("pending", "Pending", [(1, "x", None, None)])
+        # QA saw the latest fix hold: it ranks low.
         self.f.kb_entry("often", "Keeps coming back", [
+            (1, "a", "worked", None), (2, "b", "worked", None),
+            (3, "c", ("worked", "qa"), None)])
+        # Only the PM's own claim at merge: not settled, it doesn't.
+        self.f.kb_entry("often-claimed", "Keeps coming back too", [
             (1, "a", "worked", None), (2, "b", "worked", None),
             (3, "c", "worked", None)])
         d = self.run_findings()
         self.check_shape(d)
         back = {f["evidence"]["kb"][0]: f for f in self.kinds(d, "came_back")}
-        self.assertEqual(set(back), {"secret-masking", "often"})
+        self.assertEqual(set(back), {"secret-masking", "often",
+                                     "often-claimed"})
+        c = back["often-claimed"]
+        self.assertEqual(c["severity"], "medium")
+        self.assertIn("3 worked (claimed)", c["sentence"])
+        self.assertIn("is claimed to work, not yet observed", c["sentence"])
+        self.assertIn("pm kb confirm often-claimed 3", c["action"]["question"])
+        self.assertEqual(c["evidence"]["counts"]["claimed"], 3)
+        self.assertEqual([i["basis"] for i in c["evidence"]["trail"]["items"]],
+                         ["claimed"] * 3)
+        self.assertEqual(back["often"]["evidence"]["trail"]["items"][-1]
+                         ["basis"], "observed")
+        self.assertIn("3 worked (2 claimed)", back["often"]["sentence"])
+        # Ranked: the unsettled claim above the observed fix.
+        ranks = {f["evidence"]["kb"][0]: f["rank"]
+                 for f in self.kinds(d, "came_back")}
+        self.assertLess(ranks["often-claimed"], ranks["often"])
         f = back["secret-masking"]
         self.assertEqual(f["sentence"],
                          "The problem “Secret masking keeps slipping” has "
                          "needed "
-                         "3 attempts (2 failed, 1 worked); the latest, on 7 "
+                         "3 attempts (2 failed, 1 worked (claimed)); the "
+                         "latest, on 7 "
                          "Mar, failed: “Rewrite the scanner per "
                          "field”.")
         self.assertEqual(f["severity"], "high")
@@ -789,7 +815,9 @@ class TestCliAndApiAgree(ServerTestCase):
                                         status=404))
 
 
-STATEMENTS = 22
+# 24: the knowledge base's outcomes are read twice more (kb.light_attempts:
+# who saw each outcome), still the same number at any size.
+STATEMENTS = 24
 _LIT = re.compile(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b")
 
 

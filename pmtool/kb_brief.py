@@ -247,10 +247,11 @@ def instructions(role, task=None, run=None, project=None):
         return [
             "How to use it (you are changing the project; the PM reviews "
             "your work):",
-            "- Weigh each attempt by where it comes from: its task, run, "
-            "model and date, and whether its outcome was checked at review "
-            "(by pm, a lead, qa or you) or is self-reported. Evidence from "
-            "another task or model counts for less.",
+            "- Weigh each attempt by where it comes from (task, run, model, "
+            "date) and who saw its outcome: \"claimed\" is the change's "
+            "author or merger, from its own tests, so a claimed \"worked\" "
+            "is not yet the fix; \"observed\" is someone else, afterwards. "
+            "Evidence from another task or model counts for less.",
             "- Start from an entry whose diagnosis explains your problem. "
             "Don't repeat an attempt that failed unless you have new "
             "evidence, and say what it is.",
@@ -266,8 +267,9 @@ def instructions(role, task=None, run=None, project=None):
             "- After checking, record what you observed, also when it "
             "failed: `%s kb outcome ENTRY N worked|failed|mixed|unknown "
             "--observed \"<the command you ran and its result>\"%s`. It "
-            "shows as self-reported until the PM confirms it at review."
-            % (p, f),
+            "is a claim until someone else observes it. When your work shows "
+            "an earlier claim held or not: `%s kb confirm ENTRY N --observed "
+            "\"...\"` (`--status failed` if not)." % (p, f, p),
             "- Name the entry and attempt number in your final report.",
         ]
     if role in ("lead", "pm"):
@@ -276,7 +278,8 @@ def instructions(role, task=None, run=None, project=None):
             "How to use it (you plan, review and decide rework; workers "
             "make the changes):",
             "- Weigh each attempt by its task, run, model and date, and "
-            "whether its outcome was checked at review or is self-reported.",
+            "whether its outcome is claimed (its author or merger) or "
+            "observed (someone else).",
             "- Put `%s kb brief --task %s` in each worker's prompt: it "
             "carries these entries and the worker's instructions." % (p, t),
             "- After `pm review` (and `pm merge`), record or confirm the "
@@ -285,7 +288,10 @@ def instructions(role, task=None, run=None, project=None):
             "outcome ENTRY N STATUS --observed \"review: <tests and result, "
             "what the diff does>\" --commit <sha>%s`. Add `--correct` when "
             "the worker already recorded one: the same status confirms it, "
-            "another corrects it." % (p, t, p, f),
+            "another corrects it. That is still a claim: when QA or a later "
+            "run reports on it, `%s kb confirm ENTRY N --observed \"...\" "
+            "--observed-by TASK --author %s` (`--status failed` if it "
+            "didn't hold; `kb list --claimed`)." % (p, t, p, f, p, role),
             "- When you send work back, record why: the attempt's outcome "
             "`failed` with the review finding, or a new attempt on the "
             "entry for the cause (`%s kb attempt ENTRY --change \"<what the "
@@ -298,10 +304,12 @@ def instructions(role, task=None, run=None, project=None):
             "How to use it (you test what the sprint delivered):",
             "- A delivered task whose change touches a problem listed here "
             "is worth testing harder; say so in the report.",
-            "- When a test confirms or contradicts an attempt's recorded "
-            "outcome, record it: `%s kb outcome ENTRY N STATUS --correct "
-            "--observed \"<test and result>\" --author qa` (no outcome yet: "
-            "leave out `--correct`)." % p,
+            "- A claimed outcome (by the change's author or at merge, from "
+            "its own tests) waits for you: test it (`%s kb list --claimed`) "
+            "and record what you saw, `%s kb confirm ENTRY N --observed "
+            "\"<test and result>\" --author qa` (`--status failed` when it "
+            "didn't hold). No outcome yet: `%s kb outcome ENTRY N STATUS "
+            "--observed ... --author qa`." % (p, p, p),
         ]
     return [
         "How to use it (you file tasks; you change no code, so you record "
@@ -603,8 +611,10 @@ def pending(conn, project, task=None, run=None):
 
 def summary(conn, project):
     """For ``pm orient``/``pm status``: ``{entries, problems, pages,
-    pending}`` (``pending``: attempts awaiting an outcome), or None when
-    the knowledge base is off."""
+    pending, claimed}`` (``pending``: attempts awaiting an outcome;
+    ``claimed``: claimed outcomes nobody else has observed yet,
+    :func:`pmtool.kb.claimed_outcomes`), or None when the knowledge base
+    is off."""
     if not kb.enabled(conn, project):
         return None
     counts = dict(conn.execute(
@@ -613,7 +623,10 @@ def summary(conn, project):
     n = len(pending(conn, project))
     return {"entries": sum(counts.values()),
             "problems": counts.get("problem", 0),
-            "pages": counts.get("page", 0), "pending": n}
+            "pages": counts.get("page", 0), "pending": n,
+            # Only problems have attempts: no problem, nothing to read.
+            "claimed": kb.count_claimed(conn, project)
+            if counts.get("problem") else 0}
 
 
 def summary_line(s):
@@ -631,6 +644,9 @@ def summary_line(s):
     if s["pending"]:
         line += "; %d attempt%s awaiting an outcome" % (
             s["pending"], "" if s["pending"] == 1 else "s")
+    if s.get("claimed"):
+        line += "; %d claimed outcome%s not yet observed (pm kb list " \
+            "--claimed)" % (s["claimed"], "" if s["claimed"] == 1 else "s")
     return line + " (pm kb list; pm kb brief --task SLUG)"
 
 
@@ -652,9 +668,69 @@ def reminder(conn, project, slug, run=None):
     first = rows[0]
     text = ("knowledge base: %d attempt%s recorded for %s %s no outcome yet "
             "(%s); record what review found: pm kb outcome %s %d STATUS "
-            "--observed \"...\" --author pm --task %s%s"
+            "--observed \"...\" --author pm --task %s%s. %s"
             % (len(rows), "" if len(rows) == 1 else "s", slug,
                "has" if len(rows) == 1 else "have", names, first["entry"],
                first["attempt"], slug,
-               " --run %d" % first["run"] if first["run"] else ""))
-    return {"pending": rows, "text": text}
+               " --run %d" % first["run"] if first["run"] else "",
+               CLAIM_LINE))
+    return {"pending": rows, "text": text, "claim": CLAIM_LINE}
+
+
+# The one line pm run finish / pm merge add to the reminder.
+CLAIM_LINE = ("An outcome recorded now is a claim (the change's own tests) "
+              "until QA, the user or a later run observes it: pm kb list "
+              "--claimed; pm kb confirm.")
+
+
+# ---------------------------------------------------------------- claims
+
+CLAIMS_HEADING = "Claimed outcomes to confirm or refute"
+_CLAIMS_SHOWN = 30
+
+
+def claims_section(conn, project, tasks, author="qa"):
+    """For the QA task's detail: the claimed outcomes (not yet observed)
+    of attempts or outcomes of ``tasks`` (the sprint's delivered tasks),
+    one line each, with the command that records an observation; ``""``
+    when there are none or the knowledge base is off. Only pm's words and
+    identifiers pm checked (slugs, numbers, statuses, roles, shas, dates):
+    no entry text, so it sits outside the brief's fence."""
+    try:
+        if not kb.enabled(conn, project) or not tasks:
+            return ""
+        rows = kb.claimed_outcomes(conn, project, tasks=tasks)
+    except Exception:  # noqa: BLE001 - never stops a sprint close
+        return ""
+    if not rows:
+        return ""
+    out = ["## %s" % CLAIMS_HEADING, "",
+           "%d outcome%s of the delivered tasks %s claimed: recorded by the "
+           "change's author or at merge, from its own tests, and not yet "
+           "observed by anyone else. Test each and record what you saw: "
+           "`pm kb confirm ENTRY N --observed \"<test and result>\" --author "
+           "%s` (add `--status failed` or `--status mixed` when it didn't "
+           "hold; the claim is kept). Add a row for each in the report."
+           % (len(rows), "" if len(rows) == 1 else "s",
+              "is" if len(rows) == 1 else "are", author), ""]
+    # Who a claim says will observe it is an agent's text: it stays in the
+    # entry (inside the brief's fence); here only whether one is named.
+    nobody = sum(1 for r in rows if not r.get(kb.EXPECT_KEY))
+    if nobody:
+        out += ["%d of them name%s no observer: no test is set to re-run "
+                "%s, so test %s first or say in the report that you can't."
+                % (nobody, "s" if nobody == 1 else "",
+                   "it" if nobody == 1 else "them",
+                   "it" if nobody == 1 else "those"), ""]
+    for r in rows[:_CLAIMS_SHOWN]:
+        task = r["attempt_task"] or r["task"]
+        out.append("- `%s` attempt %d: %s, claimed by %s on %s%s%s; %s" % (
+            r["entry"], r["attempt"], r["status"], r["author"],
+            r["created"][:10], " for task %s" % task if task else "",
+            " (merged %s)" % r["merge_sha"][:12] if r["merge_sha"] else "",
+            "observer named (`pm kb show %s`)" % r["entry"]
+            if r.get(kb.EXPECT_KEY) else "NO OBSERVER NAMED"))
+    if len(rows) > _CLAIMS_SHOWN:
+        out.append("- and %d more: `pm kb list --claimed`"
+                   % (len(rows) - _CLAIMS_SHOWN))
+    return "\n".join(out) + "\n"

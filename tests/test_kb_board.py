@@ -374,7 +374,9 @@ class TestKBPageInChrome(unittest.TestCase):
         self.assertEqual(b.js("document.activeElement.id"), "plugin-page-kb")
         b.key("Tab")  # the search box
         self.assertEqual(b.js("document.activeElement.id"), "kb-q")
-        for _ in range(7):  # All, Problems, Pages, Tag, Removed, New entry, the first row
+        # All, Problems, Pages, Tag, Claimed (the seed has claims waiting),
+        # Removed, New entry, the first row
+        for _ in range(8):
             b.key("Tab")
         first = b.js("document.activeElement.dataset.k")
         self.assertTrue(first.startswith("row:"), first)
@@ -420,7 +422,8 @@ class TestKBPageInChrome(unittest.TestCase):
         b.wait("document.getElementById('kb-attempt-3') && document.getElementById('kb-attempt-3').dataset.status === 'failed'")
         b.wait("document.activeElement.dataset.k === 'outcome:3'")
         self.assertEqual(b.js("document.activeElement.textContent"), "Correct outcome")
-        self.assertIn("Checked at review", b.js("document.getElementById('kb-attempt-3').innerText"))
+        # Your outcome on the board is an observation.
+        self.assertIn("Observed by you", b.js("document.getElementById('kb-attempt-3').innerText"))
         # A correction is shown under the first outcome, which stays.
         b.key("Enter")
         b.wait("document.getElementById('kb-dialog').open")
@@ -440,8 +443,10 @@ class TestKBPageInChrome(unittest.TestCase):
         open_kb(b, "entry=merge-lock-timeout")
         b.wait("document.querySelectorAll('.kb-attempt').length === 3")
         origins = b.js("[...document.querySelectorAll('.kb-origin')].map(n => n.dataset.origin + ':' + n.textContent)")
-        self.assertIn("self:Self-reported", origins)
-        self.assertIn("checked:Checked at review", origins)
+        # The worker's own outcome and the PM's at review are both claims.
+        # (Attempt 3's outcomes, if an earlier test recorded them on the
+        # board, are the user's: observed.)
+        self.assertEqual(origins[:3], ["claimed:Claimed"] * 3)
         prov = b.js("document.querySelector('#kb-attempt-1 .kb-attempt-prov').textContent.replace(/\\s+/g, ' ')")
         for part in ("By a worker in Claude Code", "task ", "run ", "Transcript", "model claude-opus-5-5",
                      "commit 4f2a9c1"):

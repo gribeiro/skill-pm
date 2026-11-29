@@ -1,7 +1,10 @@
-"""Who may record a knowledge base write as checked at review.
+"""Who may write to the knowledge base as a reviewer (``--author pm``,
+``lead`` or ``qa``).
 
-An outcome counts as checked at review when its author is ``pm``, ``lead``,
-``qa`` or ``you`` (``kb.CHECKED_BY``; ``kb.check_label``). ``you`` is
+The review roles and the user are ``kb.CHECKED_BY``; whether an outcome
+was observed or only claimed is ``kb.outcome_basis`` (QA's outcome is an
+observation, the PM's or a lead's at review a claim unless it names
+another task or follows someone else's outcome). ``you`` is
 already the user's alone (an agent is refused it, ``kb.clean_provenance``).
 This module makes the other three come from who the caller is, not from
 the ``--author`` flag it typed: ``pm kb`` calls :func:`check` before any
@@ -104,6 +107,6 @@ def check(conn, project, author, environ=None):
     why = problem(conn, project, author, environ)
     if why:
         raise ValueError(
-            "--author %s means %s checked it at review, and %s. Leave out "
-            "--author: what you record shows as self-reported until the PM "
-            "confirms it at review" % (author, _NAMES[author], why))
+            "--author %s means %s recorded it, and %s. Leave out "
+            "--author: what you record is your own claim until QA, the user "
+            "or a later run observes it" % (author, _NAMES[author], why))

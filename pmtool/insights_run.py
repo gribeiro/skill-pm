@@ -269,7 +269,8 @@ def _kb_text(conn, project, summary_cut=600, text_cut=240):
             out.append("attempts: %d (%s)" % (len(full["attempts"]), ", ".join(
                 "%d %s" % (c[k], k) for k in ("worked", "mixed", "failed",
                                               "unknown", "pending")
-                if c.get(k))))
+                if c.get(k)) + ("; %d claimed, not yet observed" % c["claimed"]
+                                if c.get("claimed") else "")))
         for a in full["attempts"]:
             p = a.get("provenance") or {}
             out.append("  %d. %s by %s%s: %s" % (
@@ -278,8 +279,10 @@ def _kb_text(conn, project, summary_cut=600, text_cut=240):
                 _cut(a["change"], text_cut)))
             for o in a["outcomes"]:
                 same = abs(_ts(o["created"]) - _ts(a["created"])) <= 60
-                out.append("     outcome %s at %s (%s)%s" % (
-                    o["status"], o["created"], "same minute as the attempt"
+                out.append("     outcome %s, %s by %s at %s (%s)%s" % (
+                    o["status"], kb.basis_label(o),
+                    (o.get("provenance") or {}).get("author") or "?",
+                    o["created"], "same minute as the attempt"
                     if same else "later", ": " + _cut(o["observed"], text_cut)
                     if o.get("observed") else ""))
     return out or ["(empty)"], len(entries)

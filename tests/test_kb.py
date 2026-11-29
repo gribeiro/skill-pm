@@ -245,11 +245,13 @@ class TestAppendOnly(KBTestCase):
         listed = self.pj("kb", "list")["entries"][0]
         self.assertEqual((listed["attempts"], listed["counts"]["failed"],
                           listed["latest"]), (2, 1, {"seq": 2,
-                                                     "status": "worked"}))
+                                                     "status": "worked",
+                                                     "basis": "claimed"}))
         md = self.pm("kb", "export", "merge-lock")
-        self.assertIn("### 1. failed: retry", md)
+        self.assertIn("### 1. failed (claimed): retry", md)
         self.assertIn("still flaky", md)
-        self.assertIn("### 2. worked: stale-lock cleanup", md)
+        self.assertIn("### 2. worked (claimed, not yet observed): "
+                      "stale-lock cleanup", md)
         hits = self.pj("kb", "search", "flaky")["results"]
         self.assertEqual([h["slug"] for h in hits], ["merge-lock"])
 
@@ -539,7 +541,7 @@ class TestRoutes(BoardPluginTestCase):
         one = self.json("GET", "/api/x/kb/alpha/merge-lock?history=1"
                         "&markdown=1")
         self.assertEqual(one["attempts"][0]["outcome"]["status"], "failed")
-        self.assertIn("### 1. failed: retry", one["markdown"])
+        self.assertIn("### 1. failed (claimed): retry", one["markdown"])
         self.assertEqual(one["history"][0]["action"], "add")
         self.assertEqual(self.request("GET", "/api/x/kb/alpha/nope")[0].status, 404)
         self.assertEqual(self.request("GET", "/api/x/kb/nope")[0].status, 404)
@@ -571,11 +573,11 @@ class TestReadAndExport(KBTestCase):
                      "`merge-lock` · problem · tags: git · tasks: flaky",
                      "## Diagnosis", "index.lock left behind",
                      "## Attempts", "1 attempt: 1 failed.",
-                     "### 1. failed: retry with backoff",
+                     "### 1. failed (claimed): retry with backoff",
                      "- **Change:** retry with backoff",
                      "- **Why:** transient", "- **Predicted:** 20 of 20",
                      "- **Files:** `pmtool/gitops.py`",
-                     "- **Outcome:** failed. 18 of 20 (agent (claude-code)"):
+                     "- **Outcome:** failed (claimed). 18 of 20 (agent (claude-code)"):
             self.assertIn(line, md)
         both = self.j("-p", "demo", "kb", "export")
         self.assertEqual(both["markdown"].count("\n---\n"), 1)
@@ -593,7 +595,8 @@ class TestReadAndExport(KBTestCase):
                   "updated", "created_by"):
             self.assertIn(k, e)
         a = self.pj("kb", "attempt", "merge-lock", "--change", "c")
-        self.assertEqual(sorted(a), ["change", "created", "entry", "files",
+        self.assertEqual(sorted(a), ["awaiting", "basis", "change",
+                                     "created", "entry", "files",
                                      "outcome", "outcomes", "predicted",
                                      "provenance", "rationale", "seq",
                                      "status_label"])
@@ -601,17 +604,20 @@ class TestReadAndExport(KBTestCase):
                          ["author", "commit", "host", "model", "run", "task",
                           "writer"])
         o = self.pj("kb", "outcome", "merge-lock", "1", "worked")
-        self.assertEqual(sorted(o["outcome"]), ["check", "corrects",
-                                                "created", "id", "label",
-                                                "observed", "provenance",
+        self.assertEqual(sorted(o["outcome"]), ["basis", "check",
+                                                "corrects", "created",
+                                                "expected_observer", "id",
+                                                "label", "observed",
+                                                "observer", "provenance",
                                                 "status"])
         row = self.pj("kb", "list")["entries"][0]
         self.assertEqual(sorted(row), [
-            "attempts", "counts", "created", "kind", "latest", "removed",
-            "slug", "summary", "tags", "tasks", "title", "updated"])
-        self.assertEqual(sorted(row["counts"]), ["failed", "mixed",
-                                                 "pending", "unknown",
-                                                 "worked"])
+            "attempts", "claims", "counts", "created", "kind", "latest",
+            "removed", "slug", "summary", "tags", "tasks", "title",
+            "updated"])
+        self.assertEqual(sorted(row["counts"]), ["claimed", "failed",
+                                                 "mixed", "pending",
+                                                 "unknown", "worked"])
         hit = self.pj("kb", "search", "lock")
         self.assertEqual(sorted(hit), ["project", "query", "results"])
         self.assertEqual(sorted(set(hit["results"][0]) - set(row)),
