@@ -338,6 +338,39 @@ write to the old database and another to the new one:
   copied the frozen old database over the new one, losing everything
   written since (qa-bug-migrate-after-preflight-redoes-migration; two
   migrations started together did it in a fifth to a half of the rounds on a small home).
+- **A rollback freezes the new database before it lets go of it.** It
+  checks "nothing new" (below) under `BEGIN EXCLUSIVE` on the new
+  database, writes its journal and sets the marker aside while holding
+  it, then commits the same freeze triggers in that transaction, naming
+  the old database ("SkillPM is rolling back the move of its data to this
+  database ...: nothing was written here. The data is back in ... once
+  the rollback finishes: run the command again"), and only then moves the
+  files aside. Before this it rolled the transaction back first: a `pm`
+  that had opened the new database before the journal existed, waiting on
+  the busy timeout, committed in between, its write went into the copy set
+  aside and it reported success
+  (rollback-freeze-before-move-aside). Holding the lock across the move
+  would not do: a rename leaves open files open (macOS and Linux alike),
+  so that writer would commit into the moved file once the lock went,
+  while the triggers are in the file itself and also stop a connection
+  that writes later. Such a writer now gets exit 2 with the
+  unfinished-migration refusal (the journal is still there when pm reports
+  it) or, after the rollback, the freeze's words. The copy set aside stays
+  frozen. A rollback killed or failing after the freeze leaves the journal:
+  every command refuses, `pm home migrate` says "a `pm home migrate
+  --rollback` ... stopped before it finished: run `pm home migrate
+  --rollback` again to finish it" (the journal's `state` is
+  `rolling_back`; it never copies forward over a database the rollback
+  froze), and running the rollback again finishes it.
+  The forward migration has no such gap: its `BEGIN EXCLUSIVE` on the old
+  database is taken before its copy reads anything and the freeze is
+  committed in that transaction, and the old file is never moved.
+- **The refusal comes first.** While a migration is unfinished (or
+  `PM_DB` names a moved database), a command that fails before it opens
+  the database (argparse's usage error, or its own checks: `pm insights
+  answer` with no `--file`/`--data`, `pm merge` with no slug) reports the
+  home's refusal instead (`cli._unsettled_home`); `pm home` keeps its own
+  errors.
 - **A migration never replaces a live database**
   (`home_migrate.overwrite_problems`), whatever the checks said: before
   the journal, at the copy and right before `place_db` it refuses when the
@@ -355,6 +388,11 @@ checks that six processes started mid-migration all refuse.
 between its first checks and the lock while another runs to the end, then
 writes, then lets it go on; starts two migrations together for 20 rounds;
 and reaches the overwrite refusal with the checks bypassed.
+`tests/test_home_rollback_freeze.py` holds a `pm task add` that opened the
+database before a rollback (and before a migration) until the lock is
+taken, so it writes while it is held; kills or fails a rollback after
+`rb_frozen`, `rb_moved` and `rb_unfrozen`; and runs every command of the
+parser with no arguments mid-migration (each must give the refusal).
 
 A database or home on a network drive or in a file-sync folder (iCloud
 Drive, Dropbox, OneDrive, Google Drive; by path, and on macOS by the

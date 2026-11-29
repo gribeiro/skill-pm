@@ -2185,6 +2185,28 @@ def _fail(msg, as_json, usage=None):
     return 2
 
 
+def _unsettled_home(argv):
+    """The refusal every command gets while pm's data is being moved (an
+    unfinished ``pm home migrate``) or was moved from under ``PM_DB``, or
+    None. Asked when a command fails before it opens the database, which
+    would otherwise say something else first: argparse's usage error
+    (``pm insights answer`` with no arguments: its one required argument
+    is a group, which a filled-in command line missed) or the command's
+    own checks (``pm merge`` with no slug). ``pm home`` keeps its own
+    errors: it is how the move is finished."""
+    _, command = lazy_parser.next_command(list(argv), _TOP_VALUE_OPTS)
+    if command == "home":
+        return None
+    from pmtool import home
+    try:
+        home.check_db_file(db.db_path())
+    except (home.MigrationInProgress, home.DatabaseMoved) as e:
+        return str(e)
+    except Exception:  # noqa: BLE001 - anything else: the usage error
+        return None
+    return None
+
+
 def _err_text(e):
     if isinstance(e, KeyError) and e.args:
         return str(e.args[0])
@@ -2244,6 +2266,10 @@ def _main(argv, plugins=True):
             parser = build_parser(argv, plugins=plugins)
             args = parser.parse_args(argv)
     except _UsageError as e:
+        # The home's refusal comes first, as for a line that parses.
+        refused = _unsettled_home(argv)
+        if refused:
+            return _fail(refused, as_json)
         return _fail(e.args[0], as_json, usage=e.args[1])
     except SystemExit as e:  # --help
         return e.code if isinstance(e.code, int) else 0
@@ -2262,7 +2288,9 @@ def _main(argv, plugins=True):
                                           pm_gate.handler_name(args.func))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
-        return _fail(_err_text(e), ctx.json)
+        # A command's own checks may fail before it opens the database:
+        # the home's refusal still comes first.
+        return _fail(_unsettled_home(argv) or _err_text(e), ctx.json)
     finally:
         ctx.close()
 
