@@ -144,14 +144,20 @@ def page_errors():
 # finding that matches is the bug's own expectedFailure test's, not the
 # generic test's.
 KNOWN = [
-    # nav-room.js tries the links in their order and a narrower later link
-    # still fits after an earlier one gave way: Knowledge goes and Insights
-    # (last, meant to give way first) stays, 87 px further left; at 641 px
-    # the current page's own link goes and Hello stays.
+]
+
+# Fixed bugs: the same (slug, category, regex) rows, kept so each bug's own
+# test still looks for its finding. They are no longer excused from the
+# generic tests. Re-tested by qa-s18-report on main b1052dd.
+FIXED = [
+    # nav-room.js tried the links in their order and a narrower later link
+    # still fit after an earlier one gave way: Knowledge went and Insights
+    # (last, meant to give way first) stayed, 87 px further left; at 641 px
+    # the current page's own link went and Hello stayed.
     ("qa-bug-nav-later-link-stays-after-one-gives-way", "header",
      r"shows after a hidden link|the current page's link \S+ is hidden"),
     ("qa-bug-nav-later-link-stays-after-one-gives-way", "places", r" 1024 touch: nav-insights at"),
-    # On a phone the sprint strip's head line (the compact band) cuts the
+    # On a phone the sprint strip's head line (the compact band) cut the
     # sprint's name with a CSS ellipsis: "Board poli…" of "Board polish".
     ("qa-bug-phone-sprint-name-cut-mid-word", "midword", r"h2#sprint-name \(text-overflow\)"),
     # One-line CSS ellipses in prose: the sprint update line at 1440
@@ -159,8 +165,8 @@ KNOWN = [
     ("qa-bug-ellipsis-cuts-words-in-update-and-triage", "midword",
      r"span\.su-text \(text-overflow\)|span\.triage-task-name \(text-overflow\)"),
     # After the board's refetch on /squads (about 15 s) the qa-panels
-    # plugin's main panel (board.onRender) shows above the Squads list and
-    # its head moves 20 px down (qa-s18-tidy; since 3f7c022). Its own test:
+    # plugin's main panel (board.onRender) showed above the Squads list and
+    # its head moved 20 px down (qa-s18-tidy; since 3f7c022). Its own test:
     # SurfaceDetails.test_bug_plugin_board_panel_shows_on_squads.
     ("qa-bug-plugin-board-panel-shows-on-squads", "head",
      r"^squads \d+ \S+ \S+: head .* 44 px under the header|"
@@ -173,7 +179,7 @@ def unknown(findings, cat):
 
 
 def of_bug(findings, slug):
-    rules = [(c, rx) for s, c, rx in KNOWN if s == slug]
+    rules = [(c, rx) for s, c, rx in KNOWN + FIXED if s == slug]
     return [f for f in findings if any(re.search(rx, f) for _, rx in rules)]
 
 
@@ -306,12 +312,10 @@ class Surfaces(Base):
     def test_sprint_band_pinned_while_lanes_scroll(self):
         self.assertEqual(unknown(MATRIX["pin"], "pin"), [])
 
-    @unittest.expectedFailure
     def test_bug_phone_sprint_name_cut_mid_word(self):
-        """qa-bug-phone-sprint-name-cut-mid-word"""
+        """qa-bug-phone-sprint-name-cut-mid-word (fixed)"""
         self.assertEqual(of_bug(MATRIX["midword"], "qa-bug-phone-sprint-name-cut-mid-word"), [])
 
-    @unittest.expectedFailure
     def test_bug_ellipsis_cuts_words_in_update_and_triage(self):
         """qa-bug-ellipsis-cuts-words-in-update-and-triage"""
         self.assertEqual(of_bug(MATRIX["midword"], "qa-bug-ellipsis-cuts-words-in-update-and-triage"), [])
@@ -332,7 +336,6 @@ class SurfaceDetails(Base):
     def setUp(self):
         H.close_dialogs()
 
-    @unittest.expectedFailure
     def test_bug_plugin_board_panel_shows_on_squads(self):
         """qa-bug-plugin-board-panel-shows-on-squads: on /squads only the
         Squads list shows in main .wrap, also after the board's refetch
@@ -408,9 +411,8 @@ class SurfaceDetails(Base):
                 got = self.requests_command(wname)
                 self.assertTrue(got["open"] and got["drawn"] and got["focusDrawn"], got)
 
-    @unittest.expectedFailure
     def test_requests_command_on_a_phone(self):
-        """qa-bug-phone-show-requests-command-does-nothing.
+        """qa-bug-phone-show-requests-command-does-nothing (fixed).
         The command menu's "Show requests to the PM" at 390 px: the panel
         hangs from a header button a phone does not show; the command must
         show the requests somewhere (the Ask the PM box carries them on a
@@ -615,7 +617,6 @@ class HeaderSweep(Base):
     def test_view_links_in_the_same_place_on_every_view(self):
         self.assertEqual(unknown(HDR["places"], "places"), [])
 
-    @unittest.expectedFailure
     def test_bug_nav_later_link_stays_after_one_gives_way(self):
         """qa-bug-nav-later-link-stays-after-one-gives-way: the last view
         link gives way first and the current page's link never does."""
@@ -642,9 +643,10 @@ DOC_STRINGS = [
     ("README.md", "docs/design/shots/after/desk-light.png",
      "the hero shot predates pass 2: SPRINT STATS / NEEDS YOU capitals, 'running · run 1 · <1m', the burn-up open, "
      "a Review badge in the Review lane"),
-    ("README.md", "docs/design/shots/roadmap/roadmap-desk-light.png",
-     "the roadmap shot predates pass 2: Vision and Future sprints labels, 'Open sprint Board polish', "
-     "'demo · 3 sprints planned · ...'"),
+    # The roadmap shot's row (docs/design/shots/roadmap/roadmap-desk-light.png)
+    # is gone: the README keeps that path because the image was retaken
+    # after pass 2 (qa-bug-docs-readme-pass2's fix), so the path alone no
+    # longer says the doc is stale.
     ("README_AGENTS.md", "`Shift+V` opens the display options and `Ctrl+B` (`⌘B`) switches",
      "the shortcuts dialog lists /, Esc (clear the search), Shift+V, V and Ctrl+B under 'On the board', not "
      "'Anywhere'"),
@@ -680,19 +682,16 @@ class DocsVsBoard(unittest.TestCase):
         self.assertIn('label: "Simple view"', (static / "settings-board.js").read_text())
         self.assertIn('"mode"', (static / "nav-room.js").read_text())
 
-    @unittest.expectedFailure
     def test_readme_matches_the_board(self):
-        """qa-bug-docs-readme-pass2"""
+        """qa-bug-docs-readme-pass2 (fixed)"""
         self.assertEqual(self.hits("README.md"), [])
 
-    @unittest.expectedFailure
     def test_readme_agents_matches_the_board(self):
-        """qa-bug-docs-readme-agents-pass2"""
+        """qa-bug-docs-readme-agents-pass2 (fixed)"""
         self.assertEqual(self.hits("README_AGENTS.md"), [])
 
-    @unittest.expectedFailure
     def test_contributing_matches_the_board(self):
-        """qa-bug-docs-contributing-shortcut-sections"""
+        """qa-bug-docs-contributing-shortcut-sections (fixed)"""
         self.assertEqual(self.hits("CONTRIBUTING.md"), [])
 
     def test_strings_are_listed(self):

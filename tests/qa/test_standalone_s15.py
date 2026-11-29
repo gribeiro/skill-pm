@@ -577,19 +577,14 @@ class HomeRaces(HomeCase):
                 out, err = p.communicate(timeout=120)
                 codes.append(p.returncode)
                 outs.append(out + err)
-            if codes == [0, 0] and all("Done: pm now uses" in o
-                                       for o in outs):
-                # Both ran the whole migration, one after the other: the
-                # second passed its checks before the first began and took
-                # the lock after it ended. That is BUG_REDO, pinned
-                # deterministically by test_migrate_checked_before_another_
-                # ran_refuses_after_it (qa-s18-tidy); drop this branch when
-                # it is fixed.
-                continue
-            self.assertEqual(sorted(codes), [0, 2], codes)
+            # [0, 0] (both said Done: the second redid the migration) was
+            # qa-bug-migrate-after-preflight-redoes-migration, fixed in
+            # 1e4a6a2 (merged 6b42f34) and re-tested by qa-s18-report.
+            self.assertEqual(sorted(codes), [0, 2], (codes, [o[-300:] for o in outs]))
             self.assert_migrated(b, before)
 
-    @unittest.expectedFailure  # qa-bug-migrate-after-preflight-redoes-migration
+    # qa-bug-migrate-after-preflight-redoes-migration: fixed (1e4a6a2),
+    # re-tested by qa-s18-report on main b1052dd
     def test_migrate_checked_before_another_ran_refuses_after_it(self):
         """A ``pm home migrate`` that passed its checks before another one
         began, and gets the migration lock only after that one finished,

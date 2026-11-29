@@ -575,14 +575,16 @@ def keep_cases():
 
 # ------------------------------------------------------------ generator
 
-def gen_cases18(n=120, lengths=(12, 16, 20, 28)):
+def gen_cases18(n=120, lengths=(12, 16, 20, 28), seed="s18/adv"):
     """Sprint 15's generator (forms x alphabets), fresh seeds: ``s18/...``
-    tags and other lengths, so nothing here was tuned on by the fix."""
+    tags and other lengths, so nothing here was tuned on by the fix.
+    ``seed``: the tag prefix (round 7: ``s18/adv``; round 8, qa-s18-report:
+    ``s18r8/a`` to ``s18r8/f``)."""
     out = []
     for length in lengths:
         for aname, alpha in s14.GEN_ALPHABETS.items():
             for i in range(n):
-                v = rand("s18/adv/%d/%s/%d" % (length, aname, i), length,
+                v = rand("%s/%d/%s/%d" % (seed, length, aname, i), length,
                          alpha)
                 for fname, tmpl in s14.GEN_FORMS.items():
                     q = s14._QUOTE_OF.get(fname)
