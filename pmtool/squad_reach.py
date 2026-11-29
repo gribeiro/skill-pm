@@ -662,6 +662,10 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
                                                ctx.conn, ctx.project, name))
         return out
 
+    if sq.get("archived"):
+        # Never woken until restored (README_AGENTS.md, "Archiving a
+        # squad"); the claim below checks it again.
+        return done(squads.archived_text(name))
     if not sm.unread(ctx.conn, ctx.project, name, sm.LEAD):
         return done("nothing new for the lead")
     if not sq.get("lead_session"):
@@ -885,6 +889,8 @@ def cmd_wake(ctx, args):
     ctx.require_project()
     sq = sm.get(ctx.conn, ctx.project, args.name)
     by = _check_rights(ctx, sq["name"])
+    if not args.after_run:
+        squads.refuse_if_archived(sq)
     if args.after_run:
         out = after_run(ctx, sq["name"], args.after_run)
     else:
@@ -946,7 +952,8 @@ def add_questions(ctx, data, exists, lines):
 
 def for_pm(conn, project):
     """needs_pm's ``squads`` kind: squads whose lead wrote messages the
-    PM hasn't read, ``[{squad, unread, first, last}]``. One statement."""
+    PM hasn't read, ``[{squad, unread, first, last}]`` (archived squads
+    left out). One statement when there is none, three otherwise."""
     rows = conn.execute(
         "SELECT s.name AS squad, COUNT(*) AS n, MIN(m.id) AS first,"
         " MAX(m.id) AS last FROM squad_messages m"
@@ -956,5 +963,9 @@ def for_pm(conn, project):
         " WHERE m.project = ? AND m.author = 'lead' AND"
         " m.id > COALESCE(r.last_read, 0)"
         " GROUP BY s.name ORDER BY MIN(m.id)", (project,)).fetchall()
+    if not rows:
+        return []
+    gone = {s["name"] for s in squads.list_squads(conn, project,
+                                                   archived="only")}
     return [{"squad": r["squad"], "unread": r["n"], "first": r["first"],
-             "last": r["last"]} for r in rows]
+             "last": r["last"]} for r in rows if r["squad"] not in gone]

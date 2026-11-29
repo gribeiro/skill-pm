@@ -13,6 +13,8 @@ from pmtool import (cli, db, squad_merge, squad_runtime, squads,
 def fmt_squad(sq):
     bits = [sq["status"], "max %d workers" % sq["max_workers"],
             sq["worker_model"]]
+    if sq.get("archived"):
+        bits.insert(0, "archived %s" % sq["archived_at"])
     if sq.get("lead_pid"):
         bits.append("lead pid %s" % sq["lead_pid"])
     line = "%s  (%s)" % (sq["name"], "; ".join(bits))
@@ -25,6 +27,9 @@ def fmt_squad_full(sq):
     lines = ["squad: %s" % sq["name"],
              "  status: %s  max_workers: %s  worker_model: %s"
              % (sq["status"], sq["max_workers"], sq["worker_model"])]
+    if sq.get("archived"):
+        lines.append("  archived: %s (pm squad restore %s brings it back)"
+                     % (sq["archived_at"], sq["name"]))
     if sq.get("goal"):
         lines.append("  goal: %s" % sq["goal"])
     lines.append("  scope: %s" % (", ".join(sq["scope"]) or "(none)"))
@@ -39,7 +44,8 @@ def fmt_squad_full(sq):
 def fmt_rollup_row(r):
     c = r["counts"]
     head = r["name"] if r["supervisor"] else "%s [%s]" % (
-        r["name"], lead_state(r))
+        r["name"], ("archived, " if r.get("archived") else "")
+        + lead_state(r))
     counts = cli._fmt_counts(c, r.get("duplicates", 0))
     line = "%s: %s; %d ready" % (head, counts, len(r["ready"]))
     if r["needs_you"]:
@@ -91,9 +97,15 @@ def cmd_squad_add(ctx, args):
 
 def cmd_squad_list(ctx, args):
     ctx.require_project()
-    rows = squads.list_squads(ctx.conn, ctx.project)
+    from pmtool import squad_archive
+    every = squads.list_squads(ctx.conn, ctx.project)
+    shown = getattr(args, "archived", False)
+    hidden = sum(1 for s in every if s["archived"])
+    rows = [s for s in every if shown or not s["archived"]]
     text = "\n".join(fmt_squad(s) for s in rows) or "no squads"
-    return {"project": ctx.project, "squads": rows}, text
+    text = squad_archive.with_count(text, hidden, shown)
+    return {"project": ctx.project, "squads": rows,
+            "archived": squad_archive.count_info(hidden, shown)}, text
 
 
 def _require_squad(ctx, name):
@@ -108,7 +120,8 @@ def cmd_squad_show(ctx, args):
     sq = _require_squad(ctx, args.name)
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t.get("squad") == sq["name"]]
-    row = next(r for r in squads.rollup(ctx.conn, ctx.project)
+    row = next(r for r in squads.rollup(ctx.conn, ctx.project,
+                                        archived=True)
                if not r["supervisor"] and r["name"] == sq["name"])
     out = dict(sq)
     out["tasks"] = tasks
@@ -184,17 +197,24 @@ def status_squads(ctx, args):
     if getattr(args, "all", False):
         raise cli.PMError("--squads cannot be combined with --all")
     ctx.require_project()
+    from pmtool import squad_archive
     name, sprint = cli._scope(ctx, args)
+    shown = bool(getattr(args, "archived", False))
     rows = squads.rollup(ctx.conn, ctx.project,
-                         sprint=name if name is not None else "*")
+                         sprint=name if name is not None else "*",
+                         archived=shown)
+    hidden = len(squads.list_squads(ctx.conn, ctx.project, archived="only"))
     rows.sort(key=lambda r: (-r["needs_you"], r["supervisor"], r["name"]))
     head = "%s squads (%d)" % (ctx.project, len(rows) - 1)
+    if hidden and not shown:
+        head += ", %d archived not shown (--archived)" % hidden
     if sprint is not None:
         head += ", %s" % sprint["name"]
     lines = [head + ":"]
     lines += ["  " + fmt_rollup_row(r) for r in rows]
     return {"project": ctx.project, "order": list(cli.STATUS_ORDER),
-            "sprint": cli._sprint_brief(sprint), "squads": rows}, \
+            "sprint": cli._sprint_brief(sprint), "squads": rows,
+            "archived": squad_archive.count_info(hidden, shown)}, \
         "\n".join(lines)
 
 
@@ -215,7 +235,9 @@ def register(sub):
     a.add_argument("--worker-model", dest="worker_model", metavar="NAME",
                    help="model for the squad's workers (default opus)")
 
-    cli.add_command(ssub, "list", cmd_squad_list, "list squads")
+    li = cli.add_command(ssub, "list", cmd_squad_list, "list squads")
+    li.add_argument("--archived", action="store_true",
+                    help="also archived squads (left out by default)")
 
     s = cli.add_command(ssub, "show", cmd_squad_show,
                         "show a squad, its tasks and counts")

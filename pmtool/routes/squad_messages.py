@@ -9,7 +9,7 @@ Every write returns ``{<what changed>, thread}`` with the whole thread
 (the ``GET``'s body). Bad values -> 400, an unknown project or squad ->
 404."""
 
-from pmtool import db, squad_messages as sm, text_mask
+from pmtool import db, squad_messages as sm, squads, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -57,6 +57,8 @@ def _do(req, p, name, key, fn, *args, kick=False, **kw):
         out = fn(req.conn, p, name, *args, **kw)
     except sm.Refused as e:
         raise HTTPError(403, str(e)) from None
+    except squads.Archived as e:
+        raise HTTPError(409, str(e)) from None
     lead = None
     if kick:
         # A stopped lead is woken by the write itself, detached
