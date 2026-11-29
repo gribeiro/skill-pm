@@ -14,6 +14,10 @@ def _project(req):
     p = req.params["project"]
     if db.get_project(req.conn, p) is None:
         raise HTTPError(404, "unknown project %r" % p)
+    # A run whose process ended without reporting is settled by its next
+    # reader, here (insights-analyst-run: pmtool.insights_run.reconcile).
+    from pmtool import insights_run
+    insights_run.reconcile(req.conn, p)
     return p
 
 

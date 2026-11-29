@@ -197,8 +197,16 @@ def _input(args):
         return assistant.load_input(f.read())
 
 
+def _settle(ctx):
+    """Settle a run whose process ended (the reader's side:
+    pmtool.insights_run.reconcile)."""
+    from pmtool import insights_run
+    insights_run.reconcile(ctx.conn, ctx.project)
+
+
 def cmd_runs(ctx, args):
     _who(ctx, "show")
+    _settle(ctx)
     runs = st.list_runs(ctx.conn, ctx.project, limit=args.limit)
     text = "\n".join(fmt_run(r) for r in runs) or \
         "no insights runs yet in %s" % ctx.project
@@ -207,6 +215,7 @@ def cmd_runs(ctx, args):
 
 def cmd_show(ctx, args):
     _who(ctx, "show")
+    _settle(ctx)
     v = st.show(ctx.conn, ctx.project, run=args.run)
     return v, fmt_show(v)
 
@@ -224,11 +233,25 @@ def cmd_history(ctx, args):
     return h, "\n".join(lines)
 
 
+def _dropped(conn, project, rid, key):
+    return conn.execute(
+        "SELECT 1 FROM events WHERE project = ? AND kind = 'insight_run' AND"
+        " json_extract(data, '$.action') = 'dropped' AND json_extract(data,"
+        " '$.run') = ? AND json_extract(data, '$.key') = ? LIMIT 1",
+        (project, rid, key)).fetchone() is not None
+
+
 def cmd_add(ctx, args):
     c, by = _who(ctx, "add")
     rid = _target(ctx, c, None)
     run = st.get_run(ctx.conn, ctx.project, rid)
     clean = st.clean_insight(_input(args))
+    if _dropped(ctx.conn, ctx.project, rid, clean["key"]):
+        # Refused twice: dropped for this run, whatever a third try says.
+        raise ValueError("insight %s was dropped earlier in this run (the "
+                         "check refused it twice): it is not stored. Don't "
+                         "send it again; carry on with the others"
+                         % clean["key"])
     problems = st.verify(ctx.conn, ctx.project, run, clean)
     if problems:
         res = st.refuse_insight(ctx.conn, ctx.project, rid, clean["key"],
@@ -254,8 +277,17 @@ def cmd_say(ctx, args):
 
 def cmd_done(ctx, args):
     c, by = _who(ctx, "finish")
-    r = st.finish_run(ctx.conn, ctx.project, _target(ctx, c, args.run),
-                      by=by)
+    rid = _target(ctx, c, args.run)
+    r = st.get_run(ctx.conn, ctx.project, rid)
+    if r["state"] == "running" and not r["insights"] and r["dropped"]:
+        # Every insight was dropped by the check: the run fails, so the
+        # previous insights stay on the page and the band says why.
+        from pmtool import insights_run
+        r = st.fail_run(ctx.conn, ctx.project, rid,
+                        insights_run.finish_text(r), by=by)
+        return {"run": r}, "run #%d stopped: %s; nothing it wrote was " \
+            "kept" % (r["id"], r["reason"])
+    r = st.finish_run(ctx.conn, ctx.project, rid, by=by)
     return {"run": r}, "run #%d is done: %d insight%s now show" % (
         r["id"], r["insights"], "" if r["insights"] == 1 else "s")
 
