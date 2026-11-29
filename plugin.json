@@ -1,11 +1,11 @@
 {
   "name": "servicepm",
-  "displayName": "ServicePM",
+  "displayName": "SkillPM",
   "version": "0.2.0",
   "description": "Autonomous project manager: plan goals into sprints and tasks, run worker agents in isolated git worktrees, review and merge branches, and steer from a local kanban board.",
   "logo": "pmtool/static/favicon.svg",
-  "homepage": "https://github.com/gribeiro/service-pm",
-  "repository": "https://github.com/gribeiro/service-pm",
+  "homepage": "https://github.com/gribeiro/skill-pm",
+  "repository": "https://github.com/gribeiro/skill-pm",
   "suggestedPrompts": [
     "/pm status",
     "/pm Plan and implement my next feature",

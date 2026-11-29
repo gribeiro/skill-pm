@@ -618,6 +618,67 @@ class TestWindows(Case):
                                                           "area%d" % i])
         d = self.run_findings()
         self.assertEqual(len(d["findings"]), findings.MAX_PER_QUESTION)
+        self.assertEqual(d["more"], {"wrong": 3})
+        every = findings.findings(self.conn, "p", window="all", now=day(40),
+                                  cap=None)
+        self.check_shape(every)
+        self.assertEqual(len(every["findings"]), 8)
+        self.assertEqual(every["more"], {})
+        # The capped list is the start of the uncapped one, in its order.
+        self.assertEqual([f["id"] for f in d["findings"]],
+                         [f["id"] for f in every["findings"]][:5])
+
+
+def shaped_like_servicepm(f):
+    """Knowledge base problems shaped like this project's: six that came
+    back with a failed latest attempt (high), then the recurring "merge
+    conflicts on shared lists", whose attempts all worked (low), so it
+    ranks seventh and the cap of five cuts it."""
+    for i in range(6):
+        f.kb_entry("failing-%d" % i, "Failing problem %d" % i, [
+            (1, "first try", "worked", None),
+            (2 + i, "second try", "failed", None)])
+    f.kb_entry("merge-conflicts-shared-lists",
+               "Merge conflicts on shared lists", [
+                   (1, "fragments in changes/", "worked", None),
+                   (2, "README rows in sorted position", "worked", None),
+                   (3, "plugin registry instead of cli.PLUGINS", "worked",
+                    None),
+                   (4, "one CSS file per feature", "worked", None)])
+    return "came_back:merge-conflicts-shared-lists"
+
+
+class TestUncapped(Case):
+    def test_all_has_what_the_cap_cuts(self):
+        target = shaped_like_servicepm(self.f)
+        capped = self.run_findings()
+        every = findings.findings(self.conn, "p", window="all", now=day(40),
+                                  cap=None)
+        for d in (capped, every):
+            self.check_shape(d)
+        ids = [f["id"] for f in every["findings"]]
+        self.assertEqual(len(ids), 7)
+        self.assertGreaterEqual(ids.index(target) + 1, 6)
+        self.assertNotIn(target, [f["id"] for f in capped["findings"]])
+        self.assertEqual(capped["more"], {"wrong": 2})
+        self.assertEqual(every["more"], {})
+        self.assertEqual([f["id"] for f in capped["findings"]], ids[:5])
+        # Same shapes: the first five are the same findings, rank included.
+        self.assertEqual(capped["findings"], every["findings"][:5])
+        self.assertEqual(set(capped), set(every))
+        self.assertIn("2 more not shown: pm insights --all lists them.",
+                      findings.fmt_text(capped))
+        self.assertNotIn("more not shown", findings.fmt_text(every))
+        self.assertIn("Merge conflicts on shared lists",
+                      findings.fmt_text(every))
+        self.assertNotIn("Merge conflicts on shared lists",
+                         findings.fmt_text(capped))
+
+    def test_nothing_cut_means_no_more(self):
+        self.f.kb_entry("e", "E", [(1, "a", "failed", None)])
+        d = self.run_findings()
+        self.assertEqual(len(d["findings"]), 1)
+        self.assertEqual(d["more"], {})
 
 
 class TestWords(unittest.TestCase):
@@ -683,6 +744,44 @@ class TestCliAndApiAgree(ServerTestCase):
                                        "--window", "week"]), 2)
         self.assertIn("window must be sprint, all or a number", err.getvalue())
 
+    def test_all_agrees_in_text_json_and_api(self):
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        target = shaped_like_servicepm(Fixture(conn, "alpha"))
+
+        def run(*extra):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["--project", "alpha", "insights",
+                                           "--window", "all"]
+                                          + list(extra)), 0)
+            return out.getvalue()
+
+        capped = json.loads(run("--json"))
+        every = json.loads(run("--all", "--json"))
+        self.assertEqual(capped, self.get(
+            "/api/insights/findings?project=alpha&window=all"))
+        self.assertEqual(capped, self.get(
+            "/api/insights/findings?project=alpha&window=all&all=0"))
+        self.assertEqual(every, self.get(
+            "/api/insights/findings?project=alpha&window=all&all=1"))
+        # setUp's export bugs make an eighth finding under "wrong".
+        self.assertEqual(capped["more"], {"wrong": 3})
+        self.assertEqual(every["more"], {})
+        self.assertIn(target, [f["id"] for f in every["findings"]])
+        self.assertNotIn(target, [f["id"] for f in capped["findings"]])
+        # The text says what the JSON says, finding for finding.
+        for data, text in ((capped, run()), (every, run("--all"))):
+            for f in data["findings"]:
+                self.assertIn("%d. %s" % (f["rank"], f["sentence"]), text)
+            self.assertEqual(len(re.findall(r"^\d+\. ", text, re.M)),
+                             len(data["findings"]))
+            self.assertEqual("more not shown" in text, bool(data["more"]))
+        self.assertIn("3 more not shown: pm insights --all lists them.",
+                      run())
+        self.assertIn("error", self.get(
+            "/api/insights/findings?project=alpha&all=yes", status=400))
+
     def test_old_insights_still_served(self):
         self.assertIn("sprints", self.get("/api/insights?project=alpha"))
 
@@ -735,12 +834,12 @@ class TestFixedStatements(Case):
                 requests_store.update_request(self.conn, name, rid,
                                               reply="Because.")
 
-    def statements(self, name):
+    def statements(self, name, cap=findings.MAX_PER_QUESTION):
         seen = []
         self.conn.set_trace_callback(seen.append)
         try:
             out = findings.findings(self.conn, name, window="all",
-                                    now=day(8))
+                                    now=day(8), cap=cap)
         finally:
             self.conn.set_trace_callback(None)
         return out, seen
@@ -760,6 +859,16 @@ class TestFixedStatements(Case):
             got = {f["followup"]["kind"] for f in d["findings"]
                    if f["followup"]}
             self.assertEqual(got, {"task", "request"}, d["findings"])
+        # Without the cap: the same statements, word for word (the cap
+        # is applied after the reads), and more findings from them.
+        for name, capped, seen in (("small", small, s_seen),
+                                   ("big", big, b_seen)):
+            every, e_seen = self.statements(name, cap=None)
+            self.assertEqual(e_seen, seen)
+            self.assertEqual(len(every["findings"]),
+                             len(capped["findings"])
+                             + sum(capped["more"].values()))
+        self.assertTrue(big["more"], big["findings"])
         # Both sizes have something to say in every question.
         for d in (small, big):
             self.assertEqual([q["id"] for q in d["questions"]],

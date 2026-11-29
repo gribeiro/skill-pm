@@ -1076,7 +1076,7 @@ class PluginPages(Base):
                 # (updated by qa-s15-tidy).
                 f["cur"] = [c for h, c in f["cur"] if (h or "").split("?")[0] == "/hello"] + \
                     [c for h, c in f["cur"] if (h or "").split("?")[0] != "/hello" and c == "page"]
-                if not f["title"].endswith("Hello · ServicePM") or f["h"] != "Hello" or not f["cls"]:
+                if not f["title"].endswith("Hello · SkillPM") or f["h"] != "Hello" or not f["cls"]:
                     probs.append("page %r" % f)
                 if f["focus"] != "plugin-page-hello":
                     probs.append("focus on %r" % f["focus"])

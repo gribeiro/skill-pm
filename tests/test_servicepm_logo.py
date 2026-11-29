@@ -1,4 +1,4 @@
-"""The ServicePM logo: the favicon (icon mark), the lockups (mark + drawn
+"""The SkillPM logo: the favicon (icon mark), the lockups (mark + drawn
 wordmark) for the README and other uses, and the mark in the board header."""
 import html.parser
 import re
@@ -29,7 +29,7 @@ class TestLogoFiles(unittest.TestCase):
                 self.assertEqual(root.tag, SVG_NS + "svg")
                 self.assertRegex(root.get("viewBox") or "", r"^0 0 [\d.]+ 32$")
                 self.assertIsNone(EXTERNAL.search(data.decode("utf-8")))
-                self.assertEqual(root.find(SVG_NS + "title").text, "ServicePM")
+                self.assertEqual(root.find(SVG_NS + "title").text, "SkillPM")
 
     def test_favicon_is_square_and_follows_the_colour_scheme(self):
         text = board_files.read("favicon.svg")
@@ -47,7 +47,7 @@ class TestLogoFiles(unittest.TestCase):
     def test_readme_opens_with_the_logo(self):
         first = (ROOT / "README.md").read_text().splitlines()[0]
         self.assertIn('srcset="pmtool/static/logo-dark.svg"', first)
-        self.assertIn('<img src="pmtool/static/logo-light.svg" alt="ServicePM"', first)
+        self.assertIn('<img src="pmtool/static/logo-light.svg" alt="SkillPM"', first)
 
 
 class _Header(html.parser.HTMLParser):
@@ -87,7 +87,7 @@ class TestHeaderMark(unittest.TestCase):
         m = re.search(r"<h1>.*?</h1>", board_files.page(), re.S)
         p = _Header()
         p.feed(m.group(0))
-        self.assertEqual(p.text, "ServicePM")
+        self.assertEqual(p.text, "SkillPM")
         self.assertIsNotNone(p.svg)
         self.assertEqual(p.svg.get("aria-hidden"), "true")
         self.assertEqual(p.svg.get("focusable"), "false")
