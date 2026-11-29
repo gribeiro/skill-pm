@@ -137,7 +137,8 @@ def cmd_add(ctx, args):
         db.upsert_project(ctx.conn, ctx.project)
     writer = text_mask.cli_writer()
     v = assistant.submit(ctx.conn, ctx.project, args.text, hint=ctx.repo,
-                         assistant=not args.no_assistant, writer=writer)
+                         assistant=not args.no_assistant, writer=writer,
+                         insight=args.insight)
     text_mask.cli_warn(writer, args.text)
     return v, "filed request #%d: %s" % (v["request"]["id"], v["label"])
 
@@ -286,6 +287,10 @@ def register(sub):
     a.add_argument("--no-assistant", dest="no_assistant",
                    action="store_true",
                    help="just store it for the PM")
+    a.add_argument("--insight", metavar="ID", help="asks about Insights "
+                   "finding ID (as pm insights --json gives it); pm "
+                   "insights then shows the request and the PM's reply "
+                   "under that finding")
     l = cli.add_command(rsub, "list", cmd_list, "list requests, newest "
                                                  "first")
     g = l.add_mutually_exclusive_group()

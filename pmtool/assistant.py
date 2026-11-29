@@ -1196,11 +1196,13 @@ def goals_to_plan(conn, project, hint=None, db_path=None):
 
 
 def submit(conn, project, body, hint=None, db_path=None, assistant=True,
-           writer=None):
+           writer=None, insight=None):
     """File a request and (unless turned off) start the assistant on it;
     returns its view. ``writer``: who wrote ``body``
-    (:mod:`pmtool.text_mask`; None: an agent, masked)."""
-    req = rs.add_request(conn, project, body, writer=writer)
+    (:mod:`pmtool.text_mask`; None: an agent, masked). ``insight``: the
+    Insights finding it asks about (:func:`rs.add_request`)."""
+    req = rs.add_request(conn, project, body, writer=writer,
+                         insight=insight)
     if assistant and settings(conn, project)["enabled"]:
         start(conn, project, req["id"], hint, db_path)
     return view(conn, project, req["id"], hint, db_path,

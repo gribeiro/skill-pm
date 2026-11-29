@@ -359,7 +359,10 @@ class TestReviewInChrome(RoadmapChrome):
         self.click(self.row_sel(one, ".rm-approve"))
         b.wait("document.activeElement.classList.contains('rm-unapprove')")
         self.assertEqual(self.item(one)["state"], "approved")
-        self.assertIn("Waiting for the PM to plan", b.js(self.row(one) + ".innerText"))
+        # In the "Waiting for the PM to plan" group (no badge on the card),
+        # saying whether the PM has seen it.
+        self.assertEqual(b.js(self.row(one) + ".closest('.rm-group').dataset.group"), "approved")
+        self.assertIn("Not seen by the PM yet", b.js(self.row(one) + ".innerText"))
         n = len(self.order())
         self.assertEqual(b.js("document.getElementById('rm-approve-all').textContent"), "Approve all %d" % n)
         self.click("#rm-approve-all")
@@ -441,8 +444,9 @@ class TestHeaderInChrome(RoadmapChrome):
                         b.js(BIG_COUNTS)
                         time.sleep(0.1)
                         self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
-                        # In the row where it fits (css/800-roadmap.css), and on its own page.
-                        self.assertEqual(b.js(shown), path == "/roadmap" or w >= (1840 if touch else 1720))
+                        # From 1024 px on every view (the header's rule for view
+                        # links, nav-room.js); below, on its own page.
+                        self.assertEqual(b.js(shown), path == "/roadmap" or w >= 1024)
         # Simple view leaves room for it from 1024 px.
         b.size(1024, 900)
         b.open("/?project=" + PROJECT)

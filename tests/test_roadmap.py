@@ -316,7 +316,8 @@ class Commands(Base):
             "id", "position", "title", "goal", "rationale", "proposed_by",
             "edited_by", "state", "sprint", "sprint_status", "tasks",
             "task_count", "approved_at", "planned_at", "created",
-            "updated"})  # tasks, task_count: roadmap-handoff
+            "updated", "pm_ack", "pm_waiting"})  # tasks, task_count: roadmap-handoff;
+        # pm_ack, pm_waiting: roadmap-docs-e2e (docs/roadmap.md, section 14)
         self.assertEqual(set(v), {"project", "vision", "vision_updated",
                                   "messages", "questions", "items",
                                   "counts", "created", "updated",

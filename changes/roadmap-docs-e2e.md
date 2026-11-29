@@ -1,0 +1,7 @@
+- A roadmap goal you approve now wakes the PM's `pm request wait` and leads its `needs_pm`, once: the PM acknowledges it with `pm roadmap ack ID --note "..."` (PM-only), the note shows on the goal on the Roadmap view ("The PM has seen it: ..."), and it waits on the PM again if you approve it again, edit it, delete its sprint on the board, or two hours pass without it being planned. `needs_pm` reads the goals from the database for every command (it only saw them in `pm status` before, so `pm request wait` never woke for one). Items and `roadmap_to_plan` entries carry `pm_ack` and `pm_waiting`.
+- The Roadmap view's "Waiting for the PM to plan" group shows how long the oldest goal has waited and when the PM last checked, with the same lines as a request waiting on the PM.
+- `needs_pm`'s first line and `pm request wait` now say what to do for each kind that waits (a roadmap goal: ack it), not "reply or ack each request" for everything.
+- `pm roadmap show` says when the product owner is waiting on your answers instead of "done"; `pm roadmap answer` says `pm roadmap propose` sends them; `pm roadmap propose --wait` prints what the owner wrote.
+- The Roadmap view shows every goal the PM planned into one sprint (it showed only the first).
+- README.md has a Plan future sprints section with a screenshot; `scripts/board_shots.py --roadmap` seeds the demo roadmap it is taken from.
+- `tests/test_roadmap_e2e.py` walks the whole path on the CLI and in Chrome; the go-key hint Chrome test no longer lists every page's letter.

@@ -12,7 +12,7 @@
 /* contrast: fg on card text: item titles, the pane and its forms */
 /* contrast: muted on card text: item meta and form help */
 /* contrast: muted on bg text: the page's intro line and empty state */
-/* contrast: accent on card text: "Found during" task links */
+/* contrast: accent on card text: the pane's "Found during" link, a row's on hover */
 /* contrast: accent-fg on accent text: Accept */
 /* contrast: accent on accent-soft text: the current filter, a "Found during" link on the current item */
 /* contrast: fg on accent-soft text: the current item */
@@ -72,6 +72,12 @@ html.view-triage .new-task-fab { display: none !important; }
 .triage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: var(--text-xs); color: var(--muted); }
 .triage-age { font-variant-numeric: tabular-nums; }
 .triage-row button.triage-task, .triage-facts button.triage-task { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; max-width: 100%; padding: 0 var(--space-3) var(--space-1-5) var(--space-4); font-size: var(--text-xs); text-align: left; color: var(--accent); text-decoration: none; }
+/* In a row the "Found during" link is part of the row's quiet meta: muted
+   and underlined, the accent only on hover and focus (the pane's link keeps
+   the accent). It sits right under the meta line. */
+.triage-row:has(> .triage-task) .triage-pick { padding-bottom: var(--space-1); }
+.triage-row button.triage-task { color: var(--muted); }
+.triage-row button.triage-task:hover, .triage-row button.triage-task:focus-visible { color: var(--accent); }
 .triage-task-pre { color: var(--muted); }
 .triage-task-name { text-decoration: underline; text-underline-offset: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Empty: the empty-state body, centred in the list's column. */
@@ -137,6 +143,8 @@ html.view-triage .new-task-fab { display: none !important; }
 }
 @media (pointer: coarse) {
   .triage-actions button, .triage-snooze button, .triage-form-actions button, .triage-filters .chip, .triage-row button.triage-task { min-height: 44px; }
+  /* The 44 px target grows downwards: its words stay under the meta line. */
+  .triage-row button.triage-task { align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {
   .triage-pick { transition: none; }

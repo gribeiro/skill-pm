@@ -2,21 +2,24 @@
    roadmap-forms.js, roadmap-order.js): the vision, the future sprints as one
    ordered line (planned, then waiting for the PM, then proposed) and the
    dialogue with the product owner beside it from 1024 px (under it below).
-   Structural rules on the board's tokens only; panels follow direction.md
-   section 4 (card surface, --line border, --radius-lg, --shadow-1). The
-   line's stops carry the state: planned sprints are filled, approved goals
-   a ring, proposed ones dashed (and the line itself is dashed where the
-   proposals start); the words say it too ("Now", "Planned", "Waiting for
-   the PM to plan", the group titles).
-   The Roadmap link joins the header's views after Board. It shows only
-   where every other header item keeps its size and row with the widest
-   counts (measured on every view, mouse and touch, roadmap-view): with
-   Simple view off from 1720 px (1840 on touch screens), with Simple view on
-   from 1024 px. Below that the Board's row is full (from 1024 px the link narrows the
-   Project, Squad and Sprint pickers; from 641 to 1023 px it overflows or
-   wraps /squads's summary past two lines), so there it shows only on
-   /roadmap itself. On a phone it is a row of the Filters disclosure. G then
-   R and the command menu lead here at every width. */
+   Structural rules on the board's tokens only; panels lie flat (pass 2:
+   card surface, --line edge, --shadow-panel), goals cast --shadow-1 (you
+   pick them up). The line's stops carry the state: planned sprints are
+   filled, approved goals a ring, proposed ones dashed (and the line itself
+   is dashed where the proposals start); the group titles say it in words.
+   Each approved goal says whether the PM has seen it (.rm-pm: a filled
+   mark when seen, a ring when not, in the alert's colour while no PM
+   session runs). The dialogue reads as a document, not a chat: the
+   owner's replies are paragraphs and lists at body size and a readable
+   measure; yours sit on the lane fill.
+   The Roadmap link joins the header's views after Board. From 1024 px it
+   shows on every view in the same place: it carries data-nav-fit, and the
+   header's rule for view links (nav-room.js, css/800-nav-room.css) makes
+   the Board's full row give way for it (header-and-shortcut-help-
+   leftovers). From 641 to 1023 px it would overflow the row or wrap
+   /squads's summary past two lines, so there it shows only on /roadmap
+   itself. On a phone it is a row of the Filters disclosure. G then R and
+   the command menu lead here at every width. */
 /* contrast: fg on card text: goal titles, the vision, messages */
 /* contrast: muted on card text: notes, meta, why, timestamps */
 /* contrast: muted on bg text: the page's scope line and group notes */
@@ -29,6 +32,11 @@
 /* contrast: border on card ui: a proposed goal's dashed edge */
 /* contrast: fg on lane text: your messages */
 /* contrast: muted on bg ui: the grip's dots */
+/* contrast: accent on card ui: a goal the PM has seen (its mark) */
+/* contrast: muted on card ui: a goal the PM hasn't seen (its ring) */
+/* contrast: warn on card ui: an unseen goal's ring while no PM session runs */
+/* contrast: you on card ui: the next step's rule (goals wait on your review) */
+/* contrast: accent on card text: Review proposed goals, Show earlier messages */
 
 /* While /roadmap shows, the board's own parts are hidden whatever their
    modules set; the header keeps the project picker and the views. */
@@ -40,12 +48,8 @@ html.view-roadmap #squad-wrap,
 html.view-roadmap #closed-wrap,
 html.view-roadmap .new-task-fab { display: none !important; }
 
-@media (min-width: 641px) and (max-width: 1719px),
-       (pointer: coarse) and (min-width: 641px) and (max-width: 1839px) {
-  :root:not([data-simple]) header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
-}
 @media (min-width: 641px) and (max-width: 1023px) {
-  :root[data-simple] header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
+  header.top #nav-roadmap:not([aria-current="page"]) { display: none; }
 }
 header.top #nav-roadmap { white-space: nowrap; }
 
@@ -61,6 +65,7 @@ header.top #nav-roadmap { white-space: nowrap; }
 .rm-status { margin: var(--space-3) 0 0; color: var(--muted); }
 .rm-status:empty { display: none; }
 .roadmap-view p { margin: 0; }
+.rm-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* The empty state: what the mode is, and how it differs from Ask the PM. */
 .rm-empty { max-width: 560px; margin: var(--space-6) 0 0; display: flex; flex-direction: column; gap: var(--space-2); }
@@ -77,12 +82,14 @@ header.top #nav-roadmap { white-space: nowrap; }
 }
 
 .rm-vision, .rm-dialogue { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-3) var(--space-4); min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.rm-sec-head { display: flex; align-items: center; gap: var(--space-2); }
-.rm-sec-title { margin: 0; flex: 1 1 auto; font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); }
+/* The vision: the sentence alone, Edit beside it. */
+.rm-vision-row { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.rm-vision-row:not(:has(> :not([hidden]))) { display: none; }
+.rm-sec-title { margin: 0; flex: 1 1 auto; font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--fg); }
 .rm-sec-title:focus { outline: none; }
 .rm-sec-title:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.rm-vision-edit { min-height: 24px; font-size: var(--text-sm); }
-.rm-vision-text { font-size: var(--text-lg); line-height: var(--leading); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; color: var(--fg); }
+.rm-vision-edit { flex: none; min-height: 24px; font-size: var(--text-sm); margin-left: auto; }
+.rm-vision-text { flex: 1 1 auto; min-width: 0; max-inline-size: 68ch; font-size: var(--text-lg); line-height: var(--leading); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; color: var(--fg); }
 .rm-vision-form, .rm-form, .rm-compose { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .roadmap-view textarea, .roadmap-view input[type="text"]:not(.ask-other) { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--text-md); }
 .roadmap-view textarea { resize: vertical; }
@@ -97,12 +104,12 @@ header.top #nav-roadmap { white-space: nowrap; }
 /* ------------------------------------------------------------ the line */
 
 .rm-seq { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.rm-seq > .rm-sec-title { padding-left: 44px; }
 .rm-group { position: relative; padding-left: 44px; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .rm-group::before { content: ""; position: absolute; left: 15px; top: 0; bottom: 0; border-left: 2px solid var(--line); }
 .rm-group[data-group="proposed"]::before { border-left-style: dashed; }
 .rm-group-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-height: 28px; }
 .rm-group-title { margin: 0; flex: 1 1 auto; font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--fg); }
+.rm-group-title { scroll-margin-top: calc(var(--space-12) + var(--space-6)); }
 .rm-group-title:focus { outline: none; }
 .rm-group-title:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .rm-group-note { margin-top: calc(-1 * var(--space-1)) !important; text-wrap: pretty; }
@@ -126,10 +133,24 @@ header.top #nav-roadmap { white-space: nowrap; }
 .rm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
 .rm-foot .rm-meta { flex: 1 1 12rem; }
 .rm-foot .rm-meta:empty { display: none; }
+.rm-item.is-planned .rm-foot .rm-meta { flex: 1 1 auto; }
 .rm-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; }
 .rm-acts button { min-height: 28px; padding-inline: var(--space-2); font-size: var(--text-sm); }
 .rm-acts .goal-open { color: var(--accent); }
 .rm-approve { color: var(--accent); border-color: var(--accent); font-weight: var(--weight-semibold); }
+
+/* Has the PM seen this approved goal? A mark, the words, then when. */
+.rm-pm { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); line-height: var(--leading); color: var(--fg); min-width: 0; }
+.rm-pm-mark { flex: none; margin-top: calc((1em * var(--leading) - 10px) / 2); width: 10px; height: 10px; box-sizing: border-box; border-radius: var(--radius-pill); border: 2px solid var(--muted); }
+.rm-pm-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.rm-pm[data-seen="yes"] .rm-pm-mark { background: var(--accent); border-color: var(--accent); }
+.rm-pm[data-seen="again"] .rm-pm-mark { border-color: var(--accent); }
+.rm-group:has(.rm-wait.is-alert) .rm-pm[data-seen="no"] .rm-pm-mark { border-color: var(--warn); }
+.rm-pm[data-seen="no"] .rm-pm-text { font-weight: var(--weight-semibold); }
+.rm-pm-when { white-space: nowrap; font-size: var(--text-xs); color: var(--muted); font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
+.rm-pm-when:empty { display: none; }
+/* The group's wait lines: the session, the last check, what happens next. */
+.rm-group > .rm-wait { font-size: var(--text-sm); gap: var(--space-1); }
 
 /* The grip: drag it, or arrows while it has focus. */
 .rm-grip { flex: none; width: 24px; min-height: 24px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; color: var(--muted); margin-left: calc(-1 * var(--space-1)); }
@@ -154,16 +175,29 @@ html.rm-dragging, html.rm-dragging * { cursor: grabbing !important; user-select:
 /* ------------------------------------------------------------ the dialogue */
 
 .rm-dlg-head { display: flex; flex-direction: column; gap: var(--space-1); }
-.rm-thread { list-style: none; margin: 0; padding: 0 var(--space-0) 0 0; display: flex; flex-direction: column; gap: var(--space-2); overflow-y: auto; min-height: 0; flex: 1 1 auto; max-height: 28rem; }
+.rm-thread { position: relative; list-style: none; margin: 0; padding: 0 var(--space-0) 0 0; display: flex; flex-direction: column; gap: var(--space-3); overflow-y: auto; min-height: 0; flex: 1 1 auto; max-height: 32rem; }
 @media (min-width: 1024px) { .rm-thread { max-height: none; } }
-.rm-msg { display: flex; flex-direction: column; gap: var(--space-0); padding: var(--space-2) var(--space-3); border-radius: var(--radius); border: var(--border-width) solid var(--line); min-width: 0; }
-.rm-msg[data-author="you"] { background: var(--lane); border-color: transparent; margin-left: var(--space-6); }
-.rm-msg[data-author="owner"] { margin-right: var(--space-6); }
-.rm-msg.rm-msg-empty { border-style: dashed; margin: 0; background: none; }
+.rm-msg { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.rm-msg[data-author="owner"] + .rm-msg, .rm-msg + .rm-msg[data-author="owner"] { border-top: var(--border-width) solid var(--line); padding-top: var(--space-3); }
+.rm-msg[data-author="you"] { background: var(--lane); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
+.rm-msg[data-author="you"] + .rm-msg[data-author="you"] { border-top: 0; padding-top: var(--space-2); }
+.rm-msg.rm-msg-empty { border: var(--border-width) dashed var(--line); border-radius: var(--radius); padding: var(--space-2) var(--space-3); background: none; }
+.rm-msg-fold { display: flex; }
+.rm-unfold { min-height: 28px; padding-inline: 0; font-size: var(--text-sm); }
 .rm-msg-head { font-size: var(--text-xs); }
 .rm-msg-who { font-weight: var(--weight-semibold); color: var(--fg); }
-.rm-msg-body { font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
-.rm-msg-list { margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.rm-msg-body { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-md); line-height: var(--leading); max-inline-size: 66ch; overflow-wrap: anywhere; color: var(--fg); }
+p.rm-msg-body, .rm-msg-p { white-space: pre-wrap; text-wrap: pretty; }
+.rm-msg-lead { font-weight: var(--weight-semibold); margin-bottom: calc(-1 * var(--space-1)) !important; }
+.rm-msg-list { margin: 0; padding-left: var(--space-5); font-size: var(--text-md); line-height: var(--leading); overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--space-1); }
+ul.rm-msg-list { list-style: disc; }
+ol.rm-msg-list { list-style: decimal; }
+.rm-msg-list li { white-space: pre-wrap; text-wrap: pretty; }
+.rm-msg[data-author="you"] .rm-msg-body, .rm-msg[data-author="you"] .rm-msg-list { font-size: var(--text-sm); }
+/* The next step while goals wait on your review. */
+.rm-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-1) 0 var(--space-1) var(--space-3); border-left: 3px solid var(--you); }
+.rm-next-text { flex: 1 1 14rem; min-width: 0; font-size: var(--text-sm); color: var(--fg); text-wrap: pretty; }
+.rm-next-go { min-height: var(--control-h-dialog); padding-inline: var(--space-3); color: var(--accent); border-color: var(--accent); font-weight: var(--weight-semibold); }
 .rm-run:empty { display: none; }
 .rm-retry { min-height: var(--control-h-dialog); }
 .rm-q-box:empty { display: none; }
@@ -174,11 +208,9 @@ html.rm-dragging, html.rm-dragging * { cursor: grabbing !important; user-select:
   .roadmap-view { padding-top: var(--space-3); }
   .rm-head { align-items: stretch; flex-direction: column; }
   .rm-plan { width: 100%; }
-  .rm-group, .rm-seq > .rm-sec-title, .rm-folded { padding-left: 36px; }
+  .rm-group, .rm-folded { padding-left: 36px; }
   .rm-group::before { left: 11px; }
   .rm-node { left: -36px; width: 24px; }
-  .rm-msg[data-author="you"] { margin-left: var(--space-4); }
-  .rm-msg[data-author="owner"] { margin-right: var(--space-4); }
   .roadmap-view textarea, .roadmap-view input[type="text"] { font-size: var(--text-lg); }
   /* The phone row has Board and Squads only: Roadmap is a row of the
      Filters disclosure, and stays in the row on /roadmap itself. */
@@ -192,7 +224,8 @@ html.rm-dragging, html.rm-dragging * { cursor: grabbing !important; user-select:
 /* The phone's Filters row only. */
 #roadmap-open { display: none; }
 @media (pointer: coarse), (max-width: 640px) {
-  .rm-acts button, .rm-add, .rm-approve-all, .rm-folded summary, .rm-folded-row button, .rm-vision-edit, .rm-actions button { min-height: 44px; }
+  .rm-acts button, .rm-add, .rm-approve-all, .rm-folded summary, .rm-folded-row button, .rm-vision-edit, .rm-actions button,
+  .rm-next-go, .rm-unfold { min-height: 44px; }
   .rm-grip { width: 44px; height: 44px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: no-preference) {

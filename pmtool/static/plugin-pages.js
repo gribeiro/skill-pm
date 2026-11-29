@@ -9,26 +9,25 @@
 //     opens, into an emptied box under an h2 of `title`. A "Go to <title>"
 //     command-menu entry leads to it;
 //   - board.navLink({title, href}): a link in the header's views (after
-//     Board, Squads and Insights) that obeys the header's width rules
-//     (docs/design/direction.md, Header): it shows only while the row keeps
-//     its items' sizes and rows, 16 px to spare and no overflow with it,
-//     measured after every render and resize (the current page's link is
-//     tried first). Otherwise it is hidden and "Go to <title>" in the
-//     command menu is the way there. On a phone (640 px and less) it is
-//     never in the row (css/640-plugin-nav-phone.css): it is a row of the
-//     Filters disclosure instead, with Inbox, Insights and Settings;
+//     Board, Squads and Insights) that follows the header's rule for view
+//     links (nav-room.js; docs/design/direction.md, Header): from 1024 px
+//     it shows on every view in the same place, the row's later items
+//     giving way for it; only if they can't is it hidden, and "Go to
+//     <title>" in the command menu is the way there. On a phone (640 px
+//     and less) it is never in the row (css/640-plugin-nav-phone.css): it
+//     is a row of the Filters disclosure instead, with Inbox, Insights and
+//     Settings;
 //   - opened directly (address bar, reload) a plugin page shows "Loading…"
 //     until its plugin mounts, and says so if it never does.
 import { $, ALL, el, feature, state } from "/core.js";
 import { applyRoute, dropPageRoute, go, pagePath, pageRoute, pageView, parseRoute, routeUrl } from "/route.js";
 import { registerCommand } from "/cmdk.js";
-import { PHONE_QUERY } from "/phone.js";
+import { fitNav, fitNavSoon } from "/nav-room.js";
 
 var PATH_RE = /^\/[a-z][a-z0-9-]{0,31}$/;
-var SPARE = 16;           // px the header row keeps free with a plugin link
 var pages = {};           // path -> page
 var links = [];           // nav links, in registration order
-var pending = null, waitBox = null, waitTimer = null, fitQueued = false;
+var pending = null, waitBox = null, waitTimer = null;
 
 function str(x) { return x === undefined || x === null ? "" : String(x); }
 
@@ -67,7 +66,7 @@ export function addPage(plugin, spec, allowed, guard) {
     dropPageRoute(view);
     p.section.remove();
     if (state.view === view) { pending = path; applyRoute(); waitFor(); }
-    fitSoon();
+    fitNavSoon();
   };
 }
 
@@ -129,7 +128,7 @@ function render() {
       if (a.getAttribute("href") !== href) a.setAttribute("href", href);
     });
   });
-  fit();
+  fitNav();
 }
 
 // ------------------------------------------------------------ header links
@@ -142,6 +141,7 @@ export function addNavLink(plugin, spec) {
   a.href = href;
   a.dataset.route = "";
   a.dataset.plugin = plugin;
+  a.dataset.navFit = "";
   a.setAttribute("aria-current", "false");
   var nav = document.querySelector("header.top nav.views");
   if (nav) nav.append(a);
@@ -163,7 +163,7 @@ export function addNavLink(plugin, spec) {
     links.splice(i, 1);
     a.remove();
     row.remove();
-    fitSoon();
+    fitNavSoon();
   };
 }
 
@@ -175,78 +175,6 @@ function pageIcon() {
   p.setAttribute("d", "M4 1.75h5.5L12.25 4.5v9.75h-8.5zM9.5 1.75V4.5h2.75M6 8h4M6 10.5h4");
   svg.append(p);
   return svg;
-}
-
-// The width the page must keep within: the layout viewport, not the page's
-// own width (on a phone's browser innerWidth grows with an overflowing row).
-function screenWidth() {
-  return Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth);
-}
-
-// The size and row of every shown header item but the views (whose width
-// the links change), the spacer (which takes what is left) and /squads's
-// summary line (which takes the spacer's place: see lines()).
-function layout(bar) {
-  var out = [];
-  Array.prototype.forEach.call(bar.children, function (c) {
-    if (c.matches("nav.views, .spacer, .summary") || c.hidden || getComputedStyle(c).display === "none") return;
-    var r = c.getBoundingClientRect();
-    if (r.width >= 2) out.push([c, r.width, (r.top + r.bottom) / 2]);
-  });
-  return out;
-}
-
-function spare(bar) {
-  var s = bar.querySelector(":scope > .spacer");
-  return s && getComputedStyle(s).display !== "none" ? s.getBoundingClientRect().width : null;
-}
-
-// The lines of /squads's summary, null when it isn't shown. It fills the row
-// instead of the spacer (css/010-header.css) and gives up room by wrapping:
-// a link may take its room while it keeps to two lines (or the lines it had).
-function lines(bar) {
-  var s = bar.querySelector(":scope > .summary");
-  if (!s || s.hidden || getComputedStyle(s).display === "none") return null;
-  var lh = parseFloat(getComputedStyle(s).lineHeight) || 16;
-  return Math.round(s.getBoundingClientRect().height / lh);
-}
-
-function fits(bar, base) {
-  if (document.documentElement.scrollWidth > screenWidth()) return false;
-  var views = bar.querySelector("nav.views");
-  if (views && base.views !== null && Math.abs(views.getBoundingClientRect().top - base.views) > 4) return false;
-  var now = layout(bar);
-  if (now.length !== base.items.length) return false;
-  for (var i = 0; i < now.length; i++) {
-    if (now[i][0] !== base.items[i][0] || now[i][1] < base.items[i][1] - 0.5 || Math.abs(now[i][2] - base.items[i][2]) > 4) return false;
-  }
-  var l = lines(bar);
-  if (l !== null && base.lines !== null && l > Math.max(2, base.lines)) return false;
-  var s = spare(bar);
-  return s === null || base.spare === null || s >= Math.min(SPARE, base.spare);
-}
-
-// Show the links that fit, the current page's first. Layout reads only.
-export function fit() {
-  var bar = document.querySelector("header.top .bar");
-  if (!bar || !links.length) return;
-  links.forEach(function (n) { n.a.classList.add("plugin-nav-nofit"); });
-  if (window.matchMedia && window.matchMedia(PHONE_QUERY).matches) return; // never in a phone's row
-  var views = bar.querySelector("nav.views");
-  var base = { items: layout(bar), spare: spare(bar), lines: lines(bar), views: views ? views.getBoundingClientRect().top : null };
-  var overflowBefore = document.documentElement.scrollWidth > screenWidth();
-  var order = links.filter(function (n) { return n.a.getAttribute("aria-current") === "page"; })
-    .concat(links.filter(function (n) { return n.a.getAttribute("aria-current") !== "page"; }));
-  order.forEach(function (n) {
-    n.a.classList.remove("plugin-nav-nofit");
-    if (overflowBefore || !fits(bar, base)) n.a.classList.add("plugin-nav-nofit");
-  });
-}
-
-function fitSoon() {
-  if (fitQueued) return;
-  fitQueued = true;
-  requestAnimationFrame(function () { fitQueued = false; fit(); });
 }
 
 // ------------------------------------------------------------ commands
@@ -272,18 +200,6 @@ registerCommand(function () {
 function bind() {
   pending = unknownPath();
   if (pending) { document.documentElement.classList.add("view-plugin"); waitFor(); }
-  window.addEventListener("resize", fitSoon);
-  var head = document.querySelector("header.top");
-  if (head && window.MutationObserver) {
-    new MutationObserver(fitSoon).observe(head, { attributes: true, attributeFilter: ["class"] });
-    // A count or button that changes outside a board render (the Inbox,
-    // Triage and Requests counts) can take the link's room: fit again. fit()
-    // only toggles the links' classes, which this doesn't watch.
-    var bar = head.querySelector(".bar");
-    if (bar) new MutationObserver(fitSoon).observe(bar, { subtree: true, childList: true, characterData: true,
-                                                         attributes: true, attributeFilter: ["hidden"] });
-  }
-  if ($("live") && document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon);
 }
 
 feature({ name: "plugin-pages", order: 600, bind: bind, render: render });

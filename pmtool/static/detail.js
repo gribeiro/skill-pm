@@ -147,6 +147,7 @@ export function renderDetail() {
   fillSelect(priSel, PRIORITIES);
   fillSelect(ownerSel, OWNERS);
   statusSel.value = t.status;
+  statusSel.dataset.status = t.status; // its lane's pipeline edge (080-detail.css)
   priSel.value = t.priority;
   ownerSel.value = t.owner;
   var sprintShown = renderSprintSelect(t);
@@ -171,14 +172,15 @@ export function renderDetail() {
   renderLabels(t);
 
   // Status, owner and (when its select shows) sprint are edited above.
+  // Mono for what you'd paste (branch, sprint, squad, id); dates are figures.
   var fields = [["Branch", t.branch || "—"]];
   if ("sprint" in t && !sprintShown) fields.push(["Sprint", t.sprint || "—"]);
   if (t.squad) fields.push(["Squad", t.squad]);
-  fields.push(["Created", when(t.created)], ["Updated", when(t.updated)], ["ID", t.id]);
+  fields.push(["Created", when(t.created), "fig"], ["Updated", when(t.updated), "fig"], ["ID", t.id]);
   var dl = $("detail-fields");
   dl.textContent = "";
   fields.forEach(function (f) {
-    dl.append(el("dt", null, f[0]), el("dd", null, f[1]));
+    dl.append(el("dt", null, f[0]), el("dd", f[2] || null, f[1]));
   });
 }
 

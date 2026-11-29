@@ -221,7 +221,7 @@ class WaitCLITest(Base):
                                   "waited_seconds", "checks", "timeout",
                                   "capped", "why"})
         self.assertEqual(set(d["needs_pm"]), {"count", "requests",
-                                              "from_user", "roadmap_to_plan"})
+                                              "from_user", "roadmap_to_plan", "squads"})
 
     def test_waits_then_times_out_in_text(self):
         rc, out, _ = self.rc("request", "wait", "--timeout", "0.3",
@@ -359,9 +359,12 @@ class NeedsPmOnCommands(Base):
             "roadmap_to_plan": [{"id": 2, "title": "Phones"}]})
         self.assertEqual(line, "Waiting on the PM, handle first: request #4 "
                          "(goal to plan: Offline; 12 min); task a filed for "
-                         "the user, in no sprint; roadmap goal #2 Phones to "
-                         "plan. Reply or ack each request now (pm request "
-                         "reply|ack ID), then go on.")
+                         "the user, in no sprint; roadmap goal #2 Phones "
+                         "approved by the user, to plan. Reply or ack each "
+                         "request now (pm request reply|ack ID); plan each "
+                         "task into a sprint; ack each roadmap goal now (pm "
+                         "roadmap ack ID --note \"when you'll plan it\"), "
+                         "then go on.")
 
     def test_one_place_for_the_pm_checked_record(self):
         seen = []

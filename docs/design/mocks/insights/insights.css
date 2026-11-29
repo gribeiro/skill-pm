@@ -1,0 +1,127 @@
+/* The new Insights page, as designed in docs/design/insights.md. Written the
+   way the real feature stylesheet would be (css/540-insights.css after the
+   build): structural rules on the board's tokens only, no colour, radius,
+   shadow or font by hand, so every theme reaches it.
+
+   contrast: fg on card text: the finding's sentence, evidence links
+   contrast: muted on card text: evidence words, trace captions, a low finding, notes
+   contrast: muted on bg text: the page sentence, the closing line
+   contrast: fg on bg text: the question headings
+   contrast: error on card ui: the rule of a finding that is wrong now, failed marks
+   contrast: you on card ui: the rule and bar of a finding waiting on you
+   contrast: accent on card ui: worked marks, the fix line
+   contrast: p1 on card ui: mixed marks, open bugs, waits and costs
+   contrast: border on card ui: no-outcome marks, the usual bar
+   contrast: accent on card text: links on hover, the "and N more" button */
+
+/* -- The page ----------------------------------------------------------- */
+.fnd-page { padding-block: var(--space-6) var(--space-12); max-width: 1120px; min-width: 0; }
+.fnd-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3) var(--space-6); }
+.fnd-head h2 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); }
+.fnd-head h2:focus { outline: none; }
+.fnd-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.fnd-sub { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-md); max-width: 72ch; }
+.fnd-window { flex: none; }
+
+/* -- A question: its heading in the margin, its findings beside it ------ */
+.fnd-q { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: var(--space-6); margin-top: var(--space-8); }
+.fnd-q > h3 { margin: 0; padding-top: var(--space-3); align-self: start; position: sticky; top: calc(var(--top-h, 45px) + var(--space-4)); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); color: var(--fg); text-wrap: balance; }
+.fnd-panel { background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); min-width: 0; }
+.fnd-list { list-style: none; margin: 0; padding: 0; }
+
+/* -- A finding: trace | sentence, then evidence and the action ---------- */
+.fnd { position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr); column-gap: var(--space-5); row-gap: var(--space-2); padding: var(--space-4) var(--space-5) var(--space-4) var(--space-5); }
+.fnd + .fnd { border-top: var(--border-width) solid var(--line); }
+.fnd-claim { grid-column: 2; grid-row: 1; margin: 0; max-width: 70ch; font-size: var(--text-lg); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.fnd-claim strong { font-weight: var(--weight-semibold); color: var(--fg); }
+.fnd-claim .fnd-detail { color: var(--muted); }
+.fnd-trace { grid-column: 1; grid-row: 1 / span 2; align-self: start; padding-top: var(--space-1); min-width: 0; }
+.fnd-foot { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+
+/* Wrong now: one 3 px rule, the board's alert signal (direction.md,
+   Strips and banners). Waiting on you: the needs-you violet instead. */
+.fnd[data-severity="high"]::before { content: ""; position: absolute; left: -1px; top: var(--space-3); bottom: var(--space-3); width: 3px; border-radius: 0 var(--radius-xs, 2px) var(--radius-xs, 2px) 0; background: var(--danger); }
+.fnd[data-severity="high"][data-on="you"]::before { background: var(--needs-you); }
+/* History worth knowing: the sentence steps back. */
+.fnd[data-severity="low"] .fnd-claim strong { font-weight: var(--weight-regular); color: var(--muted); }
+
+/* -- Evidence: what the claim stands on --------------------------------- */
+.fnd-ev { flex: 1 1 24rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.fnd-ev > span { min-width: 0; overflow-wrap: anywhere; }
+.fnd-ev a { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.fnd-ev a:hover { color: var(--accent); text-decoration-color: currentColor; }
+.fnd-ev .fnd-k { margin-right: var(--space-1); }
+.fnd-more { min-height: 24px; padding: 0 var(--space-1); border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.fnd-more:hover { color: var(--fg); }
+
+/* -- The action, and what happened after it ----------------------------- */
+.fnd-act { flex: none; display: flex; gap: var(--space-2); }
+.fnd-done { flex: 1 1 100%; margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.fnd-done a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.fnd-done a.mono { font-size: var(--text-xs); }
+.fnd-done a:hover { color: var(--accent); }
+.fnd-done .badge { margin-left: var(--space-2); vertical-align: 1px; }
+.fnd-reply { flex: 1 1 100%; margin: var(--space-1) 0 0; padding-left: var(--space-3); border-left: 2px solid var(--line); font-size: var(--text-sm); color: var(--fg); max-width: 70ch; }
+
+/* -- Traces: the evidence drawn small ----------------------------------- */
+.trace { display: block; overflow: visible; }
+.trace .t-ok { fill: var(--accent); }
+.trace .t-fail { stroke: var(--danger); stroke-width: 2; stroke-linecap: round; fill: none; }
+.trace .t-mixed { stroke: var(--p1); stroke-width: 1.5; fill: none; }
+.trace .t-mixed-fill { fill: var(--p1); }
+.trace .t-none { stroke: var(--border); stroke-width: 1.5; fill: none; }
+.trace .t-gone { stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.trace .t-open { stroke: var(--p1); stroke-width: 1.5; fill: none; }
+.trace .t-open-p0 { stroke: var(--danger); stroke-width: 2; fill: none; }
+.trace .t-track { stroke: var(--line); stroke-width: 1; }
+.trace .t-before { fill: var(--muted); }
+.trace .t-after { fill: var(--danger); }
+.trace .t-fix { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.trace .t-usual { fill: var(--border); }
+.trace .t-now { fill: var(--p1); }
+.trace .t-now-you { fill: var(--needs-you); }
+.trace-cap { display: block; margin-top: var(--space-1); font-size: var(--text-2xs); line-height: var(--leading-tight); color: var(--muted); font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
+.fnd-list[data-traces="off"] .fnd-trace { display: none; }
+.fnd-list[data-traces="off"] .fnd { grid-template-columns: minmax(0, 1fr); }
+.fnd-list[data-traces="off"] .fnd > * { grid-column: 1; }
+
+/* -- Notes and the closing line ----------------------------------------- */
+.fnd-note { margin: 0; padding: var(--space-3) var(--space-5); border-top: var(--border-width) solid var(--line); font-size: var(--text-xs); color: var(--muted); }
+.fnd-rest { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: var(--space-6); margin-top: var(--space-6); }
+.fnd-rest > div { grid-column: 2; }
+.fnd-rest p { margin: 0 0 var(--space-1); font-size: var(--text-sm); color: var(--muted); max-width: 72ch; }
+.fnd-none { margin-top: var(--space-8); font-size: var(--text-lg); color: var(--fg); max-width: 72ch; }
+.fnd-none button { margin-left: var(--space-2); vertical-align: baseline; }
+.fnd-none-notes { margin-top: var(--space-2); }
+.fnd-none-notes p { margin: 0 0 var(--space-1); font-size: var(--text-xs); color: var(--muted); }
+
+/* -- Narrower: the heading goes above its findings ---------------------- */
+@media (max-width: 1023px) {
+  .fnd-q, .fnd-rest { grid-template-columns: minmax(0, 1fr); }
+  .fnd-q > h3 { position: static; padding: 0 0 var(--space-3); font-size: var(--text-lg); }
+  .fnd-rest > div { grid-column: 1; }
+}
+
+/* -- Phone: one column; the trace under the sentence -------------------- */
+@media (max-width: 640px) {
+  .fnd-page { padding-top: var(--space-4); }
+  .fnd-head { align-items: stretch; flex-direction: column; }
+  .fnd-window { display: flex; }
+  .fnd-window > * { flex: 1 1 0; }
+  .fnd-q { margin-top: var(--space-6); }
+  .fnd { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
+  .fnd > * { grid-column: 1; }
+  .fnd-claim { grid-row: 1; font-size: var(--text-md); }
+  .fnd-trace { grid-row: 2; display: flex; align-items: center; gap: var(--space-3); padding-top: 0; }
+  .fnd-trace .trace-cap { margin-top: 0; }
+  .fnd-act, .fnd-act > button { flex: 1 1 100%; }
+  .fnd-note { padding: var(--space-3) var(--space-4); }
+  .fnd-none button { display: flex; align-items: center; justify-content: center; margin: var(--space-3) 0 0; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .fnd-act > button, .fnd-none button { min-height: 44px; }
+  .fnd-window > button { min-height: 44px; }
+}
+
+/* Words for screen readers only ("Wrong now:", "Waiting on you:"). */
+.fnd-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

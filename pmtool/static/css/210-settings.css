@@ -17,6 +17,7 @@
 /* contrast: live on card text: a passing Test result */
 /* contrast: accent-fg on accent text: primary buttons */
 /* contrast: fg on bg text: section links */
+/* contrast: border on card ui: the rule beside a switch's effect line */
 
 /* While /settings shows, the board's own parts are hidden whatever their
    modules set; the header keeps the project picker and the views. */
@@ -65,6 +66,9 @@ html.view-settings .new-task-fab { display: none !important; }
 .settings-field [aria-invalid="true"] { border-color: var(--danger); }
 .settings-unit { display: flex; align-items: center; gap: var(--space-2); }
 .settings-help { margin: 0; max-width: 64ch; }
+/* What a switch makes the PM do on its own (merge, push, QA tasks): the
+   help line in --fg with a --border rule, so it reads apart from plain help. */
+.settings-effect { color: var(--fg); padding-left: var(--space-2); border-left: 2px solid var(--border); }
 .settings-state { color: var(--muted); }
 .settings-switch label, .mf-check, .model-switch, .mf-radio { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 24px; cursor: pointer; }
 .settings-switch input, .mf-check input, .model-switch input, .mf-radio input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }

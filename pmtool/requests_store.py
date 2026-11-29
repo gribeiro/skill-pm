@@ -15,7 +15,8 @@ A message (the thread after the opening body): ``{id, request_id, author,
 body, created}`` with ``author`` ``you``, ``assistant`` or ``pm``.
 Deleting a request deletes its messages.
 
-Events: ``request_add`` ``{request, preview}``, ``request_update``
+Events: ``request_add`` ``{request, preview}`` (and ``insight``: the
+Insights finding it asks about, :mod:`pmtool.findings_followup`), ``request_update``
 ``{request, changes}`` (``reply`` changes shown as a preview),
 ``request_message`` ``{request, message, author, preview}``,
 ``request_delete``. Standard library only.
@@ -77,12 +78,17 @@ def _clean(fields):
     return out
 
 
-def add_request(conn, project, body, writer=None):
+def add_request(conn, project, body, writer=None, insight=None):
     """File a request (status ``new``); returns it. KeyError for an unknown
-    project; ValueError for an empty or oversized body. ``writer``: who
-    wrote the body (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    project; ValueError for an empty or oversized body or a bad
+    ``insight``. ``writer``: who wrote the body (:mod:`pmtool.text_mask`;
+    None: an agent, masked). ``insight``: the id of the Insights finding
+    it asks about, kept in the ``request_add`` event."""
     body = text_mask.prepare(conn, writer,
                              clean_body("request body", body, MAX_BODY))
+    if insight is not None:
+        from pmtool import findings_followup
+        insight = findings_followup.check_id(insight)
     require_project(conn, project)
     ts = db.now()
     with conn:
@@ -90,8 +96,10 @@ def add_request(conn, project, body, writer=None):
                            " updated) VALUES (?, ?, ?, ?)",
                            (project, body, ts, ts))
         rid = cur.lastrowid
-        db._log(conn, project, "request_add", None,
-                {"request": rid, "preview": preview(body)})
+        data = {"request": rid, "preview": preview(body)}
+        if insight is not None:
+            data["insight"] = insight
+        db._log(conn, project, "request_add", None, data)
     return get_request(conn, project, rid)
 
 

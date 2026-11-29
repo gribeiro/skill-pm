@@ -647,6 +647,34 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_roadmap_items_project
         ON roadmap_items(project, state, position);
     """,
+    # v17: a squad's message thread (squad-msg-store;
+    # docs/squad-messages.md). squad_messages is one stream per squad
+    # between you, the PM and the squad's lead; squad_reads holds how far
+    # each reader has read it. Both go with their squad (ON DELETE
+    # CASCADE). Additive only and idempotent: two new tables, no existing
+    # table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS squad_messages (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        squad_id INTEGER NOT NULL REFERENCES squads(id) ON DELETE CASCADE,
+        author TEXT NOT NULL CHECK (author IN ('you','pm','lead')),
+        kind TEXT NOT NULL CHECK (kind IN ('text','question','answer')),
+        body TEXT NOT NULL,
+        created TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_squad_messages_squad
+        ON squad_messages(squad_id, id);
+    CREATE INDEX IF NOT EXISTS idx_squad_messages_project
+        ON squad_messages(project, id);
+    CREATE TABLE IF NOT EXISTS squad_reads (
+        squad_id INTEGER NOT NULL REFERENCES squads(id) ON DELETE CASCADE,
+        reader TEXT NOT NULL CHECK (reader IN ('you','pm','lead')),
+        last_read INTEGER NOT NULL DEFAULT 0,
+        updated TEXT NOT NULL,
+        PRIMARY KEY (squad_id, reader)
+    );
+    """,
 ]
 
 
@@ -1314,13 +1342,16 @@ def rename_project(conn, old, new, paths=()):
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
              owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
-             source=None, via=None, writer=None, model=None, size=None):
+             source=None, via=None, writer=None, model=None, size=None,
+             log_extra=None):
     """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
     is recorded in the ``task_add`` event; so is ``via``, the event kind
     logged with it that tells the same step (``"triage_accept"``), so the
-    Activity feed shows one row for the two. ``writer``: who wrote the
-    title and detail (:mod:`pmtool.text_mask`; None: an agent, masked).
-    ``model`` (a registered, enabled model; it overrides the routing
+    Activity feed shows one row for the two. ``log_extra``: more keys for
+    that event's data (``insight``: the finding it was filed from,
+    :mod:`pmtool.findings_followup`); they may not replace its own.
+    ``writer``: who wrote the title and detail (:mod:`pmtool.text_mask`;
+    None: an agent, masked). ``model`` (a registered, enabled model; it overrides the routing
     rules) and ``size`` (S, M or L): see :mod:`pmtool.routing`."""
     from pmtool import routing  # routing imports db
     slug = _clean_slug(slug)
@@ -1375,6 +1406,10 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
             data["source"] = source
         if via:
             data["via"] = via
+        for k, v in (log_extra or {}).items():
+            if k in data:
+                raise ValueError("log_extra may not set %r" % k)
+            data[k] = v
         _log(conn, project, "task_add", tid, data)
     return get_task(conn, project, slug)
 

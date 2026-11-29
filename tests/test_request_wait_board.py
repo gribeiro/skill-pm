@@ -283,6 +283,11 @@ var out = {
   gone: waitTexts(r({ pm_session: { state: "gone", why: "none", last_seen: null } }), now),
   ended: waitTexts(r({ pm_checked: at(2), pm_session: { state: "gone", why: "ended", last_seen: at(2) } }), now),
   stale: waitTexts(r({ pm_session: { state: "gone", why: "stale", last_seen: at(75) } }), now),
+  goal_gone: waitTexts(r({ goals: 3, pm_session: { state: "gone", why: "none", last_seen: null } }), now),
+  goal_not_yet: waitTexts(r({ goals: 1, pm_checked: at(30), pm_session: running }), now),
+  goals_quiet: waitTexts(r({ goals: 2, pm_checked: null, pm_session: quiet }), now),
+  goals_checked: waitTexts(r({ goals: 2, pm_checked: at(2), pm_session: running }), now),
+  goal_stale: waitTexts(r({ goals: 1, pm_session: { state: "gone", why: "stale", last_seen: at(75) } }), now),
   replied: replyText({ pm_reply_wait: { since: at(10), at: at(4) } }),
   replied_bare: replyText({}),
 };
@@ -352,6 +357,31 @@ class Wordings(unittest.TestCase):
                          "read this until you start one: run /pm in your "
                          "agent in this project")
         self.assertTrue(o["stale"]["alert"])
+
+    def test_approved_roadmap_goals_have_their_own_words(self):
+        """Goals were approved, not sent (design-roadmap-requests); with no
+        PM session the alert alone says nobody has checked."""
+        o = self.out
+        self.assertEqual(o["goal_gone"], {
+            "wait": "Waiting for the PM for 4 min", "check": "",
+            "note": "No PM session is running, so nobody will see these goals "
+                    "until you start one: run /pm in your agent in this project",
+            "alert": True})
+        self.assertEqual(o["goal_not_yet"], {
+            "wait": "Waiting for the PM for 4 min",
+            "check": "No PM session has checked since you approved this goal",
+            "note": "A PM session is running (active 3 min ago) and sees this "
+                    "goal at its next check", "alert": False})
+        self.assertEqual(o["goals_quiet"]["note"],
+                         "The PM session was last active 25 min ago: it may be "
+                         "waiting on long work, and sees these goals when it "
+                         "next checks")
+        self.assertEqual(o["goals_checked"]["check"], "The PM last checked 2 min ago")
+        self.assertEqual(o["goal_stale"]["note"],
+                         "The PM session hasn't run a pm command for 1 h 15 "
+                         "min: it may have stopped. If it has, nobody will see "
+                         "this goal until you start one: run /pm in your agent "
+                         "in this project")
 
     def test_the_reply(self):
         self.assertEqual(self.out["replied"], "The PM replied after 6 min")

@@ -504,6 +504,12 @@ def cmd_task_add(ctx, args):
                                              args.roadmap, sprint)
     else:
         source = task_source(ctx.conn, ctx.project, args.request)
+    # "insight": filed from an Insights finding (--insight ID); its own
+    # key, so the source above stays (pmtool/findings_followup.py).
+    extra = None
+    if args.insight is not None:
+        from pmtool import findings_followup
+        extra = {"insight": findings_followup.check_id(args.insight)}
     writer = text_mask.cli_writer()
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
@@ -511,7 +517,8 @@ def cmd_task_add(ctx, args):
                     squad=_squad_opt(args.squad), labels=f["labels"],
                     source=source, writer=writer,
                     model=args.model or f.get("model"),
-                    size=args.size or f.get("size"))
+                    size=args.size or f.get("size"),
+                    log_extra=extra)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -721,6 +728,9 @@ def register_task(sub):
     a.add_argument("--roadmap", metavar="ID", help="filed for approved "
                    "roadmap goal ID (pm roadmap planned ID --sprint NAME "
                    "then marks the goal planned)")
+    a.add_argument("--insight", metavar="ID", help="filed from Insights "
+                   "finding ID (as pm insights --json gives it); pm "
+                   "insights then shows the task under that finding")
     a.add_argument("--model", metavar="NAME",
                    help="run its worker on this registered model (overrides "
                         "the routing rules; see pm route)")
@@ -1268,6 +1278,8 @@ def cmd_status(ctx, args):
         lines.append(_fmt_roadmap(data["roadmap_to_plan"]))
     if data["from_user_unstarted"]:
         lines.append(_fmt_from_user(data["from_user_unstarted"]))
+    from pmtool import squad_reach  # the leads' questions: needs you
+    squad_reach.add_questions(ctx, data, data["exists"], lines)
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
     return data, "\n".join(lines)
@@ -1428,6 +1440,8 @@ def cmd_orient(ctx, args):
         if data["project"]["from_user_unstarted"]:
             lines.append(_fmt_from_user(
                 data["project"]["from_user_unstarted"]))
+    from pmtool import squad_reach  # the leads' questions: needs you
+    squad_reach.add_questions(ctx, data["project"], proj is not None, lines)
     _add_knowledge(ctx, data["project"], proj is not None, lines)
     _add_pm_role(ctx, data["project"], proj is not None, lines)
     return data, "\n".join(lines)
@@ -2223,6 +2237,11 @@ def _main(argv, plugins=True):
         from pmtool import needs_pm
         data, text = needs_pm.decorate(ctx, args, data, text,
                                        pm_gate.handler_name(args.func))
+        # A squad lead's unread messages lead the commands it runs
+        # between tasks (docs/squad-messages.md, section 12.1).
+        from pmtool import squad_reach
+        data, text = squad_reach.decorate(ctx, args, data, text,
+                                          pm_gate.handler_name(args.func))
     except (ValueError, KeyError, GitError, PMError, sqlite3.Error,
             OSError) as e:
         return _fail(_err_text(e), ctx.json)

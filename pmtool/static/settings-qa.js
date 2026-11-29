@@ -82,7 +82,7 @@ function build() {
   var stateEl = el("span", "settings-state small", "");
   stateEl.setAttribute("role", "status");
   top.append(label, stateEl);
-  var help = el("p", "muted small settings-help",
+  var help = el("p", "small settings-help settings-effect",
                 "On: closing a sprint adds a QA task for the QA squad, which tests what the sprint delivered and files bugs. " +
                 "Off: no QA tasks; the squad and its history stay.");
   help.id = "set-qa-help";

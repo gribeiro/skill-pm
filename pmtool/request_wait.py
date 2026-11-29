@@ -174,10 +174,30 @@ def fmt(out, project):
             lines.append("task %s filed for the user, in no sprint: %s"
                          % (t["slug"], t["title"]))
         for g in n["roadmap_to_plan"]:
-            lines.append("roadmap goal to plan: %s" % (
-                g.get("title", g) if isinstance(g, dict) else g))
-        lines.append("Reply or ack each request now (pm request reply|ack "
-                     "ID), then run pm request wait again.")
+            lines.append("roadmap goal #%s approved by the user, to plan: %s"
+                         % ((g.get("id"), g.get("title"))
+                            if isinstance(g, dict) else ("?", g)))
+        for q in n.get("squads", []):
+            lines.append("squad %s's lead wrote %d message%s you haven't "
+                         "read (#%d to #%d)" % (
+                             q["squad"], q["unread"],
+                             "" if q["unread"] == 1 else "s", q["first"],
+                             q["last"]))
+        todo = []
+        if n["requests"]:
+            todo.append("reply or ack each request now (pm request "
+                        "reply|ack ID)")
+        if n["from_user"]:
+            todo.append("plan each task into a sprint")
+        if n["roadmap_to_plan"]:
+            todo.append("ack each roadmap goal now (pm roadmap ack ID "
+                        "--note \"when you'll plan it\")")
+        if n.get("squads"):
+            todo.append("read each squad's thread (pm squad thread NAME) "
+                        "and answer its lead (pm squad say NAME \"...\")")
+        todo = "; ".join(todo) or "handle each"
+        lines.append("%s, then run pm request wait again."
+                     % (todo[0].upper() + todo[1:]))
         return "\n".join(lines)
     if out["code"] == PARENT_GONE:
         return "stopped waiting: %s" % out["why"]
