@@ -23,11 +23,19 @@ are what the file *claims*, recorded as such and shown as "imported":
   a task the project doesn't have is kept as the claim, a ``run`` is kept
   only when the project has that run of that task (else reported and left
   out);
-- an outcome's author is its ``checked_by`` (who the file says checked
-  it: ``pm``, ``lead``, ``qa``...) or ``agent`` when the file doesn't say,
-  so an imported outcome reads "not checked at review" unless the file
-  names who checked it ("the file says qa checked it"), and its
-  provenance says "imported";
+- an outcome's author is its ``author`` (or ``checked_by``, the older
+  name: who the file says recorded or checked it: ``pm``, ``lead``,
+  ``qa``...) or ``agent`` when the file doesn't say. Whether it was
+  claimed or observed follows from those columns as for any outcome
+  (``kb.outcome_basis``), so it reads "the file says it was observed by
+  qa" or "the file says it was claimed"; its provenance says "imported".
+  An attempt carries one ``outcome`` or, to keep a claim and the
+  observations after it, ``outcomes`` (oldest first: the first is the
+  outcome, each later one corrects the one before). An outcome's
+  ``basis`` (``claimed`` or ``observed``, as ``pm kb export --format
+  import`` writes it) is checked, not stored: when the columns make it
+  read otherwise here, the import says so (a file can't speak for the
+  user, so the user's observations come in as an agent's);
 - an entry's ``add`` history row is likewise ``agent``, host ``import``.
 
 Who actually ran the import (the writer, author and host of the ``pm``
@@ -55,9 +63,9 @@ _ENTRY = {"slug", "kind", "title", "summary", "body", "tags", "links",
           "attempts"}
 _CLAIM = {"author", "task", "run", "model", "commit", "date"}
 _ATTEMPT = {"key", "change", "rationale", "predicted", "files",
-            "outcome"} | _CLAIM
-_OUTCOME = {"status", "observed", "checked_by", "task", "run", "model",
-            "commit", "date"}
+            "outcome", "outcomes"} | _CLAIM
+_OUTCOME = {"status", "observed", "checked_by", "author", "basis", "task",
+            "run", "model", "commit", "date", "expected_observer"}
 
 
 class ImportError_(ValueError):
@@ -153,8 +161,8 @@ def _claim(where, obj, author_key):
     c = {}
     author = obj.get(author_key)
     if author not in (None, ""):
-        # Who checked an outcome: a reviewer role (kb.CHECKED_BY without
-        # the user, whom a file can't speak for).
+        # Who checked an outcome (the older key): a reviewer role
+        # (kb.CHECKED_BY without the user, whom a file can't speak for).
         allowed = CHECKERS if author_key == "checked_by" else \
             kb.AGENT_AUTHORS
         if author not in allowed:
@@ -200,6 +208,25 @@ def _text(where, field, value, max_len, allow_empty=True):
         _fail(where, str(e))
 
 
+def _parse_outcome(wo, o):
+    _keys(wo, o, _OUTCOME, ("status",))
+    _wrap(wo, kb.check_status, o["status"])
+    if o.get("author") not in (None, "") and \
+            o.get("checked_by") not in (None, "") and \
+            o["author"] != o["checked_by"]:
+        _fail(wo, "author and checked_by name the same thing (who recorded "
+              "it): give one")
+    basis = o.get("basis")
+    if basis not in (None, "") and basis not in kb.BASES:
+        _fail(wo, "basis must be one of: %s" % ", ".join(kb.BASES))
+    key = "author" if o.get("author") not in (None, "") else "checked_by"
+    return {"status": o["status"],
+            "observed": _text(wo, "observed", _str(wo, o, "observed"),
+                              kb.MAX_TEXT),
+            "claim": _claim(wo, o, key), "basis": basis or None,
+            "expected_observer": _str(wo, o, "expected_observer") or None}
+
+
 def parse(doc):
     """The import document checked for shape and identifiers (nothing is
     compared with the database yet): ``{project, source, entries}``, each
@@ -234,7 +261,7 @@ def parse(doc):
         title = _wrap(w, storage.clean_name, "title", _str(w, e, "title"),
                       kb.MAX_TITLE)
         summary = _text(w, "summary", _str(w, e, "summary"), kb.MAX_SUMMARY)
-        body = _text(w, "body", _str(w, e, "body"), kb.MAX_TEXT)
+        body = _text(w, "body", _str(w, e, "body"), kb.max_body(kind))
         tags = _wrap(w, kb.clean_tags, _list(w, e, "tags"))
         links = []
         for t in _list(w, e, "links"):
@@ -265,16 +292,20 @@ def parse(doc):
                                       _str(wa, a, "predicted"), kb.MAX_TEXT),
                    "files": files, "claim": _claim(wa, a, "author"),
                    "outcome": None}
-            o = a.get("outcome")
-            if o is not None:
-                wo = wa + ".outcome"
-                _keys(wo, o, _OUTCOME, ("status",))
-                _wrap(wo, kb.check_status, o["status"])
-                att["outcome"] = {
-                    "status": o["status"],
-                    "observed": _text(wo, "observed",
-                                      _str(wo, o, "observed"), kb.MAX_TEXT),
-                    "claim": _claim(wo, o, "checked_by")}
+            if a.get("outcome") is not None and "outcomes" in a:
+                _fail(wa, "give outcome or outcomes, not both")
+            chain = a.get("outcomes")
+            where = wa + ".outcomes"
+            if chain is None:
+                chain = [] if a.get("outcome") is None else [a["outcome"]]
+                where = wa + ".outcome"
+            elif not isinstance(chain, list):
+                _fail(where, "must be a list (oldest first)")
+            att["outcomes"] = [
+                _parse_outcome(where if a.get("outcomes") is None
+                               else "%s[%d]" % (where, k), o)
+                for k, o in enumerate(chain)]
+            att["outcome"] = att["outcomes"][-1] if att["outcomes"] else None
             attempts.append(att)
         entries.append({"slug": slug, "kind": kind, "title": title,
                         "summary": summary, "body": body, "tags": tags,
@@ -386,6 +417,8 @@ def plan(conn, project, parsed):
             by_text = {}
             for seq, a in stored.items():
                 by_text.setdefault(a["change"], seq)
+            stored_chains = {a["seq"]: a for a in kb.light_attempts(
+                conn, [row["id"]]).get(row["id"], [])}
         for t in e["links"]:
             if t in have_links:
                 continue
@@ -403,33 +436,40 @@ def plan(conn, project, parsed):
                     seq = by_text.get(masked)
                 if seq is not None and seq not in stored:
                     seq = None
-            o = a["outcome"]
             if seq is None:
+                claim = _settle_claim(conn, project, a["claim"], cache,
+                                      notes, where, missing)
+                chain = [dict(o, claim=_settle_claim(
+                    conn, project, o["claim"], cache, notes,
+                    where + " outcome", missing)) for o in a["outcomes"]]
                 p["attempts"].append({
                     "key": a["key"], "change": a["change"],
                     "rationale": a["rationale"], "predicted": a["predicted"],
-                    "files": a["files"],
-                    "claim": _settle_claim(conn, project, a["claim"], cache,
-                                           notes, where, missing),
-                    "outcome": None if o is None else dict(
-                        o, claim=_settle_claim(conn, project, o["claim"],
-                                               cache, notes,
-                                               where + " outcome", missing))})
+                    "files": a["files"], "claim": claim, "outcomes": chain,
+                    "outcome": chain[-1] if chain else None})
+                _basis_notes(notes, where, _sim_attempt(claim), [], chain)
                 continue
-            if o is None:
+            if not a["outcomes"]:
                 continue
-            have = stored[seq]["status"]
-            if have is None:
-                p["outcomes"].append(dict(
-                    o, key=a["key"], seq=seq,
-                    claim=_settle_claim(conn, project, o["claim"], cache,
-                                        notes, where + " outcome", missing)))
-            elif have != o["status"]:
+            have = stored_chains.get(seq) or {"outcomes": []}
+            have_st = [o["status"] for o in have["outcomes"]]
+            file_st = [o["status"] for o in a["outcomes"]]
+            n = min(len(have_st), len(file_st))
+            if have_st[:n] != file_st[:n]:
                 notes.append("%s (attempt %d): outcome %s here, %s in the "
                              "file; kept as stored (`pm kb outcome %s %d "
                              "STATUS --correct` corrects it)"
-                             % (where, seq, have, o["status"], e["slug"],
-                                seq))
+                             % (where, seq, " then ".join(have_st),
+                                " then ".join(file_st), e["slug"], seq))
+                continue
+            new = [dict(o, key=a["key"], seq=seq, correct=bool(
+                have_st) or i > 0, claim=_settle_claim(
+                    conn, project, o["claim"], cache, notes,
+                    where + " outcome", missing))
+                for i, o in enumerate(a["outcomes"][len(have_st):])]
+            p["outcomes"].extend(new)
+            _basis_notes(notes, "%s (attempt %d)" % (where, seq), have,
+                         have["outcomes"], new)
         if unlinked:
             notes.append("not linked (no such task in project %s): %s"
                          % (project, ", ".join(unlinked)))
@@ -445,11 +485,42 @@ def plan(conn, project, parsed):
             counts["problems" if e["kind"] == "problem" else "pages"] += 1
         counts["attempts"] += len(p["attempts"])
         counts["outcomes"] += len(p["outcomes"]) + sum(
-            1 for a in p["attempts"] if a["outcome"])
+            len(a["outcomes"]) for a in p["attempts"])
         counts["links"] += len(p["links"])
     return {"entries": out, "counts": counts,
             "notes": [n for p in out for n in
                       ("%s: %s" % (p["slug"], x) for x in p["notes"])]}
+
+
+def _sim_prov(claim, author):
+    return {"writer": text_mask.AGENT, "author": author,
+            "host": kb.IMPORT_HOST, "task": claim.get("task"),
+            "run": claim.get("run"), "model": claim.get("model"),
+            "commit": claim.get("commit")}
+
+
+def _sim_attempt(claim):
+    """The attempt as it will be stored (for :func:`kb.outcome_basis`)."""
+    return {"provenance": _sim_prov(claim, claim.get("author") or "agent"),
+            "created": claim.get("date") or "(now)"}
+
+
+def _basis_notes(notes, where, attempt, stored, new):
+    """A note for each new outcome whose file ``basis`` differs from what
+    the stored columns will make it (``kb.outcome_basis``)."""
+    chain = list(stored)
+    for o in new:
+        c = o["claim"]
+        chain.append({"status": o["status"],
+                      "provenance": _sim_prov(c, c.get("author") or "agent"),
+                      "created": c.get("date") or "(now)"})
+        got = kb.outcome_basis(dict(attempt, outcomes=chain),
+                               len(chain) - 1)[0]
+        if o.get("basis") and o["basis"] != got:
+            notes.append("%s: the file says the outcome %s was %s; it reads "
+                         "%s here (who saw it comes from its author and "
+                         "task, and a file can't speak for the user)"
+                         % (where, o["status"], o["basis"], got))
 
 
 # ---------------------------------------------------------------- writing
@@ -498,18 +569,21 @@ def apply(conn, project, planned, source, importer, writer=None):
                 created=c.get("date"),
                 event={"import": dict(base, key=a["key"])})
             a["seq"] = got["seq"]
-            if a["outcome"]:
-                _outcome(conn, project, p["slug"], a["seq"], a["key"],
-                         a["outcome"], base)
+            for i, o in enumerate(a["outcomes"]):
+                _outcome(conn, project, p["slug"], a["seq"], a["key"], o,
+                         base, correct=i > 0)
         for o in p["outcomes"]:
-            _outcome(conn, project, p["slug"], o["seq"], o["key"], o, base)
+            _outcome(conn, project, p["slug"], o["seq"], o["key"], o, base,
+                     correct=o.get("correct", False))
     return planned
 
 
-def _outcome(conn, project, slug, seq, key, o, base):
+def _outcome(conn, project, slug, seq, key, o, base, correct=False):
     c = o["claim"]
     kb.record_outcome(conn, project, slug, seq, o["status"],
-                      observed=o["observed"], writer=text_mask.AGENT,
+                      observed=o["observed"], correct=correct,
+                      expected_observer=o.get("expected_observer"),
+                      writer=text_mask.AGENT,
                       prov=_prov(conn, project, c,
                                  c.get("author") or "agent"),
                       created=c.get("date"),
@@ -526,8 +600,7 @@ def _first(text, n=72):
 def _claim_text(c, checked=False):
     bits = []
     if checked:
-        bits.append("checked by %s" % c["author"] if c.get("author")
-                    else "not checked at review")
+        bits.append("recorded by %s" % (c.get("author") or "agent"))
     elif c.get("author"):
         bits.append(c["author"])
     if c.get("task"):
@@ -573,10 +646,9 @@ def report(planned, project, path, dry_run):
                                             _claim_text(a["claim"]) or
                                             "no claim")
             lines.append(line)
-            if a["outcome"]:
+            for o in a["outcomes"]:
                 lines.append("      outcome %s (imported; %s)" % (
-                    a["outcome"]["status"],
-                    _claim_text(a["outcome"]["claim"], checked=True)))
+                    o["status"], _claim_text(o["claim"], checked=True)))
         for o in p["outcomes"]:
             lines.append("    outcome for attempt %d [%s]: %s (imported; %s)"
                          % (o["seq"], o["key"], o["status"],
@@ -609,7 +681,10 @@ def to_json(planned):
                           "change": a["change"], "claim": a["claim"],
                           "outcome": None if not a["outcome"] else {
                               "status": a["outcome"]["status"],
-                              "claim": a["outcome"]["claim"]}}
+                              "claim": a["outcome"]["claim"]},
+                          "outcomes": [{"status": o["status"],
+                                        "claim": o["claim"]}
+                                       for o in a["outcomes"]]}
                          for a in p["attempts"]],
             "outcomes": [{"key": o["key"], "seq": o["seq"],
                           "status": o["status"], "claim": o["claim"]}
@@ -617,3 +692,53 @@ def to_json(planned):
             "notes": p["notes"]})
     return {"entries": entries, "counts": planned["counts"],
             "notes": planned["notes"]}
+
+
+# ---------------------------------------------------------------- export
+
+def _claim_out(prov, created):
+    """A row's provenance as an import file states it (``you``, whom a
+    file can't speak for, as ``agent``)."""
+    out = {"author": prov["author"] if prov["author"] != "you" else "agent"}
+    for k, v in (("task", prov.get("task")), ("run", prov.get("run")),
+                 ("model", prov.get("model")),
+                 ("commit", prov.get("commit")), ("date", created)):
+        if v not in (None, ""):
+            out[k] = v
+    return out
+
+
+def export(conn, project, slugs=None):
+    """The live entries (or ``slugs``) as an import file (``pm kb export
+    --format import``): every attempt with all its outcomes, oldest first,
+    each with its author, task, run, model, commit, date and ``basis``
+    (claimed or observed, as read here), so importing it elsewhere keeps
+    who saw what (:func:`plan` says where it can't)."""
+    if not slugs:
+        slugs = [e["slug"] for e in kb.list_entries(conn, project)]
+    entries = []
+    for slug in slugs:
+        e = kb.get_entry(conn, project, slug)
+        out = {"slug": e["slug"], "kind": e["kind"], "title": e["title"],
+               "summary": e["summary"], "body": e["body"], "tags": e["tags"],
+               "links": e["tasks"]}
+        atts = []
+        for a in e["attempts"]:
+            x = {"change": a["change"], "rationale": a["rationale"],
+                 "predicted": a["predicted"], "files": a["files"]}
+            x.update(_claim_out(a["provenance"], a["created"]))
+            if a["outcomes"]:
+                x["outcomes"] = [dict(
+                    {"status": o["status"], "observed": o["observed"],
+                     "basis": o["basis"]},
+                    **({"expected_observer": o[kb.EXPECT_KEY]}
+                       if o.get(kb.EXPECT_KEY) else {}),
+                    **_claim_out(o["provenance"], o["created"]))
+                    for o in a["outcomes"]]
+            atts.append(x)
+        if atts:
+            out["attempts"] = atts
+        entries.append(out)
+    return {"format": FORMAT, "version": VERSION, "project": project,
+            "source": "pm kb export --format import of project %s, %s"
+                      % (project, db.now()), "entries": entries}

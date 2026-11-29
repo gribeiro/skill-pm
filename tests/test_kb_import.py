@@ -87,9 +87,9 @@ class TestImport(ImportCase):
                       "(links: flaky)", out)
         self.assertIn("attempt +1 [retry] Retry the merge 3 times (worker, "
                       "task old-task, commit 48173d5, 2026-11-20)", out)
-        self.assertIn("outcome failed (imported; checked by qa, 2026-11-21)",
+        self.assertIn("outcome failed (imported; recorded by qa, 2026-11-21)",
                       out)
-        self.assertIn("outcome worked (imported; not checked at review)", out)
+        self.assertIn("outcome worked (imported; recorded by agent)", out)
         self.assertIn("tasks named as provenance but not in project demo "
                       "(kept as the file's claims): old-task", out)
         self.assertIn("Summary: would add 2 entries (1 problem, 1 page), 2 "
@@ -176,16 +176,17 @@ class TestImport(ImportCase):
                          ("qa", "import", "2026-11-21"))
         # No checked_by: an agent's, not a reviewer's.
         self.assertEqual(o2["provenance"]["author"], "agent")
-        self.assertTrue(kb.self_reported(o2))
-        self.assertFalse(kb.self_reported(o1))
-        self.assertEqual(kb.check_label(o1), "the file says qa checked it")
-        self.assertEqual(kb.check_label(o2), "not checked at review")
+        # checked_by qa: QA saw it; no author: an agent's own claim.
+        self.assertEqual((o1["basis"], o2["basis"]), ("observed", "claimed"))
+        self.assertEqual(kb.check_label(o1),
+                         "the file says it was observed by qa")
+        self.assertEqual(kb.check_label(o2), "the file says it was claimed")
         md = kb.entry_markdown(e)
         self.assertIn("worker (imported, task old-task, commit 48173d58a3ad),"
                       " 2026-11-20", md)
-        self.assertIn("; not checked at review)", md)
-        self.assertNotIn("checked at review)", md.replace(
-            "not checked at review)", ""))
+        self.assertIn("worked (the file says it was claimed; no observer "
+                      "named)", md)
+        self.assertIn("failed (the file says it was observed by qa)", md)
         self.assertEqual(e["history"][0]["provenance"]["host"], "import")
         # Who ran it, the file and the key are in the events.
         ev = [d for k, d in self.events() if k == "kb_attempt"]
@@ -455,7 +456,7 @@ class TestEndToEnd(WorkerCase):
         d = self.launch("--model", "agent")
         text = open(d["brief_file"], encoding="utf-8").read()
         self.assertIn("- `merge-lock` (linked to this task)", text)
-        self.assertIn("### 1. failed: Retry the merge 3 times", text)
+        self.assertIn("### 1. failed (claimed): Retry the merge 3 times", text)
         self.wait_ended()
         conn = db.connect()
         self.addCleanup(conn.close)
@@ -484,15 +485,17 @@ class TestEndToEnd(WorkerCase):
         self.pm("kb", "link", "merge-lock", "t2")
         b = self.pj("kb", "brief", "--task", "t2")
         self.assertEqual(b["entries"][0]["slug"], "merge-lock")
-        self.assertIn("### 2. worked: Take the lock with a 5 s timeout",
-                      b["text"])
+        # The PM's review in the change's own task is a claim: the next
+        # worker reads it as not yet the fix.
+        self.assertIn("### 2. worked (claimed, not yet observed): Take the "
+                      "lock with a 5 s timeout", b["text"])
         self.assertIn("- **Predicted:** test_merge_lock passes 20 of 20",
                       b["text"])
-        self.assertIn("- **Outcome:** worked. pm review: test_merge_lock 20 "
-                      "of 20", b["text"])
+        self.assertIn("- **Outcome:** worked (claimed; no observer named). pm review: "
+                      "test_merge_lock 20 of 20", b["text"])
         self.assertRegex(b["text"], r"pm \([a-z-]+, task t1 run 1\), "
-                         r"\S+; checked at review\)")
-        self.assertIn("the file says pm checked it", b["text"])
+                         r"\S+\)")
+        self.assertIn("failed (the file says it was claimed)", b["text"])
 
 
 # ---------------------------------------------------------------- board
@@ -530,9 +533,9 @@ class TestImportedOnTheBoard(unittest.TestCase):
                 b.wait("document.querySelectorAll('.kb-attempt').length === 3")
                 self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
                 origins = b.js("[...document.querySelectorAll('.kb-origin')].map(n => n.dataset.origin + ':' + n.textContent)")
-                self.assertEqual(origins, ["import:Not checked at review",
-                                           "import:Not checked at review",
-                                           "import:The file says qa checked it"])
+                self.assertEqual(origins, ["claimed:The file says it was claimed",
+                                           "claimed:The file says it was claimed",
+                                           "observed:The file says it was observed by qa"])
                 prov = b.js("document.querySelector('#kb-attempt-3 .kb-attempt-prov').textContent.replace(/\\s+/g, ' ')")
                 self.assertIn("a worker (imported from a file)", prov)
                 self.assertIn("lead-foreground-workers", prov)

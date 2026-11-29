@@ -8,7 +8,11 @@
     pm kb attempt ENTRY --change C [--rationale R] [--predicted P]
                         [--file PATH]... [--outcome STATUS [--observed O]]
     pm kb outcome ENTRY ATTEMPT STATUS [--observed O] [--correct]
+                        [--observed-by TASK[#RUN]]
+    pm kb confirm ENTRY ATTEMPT --observed O [--status STATUS]
+                        [--observed-by TASK[#RUN]]
     pm kb list [--kind K] [--tag T] [--task SLUG] [--removed]
+    pm kb list --claimed [--task SLUG]
     pm kb show ENTRY [--history]
     pm kb search WORDS... [--kind K] [--limit N]
     pm kb edit ENTRY [--title T] [--summary S] [--body B] [--kind K]
@@ -17,7 +21,8 @@
     pm kb restore ENTRY
     pm kb link ENTRY TASK
     pm kb unlink ENTRY TASK
-    pm kb export [ENTRY...] [--history] [--out FILE]
+    pm kb export [ENTRY...] [--history] [--format markdown|import]
+                 [--out FILE]
     pm kb import FILE [--dry-run] [--author ROLE]
     pm kb brief [--task SLUG] [--run N] [--max-chars N] [--for ROLE]
     pm kb spike SLUG|--all [--from FILE] [--decision D] [--entry E]
@@ -36,6 +41,7 @@ every ``pm kb`` command says so and exits 2. JSON shapes are in
 README_AGENTS.md ("Knowledge base"). Standard library only.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -101,10 +107,26 @@ def _prov(ctx, args, writer):
     # --author pm/lead/qa says the work was checked at review: only who
     # the caller is decides whether it may say so (pmtool/kb_review.py).
     kb_review.check(ctx.conn, ctx.project, getattr(args, "author", None))
+    task, run = getattr(args, "prov_task", None), getattr(args, "run", None)
+    if getattr(args, "observed_by", None):
+        # Who saw it: the outcome comes from that task (and run), which
+        # makes it an observation when it isn't the change's own task
+        # (kb.outcome_basis, rule 2).
+        if task or run:
+            raise ValueError("--observed-by names the task (and run) the "
+                             "outcome comes from: leave out --task and "
+                             "--run")
+        who = getattr(args, "author", None) or (
+            "you" if writer == text_mask.USER else None)
+        if who not in kb.CHECKED_BY:
+            raise ValueError("--observed-by is for the PM, a squad lead, QA "
+                             "or you (--author pm, lead or qa): an agent's "
+                             "own observation comes from its own task and "
+                             "run (PM_WORKER_TASK, --task)")
+        task, run = kb.observed_by(ctx.conn, ctx.project, args.observed_by)
     return kb.provenance(ctx.conn, ctx.project, writer=writer,
                          author=getattr(args, "author", None),
-                         task=getattr(args, "prov_task", None),
-                         run=getattr(args, "run", None),
+                         task=task, run=run,
                          model=getattr(args, "model", None),
                          commit=_commit(ctx, getattr(args, "commit", None)))
 
@@ -117,12 +139,7 @@ def _ensure_project(ctx):
 # ---------------------------------------------------------------- text
 
 def _counts_text(e):
-    c = e["counts"]
-    if not e["attempts"]:
-        return ""
-    parts = ["%d %s" % (c[k], k) for k in kb.STATUSES + ("pending",) if c[k]]
-    return "%d attempt%s: %s" % (e["attempts"], "" if e["attempts"] == 1
-                                 else "s", ", ".join(parts))
+    return kb.counts_text(e["counts"], e.get("claims"), e["attempts"])
 
 
 def _rows(entries, extra=None):
@@ -147,7 +164,11 @@ def _attempt_text(slug, a):
     o = a["outcome"]
     s = "attempt %d on %s recorded" % (a["seq"], slug)
     if o:
-        s += ": %s" % o["status"]
+        s += ": %s, %s" % (o["status"], kb.basis_label(o))
+        if a["awaiting"]:
+            s += ("\nnote: an outcome recorded with its attempt is a claim "
+                  "until someone else observes it (pm kb confirm %s %d)%s"
+                  % (slug, a["seq"], _observer_note(o)))
     else:
         s += "; record what happened with `pm kb outcome %s %d STATUS " \
              "--observed ...`" % (slug, a["seq"])
@@ -182,7 +203,8 @@ def cmd_attempt(ctx, args):
                        rationale=texts["rationale"] or "",
                        predicted=texts["predicted"] or "", files=args.file,
                        outcome=args.outcome, observed=texts["observed"] or "",
-                       writer=writer, prov=_prov(ctx, args, writer))
+                       writer=writer, prov=_prov(ctx, args, writer),
+                       expected_observer=args.observer)
     text_mask.cli_warn(writer, *texts.values())
     return dict(a, entry=db._clean_slug(args.entry)), \
         _attempt_text(db._clean_slug(args.entry), a)
@@ -196,19 +218,95 @@ def cmd_outcome(ctx, args):
     a = kb.record_outcome(ctx.conn, ctx.project, args.entry, args.attempt,
                           args.status, observed=observed or "",
                           correct=args.correct, writer=writer,
-                          prov=_prov(ctx, args, writer))
+                          prov=_prov(ctx, args, writer),
+                          expected_observer=args.observer)
     text_mask.cli_warn(writer, observed)
     slug = db._clean_slug(args.entry)
-    text = "attempt %d on %s: %s" % (a["seq"], slug, a["outcome"]["status"])
+    return dict(a, entry=slug), _outcome_text(slug, a)
+
+
+def _outcome_text(slug, a):
+    o = a["outcome"]
+    text = "attempt %d on %s: %s, %s" % (a["seq"], slug, o["status"],
+                                         kb.basis_label(o))
     if len(a["outcomes"]) > 1:
-        text += " (corrects %s; the earlier outcome is kept)" \
-            % a["outcomes"][-2]["status"]
-    return dict(a, entry=slug), text
+        text += " (%s %s; the earlier outcome is kept)" % (
+            "confirms" if a["outcomes"][-2]["status"] == o["status"]
+            else "corrects", a["outcomes"][-2]["status"])
+    if a["awaiting"]:
+        text += ("\nnote: this is a claim until someone else observes it: "
+                 "QA, the user or a later run confirms or refutes it with "
+                 "`pm kb confirm %s %d --observed ...`%s"
+                 % (slug, a["seq"], _observer_note(o)))
+    return text
+
+
+def _observer_note(o):
+    if o.get(kb.EXPECT_KEY):
+        return "; to be observed by: %s" % o[kb.EXPECT_KEY]
+    return ("; no observer named (--observer \"QA: <task>\" or \"real use: "
+            "<when>\" says who will see it)")
+
+
+def cmd_confirm(ctx, args):
+    _require_on(ctx)
+    ctx.require_project()
+    writer = _writer(args)
+    observed = _read(args.observed, "observed")
+    a = kb.confirm(ctx.conn, ctx.project, args.entry, args.attempt,
+                   observed or "", status=args.status, writer=writer,
+                   prov=_prov(ctx, args, writer))
+    text_mask.cli_warn(writer, observed)
+    slug = db._clean_slug(args.entry)
+    return dict(a, entry=slug), _outcome_text(slug, a)
+
+
+def _claimed_rows(rows):
+    lines = []
+    for r in rows:
+        bits = ["%s #%d" % (r["entry"], r["attempt"]), r["status"],
+                "claimed by %s" % r["author"], r["created"]]
+        task = r["attempt_task"] or r["task"]
+        if task:
+            bits.append("task %s%s" % (task, " run %d" % r["run"]
+                                       if r["run"] and task == r["task"]
+                                       else ""))
+        bits.append("merged %s" % r["merge_sha"][:12] if r["merge_sha"]
+                    else "not merged")
+        bits.append("to be observed by: %s" % r[kb.EXPECT_KEY]
+                    if r[kb.EXPECT_KEY] else "NO OBSERVER NAMED")
+        lines.append("  ".join(bits))
+    return lines
+
+
+def cmd_claimed(ctx, args):
+    rows = kb.claimed_outcomes(ctx.conn, ctx.project,
+                               tasks=[args.task] if args.task else None)
+    data = {"project": ctx.project, "claimed": rows}
+    if not rows:
+        return data, "no claimed outcomes waiting to be observed%s" % (
+            " for task %s" % args.task if args.task else "")
+    nobody = sum(1 for r in rows if not r[kb.EXPECT_KEY])
+    head = ["%d claimed outcome%s not yet observed, oldest first (confirm or "
+            "refute: pm kb confirm ENTRY N --observed ... [--status failed]):"
+            % (len(rows), "" if len(rows) == 1 else "s")]
+    if nobody:
+        head.append("%d name%s no observer: nothing is set to check %s, so "
+                    "%s until the next surprise." % (
+                        nobody, "s" if nobody == 1 else "", "it" if nobody == 1
+                        else "them", "it stays a claim" if nobody == 1
+                        else "they stay claims"))
+    return data, "\n".join(head + _claimed_rows(rows))
 
 
 def cmd_list(ctx, args):
     _require_on(ctx)
     ctx.require_project()
+    if args.claimed:
+        if args.kind or args.tag or args.removed:
+            raise ValueError("--claimed lists outcomes, not entries: it "
+                             "takes --task only")
+        return cmd_claimed(ctx, args)
     rows = kb.list_entries(ctx.conn, ctx.project, kind=args.kind,
                            tag=args.tag, task=args.task,
                            removed=args.removed)
@@ -332,16 +430,27 @@ def _link(on):
 def cmd_export(ctx, args):
     _require_on(ctx)
     ctx.require_project()
-    md = kb.export_markdown(ctx.conn, ctx.project, args.entries,
-                            history=args.history)
-    data = {"project": ctx.project, "markdown": md, "path": None}
+    if args.format == "import":
+        if args.history:
+            raise ValueError("--history goes with the Markdown export; the "
+                             "import format has no history")
+        doc = kb_import.export(ctx.conn, ctx.project, args.entries)
+        text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+        data = {"project": ctx.project, "format": "import", "document": doc,
+                "path": None}
+    else:
+        text = kb.export_markdown(ctx.conn, ctx.project, args.entries,
+                                  history=args.history)
+        data = {"project": ctx.project, "markdown": text, "path": None}
     if args.out:
         path = os.path.abspath(os.path.expanduser(args.out))
         with open(path, "w", encoding="utf-8") as f:
-            f.write(md)
+            f.write(text)
         data["path"] = path
         return data, "wrote %s" % path
-    return data, md.rstrip() if md else "no knowledge base entries yet"
+    if args.format == "import":
+        return data, text.rstrip()
+    return data, text.rstrip() if text else "no knowledge base entries yet"
 
 
 def _source(ctx, path):
@@ -405,6 +514,22 @@ def _prov_opts(p, author=True):
                         "as HEAD resolved in the repo)")
 
 
+def _observer_opt(p):
+    p.add_argument("--observer", metavar="TEXT",
+                   help="who will observe this claim, and where: \"QA: "
+                        "qa-sprint-20\", \"real use: the first real pm home "
+                        "migrate --rollback\" (shown with the claim; a claim "
+                        "naming nobody stands out in pm kb list --claimed)")
+
+
+def _observed_by_opt(p):
+    p.add_argument("--observed-by", metavar="TASK[#RUN]",
+                   help="the task (and run) whose work observed it, such "
+                        "as QA's task or a later run that used the change: "
+                        "the outcome is recorded as coming from there, "
+                        "which makes it an observation (not with --task)")
+
+
 def register(subparsers):
     p = cli.add_command(subparsers, "kb", None,
                         "the project's knowledge base: recurring problems "
@@ -441,6 +566,7 @@ def register(subparsers):
                    help="record the outcome now too")
     t.add_argument("--observed", metavar="TEXT",
                    help="what happened (with --outcome)")
+    _observer_opt(t)
     _prov_opts(t)
 
     o = cli.add_command(sub, "outcome", cmd_outcome,
@@ -454,7 +580,24 @@ def register(subparsers):
                    help="the evidence: what happened")
     o.add_argument("--correct", action="store_true",
                    help="correct the recorded outcome (both are kept)")
+    _observed_by_opt(o)
+    _observer_opt(o)
     _prov_opts(o)
+
+    cf = cli.add_command(sub, "confirm", cmd_confirm,
+                         "record what someone other than the change's "
+                         "author saw: confirm a claimed outcome, or refute "
+                         "it with --status (the claim is kept)")
+    cf.add_argument("entry", metavar="ENTRY")
+    cf.add_argument("attempt", metavar="ATTEMPT", help="its number")
+    cf.add_argument("--observed", required=True, metavar="TEXT",
+                    help="what you saw and where: the test and its result, "
+                         "the report; @PATH reads a file")
+    cf.add_argument("--status", choices=kb.STATUSES,
+                    help="what you saw, when it isn't the claimed status "
+                         "(failed, mixed, unknown: a refutation)")
+    _observed_by_opt(cf)
+    _prov_opts(cf)
 
     ls = cli.add_command(sub, "list", cmd_list,
                          "list entries, most recently updated first")
@@ -464,6 +607,10 @@ def register(subparsers):
                     help="entries linked to this task")
     ls.add_argument("--removed", action="store_true",
                     help="the removed entries instead")
+    ls.add_argument("--claimed", action="store_true",
+                    help="the claimed outcomes nobody else has observed "
+                         "yet, oldest first, with their task and merge "
+                         "(with --task: that task's)")
 
     s = cli.add_command(sub, "show", cmd_show,
                         "an entry with every attempt and outcome")
@@ -550,4 +697,8 @@ def register(subparsers):
                         "given)")
     x.add_argument("entries", nargs="*", metavar="ENTRY")
     x.add_argument("--history", action="store_true")
+    x.add_argument("--format", choices=("markdown", "import"),
+                   default="markdown",
+                   help="markdown (to read), or import: the JSON `pm kb "
+                        "import` reads, every outcome with who saw it")
     x.add_argument("--out", metavar="FILE", help="write to a file")

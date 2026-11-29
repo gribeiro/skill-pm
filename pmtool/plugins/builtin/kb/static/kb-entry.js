@@ -159,10 +159,13 @@ export function renderEntry(box, ctx, slug) {
         : "A page has no attempts."));
       return sec;
     }
-    sec.append(el("p", "kb-tally", tally(e.counts, e.attempts.length) + "."));
+    sec.append(el("p", "kb-tally", tally(e.counts, e.attempts.length, e.claims) + "."));
     var ol = el("ol", "kb-timeline");
-    var acts = e.removed ? null : { outcome: function (a, correct, btn) {
-      openOutcomeForm(ctx, e, a, correct, saved((correct ? "Corrected the outcome of attempt " : "Recorded the outcome of attempt ") + a.seq + ".", "outcome:" + a.seq));
+    var acts = e.removed ? null : { outcome: function (a, mode, btn) {
+      var said = { record: "Recorded the outcome of attempt ", correct: "Corrected the outcome of attempt ",
+                   confirm: "Confirmed attempt ", refute: "Refuted attempt " }[mode] || "Saved attempt ";
+      openOutcomeForm(ctx, e, a, mode, saved(said + a.seq + (mode === "confirm" || mode === "refute"
+        ? ": recorded as your observation; the claim is kept." : "."), "outcome:" + a.seq));
     } };
     e.attempts.forEach(function (a) { ol.append(attemptItem(a, ctx, e.transcripts || {}, acts)); });
     sec.append(ol);

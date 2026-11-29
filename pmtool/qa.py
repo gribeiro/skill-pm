@@ -207,7 +207,8 @@ def kb_section(conn, project, sprint, delivered, detail, task=None):
     knowledge base is off or empty. It is frozen into the QA task's detail,
     so its heading says it is a snapshot (today's date, ``sprint``'s name)
     and points QA (``task``: the QA task's slug) at ``pm kb brief`` for the
-    current state."""
+    current state. Before it, the claimed outcomes of the delivered tasks
+    for QA to confirm or refute (``kb_brief.claims_section``)."""
     from pmtool import kb_brief
     labels = []
     for d in delivered:
@@ -229,6 +230,12 @@ def kb_section(conn, project, sprint, delivered, detail, task=None):
     if knowledge:
         knowledge = knowledge.replace(kb_brief.HEADING,
                                       head + "\n\n" + note, 1)
+    # The claimed outcomes of the delivered tasks, for QA to confirm or
+    # refute (pm kb confirm): outside the brief's fence, identifiers only.
+    claims = kb_brief.claims_section(conn, project,
+                                     [d["slug"] for d in delivered])
+    if claims and kb_brief.CLAIMS_HEADING not in detail:
+        detail = detail.rstrip("\n") + "\n\n" + claims
     return kb_brief.inject(detail, knowledge)
 
 
