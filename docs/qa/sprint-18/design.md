@@ -43,9 +43,12 @@ No P0: nothing overflows, no header is wider than the window, no
 accessible name was lost.
 
 `tests/qa/test_board_s18.py`: **30 tests, OK, 7 expected failures** (one
-per bug), with `PM_BROWSER_TESTS=1`; about 20 minutes on one Chrome (run
-per class: HeaderSweep 280 s, Keyboard and NamesVsBefore 860 s,
-SurfaceDetails 145 s, Surfaces 280-540 s). Without `PM_BROWSER_TESTS` only
+per bug), with `PM_BROWSER_TESTS=1`; one process, one Chrome, about 15
+minutes (856 s for the whole module; Surfaces alone 250-540 s). The last
+whole-module run had one more failure, the Squads head at 47 px in
+Sightline at 1024 right after a theme switch; the test now measures a page
+head off the rule up to 3 more times 1.5 s apart (see "Not covered, or
+unsure"), and Surfaces then passed. Without `PM_BROWSER_TESTS` only
 the 5 DocsVsBoard tests run (3 expected failures); `pm test` runs that way.
 
 ## How it was tested
@@ -347,3 +350,10 @@ and " · " joins, but README.md lists it as a historical record.
   an unfocused twin lacks; it does not measure the ring's contrast (Sprint
   15's theme audit does, at 1440).
 - 1024 rows use a mouse; touch at 1024 is in the header sweep only.
+- Unsure: in 3 of 5 runs the Squads page head read 44 or 47 px under the
+  header (not 24) in Foolscap or Sightline at 1440 or 1024, right after
+  the test switched the theme in the page (once a second read 1.5 s later
+  still said 47 px); it never showed in a run of that page alone (6 looks
+  in a row, 24 px each), and the run after the re-measure change passed. The switch is the test's (attributes
+  set without a reload), so this was not filed; a failure now reports what
+  sits between the header and the title.

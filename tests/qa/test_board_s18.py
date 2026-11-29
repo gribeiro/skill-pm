@@ -197,9 +197,11 @@ def run_matrix():
                 for mode in lib.MODES:
                     H.set_look(theme, mode, mode)
                     p = lib.probe(H)
-                    if is_page and (not p["head"] or p["head"]["above"] != 24):
-                        # A page can still be sliding in after a theme
-                        # switch (seen on /squads): measure once more.
+                    for _ in range(3):
+                        if not is_page or (p["head"] and p["head"]["above"] == 24):
+                            break
+                        # A page can still be settling after a theme switch
+                        # (seen on /squads in Sightline): measure again.
                         time.sleep(1.5)
                         p = lib.probe(H)
                     pr = lib.problems(p)
@@ -249,9 +251,10 @@ def run_matrix():
                     if (w2, t2, m2) == (wname, theme, mode) and hd:
                         looks.setdefault((hd["size"], hd["weight"], hd["sub"], hd["above"], hd["family"]), []).append(name)
                 if len(looks) > 1:
-                    find["head"].append("%s %s %s: page heads differ: %r" % (wname, theme, mode,
-                                                                            {"/".join(map(str, k[:4])): v
-                                                                             for k, v in looks.items()}))
+                    odd = [n for k, ns in looks.items() if len(ns) < max(map(len, looks.values())) for n in ns]
+                    find["head"].append("%s %s %s: page heads differ: %r; above the odd ones: %r" % (
+                        wname, theme, mode, {"/".join(map(str, k[:4])): v for k, v in looks.items()},
+                        {n: heads[(n, wname, theme, mode)].get("between") for n in odd}))
     MATRIX.update(find)
     OUT["findings"] = find
     save()

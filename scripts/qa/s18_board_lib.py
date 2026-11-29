@@ -470,7 +470,12 @@ if (heads.length) {
   const sub = ph && (ph.querySelector('.page-head-sub') || (ph.nextElementSibling && ph.nextElementSibling.id === 'goal' ? ph.nextElementSibling : null));
   head = { n: heads.length, text: h.textContent, size: cs.fontSize, weight: cs.fontWeight, family: cs.fontFamily,
            tracking: cs.letterSpacing, above: Math.round(h.getBoundingClientRect().top - bar.bottom + scrollY),
-           sub: vis(sub) ? getComputedStyle(sub).fontSize : null, subColor: vis(sub) ? getComputedStyle(sub).color : null };
+           sub: vis(sub) ? getComputedStyle(sub).fontSize : null, subColor: vis(sub) ? getComputedStyle(sub).color : null,
+           // What sits between the header and the title (when the gap is off).
+           between: [...document.querySelectorAll('main *, header.top ~ *')].filter(n => {
+             if (!vis(n) || n.contains(h)) return false; const r = n.getBoundingClientRect();
+             return r.height > 2 && r.bottom > bar.bottom + 1 && r.top < h.getBoundingClientRect().top - 1; })
+             .slice(0, 5).map(n => desc(n) + ' ' + Math.round(n.getBoundingClientRect().height)) };
 }
 // 5. Text drawn in capitals by CSS (pass 2, A1): read aloud letter by letter.
 const caps = [];
