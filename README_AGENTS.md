@@ -49,6 +49,7 @@ This file is for agents (the PM, squad leads, workers, the request assistant) an
   - [JSON API](#json-api)
 - [Squads](#squads)
   - [Squads and scopes](#squads-and-scopes)
+  - [Talking to a squad](#talking-to-a-squad)
   - [Launching leads](#launching-leads)
   - [Permission profiles](#permission-profiles)
   - [Environment](#environment)
@@ -590,6 +591,12 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad remove NAME [--force]` | delete a squad |
 | `pm squad assign SLUG NAME\|-` | put a task in a squad (`-`: supervisor-level) |
 | `pm squad which PATH` | which squad owns a path |
+| `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
+| `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
+| `pm squad ask NAME --file F\|--data JSON` | the squad's lead only: multiple-choice questions for the user (one round open at a time) |
+| `pm squad answer NAME --file F\|--data JSON` | you: answer the lead's open questions |
+| `pm squad read NAME [--upto ID]` | mark the thread read (you, the PM, the squad's own lead) |
+| `pm squad threads` | every squad's thread in brief: messages, unread for you, open questions |
 | `pm squad launch NAME [--goal G] [--model M] [--max-turns N] [--budget USD\|--no-budget] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start the squad's lead as a detached headless Claude Code session |
 | `pm squad ps` | each lead's status, pid (alive, dead or unknown), budget, exit record, session totals and last result |
 | `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
@@ -760,6 +767,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/transcripts/<project>` | `{tasks: {slug: {run, open}}}`: tasks with a transcript recorded (the cards' Transcript button) |
 | `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
 | `GET /api/squads/<project>/<name>` | one such row |
+| `GET /api/squads/<project>/<name>/messages?after=&limit=` | the squad's message thread as you (`pm squad thread NAME --json`; never marks it read): `{project, squad, messages: [{id, author, kind, body, data, created}], total, last_id, question, reads, unread, caller}` ([docs/squad-messages.md](docs/squad-messages.md)) |
+| `POST /api/squads/<project>/<name>/messages` / `POST /api/squads/<project>/<name>/answers` | your message to the squad (`{body}`) / your answers to its lead's open question (`{answers: [{selected, other}]}`); 201 and `{message, thread}` |
+| `POST /api/squads/<project>/<name>/read` | `{upto?}`: you read the thread up to that message (default: the newest); `{reads, thread}` |
+| `GET /api/squad-messages/<project>` | every squad's thread in brief: `{project, squads: [{squad, total, last_id, unread: {you, pm, lead}, question}], questions}` |
 | `GET /api/home` | `pm home status --json`: where the data is, why, and whether a migration is available or in progress |
 | `GET /api/info` | `{pid, db, url, build, self_restart}` of this server |
 | `GET /api/build` | `{build, disk, stale, self_restart, restarting, waiting, restart_error, failed_build, attempts}`: the code this server started with, the code on disk now, whether they differ, and how the server is moving to it by itself (see [Live updates](#live-updates-and-a-stale-server)) |
@@ -840,6 +851,10 @@ A squad owns a set of repo-relative path globs, its scope (`pm squad add NAME --
 - A squad has its own `max_workers` (default 3) and `worker_model` (default `opus`). `pm squad update` also sets `--goal`, `--status idle|running|stopped`, and the lead's session and pid (`--lead-session`, `--lead-pid`, `--clear-lead`).
 - `pm squad remove NAME` refuses while the squad has open tasks unless `--force`; its tasks (open and done) then become supervisor-level.
 - `pm status --squads` gives one line per squad, needs-you first, with its escalations (blocked tasks with owner `pm`). It never writes, so a lead that died while marked `running` keeps `status: "running"` until `pm squad ps` marks it stopped; its row has `alive: false` and the text says `not running (was running; pm squad ps to update)`.
+
+### Talking to a squad
+
+Each squad has one message thread, a single stream between you, the PM and the squad's lead (schema v17: `squad_messages`, `squad_reads`; contract: [docs/squad-messages.md](docs/squad-messages.md)). Kinds: `text`, `question` (the lead's multiple-choice questions to you, the request assistant's form; one round open at a time) and `answer` (yours). Who may write comes from who the caller is: you and the PM write to any squad, a lead (`PM_AGENT` + `PM_SQUAD`) only in its own squad's thread, every other agent reads only; only the lead asks and only you answer. Each reader (`you`, `pm`, `lead`) has a read mark per squad; a message is unread for a reader when it is newer than the mark and someone else wrote it. `squad_messages.for_prompt(conn, project, name)` gives the lead's unread messages fenced as reference data for its prompt and marks them read. Removing a squad deletes its thread (`pm squad remove` says how many messages). Text is masked like task text. Event: `squad_message` (`squad`, `message`, `author`, `kind`, `preview`, `round`).
 
 ### Launching leads
 
@@ -962,7 +977,7 @@ A per-project option, off by default (the `/pm` skill turns it on for goals of m
 
 ## Storage
 
-All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own. Migration v12 added the [knowledge base](#knowledge-base)'s tables (`kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history`; [`docs/kb/design.md`](docs/kb/design.md)). Migration v13 added one index, `idx_events_kind (project, kind, id)`, for reads of one kind of event. Migration v14 added `host_sessions` and `pm_roles` ([Hosts and the PM role](#hosts-and-the-pm-role); [`docs/hosts.md`](docs/hosts.md)). Migration v15 added `tasks.model`, `tasks.size` and `route_rules` ([Model routing](#model-routing); [`docs/routing.md`](docs/routing.md)). Migration v16 added `roadmaps`, `roadmap_messages` and `roadmap_items` ([Roadmap](#roadmap-plan-future-sprints); [`docs/roadmap.md`](docs/roadmap.md)).
+All state is in one SQLite file, migrated on first use (`db.MIGRATIONS`, keyed on `PRAGMA user_version`). Migration v7 added the tables for comments, sprint updates, saved views and favourites, inbox state, preferences, the worker-model registry and requests to the PM, plus `projects.archive_after_days` (default 14). Each table has a module in `pmtool/` with documented functions that validate input and log an event for every write; [`docs/storage.md`](docs/storage.md) lists them, and features build on them without a migration of their own. Migration v12 added the [knowledge base](#knowledge-base)'s tables (`kb_entries`, `kb_attempts`, `kb_outcomes`, `kb_links`, `kb_history`; [`docs/kb/design.md`](docs/kb/design.md)). Migration v13 added one index, `idx_events_kind (project, kind, id)`, for reads of one kind of event. Migration v14 added `host_sessions` and `pm_roles` ([Hosts and the PM role](#hosts-and-the-pm-role); [`docs/hosts.md`](docs/hosts.md)). Migration v15 added `tasks.model`, `tasks.size` and `route_rules` ([Model routing](#model-routing); [`docs/routing.md`](docs/routing.md)). Migration v16 added `roadmaps`, `roadmap_messages` and `roadmap_items` ([Roadmap](#roadmap-plan-future-sprints); [`docs/roadmap.md`](docs/roadmap.md)). Migration v17 added `squad_messages` and `squad_reads` ([Talking to a squad](#talking-to-a-squad); [`docs/squad-messages.md`](docs/squad-messages.md)).
 
 A write that depends on what it just read (a claim, "only one may be active", a list read and written back) runs in `db.write_tx(conn)`: `BEGIN IMMEDIATE`, so no other process writes between the read and the write; a `with conn:` inside it is a savepoint, and `@db.atomic` wraps a whole function. `db.update_task(..., expect_status=S)` changes a task only while its status is still `S`, else raises `db.Conflict` with nothing written. [`docs/storage.md`](docs/storage.md), "Making a claim atomic", has the pattern and the list of paths that use it.
 
@@ -1004,6 +1019,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the ServicePM home and its migration), and how to make a claim atomic (current, unlike the records above).
 - `docs/hosts.md`: connected host sessions and the PM role: what a session is, who may run what, the claim rules and windows, the heartbeat's cost, the upgrade of a running system (current).
 - `docs/roadmap.md`: the roadmap ("Plan future sprints"): the decisions, the data model, the roadmap's JSON, the state machine, who may do what, every command and API route, and the events: the contract the Roadmap view, the product owner run and the PM's hand-off build on (current).
+- `docs/squad-messages.md`: a squad's message thread: the decisions, the data model, the thread's JSON, read marks and unread for whom, who may do what, every command and API route, the events, masking, and the fenced text a lead's prompt gets: the contract the lead's side and the squad page build on (current).
 - `docs/routing.md`: model routing: the decision order, what a model is in each host (`options.host_alias`), task size, the `route_rules` table and where routing takes effect (current).
 - `docs/kb/design.md`: the knowledge base (`pm kb`): what the Self-Improvement Memory paper found, the data model, provenance and masking, what is not done and how to evaluate it (current).
 - `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points), `authoring.md` (how to write one) and `core-wiring.md` (the plugin board's core wiring).
