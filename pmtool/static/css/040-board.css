@@ -27,7 +27,8 @@ main .wrap { padding-block: var(--space-4) var(--space-10); }
 /* ------------------------------------------------------------ lanes */
 /* Lanes share the board's width (a container, so a side rail can narrow it).
    Each lane is at most one window tall under the sticky top bar (--top-h is
-   set by board.js) and scrolls on its own; its title sticks to its top.
+   set by board.js) and the pinned sprint band (--band-pin, 020-sprint.css)
+   and scrolls on its own; its title sticks to its top.
    --lane-min is sized so five lanes fit the board at a 1024 px window
    (992 px board: 188 px lanes) and beside the Activity rail from 1280 px
    (936 px board: 177 px lanes, 174 px with a 15 px page scrollbar). Below
@@ -36,7 +37,7 @@ main .wrap { padding-block: var(--space-4) var(--space-10); }
    --space-3, written out because the lane-width sums above depend on it. */
 .board { --lane-min: 170px; display: flex; gap: 12px; overflow-x: auto; padding-bottom: var(--space-2); align-items: flex-start; container-type: inline-size; }
 /* The 2 px border is the drop outline, clear until a card is over the lane. */
-.lane { flex: 1 1 0; background: var(--lane); border-radius: var(--radius-lg); padding: 0 var(--space-2) var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); min-width: var(--lane-min); max-width: 480px; min-height: 120px; max-height: calc(100dvh - var(--top-h, 64px) - 64px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; border: 2px dashed transparent; transition: background-color var(--t) var(--ease-out), border-color var(--t) var(--ease-out); container: lane / inline-size; }
+.lane { flex: 1 1 0; background: var(--lane); border-radius: var(--radius-lg); padding: 0 var(--space-2) var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); min-width: var(--lane-min); max-width: 480px; min-height: 120px; max-height: calc(100dvh - var(--top-h, 64px) - var(--band-pin, 0px) - 64px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; border: 2px dashed transparent; transition: background-color var(--t) var(--ease-out), border-color var(--t) var(--ease-out); container: lane / inline-size; }
 .lane.drop { background: var(--lane-drop); border-color: var(--accent); }
 .lane h2 { position: sticky; top: 0; z-index: 1; flex: none; background: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold); line-height: var(--leading); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--fg); border-top: 3px solid var(--lane-edge); margin: 0 calc(-1 * var(--space-2)); padding: calc(var(--space-3) - 3px) var(--space-3) var(--space-2); display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
 .lane h2 b { font-weight: inherit; min-width: 0; }
@@ -155,3 +156,11 @@ main .wrap { padding-block: var(--space-4) var(--space-10); }
 .lane .card .move:hover { background: var(--surface-hover); border-color: transparent; }
 .lane .card .move[aria-expanded="true"] { color: var(--fg); background: var(--surface-hover); border-color: var(--border-hover); }
 /* contrast: fg on lane text: the Move button hovered (--surface-hover is between lane and card) */
+
+/* A card's status badge where its lane already says it (pass-2.md A8): a
+   needs-you card in the Review or Blocked lane keeps its violet rule, not
+   a "Review" or "Blocked" badge under the lane's own name. The badge stays
+   where no lane says it: the list layout, swimlane rows, the Needs you
+   strip, the sheet. "Assigned to you" is not a status and stays too. */
+#board:not([data-layout="list"]) > .lane.review > .card .head > .needs-badge[data-reason="review"],
+#board:not([data-layout="list"]) > .lane.blocked > .card .head > .needs-badge[data-reason="blocked"] { display: none; }

@@ -24,15 +24,22 @@
    The track is the backlog, so the segments sit at the right end: work
    enters on the left and Done fills in from the right, under "N/M done".
    The DOM (and the bar's aria-label) keeps sprint.js's order; only the
-   picture follows the lanes. The legend follows the same order. */
+   picture follows the lanes. The legend follows the same order.
+   To read it as a progress bar instead (Done filling from the left),
+   reverse the five order values below (done 0 ... backlog 4): they are
+   the whole of the direction. */
 .sprint-bar { display: flex; justify-content: flex-end; height: 12px; margin-top: var(--space-1); border-radius: var(--radius-sm); background: var(--status-backlog); overflow: hidden; }
+.sprint-bar .seg.backlog, .sprint-legend .key.backlog, .sprint-legend .key.carried { order: 0; }
 .sprint-bar .seg.in_progress, .sprint-legend .key.in_progress { order: 1; }
 .sprint-bar .seg.review, .sprint-legend .key.review { order: 2; }
 .sprint-bar .seg.blocked, .sprint-legend .key.blocked { order: 3; }
 .sprint-bar .seg.done, .sprint-legend .key.done { order: 4; }
-.sprint-legend .key.backlog, .sprint-legend .key.carried { order: 0; }
-.sprint-bar .seg { height: 100%; min-width: 3px; }
+.sprint-bar .seg { height: 100%; min-width: 3px; box-sizing: border-box; }
 .sprint-bar .seg { border-left: 2px solid var(--card); }
+/* The backlog segment is the track itself, flush with its left end. */
+.sprint-bar .seg.backlog { border-left: 0; }
+/* Its words (sprint.js segLabel()) show only in the wide band below. */
+.sprint-bar .seg-label { display: none; }
 /* contrast: focus on card ui: --status-progress, sprint bar segment and key */
 /* contrast: you on card ui: --status-review, sprint bar segment and key */
 /* contrast: accent on card ui: --status-done, sprint bar segment and key */
@@ -40,6 +47,7 @@
 /* contrast: you on line ui: review where it meets the backlog track */
 /* contrast: accent on line ui: done where it meets the backlog track */
 /* contrast: blocked on card ui: --status-blocked, sprint bar stripes */
+.seg.backlog { background: var(--status-backlog); }
 .seg.done, .key.done .swatch { background: var(--status-done); }
 .seg.review, .key.review .swatch { background: var(--status-review); }
 .seg.in_progress, .key.in_progress .swatch { background: var(--status-progress); }
@@ -63,6 +71,76 @@
 .sprint-stats h3 { font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: none; letter-spacing: 0; color: var(--fg); margin: 0; }
 .sprint-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .sprint-stat-list b { font-family: var(--font-figures); color: var(--fg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* The strip from 641 px: four short rows instead of eight (pass-2.md,
+   board-pipeline), so the lanes start in the first screen at 1440 x 900.
+   The head; the goal with the latest update beside it; the facts with the
+   folded burn-up beside them (an open burn-up takes its own row); then the
+   band as the strip's floor, full width, 24 px tall, with each segment's
+   count and name inside it where they fit. The legend says the same, so
+   it shows only for a closed sprint's carried-over tasks, which have no
+   segment of their own. The phone's compact strip (090-phone.css) and
+   Simple view (only the head row) are untouched. */
+/* contrast: accent-fg on accent text: the count inside the Done segment */
+/* contrast: card on focus text: the count inside the In progress segment */
+/* contrast: card on you text: the count inside the Review segment */
+/* contrast: fg on card text: the backlog count on its tab in the track */
+/* contrast: blocked on card text: the Blocked count on its tab over the stripes */
+@media (min-width: 641px) {
+  .sprint-strip { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--space-6); row-gap: var(--space-2); padding-bottom: 0; }
+  .sprint-strip > * { flex: 1 1 100%; min-width: 0; }
+  .sprint-strip > .sprint-goal { flex: 0 1 auto; }
+  .sprint-strip > .sprint-update { flex: 1 1 16rem; }
+  .sprint-strip > .sprint-facts { flex: 0 1 auto; margin-left: auto; border-top: 0; padding-top: 0; margin-top: 0; }
+  .sprint-strip > .burnup { flex: 0 1 auto; border-top: 0; padding-top: 0; }
+  .sprint-strip > .sprint-facts:not(:has(> :not([hidden]))) + .burnup { margin-left: auto; }
+  .sprint-strip > .burnup:has(> .burnup-body:not([hidden])) { flex-basis: 100%; margin-left: 0; border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); }
+  :root[data-simple] .sprint-strip { padding-bottom: var(--space-3); }
+  .sprint-strip > .sprint-legend { display: none; }
+  .sprint-strip > .sprint-legend:has(.key.carried) { display: flex; }
+  .sprint-strip > .sprint-bar { order: 9; flex: 1 1 calc(100% + 2 * var(--space-4)); height: 24px; margin: var(--space-1) calc(-1 * var(--space-4)) 0; border-radius: 0 0 calc(var(--radius-lg) - var(--border-width)) calc(var(--radius-lg) - var(--border-width)); }
+  .sprint-strip > .sprint-bar .seg { display: flex; align-items: center; overflow: hidden; }
+  .sprint-strip > .sprint-bar .seg-label { display: block; padding-inline: var(--space-2); font-family: var(--font-figures); font-size: var(--text-xs); line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sprint-strip > .sprint-bar .seg-label b { font-weight: var(--weight-semibold); }
+  /* The two segments that are not a solid fill (the backlog track, the
+     blocked stripes) carry their words on a small card-coloured tab. */
+  .sprint-bar .seg:is(.backlog, .blocked) .seg-label { margin-inline: var(--space-1-5); padding-inline: var(--space-1-5); background: var(--card); border-radius: var(--radius-sm); }
+  .sprint-bar .seg.backlog .seg-label { color: var(--fg); }
+  .sprint-bar .seg.in_progress .seg-label { color: var(--card); }
+  .sprint-bar .seg.review .seg-label { color: var(--card); }
+  .sprint-bar .seg.done .seg-label { color: var(--accent-fg); }
+  .sprint-bar .seg.blocked .seg-label { color: var(--blocked); }
+  /* Each segment is a container, so its words give way by its own width:
+     the name first, then the figure (thresholds in ch: the label's
+     characters plus its padding, so a wider theme font gives way sooner). */
+  .sprint-strip > .sprint-bar .seg.backlog { container: seg-backlog / inline-size; }
+  .sprint-strip > .sprint-bar .seg.in_progress { container: seg-progress / inline-size; }
+  .sprint-strip > .sprint-bar .seg.review { container: seg-review / inline-size; }
+  .sprint-strip > .sprint-bar .seg.blocked { container: seg-blocked / inline-size; }
+  .sprint-strip > .sprint-bar .seg.done { container: seg-done / inline-size; }
+}
+@container seg-backlog (max-width: 15ch) { .seg-name { display: none; } }
+@container seg-progress (max-width: 17ch) { .seg-name { display: none; } }
+@container seg-review (max-width: 12ch) { .seg-name { display: none; } }
+@container seg-blocked (max-width: 15ch) { .seg-name { display: none; } }
+@container seg-done (max-width: 10ch) { .seg-name { display: none; } }
+@container (max-width: 4.5ch) { .seg-label { visibility: hidden; } }
+@container seg-blocked (max-width: 6.5ch) { .seg-label { visibility: hidden; } }
+@container seg-backlog (max-width: 6.5ch) { .seg-label { visibility: hidden; } }
+
+/* While the lanes scroll, the strip sticks under the header with only its
+   band showing (--strip-h is its height, sprint.js bindStick()): the map
+   stays over the lanes it maps. --band-pin is what stays in sight; the
+   Activity rail sticks under it. Not in Simple view (no band there) or the
+   list layout (its own sticky heads). */
+@media (min-width: 641px) {
+  :root:not([data-simple]) main .wrap:has(> .sprint-strip:not([hidden])):has(#board:not([data-layout="list"])) { --band-pin: calc(24px + var(--space-2)); }
+  :root:not([data-simple]) main .wrap:has(> .sprint-strip:not([hidden])):has(#board:not([data-layout="list"])) > .sprint-strip { position: sticky; z-index: 3; top: calc(var(--top-h, 64px) + var(--band-pin) - var(--strip-h, 100vh)); }
+}
+@media (min-width: 1280px) {
+  main .wrap .board-layout > .activity { top: calc(var(--top-h, 64px) + var(--band-pin, 0px) + 12px); max-height: calc(100dvh - var(--top-h, 64px) - var(--band-pin, 0px) - 56px); }
+  main .wrap .board-layout:has(> .activity:not([hidden])) > .activity { min-height: min(var(--rail-room, 0px), calc(100dvh - var(--top-h, 64px) - var(--band-pin, 0px) - 56px)); }
+}
 
 /* Burn-up (the burnup plugin's burnup.css has the graph itself, including
    the started and completed line colours a test pins): here only the

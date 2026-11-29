@@ -268,6 +268,15 @@ class TestSettingsBoardOptions(Base):
         H.key("Escape")
 
     def test_burnup_fold_takes_effect(self):
+        # Folded until opened (pass-2.md section 7): open it here first.
+        H.goto("/", "1440", "light")
+        H.wait("!document.getElementById('burnup').hidden", what="burn-up shown")
+        self.assertEqual(board_state(H)["burnupOpen"], "false")
+        H.goto("/settings/board", "1440", "light")
+        H.wait("!!document.getElementById('set-burnup')", what="burn-up switch")
+        self.assertFalse(checked(H, "#set-burnup"))
+        H.click("#set-burnup")
+        wait_until(lambda: global_pref("board.burnup-open") is True, what="burn-up opened")
         H.goto("/", "1440", "light")
         H.wait("!document.getElementById('burnup').hidden", what="burn-up shown")
         self.assertEqual(board_state(H)["burnupOpen"], "true")
@@ -348,7 +357,9 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
                             global_pref("board.activity-rail"), global_pref("board.burnup-open"),
                             (project_pref("board.display") or {}).get("density"),
                             (project_pref("board.display") or {}).get("group"))
-                   == ("dark", True, False, False, "compact", "priority"),
+                   # The burn-up starts folded (pass-2.md section 7), so the
+                   # click unfolds it.
+                   == ("dark", True, False, True, "compact", "priority"),
                    timeout=15, what="all prefs saved")
         a = board_state(A)
         A.shot("prefs-browser-a-1440")
@@ -362,12 +373,12 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
             self.assertEqual(b[k], a[k], k)
         self.assertEqual((b["theme"], b["density"], b["group"], b["showClosed"],
                           b["railHiddenClass"], b["burnupOpen"]),
-                         ("dark", "compact", "priority", True, True, "false"))
+                         ("dark", "compact", "priority", True, True, "true"))
         # Settings > Board in B shows the same switches.
         B.goto("/settings/board", "1440", "light")
         B.wait("!!document.getElementById('set-burnup')", what="burn-up switch B")
         self.assertEqual([checked(B, s) for s in ("#set-show-closed", "#set-activity-rail", "#set-burnup")],
-                         [True, False, False])
+                         [True, False, True])
         self.assertEqual(B.attr('[data-density-choice="compact"]', "aria-pressed"), "true")
 
         # And back: B turns options back, A sees them after a reload.

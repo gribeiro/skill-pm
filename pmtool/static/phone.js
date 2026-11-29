@@ -20,7 +20,7 @@ import { filters } from "/filter.js";
 
 export var PHONE_QUERY = "(max-width: 640px)";
 export var FOLD_QUERY = "(max-width: 1023px)";
-export var SHORT_LABEL = { backlog: "Backlog", in_progress: "Doing", review: "Review",
+export var SHORT_LABEL = { backlog: "Backlog", in_progress: "In progress", review: "Review",
                            blocked: "Blocked", done: "Done" };
 // Lanes tried for the initial lane, in order; Backlog when all are empty.
 export var INITIAL_ORDER = ["in_progress", "review", "blocked", "done"];

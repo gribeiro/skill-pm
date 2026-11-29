@@ -346,8 +346,16 @@ the lane's status colour (`--border` backlog, `--status-progress`,
 `--status-review`, `--status-blocked`, `--status-done`), and the sprint
 band above runs in the lanes' order (backlog track on the left, Done
 filling in from the right, `css/020-sprint.css`), so the band is a map of
-the lanes. A drop target shows `--lane-drop` and a dashed
-`--accent` outline.
+the lanes. From 641 px the band is the sprint strip's floor (24 px, full
+width) with each segment's count and name inside it where they fit (the
+name gives way first, then the figure, by the segment's width; the backlog
+and blocked words sit on a small `--card` tab), and the strip sticks under
+the header with only the band in sight while the lanes scroll
+(`--band-pin`; lanes and the Activity rail make room for it). A drop
+target shows `--lane-drop` and a dashed `--accent` outline. A card's
+"Review" or "Blocked" badge is hidden in the lane of that name (pass 2,
+A8); it stays in the list layout, swimlane rows, the Needs you strip and
+the sheet.
 
 **Menus** (Move, quick pickers, card menu, command menu list):
 `--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`, `--space-1`
@@ -544,13 +552,18 @@ sized to 0, so its name is still "Needs you N"); as a last resort the row
 wraps, it never overflows 390 px.
 
 **Phone.** Lane tabs are a segmented control (quiet buttons in one
-`--line`-bordered group); the current tab is the `--lane` surface with its
+`--line`-bordered group), each as wide as its name (the lanes' own names:
+"In progress", not "Doing"); the current tab is the `--lane` surface with its
 lane's 3 px pipeline edge under it (pass 2; it was a solid accent block). The
 FAB is a pill with `--shadow-3` and leaves room above the last card
 (`main .wrap` bottom padding). No horizontal page overflow at 390 px.
 
 **Empty states.** Centred, max 560 px, heading `--text-xl` `--fg`, body
-`--muted`, commands in a `--lane` code chip.
+`--muted`, commands in a `--lane` code chip. The empty board is the
+exception (pass 2): a project with no tasks shows, where the lanes start,
+a `--lane` panel with the backlog's pipeline edge, "No tasks yet", one
+sentence and the Ask the PM (primary) and New task buttons
+(`board-invite.js`).
 
 **Floating toolbar** (the bulk-edit selection bar). The toast's look
 (`--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`), bottom

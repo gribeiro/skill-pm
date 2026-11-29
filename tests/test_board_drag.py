@@ -75,8 +75,9 @@ class TestLayoutFixes(unittest.TestCase):
         self.assertEqual(decl(m.group(1), "top"), "calc(var(--top-h, 64px) + 12px)")
         # Never taller than the lanes' column (lane max-height + 8 px).
         self.assertEqual(decl(m.group(1), "max-height"), "calc(100dvh - var(--top-h, 64px) - 56px)")
+        # Less the pinned sprint band (020-sprint.css, --band-pin; 0 without it).
         self.assertEqual(decl(rule(self.css, ".lane"), "max-height"),
-                         "calc(100dvh - var(--top-h, 64px) - 64px)")
+                         "calc(100dvh - var(--top-h, 64px) - var(--band-pin, 0px) - 64px)")
         self.assertNotIn("--feed-top", self.css + read("feed.js"))
 
     def test_phone_header_row_has_no_spacer_gap(self):

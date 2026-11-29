@@ -10,8 +10,8 @@
 // sprint's series never changes, so it is fetched once. Nothing is redrawn
 // unless the series or the open/closed choice changed, and the old graph
 // stays up while a refetch is in flight, so polls don't flicker.
-// The section folds to its one-line summary (the global pref
-// "board.burnup-open", prefs.js: the same in every browser);
+// The section folds to its one-line summary, and is folded until opened
+// (the global pref "board.burnup-open", prefs.js: the same in every browser);
 // setBurnupOpen() folds or unfolds it, from the toggle or from the "Show the
 // burn-up graph" option this module adds to Settings > Board while mounted.
 // mount(board) registers renderBurnup() as a board.sprintStrip() hook (run
@@ -43,7 +43,9 @@ var failed = null;    // want.key whose first fetch failed
 var open = readOpen();
 var squadNote = false;
 
-function readOpen() { return getPref(PREF_KEY, true) !== false; }
+// Folded until the user opens it (pass-2.md section 7: the lanes come
+// first); their choice is kept from then on.
+function readOpen() { return getPref(PREF_KEY, false) === true; }
 
 function svg(tag, attrs) {
   var n = document.createElementNS(SVG, tag);
@@ -255,7 +257,7 @@ export function mount(b) {
   board = b;
   open = readOpen();
   var unbind = bindBurnup();
-  var unpref = onPref(PREF_KEY, function (v) { setBurnupOpen(v !== false, true); });
+  var unpref = onPref(PREF_KEY, function (v) { setBurnupOpen(v === true, true); });
   var unoption = boardOption({ id: "burnup", label: "Show the burn-up graph", get: burnupOpen, set: setBurnupOpen,
                                help: "Unfolds the sprint strip's burn-up graph; off shows only its one-line summary. Also its Burn-up toggle. Saved for every browser." });
   board.sprintStrip(renderBurnup);
