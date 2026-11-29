@@ -314,10 +314,15 @@ surface's Chrome module run with `PM_BROWSER_TESTS=1`.
 
 1. **The band's direction.** Built: lanes' order, Done filling in from the
    right. The alternative is the familiar progress bar (Done from the
-   left). It is three lines in `css/020-sprint.css` to undo.
+   left). It is three lines in `css/020-sprint.css` to undo. Decided by
+   the PM for `board-pipeline`: kept; the five `order` values in
+   `020-sprint.css` are the whole of the direction.
 2. **The burn-up on the board.** Fold it by default (one line, "6 of 20
    done, 13 started" with the chart a click away) so the lanes are above
-   the fold at 1440 x 900? Proposed in `board-pipeline`.
+   the fold at 1440 x 900? Proposed in `board-pipeline`. Decided by the
+   PM: folded by default, one click opens it, and the choice is kept (the
+   `board.burnup-open` pref). Built in `board-pipeline`: the lanes start
+   at y = 407 at 1440 x 900 on the demo board (they were at 785).
 3. **A face of its own.** The board uses the OS font. If you want a type
    identity beside the S logo, one bundled variable face for the default
    theme (for example Atkinson Hyperlegible Next, OFL, about 40 KB, built

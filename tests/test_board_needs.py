@@ -27,7 +27,8 @@ class TestNeedsCapScript(unittest.TestCase):
         self.assertIn('mq.addEventListener("change", rerender)', self.js)
 
     def test_row_counts(self):
-        self.assertIn("export var SHOWN = 5, SHOWN_PHONE = 3;", self.js)
+        # Three at every width since pass 2 (the lanes start in the first screen).
+        self.assertIn("export var SHOWN = 3, SHOWN_PHONE = 3;", self.js)
         self.assertIn("export function shownCount(n, phone, open)", self.js)
 
     def test_hidden_rows_are_hidden_not_clipped(self):
@@ -141,7 +142,7 @@ class TestShownCount(unittest.TestCase):
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True,
                              text=True, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(json.loads(res.stdout), [5, 3, 23, 23, 4, 2, 5, 0])
+        self.assertEqual(json.loads(res.stdout), [3, 3, 23, 23, 3, 2, 3, 0])
 
 
 if __name__ == "__main__":

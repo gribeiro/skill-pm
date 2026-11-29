@@ -1,0 +1,23 @@
+/* The empty board's invitation (board-invite.js; pass-2.md copy sheet): in
+   place of five empty lane stubs, one sunken lane-surface panel where the
+   lanes would start, with the backlog's pipeline edge on top (work enters
+   the pipeline here), its heading, one sentence and the two buttons that
+   fill it. Left-aligned like the lanes, not a centred empty state: it is
+   the start of the board, not a page with nothing on it. Not in Simple
+   view (it keeps its lanes). */
+/* contrast: fg on lane text: the invitation's heading */
+/* contrast: muted on lane text: the invitation's sentence */
+/* contrast: border on lane ui: the invitation's pipeline edge */
+.board-invite { background: var(--lane); border-radius: var(--radius-lg); border-top: 3px solid var(--border); padding: var(--space-5) var(--space-6) var(--space-6); max-width: 720px; min-width: 0; box-sizing: border-box; }
+.board-invite[hidden] { display: none; }
+.board-invite h2 { margin: 0 0 var(--space-1); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: var(--leading-tight); color: var(--fg); }
+.board-invite p { margin: 0; color: var(--muted); font-size: var(--text-md); max-width: 60ch; }
+.board-invite .board-invite-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.board-invite button { min-height: var(--control-h-dialog); }
+:root:not([data-simple]) .board-layout:has(> .board-invite:not([hidden])) > #board { display: none; }
+:root[data-simple] .board-invite { display: none; }
+@media (max-width: 640px) {
+  .board-invite { padding: var(--space-4); max-width: none; }
+  /* The phone's lane tabs would name lanes that are not drawn. */
+  :root:not([data-simple]):has(.board-invite:not([hidden])) .lane-bar { display: none; }
+}
