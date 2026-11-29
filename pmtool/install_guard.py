@@ -9,12 +9,19 @@ opened or created, refuses when all of these hold:
 
 1. The database being opened is the user's real one, or a file in a real
    home folder (:func:`pmtool.plugin_trust.default_db_paths`, for
-   ``$HOME`` and the password database's home: ``~/.servicepm``, the old
-   ``~/.claude/pm``, a ``pm home migrate --to`` destination), or the
-   resolved database while ``PM_HOME`` is a real home.
-2. That user's ``~/.servicepm/app`` exists as a link (``install.sh``'s
-   link to the installed checkout). No link (a fresh or hand-made home,
-   every test's temp home): no check, exactly as before.
+   ``$HOME`` and the password database's home: ``~/.skillpm``, the older
+   ``~/.servicepm`` and ``~/.claude/pm``, a ``pm home migrate --to``
+   destination), or the resolved database while ``PM_HOME`` is a real
+   home.
+2. That user has an installed app's link (``install.sh``'s link to the
+   installed checkout): ``~/.skillpm/app``, else ``~/.servicepm/app`` left
+   by an install from before the rename (:func:`pmtool.home.app_link`, the
+   newest that exists). No link (a fresh or hand-made home, every test's
+   temp home): no check, exactly as before. So the same checkout stays
+   "the installed app" before, during and after ``pm home migrate`` moves
+   the data from ``~/.servicepm`` to ``~/.skillpm`` (the migration makes
+   ``~/.skillpm/app`` point where ``~/.servicepm/app`` does), and every
+   real database, in any of the three homes, is guarded throughout.
 3. The running ``pmtool`` package is not the one the link names, compared
    by real path (a worktree, a copy, another clone). A dangling link
    counts as "not the same": run ``./install.sh`` in the checkout you use.
@@ -97,8 +104,8 @@ def installed_app(db_file, env=None):
             resolved_home = None
     for h in _homes():
         henv = dict(env, HOME=h)
-        app = os.path.join(home.new_home(henv), home.APP_LINK)
-        if not os.path.islink(app):
+        app = home.app_link(henv)
+        if app is None:
             continue
         for d in home.default_db_paths(henv):
             real_folder = os.path.dirname(d)

@@ -1,7 +1,8 @@
 """Only the installed app opens the real database (pmtool/install_guard.py).
 
 Every check here runs against a FAKE real home: a temp ``HOME`` whose
-``~/.servicepm/app`` links to this checkout, so "the installed app" is the
+``~/.skillpm/app`` links to this checkout (tests/test_home_skillpm.py has
+the older homes and the move between them), so "the installed app" is the
 code under test and a copy of ``pmtool`` plays the worktree. Child
 processes get that ``HOME`` and no ``PM_DB``/``PM_HOME``, exactly the
 incident's setup, and never the user's own home.
@@ -54,7 +55,7 @@ class FakeHome(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="pm-guard-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.user = os.path.join(self.tmp, "user")
-        self.home = os.path.join(self.user, ".servicepm")
+        self.home = os.path.join(self.user, ".skillpm")
         os.makedirs(self.home)
         self.app = os.path.join(self.home, "app")
         os.symlink(ROOT, self.app)

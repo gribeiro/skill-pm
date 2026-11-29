@@ -26,7 +26,7 @@ class _InstallCase(unittest.TestCase):
     def links(self):
         skill = os.path.join(self.home, ".claude", "skills", "pm")
         agy = os.path.join(self.home, ".gemini", "config", "plugins",
-                           "servicepm")
+                           "skillpm")
         pm = os.path.join(self.home, ".local", "bin", "pm")
         return skill, agy, pm
 
@@ -49,7 +49,7 @@ class InstallTest(_InstallCase):
         self.assertEqual(sorted(os.listdir(os.path.dirname(pm))), ["pm"])
         self.assertEqual(sorted(os.listdir(os.path.dirname(skill))), ["pm"])
         self.assertEqual(sorted(os.listdir(os.path.dirname(agy))),
-                         ["servicepm"])
+                         ["skillpm"])
         self.assertTrue(os.path.islink(skill) and os.path.islink(agy)
                         and os.path.islink(pm))
         # No PATH hint when ~/.local/bin is on PATH.
@@ -120,16 +120,16 @@ class InstallTest(_InstallCase):
                     if n.startswith("pm.bak.")]
         self.assertEqual(len(sbackups), 1)
         abackups = [n for n in os.listdir(os.path.dirname(agy))
-                    if n.startswith("servicepm.bak.")]
+                    if n.startswith("skillpm.bak.")]
         self.assertEqual(len(abackups), 1)
 
 
 class OneInstallTest(_InstallCase):
-    """The one install under ~/.servicepm and the thin host links."""
+    """The one install under ~/.skillpm and the thin host links."""
 
     def test_hosts_link_to_the_one_install(self):
         self.install()
-        app = os.path.join(self.home, ".servicepm", "app")
+        app = os.path.join(self.home, ".skillpm", "app")
         self.assertEqual(os.readlink(app), os.path.realpath(ROOT))
         skill, agy, pm = self.links()
         self.assertEqual(os.readlink(skill), os.path.join(app, "skills", "pm"))
@@ -149,7 +149,7 @@ class OneInstallTest(_InstallCase):
             os.symlink(src, target)
         out = self.install()
         self.assertNotIn("Moved", out)
-        self.assertIn(".servicepm/app", os.readlink(skill))
+        self.assertIn(".skillpm/app", os.readlink(skill))
 
     def test_uninstall_removes_only_its_links(self):
         self.install()
@@ -157,7 +157,7 @@ class OneInstallTest(_InstallCase):
         codex = os.path.join(self.home, ".agents", "skills", "pm")
         os.unlink(codex)
         os.symlink("/somewhere/else", codex)  # not ours
-        data = os.path.join(self.home, ".servicepm", "pm.db")
+        data = os.path.join(self.home, ".skillpm", "pm.db")
         with open(data, "w") as f:
             f.write("data")
         out = self.install(None, "--uninstall", "--claude")
@@ -165,7 +165,7 @@ class OneInstallTest(_InstallCase):
         self.assertTrue(os.path.islink(agy) and os.path.islink(pm))
         out = self.install(None, "--uninstall")
         self.assertIn("Left %s" % codex, out)
-        for p in (agy, pm, os.path.join(self.home, ".servicepm", "app")):
+        for p in (agy, pm, os.path.join(self.home, ".skillpm", "app")):
             self.assertFalse(os.path.lexists(p), p)
         self.assertTrue(os.path.islink(codex))
         with open(data) as f:
@@ -175,7 +175,96 @@ class OneInstallTest(_InstallCase):
     def test_notes_unmoved_data(self):
         os.makedirs(os.path.join(self.home, ".claude", "pm"))
         open(os.path.join(self.home, ".claude", "pm", "pm.db"), "w").close()
-        self.assertIn("pm home migrate", self.install())
+        self.assertIn("still in ~/.claude/pm", self.install())
+        # Moved on to ~/.servicepm, not to ~/.skillpm yet: that is named.
+        open(os.path.join(self.home, ".claude", "pm", "moved.json"),
+             "w").close()
+        os.makedirs(os.path.join(self.home, ".servicepm"))
+        open(os.path.join(self.home, ".servicepm", "pm.db"), "w").close()
+        out = self.install()
+        self.assertIn("still in ~/.servicepm", out)
+        self.assertIn("to move it to ~/.skillpm", out)
+        open(os.path.join(self.home, ".servicepm", "moved.json"),
+             "w").close()
+        open(os.path.join(self.home, ".skillpm", "migrated.json"),
+             "w").close()
+        self.assertNotIn("pm home migrate", self.install())
+
+
+class UpgradeFromServicePMTest(_InstallCase):
+    """An install from before the rename: ~/.servicepm/app, host links
+    through it and the Antigravity folder plugins/servicepm."""
+
+    def old_install(self, target=ROOT):
+        old_app = os.path.join(self.home, ".servicepm", "app")
+        os.makedirs(os.path.dirname(old_app), exist_ok=True)
+        os.symlink(target, old_app)
+        skill, _, pm = self.links()
+        codex = os.path.join(self.home, ".agents", "skills", "pm")
+        old_agy = os.path.join(self.home, ".gemini", "config", "plugins",
+                               "servicepm")
+        for t, src in ((skill, old_app + "/skills/pm"),
+                       (codex, old_app + "/skills/pm"),
+                       (old_agy, old_app), (pm, old_app + "/bin/pm")):
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            os.symlink(src, t)
+        return old_app, old_agy, codex
+
+    def test_reinstall_moves_every_link_to_the_skillpm_app(self):
+        old_app, old_agy, codex = self.old_install()
+        out = self.install()
+        app = os.path.join(self.home, ".skillpm", "app")
+        skill, agy, pm = self.links()
+        self.assertEqual(os.readlink(app), os.path.realpath(ROOT))
+        for t, want in ((skill, app + "/skills/pm"),
+                        (codex, app + "/skills/pm"), (agy, app),
+                        (pm, app + "/bin/pm")):
+            self.assertEqual(os.readlink(t), want, t)
+        # The old Antigravity folder is gone (no plugin loaded twice), and
+        # nothing dangles; the old app link stays, at the same checkout.
+        self.assertFalse(os.path.lexists(old_agy))
+        self.assertIn("Removed %s" % old_agy, out)
+        self.assertEqual(os.listdir(os.path.dirname(agy)), ["skillpm"])
+        self.assertEqual(os.readlink(old_app), os.path.realpath(ROOT))
+        for t in (skill, codex, agy, pm, old_app):
+            self.assertTrue(os.path.exists(t), t)  # resolves: not dangling
+
+    def test_reinstall_from_another_checkout_repoints_the_old_link(self):
+        other = os.path.join(self.home, "other-checkout")
+        os.makedirs(other)
+        old_app, _, _ = self.old_install(other)
+        out = self.install()
+        self.assertEqual(os.readlink(old_app), os.path.realpath(ROOT))
+        self.assertIn("kept for older pm versions", out)
+
+    def test_a_foreign_old_antigravity_folder_is_left(self):
+        old_agy = os.path.join(self.home, ".gemini", "config", "plugins",
+                               "servicepm")
+        os.makedirs(old_agy)
+        out = self.install()
+        self.assertTrue(os.path.isdir(old_agy))
+        self.assertIn("not a link this script made", out)
+
+    def test_uninstall_removes_the_old_links_too(self):
+        old_app, old_agy, codex = self.old_install()
+        data = os.path.join(self.home, ".servicepm", "pm.db")
+        with open(data, "w") as f:
+            f.write("data")
+        # Uninstall straight from the old install (never re-installed).
+        out = self.install(None, "--uninstall")
+        skill, agy, pm = self.links()
+        for t in (skill, codex, old_agy, pm, old_app):
+            self.assertFalse(os.path.lexists(t), t)
+        self.assertIn("Removed %s" % old_app, out)
+        # Re-installed, then uninstalled: nothing of either is left.
+        self.old_install()
+        self.install()
+        self.install(None, "--uninstall")
+        for t in (skill, codex, old_agy, agy, pm, old_app,
+                  os.path.join(self.home, ".skillpm", "app")):
+            self.assertFalse(os.path.lexists(t), t)
+        with open(data) as f:
+            self.assertEqual(f.read(), "data")
 
 
 class InstallHomeTest(unittest.TestCase):
@@ -265,9 +354,9 @@ class InstallHomeTest(unittest.TestCase):
         proc = self.run_install(home, "--claude")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         rec = self.recorded()
-        self.assertIn("ln -sfn %s %s/.servicepm/app"
+        self.assertIn("ln -sfn %s %s/.skillpm/app"
                       % (os.path.realpath(ROOT), home), rec)
-        self.assertIn("ln -sfn %s/.servicepm/app/skills/pm %s/.claude/skills/pm"
+        self.assertIn("ln -sfn %s/.skillpm/app/skills/pm %s/.claude/skills/pm"
                       % (home, home), rec)
 
     def test_each_flag_with_stubs(self):
@@ -275,11 +364,11 @@ class InstallHomeTest(unittest.TestCase):
         link to the one install, nothing outside the temp HOME."""
         home = os.path.join(self.tmp, "home")
         os.makedirs(home)
-        app = home + "/.servicepm/app"
+        app = home + "/.skillpm/app"
         hosts = {
             "--claude": "ln -sfn %s/skills/pm %s/.claude/skills/pm" % (app, home),
             "--codex": "ln -sfn %s/skills/pm %s/.agents/skills/pm" % (app, home),
-            "--antigravity": "ln -sfn %s %s/.gemini/config/plugins/servicepm"
+            "--antigravity": "ln -sfn %s %s/.gemini/config/plugins/skillpm"
                              % (app, home),
         }
         common = ["ln -sfn %s %s" % (os.path.realpath(ROOT), app),
@@ -318,6 +407,49 @@ class InstallHomeTest(unittest.TestCase):
         self.assertEqual(self.recorded().strip(),
                          "rm -f %s/.claude/skills/pm" % home)
         self.assertIn("Left %s/.agents/skills/pm" % home, proc.stdout)
+
+    def test_upgrade_and_uninstall_with_stubs(self):
+        """From an install before the rename (real links into
+        ~/.servicepm/app, the Antigravity folder plugins/servicepm), with
+        stub mkdir/ln/mv/rm: what install.sh and --uninstall would run, all
+        inside the temp HOME."""
+        home = os.path.join(self.tmp, "home")
+        old_app = home + "/.servicepm/app"
+        other = os.path.join(self.tmp, "other-checkout")
+        os.makedirs(other)
+        links = {old_app: other,
+                 home + "/.claude/skills/pm": old_app + "/skills/pm",
+                 home + "/.agents/skills/pm": old_app + "/skills/pm",
+                 home + "/.gemini/config/plugins/servicepm": old_app,
+                 home + "/.local/bin/pm": old_app + "/bin/pm"}
+        for t, src in links.items():
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            os.symlink(src, t)
+        rm = os.path.join(self.stubs, "rm")
+        with open(rm, "w") as f:
+            f.write('#!/bin/sh\necho "rm $*" >> "%s"\n' % self.calls)
+        os.chmod(rm, 0o755)
+        root = os.path.realpath(ROOT)
+        app = home + "/.skillpm/app"
+        proc = self.run_install(home)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        rec = [ln for ln in self.recorded().splitlines()
+               if ln.startswith(("ln ", "rm ", "mv "))]
+        self.assertEqual(rec, [
+            "ln -sfn %s %s" % (root, app),
+            "ln -sfn %s %s" % (root, old_app),
+            "ln -sfn %s/skills/pm %s/.agents/skills/pm" % (app, home),
+            "ln -sfn %s/skills/pm %s/.claude/skills/pm" % (app, home),
+            "ln -sfn %s %s/.gemini/config/plugins/skillpm" % (app, home),
+            "rm -f %s/.gemini/config/plugins/servicepm" % home,
+            "ln -sfn %s/bin/pm %s/.local/bin/pm" % (app, home)])
+        os.unlink(self.calls)
+        proc = self.run_install(home, "--uninstall")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(sorted(self.recorded().splitlines()), sorted(
+            "rm -f " + t for t in links))
+        for line in self.recorded().splitlines():
+            self.assertTrue(line.split()[-1].startswith(self.tmp), line)
 
 
 if __name__ == "__main__":

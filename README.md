@@ -43,7 +43,7 @@ cd skill-pm
 ./install.sh
 ```
 
-This installs SkillPM once, as `~/.servicepm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/servicepm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links (your data stays). It is safe to run again. Start a new session in each host to pick up the skill.
+This installs SkillPM once, as `~/.skillpm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/skillpm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links (your data stays). It is safe to run again. Start a new session in each host to pick up the skill.
 
 You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. Squads and Ask the PM also need the `claude` CLI on your `PATH`.
 
@@ -85,14 +85,14 @@ The same works from a terminal: `pm roadmap vision`, `pm roadmap propose`, `pm r
 
 You can use SkillPM from Claude Code, Codex and Antigravity on the same machine, even on the same project at the same time. They share one install and one database, and nothing runs in the background.
 
-- **Where the data lives:** in `~/.servicepm`, for every host, so a task one host planned is the same task the others see. `pm home status` says where it is. Data from an older version is in `~/.claude/pm` until you move it (see below).
+- **Where the data lives:** in `~/.skillpm`, for every host, so a task one host planned is the same task the others see. `pm home status` says where it is. Data from an older version is in `~/.servicepm` (or, older still, `~/.claude/pm`) until you move it (see below).
 - **Who is the PM:** one session per project plans, merges and closes sprints. You pick the host in Settings > Project > Preferred PM (or run `pm pm set --preferred codex` in a terminal); with no choice, the first host to start `/pm` gets it. A `/pm` in another host is told who the PM is and offers to work on a task you name, or to watch and review. If the PM runs no `pm` command for an hour, the next host to start `/pm` takes over; the preferred host takes the role back when it returns. `pm pm status` says who it is.
 - **Which model a task runs on:** a model set on the task itself wins; otherwise the routing rules in Settings > Models (for example "label `ui` → sonnet"), in order; otherwise the project's worker model. `pm route <task>` says which and why, and what each host runs it as. Codex and Antigravity can run a registered model as a sub-agent only when it has a name in that host ([Model routing](README_AGENTS.md#model-routing)); otherwise the PM starts it with `pm worker launch`.
 
 ## Where your data lives
 
-- Everything is in one folder, `~/.servicepm`: one SQLite file, `pm.db`, plus logs and state (set `PM_DB` to use another database).
-- Data from before is in `~/.claude/pm` until you run `pm home migrate` (try `--dry-run` first, and stop the board and any workers): it copies everything over and checks the copy, and the old folder stays in place, read-only.
+- Everything is in one folder, `~/.skillpm`: one SQLite file, `pm.db`, plus logs and state (set `PM_DB` to use another database).
+- Data from before is in `~/.servicepm` (or `~/.claude/pm`) until you run `pm home migrate` (try `--dry-run` first, and stop the board and any workers): it copies everything over and checks the copy, and the old folder stays in place, read-only. Then run `./install.sh` again so the host links use `~/.skillpm/app`.
 - Each worker gets its own git worktree under `~/projects/.pm-worktrees/<project>/`, on a `pm/<task>` branch, so your own checkout and uncommitted changes are left alone.
 - API keys for other models are kept in the macOS Keychain (or a private file next to the database elsewhere), never in the database.
 

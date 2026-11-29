@@ -35,7 +35,7 @@ doesn't keep running old Python against new static files. The server
 ``--ensure`` starts (``--detached``) also restarts itself when its code on
 disk changes, handing its socket and write token to a successor
 (:mod:`pmtool.serve_handover`). The state dir is ``$PM_HOME`` if set, else the
-directory holding the database (``pmtool.home``: ``~/.servicepm`` by default).
+directory holding the database (``pmtool.home``: ``~/.skillpm`` by default).
 
 Page routes: ``/``, ``/squads`` (squad overview), ``/squad/<name>`` (one
 squad's lanes) and ``/settings[/<section>]`` all serve ``index.html``;

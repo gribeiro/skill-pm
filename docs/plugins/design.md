@@ -100,7 +100,7 @@ manifest's `name`.
 
 `<pm home>` follows the rule `server.state_dir()` already uses: `$PM_HOME`
 if set, else the directory holding the DB (`db.db_path().parent`,
-`~/.servicepm` by default; `pmtool/home.py` resolves it). So with a test `PM_DB`, plugins live next to
+`~/.skillpm` by default; `pmtool/home.py` resolves it). So with a test `PM_DB`, plugins live next to
 the test DB. Plugin data (caches, files a plugin writes) goes in
 `<pm home>/plugin-data/<name>/`, never inside the plugin directory, so the
 plugin's digest stays stable. `api.data_dir` creates it on first use.
@@ -308,7 +308,7 @@ them) but applies to user plugins too. Built-ins are not hashed.
    `os.path.samefile`, so a symlink or hard link to the real DB counts as
    the real DB), and pm's home (`PM_HOME`, else the DB's directory: where
    user plugins are installed) isn't the real home. The real DB is
-   `~/.servicepm/pm.db`, the old `~/.claude/pm/pm.db`, or where `pm home
+   `~/.skillpm/pm.db`, the older `~/.servicepm/pm.db` and `~/.claude/pm/pm.db`, or where `pm home
    migrate --to` moved it (`home.default_db_paths`), under both `$HOME` and
    the home directory from the password database. So tests and temp databases can grant trust from a
    script, and the real database can never get trust granted without a
@@ -378,7 +378,7 @@ running `pm plugin enable`, `pm hooks add` or `pm prefs set` because it
 seemed helpful, or a web page posting to the board. They do not stop a
 determined local process running as the user, which can:
 
-- edit the real database (`~/.servicepm/pm.db`) with `sqlite3` (the enable records and
+- edit the real database (`~/.skillpm/pm.db`) with `sqlite3` (the enable records and
   trust-gated settings are ordinary rows), or edit a plugin's files and
   re-pin nothing (the digest check catches that one: the plugin stops
   mounting until re-enabled);

@@ -1,5 +1,6 @@
 """``pm home status`` and ``pm home migrate``: where pm keeps its data, and
-moving it from ``~/.claude/pm`` to the ServicePM home (``pmtool.home``,
+moving it from an older home (``~/.servicepm``, or the oldest,
+``~/.claude/pm``) to the SkillPM home, ``~/.skillpm`` (``pmtool.home``,
 ``pmtool.home_migrate``; docs/storage.md, "Where pm's files live")."""
 
 import os
@@ -9,11 +10,11 @@ from pmtool.cli import PMError
 
 STATE_TEXT = {
     "override": "set by the environment",
-    "old": "in the old home inside Claude Code's folder; a migration is "
+    "old": "an older home, not moved yet: a move to the SkillPM home is "
            "available",
     "migrating": "a migration has started and not finished",
-    "migrated": "migrated to the ServicePM home",
-    "home": "in the ServicePM home",
+    "migrated": "the SkillPM home; moved here by pm home migrate",
+    "home": "the SkillPM home",
     "fresh": "nothing yet; the first pm command creates it here",
 }
 
@@ -25,15 +26,38 @@ def _tilde(path):
     return path
 
 
+def _when(at):
+    return (at or "?").replace("T", " ").replace("Z", " UTC")
+
+
+def _history_text(hist):
+    """``~/.claude/pm -> ~/.servicepm (2026-11-28 ...) -> ~/.skillpm (...)``"""
+    if not hist:
+        return None
+    parts = [_tilde(hist[0]["from"])]
+    for x in hist:
+        parts.append("%s (moved %s)" % (_tilde(x["to"]), _when(x["at"])))
+    return " -> ".join(parts)
+
+
 def status_text(s):
+    size = (" (%s)" % hm._human(s["db_bytes"])) if s["db_exists"] else \
+        " (not created yet)"
     lines = ["Data: %s (%s)" % (_tilde(s["home"]), STATE_TEXT[s["state"]]),
-             "  database: %s%s" % (_tilde(s["db"]), "" if s["db_exists"]
-                                   else " (not created yet)"),
+             "  database: %s%s" % (_tilde(s["db"]), size),
              "  chosen because: %s" % s["why"]]
-    if s["migrated"]:
-        lines.append("  moved from %s at %s" % (_tilde(s["migrated"]["from"]
-                                                       or "?"),
-                                                s["migrated"]["at"]))
+    hist = _history_text(s.get("history"))
+    if hist:
+        n = len(s["history"])
+        lines.append("  history: %s" % hist)
+        lines.append("  %s left as %s, %s refusing writes." % (
+            "the older home is" if n == 1 else "the older homes are",
+            "it was" if n == 1 else "they were",
+            "its database" if n == 1 else "their databases"))
+    if s.get("rollback_available") and s["migrated"]:
+        lines.append("  to undo the last move: `pm home migrate --rollback` "
+                     "(puts the data back in %s; refused once anything new "
+                     "is written here)" % _tilde(s["migrated"]["from"] or "?"))
     j = s["journal"]
     if j:
         lines.append("Migration from %s to %s: %s, stopped after step %s "
@@ -45,15 +69,24 @@ def status_text(s):
                      "migrate` (finish it) or `pm home migrate --rollback` "
                      "(undo it).")
     if s["migration_available"]:
-        lines.append("Migration available to %s: stop `pm serve`, squad "
-                     "leads and workers, then run `pm home migrate "
-                     "--dry-run` and `pm home migrate`." % _tilde(s["dest"]))
+        lines.append("Next: stop `pm serve`, squad leads and workers, then "
+                     "run `pm home migrate --dry-run` to see the plan and "
+                     "`pm home migrate` to move the data to %s."
+                     % _tilde(s["dest"]))
     inst = s["install"]
     if inst["app_target"]:
         lines.append("Install: %s -> %s" % (_tilde(inst["app"]),
                                             _tilde(inst["app_target"])))
+    if inst.get("hosts_via_old_app"):
+        lines.append("Host links still go through the old home's app link "
+                     "(%s): run ./install.sh in %s to point them at %s." % (
+                         ", ".join(_tilde(p) for p in
+                                   inst["hosts_via_old_app"]),
+                         _tilde(inst["app_target"] or inst["running_from"]),
+                         _tilde(os.path.join(s["new_home"], home.APP_LINK))))
     lines.append("pm runs from: %s" % _tilde(inst["running_from"]))
-    lines += [w for w in s["warnings"]]
+    lines += [w if w.lower().startswith("warning") else "Warning: " + w
+              for w in s["warnings"]]
     return "\n".join(lines)
 
 
@@ -89,34 +122,94 @@ def _endpoints(args):
     return s["old_home"], to or s["new_home"], s
 
 
+_KIND = {"json": "rewritten (in JSON)", "path": "rewritten (a path)",
+         "text": "left as written (free text)"}
+
+
+def _mode(path):
+    try:
+        return " (keeps its mode 0%o)" % (os.stat(path).st_mode & 0o777)
+    except OSError:
+        return ""
+
+
 def _plan_text(p):
-    lines = ["Would move %s to %s." % (_tilde(p["from"]), _tilde(p["to"])),
-             "  database: %s (%s), copied with SQLite's backup API, then "
-             "checked" % (_tilde(p["from_db"]), hm._human(p["db_bytes"]))]
-    if p["copy"]:
-        lines.append("  copy: " + ", ".join(
-            "%s (%s)" % (c["name"], hm._human(c["bytes"]))
-            for c in p["copy"]))
-    for s in p["skip"]:
-        lines.append("  leave: %s (%s)" % (s["name"], s["why"]))
+    """The dry run's plan: what is copied, linked, rewritten and left
+    behind, what happens afterwards and how to undo it."""
+    old, to = _tilde(p["from"]), _tilde(p["to"])
+    lines = ["Plan: move pm's data from %s to %s (dry run: nothing is "
+             "changed)." % (old, to),
+             "Copied to %s (%s keeps its files as they are):" % (to, old),
+             "  database        %s (%s): SQLite's backup API, then checked "
+             "(integrity, schema version, rows and a hash per table)"
+             % (_tilde(p["from_db"]), hm._human(p["db_bytes"]))]
+    for c in p["copy"]:
+        extra = _mode(os.path.join(p["from"], c["name"])) \
+            if c["kind"] == "secrets" else ""
+        lines.append("  %-15s %s%s" % (
+            c["name"] + ("/" if c["kind"] in ("folder", "backup") and
+                         os.path.isdir(os.path.join(p["from"], c["name"]))
+                         else ""), hm._human(c["bytes"]), extra))
+    link = p.get("link") or {}
+    if link.get("action") == "make":
+        lines += ["Linked:", "  %s -> %s (the installed app, as %s)" % (
+            _tilde(link["dest"]), _tilde(link["target"]),
+            _tilde(link["from"]))]
+    elif link.get("action") == "keep":
+        lines += ["Linked:", "  %s is already there (-> %s): kept" % (
+            _tilde(link["dest"]), _tilde(link.get("dest_target") or "?"))]
+    lines.append("Rewritten in the copy only (paths into %s become %s):"
+                 % (old, to))
     paths = p.get("paths") or {}
     if paths:
-        lines.append("  stored paths into the old home:")
+        lines.append("  in the database:")
         for col in sorted(paths):
             c = paths[col]
-            lines.append("    %-28s %s" % (col, ", ".join(
-                "%d %s" % (c[k], {"json": "rewritten (in JSON)",
-                                  "path": "rewritten (a path)",
-                                  "text": "left as written (free text)"}[k])
-                for k in ("json", "path", "text") if c.get(k))))
+            lines.append("    %-26s %s" % (col, ", ".join(
+                "%d %s" % (c[k], _KIND[k]) for k in ("json", "path", "text")
+                if c.get(k))))
     else:
-        lines.append("  stored paths into the old home: none")
-    lines.append("  space: needs about %s, %s free" % (
+        lines.append("  in the database: none")
+    rew = p.get("rewrites") or []
+    if rew:
+        lines.append("  in %d state file%s: %s%s" % (
+            len(rew), "" if len(rew) == 1 else "s", ", ".join(rew[:8]),
+            ", and %d more" % (len(rew) - 8) if len(rew) > 8 else ""))
+    else:
+        lines.append("  in state files: none")
+    lines.append("Left in %s, not copied:" % old)
+    if p["skip"]:
+        for x in p["skip"]:
+            lines.append("  %-15s %s" % (x["name"], x["why"]))
+    else:
+        lines.append("  nothing")
+    lines.append("Space: needs about %s, %s free." % (
         hm._human(p["bytes"]), hm._human(p["free"])))
     if p.get("dest_state") == "resume":
-        lines.append("  resumes the interrupted migration there")
-    lines.append("Afterwards the old home keeps its files, plus moved.json "
-                 "pointing here; its database refuses writes.")
+        lines.append("This resumes the interrupted migration there.")
+    lines += [
+        "Afterwards:",
+        "  pm uses %s. %s keeps every file, plus moved.json pointing to %s; "
+        "its database refuses writes, so nothing can write to both."
+        % (_tilde(p["to_db"]), old, to)]
+    inst = p.get("install") or {}
+    if inst.get("hosts_via_old_app"):
+        lines.append("  Host links (%s) keep working through %s; run "
+                     "./install.sh afterwards to point them at %s." % (
+                         ", ".join(_tilde(x) for x in
+                                   inst["hosts_via_old_app"]),
+                         _tilde(link.get("from") or os.path.join(
+                             p["from"], home.APP_LINK)),
+                         _tilde(link.get("dest") or os.path.join(
+                             p["to"], home.APP_LINK))))
+    lines += [
+        "  To undo: `pm home migrate --rollback` (moves what it made in %s "
+        "aside into rolled-back-<time>/, lets %s's database take writes "
+        "again, removes moved.json; refused once anything new is written "
+        "to %s)." % (to, old, _tilde(p["to_db"])),
+        "  If it is interrupted, every other pm command refuses until "
+        "`pm home migrate` finishes it or `pm home migrate --rollback` "
+        "undoes it."]
     for w in p["warnings"]:
         lines.append("Note: " + w)
     if p["problems"]:
@@ -150,6 +243,11 @@ def cmd_migrate(ctx, args):
         lines = []
         r = hm.rollback(old, dest, out=lines.append)
         lines.append("Rolled back: pm uses %s again." % _tilde(old))
+        if os.path.islink(os.path.join(dest, home.APP_LINK)):
+            lines.append("%s is kept (the installed app's link; pm ignores "
+                         "it while %s holds no data)." % (
+                             _tilde(os.path.join(dest, home.APP_LINK)),
+                             _tilde(dest)))
         if r["aside"]:
             lines.append("What the migration created is in %s."
                          % _tilde(r["aside"]))
@@ -157,6 +255,7 @@ def cmd_migrate(ctx, args):
     include = not args.no_backups
     if args.dry_run:
         p = hm.preflight(old, dest, include)
+        p["install"] = s["install"]
         if p["problems"]:
             ctx.exit_code = 1
         return dict(p, dry_run=True), "\n".join(_plan_text(p))
@@ -166,26 +265,32 @@ def cmd_migrate(ctx, args):
     lines.append("The old home %s is left as it was, with moved.json "
                  "pointing here; its database refuses writes. To undo: "
                  "`pm home migrate --rollback`." % _tilde(old))
+    if s["install"].get("hosts_via_old_app"):
+        lines.append("Host links still go through %s: run ./install.sh in "
+                     "your checkout to point them at %s." % (
+                         _tilde(os.path.join(old, home.APP_LINK)),
+                         _tilde(os.path.join(dest, home.APP_LINK))))
     return r, "\n".join(lines)
 
 
 def register(subparsers):
     p = cli.add_command(subparsers, "home", None,
-                        "where pm keeps its data, and moving it out of "
-                        "~/.claude/pm")
+                        "where pm keeps its data, and moving it from an "
+                        "older home to ~/.skillpm")
     sub = p.add_subparsers(dest="home_command", metavar="COMMAND",
                            required=True)
     cli.add_command(sub, "status", cmd_status,
                     "where the database and pm's files are, why, and "
                     "whether a migration is available or in progress")
     m = cli.add_command(sub, "migrate", cmd_migrate,
-                        "move the data from ~/.claude/pm to ~/.servicepm "
-                        "(or --to PATH); resumes an interrupted migration")
+                        "move the data from ~/.servicepm (or ~/.claude/pm) "
+                        "to ~/.skillpm (or --to PATH); resumes an "
+                        "interrupted migration")
     m.add_argument("--dry-run", action="store_true",
                    help="check everything and print the plan; change "
                         "nothing")
     m.add_argument("--to", metavar="PATH",
-                   help="the new home (default ~/.servicepm); an empty "
+                   help="the new home (default ~/.skillpm); an empty "
                         "local folder outside any synced folder")
     m.add_argument("--no-backups", action="store_true",
                    help="leave backups/ and the database's secrets backups "

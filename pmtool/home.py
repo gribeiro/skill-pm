@@ -1,28 +1,32 @@
-"""Where ServicePM keeps its data: the one resolver (docs/storage.md,
+"""Where SkillPM keeps its data: the one resolver (docs/storage.md,
 "Where pm's files live").
 
-Every path pm derives from its home goes through :func:`resolve`. The
-order, first match wins:
+Every path pm derives from its home goes through :func:`resolve`. Three
+homes have held pm's data, newest first (:func:`homes`): the SkillPM home
+``~/.skillpm``, the ServicePM home ``~/.servicepm`` (before the rename to
+SkillPM) and the oldest, ``~/.claude/pm``. The order, first match wins:
 
 1. ``PM_DB``: the database file. pm's other files go in ``PM_HOME`` if
    set, else the database's folder (so a test's temp ``PM_DB`` keeps every
    file next to it).
 2. ``PM_HOME``: the home, and the database ``PM_HOME/pm.db``.
-3. The new home ``~/.servicepm``, when it holds a completed-migration
-   marker (:data:`MARKER`) or a database.
-4. The old home ``~/.claude/pm``: when it holds a pointer (:data:`POINTER`,
-   left by ``pm home migrate``), the home the pointer names; else, when
-   it holds a database, the old home itself.
-5. The new home, for a fresh install.
+3. ``~/.skillpm``, when it holds a completed-migration marker
+   (:data:`MARKER`) or a database.
+4. Each older home, newest first: when it holds a pointer (:data:`POINTER`,
+   left by ``pm home migrate``), the home the pointer names, following
+   pointer after pointer to the newest (a loop is refused); else, when it
+   holds a database or a marker, that older home itself (not moved yet).
+5. ``~/.skillpm``, for a fresh install.
 
 **Never two databases.** While a migration is in progress (a journal,
-:data:`JOURNAL`, in the destination with no marker; or a pointer still
-saying ``migrating``), steps 3 and 4 raise :class:`MigrationInProgress`
-instead of picking a side, so no pm command writes to either database.
-:func:`check_db_file` (run by every ``db.connect``) refuses a database
-whose folder holds a pointer naming it: ``PM_DB`` set to the old file gets
-:class:`DatabaseMoved`. An older pm that knows none of this is stopped by
-triggers ``pm home migrate`` adds to the old database (``home_migrate``).
+:data:`JOURNAL`, in a destination with no marker; or a pointer whose
+destination has no marker yet), steps 3 and 4 raise
+:class:`MigrationInProgress` instead of picking a side, so no pm command
+writes to either database. :func:`check_db_file` (run by every
+``db.connect``) refuses a database whose folder holds a pointer naming it:
+``PM_DB`` set to the old file gets :class:`DatabaseMoved`. An older pm that
+knows none of this is stopped by triggers ``pm home migrate`` adds to the
+old database (``home_migrate``).
 
 Also here: :func:`location_risks` (network mounts and file-sync folders,
 where SQLite's locking is unreliable) and the once-a-day warning
@@ -37,13 +41,16 @@ import sys
 import time
 
 DB_NAME = "pm.db"
-OLD_PARTS = (".claude", "pm")
-NEW_PARTS = (".servicepm",)
+NEW_PARTS = (".skillpm",)            # the SkillPM home
+SERVICEPM_PARTS = (".servicepm",)    # before the rename to SkillPM
+OLD_PARTS = (".claude", "pm")        # the oldest, inside Claude Code's folder
+GENERATIONS = (NEW_PARTS, SERVICEPM_PARTS, OLD_PARTS)   # newest first
 POINTER = "moved.json"          # in the old home, once a migration started
 JOURNAL = "migration.json"      # in the destination, while migrating
 MARKER = "migrated.json"        # in the destination, written last
 WARN_STAMP = ".location-warned"
 APP_LINK = "app"                # install.sh's link to the checkout
+MAX_HOPS = 8                    # pointers followed before giving up
 
 # Entries a destination may already hold and still count as empty: the
 # installer's link, the warning stamp, the migration lock, the board
@@ -63,9 +70,17 @@ class DatabaseMoved(ValueError):
     """The database named (``PM_DB``) was moved by ``pm home migrate``."""
 
 
+class PointerLoop(ValueError):
+    """The ``moved.json`` pointers lead round in a circle (only a hand edit
+    can make one): pm refuses rather than guess."""
+
+
 Resolution = collections.namedtuple(
     "Resolution", "db home source old new pointer journal marker")
-# source: "PM_DB", "PM_HOME", "new", "pointer", "old" or "fresh"
+# source: "PM_DB", "PM_HOME", "new", "pointer", "old" or "fresh". ``old``
+# is the home a migration to ``new`` moves from: the older home holding
+# the data when source is "old", else the newest older home that exists
+# (``~/.servicepm`` when none does).
 
 
 # ---------------------------------------------------------------- homes
@@ -84,15 +99,43 @@ def user_home(env=None):
         return os.path.abspath(os.path.expanduser("~"))
 
 
+def new_home(env=None):
+    """``~/.skillpm``: the SkillPM home every host shares."""
+    return os.path.join(user_home(env), *NEW_PARTS)
+
+
+def servicepm_home(env=None):
+    """``~/.servicepm``: the home before the rename to SkillPM."""
+    return os.path.join(user_home(env), *SERVICEPM_PARTS)
+
+
 def old_home(env=None):
-    """``~/.claude/pm``: where pm kept everything before ServicePM had a
-    home of its own."""
+    """``~/.claude/pm``: where pm kept everything before it had a home of
+    its own (the oldest home)."""
     return os.path.join(user_home(env), *OLD_PARTS)
 
 
-def new_home(env=None):
-    """``~/.servicepm``: the neutral home every host shares."""
-    return os.path.join(user_home(env), *NEW_PARTS)
+def homes(env=None):
+    """Every home pm has used, newest first: ``~/.skillpm``,
+    ``~/.servicepm``, ``~/.claude/pm``."""
+    return [os.path.join(user_home(env), *parts) for parts in GENERATIONS]
+
+
+def older_homes(env=None):
+    """The homes before ``~/.skillpm``, newest first."""
+    return homes(env)[1:]
+
+
+def app_link(env=None):
+    """The installed app's link (``install.sh``'s ``<home>/app``) that
+    decides which checkout is "the installed app": the newest home's that
+    exists as a link (``~/.skillpm/app``, else the one left in
+    ``~/.servicepm`` by an install from before the rename), or None."""
+    for h in homes(env):
+        p = os.path.join(h, APP_LINK)
+        if os.path.islink(p):
+            return p
+    return None
 
 
 def _expand(path, env):
@@ -147,7 +190,7 @@ def fsync_dir(folder):
 
 def _in_progress(dest, old, pointer=None):
     return MigrationInProgress(
-        "a ServicePM home migration from %s to %s has started and not "
+        "a SkillPM home migration from %s to %s has started and not "
         "finished, so pm won't read or write either database. Run `pm home "
         "status` to see where it stopped, then `pm home migrate` to finish "
         "it or `pm home migrate --rollback` to undo it" % (old, dest))
@@ -159,50 +202,102 @@ def _state_of(dest):
             read_json(os.path.join(dest, MARKER)))
 
 
+def _pointer(h):
+    return read_json(os.path.join(h, POINTER))
+
+
+def follow(start, env=None):
+    """Follow the ``moved.json`` pointers from home ``start``: ``(hops,
+    stop)``. ``hops`` is ``[(home, pointer, dest)]`` for each pointer
+    whose destination holds a finished-migration marker; ``stop`` is None
+    when the chain ends in a home with no pointer (``hops[-1][2]``, or
+    ``start`` itself), else ``(home, pointer, dest, journal)`` for a
+    pointer whose destination has no marker yet: a migration in progress.
+    Raises :class:`PointerLoop` when the pointers lead back to a home
+    already visited."""
+    env = os.environ if env is None else env
+    cur = os.path.abspath(start)
+    seen = {cur}
+    hops = []
+    while True:
+        p = _pointer(cur)
+        if not p or not p.get("to"):
+            return hops, None
+        dest = _expand(str(p["to"]), env)
+        if dest in seen or len(hops) >= MAX_HOPS:
+            raise PointerLoop(
+                "the moved.json pointers lead round in a circle (%s points "
+                "at %s, already visited): pm won't guess where your data "
+                "is. Look at the moved.json files in %s and remove the "
+                "wrong one" % (cur, dest, ", ".join(sorted(seen))))
+        journal, marker = _state_of(dest)
+        if marker is None:
+            return hops, (cur, p, dest, journal)
+        hops.append((cur, p, dest))
+        seen.add(dest)
+        cur = dest
+
+
 def resolve(env=None, strict=True):
     """Where pm's database and home are (a :class:`Resolution`). With
     ``strict`` (every command but ``pm home``), a migration in progress
     raises :class:`MigrationInProgress`; without, it is reported in
     ``journal`` and the source is where the data still is."""
     env = os.environ if env is None else env
-    old, new = old_home(env), new_home(env)
+    new = new_home(env)
+    older = older_homes(env)
+    first_old = next((h for h in older if os.path.isdir(h)), older[0])
     pm_db, pm_home = env.get("PM_DB"), env.get("PM_HOME")
     if pm_db:
         db = _expand(pm_db, env)
         home = _expand(pm_home, env) if pm_home else os.path.dirname(db)
-        return Resolution(db, home, "PM_DB", old, new, None, None, None)
+        return Resolution(db, home, "PM_DB", first_old, new, None, None,
+                          None)
     if pm_home:
         home = _expand(pm_home, env)
         return Resolution(os.path.join(home, DB_NAME), home, "PM_HOME",
-                          old, new, None, None, None)
-    pointer = read_json(os.path.join(old, POINTER))
-    journal, marker = _state_of(new)
-    if marker is not None:
-        return Resolution(os.path.join(new, DB_NAME), new, "new", old, new,
+                          first_old, new, None, None, None)
+
+    def res(h, source, old, pointer=None, journal=None, marker=None):
+        return Resolution(os.path.join(h, DB_NAME), h, source, old, new,
                           pointer, journal, marker)
+
+    journal, marker = _state_of(new)
+    if marker is not None:  # (a journal too: killed between marker and done)
+        src = _expand(str(marker.get("from") or first_old), env)
+        return res(new, "new", src, _pointer(src), journal, marker)
     if journal is not None:
+        src = _expand(str(journal.get("from") or first_old), env)
         if strict:
-            raise _in_progress(new, journal.get("from") or old)
-        return Resolution(os.path.join(old, DB_NAME), old, "old", old, new,
-                          pointer, journal, None)
+            raise _in_progress(new, src)
+        return res(src, "old", src, _pointer(src), journal)
     if os.path.exists(os.path.join(new, DB_NAME)):
-        return Resolution(os.path.join(new, DB_NAME), new, "new", old, new,
-                          pointer, None, None)
-    if pointer is not None and pointer.get("to"):
-        dest = _expand(str(pointer["to"]), env)
-        journal, marker = _state_of(dest)
-        if marker is not None:
-            return Resolution(os.path.join(dest, DB_NAME), dest, "pointer",
-                              old, new, pointer, journal, marker)
-        if strict:
-            raise _in_progress(dest, old)
-        return Resolution(os.path.join(old, DB_NAME), old, "old", old, new,
-                          pointer, journal, None)
-    if os.path.exists(os.path.join(old, DB_NAME)):
-        return Resolution(os.path.join(old, DB_NAME), old, "old", old, new,
-                          pointer, None, None)
-    return Resolution(os.path.join(new, DB_NAME), new, "fresh", old, new,
-                      pointer, None, None)
+        return res(new, "new", first_old)
+    for h in older:
+        j, m = _state_of(h)
+        if j is not None and m is None:
+            # This older home is itself a destination, mid-migration.
+            src = _expand(str(j.get("from") or h), env)
+            if strict:
+                raise _in_progress(h, src)
+            return res(src, "old", src, _pointer(src), j)
+        pointer = _pointer(h)
+        if pointer is not None and pointer.get("to"):
+            hops, stop = follow(h, env)
+            if stop is not None:
+                at, p, dest, j = stop
+                if strict:
+                    raise _in_progress(dest, at)
+                return res(at, "old", at, p, j or read_json(
+                    os.path.join(dest, JOURNAL)))
+            last = hops[-1][2]
+            m = read_json(os.path.join(last, MARKER))
+            if last in older:  # moved to an older default home
+                return res(last, "old", last, _pointer(last), None, m)
+            return res(last, "pointer", h, pointer, None, m)
+        if m is not None or os.path.exists(os.path.join(h, DB_NAME)):
+            return res(h, "old", h, None, None, m)
+    return res(new, "fresh", first_old)
 
 
 def db_path(env=None):
@@ -218,15 +313,22 @@ def pm_home(env=None):
 
 def default_db_paths(env=None):
     """Every database that is the user's real one, whatever ``PM_DB`` and
-    ``PM_HOME`` say: the new and old homes' ``pm.db`` and the database a
-    pointer in the old home names. For the Keychain choice and plugin
-    trust."""
+    ``PM_HOME`` say: each home's ``pm.db`` (``~/.skillpm``,
+    ``~/.servicepm``, ``~/.claude/pm``) and every database a pointer in
+    them names (``pm home migrate --to``). For the Keychain choice, plugin
+    trust and the installed-app guard."""
     env = dict(os.environ if env is None else env)
-    out = [os.path.join(new_home(env), DB_NAME),
-           os.path.join(old_home(env), DB_NAME)]
-    pointer = read_json(os.path.join(old_home(env), POINTER))
-    if pointer and pointer.get("to"):
-        out.append(os.path.join(_expand(str(pointer["to"]), env), DB_NAME))
+    out = [os.path.join(h, DB_NAME) for h in homes(env)]
+    for h in homes(env):
+        try:
+            hops, stop = follow(h, env)
+        except PointerLoop:
+            hops, stop = [], None
+        dests = [d for _, _, d in hops] + ([stop[2]] if stop else [])
+        for d in dests:
+            p = os.path.join(d, DB_NAME)
+            if p not in out:
+                out.append(p)
     return out
 
 
@@ -247,9 +349,20 @@ def is_default_db(path, env=None):
 
 def check_db_file(path):
     """Refuse a database ``pm home migrate`` moved away (or is moving): its
-    folder holds a pointer naming it. Raises :class:`DatabaseMoved` or
-    :class:`MigrationInProgress`; one ``stat`` when there is none."""
+    folder holds a pointer naming it, or is the destination of a migration
+    not finished yet (a journal and no marker). Raises
+    :class:`DatabaseMoved` or :class:`MigrationInProgress`; two ``stat``
+    calls when there is neither."""
     folder = os.path.dirname(os.path.abspath(str(path)))
+    journal_file = os.path.join(folder, JOURNAL)
+    if os.path.exists(journal_file) and not os.path.exists(
+            os.path.join(folder, MARKER)):
+        # The destination of an unfinished migration: a resume copies the
+        # database again over anything written here. Only the migration's
+        # own process opens it (its pid is in the journal).
+        journal = read_json(journal_file) or {}
+        if journal.get("pid") != os.getpid():
+            raise _in_progress(folder, journal.get("from") or "?")
     pointer_file = os.path.join(folder, POINTER)
     if not os.path.exists(pointer_file):
         return
@@ -259,10 +372,19 @@ def check_db_file(path):
         return
     dest = pointer.get("to") or "?"
     if pointer.get("state") == "done":
+        newest = dest
+        try:
+            hops, stop = follow(folder)
+            if hops and stop is None:
+                newest = hops[-1][2]
+        except PointerLoop:
+            pass
         raise DatabaseMoved(
-            "this database (%s) was moved to %s by `pm home migrate`; unset "
-            "PM_DB (pm finds the new home itself) or set it to %s"
-            % (path, dest, os.path.join(dest, DB_NAME)))
+            "this database (%s) was moved to %s by `pm home migrate`%s; "
+            "unset PM_DB (pm finds the current home itself) or set it to %s"
+            % (path, dest, "" if newest == dest else
+               " (and from there to %s)" % newest,
+               os.path.join(newest, DB_NAME)))
     raise _in_progress(dest, folder)
 
 

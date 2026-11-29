@@ -320,7 +320,7 @@ class InstalledContent(InstallCase):
         t = self.box.target("antigravity")
         with open(os.path.join(t, "plugin.json")) as f:
             m = json.load(f)
-        self.assertEqual(m["name"], "servicepm")
+        self.assertEqual(m["name"], "skillpm")
         self.assertTrue(os.path.isfile(os.path.join(t, m["logo"])))
         self.assertTrue(os.path.isfile(os.path.join(t, "skills", "pm",
                                                     "SKILL.md")))

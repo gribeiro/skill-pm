@@ -16,9 +16,9 @@ Keys must be 1..4096 printable ASCII characters with no whitespace
 
 **Choosing a backend.** ``PM_SECRETS=file`` or ``PM_SECRETS=keychain``
 forces one. Otherwise: when the DB is not the user's real one
-(``home.default_db_paths``: ``~/.servicepm/pm.db``, the old
-``~/.claude/pm/pm.db``, or where ``pm home migrate --to`` moved it;
-``PM_DB`` points elsewhere: tests, temp DBs) the
+(``home.default_db_paths``: ``~/.skillpm/pm.db``, the older
+``~/.servicepm/pm.db`` and ``~/.claude/pm/pm.db``, or where ``pm home
+migrate --to`` moved it; ``PM_DB`` points elsewhere: tests, temp DBs) the
 file backend next to that DB is used, so a test never touches the real
 Keychain; else the Keychain on macOS when ``/usr/bin/security`` exists;
 else the file backend.
@@ -366,14 +366,15 @@ def _status(r):
 # ---------------------------------------------------------------- choice
 
 def _default_db():
-    """The ServicePM home's database (``~/.servicepm/pm.db``)."""
+    """The SkillPM home's database (``~/.skillpm/pm.db``)."""
     from pmtool import home
     return os.path.join(home.new_home(), home.DB_NAME)
 
 
 def _is_default_db(path):
-    """The user's real database (``home.default_db_paths``: the ServicePM
-    home's, the old ``~/.claude/pm``'s, or where a migration moved it)."""
+    """The user's real database (``home.default_db_paths``: the SkillPM
+    home's, the older ``~/.servicepm``'s and ``~/.claude/pm``'s, or where
+    a migration moved it)."""
     from pmtool import home
     return home.is_default_db(path)
 

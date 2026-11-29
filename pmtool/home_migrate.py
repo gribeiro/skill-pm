@@ -1,7 +1,8 @@
-"""``pm home migrate``: move pm's data from the old home (``~/.claude/pm``)
-to the ServicePM home (``~/.servicepm``, or ``--to PATH``) without losing
-it and without ever leaving two writable databases (docs/storage.md,
-"Moving to the ServicePM home").
+"""``pm home migrate``: move pm's data from an older home (``~/.servicepm``
+from before the rename, or the oldest, ``~/.claude/pm``) to the SkillPM
+home (``~/.skillpm``, or ``--to PATH``) without losing it and without ever
+leaving two writable databases (docs/storage.md, "Moving to the SkillPM
+home").
 
 The steps, each recorded in a journal (``<dest>/migration.json``) before
 the next one starts, so an interrupted run resumes (``pm home migrate``
@@ -26,17 +27,23 @@ again) or rolls back (``pm home migrate --rollback``):
 5. ``copy_files``: everything else in the old home (squad logs, worker
    and request state, the transcripts archive, plugins and plugin data,
    templates, ``backups/`` unless ``--no-backups``, ``secrets.json`` with
-   its mode). Not copied: the database's own files, ``serve.json``,
-   ``serve.log`` and ``serve-running/`` (the servers', rewritten at their
-   next start), lock files.
+   its mode). Not copied (:data:`NOT_COPIED`): the database's own files,
+   ``serve.json``, ``serve.log`` and ``serve-running/`` (the servers',
+   rewritten at their next start), lock and temp files, and what an
+   earlier migration left in that home (its ``migrated.json`` marker, a
+   journal, ``rolled-back-*`` folders). The installed app's link
+   (``app``) is not copied either: when the destination has none,
+   ``<dest>/app`` is made to point where the old one does, so the same
+   checkout stays the installed app (:mod:`pmtool.install_guard`); a
+   rollback leaves it (pm ignores it in a home without data).
 6. ``rewrite``: in one transaction **on the copy only**, absolute paths
    into the old home stored in the database (:func:`scan_paths`: every
    JSON value and every whole-value path in every text column), then the
-   same in the copied ``.json`` state files and transcript-archive headers;
-   a ``home_migrate`` event.
+   same in the copied ``.json`` state files (top level and in folders)
+   and transcript-archive headers; a ``home_migrate`` event.
 7. ``place_db``: ``pm.db.partial`` renamed to ``pm.db``.
 8. ``freeze``: triggers on every table of the old database that abort any
-   write with "ServicePM moved this database to ...", committed with the
+   write with "SkillPM moved this database to ...", committed with the
    lock released. An older pm (which can't know to follow the pointer),
    or anything with ``PM_DB`` set to the old file, can still read but can
    never write there.
@@ -76,6 +83,8 @@ STEPS = ("lock", "journal", "copy_db", "verify", "copy_files", "rewrite",
 FAULT_ENV = "PM_HOME_MIGRATE_FAULT"
 EVENT = "home_migrate"
 PARTIAL = home.DB_NAME + ".partial"
+# Internal names, kept from the first migration: the oldest home's database
+# is frozen under them, and frozen()/unfreeze() must keep finding them.
 FREEZE_TABLE = "_servicepm_moved"
 FREEZE_PREFIX = "_servicepm_moved_"
 LOCK_TIMEOUT_S = 2.0
@@ -91,6 +100,15 @@ NOT_COPIED = {
     home.POINTER: "the pointer this command writes",
     home.WARN_STAMP: "a warning stamp",
     "secrets.json.lock": "a lock file",
+    home.MARKER: "the marker of the earlier move into this home; this "
+                 "migration writes its own",
+    home.JOURNAL: "an earlier migration's journal",
+    home.MARKER + ".rolled-back": "an earlier rolled-back migration's "
+                                  "marker",
+    PARTIAL: "an earlier migration's unfinished copy",
+    PARTIAL + "-wal": "an earlier migration's unfinished copy",
+    PARTIAL + "-shm": "an earlier migration's unfinished copy",
+    home.APP_LINK: "the installed app's link (see Linked above)",
 }
 
 
@@ -254,8 +272,8 @@ def scan_paths(conn, old, new, apply=False):
 
 
 def freeze_sql(conn, to_db):
-    msg = ("ServicePM moved this database to %s (pm home migrate). Use the "
-           "current pm: run install.sh from your ServicePM checkout"
+    msg = ("SkillPM moved this database to %s (pm home migrate). Use the "
+           "current pm: run install.sh from your SkillPM checkout"
            % to_db).replace("'", "''")
     out = ["CREATE TABLE IF NOT EXISTS %s (to_db TEXT, at TEXT)"
            % FREEZE_TABLE,
@@ -337,6 +355,9 @@ def file_plan(old, include_backups=True):
             continue
         if n in NOT_COPIED:
             skip.append({"name": n, "why": NOT_COPIED[n]})
+        elif n.startswith(home.ROLLED_BACK_PREFIX):
+            skip.append({"name": n, "why": "set aside by an earlier "
+                                           "rollback"})
         elif n.endswith(".lock") and os.path.isfile(p):
             skip.append({"name": n, "why": "a lock file"})
         elif ".tmp" in n and os.path.isfile(p):
@@ -366,10 +387,86 @@ def _copy_entry(src, dst):
 
 
 def _rewrite_files(path, rw):
+    """Rewrite paths in the copied entry ``path``: the ``.json`` files
+    (and transcript headers) in a folder, or a top-level ``.json`` file
+    (never ``secrets.json``, which holds keys and no paths)."""
     from pmtool import project_rename
-    if os.path.isdir(path) and not os.path.islink(path):
+    if os.path.islink(path):
+        return 0
+    if os.path.isdir(path):
         return project_rename.rewrite_files(path, rw)
+    if path.endswith(".json") and os.path.basename(path) != "secrets.json":
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return 0
+        before = rw.n
+        out = rw.value(data)
+        if rw.n != before:
+            home.write_json_atomic(path, out)
+            return 1
     return 0
+
+
+def mentions(old, copy):
+    """``[name]``: the copied ``.json`` state files and transcript
+    archives (by path under the old home) that name a path into ``old``,
+    so the copy rewrites them. Read-only, for the dry run."""
+    needles = [a.encode("utf-8") for a, _ in _spellings(old, old)]
+    out = []
+
+    def check(p, rel):
+        try:
+            with open(p, "rb") as f:
+                head = f.read() if p.endswith(".json") else f.readline()
+        except OSError:
+            return
+        if any(n in head for n in needles):
+            out.append(rel)
+
+    for c in copy:
+        p = os.path.join(old, c["name"])
+        if os.path.islink(p) or c["kind"] == "secrets":
+            continue
+        if os.path.isfile(p) and p.endswith(".json"):
+            check(p, c["name"])
+        elif os.path.isdir(p):
+            for base, _, names in os.walk(p):
+                for n in sorted(names):
+                    if n.endswith(".json") or n.endswith(".jsonl"):
+                        q = os.path.join(base, n)
+                        check(q, os.path.relpath(q, old))
+    return sorted(out)
+
+
+def link_plan(old, dest):
+    """What happens to the installed app's link: ``{"from": the old
+    home's link or None, "target": its text, "action": "make" (dest gets
+    one pointing at the same checkout), "keep" (dest has one) or "none"}``."""
+    src = os.path.join(old, home.APP_LINK)
+    if not os.path.islink(src):
+        # Straight from ~/.claude/pm, which never had one: the link an
+        # older install left in ~/.servicepm, if any.
+        src = next((p for p in (os.path.join(h, home.APP_LINK)
+                                for h in home.older_homes())
+                    if os.path.islink(p)), src)
+    dst = os.path.join(dest, home.APP_LINK)
+    target = os.readlink(src) if os.path.islink(src) else None
+    if os.path.lexists(dst):
+        return {"from": src if target else None, "target": target,
+                "dest": dst, "action": "keep",
+                "dest_target": os.readlink(dst) if os.path.islink(dst)
+                else None}
+    return {"from": src if target else None, "target": target, "dest": dst,
+            "action": "make" if target else "none", "dest_target": None}
+
+
+def _link_app(old, dest):
+    plan = link_plan(old, dest)
+    if plan["action"] == "make":
+        os.symlink(plan["target"], plan["dest"])
+    return plan
 
 
 # ---------------------------------------------------------------- checks
@@ -497,7 +594,8 @@ def _preflight(old, dest, include_backups):
     if not os.path.exists(old_db):
         problems.append("%s has no database: nothing to migrate" % old)
         out.update(copy=[], skip=[], bytes=0, free=None, paths={},
-                   dest_state="empty", db_bytes=0)
+                   dest_state="empty", db_bytes=0, rewrites=[],
+                   link=link_plan(old, dest))
         return out
     ro, rd = os.path.realpath(old), os.path.realpath(_existing_parent(dest))
     rdest = os.path.join(rd, os.path.relpath(dest, _existing_parent(dest)))
@@ -548,7 +646,8 @@ def _preflight(old, dest, include_backups):
                             c["bytes"] for c in copy
                             if c["kind"] == "backup")))
     out.update(copy=copy, skip=skip, bytes=need, free=free,
-               db_bytes=db_bytes)
+               db_bytes=db_bytes, link=link_plan(old, dest),
+               rewrites=mentions(old, copy))
     return out
 
 
@@ -739,6 +838,10 @@ def _migrate(old, dest, include_backups, out):
                 r.write_journal(created=created)
             _copy_entry(os.path.join(r.old, c["name"]),
                         os.path.join(r.dest, c["name"]))
+        link = _link_app(r.old, r.dest)
+        if link["action"] == "make":
+            say("Linked %s -> %s (the installed app, as in the old home)."
+                % (link["dest"], link["target"]))
         r.step("copy_files")
         say("Copied %d entries (%s); left %d behind." % (
             len(copy), _human(sum(c["bytes"] for c in copy)), len(skip)))
@@ -927,19 +1030,79 @@ def _rollback(old, dest, out):
 SOURCE_TEXT = {
     "PM_DB": "PM_DB is set",
     "PM_HOME": "PM_HOME is set",
-    "new": "the ServicePM home holds the database",
-    "pointer": "the old home points here (moved by pm home migrate --to)",
-    "old": "the old home holds the database (not migrated yet)",
+    "new": "the SkillPM home holds the database",
+    "pointer": "an older home points here (moved by pm home migrate --to)",
+    "old": "the SkillPM home holds no data yet, and this older home holds "
+           "the database (not moved yet)",
     "fresh": "no database yet: a fresh install starts here",
 }
 
+# Where install.sh puts each host's link (they point through the app link).
+HOST_LINKS = (
+    (".local", "bin", "pm"),
+    (".claude", "skills", "pm"),
+    (".agents", "skills", "pm"),
+    (".gemini", "config", "plugins", "skillpm"),
+    (".gemini", "config", "plugins", "servicepm"),
+)
+
 
 def _install(env=None):
-    app = os.path.join(home.new_home(env), home.APP_LINK)
+    newest = home.app_link(env)
+    app = newest or os.path.join(home.new_home(env), home.APP_LINK)
     code = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    user = home.user_home(env)
+    old_apps = [os.path.join(h, home.APP_LINK) for h in home.older_homes(env)]
+    legacy = [a for a in old_apps if os.path.islink(a)]
+    via_old = []
+    for parts in HOST_LINKS:
+        p = os.path.join(user, *parts)
+        if not os.path.islink(p):
+            continue
+        text = os.readlink(p)
+        if any(text == a or text.startswith(a + os.sep) for a in old_apps):
+            via_old.append(p)
     return {"app": app,
             "app_target": os.readlink(app) if os.path.islink(app) else None,
+            "old_app_links": [{"link": a, "target": os.readlink(a)}
+                              for a in legacy],
+            "hosts_via_old_app": via_old,
             "running_from": code}
+
+
+def history(start):
+    """``[{from, to, at}]``, oldest first: the moves that brought the data
+    to home ``start``, read from each home's ``migrated.json`` marker."""
+    out, seen, h = [], set(), os.path.abspath(start)
+    while h not in seen:
+        seen.add(h)
+        m = home.read_json(os.path.join(h, home.MARKER))
+        if not m or not m.get("from"):
+            break
+        src = os.path.abspath(str(m["from"]))
+        out.append({"from": src, "to": h, "at": m.get("at")})
+        h = src
+    return list(reversed(out))
+
+
+def _homes_seen(env, res, hist):
+    """``[{path, db, db_bytes, frozen, pointer}]`` for each of the three
+    homes that exists."""
+    out = []
+    for h in home.homes(env):
+        if not os.path.isdir(h):
+            continue
+        dbf = os.path.join(h, home.DB_NAME)
+        p = home.read_json(os.path.join(h, home.POINTER))
+        out.append({"path": h, "db": os.path.exists(dbf),
+                    "db_bytes": os.path.getsize(dbf)
+                    if os.path.exists(dbf) else 0,
+                    "frozen": frozen(dbf),
+                    "pointer": ({"state": p.get("state"), "to": p.get("to")}
+                                if p else None),
+                    "in_use": os.path.abspath(h) == os.path.abspath(
+                        res.home)})
+    return out
 
 
 def status(env=None):
@@ -948,10 +1111,14 @@ def status(env=None):
     res = home.resolve(env, strict=False)
     journal = res.journal
     dest = res.new
-    if res.pointer and res.pointer.get("to"):
+    if journal is not None and journal.get("to"):
+        dest = os.path.abspath(journal["to"])
+    elif res.pointer and res.pointer.get("to") \
+            and res.pointer.get("state") != "done":
         dest = os.path.abspath(res.pointer["to"])
-        if journal is None:
-            journal = home.read_json(os.path.join(dest, home.JOURNAL))
+        journal = home.read_json(os.path.join(dest, home.JOURNAL)) or {
+            "from": res.home, "to": dest, "step": None,
+            "state": "migrating", "started": res.pointer.get("at")}
     if res.source in ("PM_DB", "PM_HOME"):
         state = "override"
     elif journal is not None:
@@ -969,11 +1136,21 @@ def status(env=None):
     risks = home.location_risks(res.home, env)
     if risks:
         warnings.append(home.risk_text(res.home, risks))
-    old_db = os.path.join(res.old, home.DB_NAME)
-    if state == "home" and os.path.exists(old_db) and not frozen(old_db):
-        warnings.append(
-            "the old home %s also holds a database, which pm no longer "
-            "uses (the ServicePM home has its own)" % res.old)
+    hist = history(res.home) if state != "override" else []
+    in_history = {os.path.abspath(x["from"]) for x in hist}
+    seen = _homes_seen(env, res, hist)
+    if state not in ("override", "migrating"):
+        for h in seen:
+            if h["in_use"] or not h["db"] or h["frozen"] \
+                    or os.path.abspath(h["path"]) in in_history \
+                    or (h["pointer"] or {}).get("state") == "done":
+                continue
+            warnings.append(
+                "%s also holds a database (%s) that pm does not use: pm "
+                "uses %s because %s. If your data is in %s, move %s aside "
+                "and run `pm home migrate --dry-run`" % (
+                    h["path"], _human(h["db_bytes"]), res.home,
+                    SOURCE_TEXT[res.source], h["path"], res.home))
     if res.source == "PM_DB":
         try:
             home.check_db_file(res.db)
@@ -995,6 +1172,9 @@ def status(env=None):
                        if journal is not None else None),
            "migrated": ({"from": res.marker.get("from"),
                          "at": res.marker.get("at")}
-                        if res.marker is not None else None),
+                        if res.marker is not None and state != "old"
+                        else None),
+           "history": hist, "homes": seen,
+           "rollback_available": state == "migrated",
            "warnings": warnings, "install": _install(env)}
     return out

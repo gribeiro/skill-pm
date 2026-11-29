@@ -1,4 +1,4 @@
-"""The ServicePM home (pmtool.home, pmtool.home_migrate, pm home): the
+"""The SkillPM home (pmtool.home, pmtool.home_migrate, pm home): the
 resolution order, never two databases (concurrent processes, a frozen old
 database, a pointer), the migration's copy, checks and path rewrites, and
 an interrupted migration killed after every step, then resumed or rolled
@@ -123,7 +123,7 @@ class HomeCase(unittest.TestCase):
         self.user = os.path.join(self.tmp, "user")
         os.makedirs(self.user)
         self.old = os.path.join(self.user, ".claude", "pm")
-        self.new = os.path.join(self.user, ".servicepm")
+        self.new = os.path.join(self.user, ".skillpm")
         self.env = clean_env(self.user)
 
     def pm(self, *argv, rc=0, env=None):
@@ -251,7 +251,7 @@ class StatusTest(HomeCase):
         self.seed_old()
         out = self.pm("home", "status").stdout
         self.assertIn("Data: ~/.claude/pm", out)
-        self.assertIn("Migration available", out)
+        self.assertIn("Next: stop `pm serve`", out)
         s = json.loads(self.pm("home", "status", "--json").stdout)
         self.assertEqual((s["state"], s["migration_available"]),
                          ("old", True))
@@ -260,7 +260,7 @@ class StatusTest(HomeCase):
         self.assertEqual((s["state"], s["source"], s["db"]),
                          ("migrated", "new", os.path.join(self.new, "pm.db")))
         self.assertFalse(s["migration_available"])
-        self.assertIn("migrated to the ServicePM home",
+        self.assertIn("the SkillPM home; moved here",
                       self.pm("home", "status").stdout)
 
 
@@ -271,7 +271,7 @@ class MigrateTest(HomeCase):
         p = self.pm("home", "migrate", "--dry-run")
         self.assertIn("Every check passed", p.stdout)
         self.assertIn("events.data", p.stdout)
-        self.assertIn("leave: serve.json", p.stdout)
+        self.assertIn("  serve.json      the board server", p.stdout)
         self.assertEqual(tree(self.user), before)
         self.assertFalse(os.path.exists(self.new))
 
@@ -282,7 +282,7 @@ class MigrateTest(HomeCase):
         before_tree = tree(self.old)
         mode = os.stat(os.path.join(self.old, "secrets.json")).st_mode
         p = self.pm("home", "migrate")
-        self.assertIn("Done: pm now uses ~/.servicepm/pm.db", p.stdout)
+        self.assertIn("Done: pm now uses ~/.skillpm/pm.db", p.stdout)
         self.assertNotIn("sk-test", p.stdout + p.stderr)
         # The old home: every file as it was, plus the pointer; same rows.
         after = tree(self.old)
@@ -342,7 +342,7 @@ class MigrateTest(HomeCase):
         with self.assertRaises(sqlite3.DatabaseError) as cm:
             c.execute("UPDATE tasks SET title = 'x'")
         c.close()
-        self.assertIn("ServicePM moved this database to %s" % new_db,
+        self.assertIn("SkillPM moved this database to %s" % new_db,
                       str(cm.exception))
         p = self.pm("-p", "demo", "status", rc=2,
                     env=dict(self.env, PM_DB=old_db))
@@ -385,7 +385,7 @@ class MigrateTest(HomeCase):
         p = self.pm("home", "migrate", rc=2,
                     env=dict(self.env, PM_DB=os.path.join(self.tmp, "x.db")))
         self.assertIn("PM_DB is set", p.stderr)
-        before[".servicepm/notes.txt"] = b"mine\n"
+        before[".skillpm/notes.txt"] = b"mine\n"
         self.assertEqual(tree(self.user), before)
         self.assertFalse(os.path.exists(os.path.join(self.old,
                                                      home.POINTER)))

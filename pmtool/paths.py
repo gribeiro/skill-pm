@@ -3,8 +3,9 @@
 One rule, used by the board server (``serve.json``, ``serve.log``), squads
 and workers (``squads/``, ``workers/``) and the plugin kernel (``plugins/``,
 ``plugin-data/``): :func:`pmtool.home.pm_home` (``$PM_HOME`` if set, else
-the folder of ``$PM_DB`` if set, else the ServicePM home: ``~/.servicepm``,
-or ``~/.claude/pm`` until ``pm home migrate`` has moved it). Standard
+the folder of ``$PM_DB`` if set, else the SkillPM home: ``~/.skillpm``,
+or the older ``~/.servicepm`` or ``~/.claude/pm`` until ``pm home migrate``
+has moved it). Standard
 library only.
 """
 
