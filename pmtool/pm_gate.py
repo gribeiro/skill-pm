@@ -86,6 +86,9 @@ ANALYST_READS = OWNER_READS + (  # tests/test_insights_store.py names them
     "pmtool.insights_cli.cmd_insights",         # pm insights (findings)
     "pmtool.stats_cli.cmd_stats",               # pm stats
     "pmtool.triage_cli.cmd_list",               # pm triage list
+    # pm insights answer: the session pm started for a question answers it
+    # (insights-dialogue; the command checks the question is its own).
+    "pmtool.insights_ask_cmd.cmd_answer",
 )
 
 # Commands that never touch the database for the heartbeat: `pm home`
@@ -277,8 +280,9 @@ def _analyst(args, rule):
                   "insights: it may read the project (pm insights, pm "
                   "stats, pm task list|show, pm sprint list|show, pm kb "
                   "search|show, pm triage list) and use pm insights add, "
-                  "say and done. It never files, changes or approves "
-                  "anything")
+                  "say and done (and pm insights answer, for a question "
+                  "it was started to answer). It never files, changes or "
+                  "approves anything")
 
 
 def _delegate(args, rule, command, actor):

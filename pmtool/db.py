@@ -739,6 +739,46 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_insight_reactions_insight
         ON insight_reactions(insight, id);
     """,
+    # v19: questions about an insight (insights-dialogue;
+    # docs/insights-store.md, section 14). One row per question the user
+    # asked and the analyst's checked answer to it (receipts as JSON), or
+    # why it has none. Goes with its insight (ON DELETE CASCADE) and its
+    # project. Additive only and idempotent: one new table, no existing
+    # table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS insight_questions (
+        id INTEGER PRIMARY KEY,
+        insight INTEGER NOT NULL REFERENCES insights(id) ON DELETE CASCADE,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        run INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        author TEXT NOT NULL CHECK (author IN ('you')),
+        state TEXT NOT NULL DEFAULT 'running' CHECK (state IN
+            ('running','answered','failed')),
+        answer TEXT NOT NULL DEFAULT '',
+        receipts TEXT NOT NULL DEFAULT '[]',
+        failure TEXT CHECK (failure IS NULL OR failure IN
+            ('stopped','refused')),
+        reason TEXT,
+        problems TEXT NOT NULL DEFAULT '[]',
+        refusals INTEGER NOT NULL DEFAULT 0,
+        spent INTEGER NOT NULL DEFAULT 1,
+        session TEXT,
+        resumed INTEGER NOT NULL DEFAULT 0,
+        commit_sha TEXT,
+        cost_usd REAL,
+        turns INTEGER,
+        asked TEXT NOT NULL,
+        ended TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_insight_questions_insight
+        ON insight_questions(insight, id);
+    CREATE INDEX IF NOT EXISTS idx_insight_questions_key
+        ON insight_questions(project, key, id);
+    CREATE INDEX IF NOT EXISTS idx_insight_questions_state
+        ON insight_questions(project, state);
+    """,
 ]
 
 

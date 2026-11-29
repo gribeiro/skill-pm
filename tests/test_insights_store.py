@@ -564,7 +564,9 @@ class WhoMayDoWhat(Base):
                 self.assertIn("analyst run", err)
         parser = cli.build_parser([], plugins=True)
         extra = {pm_gate.handler_name(parser.parse_args(a).func)
-                 for a in (["insights"], ["stats"], ["triage", "list"])}
+                 for a in (["insights"], ["stats"], ["triage", "list"],
+                           # insights-dialogue: a question's answer
+                           ["insights", "answer", "--data", "{}"])}
         self.assertEqual(set(pm_gate.ANALYST_READS),
                          set(pm_gate.OWNER_READS) | extra)
         for a in (["insights", "show"], ["insights", "add", "--data", "{}"],

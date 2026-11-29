@@ -24,7 +24,7 @@ The six tasks that build on this code against this page:
 | `insights-reactions` | the reaction commands and routes on `add_reaction`, the `analyst-corrections` page, filing with `--insight-run ID --insight KEY` (10.2; built: section 12) |
 | `insights-analyst-run` | `pm insights write`, `POST /api/insights/<project>/run`, the launcher on `start_run` / `update_run` / `fail_run`, the prompt, the sprint-close start (10.3) |
 | `insights-page-2` | the board page on `GET /api/insights/<project>/current` (10.4) |
-| `insights-dialogue` | `POST /api/insights/<project>/<insight>/ask` (10.5) |
+| `insights-dialogue` | `POST /api/insights/<project>/<insight>/ask` (10.5; built: section 14) |
 | `insights-uncapped` | `pm insights --all` (no store change) |
 
 ## 1. Decisions
@@ -431,16 +431,13 @@ request.
 
 ### 10.5 insights-dialogue
 
-Resume `run.session` with the insight (`get_insight`) and its receipts in
-scope. Questions and answers need a place to live: a table
-(`insight_messages`) in its own migration, or `insight_reactions` rows of a
-new kind, which needs a migration too (the kinds are a `CHECK`). Not
-decided here.
+Built: section 14 (a table, `insight_questions`, migration v19).
 
 ## 11. Not done here
 
 - The run launcher, `pm insights write`, `POST .../run`, the page, the
-  dialogue: the tasks above. (The reactions are section 12.)
+  dialogue: the tasks above. (The reactions are section 12, the run 13,
+  the dialogue 14.)
 - "Getting worse since {date}": not a field (decision 10).
 - A run's log path ("Open the log"): the launcher's state file names it.
 
@@ -738,3 +735,181 @@ write starts them)` (a 409, a refusal), or `warning: insights were not
 written: the analyst stopped before it finished: {reason} (pm insights
 write tries again)` (it failed at once). JSON: `retro.insights` is
 `{run}`, `{error}` or `{off}`.
+
+## 14. Questions about an insight (insights-dialogue)
+
+Code: `pmtool/insights_ask.py` (the store: questions, the answer's check,
+the read shape), `pmtool/insights_ask_run.py` (the session that answers,
+which session, settling), `pmtool/insights_ask_cmd.py` (`pm insights
+ask|answer`, mounted by `insights_store_cmd.add_to`),
+`pmtool/routes/insights_ask.py`, the prompt
+`pmtool/templates/insights_ask_prompt.md`, the page
+`pmtool/static/insights-ask.js` and `css/546-insights-ask.css`, the feed
+`pmtool/static/insights-ask-feed.js`. Tests: `tests/test_insights_ask.py`
+(with the fake analyst), `tests/test_insights_ask_page.py` (Chrome).
+
+### 14.1 Decisions
+
+1. **A table, not events** (migration v19, `insight_questions`, additive
+   and idempotent). A question has a state (running, answered, failed), a
+   cap counted per insight, a running one to find on every read, a
+   session to resume and a cost: as rows these are one indexed query each;
+   from events every read would fold the whole `insight_question` history.
+   The events stay the feed and the audit trail. Registered in
+   `project_rename.TABLES`, `secret_columns.COLUMNS` and
+   `text_mask.WRITERS`. **Back up the real database before merging**:
+   `pm` migrates it on first use.
+2. **The thread stays with the insight it was asked about; a later run's
+   insight with the same key shows it as history, and starts its own.**
+   An answer's figures were checked against that insight's receipts at
+   that time; a later run rewrote the conclusion from newer records, so
+   the old answer may no longer hold for the new text, and carrying it
+   over as live would show an unchecked answer under a checked insight.
+   But the questions are what the user doubted, so they are not lost: the
+   later insight's read shape has `earlier` (the same key's questions,
+   newest first, answers as plain text), the page shows them folded as
+   "Asked about this conclusion before (N)", and the next run's prompt
+   lists the previous insights' questions and answers. The five questions
+   are per insight, so a new run's insight starts with five.
+3. **One question at a time per insight: a second is refused** (409, "The
+   analyst is still answering your last question about this insight; ask
+   the next one when its answer shows."), not queued. A follow-up usually
+   depends on the answer, and a queued one would be answered before the
+   user read the first. Questions about different insights run side by
+   side (each has its own session: one never resumes a session another
+   running question uses), and so do a question and an analyst run (the
+   question is about a finished run's insight; if the new run finishes,
+   the answer stays with its insight and shows under the new one's
+   `earlier`).
+4. **Five per insight** (`MAX_QUESTIONS`). A question that failed before
+   the analyst read anything (claude missing, a start error, a start-up
+   death, never ran: `spent` 0) doesn't count; one that was answered,
+   refused or died later does, because it cost a session. The sixth:
+   400 "You have asked the 5 questions an insight allows. To dig further,
+   file a task from it or ask the PM." (`insights_ask.CAP`, field `text`;
+   exit 2 in the CLI); the page shows that sentence in place of the field.
+5. **Which session answers** (`insights_ask_run.plan`): the thread's last
+   session, resumed (it holds this insight and its thread, and it is
+   small); else the run's own session, resumed, only while it is warm
+   (the run, or the last question that used it, ended under `WARM_S` = 5
+   minutes ago); else a new session given, in one fence nothing inside can
+   close, the insight (headline, facts, why, change, trend), its receipts,
+   the thread so far, the earlier questions on its key, the corrections
+   page and dismissed keys (`insights_reactions.memory_text`) and the
+   question. A session is resumable only when its log shows it started
+   and its working directory exists; a resume that dies before its first
+   event (the session is gone) starts once more as a new session.
+   *Why not always resume the run:* a run's transcript is long (it read
+   400,000 characters of reference data, then the QA reports and code).
+   Resumed after the prompt cache has expired, its whole history is
+   written to the cache again: at Opus 5.5's prices ($4 per million input
+   tokens, cache writes at 1.25 times that) a 150,000-token transcript
+   costs about $0.75 before the first word, half the first real run's
+   $1.77. While warm, the same history is a cache read ($0.20 per million
+   tokens: about $0.03), the cheapest way to answer.
+6. **Caps: 12 turns and $0.50** (`insights.ask_max_turns`,
+   `insights.ask_budget_usd`, project prefs like the run's). A new
+   session's prompt is the insight, its receipts and the thread: about
+   10,000 to 20,000 tokens. Answering takes a few turns (read the
+   receipts' files, perhaps a `pm kb show`, send, perhaps send once more
+   after a refusal): about $0.10 to $0.30 at Opus 5.5's prices, $0.05 to
+   $0.15 resumed warm. $0.50 leaves room for a refusal and a few reads and
+   stops a question from costing a third of a run; 12 turns is the same
+   margin (a run gets 40). These are estimates from prices and the run's
+   size; the first real questions' `cost_usd` and `turns` (stored on each
+   question) will say whether to lower them.
+7. **Only the user asks; the PM reads.** `pm insights ask` and the route
+   are the user's (`insights_ask.ALLOWED`); the PM, workers, leads and the
+   analyst are refused with a plain sentence. `pm insights answer` is the
+   analyst's, and only the session pm started for that question
+   (`PM_INSIGHTS_QUESTION` names it, `PM_INSIGHTS` its insight's run); its
+   other rights are the run's (pm_gate: `ANALYST_READS`, now with
+   `insights_ask_cmd.cmd_answer`). It can't add insights (the run is
+   done), react, ask, file or change anything.
+8. **"This is wrong" from the thread** is one click, prefilled with the
+   user's own question: "Mark it wrong, from my question" (under the last
+   answer or failure) opens the insight's This is wrong form with the
+   last question as the reason, editable, nothing saved until Mark as
+   wrong. The question is usually the doubt itself, in the user's words,
+   which is what the corrections page keeps; the analyst's answer is not
+   copied into it (the page is the user's words only).
+
+### 14.2 The read shape (added to every insight of 3.3)
+
+```json
+{"thread": [{"id": 7, "text": "Which wait matters most?", "by": "you",
+             "asked": "2026-11-29T08:02:00Z", "state": "answered",
+             "answer": {"text": "Mostly the {{median of 17 minutes|e3}} ...",
+                        "receipts": [{"id": "n1", "type": "doc", "kind": "Doc", ...}],
+                        "at": "2026-11-29T08:03:10Z"},
+             "failure": null, "cost_usd": 0.12, "turns": 4}],
+ "ask": {"max": 5, "used": 1, "left": 4, "running": null},
+ "earlier": [{"question": 3, "insight": 9, "run": 1, "asked": "...",
+              "text": "...", "state": "answered", "answer": "plain text"}]}
+```
+
+- `state`: `running`, `answered` or `failed`. `answer.receipts` are only
+  the new receipts the answer brought; its text may also cite the
+  insight's receipts by their ids (the page opens those in the insight's
+  evidence).
+- `failure`: `{kind: "stopped", reason, problems: []}` ("The analyst
+  stopped before it answered: {reason}.") or `{kind: "refused", reason:
+  insights_ask.REFUSED, problems: [the check's last reasons]}`.
+- `ask.running`: the id of the question being answered, or null.
+- The page re-renders an insight when any of this changes (its card's
+  signature is the whole insight), and while a question runs it reads
+  `GET .../current` every 4 seconds, which settles a dead session.
+
+### 14.3 The answer and its check
+
+`pm insights answer --data '{"text": "...", "receipts": [...]}'`:
+`text` 1 to 2,000 characters; `receipts` 0 to 10 new ones in the shape of
+3.2, with ids the insight doesn't use. Every cited id must be the
+insight's or a new one. Then `insights_ask.verify` runs
+`insights_check.check` on an insight-shaped view of the answer
+(`checked_shape`): the answer as `facts`, the insight's receipts it cites
+(and those they refer to through `uses`, `@id` in a derive or a chart),
+with only the derives of figures it cites, its new receipts, and the
+insight's chart only when the answer claims a change over time. Files are
+read at the commit the checkout's HEAD was at when the question was asked
+(`commit` on the question), so a reused receipt whose file changed since
+the run must be given again as a new receipt. A refusal goes back to the
+analyst with every problem ("the figure 113 in the answer has no
+receipt"); the second fails the question (`failure: refused`), and the
+answer is not stored.
+
+### 14.4 How a question ends, and its reasons
+
+| Case | `reason` (after "The analyst stopped before it answered: ") | counts |
+|---|---|---|
+| no `claude` on PATH | `the claude command wasn't found on the board server's PATH (set PM_CLAUDE_BIN)` | no |
+| the spawn raised | `it could not be started: {error}` | no |
+| no process recorded 60 s later | `it was started but its process never ran (the pm that started it stopped first)` | no |
+| died before its first event (a new session) | `it stopped as it started, before reading anything: {exit and stderr}` | no |
+| crashed after starting | `it stopped with an error: exit status 3: {last stderr line}` | yes |
+| the turn cap | `it reached its limit of 12 turns` | yes |
+| the cost cap | `it reached its budget of $0.5` | yes |
+| ended without `pm insights answer` | `it ended without sending an answer (pm insights answer)` | yes |
+| vanished (killed, a restart) | `its process ended without answering (it may have been stopped, or the computer restarted)` | yes |
+| refused twice by the check | (`failure: refused`) `The analyst could not support its answer with the project's records: pm's check refused it twice, so it is not shown.` | yes |
+
+Settled by the next reader (`insights_ask_run.reconcile`: every `GET
+/api/insights/<project>/...`, `pm insights show|runs`, the next
+question), under the state file's lock; it also records the session's
+`cost_usd` and `turns`. Under each failure the page offers **Ask again**
+(the same text, a new question). State and transcripts:
+`<state>/insights/<project>-ask.json`, `<project>-q<id>-*.jsonl`.
+
+### 14.5 Commands, route, events
+
+| | |
+|---|---|
+| `pm insights ask INSIGHT TEXT\|- [--wait S]` | you: ask; prints the question (and with `--wait` its answer) and how many are left; JSON `{question, insight}` |
+| `pm insights answer --data JSON\|--file F` | the question's analyst session only |
+| `POST /api/insights/<project>/<insight>/ask` `{text}` | 202 `{question, insight}`; 400 empty, the sixth, a folded insight, the assistant off, unknown fields; 403 refused; 404 unknown project or insight; 409 one is running about this insight |
+| `pm insights show` | each insight's questions and answers, for the PM |
+
+Event `insight_question` (`board: false`): `{action: ask|session|refused|
+answered|failed, question, insight, run, key, state, ...}`; feed rows for
+`ask` ("You asked the analyst about the insight “…”: …"), `answered`,
+`failed`. The page reloads on it, as on every `insight_*` event.

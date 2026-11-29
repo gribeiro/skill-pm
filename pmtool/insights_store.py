@@ -870,7 +870,7 @@ def _followup(conn, project, kind, ref, action=None):
     return out
 
 
-def _insight(conn, row, reactions, history, changed=None):
+def _insight(conn, row, reactions, history, changed=None, talk=None):
     d = dict(row)
     receipts = load_json(d["receipts"], [])
     actions = load_json(d["actions"], [])
@@ -887,7 +887,23 @@ def _insight(conn, row, reactions, history, changed=None):
         "acted": [dict(a, followup=_followup(
             conn, d["project"], (by_index.get(a["action"]) or {}).get("kind"),
             a["ref"], by_index.get(a["action"]))) for a in acted],
-        "reactions": rs, "history": history, "changed": changed}
+        "reactions": rs, "history": history, "changed": changed,
+        # The questions asked about it and the analyst's checked answers
+        # (pmtool.insights_ask, insights-dialogue; docs/insights-store.md,
+        # section 14): thread, ask {max, used, left, running}, earlier.
+        "thread": (talk or {}).get("thread", []),
+        "ask": (talk or {}).get("ask"),
+        "earlier": (talk or {}).get("earlier", [])}
+
+
+def _talk(conn, project, rows):
+    import sqlite3
+    from pmtool import insights_ask
+    try:
+        return insights_ask.read_shape(conn, project, rows)
+    except sqlite3.OperationalError:
+        # A database older than v19 (no insight_questions): no thread.
+        return {r["id"]: None for r in rows}
 
 
 def _changed_of(conn, project, ids):
@@ -952,8 +968,9 @@ def _insights_of(conn, project, run):
     rx = _reactions_of(conn, [r["id"] for r in rows])
     hist = _occurrences(conn, project, [r["key"] for r in rows], before=run)
     ch = _changed_of(conn, project, [r["id"] for r in rows])
-    return [_insight(conn, r, rx[r["id"]], hist[r["key"]], ch.get(r["id"]))
-            for r in rows]
+    talk = _talk(conn, project, rows)
+    return [_insight(conn, r, rx[r["id"]], hist[r["key"]], ch.get(r["id"]),
+                     talk[r["id"]]) for r in rows]
 
 
 def get_insight(conn, project, iid):
@@ -966,7 +983,7 @@ def get_insight(conn, project, iid):
     hist = _occurrences(conn, project, [row["key"]], before=row["run"])
     return _insight(conn, row, _reactions_of(conn, [iid])[iid],
                     hist[row["key"]], _changed_of(conn, project, [iid]).get(
-                        iid))
+                        iid), _talk(conn, project, [row])[iid])
 
 
 def _counts(items):
