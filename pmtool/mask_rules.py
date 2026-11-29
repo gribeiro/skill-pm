@@ -1024,6 +1024,8 @@ _STD_B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 _HEXISH = re.compile(r"[0-9a-fA-F_\-]+")
 _HEX_TAIL = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32,}\Z")
 _EXT = re.compile(r"\.[a-z]{1,4}\Z")
+_DIGIT_RUN = re.compile(r"[0-9]+")
+_JOINERS = re.compile(r"[_.+~]")
 # What comes just before encoded data or a hash: a data URI, an SRI or
 # go.sum hash, a digest
 KEEP_BEFORE = re.compile(r"(?i)(?:base64,|sha(?:1|224|256|384|512)[-:=]|"
@@ -1148,7 +1150,12 @@ def generated(tok):
     if _STD_B64.fullmatch(core) and ("+" in core or "/" in core):
         return False
     letters, bad = _noise(core)
-    if bad < STANDING_NOISE or bad < letters * STANDING_SHARE:
+    # one case broken by digits in four places or more (ASHYHR52C5QBTTU3...)
+    # is how generators write base32 and hex-like ids, not how names are
+    broken = not (low and up) and not _JOINERS.search(core) and \
+        len(_DIGIT_RUN.findall(core)) >= 4
+    if not broken and (bad < STANDING_NOISE or
+                       bad < letters * STANDING_SHARE):
         return False
     return not (placeholder(core) or _sequence(core) or is_path(core) or
                 _DOTTED.fullmatch(core) or _CONST.fullmatch(core) or
