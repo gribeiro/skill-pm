@@ -1,7 +1,7 @@
 """The board's Settings page: POST /api/projects/<name> (pm project set from
 the board), the /settings page routes, the Test route's ``model_ids``, the
-page's modules and, in headless Chrome when it is installed, that an API key
-typed in Settings > Models reaches nothing but its one PUT."""
+page's modules and, in headless Chrome (PM_BROWSER_TESTS=1), that an API
+key typed in Settings > Models reaches nothing but its one PUT."""
 import contextlib
 import importlib.util
 import json
@@ -203,7 +203,18 @@ class _CDP(SHOTS.CDP):
                 self.events.append(msg)
 
 
-@unittest.skipUnless(CHROME, "Chrome not installed")
+# Like every Chrome class, only with PM_BROWSER_TESTS=1: it was the one
+# Chrome start in the default check, so every parallel check.sh on a shared
+# machine launched a Chrome under load ("Chrome did not open its DevTools
+# port in 20s"), and the browser sweep, which finds Chrome classes by that
+# flag, never ran it. The default check keeps the static guard
+# (TestModules.test_key_field_is_write_only).
+BROWSER = os.environ.get("PM_BROWSER_TESTS") == "1"
+
+
+@unittest.skipUnless(BROWSER and CHROME,
+                     "set PM_BROWSER_TESTS=1 (and install Chrome) to run "
+                     "Chrome checks")
 class TestKeyStaysSecretInBrowser(unittest.TestCase):
     def setUp(self):
         stack = contextlib.ExitStack()
