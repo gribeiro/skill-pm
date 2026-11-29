@@ -228,6 +228,26 @@ COLUMNS = {
         "ref": (IDENT, "a task or kb slug, a roadmap item id or a setting "
                        "name (insights_store._clean_ref)"),
         "author": (OPAQUE, "enum (you, pm)"), "at": _TS},
+    "insight_questions": {
+        "id": _ID, "insight": _ID, "project": _PROJECT, "run": _ID,
+        "key": (IDENT, "the insight's key (insights_store.clean_insight)"),
+        "text": (TEXT, "insights_ask.add_question (writer)"),
+        "author": (OPAQUE, "enum (you)"),
+        "state": (OPAQUE, "enum (insights_ask.STATES)"),
+        "answer": (TEXT, "insights_ask.store_answer (always)"),
+        "receipts": (TEXT, "insights_ask.store_answer (always; JSON by "
+                           "value)"),
+        "failure": (OPAQUE, "enum (stopped, refused)"),
+        "reason": (TEXT, "insights_ask.fail_question (always)"),
+        "problems": (TEXT, "insights_ask.fail_question (always; JSON by "
+                           "value)"),
+        "refusals": (OPAQUE, "number"), "spent": (OPAQUE, "number"),
+        "session": (IDENT, "insights_ask.set_session (check_session_id)"),
+        "resumed": (OPAQUE, "number"),
+        "commit_sha": (OPAQUE, "7-40 hex characters (insights_run."
+                               "head_commit)"),
+        "cost_usd": (OPAQUE, "number"), "turns": (OPAQUE, "number"),
+        "asked": _TS, "ended": _TS},
     "roadmap_items": {
         "id": _ID, "project": _PROJECT, "position": (OPAQUE, "number"),
         "title": (TEXT, "roadmap.add_item, update_item (writer)"),

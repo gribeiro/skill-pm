@@ -201,6 +201,16 @@ WRITERS = {
     "pmtool.insights_reactions.react": "reason, also in the "
                                        "analyst-corrections page (writer; "
                                        "an agent's always)",
+    "pmtool.insights_ask.add_question": "text (writer: the user's question "
+                                        "as typed)",
+    "pmtool.insights_ask.set_session": "no free text (a session id, "
+                                       "refused when secret-like)",
+    "pmtool.insights_ask.record": "no free text (numbers)",
+    "pmtool.insights_ask.fail_question": "reason, problems (always)",
+    "pmtool.insights_ask.refuse_answer": "events only (the check's "
+                                         "reasons); fail_question",
+    "pmtool.insights_ask.store_answer": "answer, receipts (always: the "
+                                        "analyst's; JSON by value)",
     "pmtool.insights_reactions.record_task": "no free text (writer: the "
                                              "acted reaction has none)",
     "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "

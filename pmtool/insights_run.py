@@ -358,6 +358,16 @@ def _previous_text(conn, project):
             out.append("   trend: " + json.dumps(i["trend"],
                                                  ensure_ascii=False,
                                                  sort_keys=True))
+        # What the user asked about it (insights-dialogue): their doubts
+        # are evidence of what the conclusion left unclear.
+        for q in i.get("thread") or []:
+            out.append("   the user asked: " + " ".join(q["text"].split()))
+            if q["answer"]:
+                out.append("   you answered: " + plain(q["answer"]["text"]))
+            elif q["failure"]:
+                out.append("   (no answer shown: %s)" % (
+                    "the check refused it twice" if q["failure"]["kind"] ==
+                    "refused" else q["failure"]["reason"]))
     return out
 
 
@@ -462,7 +472,8 @@ def _env(db_path, run_id):
     env = assistant.env_for(db_path)
     # Only the analyst's marker: never another run's.
     for k in ("PM_REQUEST", "PM_WORKER_TASK", "PM_WORKER_RUN", "PM_SQUAD",
-              "PM_REQUEST_ID", "PM_ROADMAP", st.ENV):
+              "PM_REQUEST_ID", "PM_ROADMAP", st.ENV,
+              "PM_INSIGHTS_QUESTION"):
         env.pop(k, None)
     env[st.ENV] = str(run_id)
     return env
