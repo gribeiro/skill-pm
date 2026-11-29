@@ -112,9 +112,8 @@ def plan(items, sprints):
 def check(conn, project):
     """The invariant, as a list of plain problems ([] when it holds):
     the planned goals' sprints run in the goals' order, every sprint that
-    started runs before every planned one, positions are distinct, and a
-    planned sprint with no goal kept its slot is :func:`plan`'s job (a
-    stored order :func:`plan` would change is a problem too)."""
+    started runs before every planned one, positions are distinct, and the
+    stored orders are :func:`plan`'s (nothing it would still change)."""
     items, sprints = _snapshot(conn, project)
     by_name = {s["name"]: s for s in sprints}
     idx = {s["name"]: i for i, s in enumerate(sprints)}
