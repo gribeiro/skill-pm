@@ -396,7 +396,8 @@ class TestSameHeaderStatic(unittest.TestCase):
         self.assertIn("function asBoard() {", js)
         self.assertIn('show($("squad-wrap"), state.project !== ALL && (hasSquads() || state.squad !== ALL));', js)
         self.assertIn("if (rowWatch) rowWatch.takeRecords();", js)
-        self.assertIn("fit(b, asIs.floor, asIs.allowed);", js)
+        self.assertIn("fit(b, asIs.floor, asIs.allowed, false);", js)
+        self.assertIn("fit(b, 0, null, true);", js)   # as the Board: no link is current
         # The squad picker is filled off the Board too, as wide as there.
         self.assertIn('wrap.hidden = !(board && state.view === "board");', read("squads.js"))
 

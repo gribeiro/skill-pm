@@ -188,9 +188,8 @@ export function fitNav() {
   // As the Board: the steps and the links it shows. Then the view's own
   // row from there: at least those steps and at most those links (the
   // current page's always), more steps only where the view's own row
-  // needs them. The
-  // Board's answer is kept while the row's words, the width, the view and
-  // the look are the same (a poll's re-render, the live dot's tick).
+  // needs them. The Board's answer is kept while the row's words, the
+  // width, the view and the look are the same (a poll, the live dot).
   var sig = JSON.stringify([screenWidth(), b.textContent, b.querySelectorAll("[hidden], .has-new").length,
                             document.documentElement.className,
                             document.documentElement.getAttribute("data-simple"),
