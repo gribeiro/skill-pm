@@ -438,13 +438,24 @@ _BLOCK = r"(?:[|>][+\-]?[1-9]?[+\-]?[ \t]*\r?\n[ \t]+)?"
 # set to v
 _PROSE = (r"[ \t]+(?:(?:is|was|has[ \t]+been|will[ \t]+be)[ \t]+"
           r"(?:set|changed|reset)[ \t]+to|is|was|will[ \t]+be)[ \t]*:?[ \t]+")
+# Separators as a class, not a list: two to four marks holding '=' or ':'
+# (?=, +=, ||=, ??=, ::, ==>, :=), R's <- and <<-, or one mark outside
+# ASCII (≔, ↦); not a table's '|' alone, & ; , . $ % @ # * or brackets,
+# which start an entity, a template or a tag, or end a sentence
+_SEP_MARKS = r"[\u2190-\u2bff]"
+_SEP_MARKS2 = (r"(?:<<?-|(?=[=:?|+\-~!^/>]{2,4}(?![=:?|+\-~!^/>]))"
+               r"[?|+\-~!^/]{0,3}[=:][=:?|+\-~!^/>]{0,3})")
 # (``sep``: what separates name and value, for the ``=>`` case in
 # :meth:`Values.span`)
 ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?|_{1,2})?" + _NAME +
-                    _NAME_QUOTE + r"\]?(?P<sep>[ \t]*(?::=|=>|->|=|"
+                    _NAME_QUOTE + r"\]?(?P<sep>[ \t]*" + _SEP_MARKS2 +
+                    r"[ \t]*(?=\S)|[ \t]*(?::=|=>|->|=|"
                     r":[ \t]*" + _TAGS + _BLOCK + r")[ \t]*" +
                     r"|[ \t]*,[ \t]*" + _QUOTED_AHEAD +
-                    r"|[ \t]+" + _QUOTED_AHEAD + r"|" + _PROSE + r")" +
+                    r"|[ \t]+" + _QUOTED_AHEAD + r"|" + _PROSE +
+                    # any other separator: a run of up to four marks
+                    # (R's <-, ?=, ||=, ??=, ≔, ::, | in a table)
+                    r"|[ \t]*" + _SEP_MARKS + r"[ \t]*(?=\S))" +
                     _ANY_VALUE)
 # Dockerfile's legacy ENV NAME value (a blank, not '=')
 ENV_SPACE = re.compile(r"(?<![A-Za-z0-9_.\-])ENV[ \t]+(?i:" + _NAME +
@@ -896,10 +907,14 @@ class Values:
         judged = [head]
         # 'name=>value' with no blank: the '>' may be the value's own
         # (DB_PASSWORD=>>!9Mn...)
+        # 'name=>value', 'name=>>!v' with no blank: the marks after the
+        # first '=' or ':' may be the value's own (DB_PASSWORD=>>!9Mn...)
         sep = gd.get("sep")
-        if sep and sep.endswith("=>") and not gd.get("q") and \
-                t[s - 1:s] == ">":
-            judged.append(t[s - 1:min(raw, s + VALUE_JUDGED)])
+        if sep and sep[-1:] not in " \t":
+            k = min((sep.find(c) for c in "=:" if c in sep), default=-1)
+            if 0 <= k < len(sep) - 1:
+                judged.append(t[s - (len(sep) - k - 1):
+                                min(raw, s + VALUE_JUDGED)])
         if h >= e and raw == e:
             return (s, e, h, tuple(judged))
         run = normalised_text(t[s:min(e, s + VALUE_JUDGED)])
@@ -1452,9 +1467,7 @@ def extra(t):
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
-    rxs = ((ASSIGN,) if "=" in t or ":" in t or '"' in t or "'" in t or
-           "->" in t or " is " in t or " was " in t or " be " in t or
-           " been " in t else ()) + \
+    rxs = (ASSIGN,) + \
         ((ENV_SPACE,) if "ENV" in t else ()) + \
         ((SQL_IDENTIFIED,) if "dentified" in t or "DENTIFIED" in t
          else ()) + \
