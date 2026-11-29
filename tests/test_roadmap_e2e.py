@@ -139,7 +139,7 @@ class TestCLI(RunBase):
         # Already waiting: the wait returns at once, and its text names them.
         rc, out, err = self.pm("request", "wait", "--timeout", "0")
         self.assertEqual(rc, 0, err)
-        self.assertIn("roadmap goal #%d approved by the user, to plan: Team "
+        self.assertIn("roadmap goal #%d approved by the user, to plan: “Team "
                       "accounts" % team, out)
         self.assertIn("Ack each roadmap goal now (pm roadmap ack ID", out)
         # Every decorated command reads it from the database itself.
@@ -152,7 +152,7 @@ class TestCLI(RunBase):
                          [team, offline])
         text = self.pm_ok("status")
         self.assertTrue(text.startswith(
-            "Waiting on the PM, handle first: roadmap goal #%d Team accounts"
+            "Waiting on the PM, handle first: roadmap goal #%d “Team accounts”"
             " approved by the user, to plan" % team), text)
         self.assertIn("pm roadmap ack ID", text.split("\n")[0])
         # 7. The PM acknowledges them: the wait stops returning; they stay

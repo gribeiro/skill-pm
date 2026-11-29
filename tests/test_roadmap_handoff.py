@@ -65,9 +65,14 @@ class StatusFields(Seeded):
                          [3, 1])
 
     def test_text_and_orient(self):
+        # The user reads the titles as written; an agent, quoted
+        # (tests/test_status_line_fence.py).
+        self.assertIn("Roadmap goals to plan (approved by the user): "
+                      "#1 Offline board; #3 Teams (pm roadmap show",
+                      self.ok("user", "status"))
         out = self.ok("pm", "status")
         self.assertIn("Roadmap goals to plan (approved by the user): "
-                      "#1 Offline board; #3 Teams (pm roadmap show; plan "
+                      "#1 “Offline board”; #3 “Teams” (pm roadmap show; plan "
                       "each as a sprint with pm sprint add NAME --goal ..., "
                       "pm task add SLUG TITLE --sprint NAME --roadmap ID, "
                       "then pm roadmap planned ID --sprint NAME)", out)
@@ -100,7 +105,7 @@ class StatusFields(Seeded):
                 "S20", "--roadmap", "1")
         d = self.status()
         self.assertEqual(d["roadmap_to_plan"][0]["tasks"], ["sw"])
-        self.assertIn("#1 Offline board (1 task filed)",
+        self.assertIn("#1 “Offline board” (1 task filed)",
                       self.ok("pm", "status"))
         self.ok("pm", "roadmap", "planned", "1", "--sprint", "S20")
         self.assertEqual([i["id"] for i in self.status()["roadmap_to_plan"]],

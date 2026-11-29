@@ -295,26 +295,34 @@ def _base_branch(ctx, root):
 
 # ---------------------------------------------------------------- text
 
-def fmt_task(t, status=False, sprint=False):
+def fmt_task(t, status=False, sprint=False, user=True):
+    """One task on one line. ``user`` False (an agent reads it, ``pm
+    status`` and ``pm next``): the title and the names someone wrote are
+    quoted (:mod:`pmtool.ref_fence`); slugs, labels and models are
+    checked identifiers."""
+    from pmtool import ref_fence
+    name = (lambda s: s) if user else (  # noqa: E731
+        lambda s: ref_fence.ident(s, user=False))
     bits = [t["owner"]]
     if status:
         bits.append(t["status"])
     if t.get("branch"):
-        bits.append(t["branch"])
+        bits.append(name(t["branch"]))
     if t.get("depends_on"):
         bits.append("deps: " + ",".join(t["depends_on"]))
     if sprint and t.get("sprint"):
-        bits.append("sprint: " + t["sprint"])
+        bits.append("sprint: " + name(t["sprint"]))
     if t.get("squad"):
         bits.append("squad: " + t["squad"])
     if t.get("labels"):
         bits.append("labels: " + ",".join(t["labels"]))
     if t.get("size"):
-        bits.append("size: " + t["size"])
+        bits.append("size: " + name(t["size"]))
     if t.get("model"):
         bits.append("model: " + t["model"])
     bits += relations.short_bits(t)
-    return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], t["title"],
+    title = t["title"] if user else ref_fence.quote(t["title"], user=False)
+    return "[%s] %s  %s  (%s)" % (t["priority"], t["slug"], title,
                                   "; ".join(bits))
 
 
@@ -1051,9 +1059,13 @@ def cmd_next(ctx, args):
         from pmtool import routing  # routed_model, routed_by: 4 statements
         routing.annotate(ctx.conn, ctx.project, tasks)
     waiting = {t["slug"]: waits[t["id"]] for t in held if waits[t["id"]]}
-    text = "\n".join(fmt_task(t) for t in tasks) or "no ready tasks"
+    from pmtool import ref_fence
+    user = ref_fence.for_user()  # an agent reads titles quoted
+    text = "\n".join(fmt_task(t, user=user) for t in tasks) \
+        or "no ready tasks"
     if sprint is not None:
-        text = "%s:\n%s" % (sprint["name"], text)
+        text = "%s:\n%s" % (ref_fence.ident(sprint["name"], user=user),
+                             text)
     if waiting:
         text += "\nwaiting on integration: " + ", ".join(
             "%s (%s)" % (k, ", ".join(v)) for k, v in waiting.items())
@@ -1064,6 +1076,7 @@ def cmd_next(ctx, args):
         and _in_squad_filter(t, squad) and db.has_labels(t, labels)])
     if to_close:
         text += "\nready to close (all sub-tasks done): " + ", ".join(to_close)
+    text = ref_fence.framed(text, user=user)
     return {"project": ctx.project, "sprint": _sprint_brief(sprint),
             "squad": squad, "labels": labels, "tasks": tasks,
             "waiting_on_integration": waiting,
@@ -1247,14 +1260,17 @@ def cmd_status(ctx, args):
         return _cmd_status_all(ctx, args)
     data = _status_data(ctx, args)
     _add_requests_waiting(ctx, data, data["exists"])
+    from pmtool import ref_fence
+    user = ref_fence.for_user()  # an agent reads others' text quoted
     head = "%s: " % data["project"] + _fmt_counts(data["counts"],
                                                   data["duplicates"])
     lines = []
     sp, active = data["sprint"], data["active_sprint"]
     if sp is not None:
-        lines.append(_fmt_sprint_head(sp))
+        lines.append(_fmt_sprint_head(sp, user=user))
     elif active is not None:
-        lines.append("All sprints (active: %s)" % _fmt_sprint_head(active))
+        lines.append("All sprints (active: %s)" % _fmt_sprint_head(
+            active, user=user))
     lines.append(head)
     if not data["exists"]:
         lines.append("(project not in the DB yet)")
@@ -1267,9 +1283,11 @@ def cmd_status(ctx, args):
             continue
         lines.append("%s:" % STATUS_LABEL[s])
         for t in col:
-            line = "  " + fmt_task(t)
+            line = "  " + fmt_task(t, user=user)
             if s == "blocked" and t.get("notes"):
-                line += "  -- " + t["notes"].splitlines()[0][:100]
+                line += "  -- " + (t["notes"].splitlines()[0][:100] if user
+                                   else ref_fence.quote(t["notes"], 100,
+                                                        user=False))
             lines.append(line)
     if data["archived"] and not getattr(args, "archived", False):
         n = data["archived"]
@@ -1291,16 +1309,16 @@ def cmd_status(ctx, args):
     if data["requests_waiting"]["count"]:
         lines.append(_fmt_requests_waiting(data["requests_waiting"]))
     if data["goals_to_plan"]:
-        lines.append(_fmt_goals(data["goals_to_plan"]))
+        lines.append(_fmt_goals(data["goals_to_plan"], user=user))
     if data["roadmap_to_plan"]:
-        lines.append(_fmt_roadmap(data["roadmap_to_plan"]))
+        lines.append(_fmt_roadmap(data["roadmap_to_plan"], user=user))
     if data["from_user_unstarted"]:
-        lines.append(_fmt_from_user(data["from_user_unstarted"]))
+        lines.append(_fmt_from_user(data["from_user_unstarted"], user=user))
     from pmtool import squad_reach  # the leads' questions: needs you
-    squad_reach.add_questions(ctx, data, data["exists"], lines)
+    squad_reach.add_questions(ctx, data, data["exists"], lines, user=user)
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
-    return data, "\n".join(lines)
+    return data, ref_fence.framed("\n".join(lines), user=user)
 
 
 def _add_pm_role(ctx, data, exists, lines):
@@ -1349,19 +1367,21 @@ def _add_requests_waiting(ctx, data, exists):
     roadmap_handoff.add_status(ctx.conn, ctx.project, data, exists)
 
 
-def _fmt_roadmap(items):
+def _fmt_roadmap(items, user=True):
     from pmtool import roadmap_handoff
-    return roadmap_handoff.fmt_line(items)
+    return roadmap_handoff.fmt_line(items, user=user)
 
 
-def _fmt_goals(goals):
+def _fmt_goals(goals, user=True):
     from pmtool import request_goal
-    return request_goal.fmt_goals(goals)
+    return request_goal.fmt_goals(goals, user=user)
 
 
-def _fmt_from_user(tasks):
+def _fmt_from_user(tasks, user=True):
+    from pmtool import ref_fence
     return ("Filed for the user, not started yet: " + ", ".join(
-        "%s (%s)" % (t["slug"], t["sprint"] or "no sprint") for t in tasks))
+        "%s (%s)" % (t["slug"], ref_fence.ident(t["sprint"], user=user)
+                     if t["sprint"] else "no sprint") for t in tasks))
 
 
 def _fmt_requests_waiting(w):
@@ -1370,10 +1390,19 @@ def _fmt_requests_waiting(w):
                                         for r in w["requests"]))
 
 
-def _fmt_sprint_head(s, name=None):
-    line = "%s (%s)" % (name or s["name"], s["status"])
+def _fmt_sprint_head(s, name=None, user=True):
+    """``NAME (status): goal``; ``user`` False (an agent reads it): the
+    name and the goal quoted (:mod:`pmtool.ref_fence`)."""
+    if user:
+        line = "%s (%s)" % (name or s["name"], s["status"])
+        if s.get("goal"):
+            line += ": " + s["goal"]
+        return line
+    from pmtool import ref_fence
+    line = "%s (%s)" % (name or ref_fence.ident(s["name"], user=False),
+                        s["status"])
     if s.get("goal"):
-        line += ": " + s["goal"]
+        line += ": " + ref_fence.quote(s["goal"], 200, user=False)
     return line
 
 
@@ -1434,6 +1463,8 @@ def cmd_orient(ctx, args):
                         "open_counts": open_counts,
                         "open_total": sum(open_counts.values())}}
     _add_requests_waiting(ctx, data["project"], proj is not None)
+    from pmtool import ref_fence
+    user = ref_fence.for_user()  # an agent reads others' text quoted
     lines = ["repo: %s" % g["root"],
              "base: %s  current: %s  commits: %s"
              % (g["base"], g["current_branch"],
@@ -1453,17 +1484,20 @@ def cmd_orient(ctx, args):
             lines.append(_fmt_requests_waiting(
                 data["project"]["requests_waiting"]))
         if data["project"]["goals_to_plan"]:
-            lines.append(_fmt_goals(data["project"]["goals_to_plan"]))
+            lines.append(_fmt_goals(data["project"]["goals_to_plan"],
+                                    user=user))
         if data["project"]["roadmap_to_plan"]:
-            lines.append(_fmt_roadmap(data["project"]["roadmap_to_plan"]))
+            lines.append(_fmt_roadmap(data["project"]["roadmap_to_plan"],
+                                      user=user))
         if data["project"]["from_user_unstarted"]:
             lines.append(_fmt_from_user(
-                data["project"]["from_user_unstarted"]))
+                data["project"]["from_user_unstarted"], user=user))
     from pmtool import squad_reach  # the leads' questions: needs you
-    squad_reach.add_questions(ctx, data["project"], proj is not None, lines)
+    squad_reach.add_questions(ctx, data["project"], proj is not None, lines,
+                              user=user)
     _add_knowledge(ctx, data["project"], proj is not None, lines)
     _add_pm_role(ctx, data["project"], proj is not None, lines)
-    return data, "\n".join(lines)
+    return data, ref_fence.framed("\n".join(lines), user=user)
 
 
 def cmd_review(ctx, args):

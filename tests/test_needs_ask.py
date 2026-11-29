@@ -403,8 +403,10 @@ class TestDeliveryToThePM(Base):
                                             "other": "Rename the button"}]})
         p = self.pm("pm", "request", "wait", "--timeout", "0")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("task rev: the user answered “Merge this?”: Send it "
-                      "back: Rename the button", p.stdout)
+        # The PM (an agent) reads the question and the answer quoted
+        # (tests/test_status_line_fence.py).
+        self.assertIn("task rev: the user answered “Merge this?”: “Send it "
+                      "back: Rename the button”", p.stdout)
         self.assertIn("pm task answers", p.stdout)
         out = json.loads(self.pm("pm", "request", "wait", "--timeout", "0",
                                  "--json").stdout)
