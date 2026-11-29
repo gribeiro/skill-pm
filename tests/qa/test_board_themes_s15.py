@@ -492,8 +492,13 @@ class Gallery(Base):
     def test_keyboard_only_arrows_try_enter_and_space_pick(self):
         self.open_gallery()
         order = [r["id"] for r in lib.listing()]
-        # Tab from the Mode group's last button lands on the checked card.
-        H.focus('.tg-mode [data-theme-choice="dark"]')
+        # Tab from the control before the gallery lands on the checked card
+        # (design-settings-gallery: the Mode group is the section's first
+        # field now and the gallery its last, after the switches).
+        H.js("(() => { const g = document.querySelector('.tg-grid');"
+             " const all = [...document.querySelectorAll('#settings-board input, #settings-board button')]"
+             ".filter(n => !n.disabled && n.offsetParent && (g.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING));"
+             " all[all.length - 1].focus(); return 1; })()")
         H.key("Tab")
         st = self.st()
         self.assertEqual(st["focus"], "default")
