@@ -324,7 +324,11 @@ favour of a sentence-case label or a self-describing first option.
 - *Tag* (labels, project, squad): pill, `--text-2xs`, one of the four label
   tones; the project tag becomes a label-style pill.
 - *Priority*: figures `--text-2xs` semibold, 4 px corners, outlined in its colour (the
-  one outlined badge, so P0/P1/P2 scan down a lane).
+  one outlined badge, so P0/P1/P2 scan down a lane). A Needs you row with
+  no priority (a squad's question, a request) keeps the column: a box the
+  size of a priority badge, outlined in `--line`, holding the person icon
+  in `--muted` (hidden from screen readers; `needs.js` `askMark()`,
+  `css/895-board-nits.css`), so every title starts at the same place.
 
 **Cards.** `--card` on `--lane`, 1 px `--border` (it is the card's boundary
 against its lane), `--radius`, `--shadow-1`, `--space-2` to `--space-3`
@@ -401,7 +405,10 @@ and the Requests, Triage and Inbox words go (all three words or none);
 below 1280 px the Project label, "Show ", the live word, the command button and the mode switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
-1599 px "Show closed" is "closed". (The /squads summary was a header
+1599 px "Show closed" is "closed". From 1280 px the Sprint picker has no
+fixed cap: it is as wide as its longest choice and narrows only as a
+give-way step (below), so "Reminders and waitlist (active)" shows whole
+at 1440 px (`css/895-board-nits.css`). (The /squads summary was a header
 item until the page heads pass; it is the Squads page head's sentence
 now.) A new header item must fit 1024 px on `/` with the needs, inbox and triage
 counts showing; measure, do not guess. Inbox (a tray with an arrow in),
@@ -520,8 +527,22 @@ does not fit (mouse and touch), so it shows there only on /insights; from
 with a mouse, also Show closed, the words and Activity on touch; 1440
 with a mouse: Show closed with two-digit or three-digit counts, the
 words only with longer content still, such as a long project name or a
-plugin's link; 1920: no step). On every other view all
-three show at 1024 px with no step. A "More" control for the links that
+plugin's link; 1920: no step). Every other view takes the Board's steps
+and shows the Board's links (plus its own), though its row has room
+(board-nits-from-demo-shots: the Roadmap showed the mode switch, the live
+word and the command button at 1440 px where the Board did not):
+`nav-room.js` measures the row as the Board's (the page's `html.view-*`
+class and the hiding of the pickers, Show closed, Needs you and Activity
+lifted for the measure, within one task, so nothing is painted), then
+fits the view's own row from those steps with the Board's links and its
+own (on /insights, Insights), taking more steps only if that row needs
+them. Simple view keeps its own short row (the table's "Simple view on"
+rows) and is fitted as it is.
+So the same items show in the same places on every view, for the same
+content and width (`tests/test_header_and_shortcut_help_leftovers.py`).
+Squads is the one view whose content differs: with several projects its
+Project picker has no "All projects" (a squad is one project's), so it
+can take fewer steps than the Board, never more. A "More" control for the links that
 give way was weighed and left out: at 1024 px on the Board, with every
 step taken, the pickers can still give 68 px with a mouse but 43 px on
 touch, less than a 44 px button and the 16 px to spare, so on touch it
@@ -619,7 +640,10 @@ Board with the Hello plugin and the Knowledge base: 1,064 px open before,
 674 px after (under one screen). `Esc` closes one thing at a time: an
 open Activity drawer first (it lies over the page; `feed.js` marks the key
 used), then Filters. Then the row is "crowded": Triage and
-the Filters count become corner badges on square icon buttons, gaps go to
+the Filters count become corner badges on square icon buttons (the icon
+and its count side by side, centred as a pair, the count raised to the
+icon's top right corner so it hides none of it, up to three digits;
+`css/895-board-nits.css`), gaps go to
 4 px, and Needs you shows `--icon-person` plus its count (the words are
 sized to 0, so its name is still "Needs you N"); as a last resort the row
 wraps, it never overflows 390 px.
@@ -659,7 +683,13 @@ overflows sideways.
 "In progress", not "Doing"); the current tab is the `--lane` surface with its
 lane's 3 px pipeline edge under it (pass 2; it was a solid accent block). The
 FAB is a pill with `--shadow-3` and leaves room above the last card
-(`main .wrap` bottom padding). No horizontal page overflow at 390 px.
+(`main .wrap` bottom padding). While the Needs you strip reaches into its
+band (the bottom 72 px of the screen: scrolled there, or pushed down by an
+open Filters) it steps aside, as it does for the selection bar (hidden,
+out of the tab order, never while it has focus), so it covers no row's
+title or answer buttons, and comes back once the strip has passed; a
+folded 48 px circle was tried and still hid a title's end
+(`static/fab-room.js`, `css/895-board-nits.css`). No horizontal page overflow at 390 px.
 
 **Empty states.** Centred, max 560 px, heading `--text-xl` `--fg`, body
 `--muted`, commands in a `--lane` code chip. The empty board is the
