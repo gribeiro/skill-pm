@@ -158,6 +158,13 @@ KNOWN = [
     # ("waiting on r…"), Triage's task name at 390 in Sightline.
     ("qa-bug-ellipsis-cuts-words-in-update-and-triage", "midword",
      r"span\.su-text \(text-overflow\)|span\.triage-task-name \(text-overflow\)"),
+    # After the board's refetch on /squads (about 15 s) the qa-panels
+    # plugin's main panel (board.onRender) shows above the Squads list and
+    # its head moves 20 px down (qa-s18-tidy; since 3f7c022). Its own test:
+    # SurfaceDetails.test_bug_plugin_board_panel_shows_on_squads.
+    ("qa-bug-plugin-board-panel-shows-on-squads", "head",
+     r"^squads \d+ \S+ \S+: head .* 44 px under the header|"
+     r"above the odd ones: \{'squads': \['section\.qa-main-panel \d+'\]\}$"),
 ]
 
 
@@ -325,6 +332,24 @@ class SurfaceDetails(Base):
     def setUp(self):
         H.close_dialogs()
 
+    @unittest.expectedFailure
+    def test_bug_plugin_board_panel_shows_on_squads(self):
+        """qa-bug-plugin-board-panel-shows-on-squads: on /squads only the
+        Squads list shows in main .wrap, also after the board's refetch
+        (watched for 30 s; the panel came at about 15 s on cd18a64)."""
+        H.size_name("1024")
+        lib.SURFACE["squads"][2](H)
+        shown_js = ("[...document.querySelectorAll('main .wrap > *')].filter(n => n.getClientRects().length)"
+                    ".map(n => n.id || String(n.className).split(' ')[0])")
+        seen = set()
+        end = time.time() + 30
+        while time.time() < end:
+            seen.update(H.js(shown_js))
+            if len(seen) > 1:
+                break
+            time.sleep(1)
+        self.assertEqual(sorted(seen), ["squads-view"])
+
     def test_empty_board_invitation_and_its_two_buttons(self):
         for wname in ("1440", "390"):
             with self.subTest(width=wname):
@@ -435,6 +460,7 @@ def run_keyboard():
             KEYS["capital"] += ["%s: name in capitals: %s" % (tag, d) for d in names["capital"]]
             OUT["keyboard"].append({"surface": name, "width": wname, "stops": walk["cands"], "steps": walk["steps"],
                                     "missed": walk["missed"], "noring": walk["noring"], "hidden": walk["hidden"],
+                                    "strays": walk.get("strays", []),
                                     "unnamed": names["unnamed"], "capital": names["capital"],
                                     "named": len(names["named"])})
             progress("keys %s %s: %d stops, %d presses" % (name, wname, walk["cands"], walk["steps"]))

@@ -605,12 +605,16 @@ def tab_walk(h, scope=None, extra=20):
             reached.add(f["k"])
     limit = len(cands) + extra
     seen_twice = 0
+    strays = []   # focus stops that were not marked (appeared after marking)
     while steps < limit and len(reached) < len(keys):
         h.tab()
         steps += 1
         f = h.js(FOCUS_NOW_JS)
         if f.get("body"):
+            strays.append("(body)")
             continue
+        if f.get("k") is None:
+            strays.append(f.get("desc", "?"))
         k = f.get("k")
         if not f["shown"]:
             hidden.append(f["desc"])
@@ -627,7 +631,7 @@ def tab_walk(h, scope=None, extra=20):
             break
     missed = [keys[k] for k in keys if k not in reached]
     return {"cands": len(keys), "missed": missed, "noring": sorted(set(noring)), "hidden": sorted(set(hidden)),
-            "steps": steps}
+            "steps": steps, "strays": strays[:40]}
 
 
 # ---------------------------------------------------------------- names
