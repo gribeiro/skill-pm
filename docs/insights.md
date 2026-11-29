@@ -13,6 +13,12 @@ squads, counts) and one suggested action. "Cycle time averaged 47 minutes"
 is a statistic and is never returned. If nothing stands out, nothing is
 returned.
 
+The analyst's conclusions above the findings (the second design,
+[design/insights-2.md](design/insights-2.md)) have their own store and
+contract: [insights-store.md](insights-store.md) (`pm insights
+runs|show|history|add|say|done|fail`, `GET /api/insights/<project>/...`).
+`pm insights` alone, as below, is unchanged.
+
 ## The payload
 
 ```

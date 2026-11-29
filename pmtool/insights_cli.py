@@ -22,3 +22,7 @@ def register(subparsers):
                    metavar="sprint|N|all",
                    help="the sprints to look at: the current one, the last "
                         "N (default %s) or all" % findings.DEFAULT_WINDOW)
+    # pm insights runs|show|history|add|say|done|fail: the Insights store
+    # (pmtool.insights_store_cmd, docs/insights-store.md).
+    from pmtool import insights_store_cmd
+    insights_store_cmd.add_to(p)
