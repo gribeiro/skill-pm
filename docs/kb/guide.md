@@ -118,23 +118,77 @@ Two things follow for writers:
 The PM pastes the same brief into workers it starts with its own agent
 tool (`skills/pm/SKILL.md`).
 
-## Self-reported and checked outcomes
+## Claimed and observed outcomes
 
-An outcome is **self-reported** when the agent that made the attempt
-recorded it. It is **checked at review** when the PM, a squad lead, QA or
-you recorded it (author `pm`, `lead`, `qa` or `you`). The PM records or
-confirms outcomes after `pm review`/`pm merge`, with the run and commit:
+An outcome's status says what happened. Its basis says who saw it:
+
+- **Claimed**: recorded by the author of the change, or by whoever
+  merged it, from the change's own tests. A worker's own outcome is a
+  claim, and so is the PM's or a lead's at review and merge.
+- **Observed**: seen afterwards by someone else: QA's own test run, you
+  (at a terminal or on the board), or a later task or run that depended
+  on it.
+
+A claimed "worked" is not yet the fix: the knowledge base said "worked"
+for fixes the next QA pass found broken. Everything that shows an
+outcome says which it is: `worked (claimed, not yet observed)`, `worked
+(observed by qa)`, "2 worked (1 claimed)". When you read an entry, check
+that a claimed fix holds before you build on it.
+
+pm works the basis out from who wrote the outcome and where, the same
+way for old outcomes (the full rule is in `design.md`, section 7,
+"Claimed and observed"): with its attempt in one command, by the change's
+own worker, or by the PM or a lead in the change's task, it is claimed;
+by QA or you, from another task (`--observed-by`), or a later correction
+by someone new, it is observed.
+
+**Workers** record their own outcome as before; it is a claim. Say who
+will observe it when you know:
+
+```
+pm kb outcome flaky-merge-lock 2 worked --observed "test_merge_lock 20/20" \
+  --observer "QA: qa-sprint-20"
+```
+
+A claim that names no observer is marked "no observer named": nothing is
+set to check it, so it stays a claim until the next surprise. When your
+own work shows that an earlier claim held or didn't (a later run that
+depended on it), record it: `pm kb confirm ENTRY N --observed "..."`
+(`--status failed` if it didn't hold). From another task's run it counts
+as observed.
+
+**The PM and leads** record the outcome at review and merge with the run
+and commit, knowing it is a claim:
 
 ```
 pm kb outcome flaky-merge-lock 2 worked --correct --author pm \
   --task fix-merge-lock --run 1 --commit <sha> --observed "pm review: test_merge_lock 20/20"
 ```
 
-`--correct` adds a new outcome and keeps the first one. With the same
-status it reads "Confirmed outcome"; with a different status it reads
-"Corrected outcome". `pm kb show`, the briefs and the board's Knowledge
-page use the same words. `pm run finish` and `pm merge` remind (they
-never refuse) when the task's attempts have no outcome.
+`--correct` adds a new outcome and keeps the first one: with the same
+status it reads "Confirmed outcome", with another "Corrected outcome".
+`pm run finish` and `pm merge` remind (they never refuse) when the
+task's attempts have no outcome, and say that an outcome recorded now is
+a claim. `pm kb list --claimed` lists the claims nobody else has
+observed yet, oldest first, with their task and merge; `pm status
+--json` counts them (`knowledge.claimed`). When QA or a later run reports
+on one, record it, naming who saw it:
+
+```
+pm kb confirm flaky-merge-lock 2 --observed "QA s20: test_merge_lock 20/20 on main" \
+  --observed-by qa-sprint-20 --author pm          # add --status failed when it didn't hold
+```
+
+**QA** finds the sprint's claimed outcomes in its task's detail
+("Claimed outcomes to confirm or refute") and confirms or refutes each
+with `pm kb confirm ENTRY N --observed "<test and result>" --author qa`.
+**You** confirm or refute a claim on the Knowledge page (Confirm,
+Refute; the Claimed filter lists the entries waiting); your click is an
+observation.
+
+`pm kb confirm` refuses another claim before it writes anything: the
+worker on its own change, or the PM in the change's task without
+`--observed-by`. The original claim always stays.
 
 `--author pm`, `lead` and `qa` come from who is running the command, not
 from the flag: pm refuses them for a `pm worker` run (a worker never
@@ -144,8 +198,8 @@ request assistant, for a host's sub-agent, for a squad lead other than as
 status`). You (no agent marker) may write as any of them. On a test or
 temp database, where pm keeps no PM role, every Claude Code, Codex or
 Antigravity session counts as the PM. The full table is in `design.md`,
-section 7, "Who checked it". The label is still a guide for the reader:
-the line under each outcome says who wrote it, where and for which task.
+section 7, "Who may write as a reviewer". The line under each outcome
+says who wrote it, where and for which task.
 
 ## Masking
 
@@ -232,10 +286,19 @@ the import.
   Y), DATE".
 - A task the project doesn't have is kept as the claim, and the import
   says so. A `run` is kept only when the project has that run.
-- An outcome counts as checked only when the file says who checked it
-  (`checked_by`: `pm`, `lead` or `qa`). It then reads "the file says qa
-  checked it". Without `checked_by` it reads "not checked at review", so
-  an imported outcome never looks like one checked here.
+- An outcome's `author` (or `checked_by`, the older name) says who
+  recorded it; whether it was claimed or observed follows the same rule
+  as here, so it reads "the file says it was observed by qa" or "the file
+  says it was claimed". Without an author it is an agent's claim.
+- An attempt may carry `outcomes` (a list, oldest first: the claim and
+  the observations after it) instead of one `outcome`. Each may give
+  `basis` (`claimed` or `observed`) and `expected_observer`; the basis is
+  checked, not stored, and the import says when it reads otherwise here
+  (a file can't speak for you, so your observations come in as an
+  agent's).
+- `pm kb export --format import` writes this format, every outcome with
+  its author, task, date and basis, so another machine imports the same
+  claims and observations.
 - Who ran the import, the file's name and each attempt's key are in the
   events' `import` data.
 
@@ -270,13 +333,25 @@ for a later version fails loudly instead of losing data:
           "model": "sonnet",
           "commit": "48173d58a3ad...",
           "date": "2026-11-20",
-          "outcome": {
-            "status": "failed",
-            "observed": "scripts/run_tests.py test_merge_lock x20: 0 of 20",
-            "checked_by": "qa",
-            "commit": "d386d92...",
-            "date": "2026-11-21"
-          }
+          "outcomes": [
+            {
+              "status": "worked",
+              "observed": "test_merge_lock 20/20 on my branch",
+              "author": "worker",
+              "task": "old-retry",
+              "date": "2026-11-20",
+              "basis": "claimed",
+              "expected_observer": "QA: qa-sprint-12"
+            },
+            {
+              "status": "failed",
+              "observed": "scripts/run_tests.py test_merge_lock x20: 0 of 20",
+              "author": "qa",
+              "commit": "d386d92...",
+              "date": "2026-11-21",
+              "basis": "observed"
+            }
+          ]
         }
       ]
     },
@@ -292,6 +367,7 @@ Required fields:
 - each entry: `slug` and `title`;
 - each attempt: `change`;
 - each outcome: `status`.
+- an attempt has `outcome` or `outcomes`, not both.
 
 Optional fields and their rules:
 
