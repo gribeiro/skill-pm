@@ -36,6 +36,7 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -53,6 +54,13 @@ for p in (str(ROOT), str(ROOT / "scripts")):
         sys.path.insert(0, p)
 
 import board_shots as bs  # noqa: E402
+
+# The Insights page asks whether this pm has the reaction routes with a GET
+# that answers 405 when they exist (404 on an older pm), by design:
+# pmtool/static/insights-react.js probe() (insights-reactions 1422d61,
+# insights-page-2 b4f89bf). Chrome logs that as a failed resource load; it
+# is not a page error, so it is not recorded in Harness.errors (qa-s18-tidy).
+CAPS_PROBE = re.compile(r"status of 40[45]\b.*/api/insights/[^/\s]+/0/react\b")
 
 PROJECT = "demo"
 SPRINT = "Board polish"
@@ -140,9 +148,9 @@ class Session(bs.CDP):
             self.responses.append((r.get("status"), r.get("url", "")))
         elif m == "Log.entryAdded":
             e = p.get("entry", {})
-            if e.get("level") == "error":
-                self.errors.append(("log", "%s %s" % (e.get("text"),
-                                                      e.get("url", ""))))
+            line = "%s %s" % (e.get("text"), e.get("url", ""))
+            if e.get("level") == "error" and not CAPS_PROBE.search(line):
+                self.errors.append(("log", line))
 
 
 KEYS = {"Tab": ("Tab", 9), "Escape": ("Escape", 27), "Enter": ("Enter", 13),

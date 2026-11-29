@@ -26,6 +26,7 @@ import argparse
 import contextlib
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -44,6 +45,13 @@ def enable_console(b):
         b.cdp.call("Log.enable")
 
 
+# The Insights page asks whether this pm has the reaction routes with a GET
+# that answers 405 when they exist (404 on an older pm): by design
+# (pmtool/static/insights-react.js probe(); insights-reactions 1422d61,
+# insights-page-2 b4f89bf). Chrome logs it as a failed load; not an error.
+CAPS_PROBE = re.compile(r"status of 40[45]\b.*/api/insights/[^/\s]+/0/react\b")
+
+
 def console_errors(b, clear=True):
     """console.error calls, uncaught exceptions and Chrome's error log
     entries seen since the last call (strings)."""
@@ -59,7 +67,9 @@ def console_errors(b, clear=True):
             out.append("exception: %s %s" % (d.get("text", ""), (d.get("exception") or {}).get("description", "")[:300]))
         elif meth == "Log.entryAdded" and p.get("entry", {}).get("level") == "error":
             e = p["entry"]
-            out.append("log: %s %s" % (e.get("text", "")[:300], e.get("url", "")))
+            line = "log: %s %s" % (e.get("text", "")[:300], e.get("url", ""))
+            if not CAPS_PROBE.search(line):
+                out.append(line)
     if clear:
         b.cdp.events[:] = [m for m in b.cdp.events if m.get("method") not in (
             "Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded")]

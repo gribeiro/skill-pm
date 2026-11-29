@@ -622,7 +622,15 @@ class CarriedOverDuplicate(S12Case):
                 if w < 641:
                     b.click("#filters-toggle")
                     b.settle(0.3)
-                b.click("#closed-toggle")
+                if b.visible("#closed-toggle"):
+                    b.click("#closed-toggle")
+                else:
+                    # "Show closed" gives way to the view links when the
+                    # Board's row is full (a step of "View links first",
+                    # 01f258e, docs/design/direction.md: Settings > Board
+                    # has it; seen at 1024 dark on cd18a64): the same
+                    # control, switched by script (updated by qa-s18-tidy).
+                    b.js("document.getElementById('closed-toggle').click();true")
                 b.settle(0.4)
                 b.js("var s=document.getElementById('sprint');s.value='s:Sprint 3';"
                      "s.dispatchEvent(new Event('change',{bubbles:true}));true")
