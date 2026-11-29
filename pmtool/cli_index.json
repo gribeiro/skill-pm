@@ -10,6 +10,7 @@
   {"fingerprint": [23305, 3207682403], "module": "pmtool.kb_cli", "tops": [["kb", "the project's knowledge base: recurring problems with every attempt and outcome, and wiki pages"]], "touches": ["kb"]},
   {"fingerprint": [12673, 3560550546], "module": "pmtool.milestone_cli", "tops": [["milestone", "group sprints under a goal and track its progress"]], "touches": ["milestone", "sprint", "status"]},
   {"fingerprint": [11008, 99066862], "module": "pmtool.model_cli", "tops": [["model", "worker models and their API keys"]], "touches": ["model"]},
+  {"fingerprint": [9192, 4292438156], "module": "pmtool.needs_ask_cli", "tops": [], "touches": ["task"]},
   {"fingerprint": [32887, 885916842], "module": "pmtool.plugin_cli", "tops": [["plugin", "list, add, enable, disable and check pm plugins"]], "touches": ["plugin"]},
   {"fingerprint": [5639, 2300829151], "module": "pmtool.prefs_cli", "tops": [["prefs", "board preferences"]], "touches": ["prefs"]},
   {"fingerprint": [7450, 1161954301], "module": "pmtool.project_rename_cli", "tops": [], "touches": ["project"]},

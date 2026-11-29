@@ -1,0 +1,765 @@
+"""Needs you as questions: someone asks, you pick, it moves on.
+
+Every item in Needs you is a question with choices, answered in place, in
+the form Ask the PM, the Roadmap and squad threads already use
+(:func:`pmtool.assistant.clean_questions` / ``clean_answers``). Contract in
+``docs/needs-you.md``. Four sources, one list (:func:`items`):
+
+* ``ask``: a structured question on a task, put by the PM or a squad lead
+  with ``pm task ask SLUG --data '{"questions": [...]}'`` (:func:`ask`).
+  The task moves to you (owner ``you``; ``blocked`` unless it is in
+  ``review``) with the question attached.
+* a built-in question pm writes from the task's state when nobody asked
+  one (:func:`builtin`): ``review`` ("Merge this?"), ``blocked`` (its note
+  as the question), ``escalation`` (a squad's request the PM handed to
+  you) and ``yours`` ("This is yours: what next?").
+* ``squad``: a squad lead's open round in its thread
+  (:func:`pmtool.squad_messages.needs_you`).
+* ``request``: the request assistant's questions on one of your requests.
+
+No new table: an answer is events on the task (:data:`ASK`,
+:data:`ANSWER`, :data:`UNDO`, :data:`READ`) plus a line in its notes, and
+the state change the answer implies (:func:`answer`). The answer goes back
+to whoever asked, who is told: the PM through ``needs_pm`` (kind
+``answers``: ``pm status``, ``pm next``, ``pm request wait`` ...) until it
+reads them with ``pm task answers`` or acts on the task; a squad's lead
+through its thread (a message from you, so ``pm next`` and the lead's
+resume prompt carry it), until its read mark passes it. Until then the
+answer can be taken back (:func:`undo`). Standard library only.
+"""
+
+import re
+
+from pmtool import db, text_mask
+
+ASK, ANSWER, UNDO, READ = ("task_ask", "task_answer", "task_answer_undo",
+                           "task_answer_read")
+EVENT_KINDS = (ASK, ANSWER, UNDO, READ)
+PM, LEAD = "pm", "lead"
+OTHER = "Other"
+TASK_KINDS = ("ask", "review", "blocked", "escalation", "yours")
+CONTEXT_MAX = 600
+QUESTION_MAX = 300
+RECENT_MINUTES = 15   # a read answer still shows as read for this long
+ASK_HELP = ('pm task ask needs a question with 2 to 4 choices: --data '
+            '\'{"questions": [{"header": "Layout", "question": "Which '
+            'layout?", "options": [{"label": "Cards", "description": '
+            '"one line on what it does"}, {"label": "List"}]}]}\' (up to 3 '
+            'questions; the board adds a free-text "Other")')
+
+
+class NeedsConfirm(ValueError):
+    """The choice has consequences that need an explicit confirmation
+    (``confirm: true`` on the API, ``--confirm`` in the CLI)."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.text = text
+
+
+class Stale(ValueError):
+    """What the user answered isn't the question that waits now."""
+
+
+class Refused(ValueError):
+    """This caller may not do this."""
+
+
+# ---------------------------------------------------------------- who
+
+def asker_label(by, squad=None, short=False):
+    """``The PM`` / ``Squad web's lead`` (``short``: ``the PM`` /
+    ``the lead``, inside a sentence)."""
+    if by == LEAD:
+        return "the lead" if short else "Squad %s's lead" % squad
+    return "the PM" if short else "The PM"
+
+
+def _launched(conn, project, squad):
+    from pmtool import squads
+    sq = squads.get_squad(conn, project, squad) if squad else None
+    return bool(sq and sq.get("lead_session"))
+
+
+def _from_squad(task):
+    """The squad named by an escalation's detail (``From squad web: ...``,
+    skills/pm/SKILL.md, squad-lead mode), or None."""
+    if task.get("squad"):
+        return None
+    m = re.match(r"\s*From squad ([a-z0-9][a-z0-9-]*)\b",
+                 task.get("detail") or "")
+    return m.group(1) if m else None
+
+
+def _builtin_asker(conn, project, task):
+    """Who reads the answer to a built-in question: the lead of the task's
+    squad once that lead has been launched, else the PM."""
+    sq = task.get("squad")
+    if sq and _launched(conn, project, sq):
+        return LEAD, sq
+    return PM, None
+
+
+# ---------------------------------------------------------------- events
+
+def _task_events(conn, project, tids=None):
+    """``{task_id: [event]}`` of the ask/answer kinds and the task's own
+    status/update events after its first ask or answer, oldest first: one
+    statement."""
+    kinds = EVENT_KINDS + ("status", "update")
+    sql = ("SELECT id, ts, task_id, kind, data FROM events WHERE project = ?"
+           " AND kind IN (%s) AND task_id IN (SELECT DISTINCT task_id FROM"
+           " events WHERE project = ? AND kind IN (%s))"
+           % (",".join("?" * len(kinds)), ",".join("?" * len(EVENT_KINDS))))
+    args = [project] + list(kinds) + [project] + list(EVENT_KINDS)
+    if tids is not None:
+        if not tids:
+            return {}
+        sql += " AND task_id IN (%s)" % ",".join("?" * len(tids))
+        args += list(tids)
+    out = {}
+    for r in conn.execute(sql + " ORDER BY id", args):
+        e = dict(r)
+        e["data"] = db._event_data(e["data"])
+        out.setdefault(e["task_id"], []).append(e)
+    return out
+
+
+def _moves(e):
+    """True when a status/update event changed the task's status or
+    owner."""
+    d = e["data"] or {}
+    return "to" in d or bool({"owner", "status"} & set(d.get("changes")
+                                                        or {}))
+
+
+def replay(events):
+    """``{ask, answer}`` from one task's events: the open ask (an
+    :data:`ASK` event; closed once someone else moved the task) and the
+    last answer still standing, with ``answer["read"]`` (its reader said
+    so: a :data:`READ` event) and ``answer["acted"]`` (someone moved the
+    task since, so it can't be taken back)."""
+    ask, ans, asks = None, None, {}
+    for e in events:
+        k, d = e["kind"], e["data"] or {}
+        if k == ASK:
+            ask = asks[e["id"]] = e
+        elif k == ANSWER:
+            ans = dict(e, read=False, acted=False)
+            if ask is not None and d.get("ask") == ask["id"]:
+                ask = None
+        elif k == UNDO and ans is not None and d.get("answer") == ans["id"]:
+            ask = asks.get(ans["data"].get("ask")) or ask
+            ans = None
+        elif k == READ and ans is not None and d.get("answer") == ans["id"]:
+            ans["read"] = True
+        elif k in ("status", "update") and d.get("via") not in EVENT_KINDS \
+                and _moves(e):
+            if ans is not None and e["id"] > ans["id"]:
+                ans["acted"] = True
+            if ask is not None and e["id"] > ask["id"]:
+                ask = None
+    return {"ask": ask, "answer": ans}
+
+
+def state_of(conn, project, task):
+    return replay(_task_events(conn, project, [task["id"]]).get(task["id"],
+                                                                []))
+
+
+# ---------------------------------------------------------------- questions
+
+def _opt(label, description, said, effect=None, text=None, confirm=None,
+         open_=False, keep=False):
+    o = {"label": label, "description": description, "said": said,
+         "effect": effect or {}, "text": text}
+    if confirm:
+        o["confirm"] = confirm
+    if open_:
+        o["open"] = True
+    if keep:
+        o["keep"] = True
+    return o
+
+
+def _clip(text, n):
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def builtin(task, by=PM, squad=None, base="main"):
+    """The question pm writes from ``task``'s state when nobody asked one:
+    ``{kind, header, question, context, options, other, other_said}``."""
+    who, short = asker_label(by, squad), asker_label(by, squad, True)
+    back = {"status": "backlog", "owner": PM}
+    st, branch = task["status"], task.get("branch") or ""
+    if st == "review" and branch:
+        return {"kind": "review", "header": "Review",
+                "question": "Merge this?", "context": _clip(
+                    task.get("notes"), CONTEXT_MAX),
+                "options": [
+                    _opt("Merge it", "%s merges %s into %s and closes the "
+                         "task." % (who, branch, base),
+                         "%s merges it." % who, {"owner": PM}),
+                    _opt("Send it back", "Back to a worker with what to "
+                         "change. Say what in the box.",
+                         "%s sends it back with your words." % who, back,
+                         text="required"),
+                    _opt("Look at it first", "Opens the task and its "
+                         "changes. Nothing is sent.", "", open_=True),
+                    _opt("Drop the work", "Throws away the unmerged commits "
+                         "on %s and closes the task. You confirm first."
+                         % branch, "%s drops the branch and closes the "
+                         "task." % who, {"owner": PM},
+                         confirm="Drop the unmerged work on %s? %s deletes "
+                         "the branch, and it can't be brought back."
+                         % (branch, who))],
+                "other": True,
+                "other_said": "%s reads your answer and goes on." % who}
+    if st == "review":
+        return {"kind": "review", "header": "Review",
+                "question": "Is this done?", "context": _clip(
+                    task.get("notes"), CONTEXT_MAX),
+                "options": [
+                    _opt("Yes, close it", "Moves it to Done; %s hears about "
+                         "it." % short, "It moves to Done.",
+                         {"status": "done"}),
+                    _opt("Not yet", "Back to %s with what's missing. Say "
+                         "what in the box." % short,
+                         "%s goes on with your words." % who, back,
+                         text="required"),
+                    _opt("Look at it first", "Opens the task. Nothing is "
+                         "sent.", "", open_=True)],
+                "other": True,
+                "other_said": "%s reads your answer and goes on." % who}
+    hand = "Hand it back to %s" % short
+    from_squad = _from_squad(task)
+    if from_squad or st == "blocked":
+        note = _clip(task.get("notes"), QUESTION_MAX)
+        if from_squad:
+            kind, header = "escalation", "Decision"
+            question = "Squad %s needs a decision: %s" % (
+                from_squad, _clip(task["title"], 200))
+            context = _clip(note or task.get("detail"), CONTEXT_MAX)
+        else:
+            kind, header = "blocked", "Blocked"
+            question = note or ("It's blocked and the note doesn't say "
+                                "why. What next?")
+            context = ""
+        return {"kind": kind, "header": header, "question": question,
+                "context": context,
+                "options": [
+                    _opt("Answer it", "Write your answer in the box; %s goes "
+                         "on with it." % short,
+                         "%s goes on with your answer." % who, back,
+                         text="required"),
+                    _opt(hand, "%s decides without you and goes on." % who,
+                         "%s decides and goes on." % who, back)],
+                "other": False, "squad_from": from_squad}
+    return {"kind": "yours", "header": "Yours",
+            "question": "This is yours: what next?", "context": _clip(
+                task.get("notes"), CONTEXT_MAX),
+            "options": [
+                _opt("Done", "Moves it to Done; %s hears about it." % short,
+                     "It moves to Done.", {"status": "done"}),
+                _opt(hand, "%s picks it up. Say why in the box." % who,
+                     "%s picks it up." % who, back, text="optional"),
+                _opt("Keep it", "It stays with you and leaves this list "
+                     "until something changes.", "It stays with you.",
+                     keep=True)],
+            "other": False}
+
+
+def _asked(e, task):
+    """The question of an :data:`ASK` event, in :func:`builtin`'s shape
+    (``questions`` for more than one)."""
+    d = e["data"]
+    by, squad = d.get("by", PM), d.get("squad")
+    who = asker_label(by, squad)
+    qs = d.get("questions") or []
+    said = "%s reads your answer and goes on." % who
+    out = {"kind": "ask", "header": qs[0]["header"] if qs else "Question",
+           "question": qs[0]["question"] if qs else "",
+           "context": "", "questions": [], "other": True,
+           "other_said": said}
+    for q in qs:
+        out["questions"].append({
+            "header": q["header"], "question": q["question"],
+            "multi_select": q.get("multi_select", False), "other": True,
+            "options": [_opt(o["label"], o.get("description", ""), said)
+                        for o in q["options"]]})
+    return out
+
+
+def _effect_for_ask(task):
+    """What answering a structured ask does: back to the asker, unblocked
+    (a task in review stays in review)."""
+    eff = {"owner": PM}
+    if task["status"] == "blocked":
+        eff["status"] = "backlog"
+    return eff
+
+
+# ---------------------------------------------------------------- the list
+
+def _task_item(conn, project, t, st, base):
+    a = st["ask"]
+    if a is not None:
+        q = _asked(a, t)
+        by, squad = a["data"].get("by", PM), a["data"].get("squad")
+        since = a["ts"]
+    else:
+        by, squad = _builtin_asker(conn, project, t)
+        q = builtin(t, by, squad, base)
+        q["questions"] = [{"header": q["header"], "question": q["question"],
+                           "multi_select": False, "other": q["other"],
+                           "options": q["options"]}]
+        since = t["updated"]
+    return {"key": "task:" + t["slug"], "kind": q["kind"],
+            "project": project, "since": since,
+            "asker": {"who": by, "squad": squad,
+                      "label": asker_label(by, squad)},
+            "task": {k: t.get(k) for k in (
+                "id", "slug", "title", "priority", "status", "owner",
+                "updated", "squad", "branch", "sprint")},
+            "ask_id": a["id"] if a is not None else None,
+            "header": q["header"], "question": q["question"],
+            "context": q.get("context", ""),
+            "questions": q["questions"],
+            "other_said": q.get("other_said", "")}
+
+
+def _receipt(project, t, ans, now):
+    d = ans["data"]
+    return {"key": "task:" + t["slug"], "project": project,
+            "task": {"slug": t["slug"], "title": t["title"], "id": t["id"]},
+            "answer_id": ans["id"], "time": ans["ts"],
+            "choice": d.get("choice"), "text": d.get("text", ""),
+            "words": d.get("words") or d.get("choice"),
+            "said": d.get("said", ""), "reader": d.get("reader"),
+            "reader_label": asker_label(d.get("reader") or PM,
+                                        d.get("squad")),
+            "read": ans["read"], "can_undo": not ans["acted"] and not
+            ans["read"], "keep": bool(d.get("keep"))}
+
+
+def _lead_read(conn, project, d, marks):
+    """Whether the squad's lead has read the thread message that carried
+    the answer (its read mark is at or past it)."""
+    from pmtool import squad_messages as sm
+    name = d.get("squad")
+    if not d.get("message") or not name:
+        return False
+    if name not in marks:
+        try:
+            marks[name] = sm.reads(conn, sm.get(conn, project, name)["id"])[
+                sm.LEAD]
+        except KeyError:
+            marks[name] = 0
+    return marks[name] >= d["message"]
+
+
+def _minutes(ts, now):
+    from pmtool import request_waiting
+    return request_waiting.minutes_since(ts, now)
+
+
+def task_items(conn, project):
+    """``(items, answered, kept)`` for ``project``'s tasks: the questions
+    waiting on you, the answers you sent that their reader hasn't read
+    (or read in the last :data:`RECENT_MINUTES`), and the ids of tasks you
+    answered or kept ("Keep it") that nobody moved since: they wait on
+    whoever asked, not on you (a task in ``review`` still counts in
+    :func:`pmtool.db.needs_you`, so the list leaves them out here)."""
+    tasks = db.list_tasks(conn, project)
+    evs = _task_events(conn, project)
+    base = (db.get_project(conn, project) or {}).get("base") or "main"
+    now = db.now()
+    items, answered, kept, marks = [], [], [], {}
+    for t in tasks:
+        st = replay(evs.get(t["id"], []))
+        ans = st["answer"]
+        if ans is not None:
+            d = ans["data"]
+            if not ans["acted"]:
+                # Answered (or kept): out of the list until the task moves.
+                kept.append(t["id"])
+            if not d.get("keep") and d.get("reader"):
+                if d.get("reader") == LEAD:
+                    ans["read"] = ans["read"] or _lead_read(
+                        conn, project, d, marks)
+                if not ans["read"] or _minutes(ans["ts"], now) <= \
+                        RECENT_MINUTES:
+                    answered.append(_receipt(project, t, ans, now))
+        if t["status"] == "done" or not db.needs_you(t) or \
+                t["id"] in kept:
+            continue
+        items.append(_task_item(conn, project, t, st, base))
+    return items, answered, kept
+
+
+def squad_items(conn, project):
+    from pmtool import squad_messages as sm
+    out = []
+    for q in sm.needs_you(conn, project):
+        qs = q.get("questions") or []
+        who = "Squad %s's lead" % q["squad"]
+        said = "%s reads it in the squad's thread." % who
+        out.append({
+            "key": "squad:" + q["squad"], "kind": "squad",
+            "project": project, "since": q["created"],
+            "asker": {"who": LEAD, "squad": q["squad"], "label": who},
+            "task": None, "squad": q["squad"], "message": q["message"],
+            "header": qs[0]["header"] if qs else "Question",
+            "question": qs[0]["question"] if qs else "", "context": "",
+            "questions": [{"header": x["header"], "question": x["question"],
+                           "multi_select": x.get("multi_select", False),
+                           "other": True,
+                           "options": [_opt(o["label"],
+                                            o.get("description", ""), said)
+                                       for o in x["options"]]}
+                          for x in qs],
+            "other_said": said})
+    return out
+
+
+def request_items(conn, project, hint=None, db_path=None):
+    from pmtool import assistant, requests_store as rs
+    out = []
+    for r in rs.list_requests(conn, project, "working"):
+        v = assistant.view(conn, project, r["id"], hint, db_path)
+        if v["phase"] != "waiting" or not v.get("questions"):
+            continue
+        qs = v["questions"]["questions"]
+        said = "The assistant goes on with your answers."
+        out.append({
+            "key": "request:%d" % r["id"], "kind": "request",
+            "project": project, "since": r["updated"],
+            "asker": {"who": "assistant", "squad": None,
+                      "label": "The assistant, on your request #%d"
+                      % r["id"]},
+            "task": None, "request": r["id"],
+            "header": qs[0]["header"], "question": qs[0]["question"],
+            "context": _clip(r["body"], CONTEXT_MAX),
+            "questions": [{"header": x["header"], "question": x["question"],
+                           "multi_select": x["multi_select"], "other": True,
+                           "options": [_opt(o["label"],
+                                            o.get("description", ""), said)
+                                       for o in x["options"]]}
+                          for x in qs],
+            "other_said": said})
+    return out
+
+
+def items(conn, project, hint=None, db_path=None):
+    """Everything waiting on you in ``project``, as questions: ``{project,
+    items, answered, kept, count}`` (``count`` = len(items))."""
+    tasks, answered, kept = task_items(conn, project)
+    rest = squad_items(conn, project)
+    try:
+        rest += request_items(conn, project, hint, db_path)
+    except Exception:  # noqa: BLE001 - the tasks' questions still show
+        pass
+    out = tasks + rest
+    return {"project": project, "items": out, "answered": answered,
+            "kept": kept, "count": len(out)}
+
+
+def find(conn, project, key, hint=None, db_path=None):
+    for it in items(conn, project, hint, db_path)["items"]:
+        if it["key"] == key:
+            return it
+    raise KeyError("nothing waits on you as %r in %s (answered already, or "
+                   "it changed)" % (key, project))
+
+
+# ---------------------------------------------------------------- asking
+
+@db.atomic
+def ask(conn, project, slug, data, by=PM, squad=None):
+    """Put a question to the user on task ``slug`` (``{"questions":
+    [...]}``, :func:`pmtool.assistant.clean_questions`). The task moves to
+    you: owner ``you``, status ``blocked`` (``review`` stays). A question
+    already open on it is replaced. Returns ``{task, ask}``."""
+    from pmtool import assistant
+    t = db.get_task(conn, project, slug)
+    if t is None:
+        raise KeyError("no task %r in project %r" % (slug, project))
+    if t["status"] == "done":
+        raise ValueError("task %s is done: file a new task, or reopen it "
+                         "(pm task move %s backlog) before asking"
+                         % (slug, slug))
+    if by == LEAD and t.get("squad") != squad:
+        raise Refused("task %s isn't in squad %s: a lead asks only about "
+                      "its own squad's tasks (pm squad ask %s for anything "
+                      "else)" % (slug, squad, squad or "NAME"))
+    if not isinstance(data, (dict, list)) or (
+            isinstance(data, dict) and not data.get("questions")):
+        raise ValueError(ASK_HELP)
+    try:
+        q = assistant.clean_questions(data)
+    except ValueError as e:
+        raise ValueError("%s. %s" % (e, ASK_HELP)) from None
+    prev = {"status": t["status"], "owner": t["owner"]}
+    fields = {"owner": "you"}
+    if t["status"] != "review":
+        fields["status"] = "blocked"
+    t = db.update_task(conn, project, slug, log_extra={"via": ASK},
+                       **fields)
+    eid = db._log(conn, project, "task_ask", t["id"], {
+        "by": by, "squad": squad, "questions": q["questions"],
+        "prev": prev})
+    return {"task": t, "ask": eid}
+
+
+# ---------------------------------------------------------------- answering
+
+def _check_answers(item, answers):
+    """``[{header, question, selected, other}]`` for ``item``'s questions
+    (a single object or a bare label list is accepted for one question)."""
+    from pmtool import assistant
+    qs = item["questions"]
+    if isinstance(answers, dict) and "answers" in answers:
+        answers = answers["answers"]
+    if isinstance(answers, dict):
+        answers = [answers]
+    if not isinstance(answers, list) or len(answers) != len(qs):
+        raise ValueError("answer each of the %d question(s)" % len(qs))
+    if item["kind"] not in ("review", "blocked", "escalation", "yours"):
+        return assistant.clean_answers(qs, answers)
+    q, a = qs[0], answers[0]
+    if not isinstance(a, dict):
+        raise ValueError("an answer is {selected: [label], other: text}")
+    sel = a.get("selected") or []
+    if not isinstance(sel, list) or len(sel) > 1:
+        raise ValueError("“%s” takes one answer." % q["header"])
+    other = assistant._text("your words", a.get("other"), 1000, False)
+    labels = {o["label"]: o for o in q["options"]}
+    if sel and sel[0] not in labels:
+        raise ValueError("%r is not one of the choices: %s" % (
+            sel[0], ", ".join(labels)))
+    if not sel:
+        if not other:
+            raise ValueError("Pick an answer for “%s”." % q["question"])
+        if not q["other"]:
+            raise ValueError("Pick one of the choices (%s); write your "
+                             "words with it." % ", ".join(
+                                 o["label"] for o in q["options"]
+                                 if not o.get("open")))
+    o = labels.get(sel[0]) if sel else None
+    if o is not None and o.get("open"):
+        raise ValueError("“%s” only opens the task: pick another answer "
+                         "when you're ready." % o["label"])
+    if o is not None and o.get("text") == "required" and not other:
+        raise ValueError("“%s” needs your words: write them in the box."
+                         % o["label"])
+    return [{"header": q["header"], "question": q["question"],
+             "selected": [o["label"]] if o else [], "other": other}]
+
+
+def _choice(item, clean):
+    """``(option or None, label, text)`` of a one-question answer."""
+    a = clean[0]
+    opts = {o["label"]: o for o in item["questions"][0]["options"]}
+    if a["selected"]:
+        return opts.get(a["selected"][0]), a["selected"][0], a["other"]
+    return None, OTHER, a["other"]
+
+
+def _words(clean):
+    """The answers as one line: ``Merge it`` / ``Cards; List; "my words"``."""
+    bits = []
+    for a in clean:
+        b = ", ".join(a["selected"])
+        if a["other"]:
+            b = (b + ": " if b else "") + a["other"]
+        bits.append(b)
+    return "; ".join(bits)
+
+
+def _lead_message(t, item, clean):
+    return ("About task %s (%s): %s You answered: %s"
+            % (t["slug"], t["title"], item["question"], _words(clean)))
+
+
+@db.atomic
+def _answer_task(conn, project, item, clean, writer, confirm):
+    t = db.get_task(conn, project, item["task"]["slug"])
+    if t is None or t["updated"] != item["task"]["updated"]:
+        raise Stale("task %s changed while you answered: look at it "
+                         "again" % item["task"]["slug"])
+    by, squad = item["asker"]["who"], item["asker"]["squad"]
+    if item["kind"] == "ask":
+        eff, said = _effect_for_ask(t), item["other_said"]
+        choice, text, opt = _words(clean), "", None
+        keep = False
+    else:
+        opt, choice, text = _choice(item, clean)
+        if opt is None:
+            eff, said, keep = {"owner": PM}, item["other_said"], False
+        else:
+            eff, said, keep = dict(opt["effect"]), opt["said"], \
+                bool(opt.get("keep"))
+            if opt.get("confirm") and not confirm:
+                raise NeedsConfirm(opt["confirm"])
+    if t["status"] == "blocked" and eff.get("owner") == PM and \
+            "status" not in eff:
+        eff["status"] = "backlog"  # never left blocked by the PM: unblocked
+    prev = {"status": t["status"], "owner": t["owner"],
+            "notes": t.get("notes") or ""}
+    if item["kind"] in ("blocked", "escalation") and opt is not None and \
+            opt.get("text") == "required":
+        words = text  # "Answer it": your words are the answer
+        line = "Your answer: %s" % words
+    else:
+        words = choice + (": %s" % text if text else "")
+        line = "Your answer to “%s”: %s" % (item["question"][:120], words)
+    fields = dict(eff)
+    if not keep:
+        fields["notes"] = (prev["notes"] + "\n" if prev["notes"] else "") + \
+            line
+    t2 = db.update_task(conn, project, t["slug"], writer=writer,
+                        log_extra={"via": ANSWER}, **fields) \
+        if fields else t
+    reader = None if keep else (LEAD if by == LEAD else PM)
+    msg = None
+    if reader == LEAD:
+        from pmtool import squad_messages as sm
+        msg = sm.say(conn, project, squad, _lead_message(t, item, clean),
+                     by=sm.YOU, writer=writer)["id"]
+    eid = db._log(conn, project, "task_answer", t["id"], {
+        "ask": item.get("ask_id"), "kind": item["kind"], "by": by,
+        "squad": squad, "reader": reader, "question": item["question"],
+        "answers": clean, "choice": choice, "text": text, "words": words,
+        "said": said,
+        "keep": keep, "effect": eff, "prev": prev, "message": msg})
+    return {"task": t2, "answer": eid, "said": said, "reader": reader,
+            "squad": squad, "message": msg, "choice": words}
+
+
+def answer(conn, project, key, answers, writer=text_mask.USER,
+           confirm=False, hint=None, db_path=None, seen=None):
+    """Answer the item ``key`` (``task:SLUG``, ``squad:NAME`` or
+    ``request:ID``) with ``answers`` (``[{selected: [label], other}]``, one
+    per question). Returns ``{key, kind, said, reader, ...}``. Raises
+    KeyError (nothing waits as ``key``), ValueError (a bad answer) or
+    :class:`NeedsConfirm`."""
+    item = find(conn, project, key, hint, db_path)
+    if seen and item["kind"] in TASK_KINDS and (
+            seen.get("ask_id") != item.get("ask_id") or
+            seen.get("updated", item["task"]["updated"]) !=
+            item["task"]["updated"]):
+        raise Stale("the question on %s changed since you saw it: look at "
+                    "it again" % item["task"]["slug"])
+    clean = _check_answers(item, answers)
+    if item["kind"] == "squad":
+        from pmtool import squad_messages as sm
+        m = sm.answer(conn, project, item["squad"], clean_for(clean),
+                      by=sm.YOU, writer=writer)
+        return {"key": key, "kind": "squad", "said": item["other_said"],
+                "reader": LEAD, "squad": item["squad"], "message": m["id"],
+                "choice": _words(clean)}
+    if item["kind"] == "request":
+        from pmtool import assistant
+        assistant.answer(conn, project, item["request"], clean_for(clean),
+                         hint, db_path)
+        return {"key": key, "kind": "request", "said": item["other_said"],
+                "reader": "assistant", "choice": _words(clean)}
+    out = _answer_task(conn, project, item, clean, writer, confirm)
+    out.update(key=key, kind=item["kind"])
+    return out
+
+
+def clean_for(clean):
+    return [{"selected": a["selected"], "other": a["other"]} for a in clean]
+
+
+# ---------------------------------------------------------------- undo
+
+@db.atomic
+def undo(conn, project, slug, writer=text_mask.USER):
+    """Take back the last answer on task ``slug`` while its reader hasn't
+    read it and nobody changed the task since: the task's status, owner
+    and notes go back, and a question that was asked is open again."""
+    t = db.get_task(conn, project, slug)
+    if t is None:
+        raise KeyError("no task %r in project %r" % (slug, project))
+    st = state_of(conn, project, t)
+    ans = st["answer"]
+    if ans is None:
+        raise ValueError("task %s has no answer to take back" % slug)
+    d = ans["data"]
+    if ans["acted"]:
+        raise ValueError("task %s changed after you answered: it can't be "
+                         "taken back now" % slug)
+    if d.get("reader") == LEAD and _lead_read(conn, project, d, {}):
+        ans["read"] = True
+    if ans["read"]:
+        raise ValueError("%s has read your answer on %s already: it can't "
+                         "be taken back; write to them instead"
+                         % (asker_label(d.get("reader") or PM, d.get("squad"),
+                                        True), slug))
+    prev = d.get("prev") or {}
+    fields = {k: prev[k] for k in ("status", "owner", "notes") if k in prev}
+    db.update_task(conn, project, slug, writer=writer,
+                   log_extra={"via": UNDO}, **fields)
+    if d.get("reader") == LEAD:
+        from pmtool import squad_messages as sm
+        sm.say(conn, project, d["squad"], "Ignore my answer about task %s: "
+               "I took it back, and the question is open again." % slug,
+               by=sm.YOU, writer=writer)
+    eid = db._log(conn, project, "task_answer_undo", t["id"], {
+        "answer": ans["id"], "choice": d.get("choice")})
+    return {"task": db.get_task(conn, project, slug), "undo": eid,
+            "answer": ans["id"], "reader": d.get("reader"),
+            "squad": d.get("squad")}
+
+
+# ---------------------------------------------------------------- the PM's side
+
+def unread_for_pm(conn, project):
+    """The answers waiting on the PM: ``[{task, title, answer, choice,
+    text, question, since, said}]``, oldest first. One statement when no
+    answer was ever given."""
+    if conn.execute("SELECT 1 FROM events WHERE project = ? AND kind = ?"
+                    " LIMIT 1", (project, ANSWER)).fetchone() is None:
+        return []
+    evs = _task_events(conn, project)
+    tasks = {t["id"]: t for t in db.list_tasks(conn, project)}
+    out = []
+    for tid, es in evs.items():
+        ans = replay(es)["answer"]
+        t = tasks.get(tid)
+        if ans is None or t is None or ans["read"]:
+            continue
+        d = ans["data"]
+        if d.get("reader") != PM:
+            continue
+        out.append({"task": t["slug"], "title": t["title"],
+                    "answer": ans["id"], "since": ans["ts"],
+                    "question": d.get("question", ""),
+                    "choice": d.get("choice", ""), "text": d.get("text", ""),
+                    "words": d.get("words") or d.get("choice", ""),
+                    "answers": d.get("answers", []),
+                    "said": d.get("said", ""), "status": t["status"],
+                    "owner": t["owner"]})
+    return sorted(out, key=lambda a: a["answer"])
+
+
+@db.atomic
+def mark_read(conn, project, answers):
+    """The PM read ``answers`` (:func:`unread_for_pm` rows): one
+    :data:`READ` event each."""
+    for a in answers:
+        tid = db.task_id(project, a["task"])
+        db._log(conn, project, "task_answer_read", tid, {"answer": a["answer"],
+                                           "by": PM})
+    return len(answers)
+
+
+def line(a):
+    """One answer as the PM reads it."""
+    words = a.get("words") or (a["choice"] + (": %s" % a["text"]
+                                               if a.get("text") else ""))
+    return "task %s: the user answered “%s”: %s" % (
+        a["task"], a["question"], words)

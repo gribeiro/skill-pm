@@ -110,6 +110,7 @@ class TestNeedsCapCss(unittest.TestCase):
 
 NODE = shutil.which("node")
 STUB = """
+export function $() { return null; }
 export var ALL = "";
 export var state = {pending: {}};
 export function ago() { return ""; }
@@ -134,9 +135,16 @@ class TestShownCount(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         src = read("needs.js").replace('from "/core.js"', 'from "./core.mjs"') \
-                              .replace('from "/reconcile.js"', 'from "./reconcile.mjs"')
+                              .replace('from "/reconcile.js"', 'from "./reconcile.mjs"') \
+                              .replace('from "/needs-ask-data.js"', 'from "./data.mjs"') \
+                              .replace('from "/needs-rows.js"', 'from "./rows.mjs"')
+        data = ("export var data = {}; export function freshFor() { return true; }\n"
+                "export function onNeedsData() {} export function reload() {}\n")
+        rows = ("export function askLine() {} export function badgeFor() {} export function doneLine() {}\n"
+                "export function fillRow() {} export function receiptList() {}\n")
         for name, text in (("needs.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN),
-                           ("reconcile.mjs", "export function syncChildren() { return false; }\n")):
+                           ("reconcile.mjs", "export function syncChildren() { return false; }\n"),
+                           ("data.mjs", data), ("rows.mjs", rows)):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
                 f.write(text)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True,
