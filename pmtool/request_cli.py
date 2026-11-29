@@ -178,7 +178,15 @@ def cmd_list(ctx, args):
 
 def cmd_show(ctx, args):
     v = _view(ctx, _id(args.id))
-    return v, fmt_view(v)
+    from pmtool import ref_fence
+    if ref_fence.for_user():
+        return v, fmt_view(v)
+    # An agent (the PM, a lead, a worker) reads what the user, the request
+    # assistant and the PM wrote: inside a reference-data fence.
+    return v, ref_fence.wrap(
+        "Request #%d" % v["request"]["id"], fmt_view(v),
+        "the request as the user, the request assistant and the PM wrote "
+        "it")
 
 
 def cmd_reply(ctx, args):

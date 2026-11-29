@@ -267,7 +267,19 @@ function render() {
 // otherwise reach the panel's click-outside handler and close it at once.
 registerCommand({ id: "requests", title: "Show requests to the PM", group: "Go to",
   keywords: "ask assistant inbox", when: function () { return state.ready && state.projects.length > 0; },
-  run: function () { setTimeout(function () { toggle(true); }, 0); } });
+  run: function () { setTimeout(showRequests, 0); } });
+
+// The command: the panel, where its button (or the one standing in for it)
+// shows; else (a phone, whose header has no Requests button) the Ask the
+// PM box, whose list under the compose box is the phone's place for them,
+// with focus on the newest request.
+function showRequests() {
+  if (anchor(btn) || !ui.openAsk) { toggle(true); return; }
+  var fab = $("new-task-fab");
+  ui.openAsk({ from: fab && fab.getClientRects().length ? fab : undefined });
+  var first = document.querySelector("#ask .ask-recent .req-row");
+  if (first) first.focus();
+}
 
 feature({ name: "requests", order: 201, bind: build, onEvents: onEvents, render: render,
           ui: { refreshRequests: load, requestRows: requestRows } });

@@ -1,0 +1,14 @@
+/* Text that ends at a word (word-fit.js; docs/design/pass-2.md: no
+   ellipsis that cuts a word). On a phone the folded sprint strip's name
+   wraps to a second line before it is cut, and is then cut after a whole
+   word; the CSS clamp stays the fallback for one word wider than the box. */
+@media (max-width: 640px) {
+  .sprint-strip.compact .sprint-head h2 {
+    white-space: normal;
+    overflow-wrap: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
