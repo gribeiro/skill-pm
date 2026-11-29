@@ -506,19 +506,32 @@ def cmd_task_add(ctx, args):
         source = task_source(ctx.conn, ctx.project, args.request)
     # "insight": filed from an Insights finding (--insight ID); its own
     # key, so the source above stays (pmtool/findings_followup.py).
-    extra = None
-    if args.insight is not None:
+    # With --insight-run RUN, --insight is the key of an analyst's insight
+    # in that run: the task is recorded as acted on it, in the same
+    # transaction (pmtool/insights_reactions.py; you or the PM only).
+    extra = link = None
+    if args.insight_run is not None:
+        from pmtool import insights_reactions, insights_store
+        link = insights_reactions.task_link(
+            ctx.conn, ctx.project, args.insight_run, args.insight,
+            insights_store.caller(ctx.conn, ctx.project))
+        extra = link["extra"]
+    elif args.insight is not None:
         from pmtool import findings_followup
         extra = {"insight": findings_followup.check_id(args.insight)}
     writer = text_mask.cli_writer()
-    t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
-                    detail=f["detail"], priority=f["priority"],
-                    owner=f["owner"], depends_on=deps, sprint=sprint,
-                    squad=_squad_opt(args.squad), labels=f["labels"],
-                    source=source, writer=writer,
-                    model=args.model or f.get("model"),
-                    size=args.size or f.get("size"),
-                    log_extra=extra)
+    with db.write_tx(ctx.conn):
+        t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
+                        detail=f["detail"], priority=f["priority"],
+                        owner=f["owner"], depends_on=deps, sprint=sprint,
+                        squad=_squad_opt(args.squad), labels=f["labels"],
+                        source=source, writer=writer,
+                        model=args.model or f.get("model"),
+                        size=args.size or f.get("size"),
+                        log_extra=extra)
+        if link is not None:
+            insights_reactions.record_task(ctx.conn, ctx.project, link,
+                                           t["slug"], writer=writer)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -730,7 +743,12 @@ def register_task(sub):
                    "then marks the goal planned)")
     a.add_argument("--insight", metavar="ID", help="filed from Insights "
                    "finding ID (as pm insights --json gives it); pm "
-                   "insights then shows the task under that finding")
+                   "insights then shows the task under that finding; with "
+                   "--insight-run, the key of the analyst's insight")
+    a.add_argument("--insight-run", dest="insight_run", type=int,
+                   metavar="RUN", help="filed from the analyst's insight "
+                   "--insight KEY of run RUN (you or the PM): pm insights "
+                   "show then says \"Filed as SLUG\" under it")
     a.add_argument("--model", metavar="NAME",
                    help="run its worker on this registered model (overrides "
                         "the routing rules; see pm route)")
