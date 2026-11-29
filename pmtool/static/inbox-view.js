@@ -1,8 +1,9 @@
 // PM local board: the Inbox page (/inbox, a view like Squads and Settings;
 // inbox.js holds the data, inbox-rows.js draws the rows). Three sections,
 // each a headed region shown only when it has items, newest first inside:
-// "Waiting on you", "Failures and QA bugs", "Results" (a roll-up per sprint
-// of merged tasks), then the summary line "N other updates". When nothing
+// "Waiting on you" (its heading for screen readers only: the line under the
+// title already says it), "Failures and QA bugs", "Results" (a roll-up per
+// sprint of merged tasks), then the summary line "N other updates". When nothing
 // waits on you, the page says so first. Rows are one roving Tab stop, in
 // visual order (the tasks of an open roll-up included); keys while the
 // page shows:
@@ -26,7 +27,7 @@ var view, sub, lists = {}, heads = {}, calm, empty, snoozeBtn, snoozedList, othe
 var selected = null;    // data-id of the roving row
 var expanded = {};      // item id -> true for open roll-ups
 var otherOpen = false;
-var wasOn = false, newIds = {}, captured = null, showingSnoozed = false, selIndex = 0, wasFocused = false;
+var wasOn = false, captured = null, showingSnoozed = false, selIndex = 0, wasFocused = false;
 
 function build() {
   rows = createRows({ open: open, toggleRead: toggleRead, menu: openMenu, member: openMember,
@@ -50,7 +51,9 @@ function build() {
   calm.hidden = true;
   view.append(head, calm);
   SECTIONS.forEach(function (s) {
-    var sec = el("section", "inbox-sec"), sh = el("h3");
+    // "Waiting on you" is named for screen readers only: it comes first,
+    // right under the line that says "12 waiting on you".
+    var sec = el("section", "inbox-sec"), sh = el("h3", s[0] === "waiting" ? "sr-only" : null);
     sh.id = "inbox-" + s[0] + "-h";
     sec.setAttribute("aria-labelledby", sh.id);
     sec.dataset.section = s[0];
@@ -176,18 +179,15 @@ function paint() {
   if (!view || state.view !== "inbox") return;
   var d = inboxData();
   if (captured !== state.project && d.ready && d.loadedFor === state.project) {
-    // What was new when the page opened keeps its "New" mark while it shows.
+    // Opening the page records "seen" once its items are in.
     captured = state.project;
-    newIds = {};
-    d.items.forEach(function (i) { if (i.new) newIds[itemId(i)] = true; });
-    rows.redraw();
     markSeen();
   }
   wasFocused = view.contains(document.activeElement) && document.activeElement !== view.querySelector("#inbox-title");
   var keep = {};
   function row(i, snoozed) {
     keep[itemId(i)] = 1;
-    return rows.rowFor(i, { snoozed: snoozed, isNew: !!(newIds[itemId(i)] || i.new), expanded: !!expanded[itemId(i)] });
+    return rows.rowFor(i, { snoozed: snoozed, expanded: !!expanded[itemId(i)] });
   }
   var unread = 0;
   SECTIONS.forEach(function (s) {
@@ -340,7 +340,6 @@ export function renderInbox() {
   document.documentElement.classList.toggle("view-inbox", on);
   view.hidden = !on;
   if (on && !wasOn) {
-    newIds = {};
     captured = null;
     view.querySelector("#inbox-title").focus({ preventScroll: true });
   }
