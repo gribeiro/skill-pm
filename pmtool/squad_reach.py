@@ -349,8 +349,8 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
     if alive:
         return done("the lead is running: it reads them between tasks",
                     "running")
-    first = sm.unread(ctx.conn, ctx.project, name, sm.LEAD)[0]["id"]
-    upto = _last_message_id(ctx.conn, sq)
+    pending = sm.unread(ctx.conn, ctx.project, name, sm.LEAD)
+    first, upto = pending[0]["id"], pending[-1]["id"]
     if alive is None:
         why = (sr.BUSY_TEXT % (name, sq.get("lead_pid"))) + \
             ", %d times" % max(1, tries)
@@ -370,7 +370,7 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
         with sr._claim(ctx, sq):
             p = sm.for_prompt(ctx.conn, ctx.project, name, mark=False)
             if not p["messages"]:
-                return done("nothing new for the lead")
+                return done("nothing new for the lead", "stopped")
             first, upto = p["messages"][0]["id"], p["upto"]
             delivered = {"first": first, "upto": upto, "by": by}
             info, _text = sr._resume(
@@ -506,10 +506,17 @@ def questions_line(qs):
 
 def add_questions(ctx, data, exists, lines):
     """``squad_questions`` (``needs_you()``) and its line, for ``pm
-    status`` and ``pm orient``."""
+    status`` and ``pm orient``; no key when no question was ever asked in
+    the project."""
     if not exists:
         return
     try:
+        # One statement in the usual case (no question was ever asked);
+        # the key is left out then, so the output is as before.
+        if ctx.conn.execute("SELECT 1 FROM squad_messages WHERE project = ?"
+                            " AND kind = 'question' LIMIT 1",
+                            (ctx.project,)).fetchone() is None:
+            return
         qs = sm.needs_you(ctx.conn, ctx.project)
     except Exception:  # noqa: BLE001 - the status still shows
         return

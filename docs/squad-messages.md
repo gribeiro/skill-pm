@@ -529,7 +529,8 @@ false`, `why`). A wake that had nothing to do logs nothing. The squad's
 ### 12.7 What waits on the user and the PM
 
 - **The lead's question** (an open round): `pm status` and `pm orient`
-  add `squad_questions` (`needs_you()`'s list) and a line `Questions from
+  add `squad_questions` (`needs_you()`'s list; the key is there once any
+  question was asked in the project) and a line `Questions from
   squad leads for you: web (round 1: Keep the old footer links?); answer
   with pm squad answer NAME or on the squad's page`. The Inbox (`pm
   inbox`, `GET /api/inbox`) lists it under Waiting on you: key
