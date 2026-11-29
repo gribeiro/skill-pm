@@ -11,7 +11,12 @@ PM runs between its own steps.
 Exit codes: 0 something waits (``needs_pm`` in ``--json``, one line per
 item in text); 1 nothing waited before the timeout (text: nothing with
 ``--timeout 0``, else one line); 3 it stopped because its parent session
-is gone; 2 an error, as for every command.
+is gone; 4 pm's code changed on disk and the wait could not follow it
+(``result: "code_changed"``, :mod:`pmtool.request_wait_code`: a merge
+changed pm while it waited; it checks once with the new code and, when
+nothing waits, re-executes itself on it, so 4 means the new code does not
+start or it can't re-execute: start it again); 2 an error, as for every
+command.
 
 Built to be left running and forgotten:
 
@@ -40,6 +45,7 @@ import subprocess
 import time
 
 from pmtool import needs_pm
+from pmtool.request_wait_code import CODE_CHANGED, UPDATED
 
 DEFAULT_TIMEOUT = 1800     # seconds
 MAX_LIFETIME = 3600        # seconds: the hard cap on any one wait
@@ -50,7 +56,8 @@ FULL_EVERY = 300           # seconds: a full check at least this often
 ANCESTORS = 2              # parent's parents watched, above the parent
 
 WAITING, TIMEOUT, PARENT_GONE = 0, 1, 3
-RESULTS = {WAITING: "waiting", TIMEOUT: "timeout", PARENT_GONE: "parent_gone"}
+RESULTS = {WAITING: "waiting", TIMEOUT: "timeout", PARENT_GONE: "parent_gone",
+           CODE_CHANGED: "code_changed"}
 
 
 def _alive(pid):
@@ -119,10 +126,12 @@ def _live_assistant(conn, project):
 
 def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
          hint=None, watch=None, max_lifetime=MAX_LIFETIME,
-         clock=time.monotonic, sleep=time.sleep):
-    """Check until something waits on the PM, the timeout passes or the
-    watched session is gone: ``{result, code, needs_pm, waited_seconds,
-    checks, timeout, capped, why}``."""
+         clock=time.monotonic, sleep=time.sleep, code_watch=None):
+    """Check until something waits on the PM, the timeout passes, the
+    watched session is gone or (``code_watch``: a
+    :class:`pmtool.request_wait_code.CodeWatch`) pm's code on disk changed
+    and the checkout is settled: ``{result, code, needs_pm,
+    waited_seconds, checks, timeout, capped, why}``."""
     capped = timeout > max_lifetime
     timeout = max(0.0, min(float(timeout), float(max_lifetime)))
     interval = min(MAX_INTERVAL, max(MIN_INTERVAL, float(interval)))
@@ -133,12 +142,25 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
     while True:
         now = clock()
         v = _data_version(conn)
-        if last_full is None or v != version or live or v is None or \
-                now - last_full >= FULL_EVERY:
-            n = needs_pm.check(conn, project, hint=hint)
+        full = last_full is None or v != version or live or v is None or \
+            now - last_full >= FULL_EVERY
+        if code_watch is not None and (full or code_watch.due(now)):
+            why = code_watch.changed(now)
+            if why:  # checked with the new code by cmd_wait, not this one
+                code = CODE_CHANGED
+                break
+        if full:
+            try:
+                n = needs_pm.check(conn, project, hint=hint)
+                live = _live_assistant(conn, project)
+            except Exception:
+                # Old code reading new modules mid-merge: wait for the
+                # checkout to settle and check with the new code then.
+                if code_watch is None or not code_watch.differs():
+                    raise
+                n = {"count": 0}
             checks += 1
             last_full, version = now, v
-            live = _live_assistant(conn, project)
             if n["count"]:
                 code = WAITING
                 break
@@ -149,7 +171,10 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
         if why:
             code = PARENT_GONE
             break
-        sleep(min(interval, max(0.0, timeout - (clock() - start))) or
+        step = interval
+        if code_watch is not None and code_watch.pending():
+            step = min(step, max(code_watch.settle_s, MIN_INTERVAL))
+        sleep(min(step, max(0.0, timeout - (clock() - start))) or
               MIN_INTERVAL)
     out = {"result": RESULTS[code], "code": code,
            "waited_seconds": round(clock() - start, 1), "checks": checks,
@@ -186,6 +211,10 @@ def fmt(out, project):
                              q["squad"], q["unread"],
                              "" if q["unread"] == 1 else "s", q["first"],
                              q["last"]))
+        for kind, items in needs_pm.other_kinds(n):
+            for item in items:
+                lines.append("%s: %s" % (needs_pm.kind_label(kind),
+                                         needs_pm.item_text(item)))
         todo = []
         if n.get("answers"):
             todo.append("read the user's answers (pm task answers) and act "
@@ -201,12 +230,16 @@ def fmt(out, project):
         if n.get("squads"):
             todo.append("read each squad's thread (pm squad thread NAME) "
                         "and answer its lead (pm squad say NAME \"...\")")
+        for kind, _ in needs_pm.other_kinds(n):
+            todo.append("handle each %s" % needs_pm.kind_label(kind))
         todo = "; ".join(todo) or "handle each"
         lines.append("%s, then run pm request wait again."
                      % (todo[0].upper() + todo[1:]))
         return "\n".join(lines)
     if out["code"] == PARENT_GONE:
         return "stopped waiting: %s" % out["why"]
+    if out["code"] == CODE_CHANGED:
+        return "%s (%s)" % (UPDATED, out["why"])
     if not out["timeout"]:
         return ""
     return ("nothing waiting on the PM in %s after %ds%s" % (
@@ -220,20 +253,29 @@ def cmd_wait(ctx, args):
         raise ValueError("--timeout must be 0 or more seconds")
     if args.interval <= 0:
         raise ValueError("--interval must be more than 0 seconds")
-    from pmtool import hosts
-    watch = None
+    from pmtool import hosts, request_wait_code
+    watch = code_watch = None
     if args.timeout > 0:
         watch = Watch(watched_pids(args.parent_pid, hosts.detect()["pid"]))
         if args.parent_pid and not _alive(args.parent_pid):
             raise ValueError("--parent-pid %d names no process"
                              % args.parent_pid)
+        code_watch = request_wait_code.CodeWatch()
     out = wait(ctx.conn, ctx.project, timeout=args.timeout,
-               interval=args.interval, hint=ctx.repo, watch=watch)
+               interval=args.interval, hint=ctx.repo, watch=watch,
+               code_watch=code_watch)
+    if out["code"] == CODE_CHANGED:
+        # pm changed under this wait: its own check is the new code's.
+        data, text, ctx.exit_code = request_wait_code.follow(ctx, args, out)
+        return data, text
     if out["code"] != PARENT_GONE and \
             needs_pm.for_pm(ctx.conn, ctx.project) == "pm":
         needs_pm.pm_checked(ctx.conn, ctx.project,
                             out.get("needs_pm") or {"count": 0})
     ctx.exit_code = out["code"]
+    n = request_wait_code.restarts()
+    if n:  # this wait followed pm's code through n updates
+        out = dict(out, restarts=n)
     return dict(out, project=ctx.project), fmt(out, ctx.project)
 
 
@@ -241,7 +283,8 @@ def add_parser(rsub, add_command):
     """``pm request wait``'s parser (called from request_cli.register)."""
     w = add_command(rsub, "wait", cmd_wait,
                     "wait until something waits on the PM (exit 0), the "
-                    "timeout passes (1) or the session is gone (3)")
+                    "timeout passes (1), the session is gone (3) or pm was "
+                    "updated and the wait can't follow (4)")
     w.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
                    metavar="SECONDS",
                    help="give up after this long (default %d, at most %d; "
