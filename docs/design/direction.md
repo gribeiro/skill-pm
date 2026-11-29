@@ -471,16 +471,22 @@ as the links need. Each step is a look the header already has at a narrower
 width: the Project label, "Show ", the live word and (with a mouse) the
 command button, then Needs you as its icon and count, then the mode switch
 (last in the row), then Show closed while it is off (Settings > Board has
-it), then the Inbox, Triage and Requests words (all three), then Activity
-as its icon, and last the pickers narrowing to their 4.5rem floor. The
-words come after Show closed by the PM's decision (Sprint 20): 1440 px is
-the most common desktop width, and there the words show with ordinary
-content (a project name of ordinary length, counts up to two digits, the
+it), then the Project, Squad and Sprint pickers narrowing to 8rem each (or
+their own width, if less; a long name ends in an ellipsis, the whole of it
+in the box's tooltip and its list), then the Inbox, Triage and Requests
+words (all three), then Activity as its icon, and last the pickers
+narrowing to their 4.5rem floor. The words come after Show closed and the
+pickers' names by the PM's decision (Sprint 20): 1440 px is the most common
+desktop width, and there the words show with ordinary content (a project
+name of about 14 characters such as "clinic-booking", a sprint name of
+about 22 such as "Reminders and waitlist", counts up to two digits, the
 default view links, no plugin links); measured on the Board at 1440 px
 with a mouse, the row with the words needs 1,445 px with the demo's counts
 and 1,508 px with two-digit Needs you, Inbox, Triage and Requests counts,
 against 1,424 px (1,440 less the 16 to spare); the command button gives
-38 px and Show closed 78 px, so the row fits with 33 and 48 px to spare.
+38 px and Show closed 78 px, so the row fits with 33 and 48 px to spare;
+with the 14- and 22-character names and two-digit counts the pickers'
+names step is taken too and the words still show.
 With unusual content (a long project name, plugin links, three-digit
 counts) the words may give way: that is the rule working. With
 the steps taken, nothing overflows, the row keeps its height and 16 px stay

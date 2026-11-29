@@ -3,12 +3,13 @@
    (every plugin's header link) shows on every view in the same place; where
    the row is full, nav-room.js takes these steps on the row
    (`.bar[data-room~=STEP]`), in nav-room.js's STEPS order (labels, needs,
-   mode, closed, words, activity, pickers) and only as far as the links
+   mode, closed, names, words, activity, pickers) and only as far as the links
    need. Each is a state the header already has at a narrower width, so it
    adds no new look; every accessible name stays (words are only visually
    hidden). A link still without room is hidden (.nav-nofit) and the command
-   menu leads to its page. The "pickers" step has no rule: it lets the
-   pickers' own last resort (490-touch-header.css) narrow them. */
+   menu leads to its page. The "names" and "pickers" steps have no rule: they let the pickers'
+   own flex shrink (490-touch-header.css) narrow them, to 8rem and then to
+   4.5rem; nav-room.js measures the floors. */
 
 header.top .views a.nav-nofit { display: none; }
 

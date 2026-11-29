@@ -603,8 +603,14 @@ class TestHeaderOneRowInChrome(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         def prepare(conn):
+            # Ordinary names (s20-header-and-phone): a second project of 14
+            # characters ("All projects" in the picker, which is as wide as
+            # its longest name) and an active sprint of 22.
             from pmtool import db
-            db.upsert_project(conn, "a-second-project", goal="g")  # "All projects" in the picker
+            db.upsert_project(conn, "clinic-booking", goal="g")
+            db.add_sprint(conn, "demo", "Reminders and waitlist")
+            db.close_sprint(conn, "demo", db.active_sprint(conn, "demo")["name"], carry_to="Reminders and waitlist")
+            db.start_sprint(conn, "demo", "Reminders and waitlist")
         cls.b = Browser(cls, n_tasks=30, prepare=prepare)
 
     def test_one_row(self):
@@ -627,11 +633,12 @@ class TestHeaderOneRowInChrome(unittest.TestCase):
                             self.assertEqual(small, [])
     def test_words_rule(self):
         """Inbox, Triage and Requests show their words all three or none.
-        With ordinary content (the demo project and one more of ordinary
-        length, counts up to two digits, the default view links, no plugin
-        links) they show at 1440 px and wider with a mouse, 1600 px and
-        wider on touch (s20-header-and-phone: the PM's decision; nav-room.js
-        takes Show closed before them). With unusual content (three-digit
+        With ordinary content (a project name of 14 characters, a sprint
+        name of 22, counts up to two digits, the default view links, no
+        plugin links) they show at 1440 px and wider with a mouse, 1600 px
+        and wider on touch (s20-header-and-phone: the PM's decision;
+        nav-room.js takes Show closed and the pickers' names, down to 8rem,
+        before them). With unusual content (three-digit
         counts) they may give way, but only in the header's order: every
         step before "words" in nav-room.js's STEPS is taken first."""
         b = self.b
