@@ -25,17 +25,42 @@
   .card .move { min-height: 44px; min-width: 56px; font-size: var(--text-sm); }
   .move-item { min-height: 44px; font-size: var(--text-md); }
 }
-/* Keyboard shortcuts: a centred dialog (003-overlays.css), sections in the
-   panel title style, keys in a column. */
+/* Keyboard shortcuts: a centred dialog (003-overlays.css). keys-help.js
+   sorts its sections into three groups (Anywhere and on the board, Cards,
+   Pages and dialogs) under a row of jump buttons; the head and that row
+   stay put while the groups scroll, and from 1024 px each group's sections
+   sit in two columns, keys in a fixed column so they scan down. */
 /* contrast: fg on lane text: keys (kbd) */
 /* contrast: border on lane ui: the key's lower edge */
-dialog#shortcuts { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
-.shortcuts { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+/* contrast: muted on card text: section headings in a group */
+dialog#shortcuts { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; }
+.shortcuts { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); max-height: calc(100dvh - 32px); box-sizing: border-box; }
 .shortcuts .sheet-head { margin-bottom: 0; }
-.shortcuts h3 { font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); margin: var(--space-2) 0 0; padding-top: var(--space-3); border-top: var(--border-width) solid var(--line); }
-.keys { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); align-items: baseline; }
+.keys-nav { flex: none; display: flex; flex-wrap: wrap; gap: var(--space-1); padding-bottom: var(--space-2); border-bottom: var(--border-width) solid var(--line); }
+.keys-nav button { font-size: var(--text-sm); min-height: 28px; padding: var(--space-1) var(--space-2); }
+.keys-body { overflow-y: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: 0 var(--space-4) var(--space-4); }
+.keys-group + .keys-group { margin-top: var(--space-5); padding-top: var(--space-4); border-top: var(--border-width) solid var(--line); }
+.keys-group-h { font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--fg); margin: var(--space-3) 0 var(--space-2); scroll-margin-top: var(--space-3); }
+.keys-group-h:focus { outline: none; }
+.keys-group-h:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.keys-sec, .keys-cols > .plugin-keys { break-inside: avoid; padding-bottom: var(--space-4); }
+/* Before keys-help.js runs (and the plugins' heading): sections in the
+   panel title style. */
+.shortcuts h3:not(.keys-group-h), .keys-sec h4 { font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); margin: 0 0 var(--space-1-5); }
+.keys { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: var(--space-1-5) var(--space-3); margin: 0; font-size: var(--text-sm); align-items: baseline; }
 .keys dt { white-space: nowrap; }
 .keys dd { margin: 0; }
+/* Phones: the jump buttons stay one row that scrolls sideways. */
+@media (max-width: 640px) {
+  .shortcuts { height: 100dvh; max-height: none; }
+  .keys-nav { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); }
+  .keys-nav button { flex: none; white-space: nowrap; }
+}
+@media (min-width: 1024px) {
+  dialog#shortcuts { width: min(1200px, calc(100vw - 64px)); }
+  .keys-cols { columns: 2; column-gap: var(--space-8); }
+  .keys dt { white-space: normal; }
+}
 kbd { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.4; padding: 0 var(--space-1-5); color: var(--fg); border: var(--border-width) solid var(--line); border-bottom-color: var(--border); border-radius: var(--radius-sm); background: var(--lane); white-space: nowrap; }
-@media (max-width: 480px) { .keys { grid-template-columns: 1fr; gap: var(--space-0); } .keys dd { margin-bottom: var(--space-2); color: var(--muted); } }
+@media (max-width: 480px) { .keys { grid-template-columns: 1fr; gap: var(--space-0); } .keys dd { margin-bottom: var(--space-2); color: var(--muted); } .keys-nav button { min-height: 44px; } }
 
