@@ -66,6 +66,7 @@ COMMANDS = (
     "pmtool.cli.cmd_review",
     "pmtool.cli.cmd_merge",
     "pmtool.runs_cli.cmd_run_finish",
+    "pmtool.cli.cmd_orient",
 )
 
 
@@ -120,6 +121,15 @@ def _roadmap_to_plan(conn, project, hint, data):
             for g in roadmap_handoff.unacknowledged(items)]
 
 
+def _roadmap_order(conn, project, hint, data):
+    """The user changed the sprints' run order (moved a planned goal) and
+    the PM hasn't acknowledged it (``pm roadmap ack --order``):
+    :func:`pmtool.roadmap_order_pm.for_needs_pm`, one statement when
+    nothing moved. Never expires."""
+    from pmtool import roadmap_order_pm
+    return roadmap_order_pm.for_needs_pm(conn, project)
+
+
 def _squads(conn, project, hint, data):
     """Squads whose lead wrote something the PM hasn't read: one
     statement."""
@@ -140,6 +150,7 @@ KINDS = (
     ("requests", _requests),
     ("from_user", _from_user),
     ("roadmap_to_plan", _roadmap_to_plan),
+    ("roadmap_order", _roadmap_order),
     ("squads", _squads),
 )
 
@@ -158,7 +169,8 @@ def check(conn, project, hint=None, data=None):
 
 # The kinds summary_line and pm request wait's text have their own words
 # for; any other kind in KINDS is shown by other_kinds, from the data.
-WORDED = ("answers", "requests", "from_user", "roadmap_to_plan", "squads")
+WORDED = ("answers", "requests", "from_user", "roadmap_to_plan",
+          "roadmap_order", "squads")
 
 
 def other_kinds(n):
@@ -196,6 +208,10 @@ TEXT_DECISIONS = {
     "from_user": (("title",), "the slug (checked); the title only in pm "
                   "request wait"),
     "roadmap_to_plan": (("title",), "the goal's id"),
+    "roadmap_order": (("next_sprint", "next_sprint_before", "pairs",
+                       "text"), "the time and the move's event id; sprint "
+                      "names go through ref_fence.ident (roadmap_order_pm."
+                      "text)"),
     "squads": ((), "the squad's name (a checked slug) and message ids"),
 }
 
@@ -228,6 +244,9 @@ def summary_line(n, user=None):
     if n.get("roadmap_to_plan"):
         todo.append("ack each roadmap goal now (pm roadmap ack ID --note "
                     "\"when you'll plan it\")")
+    if n.get("roadmap_order"):
+        from pmtool import roadmap_order_pm
+        todo.append(roadmap_order_pm.TODO)
     if n.get("squads"):
         todo.append("read each squad's thread (pm squad thread NAME) and "
                     "answer the lead there (pm squad say NAME \"...\")")
@@ -246,6 +265,9 @@ def summary_line(n, user=None):
         bits.append("roadmap goal %s approved by the user, to plan" % (
             "#%s %s" % (g.get("id"), q(title)) if title else "#%s" % (
                 g.get("id") if isinstance(g, dict) else g)))
+    for o in n.get("roadmap_order", []):
+        from pmtool import roadmap_order_pm
+        bits.append(roadmap_order_pm.text(o, user=user))
     for s in n.get("squads", []):
         bits.append("squad %s's lead wrote %d message%s you haven't read"
                     % (s["squad"], s["unread"],

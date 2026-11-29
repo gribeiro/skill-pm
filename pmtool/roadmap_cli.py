@@ -14,6 +14,7 @@
     pm roadmap item remove ID | restore ID               (you)
     pm roadmap approve ID... | unapprove ID...           (you)
     pm roadmap ack ID... [--note TEXT]   (the PM; PM-only in pm_gate)
+    pm roadmap ack --order [--note TEXT] (the PM: it saw the new run order)
     pm roadmap planned ID --sprint NAME  (the PM; PM-only in pm_gate)
     pm roadmap propose [MESSAGE]         (you: the product owner run;
                                           pmtool.roadmap_propose)
@@ -298,6 +299,19 @@ def cmd_unapprove(ctx, args):
 
 def cmd_ack(ctx, args):
     by = _who(ctx, "ack")
+    if not args.ids and not args.order:
+        raise ValueError("give the approved goals' ids, or --order for the "
+                         "roadmap's new order")
+    if args.order:  # the user changed the sprints' order (section 16)
+        from pmtool import roadmap_order_pm
+        if args.ids:
+            raise ValueError("--order acknowledges the order, not goals: "
+                             "run pm roadmap ack ID... on its own")
+        s, wrote = roadmap_order_pm.ack(ctx.conn, ctx.project,
+                                        note=args.note or "", by=by)
+        return ({"order": s, "acknowledged": wrote,
+                 "roadmap": rm.view(ctx.conn, ctx.project)},
+                roadmap_order_pm.fmt_ack(s, wrote))
     items = rm.ack(ctx.conn, ctx.project, args.ids, note=args.note or "",
                    by=by)
     return _with(ctx, "items", items, "acknowledged %s: no longer waiting "
@@ -394,11 +408,15 @@ def register(sub):
     un.add_argument("ids", nargs="+", metavar="ID")
     ak = cli.add_command(rsub, "ack", cmd_ack,
                          "the PM: it has seen approved goals and will plan "
-                         "them (they stop waking it)")
-    ak.add_argument("ids", nargs="+", metavar="ID")
+                         "them, or (--order) the user's new run order (they "
+                         "stop waking it)")
+    ak.add_argument("ids", nargs="*", metavar="ID")
+    ak.add_argument("--order", action="store_true",
+                    help="the user moved goals and the sprints' run order "
+                         "changed: you saw the new order and follow it")
     ak.add_argument("--note", default="", metavar="TEXT",
                     help="what you will do and when, shown to the user on "
-                         "the goal")
+                         "the goal (with --order: on the Roadmap)")
     pl = cli.add_command(rsub, "planned", cmd_planned,
                          "the PM: an approved goal became this sprint")
     pl.add_argument("id")

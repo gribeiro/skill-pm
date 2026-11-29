@@ -272,7 +272,9 @@ def pm_acks(conn, project, iid=None):
     the acknowledgement back; ``since`` is when that happened."""
     q = ("SELECT ts, data FROM events WHERE project = ? AND kind ="
          " 'roadmap_item' AND json_extract(data, '$.action') IN ('ack',"
-         " 'planned', 'approve', 'update', 'unplan')")
+         " 'planned', 'approve', 'update', 'unplan')"
+         # pm roadmap ack --order is about the order, not a goal.
+         " AND json_extract(data, '$.order') IS NULL")
     args = [project]
     if iid is not None:
         q += " AND json_extract(data, '$.item') = ?"
@@ -398,7 +400,7 @@ def pending_questions(msgs):
 
 def view(conn, project):
     """The whole roadmap: ``{project, vision, vision_updated, messages,
-    questions, items, counts, created, updated}`` (docs/roadmap.md,
+    questions, items, counts, pm_order, created, updated}`` (docs/roadmap.md,
     "The roadmap")."""
     require_project(conn, project)
     with db.read_tx(conn):
@@ -406,6 +408,8 @@ def view(conn, project):
                            (project,)).fetchone()
         msgs = list_messages(conn, project)
         items = list_items(conn, project)
+        from pmtool import roadmap_order_pm  # section 16: has the PM seen
+        pm_order = roadmap_order_pm.state(conn, project)  # the new order?
     counts = {s: sum(1 for i in items if i["state"] == s) for s in STATES}
     return {"project": project,
             "vision": row["vision"] if row else "",
@@ -414,6 +418,7 @@ def view(conn, project):
             "questions": pending_questions(msgs),
             "items": items,
             "counts": counts,
+            "pm_order": pm_order,
             "created": row["created"] if row else None,
             "updated": row["updated"] if row else None}
 

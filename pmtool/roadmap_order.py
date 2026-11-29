@@ -362,7 +362,14 @@ def _result(conn, project, item, items, sprints, ids, run, positions, block,
             "sprints_after": {n: positions[n] for n, p in old_pos.items()
                               if positions[n] != p},
             "pairs": [p["text"] for p in pairs],
-            "check": fingerprint(after_items, after_sprints)}
+            "check": fingerprint(after_items, after_sprints),
+            # The planned sprints' run order before and after (names):
+            # what the PM knew and what it follows now (the roadmap_order
+            # kind of needs_pm, pmtool/roadmap_order_pm.py).
+            "planned_before": [n for n in before_run
+                               if by_name[n]["status"] == "planned"],
+            "planned_after": [n for n in run
+                              if by_name[n]["status"] == "planned"]}
     for k in ("ahead_of", "behind"):
         if out[k]:
             data[k] = out[k]

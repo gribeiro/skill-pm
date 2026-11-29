@@ -915,9 +915,14 @@ def cmd_sprint_list(ctx, args):
 
 def cmd_sprint_start(ctx, args):
     ctx.require_project()
-    s = db.start_sprint(ctx.conn, ctx.project,
-                        " ".join(args.name.split()))
-    return s, "started " + _fmt_sprint_head(s)
+    name = " ".join(args.name.split())
+    # Sprints run in the roadmap's order (docs/roadmap.md, section 16).
+    from pmtool import roadmap_order_pm
+    extra = roadmap_order_pm.check_start(ctx.conn, ctx.project, name,
+                                         out_of_order=args.out_of_order)
+    s = db.start_sprint(ctx.conn, ctx.project, name, extra=extra)
+    return s, "started " + _fmt_sprint_head(s) + (
+        " (out of order: %s was next)" % extra["next_was"] if extra else "")
 
 
 def fmt_retro(r):
@@ -948,6 +953,13 @@ def cmd_sprint_close(ctx, args):
     if q is not None:
         retro["qa"] = q
         text = "\n".join([text] + qa.fmt_plan(q))
+    # The sprint to start now: the next one in run order (section 16).
+    nxt = db.next_planned_sprint(ctx.conn, ctx.project)
+    retro["next_sprint"] = nxt["name"] if nxt else None
+    if nxt:
+        from pmtool import ref_fence
+        text = ref_fence.framed(text + "\n  next sprint to start: %s"
+                                % ref_fence.ident(nxt["name"]))
     return retro, text
 
 
@@ -983,8 +995,13 @@ def register_sprint(sub):
     a.add_argument("--goal", default="")
     add_command(ssub, "list", cmd_sprint_list, "list sprints by position")
     s = add_command(ssub, "start", cmd_sprint_start,
-                    "make a planned sprint the active one")
+                    "make a planned sprint the active one (the next one "
+                    "in run order, unless --out-of-order)")
     s.add_argument("name")
+    s.add_argument("--out-of-order", dest="out_of_order",
+                   action="store_true",
+                   help="start it although another planned sprint is next "
+                        "(logged; the run order adapts)")
     c = add_command(ssub, "close", cmd_sprint_close,
                     "close a sprint (default: the active one) and print "
                     "the retro")
