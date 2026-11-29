@@ -20,13 +20,25 @@ reach it, and both are used:
   came in while it was ending its turn, and to give back the messages of
   a resume that never took a turn.
 
+A wake that fails is always said in the thread (section 12.8): before it
+starts the detached wake, :func:`kick` records it as pending (a prefs
+row, :func:`pending`); the wake clears it once it is done, and the first
+reader that finds it still there after :data:`WAKE_GRACE_S` with no
+waker alive and no ``squad_wake`` event since (:func:`settle`) records
+the failure, once. That covers every way the detached start can die
+before it reports: it can't be spawned, ``pm`` exits at startup (no
+repository, a refusal, a newer schema, an import error), it is killed.
+
 Nothing here depends on a PM session being there. Standard library only.
 """
 
 import json
 import os
+import socket
 import subprocess
 import sys
+import time
+import uuid
 
 from pmtool import cli, db, hosts, launch_claim, squads
 from pmtool import squad_messages as sm
@@ -63,6 +75,12 @@ LAUNCH_HEAD = (
     "account.")
 BUSY_TRIES = 3          # ps failing: how many times wake checks again
 BUSY_SLEEP = 2.0
+# A started wake (kick) reports within seconds; one that left no word
+# after this, with no waker alive, failed before it could (12.8).
+WAKE_GRACE_S = 10.0
+WAKE_MAX_S = 600.0      # a waker still running after this is stuck
+TOKEN_ENV = "PM_WAKE_TOKEN"   # which pending wake a detached pm is
+LOG_TAIL = 4096
 
 
 # ---------------------------------------------------------------- helpers
@@ -119,11 +137,13 @@ def notice_text(d):
     rng = _range(d.get("first") or 0, d.get("upto") or 0)
     if d.get("ok"):
         return "Woke the lead with %s." % rng
+    then = d.get("fix") or ("the next message tries again (or pm squad "
+                            "wake %s)" % d.get("squad"))
     return ("The lead could not be woken: %s. %s %s still unread for it; "
-            "the next message tries again (or pm squad wake %s)."
-            % (d.get("why") or "unknown reason", rng[0].upper() + rng[1:],
-               "is" if d.get("first") == d.get("upto") else "are",
-               d.get("squad")))
+            "%s." % (d.get("why") or "unknown reason",
+                     rng[0].upper() + rng[1:],
+                     "is" if d.get("first") == d.get("upto") else "are",
+                     then))
 
 
 def notices(conn, project, sq, events=None):
@@ -151,12 +171,14 @@ def lead_state(conn, project, sq, events=None, ttl=5):
                                                               sq["name"]))
     if held is not None and launch_claim.fresh(held):
         return "waking"
+    events = _wake_events(conn, project, sq) if events is None else events
+    if _pending_open(pending(conn, project, sq["name"]), events):
+        return "waking"
     if sq.get("status") == "running":
         st = _sr().read_state(project, sq["name"])
         alive, _known = squads.lead_check(sq, ttl=ttl, st=st)
         if alive:
             return "running"
-    events = _wake_events(conn, project, sq) if events is None else events
     if events and events[-1]["kind"] == WAKE_KIND and \
             not events[-1]["data"].get("ok"):
         return "unreachable"
@@ -167,6 +189,7 @@ def extend(conn, project, view):
     """``view`` (a thread, section 3) with ``lead`` and ``notices``."""
     try:
         sq = sm.get(conn, project, view["squad"])
+        settle(conn, project, sq)
         events = _wake_events(conn, project, sq)
         view["lead"] = lead_state(conn, project, sq, events)
         view["notices"] = notices(conn, project, sq, events)
@@ -223,13 +246,22 @@ def decorate(ctx, args, data, text, handler):
 # ---------------------------------------------------------------- kick
 
 def _spawn_detached(argv, cwd, env, log):
-    os.makedirs(os.path.dirname(log), exist_ok=True)
-    with open(os.devnull, "rb") as null, open(log, "ab") as out:
+    """Start ``argv`` in a session of its own, output appended to ``log``;
+    ``(pid, log_error)``. A log that can't be opened doesn't stop the
+    start: the output goes nowhere and ``log_error`` says why."""
+    log_error = None
+    try:
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        out = open(log, "ab")
+    except OSError as e:
+        out, log_error = open(os.devnull, "ab"), "%s: %s" % (
+            log, e.strerror or e)
+    with open(os.devnull, "rb") as null, out:
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=null,
                                 stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True, close_fds=True)
     _sr()._CHILDREN[proc.pid] = proc  # reaped by pid_exists if it is ours
-    return proc.pid
+    return proc.pid, log_error
 
 
 def wake_argv(project, name, cwd=None, after_run=None):
@@ -246,11 +278,42 @@ def wake_log(project, name):
     return os.path.join(_sr().squad_dir(project), name + "-wake.log")
 
 
-def kick(conn, project, name):
+def _is_repo_of(path, project):
+    from pmtool import gitops
+    try:
+        root = gitops.repo_root(path) if path and os.path.isdir(path) \
+            else None
+        return root if root and cli.detect_project(root) == project else None
+    except Exception:  # noqa: BLE001 - not this project's
+        return None
+
+
+def wake_repo(conn, project, st, hint=None):
+    """The repository the detached wake runs in (``--repo``), never the
+    cwd: the last run's folder when it is still there, else the writer's
+    own checkout of the project (``hint``), else the project's main
+    checkout found from its events (:func:`pmtool.gitlinks.repo_for`);
+    None when there is none."""
+    cwd = st.get("cwd")
+    if cwd and os.path.isdir(cwd):
+        return cwd
+    root = _is_repo_of(hint, project)
+    if root:
+        return root
+    try:
+        from pmtool import gitlinks
+        return gitlinks.repo_for(conn, project, None)
+    except Exception:  # noqa: BLE001 - wake() says what is missing
+        return None
+
+
+def kick(conn, project, name, repo=None):
     """After a message to squad ``name``'s lead was stored: start ``pm
     squad wake`` detached when the lead is stopped and has something
     new. Returns the lead's state as the writer should report it
-    (``none``, ``running``, ``waking``, ``stopped``). Never raises."""
+    (``none``, ``running``, ``waking``, ``stopped``, ``unreachable``).
+    ``repo``: the writer's checkout, a fallback for ``--repo``. Never
+    raises."""
     try:
         sq = squads.get_squad(conn, project, name)
         if sq is None:
@@ -258,22 +321,42 @@ def kick(conn, project, name):
         if not sq.get("lead_session"):
             return "none"   # the launch prompt will carry them (12.3)
         sr = _sr()
+        settle(conn, project, sq)   # an earlier wake that died: said first
         st = sr.read_state(project, sq["name"])
         if sq["status"] == "running" and sr.lead_check(
                 sq.get("lead_pid"), sr.lead_exit_file(sq, st)) is True:
             return "running"  # 12.1, and the after-run wake (12.4)
-        if not sm.unread(conn, project, sq["name"], sm.LEAD):
+        pend = sm.unread(conn, project, sq["name"], sm.LEAD)
+        if not pend:
             return lead_state(conn, project, sq)
-        cwd = st.get("cwd") if st.get("cwd") and os.path.isdir(
-            st["cwd"]) else None
+        where = wake_repo(conn, project, st, repo)
         env = dict(os.environ, PM_DB=db_file(conn))
         if os.environ.get("PM_HOME"):
             env["PM_HOME"] = sr.state_dir()
-        _spawn_detached(wake_argv(project, sq["name"], cwd), cwd or
-                        sr.state_dir(), env, wake_log(project, sq["name"]))
-        return "waking"
+        rec = _add_pending(conn, project, sq, pend[0]["id"], pend[-1]["id"])
+        env[TOKEN_ENV] = rec["token"]
     except Exception:  # noqa: BLE001 - the message is stored; a later
         return None    # message or pm squad wake tries again
+    try:
+        log = wake_log(project, sq["name"])
+        pid, log_error = _spawn_detached(
+            wake_argv(project, sq["name"], where), where or sr.state_dir(),
+            env, log)
+    except Exception as e:  # noqa: BLE001 - said in the thread, now
+        why = "pm squad wake could not be started: %s" % (
+            "%s: %s" % (e.strerror, e.filename) if isinstance(e, OSError)
+            and e.strerror and e.filename else e)
+        try:
+            _fail_pending(conn, project, sq, rec, why)
+        except Exception:  # noqa: BLE001 - the next reader says it
+            pass
+        return "unreachable"
+    try:
+        _set_pending_pid(conn, project, sq["name"], rec["token"], pid,
+                         log_error)
+    except Exception:  # noqa: BLE001 - settle() then judges by time
+        pass
+    return "waking"
 
 
 def kick_text(state, name):
@@ -283,7 +366,218 @@ def kick_text(state, name):
                 "(pm squad thread %s shows its answer)" % name)
     if state == "running":
         return "; its lead is running and reads it between tasks"
+    if state == "unreachable":
+        return ("; its lead had stopped and could not be woken (pm squad "
+                "thread %s says why)" % name)
     return ""  # never launched: its launch prompt carries it (12.3)
+
+
+# ---------------------------------------------------------------- pending
+
+# A wake kick() started that hasn't reported yet: a prefs row (scope
+# project, key launch.wake.<name>: pm's internal keys, no migration)
+# {token, t, started, host, pid, first, upto, event, log, offset,
+# log_error}. ``event`` is the newest event id when it started: a
+# squad_wake (or a lead start) after it is the wake's report.
+
+def _pending_key(name):
+    return launch_claim.key("wake", name)
+
+
+def pending(conn, project, name):
+    """The pending wake of squad ``name``, or None."""
+    try:
+        return launch_claim._read(conn, project, _pending_key(name))
+    except Exception:  # noqa: BLE001 - read only
+        return None
+
+
+def _put(conn, project, name, rec):
+    conn.execute(
+        "INSERT INTO prefs (scope, project, key, value, updated) VALUES "
+        "('project', ?, ?, ?, ?) ON CONFLICT (scope, project, key) DO "
+        "UPDATE SET value = excluded.value, updated = excluded.updated",
+        (project, _pending_key(name), json.dumps(rec, sort_keys=True),
+         db.now()))
+
+
+def _drop(conn, project, name, token):
+    return conn.execute(
+        "DELETE FROM prefs WHERE scope = 'project' AND project = ? AND key = ?"
+        " AND json_extract(value, '$.token') = ?",
+        (project, _pending_key(name), token)).rowcount
+
+
+def _add_pending(conn, project, sq, first, upto):
+    log = wake_log(project, sq["name"])
+    try:
+        offset = os.path.getsize(log)
+    except OSError:
+        offset = 0
+    rec = {"token": uuid.uuid4().hex, "t": time.time(), "started": db.now(),
+           "host": socket.gethostname(), "pid": None, "first": first,
+           "upto": upto, "log": log, "offset": offset}
+    with db.write_tx(conn):
+        rec["event"] = conn.execute("SELECT COALESCE(MAX(id), 0) FROM "
+                                    "events").fetchone()[0]
+        _put(conn, project, sq["name"], rec)
+    return rec
+
+
+def _set_pending_pid(conn, project, name, token, pid, log_error=None):
+    with db.write_tx(conn):
+        cur = pending(conn, project, name)
+        if not cur or cur.get("token") != token:
+            return  # the wake already reported, or a newer one started
+        cur["pid"] = pid
+        if log_error:
+            cur["log_error"] = log_error
+        _put(conn, project, name, cur)
+
+
+def clear_pending(conn, project, name, token):
+    """The detached wake is done (it reported, or had nothing to do)."""
+    if not token:
+        return
+    try:
+        with db.write_tx(conn):
+            _drop(conn, project, name, token)
+    except Exception:  # noqa: BLE001 - settle() sees the report
+        pass
+
+
+def _reported(conn, project, sq, rec):
+    """A squad_wake of this squad, or a lead start, since ``rec``."""
+    after = rec.get("event") or 0
+    return any(e["id"] > after for e in _wake_events(conn, project, sq))
+
+
+def _pending_open(rec, events):
+    """``rec`` still counts as a wake under way: nothing reported since it
+    started (settle() removes it once its waker is gone)."""
+    if not rec:
+        return False
+    return not any(e["id"] > (rec.get("event") or 0) for e in events)
+
+
+def _waker(rec):
+    """``(alive, exit status)`` of a pending wake's process: alive is
+    True, False, or None (can't tell: ps failed)."""
+    sr = _sr()
+    pid = rec.get("pid")
+    if not pid:
+        return False, None
+    if rec.get("host") not in (None, socket.gethostname()):
+        return None, None
+    proc = sr._CHILDREN.get(pid)
+    rc = proc.poll() if proc is not None else None
+    if rc is not None or not sr.pid_exists(pid):
+        sr._CHILDREN.pop(pid, None)
+        return False, rc
+    state, cmd = sr.ps_command(pid)
+    if state == "unknown":
+        return None, None
+    return (state == "ok" and "squad" in cmd and "wake" in cmd and
+            "<defunct>" not in cmd), None
+
+
+def _log_tail(rec):
+    """The last line the wake wrote to its log since it started."""
+    path = rec.get("log")
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            start = max(int(rec.get("offset") or 0), size - LOG_TAIL)
+            f.seek(min(start, size))
+            text = f.read().decode("utf-8", "replace")
+    except (OSError, TypeError, ValueError):
+        return None
+    lines = [x.strip() for x in text.splitlines() if x.strip() and
+             x.strip() not in ("{", "}")]
+    # pm's own error line says it best; else the last thing it wrote
+    # (a traceback's last line names the error).
+    errs = [x for x in lines if x.startswith("pm: error: ")]
+    line = errs[-1][len("pm: error: "):] if errs else \
+        (lines[-1] if lines else None)
+    return line[:600] if line else None
+
+
+def _lost_why(rec, rc, stuck):
+    if stuck:
+        why = ("pm squad wake (pid %s) has been running for more than %d "
+               "minutes without reporting; it was left alone"
+               % (rec.get("pid"), WAKE_MAX_S // 60))
+    elif not rec.get("pid"):
+        why = "pm squad wake was started but its process was never recorded"
+    else:
+        why = "pm squad wake stopped before it reported" + (
+            " (exit status %d)" % rc if isinstance(rc, int) and rc >= 0
+            else " (signal %d)" % -rc if isinstance(rc, int) else "")
+    if rec.get("log_error"):
+        return why + "; its output could not be written to " + \
+            rec["log_error"]
+    tail = _log_tail(rec)
+    if tail:
+        return "%s: %s (more in %s)" % (why, tail.rstrip("."), rec["log"])
+    if stuck:
+        return "%s; its log is %s" % (why, rec.get("log"))
+    return why + " and wrote nothing (it may have been killed); its log " \
+        "is " + str(rec.get("log"))
+
+
+def _fail_pending(conn, project, sq, rec, why):
+    """Record a pending wake's failure, once: the row is dropped and the
+    event logged in one transaction, only by whoever still finds it."""
+    with db.write_tx(conn):
+        if not _drop(conn, project, sq["name"], rec["token"]):
+            return False
+        if _reported(conn, project, sq, rec):
+            return False
+        mark = sm.reads(conn, sq["id"])[sm.LEAD]
+        left = [m["id"] for m in sm.unread(conn, project, sq["name"], sm.LEAD)
+                if m["id"] <= (rec.get("upto") or 0)]
+        if not left or mark >= (rec.get("upto") or 0):
+            return False    # read meanwhile: nothing waits on this wake
+        db.log_event(conn, project, WAKE_KIND, None, {
+            "squad": sq["name"], "squad_id": sq["id"], "ok": False,
+            "by": "kick", "first": left[0], "upto": left[-1], "why": why,
+            "after": _last_message_id(conn, sq)})
+    return True
+
+
+def settle(conn, project, sq, now=None):
+    """If a wake kick() started died before it reported (its process is
+    gone, or never ran, :data:`WAKE_GRACE_S` after it started; or it is
+    still running after :data:`WAKE_MAX_S`), record its failure in the
+    thread, once. Returns True when it did. Never raises."""
+    try:
+        rec = pending(conn, project, sq["name"])
+        if not rec or not rec.get("token"):
+            return False
+        age = (time.time() if now is None else now) - float(rec.get("t") or 0)
+        if age < WAKE_GRACE_S:
+            return False
+        if _reported(conn, project, sq, rec):
+            with db.write_tx(conn):
+                _drop(conn, project, sq["name"], rec["token"])
+            return False
+        alive, rc = _waker(rec)
+        stuck = age >= WAKE_MAX_S
+        if alive is not False and not stuck:
+            return False
+        cur = squads.get_squad(conn, project, sq["name"]) or sq
+        sr = _sr()
+        if cur.get("status") == "running" and sr.lead_check(
+                cur.get("lead_pid"), sr.lead_exit_file(
+                    cur, sr.read_state(project, cur["name"]))) is True:
+            with db.write_tx(conn):  # started some other way: no failure
+                _drop(conn, project, sq["name"], rec["token"])
+            return False
+        return _fail_pending(conn, project, sq, rec,
+                             _lost_why(rec, rc, stuck))
+    except Exception:  # noqa: BLE001 - the thread still shows
+        return False
 
 
 # ---------------------------------------------------------------- wake
@@ -349,13 +643,17 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
     if alive:
         return done("the lead is running: it reads them between tasks",
                     "running")
-    pending = sm.unread(ctx.conn, ctx.project, name, sm.LEAD)
-    first, upto = pending[0]["id"], pending[-1]["id"]
+    unread = sm.unread(ctx.conn, ctx.project, name, sm.LEAD)
+    first, upto = unread[0]["id"], unread[-1]["id"]
     if alive is None:
         why = (sr.BUSY_TEXT % (name, sq.get("lead_pid"))) + \
             ", %d times" % max(1, tries)
         _log_failed(ctx, sq, by, first, upto, why)
         return done(why)
+    gone = _folder_gone(st, name)
+    if gone:
+        _log_failed(ctx, sq, by, first, upto, gone[0], fix=gone[1])
+        return done(gone[0])
     try:
         sr._refuse_if_running(ctx, sq)
     except cli.PMError as e:
@@ -386,8 +684,9 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
     except db.Conflict as e:
         return done("another launch of this squad is under way: %s" % e,
                     "waking")
-    except (cli.PMError, ValueError, KeyError, OSError) as e:
-        why = str(e.args[0] if isinstance(e, KeyError) and e.args else e)
+    except Exception as e:  # noqa: BLE001 - any failure is said (12.8)
+        why = str(e.args[0] if isinstance(e, KeyError) and e.args else e) \
+            or type(e).__name__
         _log_failed(ctx, sq, by, first, upto, why)
         return done(why)
     out.update({"woken": True, "run": info.get("pid"),
@@ -396,11 +695,35 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
     return out
 
 
-def _log_failed(ctx, sq, by, first, upto, why):
-    db.log_event(ctx.conn, ctx.project, WAKE_KIND, None, {
-        "squad": sq["name"], "squad_id": sq["id"], "ok": False, "by": by,
-        "first": first, "upto": upto, "why": why,
-        "after": _last_message_id(ctx.conn, sq)})
+def _folder_gone(st, name):
+    """``(why, fix)`` when the folder the lead's last run worked in is
+    gone (a removed worktree) or was never recorded: ``claude --resume``
+    finds a session only from its own folder, and the lead must not carry
+    on in another checkout. None when it is there."""
+    cwd = st.get("cwd")
+    if cwd and os.path.isdir(cwd):
+        return None
+    if cwd:
+        why = ("the folder its last run worked in, %s, is gone (a removed "
+               "worktree?), and its session can only be resumed from there"
+               % cwd)
+    else:
+        why = ("pm has no record of the folder its last run worked in, and "
+               "its session can only be resumed from there")
+    fix = ("pm squad launch %s, run in the squad's checkout, starts a new "
+           "lead with them in its first prompt%s" % (
+               name, " (or recreate that folder and run pm squad wake %s)"
+               % name if cwd else ""))
+    return why, fix
+
+
+def _log_failed(ctx, sq, by, first, upto, why, fix=None):
+    data = {"squad": sq["name"], "squad_id": sq["id"], "ok": False,
+            "by": by, "first": first, "upto": upto, "why": why,
+            "after": _last_message_id(ctx.conn, sq)}
+    if fix:
+        data["fix"] = fix
+    db.log_event(ctx.conn, ctx.project, WAKE_KIND, None, data)
 
 
 # ---------------------------------------------------------------- after a run
@@ -467,6 +790,9 @@ def after_run(ctx, name, exit_file):
 # ---------------------------------------------------------------- command
 
 def cmd_wake(ctx, args):
+    # The pending wake this process is, when kick() started it (12.8); not
+    # passed on to the lead it starts.
+    token = os.environ.pop(TOKEN_ENV, None)
     ctx.require_project()
     sq = sm.get(ctx.conn, ctx.project, args.name)
     by = _check_rights(ctx, sq["name"])
@@ -474,6 +800,9 @@ def cmd_wake(ctx, args):
         out = after_run(ctx, sq["name"], args.after_run)
     else:
         out = wake(ctx, sq["name"], by=by)
+    # Done: it reported (an event) or had nothing to do. A wake that
+    # raised leaves the row, and settle() says what its log says.
+    clear_pending(ctx.conn, ctx.project, sq["name"], token)
     if out.get("woken"):
         text = ("woke squad %s's lead with %s (pid %s)"
                 % (sq["name"], _range(*out["messages"]), out["run"]))
