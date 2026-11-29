@@ -441,8 +441,9 @@ class TestHeaderInChrome(RoadmapChrome):
                         b.js(BIG_COUNTS)
                         time.sleep(0.1)
                         self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
-                        # In the row where it fits (css/800-roadmap.css), and on its own page.
-                        self.assertEqual(b.js(shown), path == "/roadmap" or w >= (1840 if touch else 1720))
+                        # From 1024 px on every view (the header's rule for view
+                        # links, nav-room.js); below, on its own page.
+                        self.assertEqual(b.js(shown), path == "/roadmap" or w >= 1024)
         # Simple view leaves room for it from 1024 px.
         b.size(1024, 900)
         b.open("/?project=" + PROJECT)
