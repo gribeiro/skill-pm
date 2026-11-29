@@ -57,12 +57,18 @@ def _do(req, p, name, key, fn, *args, kick=False, **kw):
         out = fn(req.conn, p, name, *args, **kw)
     except sm.Refused as e:
         raise HTTPError(403, str(e)) from None
+    lead = None
     if kick:
         # A stopped lead is woken by the write itself, detached
-        # (docs/squad-messages.md, section 12.2).
+        # (docs/squad-messages.md, section 12.2). Its answer is what the
+        # board says after sending: "waking" before the wake shows in the
+        # thread's own `lead`.
         from pmtool import squad_reach
-        squad_reach.kick(req.conn, p, name)
-    return {key: out, "thread": _view(req, p, name)}
+        lead = squad_reach.kick(req.conn, p, name)
+    res = {key: out, "thread": _view(req, p, name)}
+    if kick:
+        res["lead"] = lead
+    return res
 
 
 @route("GET", "squads/<project>/<name>/messages", query="after=&limit=",
@@ -83,7 +89,8 @@ def get_thread(req):
 
 
 @route("POST", "squads/<project>/<name>/messages", doc="""{body}: your
-       message in the squad's thread; 201 + {message, thread}""")
+       message in the squad's thread; 201 + {message, thread, lead (what the write did
+       for the lead: none, running, waking, stopped, unreachable, or null)}""")
 def post_message(req):
     p, name = _squad(req)
     body = _fields(req.body, ("body",))
@@ -95,7 +102,8 @@ def post_message(req):
 
 @route("POST", "squads/<project>/<name>/answers", doc="""{answers:
        [{selected: [label], other}]}, one per question of the lead's open
-       round; 201 + {message, thread}""")
+       round; 201 + {message, thread, lead (what the write did
+       for the lead: none, running, waking, stopped, unreachable, or null)}""")
 def post_answers(req):
     p, name = _squad(req)
     body = _fields(req.body, ("answers",))

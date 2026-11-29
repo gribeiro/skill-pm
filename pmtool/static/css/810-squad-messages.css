@@ -1,0 +1,114 @@
+/* A squad's message thread (squad-thread.js, squad-thread-form.js,
+   squad-thread-entry.js; docs/squad-messages.md). A side sheet like the
+   task sheet: the lead's delivery lines first (the request wait lines'
+   look, css/800-request-wait.css, and the Squads view's status badge),
+   the messages, the lead's open question (Ask the PM's form,
+   css/200-ask.css), then the box to write in. Entry points: a button on
+   each squad card and in a squad's crumb, and the leads' questions strip
+   under Needs you. Structural, on the board's tokens only. */
+
+/* contrast: fg on card text: messages, the delivery detail */
+/* contrast: muted on card text: ages, "Not read by the lead yet" */
+/* contrast: accent on card text: "Read by the lead" on the lead's and the PM's messages */
+/* contrast: accent on lane text: "Read by the lead" under your messages */
+/* contrast: muted on lane text: "Not read by the lead yet" under your messages */
+/* contrast: fg on lane text: your messages */
+/* contrast: warn on card text: "Stopped" and "Can't be reached" */
+/* contrast: you on card text: the leads' questions strip title */
+/* contrast: accent on card text: a question row's "Answer" */
+/* contrast: accent on accent-soft text: the unread count on a button */
+/* contrast: you on you-soft text: "Question for you" */
+
+/* ------------------------------------------------------------ the sheet */
+dialog#sq-thread { margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(520px, 100vw); max-width: 100vw; padding: 0; border: 0; border-left: var(--border-width) solid var(--line); border-radius: 0; background: var(--card); color: var(--fg); box-shadow: var(--sheet-shadow); overflow: hidden; }
+dialog#sq-thread::backdrop { background: var(--backdrop); }
+@media (prefers-reduced-motion: no-preference) {
+  dialog#sq-thread[open] { animation: slide var(--dur-slow) var(--ease-out); }
+}
+.sq-sheet { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
+#sq-thread-title:focus { outline: none; }
+
+/* The lead's state and delivery: one status badge, then plain lines. */
+.sq-lead { display: flex; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--line); min-width: 0; }
+.sq-lead:empty { display: none; }
+.sq-lead-head { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); }
+.sq-lead-head:empty { display: none; }
+.sq-lead-who { font-weight: var(--weight-semibold); }
+.sq-lead .squad-status[data-status="stopped"] { background: transparent; }
+.sq-wait { font-size: var(--text-xs); }
+.sq-wait .sq-lead-detail { color: var(--fg); font-size: var(--text-sm); }
+.sq-wait .req-wait-wait { font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
+
+/* The messages: yours on the sunken fill to the right, the lead's and the
+   PM's on the card to the left. */
+.sq-scroll { flex: 1 1 auto; min-height: 6rem; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-0) var(--space-0) var(--space-0) 0; }
+.sq-scroll:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.sq-msgs { flex: none; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.sq-msg { display: flex; flex-direction: column; gap: var(--space-0); padding: var(--space-2) var(--space-3); border-radius: var(--radius); border: var(--border-width) solid var(--line); min-width: 0; flex: none; }
+.sq-msg[data-author="you"] { background: var(--lane); border-color: transparent; margin-left: var(--space-8); }
+.sq-msg[data-author="lead"], .sq-msg[data-author="pm"] { margin-right: var(--space-8); }
+.sq-msg.sq-msg-empty { border-style: dashed; margin: 0; background: none; font-size: var(--text-sm); }
+.sq-msg-head { margin: 0; font-size: var(--text-xs); }
+.sq-msg-who { font-weight: var(--weight-semibold); color: var(--fg); }
+.sq-msg-age { font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
+.sq-msg-body { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
+.sq-msg-list { margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); overflow-wrap: anywhere; }
+
+/* Read receipts: the words say it; a filled dot (read) or a ring (not yet)
+   repeats it. */
+.sq-receipt { margin: var(--space-0) 0 0; display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); }
+.sq-receipt:empty { display: none; }
+.sq-receipt::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; border: var(--border-width) solid currentColor; }
+.sq-receipt[data-read="yes"] { color: var(--accent); font-weight: var(--weight-medium); }
+.sq-receipt[data-read="yes"]::before { background: currentColor; }
+
+/* The lead's open question, at the end of the thread, and the box to
+   write in, always in sight. */
+.sq-q-box:empty { display: none; }
+.sq-q-box { flex: none; border-top: var(--border-width) solid var(--line); padding-top: var(--space-3); }
+.sq-q-title { margin: 0; font-weight: var(--weight-semibold); }
+.sq-compose { display: flex; flex-direction: column; gap: var(--space-1-5); border-top: var(--border-width) solid var(--line); padding-top: var(--space-3); flex: none; min-width: 0; }
+.sq-compose textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 4.5rem; font-size: var(--text-md); }
+.sq-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.sq-hint { margin-right: auto; }
+
+/* ------------------------------------------------------------ entry points */
+.sq-btn { display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 24px; font-size: var(--text-sm); max-width: 100%; }
+.sq-btn .count, .sq-btn .badge { flex: none; }
+.squad-card .sq-card-btn { align-self: flex-start; margin-top: var(--space-1); }
+.crumb .sq-crumb-btn { margin-left: var(--space-2); }
+.crumb .sq-crumb-btn[hidden] { display: none; }
+
+/* The leads' questions, under Needs you: the needs-you panel's look. */
+.sq-asks { background: var(--card); border: var(--border-width) solid var(--line); border-left: 3px solid var(--needs-you); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4) var(--space-2); margin: 0 0 var(--space-3); box-shadow: var(--shadow-panel); min-width: 0; }
+.sq-asks[hidden] { display: none; }
+.sq-asks-title { font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); line-height: var(--leading-tight); color: var(--needs-you); margin: 0 0 var(--space-1-5); }
+.sq-asks-list { list-style: none; margin: 0 calc(-1 * var(--space-2)); padding: 0; display: flex; flex-direction: column; gap: var(--space-0); }
+.sq-ask-row { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); text-align: left; background: none; border-color: transparent; border-radius: var(--radius); padding: var(--space-1) var(--space-2); min-height: 32px; font-size: var(--text-md); }
+.sq-ask-row:hover { background: var(--surface-hover); border-color: transparent; }
+.sq-ask-squad { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); flex: none; }
+.sq-ask-text { flex: 1 1 16em; min-width: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.sq-ask-age { font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-2xs); color: var(--muted); white-space: nowrap; }
+.sq-ask-go { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--accent); }
+/* contrast: muted on lane text: a question row's squad and age on its hover fill */
+/* contrast: fg on lane text: a question row's text on its hover fill */
+
+@media (pointer: coarse), (max-width: 640px) {
+  .sq-btn { min-height: 44px; }
+  .sq-ask-row { min-height: 44px; }
+  .sq-compose textarea { font-size: var(--text-lg); }
+  .sq-sheet { padding: var(--space-3); }
+}
+@media (max-width: 640px) {
+  .sq-msg[data-author="you"] { margin-left: var(--space-4); }
+  .sq-msg[data-author="lead"], .sq-msg[data-author="pm"] { margin-right: var(--space-4); }
+  .sq-hint { display: none; }
+  .sq-compose textarea { min-height: 3.5rem; }
+  .sq-sheet { gap: var(--space-2); }
+}
+/* The lead's side's notices in the thread (a wake, a failed wake): a
+   line between messages, not a message. */
+/* contrast: warn on card text: "The lead could not be woken: ..." */
+.sq-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); padding: 0 var(--space-3); font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.sq-notice[data-kind="wake_failed"] { color: var(--warn); font-weight: var(--weight-semibold); border-left: 3px solid var(--warn); padding-left: var(--space-2); }
+.sq-notice time { color: var(--muted); font-weight: var(--weight-regular); font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
