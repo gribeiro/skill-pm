@@ -2,8 +2,9 @@
 // /kb). A search box (plain text, every word must match: GET
 // /api/x/kb/<project>?q=, which also searches attempts), Kind (All,
 // Problems, Pages), Tag, Removed and New entry; then one row per entry:
-// its title (a link to the entry), kind, the first line of its diagnosis or
-// summary (or the search snippet), its attempts by outcome, tags and age.
+// its title (a link to the entry, in the text colour: a list to read, not a
+// page of links), the first line of its diagnosis or summary (or the search
+// snippet), and one meta line: kind, attempts by outcome, tags and age.
 // Rows come PAGE at a time ("Show more"), so 300 entries stay light. The
 // filters live in ctx.list and survive going to an entry and back; polls
 // refresh the rows only when the data changed, keeping focus and the typed
@@ -208,12 +209,13 @@ export function renderList(box, ctx) {
     var li = el("li", "kb-row");
     li.dataset.kind = e.kind;
     var head = el("p", "kb-row-head");
-    head.append(entryLink(ctx, e.slug, e.title, "kb-row-title"), " ",
-                el("span", "badge kb-kind-badge", kindLabel(e.kind)));
+    head.append(entryLink(ctx, e.slug, e.title, "kb-row-title"));
     li.append(head);
     var line = e.snippet || firstLine(e.summary, 220);
     if (line) li.append(el("p", "kb-row-sum", line));
+    // The facts on one quiet line: kind, attempts, tags, age.
     var meta = el("p", "kb-row-meta");
+    meta.append(el("span", "kb-kind-word", kindLabel(e.kind)));
     var t = tally(e.counts, e.attempts);
     if (t) meta.append(el("span", null, t));
     if (e.tags.length) {
