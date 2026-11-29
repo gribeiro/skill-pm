@@ -146,6 +146,17 @@ def fake_themes(n):
             " : real(u, o); })();" % n)
 
 
+def open_cmdk(b):
+    """Open the command menu with a real Ctrl+K, as a person does: headless
+    Chrome sometimes ignores a script click on the menu button right after
+    the menu closed (no user activation; conv-chrome-real-key-events)."""
+    time.sleep(0.3)  # let the last close settle (focus goes back)
+    for t in ("keyDown", "keyUp"):
+        b.cdp.call("Input.dispatchKeyEvent", type=t, key="k", code="KeyK",
+                   windowsVirtualKeyCode=75, modifiers=2)  # Ctrl
+    b.wait("document.getElementById('cmdk').open")
+
+
 def press(b, key, vk):
     """A key with no text (arrows, Home, End)."""
     for t in ("keyDown", "keyUp"):
@@ -316,8 +327,7 @@ class TestGalleryInChrome(unittest.TestCase):
         b.js("window.pmTheme.chooseName('default'), 1")
         b.open("/?project=demo")
         b.wait("import('/theme-name.js').then(m => m.listThemes()).then(l => l.length >= 2)")
-        b.js("document.getElementById('cmdk-open').click(), 1")
-        b.wait("document.getElementById('cmdk').open")
+        open_cmdk(b)
         rows = "[...document.querySelectorAll('#cmdk-list [role=option] .cmdk-label')].map(n => n.textContent)"
         shown = b.js(rows)
         for t in ("Theme: next", "Theme: previous", "Theme: show all themes", "Mode: Light", "Mode: Dark"):
@@ -334,8 +344,7 @@ class TestGalleryInChrome(unittest.TestCase):
         b.wait("%s === %r" % (NAME, self.rows[1]["id"]))
         self.assertEqual(b.js(SAVED), self.rows[1]["id"])
         # "show all themes" lands on the gallery, on the theme in use.
-        b.js("document.getElementById('cmdk-open').click(), 1")
-        b.wait("document.getElementById('cmdk').open")
+        open_cmdk(b)
         b.js("(() => { const q = document.getElementById('cmdk-q'); q.value = 'show all themes';"
              " q.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()")
         b.wait("%s[0] === 'Theme: show all themes'" % rows)

@@ -6,6 +6,18 @@ and no dependencies. Tests never touch the real database (`~/.skillpm/pm.db`,
 or the older `~/.servicepm/pm.db` and `~/.claude/pm/pm.db`): they set
 `PM_DB` to a temp file.
 
+`scripts/check.sh` skips the Chrome test classes (they need
+`PM_BROWSER_TESTS=1`), so a green check says nothing about them. When you
+change the board's layout, run your module with `PM_BROWSER_TESTS=1
+scripts/run_tests.py test_<feature>`; before a sprint closes (and after a
+change to shared board code) run all of them with `scripts/browser_sweep.py`:
+every Chrome class under `tests/` (not `tests/qa`), one at a time with a
+temp home of its own, a failed class retried once (flaky if it then
+passes), a summary at the end and exit 1 when a class fails. It takes about
+40 minutes; `--only PATTERN` runs a subset and `--resume` skips what passed
+in the last run. A failing class fails the sweep until the code or the test
+is fixed: there is no list of known failures.
+
 Agents (the PM, squad leads, workers, the request assistant) write to the
 task store only through `pm`; never call the board's HTTP API. The board's
 API is the user's path: text written through it is stored as typed, while
