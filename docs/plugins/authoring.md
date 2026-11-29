@@ -270,7 +270,7 @@ board.navLink({ title: "Hello", href: "/hello" });
   `html.view-plugin` in `css/600-plugin-pages.css`); the header keeps the
   project picker and the views. `render(box)` runs each time the page
   opens, into an emptied box under an `h2` of your `title`, which takes
-  focus; the tab title becomes "TITLE · ServicePM". Polls don't re-run it:
+  focus; the tab title becomes "TITLE · SkillPM". Polls don't re-run it:
   update the box yourself from `board.onEvents`. "Go to TITLE" joins the
   command menu.
 - **The header link** (`board.navLink`) joins the views after Board,

@@ -143,7 +143,7 @@ function paint() {
   document.documentElement.classList.toggle("view-triage", on);
   view.hidden = !on;
   if (!on) return;
-  document.title = "Triage · ServicePM";
+  document.title = "Triage · SkillPM";
   var counts = {};
   items.forEach(function (it) { counts[it.status] = (counts[it.status] || 0) + 1; });
   filterBox.querySelectorAll("button").forEach(function (b) {

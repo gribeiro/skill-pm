@@ -368,7 +368,7 @@ def ask(state, info, dbfile, timeout=ASK_S):
     if not server._identified(state, info, dbfile):
         raise cli.PMError(
             "the board server at %s runs older code, but pid %s can't be "
-            "confirmed as a ServicePM board server for %s, so it was left "
+            "confirmed as a SkillPM board server for %s, so it was left "
             "alone; stop it yourself and rerun `pm serve --ensure`"
             % (state.get("url"), pid, dbfile))
     current = server.code_fingerprint()

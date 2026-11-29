@@ -129,7 +129,7 @@ function render() {
     }
     p.on = on;
   });
-  if (cur) document.title = str(cur.spec.title) + " · ServicePM";
+  if (cur) document.title = str(cur.spec.title) + " · SkillPM";
   links.forEach(function (n) {
     var c = cur && cur.path === n.href ? "page" : "false";
     var href = pages[n.href] ? routeUrl(pages[n.href].view) : n.href;

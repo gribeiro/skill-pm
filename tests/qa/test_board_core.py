@@ -727,7 +727,7 @@ class BoardCore(BoardCase):
             with self.subTest(theme=th):
                 b.open("/", width=1440, theme=th)
                 self.assertTrue(self.painted("header.top h1 svg"))
-                self.assertIn("ServicePM", b.text("header.top h1"))
+                self.assertIn("SkillPM", b.text("header.top h1"))
                 fill = b.js("getComputedStyle(document.querySelector('header.top h1 svg rect')).fill")
                 bg = b.js("getComputedStyle(document.body).backgroundColor")
                 self.assertNotEqual(fill, bg)
@@ -760,7 +760,7 @@ class BoardCore(BoardCase):
                 self.assertEqual(b.js("document.getElementById('filters-toggle').getAttribute('aria-expanded')"), "true")
                 self.assertTrue(self.painted("header.top h1 svg"), "no mark in the phone Filters disclosure")
                 self.assertTrue(self.painted("header.top h1 .brand-name"), "no name in the phone Filters disclosure")
-                self.assertEqual(b.text("header.top h1 .brand-name"), "ServicePM")
+                self.assertEqual(b.text("header.top h1 .brand-name"), "SkillPM")
                 # Sprint 11 QA: mark and name share that one row
                 mark, name = b.rect("header.top h1 svg"), b.rect("header.top h1 .brand-name")
                 self.assertLess(abs(mark["y"] - name["y"]), 6, "mark and name on different rows: %r %r" % (mark, name))

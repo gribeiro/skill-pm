@@ -13,12 +13,18 @@ squads, counts) and one suggested action. "Cycle time averaged 47 minutes"
 is a statistic and is never returned. If nothing stands out, nothing is
 returned.
 
+The analyst's conclusions above the findings (the second design,
+[design/insights-2.md](design/insights-2.md)) have their own store and
+contract: [insights-store.md](insights-store.md) (`pm insights
+runs|show|history|add|say|done|fail`, `GET /api/insights/<project>/...`).
+`pm insights` alone, as below, is unchanged.
+
 ## The payload
 
 ```
 {project, generated, window: {kind, sprints, since, label, phrase},
  questions: [{id, title, findings: [...]}],
- findings: [...], notes: [{question, text}]}
+ findings: [...], more: {question: n}, notes: [{question, text}]}
 ```
 
 - `questions` holds only the questions with something to say, in a fixed
@@ -26,6 +32,17 @@ returned.
   stuck", `cost` "What it cost". An empty list means the page should say
   so in one line (`pm insights` prints "Nothing stands out in ...").
 - `findings` is the same findings in one ranked list.
+- `more` says how many findings the cap of 5 per question left out, by
+  question, for the questions where it left some out (`{"wrong": 3}`;
+  `{}` when nothing was cut), so the page and the analyst can tell the
+  list is not everything. `pm insights` prints `3 more not shown: pm
+  insights --all lists them.` under that question.
+- `pm insights --all` (`?all=1` on the route) lifts the cap: every
+  finding, in the same order and shapes, ranked from 1 as usual, with
+  `more` always `{}`. It is for the AI analyst, which reads all of them;
+  the page keeps the cap. The first 5 of each question are the capped
+  list's findings, so a recurring problem ranked sixth or lower is in
+  `--all` and only counted in `more` without it.
 - `notes` says what could not be looked at, such as too little history or
   the knowledge base being off: `{question, text}`, where `question` is the
   one it is about (`wrong`, `stuck` or `cost`), so the page can put it with
@@ -54,7 +71,8 @@ A finding:
   look. `low` is history worth knowing (it was fixed, it was done).
 - Ranking: question order, then severity, then `score`, a measure each
   kind defines (number of bugs, how many times the usual, ...). `rank`
-  numbers the result from 1. There are at most 5 findings per question.
+  numbers the result from 1. There are at most 5 findings per question
+  unless `--all` (above).
 - `claim` and `detail` are the sentence's two halves: `sentence` is
   `claim + "; " + detail`, or `claim + "."` when `detail` is empty (a
   squad's cost, a lead that stopped with nothing left in progress). The
@@ -256,7 +274,9 @@ message's kind through `json_extract`, not its body), the knowledge base
 switch, three knowledge base reads (entries, links, attempts with
 their latest outcome), and the two follow-up reads (the `task_add` and
 `request_add` events with an `insight`, joined to their task or request,
-the request's reply with it). The rest is Python over those rows.
+the request's reply with it). The rest is Python over those rows. The cap
+of 5 per question is applied after the reads, so `--all` runs the same
+statements (the test checks them word for word).
 `tests/test_findings.py` counts the statements at two sizes and requires
 them equal, as `tests/test_batch_reads.py` does. A 2,000-task project
 takes about 0.2 s.

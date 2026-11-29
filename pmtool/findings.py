@@ -23,7 +23,9 @@ the small drawing beside a finding (additive: nothing depends on it).
 ``high`` (something is wrong or waiting now), ``medium`` or ``low``
 (history worth knowing). Findings are ordered by question, then
 severity, then ``score`` (a kind's own measure of size), and ``rank``
-numbers that order from 1. At most :data:`MAX_PER_QUESTION` per question.
+numbers that order from 1. At most :data:`MAX_PER_QUESTION` per question
+(``more: {question: n}`` says how many the cap left out); ``cap=None``
+(``pm insights --all``, ``?all=1``) returns every finding, for the analyst.
 
 "Stands out" (cost, time, waits, rework rate) means above the upper Tukey
 fence of the project's own earlier values (q3 + 1.5 x IQR, on a log scale
@@ -1190,16 +1192,21 @@ def _short_notes(short):
 
 # ---------------------------------------------------------------- entry
 
-def findings(conn, project, window=DEFAULT_WINDOW, now=None):
+def findings(conn, project, window=DEFAULT_WINDOW, now=None,
+             cap=MAX_PER_QUESTION):
     """The findings for ``project`` over ``window`` (see the module doc
     and docs/insights.md)::
 
         {project, generated, window: {kind, sprints, since, label},
          questions: [{id, title, findings: [...]}] (only those with
          something to say), findings: [...] (all, ranked),
-         notes: [{question, text}]}
+         more: {question: n} (how many the cap left out, only questions
+         where it left some out), notes: [{question, text}]}
 
-    KeyError: unknown project; ValueError: bad window."""
+    ``cap``: at most this many findings per question; None: all of them
+    (``pm insights --all``). The cap is applied after every read, so it
+    changes no statement. KeyError: unknown project; ValueError: bad
+    window."""
     window = parse_window(window)
     now = now or _clock()
     data = load(conn, project)
@@ -1216,9 +1223,12 @@ def findings(conn, project, window=DEFAULT_WINDOW, now=None):
     order = {q: i for i, (q, _) in enumerate(QUESTIONS)}
     found.sort(key=lambda f: (order[f["question"]], SEVERITY[f["severity"]],
                               -f["score"], f["id"]))
-    questions, flat = [], []
+    questions, flat, more = [], [], {}
     for q, title in QUESTIONS:
-        mine = [f for f in found if f["question"] == q][:MAX_PER_QUESTION]
+        mine = [f for f in found if f["question"] == q]
+        if cap is not None and len(mine) > cap:
+            more[q] = len(mine) - cap
+            mine = mine[:cap]
         if mine:
             questions.append({"id": q, "title": title, "findings": mine})
             flat += mine
@@ -1227,7 +1237,8 @@ def findings(conn, project, window=DEFAULT_WINDOW, now=None):
         f["rank"] = i
         f["followup"] = done.get(f["id"])
     return {"project": project, "generated": now, "window": win,
-            "questions": questions, "findings": flat, "notes": notes}
+            "questions": questions, "findings": flat, "more": more,
+            "notes": notes}
 
 
 # ---------------------------------------------------------------- text
@@ -1262,6 +1273,10 @@ def fmt_text(data):
                 lines.append("   -> %s: %s" % (
                     a["label"], a["title"] if a["kind"] == "file_task"
                     else a["question"]))
+        left = data.get("more", {}).get(q["id"])
+        if left:
+            lines.append("%d more not shown: pm insights --all lists them."
+                         % left)
     if data["notes"]:
         lines.append("")
         lines += ["note: " + n["text"] for n in data["notes"]]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs ServicePM once, under its own home, and gives each host a thin
+# Installs SkillPM once, under its own home, and gives each host a thin
 # link to that one install:
 #   ~/.servicepm/app                    -> this checkout (the one install)
 #   ~/.claude/skills/pm                 -> ~/.servicepm/app/skills/pm (Claude Code)

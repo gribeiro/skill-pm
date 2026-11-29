@@ -11,7 +11,7 @@ edits a shared file.
 The theme is separate from the **mode** (the header's System / Light / Dark
 switch): every theme has both versions, and the switch picks one on top of
 the chosen theme. The current look is the **default theme** (id `default`,
-named "ServicePM"); it lives in `app.css` and the feature stylesheets, and
+named "SkillPM"); it lives in `app.css` and the feature stylesheets, and
 has no theme file.
 
 Contents: [Add a theme](#add-a-theme) · [Tokens](#tokens) ·
@@ -41,8 +41,8 @@ every theme file without being told about it.
 /* theme
    id: harbor
    name: Harbor
-   author: ServicePM
-   licence: ServicePM (original)
+   author: SkillPM
+   licence: SkillPM (original)
    credit: https://example.org/where-the-palette-comes-from
    description: Slate neutrals, a deep teal accent, serif headings and
      rounder corners.
@@ -71,8 +71,8 @@ with a word and a colon (a URL, "note: ..."), so write URLs bare.
 |---|---|---|
 | `id` | yes | the file name without `.css` |
 | `name` | yes | shown in the gallery and the command menu ("Theme: Harbor"); unique, Title Case, one or two words |
-| `author` | yes | who made this theme file (for original themes in this repo: `ServicePM`) |
-| `licence` | yes | the licence of the palette (and of bundled fonts, if any), e.g. `MIT`, `OFL-1.1`; original themes: `ServicePM (original)` |
+| `author` | yes | who made this theme file (for original themes in this repo: `SkillPM`) |
+| `licence` | yes | the licence of the palette (and of bundled fonts, if any), e.g. `MIT`, `OFL-1.1`; original themes: `SkillPM (original)` |
 | `description` | yes | one sentence, plain words: the look, not adjectives about quality |
 | `credit` | no | for a well-known palette: its name, author and URL ("Nord by Arctic Ice Studio, https://www.nordtheme.com"); for bundled fonts: the font's name and source |
 
