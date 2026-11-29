@@ -34,13 +34,14 @@ Nothing here depends on a PM session being there. Standard library only.
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import time
 import uuid
 
-from pmtool import cli, db, hosts, launch_claim, squads
+from pmtool import cli, db, hosts, launch_claim, squad_claim, squads
 from pmtool import squad_messages as sm
 
 # Handlers (pm_gate.handler_name) whose output leads with the lead's
@@ -218,9 +219,16 @@ def _project(ctx):
 def decorate(ctx, args, data, text, handler):
     """``(data, text)`` of one of :data:`LEAD_COMMANDS`, led by the lead's
     unread messages when the caller is a squad's lead (12.1); unchanged
-    otherwise. Never fails the command."""
+    otherwise. Never fails the command.
+
+    The messages are claimed for this command alone
+    (:func:`pmtool.squad_claim.take`) and the claim is left on
+    ``ctx.lead_claim``: ``cli._main`` confirms it (the lead's mark moves)
+    once the output was written and flushed, and releases it when that
+    failed (:func:`pmtool.squad_claim.deliver`)."""
     if handler not in LEAD_COMMANDS:
         return data, text
+    p = None
     try:
         actor = hosts.detect()
         if actor["role"] != "lead" or not actor.get("squad") or \
@@ -232,17 +240,21 @@ def decorate(ctx, args, data, text, handler):
         name = db.slugify(actor["squad"])
         if squads.get_squad(ctx.conn, project, name) is None:
             return data, text
-        p = sm.for_prompt(ctx.conn, project, name, mark=False)
-        if not p["messages"]:
+        p = squad_claim.take(ctx.conn, project, name)
+        lead = p["text"] if p["messages"] else squad_claim.held_text(p)
+        if not lead:
             return data, text
         if ctx.json:
-            if isinstance(data, dict):
-                data = dict(data, lead_messages=p)
-            sys.stderr.write(p["text"] + "\n")
+            if p["messages"] and isinstance(data, dict):
+                data = dict(data, lead_messages=squad_claim.public(p))
+            sys.stderr.write(lead + "\n")
         else:
-            text = p["text"] + ("\n\n" + text if text else "")
-        sm.mark_read(ctx.conn, project, name, sm.LEAD, p["upto"])
+            text = lead + ("\n\n" + text if text else "")
+        if p["messages"]:
+            ctx.lead_claim = p
     except Exception:  # noqa: BLE001 - the command's result comes first
+        if p and p.get("token") and getattr(ctx, "lead_claim", None) is not p:
+            squad_claim.release(p, ctx.conn)
         return data, text
     return data, text
 
@@ -373,7 +385,10 @@ def kick_text(state, name):
     if state == "unreachable":
         return ("; its lead had stopped and could not be woken (pm squad "
                 "thread %s says why)" % name)
-    return ""  # never launched: its launch prompt carries it (12.3)
+    if state == "none":  # its launch prompt carries it (12.3)
+        return ("; its lead was never launched: pm squad launch %s puts "
+                "it in its first prompt" % name)
+    return ""
 
 
 # ---------------------------------------------------------------- pending
@@ -502,9 +517,26 @@ def _log_tail(rec):
     # pm's own error line says it best; else the last thing it wrote
     # (a traceback's last line names the error).
     errs = [x for x in lines if x.startswith("pm: error: ")]
-    line = errs[-1][len("pm: error: "):] if errs else \
-        (lines[-1] if lines else None)
-    return line[:600] if line else None
+    if errs:
+        return errs[-1][len("pm: error: "):][:600]
+    # Python that died before pm ran (a broken PYTHONHOME, a missing
+    # module): its "Fatal Python error" line, else the error line of a
+    # traceback; never a frame or the "Current thread" header.
+    fatal = [x for x in lines if x.startswith("Fatal Python error")]
+    if fatal:
+        return fatal[-1][:600]
+    named = [x for x in lines if _ERROR_LINE.match(x)]
+    if named:
+        return named[-1][:600]
+    lines = [x for x in lines if not _NOISE_LINE.match(x)]
+    return lines[-1][:600] if lines else None
+
+
+_ERROR_LINE = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt|"
+                         r"Warning)(:|$)")
+_NOISE_LINE = re.compile(r"^(Current thread 0x|Thread 0x|Traceback \(|File "
+                         r"\"|Python runtime state:|Extension modules:|"
+                         r"\(most recent call first\))")
 
 
 def _lost_why(rec, rc, stuck):
@@ -670,16 +702,29 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
         return done(str(e))
     try:
         with sr._claim(ctx, sq):
-            p = sm.for_prompt(ctx.conn, ctx.project, name, mark=False)
+            # Claimed for this prompt (pmtool.squad_claim): the woken
+            # lead's first commands don't show them again while it starts;
+            # confirmed once it started, released if it couldn't be.
+            p = squad_claim.take(ctx.conn, ctx.project, name,
+                                 by=squad_claim.WAKE)
             if not p["messages"]:
+                if p["held"] and p["held"].get("n"):
+                    return done("its new messages are being shown by "
+                                "another pm process (pid %s) right now"
+                                % p["held"].get("pid"))
                 return done("nothing new for the lead", "stopped")
             first, upto = p["messages"][0]["id"], p["upto"]
             delivered = {"first": first, "upto": upto, "by": by}
-            info, _text = sr._resume(
-                ctx, sq, _resume_args(resume_message(ctx, name, p["text"]),
-                                      {"delivered": delivered}),
-                sq["lead_session"])
-            sm.mark_read(ctx.conn, ctx.project, name, sm.LEAD, upto)
+            try:
+                info, _text = sr._resume(
+                    ctx, sq, _resume_args(resume_message(ctx, name,
+                                                         p["text"]),
+                                          {"delivered": delivered}),
+                    sq["lead_session"])
+            except BaseException:
+                squad_claim.release(p, ctx.conn)
+                raise
+            squad_claim.confirm(p, ctx.conn)
             after = _last_message_id(ctx.conn, sq)
             db.log_event(ctx.conn, ctx.project, WAKE_KIND, None, {
                 "squad": name, "squad_id": sq["id"], "ok": True, "by": by,
@@ -748,6 +793,34 @@ def took_a_turn(log, offset=0):
                not ev.get("parent_tool_use_id") for ev in sr._events(lines))
 
 
+# A resumed lead that stopped at a cap before its first turn: said as the
+# cap, as pm squad ps says it (squad_runtime.STOP_TEXT), not "exit status 0".
+CAP_TEXT = {"budget": "stopped at its budget cap",
+            "max_turns": "stopped at its turn cap"}
+CAP_FLAG = {"budget": "--budget USD", "max_turns": "--max-turns N"}
+
+
+def cap_reached(log, offset=0):
+    """``budget`` or ``max_turns`` when the lead's log has, after byte
+    ``offset``, a ``result`` event saying the run stopped at that cap;
+    else None."""
+    sr = _sr()
+    try:
+        with open(log, "rb") as f:
+            f.seek(int(offset or 0))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, ValueError, TypeError):
+        return None
+    found = None
+    for ev in sr._events(lines):
+        if ev.get("type") == "result":
+            found = ev
+    if found is None:
+        return None
+    why = sr.stop_reason(sr._result_summary(found))
+    return why if why in CAP_TEXT else None
+
+
 @db.atomic
 def give_back(conn, project, name, first, upto):
     """The lead's mark goes back to just before ``first``, when it is
@@ -778,10 +851,20 @@ def after_run(ctx, name, exit_file):
     ex = sr.exit_record(exit_file)
     d = run.get("delivered")
     if d and not took_a_turn(st.get("log") or "", run.get("offset", 0)):
-        why = ("its session ended before it took a turn (%s)"
-               % (sr.exit_text(ex) or "no exit record"))
+        cap = cap_reached(st.get("log") or "", run.get("offset", 0))
+        exit_line = sr.exit_text(ex) or "no exit record"
+        fix = None
+        if cap:
+            why = ("its session %s before it took a turn (%s)"
+                   % (CAP_TEXT[cap], exit_line))
+            fix = ("pm squad resume %s %s resumes it with a higher cap, and "
+                   "it reads them at its first pm command"
+                   % (name, CAP_FLAG[cap]))
+        else:
+            why = "its session ended before it took a turn (%s)" % exit_line
         if give_back(ctx.conn, ctx.project, name, d["first"], d["upto"]):
-            _log_failed(ctx, sq, AFTER_RUN, d["first"], d["upto"], why)
+            _log_failed(ctx, sq, AFTER_RUN, d["first"], d["upto"], why,
+                        fix=fix, cause=cap)
         return dict(out, why=why, state=lead_state(ctx.conn, ctx.project,
                                                    sq))
     if ex.get("signal") or any(ex.get("signals_received") or ()):

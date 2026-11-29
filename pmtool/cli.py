@@ -2265,10 +2265,17 @@ def _main(argv, plugins=True):
         return _fail(_err_text(e), ctx.json)
     finally:
         ctx.close()
-    if ctx.json:
-        _emit_json(data)
-    elif text:
-        sys.stdout.write(text + "\n")
+
+    def emit():
+        if ctx.json:
+            _emit_json(data)
+        elif text:
+            sys.stdout.write(text + "\n")
+    claim = getattr(ctx, "lead_claim", None)
+    if claim:  # a lead's messages are read once this output is out (12.1)
+        from pmtool import squad_claim
+        return squad_claim.deliver(claim, emit, ctx.exit_code)
+    emit()
     return ctx.exit_code
 
 
