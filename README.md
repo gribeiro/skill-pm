@@ -1,6 +1,6 @@
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="pmtool/static/logo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="pmtool/static/logo-light.svg"><img src="pmtool/static/logo-light.svg" alt="SkillPM" width="246" height="64"></picture></h1>
 
-SkillPM (`pm`, formerly ServicePM) is an autonomous project manager for Claude Code, OpenAI Codex and Antigravity. Type `$pm <goal>` in Codex or `/pm <goal>` in the other hosts in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
+SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex and Antigravity. Type `$pm <goal>` in Codex or `/pm <goal>` in the other hosts in any git repo: it plans the goal into sprints and tasks, hands the tasks to worker agents that each work in their own copy of the repo, reviews and merges what they deliver, and keeps going until the goal is done. You watch and steer it from a local web board.
 
 **Agents and contributors:** the full reference (every `pm` command, the board's JSON API, squad operations, storage and development) is in [README_AGENTS.md](README_AGENTS.md).
 

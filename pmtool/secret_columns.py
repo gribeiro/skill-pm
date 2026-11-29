@@ -186,6 +186,48 @@ COLUMNS = {
         "started": _TS, "closed": _TS,
         "retro": (IDENT, "slugs and counts (db._retro)"),
         "created": _TS, "updated": _TS, "milestone_id": _ID},
+    "insight_runs": {
+        "id": _ID, "project": _PROJECT,
+        "kind": (OPAQUE, "enum (insights_store.RUN_KINDS)"),
+        "sprint": (IDENT, "a sprint that exists (insights_store.start_run: "
+                          "db._clean_sprint_name)"),
+        "state": (OPAQUE, "enum (insights_store.RUN_STATES)"),
+        "reason": (TEXT, "insights_store.fail_run (always)"),
+        "activity": (TEXT, "insights_store.set_activity (always)"),
+        "sources": (OPAQUE, "{name: count} (insights_store._sources)"),
+        "model": (IDENT, "insights_store._record_fields "
+                         "(check_identifier)"),
+        "session": (IDENT, "insights_store._record_fields "
+                           "(check_identifier)"),
+        "commit_sha": (OPAQUE, "7-40 hex characters "
+                               "(insights_store._record_fields)"),
+        "cost_usd": (OPAQUE, "number"), "turns": (OPAQUE, "number"),
+        "dropped": (OPAQUE, "number"),
+        "started_by": (OPAQUE, "enum (you, pm)"),
+        "started": _TS, "ended": _TS},
+    "insights": {
+        "id": _ID, "run": _ID, "project": _PROJECT,
+        "key": (IDENT, "insights_store.clean_insight (check_identifier)"),
+        "rank": (OPAQUE, "number"),
+        "headline": (TEXT, "insights_store.add_insight (always)"),
+        "facts": (TEXT, "insights_store.add_insight (always)"),
+        "why": (TEXT, "insights_store.add_insight (always)"),
+        "change": (TEXT, "insights_store.add_insight (always)"),
+        "trend": (TEXT, "insights_store.add_insight (always; JSON by "
+                        "value)"),
+        "actions": (TEXT, "insights_store.add_insight (always; JSON by "
+                          "value)"),
+        "receipts": (TEXT, "insights_store.add_insight (always; JSON by "
+                           "value)"),
+        "created": _TS},
+    "insight_reactions": {
+        "id": _ID, "insight": _ID, "project": _PROJECT,
+        "kind": (OPAQUE, "enum (insights_store.REACTIONS)"),
+        "text": (TEXT, "insights_store.add_reaction (writer)"),
+        "action": (OPAQUE, "number"),
+        "ref": (IDENT, "a task or kb slug, a roadmap item id or a setting "
+                       "name (insights_store._clean_ref)"),
+        "author": (OPAQUE, "enum (you, pm)"), "at": _TS},
     "roadmap_items": {
         "id": _ID, "project": _PROJECT, "position": (OPAQUE, "number"),
         "title": (TEXT, "roadmap.add_item, update_item (writer)"),
@@ -289,7 +331,8 @@ JSON = {("events", "data"), ("request_messages", "body"),
         ("kb_history", "after"), ("route_rules", "labels"),
         ("route_rules", "priorities"), ("route_rules", "sizes"),
         ("route_rules", "squads"), ("roadmap_messages", "body"),
-        ("squad_messages", "body")}
+        ("squad_messages", "body"), ("insights", "trend"),
+        ("insights", "actions"), ("insights", "receipts")}
 
 # Read from git, shown on the board and in pm output: masked on read.
 EXTERNAL = {
