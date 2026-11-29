@@ -1224,13 +1224,19 @@ def _cmd_status_all(ctx, args):
         return data, "all projects: no projects in the DB"
     lines = ["all projects (%d): %s" % (nproj, _fmt_counts(
         data["totals"], data["duplicates"]))]
+    from pmtool import ref_fence
+    user = ref_fence.for_user()  # an agent reads titles and notes quoted
     if data["needs_you"]:
         lines.append("Needs you:")
         for t in data["needs_you"]:
             line = "  [%s] %s/%s  %s" % (t["priority"], t["project"],
-                                         t["slug"], t["title"])
+                                         t["slug"], ref_fence.quote(
+                                             t["title"], user=user))
             if t.get("notes"):
-                line += "  \u2014 " + t["notes"].splitlines()[0][:100]
+                line += "  \u2014 " + (
+                    t["notes"].splitlines()[0][:100] if user else
+                    ref_fence.quote(t["notes"].splitlines()[0], 100,
+                                    user=False))
             lines.append(line)
     else:
         lines.append("Needs you: nothing")
@@ -1249,7 +1255,7 @@ def _cmd_status_all(ctx, args):
         n = data["archived"]
         lines.append("Archived: %d done task%s left out (pm status --all "
                      "--archived counts them)" % (n, "" if n == 1 else "s"))
-    return data, "\n".join(lines)
+    return data, ref_fence.framed("\n".join(lines), user=user)
 
 
 def cmd_status(ctx, args):
@@ -1286,8 +1292,9 @@ def cmd_status(ctx, args):
             line = "  " + fmt_task(t, user=user)
             if s == "blocked" and t.get("notes"):
                 line += "  -- " + (t["notes"].splitlines()[0][:100] if user
-                                   else ref_fence.quote(t["notes"], 100,
-                                                        user=False))
+                                   else ref_fence.quote(
+                                       t["notes"].splitlines()[0], 100,
+                                       user=False))
             lines.append(line)
     if data["archived"] and not getattr(args, "archived", False):
         n = data["archived"]
