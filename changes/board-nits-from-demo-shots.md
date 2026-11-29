@@ -10,3 +10,7 @@
   place: `db.count_tasks()` (`pm sprint list` / `show` and the Roadmap) and
   its twin `countTasks()` in `static/sprint.js` (the strip, the band and the
   Roadmap's rows).
+- Needs you: a row with no priority (a squad's question, a request) keeps
+  the priority column with a quiet marker (the person icon in a
+  priority-sized box), so its title lines up with the task rows' titles at
+  every width (`static/needs.js`).

@@ -17,3 +17,16 @@
   header.top:not(.filters-open) .triage-open.has-new .count,
   header.top:has(.triage-open.has-new:not([hidden])) .filters-toggle .count { position: relative; inset: -8px auto auto auto; }
 }
+
+/* -- Needs you: a row with no priority (a squad's question, a request)
+      keeps the priority column (needs.js askMark()): a box the size of a
+      priority badge, outlined in --line rather than a priority's colour,
+      holding the person icon in --muted; its "P0" only sizes it. The
+      titles line up whatever the row (direction.md, Chips: priority is the
+      one outlined badge, so the marker's outline is the quiet divider). */
+/* contrast: muted on card ui: the needs-you row's question marker */
+.needs-row > .pri.pri-ask { position: relative; color: transparent; border-color: var(--line); }
+.needs-row > .pri.pri-ask::before {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 12px; height: 12px;
+  background: var(--muted); -webkit-mask: var(--icon-person) center / 12px no-repeat; mask: var(--icon-person) center / 12px no-repeat;
+}

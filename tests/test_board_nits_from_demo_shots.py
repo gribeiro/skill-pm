@@ -8,6 +8,9 @@ screenshots (board-nits-from-demo-shots):
    done, everywhere: the Roadmap counted it (18 tasks for the demo's active
    sprint where the strip said 6/17 done). db.count_tasks() and
    static/sprint.js countTasks() are the one count.
+3. In Needs you, a row with no priority (a squad's question) keeps the
+   priority column with a neutral marker, so every title starts at the
+   same place.
 
 Static checks always run; the Chrome checks need PM_BROWSER_TESTS=1 (and
 Chrome) and run on the demo story (scripts/demo_story.py, project
@@ -243,6 +246,60 @@ class TestOneCountInChrome(unittest.TestCase):
         self.assertIn("Sprint Reminders, 17 tasks", now[0])
         self.assertNotIn("18 tasks", " ".join(rows))
         b.shot("nits-roadmap-1440")
+
+
+# ------------------------------------------- 3. Needs you rows line up
+
+NEEDS = """[...document.querySelectorAll('.needs-row')].map(r => { const p = r.querySelector(':scope > .pri');
+  const pr = p && p.getBoundingClientRect();
+  return { ask: !!p && p.classList.contains('pri-ask'), hidden: p ? p.getAttribute('aria-hidden') : null,
+           pri: pr ? [Math.round(pr.left), Math.round(pr.width)] : null,
+           title: Math.round(r.querySelector('.needs-row-title').getBoundingClientRect().left),
+           name: r.getAttribute('aria-label') }; })"""
+
+
+class TestNeedsMarkStatic(unittest.TestCase):
+    def test_marker(self):
+        js = read("needs.js")
+        self.assertIn('else b.append(askMark());', js)
+        self.assertIn('var m = el("span", "pri pri-ask", "P0");', js)
+        self.assertIn('m.setAttribute("aria-hidden", "true");', js)
+        rules = css("css/895-board-nits.css")
+        self.assertIn(".needs-row > .pri.pri-ask { position: relative; color: transparent; border-color: var(--line); }", rules)
+        self.assertIn("mask: var(--icon-person) center / 12px no-repeat;", rules)
+        self.assertIn("/* contrast: muted on card ui: the needs-you row's question marker */", read("css/895-board-nits.css"))
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestNeedsMarkInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls)
+
+    def test_titles_line_up(self):
+        b = self.b
+        for w in (390, 1024, 1440):
+            for scheme in ("light", "dark"):
+                with self.subTest(w=w, scheme=scheme):
+                    if w < 641:
+                        b.phone(scheme)
+                    else:
+                        b.size(w, scheme=scheme)
+                    b.go("/")
+                    b.wait("document.querySelectorAll('.needs-row').length >= 2", 10)
+                    rows = b.js(NEEDS)
+                    asks = [r for r in rows if r["ask"]]
+                    tasks = [r for r in rows if not r["ask"]]
+                    self.assertTrue(asks and tasks, rows)   # the story: a review and a squad's question
+                    # Every row has the column: the same box, the same place.
+                    self.assertTrue(all(r["pri"] for r in rows), rows)
+                    self.assertEqual({tuple(r["pri"]) for r in rows}.__len__(), 1, rows)
+                    self.assertEqual({r["title"] for r in rows}.__len__(), 1, rows)
+                    # The marker is decoration: the row's name says what it is.
+                    self.assertTrue(all(r["hidden"] == "true" for r in asks), asks)
+                    self.assertTrue(all("P0" not in (r["name"] or "") for r in asks), asks)
+                    self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
+                    b.shot("nits-needs-%d-%s" % (w, scheme))
 
 
 if __name__ == "__main__":

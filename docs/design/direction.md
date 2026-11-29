@@ -320,7 +320,11 @@ favour of a sentence-case label or a self-describing first option.
 - *Tag* (labels, project, squad): pill, `--text-2xs`, one of the four label
   tones; the project tag becomes a label-style pill.
 - *Priority*: figures `--text-2xs` semibold, 4 px corners, outlined in its colour (the
-  one outlined badge, so P0/P1/P2 scan down a lane).
+  one outlined badge, so P0/P1/P2 scan down a lane). A Needs you row with
+  no priority (a squad's question, a request) keeps the column: a box the
+  size of a priority badge, outlined in `--line`, holding the person icon
+  in `--muted` (hidden from screen readers; `needs.js` `askMark()`,
+  `css/895-board-nits.css`), so every title starts at the same place.
 
 **Cards.** `--card` on `--lane`, 1 px `--border` (it is the card's boundary
 against its lane), `--radius`, `--shadow-1`, `--space-2` to `--space-3`
