@@ -67,9 +67,12 @@ MESSAGE_RULES = (
     "shows them too. Read them between tasks: answer each with `pm squad "
     "say {name} \"...\"` (what you will change, or why not) before you go "
     "on, and change course when they tell you to, within your rules. To "
-    "ask the user something, use `pm squad ask {name} --data "
-    "'{{\"questions\": [...]}}'`; it never blocks: keep working, and the "
-    "answer comes the same way. Run `pm squad thread {name} --unread` once "
+    "ask the user about one of your squad's tasks, use `pm task ask SLUG "
+    "--data '{{\"questions\": [...]}}'`; anything else, `pm squad ask "
+    "{name} --data '{{\"questions\": [...]}}'`: real choices, each with a "
+    "line on what it does, never a question left in notes. Neither blocks: "
+    "keep working, and the answer comes in your thread. Run `pm squad "
+    "thread {name} --unread` once "
     "more just before you end your turn.")
 # Resume message when the lead stopped with tasks in progress.
 CUT_OFF_MESSAGE = (

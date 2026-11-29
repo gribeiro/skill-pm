@@ -234,26 +234,28 @@ class TestThreadInChrome(SquadThreadChrome):
         self.close_sheet()
 
     def test_3_answer_the_question_by_keyboard_from_the_board(self):
+        # The lead's question is a row of Needs you (needs-you-simple-ask),
+        # answered there in place; no separate "Squad leads ask you" strip.
         b = self.load("/")
-        b.wait("!document.getElementById('sq-asks').hidden")
-        self.assertIn("A squad lead asks you", b.js("document.getElementById('sq-asks').innerText"))
-        self.assertIn("Keep the old footer links?", b.js("document.getElementById('sq-asks').innerText"))
+        sel = '.needs-row[data-key="squad:web"]'
+        b.wait("!!document.querySelector(%s)" % json.dumps(sel), 8)
+        if b.js("!!document.getElementById('needs-more') && document.getElementById('needs-more')"
+                ".getAttribute('aria-expanded') === 'false'"):
+            self.click("#needs-more")  # "Show all N": the lead's row is after the tasks
+        self.assertFalse(b.js("!!document.getElementById('sq-asks')"))
+        self.assertIn("Squad web's lead asks: Keep the old footer links?",
+                      b.js("document.getElementById('needs-strip').innerText"))
         b.shot("board-asks-1440")
-        b.js("document.querySelector('.sq-ask-row').focus(), 1")
-        key(b, "Enter", vk=13, text="\r")
-        b.wait("document.getElementById('sq-thread').open && document.activeElement.name === 'sq-q0'")
+        b.js("document.querySelector(%s).focus(), 1" % json.dumps(sel))
         key(b, "2", code="Digit2", vk=50, text="2")
-        self.assertEqual(b.js("document.querySelector('input[name=sq-q0]:checked').value"), "Drop")
-        b.js("document.getElementById('sq-answer').focus(), 1")
+        b.wait("document.activeElement.classList.contains('needs-send')")
+        self.assertEqual(b.js("document.querySelector('.is-open input:checked').value"), "Drop")
         key(b, "Enter", vk=13, text="\r")
-        b.wait("!document.querySelector('#sq-thread .sq-q-form')")
+        b.wait("!document.querySelector(%s)" % json.dumps(sel), 8)
         t = self.thread()
         self.assertEqual(t["messages"][-1]["kind"], "answer")
         self.assertEqual(t["messages"][-1]["data"]["answers"][0]["selected"], ["Drop"])
         self.assertIsNone(t["question"])
-        self.assertIn("Answered:", self.sheet_text())
-        self.close_sheet()
-        b.wait("document.getElementById('sq-asks').hidden")
 
     def test_4_typed_text_and_focus_survive_polls(self):
         b = self.load("/squad/web")

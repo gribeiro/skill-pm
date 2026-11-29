@@ -33,6 +33,11 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   first, last}``. Reading the thread as the PM (``pm squad thread
   NAME``) clears one (docs/squad-messages.md, section 12.7).
 
+* ``answers``: the user's answers to questions in Needs you that the PM
+  hasn't read (:func:`pmtool.needs_ask.unread_for_pm`): ``{task, title,
+  question, choice, text, since, ...}``. ``pm task answers`` as the PM
+  marks them read (docs/needs-you.md).
+
 Each kind is one entry of :data:`KINDS`: add a kind by adding a function
 there, nothing else changes. Acknowledged goals still to plan are not in
 it: the PM said when it will plan them (``goals_to_plan`` and
@@ -120,8 +125,16 @@ def _squads(conn, project, hint, data):
     return squad_reach.for_pm(conn, project)
 
 
+def _answers(conn, project, hint, data):
+    """The user's answers in Needs you the PM hasn't read: one statement
+    when nobody ever answered."""
+    from pmtool import needs_ask
+    return needs_ask.unread_for_pm(conn, project)
+
+
 # (key, function(conn, project, hint, data) -> list), in report order.
 KINDS = (
+    ("answers", _answers),
     ("requests", _requests),
     ("from_user", _from_user),
     ("roadmap_to_plan", _roadmap_to_plan),
@@ -147,6 +160,9 @@ def summary_line(n):
     if not n or not n.get("count"):
         return ""
     bits, todo = [], []
+    if n.get("answers"):
+        todo.append("read the user's answers (pm task answers) and act on "
+                    "each")
     if n.get("requests"):
         todo.append("reply or ack each request now (pm request reply|ack ID)")
     if n.get("from_user"):
@@ -157,6 +173,9 @@ def summary_line(n):
     if n.get("squads"):
         todo.append("read each squad's thread (pm squad thread NAME) and "
                     "answer the lead there (pm squad say NAME \"...\")")
+    from pmtool import needs_ask
+    for a in n.get("answers", []):
+        bits.append(needs_ask.line(a))
     for r in n.get("requests", []):
         what = "goal to plan: %s" % r["goal"] if r.get("goal") \
             else r["reason"]

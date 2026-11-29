@@ -81,6 +81,8 @@ PM_ONLY_ARGV = {
                                           "--brief", "{brief}")],
     "pmtool.worker_runtime.cmd_stop": [("worker", "stop", "t-ui")],
     "pmtool.cli.cmd_recover": [("recover", "--apply")],
+    "pmtool.needs_ask_cli.cmd_ask": [("task", "ask", "t-ui", "--data",
+                                      '{"questions": []}')],
     "pmtool.route_cli.cmd_route": [
         ("route", "rule", "add", "--label", "docs", "--model", "fast"),
         ("route", "rule", "update", "1", "--model", "fast"),
