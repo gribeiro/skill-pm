@@ -38,8 +38,23 @@ _DROP = ("Cc", "Cf", "Co", "Cs", "Cn")  # control, format (bidi), private
 _PM_HEAD = re.compile(r"^(?:[^\w]*pm\s*:\s*)+", re.I)
 
 
+# True while a ``--json`` command runs (``cli._main`` sets it for each
+# command): its output is data, so everything renders as for the user and
+# the JSON (an error's text too) is the same for every reader.
+JSON_RUN = False
+
+
+def json_run(on):
+    """Mark the command now running as a ``--json`` one (or not)."""
+    global JSON_RUN
+    JSON_RUN = bool(on)
+
+
 def for_user(environ=None):
-    """True when the caller is the user (no agent marker)."""
+    """True when the caller is the user (no agent marker), or when the
+    command prints JSON (:data:`JSON_RUN`)."""
+    if JSON_RUN and environ is None:
+        return True
     env = os.environ if environ is None else environ
     return hosts.detect(env)["role"] == "user"
 
@@ -98,6 +113,95 @@ def ident(text, user=None):
     if text is None or _IDENT.fullmatch(str(text)):
         return text
     return quote(text, user=user)
+
+
+def block(head, body, what, user=None, plain=None):
+    """``body`` (long or multi-line text someone wrote, perhaps with pm's
+    own lines around it) for the reader: inside :func:`wrap`'s fence
+    under ``head`` for an agent; ``plain`` (default ``body``) for the
+    user."""
+    if user is None:
+        user = for_user()
+    if user:
+        return body if plain is None else plain
+    return wrap(head, body, what)
+
+
+def name(text, user=None):
+    """:func:`ident` with the reader asked: as it is for the user."""
+    if user is None:
+        user = for_user()
+    return text if user else ident(text, user=False)
+
+
+def named(text, user=None):
+    """A name inside an error message: ``repr`` for the user, as pm
+    always printed it (``milestone 'Launch' is already open``);
+    :func:`ident` for an agent (``milestone “Launch now” is already
+    open``)."""
+    if user is None:
+        user = for_user()
+    return repr(text) if user else ident(text, user=False)
+
+
+def event_json(data, user=None, cap=160):
+    """An event's data as one line of JSON of about ``cap`` characters at
+    most (``pm log``, ``pm task show``). For the user as pm always
+    printed it (non-ASCII as it is, cut at ``cap``). For an agent every
+    non-ASCII character is escaped (no bidi or zero-width character
+    passes; control characters are escaped by JSON itself) and the line
+    stays valid JSON: long string values are shortened, never the JSON
+    cut."""
+    import json
+    if user is None:
+        user = for_user()
+    data = data or {}
+    if user:
+        s = json.dumps(data, sort_keys=True, ensure_ascii=False)
+        return s if len(s) <= cap else s[:cap - 3] + "..."
+
+    def short(v, n):
+        if isinstance(v, str):
+            return v if len(v) <= n else v[:max(0, n - 1)] + "…"
+        if isinstance(v, dict):
+            return {k: short(x, n) for k, x in v.items()}
+        if isinstance(v, list):
+            return [short(x, n) for x in v]
+        return v
+    s = json.dumps(data, sort_keys=True, ensure_ascii=True)
+    for n in (60, 30, 12, 1):
+        if len(s) <= cap:
+            break
+        s = json.dumps(short(data, n), sort_keys=True, ensure_ascii=True)
+    return s
+
+
+def error_text(msg, user=None):
+    """An error message for the reader: as it is for the user; for an
+    agent without control, format (bidi) and zero-width characters. A
+    name it echoes is quoted where pm builds the message (:func:`ident`)."""
+    if user is None:
+        user = for_user()
+    if user:
+        return msg
+    return "".join(ch for ch in str(msg)
+                   if unicodedata.category(ch) not in _DROP)
+
+
+def once(text):
+    """``text`` with :data:`QUOTED` said once: a later line that is only
+    the sentence goes (the ``needs_pm`` line that leads an output ends
+    with it, and the command's own text may end with it too)."""
+    if not text or text.count(QUOTED) <= 1:
+        return text
+    out, seen = [], False
+    for line in text.split("\n"):
+        if QUOTED in line:
+            if seen and line == QUOTED:
+                continue
+            seen = True
+        out.append(line)
+    return "\n".join(out)
 
 
 def framed(text, user=None):

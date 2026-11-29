@@ -812,7 +812,12 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
     if dry_run:
         info.update({"dry_run": True, "env": overrides,
                      "env_dropped": dropped})
-        lines = [shlex.join(argv), "cwd: " + cwd,
+        from pmtool import ref_fence  # the prompt holds others' words
+        lines = [ref_fence.block(
+            "The command line (its prompt carries the goal, the thread and "
+            "the knowledge base)", shlex.join(argv),
+            "what the user, the PM and agents wrote, in pm's prompt"),
+                 "cwd: " + cwd,
                  "env: " + " ".join("%s=%s" % (k, shlex.quote(v))
                                     for k, v in sorted(overrides.items()))]
         if dropped:
@@ -1216,8 +1221,13 @@ def cmd_logs(ctx, args):
     # cross that cut, or the start of the tail read).
     lines = transcript_mask.mask_lines(
         lines, transcript_mask.model_keys(ctx.conn))[-args.lines:]
+    from pmtool import ref_fence  # the lead's words: fenced for an agent
     return {"squad": sq["name"], "log": log, "raw": bool(args.raw),
-            "lines": lines}, "\n".join(lines) or "(log is empty)"
+            "lines": lines}, (ref_fence.block(
+                "Squad %s's lead log, last %d line(s)" % (sq["name"],
+                                                          len(lines)),
+                "\n".join(lines), "what the lead and its tools wrote")
+                if lines else "(log is empty)")
 
 
 # ---------------------------------------------------------------- parser

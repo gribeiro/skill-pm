@@ -27,7 +27,7 @@ only.
 import re
 from datetime import date
 
-from pmtool import db, text_mask
+from pmtool import db, ref_fence, text_mask
 
 STATUSES = ("open", "closed")
 MAX_NAME = 80
@@ -332,14 +332,15 @@ def close_milestone(conn, project, name, force=False):
     closed, unless ``force``: the event then lists those sprints."""
     m = require(conn, project, name)
     if m["status"] == "closed":
-        raise ValueError("milestone %r is already closed" % m["name"])
+        raise ValueError("milestone %s is already closed"
+                         % ref_fence.named(m["name"]))
     left = open_sprints(conn, project, m["id"])
     if left and not force:
         raise ValueError(
-            "milestone %r still has %d open sprint%s (%s); close %s first, "
-            "or pass --force" % (m["name"], len(left),
+            "milestone %s still has %d open sprint%s (%s); close %s first, "
+            "or pass --force" % (ref_fence.named(m["name"]), len(left),
                                  "" if len(left) == 1 else "s",
-                                 ", ".join(left),
+                                 ", ".join(ref_fence.name(x) for x in left),
                                  "it" if len(left) == 1 else "them"))
     ts = db.now()
     with conn:
@@ -354,7 +355,8 @@ def close_milestone(conn, project, name, force=False):
 def reopen_milestone(conn, project, name):
     m = require(conn, project, name)
     if m["status"] == "open":
-        raise ValueError("milestone %r is already open" % m["name"])
+        raise ValueError("milestone %s is already open"
+                         % ref_fence.named(m["name"]))
     with conn:
         conn.execute("UPDATE milestones SET status = 'open', closed = NULL,"
                      " updated = ? WHERE id = ?", (db.now(), m["id"]))
@@ -445,8 +447,8 @@ def set_sprint_milestone(conn, project, sprint, milestone):
     if new_id == s.get("milestone_id"):
         return s
     if m is not None and m["status"] == "closed":
-        raise ValueError("milestone %r is closed; reopen it first (pm "
-                         "milestone reopen)" % m["name"])
+        raise ValueError("milestone %s is closed; reopen it first (pm "
+                         "milestone reopen)" % ref_fence.named(m["name"]))
     old = (get_by_id(conn, project, s["milestone_id"])
            if s.get("milestone_id") is not None else None)
     with conn:

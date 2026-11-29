@@ -542,7 +542,12 @@ class SkillAndDocs(unittest.TestCase):
         for text in ("`roadmap_order`", "`pm roadmap ack --order",
                      "`pm_order`", "--out-of-order", "`next_sprint`"):
             self.assertIn(text, part)
-        agents = self.read("README_AGENTS.md")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "reference", os.path.join(ROOT, "scripts", "reference.py"))
+        ref = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ref)
+        agents = ref.agents_text()
         for text in ("roadmap_order", "pm roadmap ack --order", "pm_order",
                      "--out-of-order"):
             self.assertIn(text, agents)

@@ -25,7 +25,7 @@ from a flag. Every command takes ``--json``. Standard library only.
 
 import sys
 
-from pmtool import cli, roadmap as rm, text_mask
+from pmtool import cli, ref_fence, roadmap as rm, text_mask
 from pmtool.sprint_label import sprint_label
 
 
@@ -212,7 +212,8 @@ def cmd_item_add(ctx, args):
                      at=args.at)
     text_mask.cli_warn(writer, args.title, args.goal, args.rationale)
     return _with(ctx, "item", it, "added roadmap item #%d at position %d: %s"
-                 % (it["id"], it["position"], it["title"]))
+                 % (it["id"], it["position"],
+                    ref_fence.quote(it["title"], 200)))
 
 
 def cmd_item_update(ctx, args):

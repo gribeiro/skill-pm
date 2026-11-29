@@ -1006,35 +1006,91 @@ def _merge_here(where, branch, head, msg):
         if run_git(where, "rev-parse", "HEAD") != head:
             _git(where, ["reset", "--hard", head], check=False)
         raise MergeError("git merge %s failed: %s"
-                         % (branch, (proc.stderr or proc.stdout).strip()))
+                         % (branch, _others((proc.stderr or proc.stdout)
+                                            .strip())))
     return run_git(where, "rev-parse", "HEAD")
+
+
+REGENERATE_TIMEOUT = 300
+
+
+def regenerate(where, cmd, sha, timeout=REGENERATE_TIMEOUT):
+    """Run ``cmd`` (the project pref ``merge.regenerate``) in ``where``
+    right after a merge commit, and fold the tracked files it changes into
+    that commit (``git commit --amend``: the merge keeps its parents and
+    message). For files generated from others (README_AGENTS.md from
+    ``reference/``), which feature branches leave alone so that they never
+    touch the same lines. A failing ``cmd`` changes nothing (the merge stays
+    as git made it) and is reported, never fatal.
+
+    Returns ``(sha, info)``: ``info`` is None without ``cmd``, else
+    ``{cmd, returncode, files, output?}`` (``output``: its tail, on
+    failure). ``sha`` is the merge commit (HEAD)."""
+    if not cmd:
+        return sha, None
+    res = _run_cmd(where, cmd, timeout)
+    info = {"cmd": cmd, "returncode": res["returncode"], "files": []}
+    if res["returncode"] != 0:
+        _git(where, ["reset", "-q", "--hard", sha], check=False)
+        info["output"] = "\n".join(res["output"].splitlines()[-10:])
+        return sha, info
+    out = _git(where, ["diff", "--name-only"], check=False).stdout
+    info["files"] = sorted(l for l in out.splitlines() if l)
+    if info["files"]:
+        _git(where, ["commit", "-q", "-a", "--amend", "--no-edit",
+                     "--no-verify"])
+        sha = run_git(where, "rev-parse", "HEAD")
+    return sha, info
+
+
+def regenerate_note(info):
+    """One line about :func:`regenerate`'s ``info``, or None."""
+    if not info:
+        return None
+    if info["returncode"] != 0:
+        return ("warning: merge.regenerate (%s) failed (rc %s); the merge "
+                "is as git made it" % (info["cmd"], info["returncode"]))
+    if info["files"]:
+        return "regenerated %s (merge.regenerate)" % ", ".join(info["files"])
+    return None
+
+
+def _others(text, cap=600):
+    """Output that carries a branch's words (git's conflict lines, the
+    tests' output) inside one of pm's messages: quoted for an agent
+    reader, as it is for the user (pmtool/ref_fence.py)."""
+    from pmtool import ref_fence
+    return ref_fence.quote(text, cap)
 
 
 def _tests_failed(branch, tests, what):
     tail = "\n".join(tests["output"].splitlines()[-30:])
     return MergeError("tests failed after merging %s (rc %s); %s, branch "
                       "kept. Test output tail:\n%s"
-                      % (branch, tests["returncode"], what, tail), tests=tests)
+                      % (branch, tests["returncode"], what, _others(tail)),
+                      tests=tests)
 
 
 def _merge_tested_aside(root, where, target, label, branch, head, msg,
-                        test_cmd, timeout):
-    """Build the merge in a temporary detached worktree at ``head``, run
-    ``test_cmd`` there, and only if it passes fast-forward ``target`` (in
-    ``where``) to it. ``target`` never points at an untested merge.
-    Returns ``(merge_sha, tests)``."""
+                        test_cmd, timeout, regen=None):
+    """Build the merge in a temporary detached worktree at ``head`` (with
+    ``regen``, see :func:`regenerate`), run ``test_cmd`` there, and only if
+    it passes fast-forward ``target`` (in ``where``) to it. ``target`` never
+    points at an untested merge. Returns ``(merge_sha, tests, regen
+    info)``."""
     tmp = tempfile.mkdtemp(prefix="pm-merge-")
     wt = os.path.join(tmp, "wt")
     try:
         _git(root, ["worktree", "add", "-q", "--detach", wt, head])
-        merge_sha = _merge_here(wt, branch, head, msg)
+        merge_sha, regen_info = regenerate(
+            wt, regen, _merge_here(wt, branch, head, msg))
         tests = _run_cmd(wt, test_cmd, timeout)
         if tests["returncode"] != 0:
             raise _tests_failed(branch, tests, "%s not moved (still %s; the "
                                 "merge was tested in a temporary worktree)"
                                 % (target, head[:7]))
         fast_forward(where, target, head, merge_sha, label=label)
-        return merge_sha, tests
+        return merge_sha, tests, regen_info
     finally:
         if _git(root, ["worktree", "remove", "--force", "--force", wt],
                 check=False).returncode != 0:
@@ -1044,7 +1100,7 @@ def _merge_tested_aside(root, where, target, label, branch, head, msg,
 
 def merge_branch(repo, base, branch, test_cmd=None, message=None,
                  timeout=900, into=None, keep_branch=False,
-                 test_in_checkout=False):
+                 test_in_checkout=False, regenerate_cmd=None):
     """Merge ``branch`` into ``base`` (or ``into``) with ``--no-ff``.
 
     By default the target is ``base``, checked out in the main checkout.
@@ -1065,7 +1121,9 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
     ``test_cmd`` the merge is made directly in the target checkout. On
     success removes a worktree that has ``branch`` checked out (never
     forced) and deletes the branch with ``git branch -d``, unless
-    ``keep_branch``.
+    ``keep_branch``. ``regenerate_cmd`` runs right after the merge commit,
+    before the tests, and what it changes joins that commit
+    (:func:`regenerate`; the result's ``regenerated``).
     """
     root = main_worktree(repo)
     target = into or base
@@ -1097,11 +1155,12 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
     # for it (pmtool.checkout_lock, pmtool.serve_handover).
     with checkout_lock.busy(where, "pm merge %s into %s" % (branch, target)):
         if test_cmd and not test_in_checkout:
-            merge_sha, tests = _merge_tested_aside(
+            merge_sha, tests, regen_info = _merge_tested_aside(
                 root, where, target, label, branch, head, msg, test_cmd,
-                timeout)
+                timeout, regen=regenerate_cmd)
         else:
-            merge_sha = _merge_here(where, branch, head, msg)
+            merge_sha, regen_info = regenerate(
+                where, regenerate_cmd, _merge_here(where, branch, head, msg))
             if test_cmd:
                 tests = _run_cmd(where, test_cmd, timeout)
                 if tests["returncode"] != 0:
@@ -1140,6 +1199,7 @@ def merge_branch(repo, base, branch, test_cmd=None, message=None,
         "worktree_removed": removed,
         "branch_deleted": deleted,
         "warnings": warnings,
+        "regenerated": regen_info,
     }
 
 

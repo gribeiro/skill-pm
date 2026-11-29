@@ -16,8 +16,9 @@ def fmt_run(r):
     bits = ["#%d" % r["run"], r["started"], state]
     if r.get("model"):
         bits.append("model: " + r["model"])
-    if r.get("verdict"):
-        bits.append("verdict: " + r["verdict"])
+    if r.get("verdict"):  # the reviewer's line: quoted for an agent
+        from pmtool import ref_fence
+        bits.append("verdict: " + ref_fence.quote(r["verdict"], 200))
     return "  ".join(bits)
 
 
@@ -196,7 +197,14 @@ def cmd_run_transcript(ctx, args):
         c.get("tool_calls", 0), c.get("errors", 0))
     if c.get("output"):
         head += ", %d output blocks" % c["output"]
-    return out, "\n".join([head] + [fmt_item(it) for it in items])
+    if not items:
+        return out, head
+    # The worker's own words: an agent reads them inside a fence.
+    from pmtool import ref_fence
+    body = "\n".join(fmt_item(it) for it in items)
+    return out, head + "\n" + ref_fence.block(
+        "The transcript's items", body, "what the worker and its tools "
+        "wrote")
 
 
 def cmd_run_list(ctx, args):

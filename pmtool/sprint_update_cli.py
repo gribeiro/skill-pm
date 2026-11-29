@@ -22,7 +22,7 @@ Standard library only.
 import sys
 from datetime import datetime, timezone
 
-from pmtool import cli, sprint_updates, text_mask
+from pmtool import cli, ref_fence, sprint_updates, text_mask
 
 HEALTH_LABEL = {"on-track": "On track", "at-risk": "At risk",
                 "off-track": "Off track"}
@@ -42,16 +42,21 @@ def _text(value):
     return value
 
 
-def fmt_update(u, indent="  "):
-    """An update as text: a head line, then its body indented."""
+def fmt_update(u, indent="  ", user=True):
+    """An update as text: a head line, then its body indented (``user``
+    False: the body inside a reference-data fence, for an agent)."""
     lines = ["%s#%d %s, by %s, %s" % (indent, u["id"],
                                       HEALTH_LABEL.get(u["health"],
                                                        u["health"]),
                                       AUTHOR_LABEL.get(u["author"],
                                                        u["author"]),
                                       u["created"])]
-    lines += [indent + "  " + line for line in
-              (u["body"] or "").strip("\n").splitlines()]
+    body = (u["body"] or "").strip("\n")
+    if not user and body:
+        return "\n".join(lines + [ref_fence.wrap(
+            indent + "  The update's text", body,
+            "what the PM or the user wrote")])
+    lines += [indent + "  " + line for line in body.splitlines()]
     return "\n".join(lines)
 
 
@@ -65,7 +70,7 @@ def cmd_update(ctx, args):
                                          author=args.author, writer=writer)
     text_mask.cli_warn(writer, body)
     return u, "posted update #%d on %s: %s" % (
-        u["id"], u["sprint"], HEALTH_LABEL[u["health"]])
+        u["id"], ref_fence.name(u["sprint"]), HEALTH_LABEL[u["health"]])
 
 
 def cmd_updates(ctx, args):
@@ -74,9 +79,14 @@ def cmd_updates(ctx, args):
     rows = sprint_updates.list_sprint_updates(ctx.conn, ctx.project,
                                               s["name"])
     text = "\n".join(fmt_update(u) for u in rows)
+    name = ref_fence.name(s["name"])
+    if rows:  # an agent reads them inside one reference-data fence
+        text = ref_fence.block("%s updates (newest first)" % name, text,
+                               "what the PM and the user wrote",
+                               plain="%s updates (newest first):\n%s"
+                               % (name, text))
     return ({"project": ctx.project, "sprint": s["name"], "updates": rows},
-            "%s updates (newest first):\n%s" % (s["name"], text) if rows
-            else "no updates on %s yet" % s["name"])
+            text if rows else "no updates on %s yet" % name)
 
 
 # ------------------------------------------------------------ at close
@@ -152,7 +162,8 @@ def _show_with_update(show):
         out["latest_update"] = u
         if u:
             lines = text.split("\n")
-            lines[2:2] = ["  latest update:", fmt_update(u, "    ")]
+            lines[2:2] = ["  latest update:", fmt_update(
+                u, "    ", user=ref_fence.for_user())]
             text = "\n".join(lines)
         return out, text
     return cmd_sprint_show

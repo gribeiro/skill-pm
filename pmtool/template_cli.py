@@ -20,7 +20,16 @@ fails the lint.
 import os
 import shlex
 
-from pmtool import cli, db, kb_spike, routing, task_templates
+from pmtool import cli, db, kb_spike, ref_fence, routing, task_templates
+
+
+def _desc(t):
+    """A template's description: a user's or a repository's is quoted
+    for an agent (a branch can bring a template); the built-ins are pm's
+    own words."""
+    if t["origin"] == "built-in":
+        return t["description"]
+    return ref_fence.quote(t["description"], 200)
 
 
 def _q(path):
@@ -31,8 +40,8 @@ def cmd_template_list(ctx, args):
     templates, warnings = task_templates.load_all(ctx.repo)
     rows = [task_templates.summary(t) for t in templates.values()]
     width = max([len(r["name"]) for r in rows] + [4])
-    lines = ["%-*s  %-8s  %s" % (width, r["name"], r["origin"],
-                                  r["description"]) for r in rows]
+    lines = ["%-*s  %-8s  %s" % (width, r["name"], r["origin"], _desc(r))
+             for r in rows]
     text = "\n".join(lines) or "no templates"
     if warnings:
         text += "\n" + "\n".join("warning: " + w for w in warnings)
@@ -42,15 +51,21 @@ def cmd_template_list(ctx, args):
 def cmd_template_show(ctx, args):
     t = task_templates.get(args.name, ctx.repo)
     out = task_templates.summary(t, body=True)
-    head = ["%s (%s): %s" % (t["name"], t["origin"], t["description"]),
+    head = ["%s (%s): %s" % (t["name"], t["origin"], _desc(t)),
             "  file: %s" % t["path"]]
     for key, label in (("title_prefix", "title prefix"),
                        ("priority", "priority"), ("owner", "owner")):
         if t[key]:
-            head.append("  %s: %s" % (label, t[key]))
+            head.append("  %s: %s" % (label, t[key] if key != "title_prefix"
+                                      or t["origin"] == "built-in"
+                                      else ref_fence.quote(t[key])))
     if t["labels"]:
         head.append("  labels: %s" % ", ".join(t["labels"]))
-    return out, "\n".join(head) + "\n\n" + t["body"].rstrip("\n")
+    body = t["body"].rstrip("\n")
+    if t["origin"] != "built-in":  # its file's words: fenced for an agent
+        body = ref_fence.block("The template's body", body,
+                               "what the template's author wrote")
+    return out, "\n".join(head) + "\n\n" + body
 
 
 def cmd_template_path(ctx, args):

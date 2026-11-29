@@ -333,7 +333,8 @@ free port.
       command and subcommand, usage errors for every option kind, edge
       command lines and a plugin's own parser hooks identical with the lazy
       parser and a full build; `cli_index.build()` equals
-      `pmtool/cli_index.json`. A new command or plugin needs no new test,
+      the index pm uses (`cli_index.load()`, a cache in
+      `pmtool/__pycache__/` rebuilt when a module changes). A new command or plugin needs no new test,
       but re-run the module. Usage errors keep ordinary values and mask
       generated ones (`UsageMaskByPosition`).
 - [ ] **Masking convergence pass** (`tests/qa/test_security_s15.py`;
