@@ -905,7 +905,7 @@ def _opts(ctx, sq, args, base=None):
 # ---------------------------------------------------------------- commands
 
 def cmd_launch(ctx, args):
-    sq = _require_squad(ctx, args.name)
+    sq = squads.refuse_if_archived(_require_squad(ctx, args.name))
     goal = (args.goal or sq.get("goal") or "").strip()
     if not goal:
         raise ValueError("no goal: pass --goal TEXT (the squad has none)")
@@ -934,6 +934,8 @@ def _claim(ctx, sq):
 
     def still_free(conn):
         now = squads.get_squad(conn, ctx.project, name) or {}
+        if now.get("archived"):  # archived meanwhile (pm squad archive)
+            return squads.archived_text(name) + "; nothing was started"
         if now.get("lead_pid") != seen.get("lead_pid") or \
                 now.get("lead_session") != seen.get("lead_session"):
             return ("squad %r was launched by another pm process meanwhile "
@@ -986,7 +988,7 @@ def _launch(ctx, sq, args, goal):
 
 
 def cmd_resume(ctx, args):
-    sq = _require_squad(ctx, args.name)
+    sq = squads.refuse_if_archived(_require_squad(ctx, args.name))
     sid = sq.get("lead_session")
     if not sid:
         raise cli.PMError("squad %r has no lead session to resume; use "
@@ -1104,6 +1106,8 @@ def fmt_row(r):
                                        else "dead"))
     if r["session"]:
         bits.append("session " + r["session"])
+    if r.get("archived"):
+        bits.insert(0, "archived")
     line = "%s  (%s)" % (r["name"], "; ".join(bits))
     if r["session"]:
         line += "\n  budget: " + budget_text(r.get("budget"))
@@ -1138,19 +1142,27 @@ def fmt_row(r):
 
 def cmd_ps(ctx, args):
     ctx.require_project()
-    rows = [_squad_row(ctx, sq)
-            for sq in squads.list_squads(ctx.conn, ctx.project)]
+    every = squads.list_squads(ctx.conn, ctx.project)
+    shown = getattr(args, "archived", False)
+    hidden = sum(1 for sq in every if sq["archived"])
+    rows = [dict(_squad_row(ctx, sq), archived=sq["archived"],
+                 archived_at=sq["archived_at"])
+            for sq in every if shown or not sq["archived"]]
     # needs_resume as in `pm status --squads` (active sprint, else all
     # tasks: what the lead's `pm next` sees), with the liveness just read.
     roll = {r["name"]: r for r in squads.rollup(
-        ctx.conn, ctx.project, alive={r["name"]: r["alive"] for r in rows},
+        ctx.conn, ctx.project, archived=True,
+        alive={r["name"]: r["alive"] for r in rows},
         stops={r["name"]: r["stop_reason"] for r in rows})}
     for r in rows:
         x = roll[r["name"]]
         r.update({k: x[k] for k in ("stop_reason", "needs_resume",
                                     "resume_reason", "resume_cmd")})
+    from pmtool import squad_archive
     text = "\n".join(fmt_row(r) for r in rows) or "no squads"
-    return {"project": ctx.project, "squads": rows}, text
+    text = squad_archive.with_count(text, hidden, shown)
+    return {"project": ctx.project, "squads": rows,
+            "archived": squad_archive.count_info(hidden, shown)}, text
 
 
 def cmd_stop(ctx, args):
@@ -1251,8 +1263,10 @@ def register(ssub):
                         "start a squad lead as a headless claude session")
     _run_options(p, launch=True)
 
-    cli.add_command(ssub, "ps", cmd_ps, "squad leads: status, pid, session "
-                                        "totals, last result")
+    p = cli.add_command(ssub, "ps", cmd_ps, "squad leads: status, pid, "
+                                            "session totals, last result")
+    p.add_argument("--archived", action="store_true",
+                   help="also archived squads (left out by default)")
 
     p = cli.add_command(ssub, "stop", cmd_stop,
                         "stop a squad lead (SIGINT, then SIGTERM)")

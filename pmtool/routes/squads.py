@@ -5,17 +5,33 @@ from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project
 
 
-@route("GET", "squads", query="project=&sprint=", doc="""one row per squad
-       plus the ``(supervisor)`` bucket: counts, needs-you, in-progress
-       tasks (all tasks unless ``sprint``)""")
+def _flag(req, key):
+    v = (req.query.get(key) or "0").strip().lower()
+    if v not in ("0", "1", "true", "false", ""):
+        raise HTTPError(400, "%r must be 0 or 1" % key, field=key)
+    return v in ("1", "true")
+
+
+@route("GET", "squads", query="project=&sprint=&archived=", doc="""one row
+       per squad plus the ``(supervisor)`` bucket: counts, needs-you,
+       in-progress tasks (all tasks unless ``sprint``); archived squads
+       only with ``archived=1`` (each row has ``archived``,
+       ``archived_at``); ``archived: {count, shown, names}`` either way""")
 def squad_rows(req):
     project = require_project(req.conn, req.query.get("project"), "squads")
     sprint = req.query.get("sprint") or "*"
+    shown = _flag(req, "archived")
+    names = [s["name"] for s in squads.list_squads(req.conn, project,
+                                                     archived="only")]
     return {"project": project, "sprint": None if sprint == "*" else sprint,
-            "squads": squads.board_rows(req.conn, project, sprint)}
+            "squads": squads.board_rows(req.conn, project, sprint,
+                                        archived=shown),
+            "archived": {"count": len(names), "shown": shown,
+                         "names": names}}
 
 
-@route("GET", "squads/<project>/<name>", doc="one such row")
+@route("GET", "squads/<project>/<name>", doc="""one such row (an
+       archived squad's too)""")
 def squad_row(req):
     conn = req.conn
     project, name = req.params["project"], req.params["name"]
@@ -26,7 +42,7 @@ def squad_row(req):
             raise HTTPError(404, "no squad %r in project %r"
                             % (name, project))
         name = sq["name"]
-    row = [r for r in squads.board_rows(conn, project)
+    row = [r for r in squads.board_rows(conn, project, archived=True)
            if r["name"] == name][0]
     return {"project": project, "squad": row}
 

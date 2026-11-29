@@ -107,6 +107,9 @@ export function refresh(events) {
     state.allSprints = p ? [] : sprints;
     if (res[2]) state.latestId = res[2].latest_id || 0;
     state.squadRows = (res[3] && res[3].squads) || [];
+    // Archived squads have no row (pmtool/squad_archive.py); their tasks
+    // are still theirs, never the supervisor's (inScope).
+    state.squadArchived = (res[3] && res[3].archived && res[3].archived.names) || [];
     state.squadsFor = p;
     ui.renderSprintPicker();
     ui.renderSquadPicker();
@@ -156,6 +159,7 @@ export function patchPlan(events) {
 function inScope(t) {
   if (state.squad === ALL) return true;
   if (state.squad !== SUPERVISOR) return t.squad === state.squad;
+  if (t.squad && (state.squadArchived || []).indexOf(t.squad) >= 0) return false;
   var row = t.squad ? squadRow(t.squad) : null;
   return !row || !!row.supervisor;
 }

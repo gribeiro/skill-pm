@@ -145,15 +145,90 @@ def add_squad(conn, project, name, goal="", scope=(), max_workers=3,
 
 def get_squad(conn, project, name):
     s = db.slugify(name) if name is not None else ""
-    return _squad_dict(conn.execute(
+    sq = _squad_dict(conn.execute(
         "SELECT * FROM squads WHERE project = ? AND name = ?",
         (project, s)).fetchone())
+    return _mark(sq, archive_marks(conn, project)) if sq else None
 
 
-def list_squads(conn, project):
-    return [_squad_dict(r) for r in conn.execute(
+def list_squads(conn, project, archived=True):
+    """The project's squads by name, each with ``archived`` (bool) and
+    ``archived_at`` (:func:`archive_marks`). ``archived=False`` leaves the
+    archived ones out; ``"only"`` keeps only them."""
+    marks = archive_marks(conn, project)
+    out = [_mark(_squad_dict(r), marks) for r in conn.execute(
         "SELECT * FROM squads WHERE project = ? ORDER BY name",
         (project,)).fetchall()]
+    if archived == "only":
+        return [s for s in out if s["archived"]]
+    return out if archived else [s for s in out if not s["archived"]]
+
+
+# ---------------------------------------------------------------- archive
+# A squad is archived when its latest squad_archive / squad_restore event
+# is an archive (pmtool/squad_archive.py, README_AGENTS.md "Archiving a
+# squad"). Nothing is stored on the row, so no migration: the events are
+# the record, and a project rename carries them (events.project).
+
+ARCHIVE_KIND = "squad_archive"
+RESTORE_KIND = "squad_restore"
+
+
+def archive_marks(conn, project):
+    """``{squad_id: {at, by, event, created}}`` of the squads whose latest
+    archive or restore event is an archive. ``created`` is the squad row's
+    creation time the event was written for: a squad removed and added
+    again under a reused row id is not archived. One statement."""
+    last = {}
+    for r in conn.execute(
+            "SELECT id, ts, kind, data FROM events WHERE project = ? AND"
+            " kind IN (?, ?) ORDER BY id",
+            (project, ARCHIVE_KIND, RESTORE_KIND)):
+        try:
+            d = json.loads(r["data"] or "{}")
+        except ValueError:
+            continue
+        sid = d.get("squad_id") if isinstance(d, dict) else None
+        if isinstance(sid, int):
+            last[sid] = (r, d)
+    return {sid: {"at": r["ts"], "by": d.get("by"), "event": r["id"],
+                  "created": d.get("created")}
+            for sid, (r, d) in last.items() if r["kind"] == ARCHIVE_KIND}
+
+
+def _mark(sq, marks):
+    if sq is None:
+        return None
+    m = marks.get(sq["id"])
+    on = m is not None and m.get("created") == sq.get("created")
+    sq["archived"] = on
+    sq["archived_at"] = m["at"] if on else None
+    return sq
+
+
+def is_archived(conn, project, name):
+    """True when squad ``name`` exists and is archived."""
+    sq = get_squad(conn, project, name)
+    return bool(sq and sq["archived"])
+
+
+def archived_text(name):
+    """The one sentence an action refused on an archived squad says."""
+    return ("squad %s is archived: restore it first with `pm squad restore "
+            "%s`" % (name, name))
+
+
+class Archived(ValueError):
+    """An action an archived squad refuses (exit 2; a 409 on the board's
+    squad routes, a 400 elsewhere)."""
+
+
+def refuse_if_archived(sq):
+    """:class:`Archived` when squad ``sq`` (a :func:`get_squad` dict) is
+    archived; else ``sq``."""
+    if sq and sq.get("archived"):
+        raise Archived(archived_text(sq["name"]))
+    return sq
 
 
 def update_squad(conn, project, name, writer=None, **fields):
@@ -247,11 +322,17 @@ def squad_of_path(conn, project, path):
     """Name of the squad whose scope owns ``path``, or None.
 
     Glob match (fnmatch; ``*`` also crosses ``/``); the longest matching
-    pattern wins. Two squads tied on the longest match → ValueError.
+    pattern wins. Two squads tied on the longest match → ValueError. An
+    archived squad owns nothing (its scope comes back on restore).
     """
+    return owner_of(list_squads(conn, project, archived=False), path)
+
+
+def owner_of(squad_rows, path):
+    """:func:`squad_of_path` over ``squad_rows`` (squad dicts)."""
     p = _norm_path(path)
     best = {}
-    for sq in list_squads(conn, project):
+    for sq in squad_rows:
         for g in sq["scope"]:
             n = _match_len(g, p)
             if n >= 0 and n > best.get(sq["name"], (-1, ""))[0]:
@@ -403,7 +484,7 @@ def _ended_early(project, sq, in_progress):
 
 
 def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
-           tasks=None):
+           tasks=None, archived=False):
     """One row per squad (by name), then a ``(supervisor)`` row for tasks
     with no squad (or a squad that no longer exists).
 
@@ -417,10 +498,16 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
     ``ttl`` is passed to :func:`lead_running`. The supervisor row never
     needs a resume. ``tasks``: the project's :func:`db.list_tasks`, if the
     caller already read them (in the same ``db.read_tx``).
+
+    ``archived``: whether archived squads get a row (default not; True:
+    every squad, as :func:`list_squads`). Their tasks never join the
+    supervisor row either way. Every squad row has ``archived`` and
+    ``archived_at``.
     """
     with db.read_tx(conn):
         squads = list_squads(conn, project)
         names = {s["name"] for s in squads}
+        squads = [s for s in squads if archived or not s["archived"]]
         scope = db.sprint_scope(conn, project, sprint)
         if tasks is None:
             tasks = db.list_tasks(conn, project)
@@ -435,6 +522,8 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
             [t for t in tasks if t.get("squad") == sq["name"]],
             [t for t in ready if t.get("squad") == sq["name"]],
             squad=sq["name"]))
+        out[-1].update({"archived": sq["archived"],
+                        "archived_at": sq["archived_at"]})
         live = (alive or {}).get(sq["name"])
         if live is None:
             live = lead_running(sq, ttl=ttl)
@@ -447,19 +536,24 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
         out[-1].update({"alive": live, "stop_reason": stop})
         out[-1].update(resume_info(sq, out[-1]["ready"],
                                    out[-1]["in_progress"], live, stop))
+        if sq["archived"]:
+            # Never resumed until restored (pm squad restore).
+            out[-1].update({"needs_resume": False, "resume_reason": None,
+                            "resume_cmd": None})
     out.append(_row_for(
         SUPERVISOR, proj.get("goal") or "", None,
         [t for t in tasks if t.get("squad") not in names],
         [t for t in ready if t.get("squad") not in names]))
     out[-1].update({"alive": None, "stop_reason": None,
                     "needs_resume": False, "resume_reason": None,
-                    "resume_cmd": None})
+                    "resume_cmd": None, "archived": False,
+                    "archived_at": None})
     return out
 
 
 # ---------------------------------------------------------------- board
 
-def board_rows(conn, project, sprint="*"):
+def board_rows(conn, project, sprint="*", archived=False):
     """:func:`rollup` rows for the board's squad overview, each with the
     squad's record (``squad``: goal, scope, status, lead, ...; None for
     the supervisor row), ``total``/``done`` counts and the in-progress
@@ -468,6 +562,7 @@ def board_rows(conn, project, sprint="*"):
     ``sprint`` is a :func:`rollup` selector; the default counts all tasks.
     The board polls this, so lead liveness is cached for
     :data:`LIVENESS_TTL` seconds per pid (see :func:`lead_running`).
+    ``archived`` as for :func:`rollup` (``/api/squads?archived=1``).
     """
     with db.read_tx(conn):  # one snapshot for every row
         records = {s["name"]: s for s in list_squads(conn, project)}
@@ -476,7 +571,7 @@ def board_rows(conn, project, sprint="*"):
         scope = db.sprint_scope(conn, project, sprint)
         tasks = db.list_tasks(conn, project)
         rows = rollup(conn, project, sprint=sprint, ttl=LIVENESS_TTL,
-                      tasks=tasks)
+                      tasks=tasks, archived=archived)
     titles = {t["slug"]: t for t in tasks
               if scope is None or t.get("sprint") == scope}
     out = []

@@ -1405,7 +1405,8 @@ def register_views(sub):
     st.add_argument("--sprint", metavar="NAME|all", help=sprint_help)
     st.add_argument("--archived", action="store_true",
                     help="include archived tasks (done longer ago than the "
-                         "project's archive period) in the Done column")
+                         "project's archive period) in the Done column; "
+                         "with --squads, archived squads")
     st.add_argument("--squads", action="store_true",
                     help="one line per squad, needs-you first")
     lg = add_command(sub, "log", cmd_log, "recent events")
@@ -1588,6 +1589,10 @@ def _scope_check(ctx, t, files):
     if not sq["scope"]:
         return {"squad": name, "out_of_scope": [],
                 "note": "squad %r has no scope; scope not checked" % name}
+    if sq.get("archived"):
+        return {"squad": name, "out_of_scope": [],
+                "note": "squad %r is archived and owns no paths; scope not "
+                        "checked" % name}
     out = []
     for path in files:
         try:
