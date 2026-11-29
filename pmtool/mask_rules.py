@@ -1074,6 +1074,7 @@ _NO_VOWEL_SETTINGS = frozenset(("UID", "PWD", "DSN", "SSL", "TLS", "DB",
 _LIST_VALUE_NOT = frozenset("&;,()[]{}<>\"'`#|^\\?!*~$")
 # the value of the next setting, up to the one after it
 _LIST_ITEM = re.compile(r"[^\s&;,]{0,256}")
+_QUOTE_NEXT = re.compile(r"\\{0,15}[\"'`]")     # (escaped too: \" in source)
 
 
 def _setting_name(t, cut):
@@ -1101,7 +1102,8 @@ def _next_setting(t, s, cut):
     if eq + 1 >= len(t) or t[eq + 1] in " \t\r\n&;,":
         return False
     before = t[s + 1:cut] if t[s] == "$" else t[s:cut]
-    nxt = "" if t[eq + 1] in "\"'`" else _LIST_ITEM.match(t, eq + 1).group(0)
+    nxt = "" if _QUOTE_NEXT.match(t, eq + 1) else \
+        _LIST_ITEM.match(t, eq + 1).group(0)
     return _LIST_VALUE_NOT.isdisjoint(before) and \
         _LIST_VALUE_NOT.isdisjoint(nxt.lstrip("$"))
 

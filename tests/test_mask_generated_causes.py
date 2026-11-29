@@ -244,6 +244,7 @@ KEEP = (
     "password = \"{}\".format(user, host)",
     "password=\"x\".encode()",
     "x = \"?token_type=bearer&client_id=\" + rand(\"cid\", 20)",
+    "x = \"\\\"?token_type=bearer&client_id=\\\" + rand(cid)\"",
     "x = '\"v1\",\"kind\":\"Secret\",\"stringData\":{\"' + P",
     "  \"--option\", \"token=\" + PLANTED), \"\"),",
     "host=db;password=hunter2;sslmode=require;AccountName=qa",
