@@ -39,10 +39,13 @@ function build() {
 }
 
 // The project's tasks are in and there are none (nor any hidden in closed
-// sprints, which #closed-empty speaks for).
+// sprints, which #closed-empty speaks for). Leaving a squad's board empties
+// the list and refetches in the same project: tasksGen (poll.js) says the
+// list is this gen's, or a slow refetch read as "No tasks yet".
 function emptyProject() {
   return state.ready && state.view === "board" && state.project !== ALL &&
     state.squad === ALL && !state.squadMissing && state.squadsFor === state.project &&
+    state.tasksGen === state.gen &&
     !state.tasks.length && $("closed-empty").hidden && !$("board").hidden;
 }
 

@@ -343,9 +343,17 @@ function onEvents(events) {
   if (events.some(function (e) { return /^triage_/.test(e.kind); })) load();
 }
 
+// Which page shows never waits for the items: until they are in, the page
+// is up (empty) and the board is off (squads-list-board-on-top).
 function render() {
-  if (state.ready && loadedFor !== state.project) load();
+  if (state.ready && loadedFor !== state.project) { showPage(); load(); }
   else paint();
+}
+
+function showPage() {
+  if (!view) return;
+  document.documentElement.classList.toggle("view-triage", onPage());
+  view.hidden = !onPage();
 }
 
 function bind() { build(); bindPane(); }
