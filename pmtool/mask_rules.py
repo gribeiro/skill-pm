@@ -130,14 +130,15 @@ def placeholder(value):
 
 def _written_part(value, low, w):
     """Is the example word ``w`` in ``value`` (``low``: lower case) as a
-    word is written: in one case or capitalised (``your-token``,
+    word is written: in one case or in capitalised words (``your-token``,
     ``YOUR_PASSWORD``, ``ChangeMe``), not mixed into generated letters
     (``P2weq!yoUrA$``)?"""
     i = low.find(w)
     while i != -1:
         p = value[i:i + len(w)]
-        if p.islower() or p.isupper() or p.istitle():
-            return True
+        if p.islower() or p.isupper() or all(
+                _wordlike(h) for h in _HUMP.findall(p)):
+            return True     # (ChangeMe, PassWord: words run together)
         i = low.find(w, i + 1)
     return False
 
@@ -227,9 +228,10 @@ def code_name(p):
         return False
     words = [w for w in p.replace("$", "_").split("_") if w]
     if p.lower() == p or p.upper() == p:
-        return all(len(w) <= 3 or w.lower() in _ABBREV or
-                   _pronounceable(w.lower().strip("0123456789") or "a")
-                   for w in words)
+        # (each run of letters: b64encode is b and encode)
+        return all(len(r) <= 3 or r.lower() in _ABBREV or
+                   _pronounceable(r.lower())
+                   for w in words for r in _LETTER_RUN.findall(w))
     for w in words:
         humps = _HUMP.findall(w)
         if sum(map(len, humps)) != len(w):
