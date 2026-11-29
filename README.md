@@ -120,6 +120,7 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to add a feature without touching shared files.
 - [`docs/storage.md`](docs/storage.md): the database tables and the functions each board feature uses, and where pm's files live.
 - [`docs/hosts.md`](docs/hosts.md): several hosts on one project: how the PM is chosen and who may run what.
+- [`docs/hosts-checklist.md`](docs/hosts-checklist.md): the checklist for a real sprint on each host, run after each release, with its results.
 - [`docs/routing.md`](docs/routing.md): which model each task runs on, and why.
 - [`docs/kb/design.md`](docs/kb/design.md): the knowledge base's design and the paper behind it.
 - [`docs/kb/guide.md`](docs/kb/guide.md): how to use the knowledge base: writing good entries, how briefs use them, masking, turning it off.
