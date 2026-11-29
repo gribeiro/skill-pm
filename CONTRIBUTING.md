@@ -14,7 +14,7 @@ change to shared board code) run all of them with `scripts/browser_sweep.py`:
 every Chrome class under `tests/` (not `tests/qa`), one at a time with a
 temp home of its own, a failed class retried once (flaky if it then
 passes), a summary at the end and exit 1 when a class fails. It takes about
-40 minutes; `--only PATTERN` runs a subset and `--resume` skips what passed
+an hour; `--only PATTERN` runs a subset and `--resume` skips what passed
 in the last run. A failing class fails the sweep until the code or the test
 is fixed: there is no list of known failures.
 
