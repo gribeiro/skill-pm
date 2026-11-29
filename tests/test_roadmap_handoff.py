@@ -24,7 +24,7 @@ from tests.test_roadmap import Base
 from tests.test_server import ServerTestCase
 
 TO_PLAN_KEYS = {"id", "position", "title", "goal", "rationale",
-                "approved_at", "tasks"}
+                "approved_at", "tasks", "pm_ack", "pm_waiting"}  # roadmap-docs-e2e
 
 
 class Seeded(Base):

@@ -19,7 +19,7 @@ import { sprintLabel } from "/sprint-label.js";
 import { current, findItem, items, who, write } from "/roadmap-data.js";
 import { changes, goalForm } from "/roadmap-forms.js";
 import { moveKey, placeBetween, startDrag, stepTo } from "/roadmap-order.js";
-import { btn, foot, node, plannedEntries, plannedRow, plural, taskCount, text, tone, whyLine } from "/roadmap-rows.js";
+import { btn, foot, node, paintWaiting, plannedEntries, plannedRow, plural, taskCount, text, tone, whyLine } from "/roadmap-rows.js";
 
 var GROUPS = [
   ["planned", "Planned", "Sprints the PM has planned, in order. Open one to see its tasks on the board."],
@@ -92,7 +92,9 @@ function goalRow(it, n) {
   head.append(grip, el("span", "rm-title", it.title));
   if (it.state === "approved") head.append(tone(el("span", "badge rm-state", "Waiting for the PM to plan"), "progress"));
   var acts = el("div", "rm-acts");
-  card.append(head, text("rm-goal", it.goal), it.rationale ? whyLine(it.rationale) : "", foot(it, null, acts));
+  // The PM's acknowledgement (pm roadmap ack): it has seen the goal.
+  var ack = it.state === "approved" && it.pm_ack && !it.pm_waiting ? "The PM has seen it" + (it.pm_ack.note ? ": " + it.pm_ack.note : ".") : "";
+  card.append(head, text("rm-goal", it.goal), it.rationale ? whyLine(it.rationale) : "", text("muted small rm-ack", ack), foot(it, null, acts));
   acts.append(btn("quiet rm-edit", "Edit", "Edit “" + it.title + "”", function () { openEditor(it.id); }),
               btn("quiet rm-remove", "Remove", "Remove “" + it.title + "”", function () { removeGoal(it.id); }),
               it.state === "proposed"
@@ -151,6 +153,7 @@ function paint(into) {
     lists[k].start = k === "planned" ? 1 : k === "approved" ? planned.length + 1 : planned.length + byGroup.approved.length + 1;
     heads[k].hidden = !byGroup[k].length && k !== "proposed";
   });
+  paintWaiting(heads.approved, items("approved"));
   var np = byGroup.proposed.length;
   approveAll.hidden = np < 2;
   approveAll.textContent = "Approve all " + np;

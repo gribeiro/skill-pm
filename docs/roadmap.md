@@ -7,17 +7,24 @@ plus its own suggestions, you edit, reorder or remove the goals and approve
 the ones you want, and the PM creates sprints and tasks only for what you
 approved.
 
-This document is the contract the three tasks built on the store code
-against: `roadmap-owner-run` (the product owner run that proposes),
-`roadmap-view` (the board's Roadmap view) and `roadmap-handoff` (approved
-goals reach the PM through `pm status` and become sprints and tasks). The
-shapes below are fixed. A task that needs more adds new keys or commands;
-it doesn't rename or remove these.
+This document is the contract of the whole feature. `roadmap-store` wrote
+sections 1 to 10 (the store, the commands, the API), and the three tasks
+built on it added theirs: `roadmap-handoff` (section 11: approved goals
+reach the PM through `pm status` and become sprints and tasks),
+`roadmap-owner-run` (section 13: the product owner run that proposes) and
+`roadmap-view` (the board's Roadmap view, described in README_AGENTS.md,
+"The board"). `roadmap-docs-e2e` walked the whole path end to end and
+added section 14 (the PM's acknowledgement, so an approved goal wakes the
+PM once). The shapes below are fixed. A task that needs more adds new keys
+or commands; it doesn't rename or remove these.
 
 Code: `pmtool/roadmap.py` (storage, rules, the permission check),
 `pmtool/roadmap_cli.py` (`pm roadmap`), `pmtool/routes/roadmap.py` (the
-board API), migration v16 in `pmtool/db.py`. Tests:
-`tests/test_roadmap.py`.
+board API), migration v16 in `pmtool/db.py`; the hand-off, the owner run
+and the view are listed in their sections. Tests: `tests/test_roadmap.py`
+(the store), `tests/test_roadmap_handoff.py`, `tests/test_roadmap_run.py`,
+`tests/test_roadmap_view.py`, and `tests/test_roadmap_e2e.py` (the whole
+path, on the CLI and in Chrome).
 
 ## 1. Decisions
 
@@ -37,7 +44,7 @@ The design points the brief left open, what was decided, and why.
 | Can an approved item be edited | By you: yes, and it stays approved. By the owner: no (only proposed items). | You approved it, so you may adjust it. The owner can't change what you approved behind your back. It proposes a new goal or says why in the dialogue. |
 | Can a planned item change | It can't be edited, unapproved or removed; it can still be moved. | It has a sprint now. Changing the sprint is the PM's job through `pm sprint` and `pm task`. |
 | Approving several items | All or none: one item that is planned or removed refuses the whole command. Items already in the target state are left alone and log no event. | Approving twice is harmless, and nothing ends up half done. |
-| What the PM may do | Read, and mark approved items planned. Nothing else (no `say`, no items). | This is the brief's rule ("the PM may only mark approved items planned"). The PM tells you what it planned through the sprint and the item's state. |
+| What the PM may do | Read, acknowledge approved items (`ack`, section 14), and mark them planned. Nothing else (no `say`, no items). | This is the brief's rule ("the PM may only mark approved items planned"); the acknowledgement only records that it saw a goal. The PM tells you what it planned through the sprint and the item's state, and what it will do through the acknowledgement's note. |
 
 ## 2. Data model (migration v16)
 
@@ -104,19 +111,24 @@ most 50 items that are not removed. Control characters are refused.
      "goal": "fix 390px", "rationale": "", "proposed_by": "owner",
      "edited_by": null, "state": "planned", "sprint": "Sprint 20",
      "sprint_status": "planned", "tasks": ["phone-grid", "phone-nav"],
-     "task_count": 2, "approved_at": "2026-11-28T21:41:35Z",
+     "task_count": 2, "pm_ack": null, "pm_waiting": null,
+     "approved_at": "2026-11-28T21:41:35Z",
      "planned_at": "2026-11-28T21:41:36Z",
      "created": "2026-11-28T21:41:35Z", "updated": "2026-11-28T21:41:36Z"},
     {"id": 1, "position": 2, "title": "Offline board",
      "goal": "Service worker caches", "rationale": "users on trains",
      "proposed_by": "you", "edited_by": null, "state": "approved",
      "sprint": null, "sprint_status": null, "tasks": [], "task_count": 0,
+     "pm_ack": {"at": "2026-11-28T21:45:02Z",
+                "note": "Planning this after Sprint 20."}, "pm_waiting": null,
      "approved_at": "2026-11-28T21:41:35Z", "planned_at": null,
      "created": "2026-11-28T21:41:35Z", "updated": "2026-11-28T21:41:35Z"},
     {"id": 3, "position": null, "title": "Third", "goal": "",
      "rationale": "", "proposed_by": "you", "edited_by": null,
      "state": "removed", "sprint": null, "sprint_status": null,
-     "tasks": [], "task_count": 0, "approved_at": null, "planned_at": null,
+     "tasks": [], "task_count": 0, "pm_ack": null, "pm_waiting": null,
+     "approved_at": null,
+     "planned_at": null,
      "created": "2026-11-28T21:41:36Z", "updated": "2026-11-28T21:41:36Z"}
   ],
   "counts": {"proposed": 0, "approved": 1, "planned": 1, "removed": 1},
@@ -141,6 +153,11 @@ most 50 items that are not removed. Control characters are refused.
   --roadmap ID` (in filing order, in any sprint), and how many.
 - `edited_by`: who last changed the text of an item (`null`: never
   changed since it was proposed).
+- `pm_ack`, `pm_waiting` (added by roadmap-docs-e2e, section 14): on an
+  approved item, `pm_ack` is `{at, note}` once the PM acknowledged it, and
+  `pm_waiting` is `{since}` while it waits on the PM (not acknowledged, or
+  acknowledged more than two hours ago and still not planned); both
+  `null` otherwise, and always `null` on the other states.
 - `created`/`updated`: the roadmap's first and latest write (`null` before
   any write). `updated` changes on every write: compare it to know whether
   anything changed.
@@ -184,6 +201,7 @@ items in order, the list the PM has to plan, for roadmap-handoff.
 | planned (same sprint) | `planned` | planned | the PM, you | No change, no event. |
 | any but removed | `move` | (same) | you | `--to N` (clamped) or `--up`/`--down`. |
 | planned | `unplan` | approved | whoever deletes the sprint (`by`: `you` from the board, else `pm`) | Only as part of `pm sprint delete` (or `DELETE /api/sprints/...`) of the item's sprint, in the same transaction. Clears `sprint` and `planned_at`; `approved_at` stays. |
+| approved | `ack` | approved | the PM | Logs an `ack` event (section 14); the state doesn't change. Already acknowledged and no new note: no event. A planned item is left alone. |
 
 Refused, exit 2 or HTTP 400 (the message says what to do):
 - `update` of a planned or removed item
@@ -199,6 +217,7 @@ Refused, exit 2 or HTTP 400 (the message says what to do):
   planned"), removed or planned into another sprint
 - `planned` into a missing sprint or a closed sprint
 - `move` of a removed item
+- `ack` of a proposed or removed item (all or none)
 
 A conditional write that lost a race with another writer raises
 `db.Conflict` (HTTP 409) and writes nothing.
@@ -228,6 +247,7 @@ as in `kb_review.py`.
 | `item remove` / `restore` | yes | | | |
 | `approve` / `unapprove` | yes | | | |
 | `planned` | yes | | yes | |
+| `ack` | | | yes | |
 
 `ALLOWED` in `pmtool/roadmap.py` is this table. The store functions check
 it again on their `by=` argument, so a caller that passes `by` itself
@@ -264,7 +284,8 @@ PM-only commands (`pm roadmap planned`, `pm sprint start`, ...) are refused
 by name. When roadmap-owner-run needs another read, it adds the handler
 name to `OWNER_READS`.
 
-**`pm roadmap planned`** is also in `pm_gate.PM_ONLY`. On pm's real
+**`pm roadmap planned`** and **`pm roadmap ack`** are also in
+`pm_gate.PM_ONLY`. On pm's real
 database, a host session that isn't the PM is refused there (or claims the
 role when nobody holds it), as for `pm sprint start`. Workers, leads, the
 assistant and the owner are refused there too.
@@ -289,16 +310,23 @@ project must exist. Text arguments are masked by the rules in section 9.
 | `pm roadmap item restore ID` | you | `{item, roadmap}` |
 | `pm roadmap approve ID [ID ...]` | you | `{items, roadmap}` |
 | `pm roadmap unapprove ID [ID ...]` | you | `{items, roadmap}` |
+| `pm roadmap ack ID [ID ...] [--note TEXT]` | the PM (PM-only) | `{items, roadmap}` (section 14) |
 | `pm roadmap planned ID --sprint NAME` | the PM, you (PM-only) | `{item, roadmap}` |
 
 `ID` is `3` or `#3`. Text output, one line per write: `added roadmap item
 #4 at position 3: Offline board`, `approved #1, #2`, `back to proposed:
 #2`, `roadmap item #2 planned as Sprint 20`, `removed roadmap item #3 (pm
 roadmap item restore 3 brings it back)`, `asked round 1 of questions; end
-your turn now`, and so on. `pm roadmap show` prints the vision, the
-dialogue, a "Waiting on your answers to round N" line, the goals in order
-(`1. #2 [planned as Sprint 20] Title (proposed by the product owner)`
-with their goal and rationale), then `Removed: #3 Title`.
+your turn now`, `answered round 1 of questions (pm roadmap propose sends
+your answers to the product owner)`, `acknowledged #1, #2: no longer
+waiting on the PM; still to plan (roadmap_to_plan) until pm roadmap
+planned ID --sprint NAME`, and so on. `pm roadmap show` prints the
+vision, the dialogue, a "Waiting on your answers to round N" line, the
+goals in order (`1. #2 [planned as Sprint 20] Title (proposed by the
+product owner)`; an approved one is `[approved, waiting for the PM]` or
+`[approved, seen by the PM]` with a `the PM: <note>` line), with their
+goal and rationale, then `Removed: #3 Title`, and the product owner's
+line (section 13).
 
 Examples:
 
@@ -313,7 +341,9 @@ PM_ROADMAP=servicepm pm roadmap ask --data '{"questions": [{"header":
 pm roadmap answer --data '{"answers": [{"selected": ["Offline"]}]}'
 pm roadmap item move 2 --to 1
 pm roadmap approve 1 2
+pm roadmap ack 1 2 --note "Planning these after Sprint 19."   # the PM
 pm sprint add "Sprint 20" --goal "Offline board"   # the PM
+pm task add sw "Service worker" --sprint "Sprint 20" --roadmap 1   # the PM
 pm roadmap planned 1 --sprint "Sprint 20"          # the PM
 ```
 
@@ -324,8 +354,8 @@ stored as typed; the page checks it with `POST /api/secret-check` first).
 Every write returns `{<what changed>, roadmap}`, with the whole roadmap of
 section 3. Errors are `{"error": "..."}`: 400 for bad values or a refused
 state change, 404 for an unknown project or item, 409 for a lost race.
-There is no route for `planned` (it is the PM's) or for `ask` (it is the
-owner's).
+There is no route for `planned` or `ack` (they are the PM's) or for `ask`
+(it is the owner's).
 
 | Route | Body | Returns |
 | --- | --- | --- |
@@ -363,12 +393,13 @@ logs nothing.
 | --- | --- |
 | `roadmap_vision` | `{by: "you", chars, preview}` |
 | `roadmap_message` | `{message, author: you\|owner, kind: text\|questions\|answers, preview, round?}`. For questions and answers, `preview` is the words (questions joined by `; `, or `Header: choice`), not JSON. |
-| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`), `unplan` (`from: "planned"`, `sprint`: the deleted sprint) |
+| `roadmap_item` | `{action, item, title, state, by: you\|owner\|pm, ...}`, with `action` one of `add` (`position`), `update` (`fields`: the ones changed), `move` (`from`, `to`), `remove`, `restore` (`from`, `position`), `approve`, `unapprove` (`from`), `planned` (`from`, `sprint`), `unplan` (`from: "planned"`, `sprint`: the deleted sprint), `ack` (`note`, when given; section 14) |
 
 `by` is `pm` when the PM marked an item planned, and `you` when you did it
 in a terminal. Approving three items logs three `roadmap_item` events. The
-board has no sentence for these kinds yet: roadmap-view registers them with
-`eventKind()` (quiet in the feed, or one row each, as it sees fit).
+board's Activity feed has one sentence per event (`static/roadmap-feed.js`:
+"The PM saw the roadmap goal “Offline board”: <note>", and so on), and the
+Roadmap view reloads on these kinds.
 
 ## 9. Masking
 
@@ -397,7 +428,8 @@ JSON messages are masked value by value.
 - **roadmap-handoff**: `roadmap.approved_items(conn, project)` is the
   list to plan, in order. After filing the sprint and its tasks, the PM
   runs `pm roadmap planned ID --sprint NAME`. `pm task add --roadmap ID`
-  and the `pm status` fields are that task's own additions (section 11).
+  and the `pm status` fields are that task's own additions (section 11);
+  waking the PM and its acknowledgement are section 14.
 
 ## 11. The hand-off to the PM (roadmap-handoff)
 
@@ -407,14 +439,16 @@ for `--request N`.
 
 - **`roadmap_to_plan`** in `pm status --json` and `pm orient --json`
   (under `project`): the approved items, in the user's order,
-  `[{id, position, title, goal, rationale, approved_at, tasks}]`
-  (`tasks`: slugs already filed for it). `[]` when there are none, or the
-  project isn't in the database. The text output adds `Roadmap goals to
-  plan (approved by the user): #1 Offline board (2 tasks filed); #3 Teams
-  (pm roadmap show; plan each as a sprint with ...)`. Proposed, removed
-  and planned items are never in it.
-  `request_waiting.roadmap_to_plan(conn, project)` returns the same list,
-  for a count of what waits on the PM.
+  `[{id, position, title, goal, rationale, approved_at, tasks, pm_ack,
+  pm_waiting}]`
+  (`tasks`: slugs already filed for it; `pm_ack`: section 14). `[]` when
+  there are none, or the project isn't in the database. The text output
+  adds `Roadmap goals to plan (approved by the user): #1 Offline board (2
+  tasks filed, acknowledged); #3 Teams (pm roadmap show; plan each as a
+  sprint with ...)`. Proposed, removed and planned items are never in it;
+  acknowledged ones stay until they are planned.
+  `request_waiting.roadmap_to_plan(conn, project)` returns the same list;
+  `needs_pm` counts the entries with `pm_waiting` (section 14).
 - **`pm task add SLUG TITLE --sprint NAME --roadmap ID`**: the task's
   `task_add` event records `source: "roadmap:<ID>"`. Refused (exit 2):
   - the item is proposed: `roadmap item #2 is proposed, not approved:
@@ -448,14 +482,17 @@ for `--request N`.
   The sprint must still be empty to be deleted, so the PM drops or moves
   its tasks first. Moved tasks keep their link.
 
-## 12. Not done here
+## 12. Not done
 
-- No board UI here (roadmap-view). The owner run is section 13.
 - No "the sprint has a task tied to the item" check before `planned`
   (the PM's steps file them first; a goal request's close has that
   check).
+- Nothing stops the PM from planning two goals into one sprint; the
+  Roadmap view then shows one row per goal for that sprint.
 - No history of an item's earlier text, beyond the events (which keep the
   title).
+- No way for the PM to write in the dialogue: what it will do is the
+  acknowledgement's note (section 14), what it did is the sprint.
 
 ## 13. The product owner run
 
@@ -578,8 +615,12 @@ one `.exit.json` per run.
 `pm roadmap show` ends with one line about the run: `Product owner: not
 started (pm roadmap propose starts it)`, `Product owner: running since
 <time> (<activity>)` (plus `; your new message is next` when queued),
-`Product owner: done at <time> (pm roadmap propose MESSAGE answers it)` or
-`Product owner: failed: <error> (pm roadmap propose retries it)`.
+`Product owner: asked round <N> of questions at <time>; answer them (pm
+roadmap answer, or the board), then pm roadmap propose sends your
+answers` (it ended with a round open), `Product owner: done at <time> (pm
+roadmap propose MESSAGE answers it)` or `Product owner: failed: <error>
+(pm roadmap propose retries it)`. `pm roadmap propose --wait` prints the
+same line, then what the owner wrote in that run.
 
 For board checks: `tests/fake_owner.py`, copied to `<tmp>/bin/claude` with
 `PM_CLAUDE_BIN` pointing at it, plays the owner without a model. A
@@ -594,3 +635,69 @@ reason `lost`, and can be retried).
 `pmtool/roadmap_propose.py` is not named `*_cli.py` on purpose: every
 `*_cli.py` is a top-level command plugin, and `propose` lives under `pm
 roadmap` (`roadmap_cli.register` adds it).
+
+## 14. Waking the PM, and its acknowledgement
+
+Added by `roadmap-docs-e2e`. Additive only: no table or column, one new
+command (`pm roadmap ack`), one new event action (`roadmap_item` `ack`),
+two new keys (`pm_ack`, `pm_waiting`) on items and on `roadmap_to_plan`
+entries.
+
+The PM is an agent session: it reads the board only when it runs a
+command, and while it waits on workers it leaves `pm request wait` running
+in the background (README_AGENTS.md, "When the PM reads a request"). A
+goal you approve has to wake that wait and lead `needs_pm`, as a request
+does; but once the PM has seen it, it must stop counting, or the wait
+would return at once on every call until the goal is planned, which can
+be sprints later. And an acknowledgement must not hide a goal for long.
+
+**What counts.** `needs_pm.roadmap_to_plan` (in `pm request wait`'s
+`needs_pm`, and first in `pm status`, `pm next`, `pm review`, `pm merge`
+and `pm run finish`) is the approved goals with `pm_waiting` set,
+`[{id, title, position, approved_at, pm_waiting, pm_ack}]`. `needs_pm`
+reads it from the database for every caller (never from another
+command's output), so the wait wakes when a goal is approved, and returns
+at once if one was already waiting. `pm status`'s `roadmap_to_plan` keeps
+listing every approved goal, acknowledged or not, until it is planned.
+
+**Acknowledging.** `pm roadmap ack ID [ID ...] [--note TEXT]`, the PM only
+(PM-only in `pm_gate`; the owner, workers and you are refused). It logs
+one `roadmap_item` event `{action: "ack", item, title, state: "approved",
+by: "pm", note?}` per goal and changes nothing else: the goal stays
+approved and in `roadmap_to_plan`. The note (at most 500 characters, one
+line, masked as agent text) says what the PM will do and when ("Planning
+this after Sprint 19."). A proposed or removed goal refuses the lot; a
+planned one, or one whose acknowledgement still holds when no new note is
+given, is left alone.
+
+**The rule.** No column records it: `roadmap.pm_acks()` reads the
+`roadmap_item` events of the project, oldest first, and
+`roadmap.waiting_since()` decides. `ack` and `planned` acknowledge (a
+planned goal's earlier note is dropped), and so does an `unplan` by `pm`
+(the PM deleted the sprint itself, or `pm sprint delete` ran in a
+terminal): the PM knows. A goal waits on the PM (`pm_waiting.since`):
+
+- with no acknowledgement, since it was approved;
+- at once again after `approve` (approved again after an unapprove),
+  `update` (you changed the approved goal's text) or an `unplan` by `you`
+  (you deleted its sprint on the board), since then;
+- when its acknowledgement is older than `roadmap.ACK_FRESH_MINUTES`
+  (120) and it still isn't planned, since that moment: the PM is woken
+  again and acknowledges it again (a new note says the new plan). `pm
+  request wait` notices this within its full-check interval (5 minutes),
+  since nothing is written then.
+
+A move changes nothing.
+
+**On the board.** The Roadmap view's "Waiting for the PM to plan" group
+shows the request wait lines (`static/request-wait.js`, the same wording
+as a request waiting on the PM, refreshed every 30 s from `GET
+/api/projects/<project>/pm-check`) for the goal that has waited longest:
+"Waiting for the PM for 4 min", "The PM last checked 2 min ago" or "No PM
+session has checked since you sent this", and whether a PM session runs.
+An acknowledged goal says "The PM has seen it: <note>" instead.
+
+**The PM's steps** (the /pm skill's *Roadmap goals to plan* and *Requests
+while you work*): woken with a goal in `needs_pm.roadmap_to_plan`, run
+`pm roadmap ack <id> --note "<when you'll plan it>"` at once, then plan it
+at the next safe point and mark it planned.

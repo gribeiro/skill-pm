@@ -33,23 +33,38 @@ PLAN_HINT = ("pm roadmap show; plan each as a sprint with pm sprint add NAME "
 
 
 def to_plan(conn, project):
-    """``[{id, position, title, goal, rationale, approved_at, tasks}]``:
-    the approved items not planned yet, in the user's order (``tasks``:
-    the ones already filed for it with ``--roadmap``, in any sprint).
-    Proposed and removed items are never in it."""
+    """``[{id, position, title, goal, rationale, approved_at, tasks,
+    pm_ack, pm_waiting}]``: the approved items not planned yet, in the
+    user's order (``tasks``: the ones already filed for it with
+    ``--roadmap``, in any sprint; ``pm_ack``: ``{at, note}`` once the PM
+    acknowledged it with ``pm roadmap ack``; ``pm_waiting``: ``{since}``
+    while it waits on the PM: not acknowledged, or acknowledged more than
+    :data:`pmtool.roadmap.ACK_FRESH_MINUTES` ago). Proposed and removed
+    items are never in it."""
     return [{k: i[k] for k in ("id", "position", "title", "goal",
-                               "rationale", "approved_at", "tasks")}
+                               "rationale", "approved_at", "tasks",
+                               "pm_ack", "pm_waiting")}
             for i in rm.approved_items(conn, project)]
+
+
+def unacknowledged(items):
+    """The entries of :func:`to_plan` the PM hasn't acknowledged: what
+    ``needs_pm`` and ``pm request wait`` count."""
+    return [i for i in items if isinstance(i, dict) and i.get("pm_waiting")]
 
 
 def fmt_line(items):
     """``pm status``'s and ``pm orient``'s line for :func:`to_plan`."""
+    def bits(i):
+        out = []
+        if i["tasks"]:
+            out.append("%d task%s filed" % (
+                len(i["tasks"]), "" if len(i["tasks"]) == 1 else "s"))
+        if not i.get("pm_waiting"):
+            out.append("acknowledged")
+        return " (%s)" % ", ".join(out) if out else ""
     return "Roadmap goals to plan (approved by the user): %s (%s)" % (
-        "; ".join("#%d %s%s" % (i["id"], i["title"],
-                                " (%d task%s filed)" % (
-                                    len(i["tasks"]),
-                                    "" if len(i["tasks"]) == 1 else "s")
-                                if i["tasks"] else "")
+        "; ".join("#%d %s%s" % (i["id"], i["title"], bits(i))
                   for i in items), PLAN_HINT)
 
 
