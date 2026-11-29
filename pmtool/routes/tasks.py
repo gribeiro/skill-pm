@@ -10,7 +10,7 @@ from pmtool.routes.squads import squad_tasks
 EDITABLE_FIELDS = ("status", "priority", "owner", "notes", "sprint", "labels",
                    "model", "size")
 CREATE_FIELDS = ("project", "title", "slug", "detail", "priority", "owner",
-                 "sprint", "parent", "template")
+                 "sprint", "parent", "template", "insight")
 TASK_EVENTS_LIMIT = 20
 TASK_EVENTS_MAX_LIMIT = 200
 
@@ -182,8 +182,10 @@ def apply_edit(conn, project, slug, body, extra=None):
 
 
 @route("POST", "tasks", doc="""{project, title, slug?, detail?, priority?,
-       owner?, sprint?, parent?, template?}: ``db.add_task`` as ``pm task
-       add`` (``template``: as ``--template``, see GET /api/templates; slug
+       owner?, sprint?, parent?, template?, insight?}: ``db.add_task`` as
+       ``pm task add`` (``template``: as ``--template``, see GET
+       /api/templates; ``insight``: as ``--insight``, the Insights finding
+       it was filed from; slug
        from the title if left out; sprint defaults to the active one, "" = none);
        201 + the task. Bad values -> 400, a taken slug -> 409, both with
        ``field``; unknown project -> 404""")
@@ -255,12 +257,20 @@ def _create(req):
     if body.get("template", "").strip():  # routes/templates.py
         from pmtool.routes import templates
         f = templates.apply(req, project, body)
+    extra = None
+    if "insight" in body:  # pmtool/findings_followup.py
+        from pmtool import findings_followup
+        try:
+            extra = {"insight": findings_followup.check_id(body["insight"])}
+        except ValueError as e:
+            raise HTTPError(400, str(e), field="insight") from None
     try:
         t = db.add_task(conn, project, slug, f["title"], detail=f["detail"],
                         priority=f["priority"], owner=f["owner"],
                         labels=f["labels"], sprint=sprint,
                         source="local-board", writer=text_mask.USER,
-                        model=f.get("model"), size=f.get("size"))
+                        model=f.get("model"), size=f.get("size"),
+                        log_extra=extra)
     except ValueError as e:
         # A race with another writer (the slug was just taken).
         if "already exists" in str(e):

@@ -504,6 +504,12 @@ def cmd_task_add(ctx, args):
                                              args.roadmap, sprint)
     else:
         source = task_source(ctx.conn, ctx.project, args.request)
+    # "insight": filed from an Insights finding (--insight ID); its own
+    # key, so the source above stays (pmtool/findings_followup.py).
+    extra = None
+    if args.insight is not None:
+        from pmtool import findings_followup
+        extra = {"insight": findings_followup.check_id(args.insight)}
     writer = text_mask.cli_writer()
     t = db.add_task(ctx.conn, ctx.project, args.slug, f["title"],
                     detail=f["detail"], priority=f["priority"],
@@ -511,7 +517,8 @@ def cmd_task_add(ctx, args):
                     squad=_squad_opt(args.squad), labels=f["labels"],
                     source=source, writer=writer,
                     model=args.model or f.get("model"),
-                    size=args.size or f.get("size"))
+                    size=args.size or f.get("size"),
+                    log_extra=extra)
     text_mask.cli_warn(writer, f["title"], f["detail"])
     if args.parent:
         t = relations.set_parent(ctx.conn, ctx.project, t["slug"],
@@ -721,6 +728,9 @@ def register_task(sub):
     a.add_argument("--roadmap", metavar="ID", help="filed for approved "
                    "roadmap goal ID (pm roadmap planned ID --sprint NAME "
                    "then marks the goal planned)")
+    a.add_argument("--insight", metavar="ID", help="filed from Insights "
+                   "finding ID (as pm insights --json gives it); pm "
+                   "insights then shows the task under that finding")
     a.add_argument("--model", metavar="NAME",
                    help="run its worker on this registered model (overrides "
                         "the routing rules; see pm route)")

@@ -5,10 +5,19 @@ cannot say are in ``docs/insights.md``; this docstring is the short form.
 
 A finding::
 
-    {id, kind, question, sentence, severity, rank, score,
-     evidence: {tasks, kb, triage, requests, squads, sprints, counts},
+    {id, kind, question, sentence, claim, detail, severity, rank, score,
+     evidence: {tasks, kb, triage, requests, squads, sprints, counts,
+                trail},
      action: {kind: "file_task", label, title, detail, labels, priority}
-           | {kind: "ask_pm", label, question}}
+           | {kind: "ask_pm", label, question},
+     followup: None | {kind: "task", ...} | {kind: "request", ...}}
+
+``sentence`` is ``claim + "; " + detail`` (``claim + "."`` when
+``detail`` is empty), so the page never splits text. ``evidence.tasks``
+is most relevant first; ``evidence.trail`` is the evidence in order, for
+the small drawing beside a finding (additive: nothing depends on it).
+``followup`` is :mod:`pmtool.findings_followup`. ``notes`` are
+``{question, text}``.
 
 ``question`` is ``wrong``, ``stuck`` or ``cost``. ``severity`` is
 ``high`` (something is wrong or waiting now), ``medium`` or ``low``
@@ -31,7 +40,7 @@ import math
 import re
 import statistics
 
-from pmtool import db, runs
+from pmtool import db, findings_followup, runs
 from pmtool.sprint_label import sprint_label
 
 QUESTIONS = (
@@ -213,6 +222,7 @@ def load(conn, project):
         data["kb"] = None
         if kb.enabled(conn, project):
             data["kb"] = _load_kb(conn, project)
+        data["followups"] = findings_followup.load(conn, project)
     return data
 
 
@@ -307,11 +317,16 @@ def _in(ts, since):
 
 # ---------------------------------------------------------------- shape
 
-def finding(kind, question, sentence, severity, score, subject, tasks=(),
+def finding(kind, question, text, severity, score, subject, tasks=(),
             kb=(), triage=(), requests=(), squads=(), sprints=(),
-            counts=None, action=None):
+            counts=None, action=None, trail=None):
+    """``text``: ``(claim, detail)``, the sentence's two halves (``detail``
+    may be ""); ``tasks`` most relevant first; ``trail``: the evidence in
+    order (``{kind, ...}``, docs/insights.md)."""
+    claim, detail = text
     return {"id": "%s:%s" % (kind, subject), "kind": kind,
-            "question": question, "sentence": sentence,
+            "question": question, "sentence": sentence(claim, detail),
+            "claim": claim, "detail": detail,
             "severity": severity, "score": round(float(score), 3),
             "rank": None,
             "evidence": {"tasks": _uniq(tasks), "kb": _uniq(kb),
@@ -319,8 +334,17 @@ def finding(kind, question, sentence, severity, score, subject, tasks=(),
                          "requests": _uniq(requests),
                          "squads": _uniq(squads),
                          "sprints": _uniq(sprints),
-                         "counts": counts or {}},
-            "action": action}
+                         "counts": counts or {}, "trail": trail},
+            "action": action, "followup": None}
+
+
+def sentence(claim, detail):
+    """The one sentence a finding says: ``claim; detail.``"""
+    return claim + ("; " + detail if detail else ".")
+
+
+def note(notes, question, text):
+    notes.append({"question": question, "text": text})
 
 
 def _uniq(xs):
@@ -366,6 +390,12 @@ class Ctx:
                 if e["data"].get("to") == "done"]
         return ends[-1] if ends else None
 
+    def close_notes(self):
+        """Ids of ``pm request close``'s notes (not replies)."""
+        return {e["data"].get("message") for e in self.data["other_events"]
+                if e["kind"] == "request_message"
+                and e["data"].get("via") == "close"}
+
 
 # ---------------------------------------------------------------- wrong
 
@@ -393,9 +423,10 @@ def bug_areas(ctx, notes):
         for k in keys:
             areas.setdefault(k, []).append(t)
     if loose:
-        notes.append("%s no label, parent task or related task to group "
-                     "%s by area." % (_n(loose, "QA bug has", "QA bugs have"),
-                                      "it" if loose == 1 else "them"))
+        note(notes, "wrong",
+             "%s no label, parent task or related task to group %s by "
+             "area." % (_n(loose, "QA bug has", "QA bugs have"),
+                        "it" if loose == 1 else "them"))
     out, seen = [], {}
     for (how, name), ts in sorted(areas.items(),
                                   key=lambda kv: (-len(kv[1]), kv[0])):
@@ -421,16 +452,27 @@ def _bug_finding(ctx, g):
     head = "QA found %s %s %s" % (_n(len(bugs), "bug"), where,
                                   ctx.window["phrase"])
     if open_ and len(open_) == len(bugs):
-        tail = "; none is fixed yet."
+        tail = "none is fixed yet."
     elif open_:
-        tail = "; %s still open: %s." % (
+        tail = "%s still open: %s." % (
             "1 is" if len(open_) == 1 else "%d are" % len(open_),
             _list(t["slug"] for t in open_))
     else:
-        tail = "; all are fixed."
+        tail = "all are fixed."
     p0 = [t for t in open_ if t["priority"] == "P0"]
     severity = "high" if p0 else ("medium" if open_ else "low")
     slugs = [t["slug"] for t in bugs]
+    # Most relevant first: open ones by priority, newest first within
+    # one; then the fixed ones, newest first.
+    newest = sorted(bugs, key=lambda t: t["created"], reverse=True)
+    ranked = (sorted((t for t in newest if t["status"] != "done"),
+                     key=lambda t: t["priority"])
+              + [t for t in newest if t["status"] == "done"])
+    trail = {"kind": "bugs", "items": [
+        {"slug": t["slug"], "open": t["status"] != "done",
+         "priority": t["priority"], "created": t["created"],
+         "done": None if t["status"] != "done" else ctx.done_at(t)}
+        for t in bugs]}
     labels = g["names"] if g["how"] == "label" else []
     if open_:
         action = file_task(
@@ -443,11 +485,12 @@ def _bug_finding(ctx, g):
             "QA found %d bugs %s (%s), all fixed. Add tests so the next "
             "one is caught before QA." % (len(bugs), where, ", ".join(slugs)),
             labels)
-    return finding("bug_area", "wrong", head + tail, severity,
+    return finding("bug_area", "wrong", (head, tail), severity,
                    len(bugs) + len(open_), "%s:%s" % (g["how"], names),
-                   tasks=slugs, counts={"bugs": len(bugs),
-                                        "open": len(open_), "p0": len(p0)},
-                   action=action)
+                   tasks=[t["slug"] for t in ranked],
+                   counts={"bugs": len(bugs), "open": len(open_),
+                           "p0": len(p0)},
+                   action=action, trail=trail)
 
 
 def came_back(ctx):
@@ -479,13 +522,20 @@ def came_back(ctx):
         word = {"failed": "failed", "mixed": "only partly worked",
                 "worked": "worked", "unknown": "has an unknown outcome",
                 "pending": "has no outcome yet"}[last]
-        sentence = ("The problem %s has needed %s (%s); the latest, on %s, "
-                    "%s: %s."
-                    % (_quote(e["title"], 80), _n(len(att), "attempt"),
-                       ", ".join(bits) or "none checked yet",
-                       _day(latest["created"]), word,
-                       _quote(latest["change"], 90)))
-        tasks = list(e["tasks"]) + [a["task"] for a in att if a["task"]]
+        text = ("The problem %s has needed %s (%s)"
+                % (_quote(e["title"], 80), _n(len(att), "attempt"),
+                   ", ".join(bits) or "none checked yet"),
+                "the latest, on %s, %s: %s."
+                % (_day(latest["created"]), word,
+                   _quote(latest["change"], 90)))
+        # The newest attempt's task first, then the entry's linked tasks.
+        tasks = [a["task"] for a in reversed(att) if a["task"]] \
+            + list(e["tasks"])
+        trail = {"kind": "attempts", "items": [
+            {"seq": a["seq"], "at": a["created"],
+             "outcome": a["status"] or "pending",
+             "outcome_at": a["outcome_at"], "task": a["task"]}
+            for a in att]}
         if last == "worked":
             severity = "low" if not failed else "medium"
             action = ask_pm(
@@ -501,11 +551,11 @@ def came_back(ctx):
                 "approach." % (e["slug"], len(att), ", ".join(bits) or
                                "none checked", word, e["slug"]))
         out.append(finding(
-            "came_back", "wrong", sentence, severity,
+            "came_back", "wrong", text, severity,
             len(att) + 2 * failed + mixed, e["slug"], tasks=tasks,
             kb=[e["slug"]], counts={"attempts": len(att), "failed": failed,
                                     "mixed": mixed, "latest": last},
-            action=action))
+            action=action, trail=trail))
     return out
 
 
@@ -520,7 +570,7 @@ def flaky_tests(ctx):
         return tests.setdefault(test, {"seen": 0, "last": None, "items": [],
                                        "open_items": [], "tasks": [],
                                        "open_tasks": [], "done": [],
-                                       "sightings": []})
+                                       "sightings": [], "dates": set()})
 
     def seen_in(text, default, ts):
         m = None
@@ -540,6 +590,7 @@ def flaky_tests(ctx):
         r["seen"] += n
         r["items"].append(it["id"])
         r["sightings"].append(it["created"])
+        r["dates"].update(x for x in (it["created"], last) if x)
         r["last"] = max(filter(None, (r["last"], last)))
         if it["status"] in ("new", "snoozed"):
             r["open_items"].append(it["id"])
@@ -559,9 +610,13 @@ def flaky_tests(ctx):
             # is the item it came from, counted above when there was one.
             r["seen"] += n - 1 if t["id"] in item_tasks else n
             r["last"] = max(filter(None, (r["last"], last)))
+            r["dates"].add(last)
+            if t["id"] not in item_tasks:
+                r["dates"].add(t["created"])
         elif t["id"] not in item_tasks:
             r["seen"] += 1
             r["last"] = max(filter(None, (r["last"], t["created"])))
+            r["dates"].add(t["created"])
         r["tasks"].append(t["slug"])
         if t["status"] == "done":
             r["done"].append((ctx.done_at(t) or t["updated"], t["slug"]))
@@ -575,10 +630,10 @@ def flaky_tests(ctx):
         back = (fixed is not None and not r["open_tasks"]
                 and any(s > fixed[0] for s in r["sightings"]))
         if back:
-            sentence = ("The test %s flaked again after %s fixed it on %s; "
-                        "it has flaked %s in all, last on %s."
-                        % (test, fixed[1], _day(fixed[0]), _times(r["seen"]),
-                           _day(r["last"])))
+            text = ("The test %s flaked again after %s fixed it on %s"
+                    % (test, fixed[1], _day(fixed[0])),
+                    "it has flaked %s in all, last on %s."
+                    % (_times(r["seen"]), _day(r["last"])))
             action = file_task("Flaky test %s is back after %s"
                                % (test, fixed[1]),
                                "Seen %s in all, last on %s, after %s was "
@@ -586,18 +641,17 @@ def flaky_tests(ctx):
                                           fixed[1]), ["flaky", "test"])
             severity = "high"
         elif r["open_tasks"]:
-            sentence = ("The test %s has flaked %s, last on %s; its task %s "
-                        "is still open."
-                        % (test, _times(r["seen"]), _day(r["last"]),
-                           r["open_tasks"][0]))
+            text = ("The test %s has flaked %s, last on %s"
+                    % (test, _times(r["seen"]), _day(r["last"])),
+                    "its task %s is still open." % r["open_tasks"][0])
             action = ask_pm("The test %s has flaked %s and its task %s is "
                             "still open. Can it go into this sprint?"
                             % (test, _times(r["seen"]), r["open_tasks"][0]))
             severity = "medium"
         elif r["open_items"]:
-            sentence = ("The test %s has flaked %s, last on %s; it is in "
-                        "triage, not a task yet."
-                        % (test, _times(r["seen"]), _day(r["last"])))
+            text = ("The test %s has flaked %s, last on %s"
+                    % (test, _times(r["seen"]), _day(r["last"])),
+                    "it is in triage, not a task yet.")
             action = file_task("Fix flaky test %s" % test,
                                "Failed, then passed on a retry, %s; last on "
                                "%s. Triage item #%d." % (
@@ -606,11 +660,20 @@ def flaky_tests(ctx):
             severity = "medium"
         else:
             continue  # declined or fixed and not seen since: nothing to do
+        dates = sorted(r["dates"])
+        trail = {"kind": "sightings", "items": dates, "seen": r["seen"],
+                 "fixed": {"at": fixed[0], "task": fixed[1]} if fixed
+                 else None,
+                 "from": ctx.since or (dates[0] if dates else None),
+                 "to": ctx.now}
+        # Open tasks first, then the done ones, the latest fix first.
+        tasks = r["open_tasks"] + [slug for _, slug in
+                                   sorted(r["done"], reverse=True)]
         out.append(finding(
-            "flaky_test", "wrong", sentence, severity, r["seen"], test,
-            tasks=r["tasks"], triage=r["items"],
+            "flaky_test", "wrong", text, severity, r["seen"], test,
+            tasks=tasks, triage=sorted(r["items"], reverse=True),
             counts={"seen": r["seen"], "last_seen": r["last"]},
-            action=action))
+            action=action, trail=trail))
     return out
 
 
@@ -635,13 +698,13 @@ def sent_back(ctx):
         parts = [("%d failed" % failed) if failed else None,
                  ("%d abandoned" % abandoned) if abandoned else None]
         parts = [p for p in parts if p]
-        sentence = "The task %s needed %d worker runs%s" % (
+        claim = "The task %s needed %d worker runs%s" % (
             t["slug"], len(rs), " (%s)" % ", ".join(parts) if parts else "")
         if why:
-            sentence += "; the last reason it was sent back: %s." % _quote(
+            detail = "the last reason it was sent back: %s." % _quote(
                 why[-1])
         else:
-            sentence += "; no reason for sending it back was written down."
+            detail = "no reason for sending it back was written down."
         open_ = t["status"] != "done"
         if open_:
             action = ask_pm("The task %s has needed %d worker runs. What keeps "
@@ -650,12 +713,18 @@ def sent_back(ctx):
             action = ask_pm("The task %s needed %d worker runs before it passed. "
                             "Should its brief or template change so the "
                             "next one passes sooner?" % (t["slug"], len(rs)))
+        trail = {"kind": "runs", "items": [
+            {"run": r["run"], "started": r["started"],
+             "finished": r["finished"],
+             "outcome": r["outcome"] or ("running" if r["finished"] is None
+                                         else "unknown")} for r in rs]}
         out.append(finding(
-            "sent_back", "wrong", sentence, "medium" if open_ else "low",
+            "sent_back", "wrong", (claim, detail),
+            "medium" if open_ else "low",
             len(rs), t["slug"], tasks=[t["slug"]], sprints=[t.get("sprint")],
             counts={"runs": len(rs), "failed": failed,
                     "abandoned": abandoned},
-            action=action))
+            action=action, trail=trail))
     return out
 
 
@@ -678,21 +747,27 @@ def rework_rate(ctx, notes):
             continue
         hist = [r for _, r, _ in rates[:i] if r is not None]
         f = stands_out(rate, hist, log=False)
-        again = [t["slug"] for t in ran if len(ctx.runs[t["id"]]) > 1]
+        again = [t["slug"] for t in sorted(
+            ran, key=lambda t: -len(ctx.runs[t["id"]]))
+            if len(ctx.runs[t["id"]]) > 1]
         # At least two tasks more than a usual sprint's share would be:
         # one task more is what any sprint can have.
         if f is None or len(again) - f["typical"] * len(ran) < 2:
             continue
         typ = round(f["typical"] * 10)
         usual = ("about %d in 10" % typ) if typ else "almost none"
-        sentence = ("In %s, %d of %d tasks needed more than one worker run, "
-                    "against %s in a usual sprint: %s."
-                    % (sprint_label(s["name"]), len(again), len(ran), usual,
-                       _list(again)))
+        text = ("In %s, %d of %d tasks needed more than one worker run, "
+                "against %s in a usual sprint"
+                % (sprint_label(s["name"]), len(again), len(ran), usual),
+                "they were %s." % _list(again))
+        trail = {"kind": "tasks", "items": [
+            {"slug": t["slug"], "runs": len(ctx.runs[t["id"]]),
+             "reworked": len(ctx.runs[t["id"]]) > 1}
+            for t in sorted(ran, key=lambda t: (t["created"], t["slug"]))]}
         out.append(finding(
-            "rework_rate", "wrong", sentence, "medium",
+            "rework_rate", "wrong", text, "medium",
             rate / max(f["typical"], 0.05), s["name"], tasks=again,
-            sprints=[s["name"]],
+            sprints=[s["name"]], trail=trail,
             counts={"reworked": len(again), "ran": len(ran),
                     "usual_rate": round(f["typical"], 3),
                     "history": f["n"]},
@@ -754,25 +829,25 @@ def stuck_tasks(ctx, notes):
                                               "n": f["n"]})
         g["items"].append((secs, t))
     if short:
-        notes.append("Too little history to say how long a task usually "
-                     "stays %s: fewer than %d finished stretches."
-                     % (" or ".join(sorted({STATUS_WORDS[s] for s in short})),
-                        MIN_HISTORY))
+        note(notes, "stuck",
+             "Too little history to say how long a task usually stays %s: "
+             "fewer than %d finished stretches."
+             % (" or ".join(sorted({STATUS_WORDS[s] for s in short})),
+                MIN_HISTORY))
     out = []
     for (who, status), g in groups.items():
         items = sorted(g["items"], key=lambda x: (-x[0], x[1]["slug"]))
         word, slugs = STATUS_WORDS[status], [t["slug"] for _, t in items]
-        usual = ("a task usually spends about %s %s"
+        usual = ("a task usually spends about %s %s."
                  % (duration(g["typical"]), word))
         if len(items) == 1:
-            sentence = "The task %s has been %s for %s, waiting on %s; %s." % (
-                slugs[0], word, duration(items[0][0]), g["words"], usual)
+            claim = "The task %s has been %s for %s, waiting on %s" % (
+                slugs[0], word, duration(items[0][0]), g["words"])
         else:
-            sentence = ("%d tasks have been %s far longer than usual, "
-                        "waiting on %s: %s (%s), %s; %s." % (
-                            len(items), word, g["words"], slugs[0],
-                            duration(items[0][0]), _list(slugs[1:], 3),
-                            usual))
+            claim = ("%d tasks have been %s far longer than usual, "
+                     "waiting on %s: %s (%s), %s" % (
+                         len(items), word, g["words"], slugs[0],
+                         duration(items[0][0]), _list(slugs[1:], 3)))
         if who == "you":
             action = ask_pm("What do you need from me to move %s along?"
                             % _list(slugs))
@@ -788,21 +863,16 @@ def stuck_tasks(ctx, notes):
                 _tasks(slugs), "has" if len(slugs) == 1 else "have", word,
                 duration(items[0][0]), "it" if len(slugs) == 1 else "them"))
         out.append(finding(
-            "stuck_task", "stuck", sentence,
+            "stuck_task", "stuck", (claim, usual),
             "high" if who == "you" else "medium",
             items[0][0] / max(g["typical"], 1), "%s:%s" % (who, status),
             tasks=slugs, squads=[who[6:]] if who.startswith("squad:")
             else (), counts={"tasks": len(items), "longest": items[0][0],
                              "usual": round(g["typical"]),
                              "history": g["n"], "status": status},
-            action=action))
+            action=action, trail={"kind": "wait", "now": items[0][0],
+                                  "usual": round(g["typical"]), "on": who}))
     return out
-
-
-def _close_notes(ctx):
-    return {e["data"].get("message") for e in ctx.data["other_events"]
-            if e["kind"] == "request_message"
-            and e["data"].get("via") == "close"}
 
 
 def stuck_requests(ctx, notes):
@@ -813,7 +883,7 @@ def stuck_requests(ctx, notes):
     msgs = {}
     for m in ctx.data["messages"]:
         msgs.setdefault(m["request_id"], []).append(m)
-    closes = _close_notes(ctx)
+    closes = ctx.close_notes()
     waits, waiting = [], []
     for r in ctx.data["requests"]:
         ms = msgs.get(r["id"], [])
@@ -825,9 +895,9 @@ def stuck_requests(ctx, notes):
     if not waiting:
         return []
     if _fence(waits) is None:
-        notes.append("Too little history to say whether a request has "
-                     "waited too long: the PM has replied to fewer than %d."
-                     % MIN_HISTORY)
+        note(notes, "stuck",
+             "Too little history to say whether a request has waited too "
+             "long: the PM has replied to fewer than %d." % MIN_HISTORY)
         return []
     slow = []
     for r, secs in waiting:
@@ -839,22 +909,24 @@ def stuck_requests(ctx, notes):
     slow.sort(key=lambda x: (-x[0], x[1]["id"]))
     typ = slow[0][2]["typical"]
     ids = ["#%d" % r["id"] for _, r, _ in slow]
+    usual = "the PM usually replies within %s." % duration(typ)
     if len(slow) == 1:
         r = slow[0][1]
-        sentence = ("Request #%d (%s) has waited %s for the PM; the PM "
-                    "usually replies within %s." % (
-                        r["id"], _quote(r["body"], 60), duration(slow[0][0]),
-                        duration(typ)))
+        claim = "Request #%d (%s) has waited %s for the PM" % (
+            r["id"], _quote(r["body"], 60), duration(slow[0][0]))
     else:
-        sentence = ("%d requests have waited far longer than usual for the "
-                    "PM: %s (%s), %s; the PM usually replies within %s."
-                    % (len(slow), ids[0], duration(slow[0][0]),
-                       _list(ids[1:], 3), duration(typ)))
+        claim = ("%d requests have waited far longer than usual for the "
+                 "PM: %s (%s), %s" % (len(slow), ids[0],
+                                      duration(slow[0][0]),
+                                      _list(ids[1:], 3)))
     return [finding(
-        "stuck_request", "stuck", sentence, "high", slow[0][0] / max(typ, 1),
+        "stuck_request", "stuck", (claim, usual), "high",
+        slow[0][0] / max(typ, 1),
         "requests", requests=[r["id"] for _, r, _ in slow],
         counts={"requests": len(slow), "longest": slow[0][0],
                 "usual": round(typ), "history": slow[0][2]["n"]},
+        trail={"kind": "wait", "now": slow[0][0], "usual": round(typ),
+               "on": "pm"},
         action=ask_pm("%s %s waited %s for a reply. Can you answer %s first?"
                       % ("Request " + ids[0] if len(ids) == 1
                          else "Requests " + _list(ids),
@@ -892,35 +964,35 @@ def lead_stops(ctx):
         how = _list("%s %s" % (STOP_WORDS[k], _times(n))
                     for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]))
         if len(kinds) == 1:
-            sentence = "The %s squad's lead %s %s %s" % (
+            claim = "The %s squad's lead %s %s %s" % (
                 name, STOP_WORDS[stops[0][1]], _times(len(stops)),
                 ctx.window["phrase"])
         else:
-            sentence = ("The %s squad's lead stopped before its work was "
-                        "done %s %s (%s)" % (name, _times(len(stops)),
-                                             ctx.window["phrase"], how))
+            claim = ("The %s squad's lead stopped before its work was "
+                     "done %s %s (%s)" % (name, _times(len(stops)),
+                                          ctx.window["phrase"], how))
+        detail = ""
         if now_stuck:
-            sentence += ("; %s in progress with no lead running now: %s."
-                         % (_n(len(left), "task is", "tasks are"),
-                            _list(left)))
+            detail = ("%s in progress with no lead running now: %s."
+                      % (_n(len(left), "task is", "tasks are"), _list(left)))
             action = ask_pm("The %s squad's lead stopped while %s %s still in "
                             "progress. Can you resume it and check for "
                             "uncommitted work?" % (
                                 name, _list(left),
                                 "was" if len(left) == 1 else "were"))
         else:
-            sentence += "."
             action = file_task(
                 "Find out why the %s squad's lead keeps stopping early" % name,
                 "The lead stopped before its work was done %s %s (%s). "
                 "See `pm squad logs %s`." % (_times(len(stops)),
                                              ctx.window["phrase"], how, name))
         out.append(finding(
-            "lead_stopped", "stuck", sentence,
+            "lead_stopped", "stuck", (claim, detail),
             "high" if now_stuck else "medium", len(stops) + 2 * now_stuck,
             name, tasks=left, squads=[name],
             counts=dict(kinds, stops=len(stops), in_progress=len(left)),
-            action=action))
+            action=action, trail={"kind": "stops", "items": [
+                {"at": at, "reason": why} for at, why in stops]}))
     return out
 
 
@@ -994,7 +1066,7 @@ def cost(ctx, notes):
     a sprint stands out against their earlier sprints (when the sprint
     as a whole did not already say it)."""
     rows = _per_sprint(ctx)
-    out, short = [], False
+    out, short = [], {"seconds": [], "usd": []}
     for i, row in enumerate(rows):
         s = row["sprint"]
         if s["name"] not in ctx.window["sprints"]:
@@ -1005,7 +1077,7 @@ def cost(ctx, notes):
         for metric in ("seconds", "usd"):
             hist = [r[metric] for r in rows[:i]]
             if _fence(hist) is None:
-                short = True
+                short[metric].append(s["name"])
                 continue
             f = stands_out(row[metric], hist)
             if f is None:
@@ -1013,28 +1085,29 @@ def cost(ctx, notes):
             said.add(metric)
             if metric == "seconds":
                 top = sorted(row["tasks"].items(), key=lambda kv: -kv[1])[:3]
-                sentence = ("%s has used %s of worker time%s, against about "
-                            "%s in a usual sprint; %s took %s of it."
-                            % (label, duration(row["seconds"]), so_far,
-                               duration(f["typical"]),
-                               _list(k for k, _ in top),
-                               duration(sum(v for _, v in top))))
+                text = ("%s has used %s of worker time%s, against about %s "
+                        "in a usual sprint"
+                        % (label, duration(row["seconds"]), so_far,
+                           duration(f["typical"])),
+                        "%s took %s of it."
+                        % (_list(k for k, _ in top),
+                           duration(sum(v for _, v in top))))
                 tasks = [k for k, _ in top]
                 what = "%s of worker time" % duration(row["seconds"])
             else:
                 src = sorted(row["money_from"].items(),
                              key=lambda kv: -kv[1])
-                sentence = ("%s has cost %s%s, against about %s in a usual "
-                            "sprint; %s took %s of it."
-                            % (label, money(row["usd"]), so_far,
-                               money(f["typical"]), src[0][0],
-                               money(src[0][1])))
+                text = ("%s has cost %s%s, against about %s in a usual "
+                        "sprint" % (label, money(row["usd"]), so_far,
+                                    money(f["typical"])),
+                        "%s took %s of it." % (src[0][0], money(src[0][1])))
                 tasks = []
                 what = "%s" % money(row["usd"])
             out.append(finding(
                 "sprint_" + ("time" if metric == "seconds" else "money"),
-                "cost", sentence, "medium", row[metric] / f["typical"],
+                "cost", text, "medium", row[metric] / f["typical"],
                 s["name"], tasks=tasks, sprints=[s["name"]],
+                trail=_amount(row[metric], f, metric),
                 counts={"value": round(row[metric], 2),
                         "usual": round(f["typical"], 2), "history": f["n"]},
                 action=ask_pm("%s used %s, against about %s in a usual "
@@ -1056,27 +1129,62 @@ def cost(ctx, notes):
                        if metric == "seconds" else money(q[metric]))
                 usual = (duration(f["typical"]) if metric == "seconds"
                          else money(f["typical"]))
-                sentence = ("The %s squad has used %s in %s%s, against about "
-                            "%s in its usual sprint." % (
-                                name, val, label, so_far, usual))
+                claim = ("The %s squad has used %s in %s%s, against about "
+                         "%s in its usual sprint" % (
+                             name, val, label, so_far, usual))
                 tasks = [t["slug"] for t in ctx.tasks
                          if t.get("squad") == name
                          and t["slug"] in row["tasks"]]
                 out.append(finding(
                     "squad_" + ("time" if metric == "seconds" else "money"),
-                    "cost", sentence, "medium", q[metric] / f["typical"],
+                    "cost", (claim, ""), "medium", q[metric] / f["typical"],
                     "%s:%s" % (name, s["name"]),
                     tasks=sorted(tasks, key=lambda k: -row["tasks"][k])[:5],
                     squads=[name], sprints=[s["name"]],
+                    trail=_amount(q[metric], f, metric),
                     counts={"value": round(q[metric], 2),
                             "usual": round(f["typical"], 2),
                             "history": f["n"]},
                     action=ask_pm("The %s squad used %s in %s, against about "
                                   "%s in its usual sprint. What made it cost "
                                   "more?" % (name, val, label, usual))))
-    if short:
-        notes.append("Too little history to compare time and money: fewer "
-                     "than %d earlier sprints." % MIN_HISTORY)
+    for text in _short_notes(short):
+        note(notes, "cost", text)
+    return out
+
+
+def _amount(value, f, metric):
+    return {"kind": "amount", "now": round(value, 2),
+            "usual": round(f["typical"], 2),
+            "unit": "seconds" if metric == "seconds" else "usd"}
+
+
+def _span(names):
+    """``Sprint 2`` or ``Sprint 1 to Sprint 5`` (sprints in order)."""
+    if len(names) == 1:
+        return sprint_label(names[0])
+    return "%s to %s" % (sprint_label(names[0]), sprint_label(names[-1]))
+
+
+def _short_notes(short):
+    """The notes for the window's sprints whose time or money could not be
+    compared: each needs MIN_HISTORY earlier sprints that recorded some
+    (worker-run time; money: squad leads or the request assistant). They
+    are always the window's first sprints, since that count only grows."""
+    what = {"seconds": ("worker time", "any worker time"),
+            "usd": ("money", "a cost")}
+    if short["seconds"] and short["seconds"] == short["usd"]:
+        groups = [("worker time and money", "any worker time or cost",
+                   short["seconds"])]
+    else:
+        groups = [what[m] + (short[m],) for m in ("seconds", "usd")
+                  if short[m]]
+    out = []
+    for subject, rec, names in groups:
+        out.append("Too little history to compare %s in %s: fewer than %d "
+                   "sprints before %s recorded %s." % (
+                       subject, _span(names), MIN_HISTORY,
+                       "it" if len(names) == 1 else "each of them", rec))
     return out
 
 
@@ -1088,7 +1196,8 @@ def findings(conn, project, window=DEFAULT_WINDOW, now=None):
 
         {project, generated, window: {kind, sprints, since, label},
          questions: [{id, title, findings: [...]}] (only those with
-         something to say), findings: [...] (all, ranked), notes: [...]}
+         something to say), findings: [...] (all, ranked),
+         notes: [{question, text}]}
 
     KeyError: unknown project; ValueError: bad window."""
     window = parse_window(window)
@@ -1102,8 +1211,8 @@ def findings(conn, project, window=DEFAULT_WINDOW, now=None):
              + stuck_tasks(ctx, notes) + stuck_requests(ctx, notes)
              + lead_stops(ctx) + cost(ctx, notes))
     if data["kb"] is None:
-        notes.append("The knowledge base is off, so problems that came back "
-                     "after a fix are not looked for.")
+        note(notes, "wrong", "The knowledge base is off, so problems that "
+             "came back after a fix are not looked for.")
     order = {q: i for i, (q, _) in enumerate(QUESTIONS)}
     found.sort(key=lambda f: (order[f["question"]], SEVERITY[f["severity"]],
                               -f["score"], f["id"]))
@@ -1113,8 +1222,10 @@ def findings(conn, project, window=DEFAULT_WINDOW, now=None):
         if mine:
             questions.append({"id": q, "title": title, "findings": mine})
             flat += mine
+    done = findings_followup.build(ctx, data["followups"])
     for i, f in enumerate(flat, 1):
         f["rank"] = i
+        f["followup"] = done.get(f["id"])
     return {"project": project, "generated": now, "window": win,
             "questions": questions, "findings": flat, "notes": notes}
 
@@ -1143,6 +1254,9 @@ def fmt_text(data):
                     bits.append("%s: %s" % (word, ", ".join(vals)))
             if bits:
                 lines.append("   " + "; ".join(bits))
+            done = findings_followup.fmt_line(f["followup"])
+            if done:
+                lines.append("   " + done)
             a = f["action"]
             if a:
                 lines.append("   -> %s: %s" % (
@@ -1150,5 +1264,5 @@ def fmt_text(data):
                     else a["question"]))
     if data["notes"]:
         lines.append("")
-        lines += ["note: " + n for n in data["notes"]]
+        lines += ["note: " + n["text"] for n in data["notes"]]
     return "\n".join(lines)

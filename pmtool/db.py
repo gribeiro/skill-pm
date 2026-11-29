@@ -1342,13 +1342,16 @@ def rename_project(conn, old, new, paths=()):
 
 def add_task(conn, project, slug, title, detail="", priority="P1",
              owner="pm", depends_on=(), sprint=None, squad=None, labels=(),
-             source=None, via=None, writer=None, model=None, size=None):
+             source=None, via=None, writer=None, model=None, size=None,
+             log_extra=None):
     """Add a backlog task. ``source`` (e.g. ``"local-board"``), when given,
     is recorded in the ``task_add`` event; so is ``via``, the event kind
     logged with it that tells the same step (``"triage_accept"``), so the
-    Activity feed shows one row for the two. ``writer``: who wrote the
-    title and detail (:mod:`pmtool.text_mask`; None: an agent, masked).
-    ``model`` (a registered, enabled model; it overrides the routing
+    Activity feed shows one row for the two. ``log_extra``: more keys for
+    that event's data (``insight``: the finding it was filed from,
+    :mod:`pmtool.findings_followup`); they may not replace its own.
+    ``writer``: who wrote the title and detail (:mod:`pmtool.text_mask`;
+    None: an agent, masked). ``model`` (a registered, enabled model; it overrides the routing
     rules) and ``size`` (S, M or L): see :mod:`pmtool.routing`."""
     from pmtool import routing  # routing imports db
     slug = _clean_slug(slug)
@@ -1403,6 +1406,10 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
             data["source"] = source
         if via:
             data["via"] = via
+        for k, v in (log_extra or {}).items():
+            if k in data:
+                raise ValueError("log_extra may not set %r" % k)
+            data[k] = v
         _log(conn, project, "task_add", tid, data)
     return get_task(conn, project, slug)
 
