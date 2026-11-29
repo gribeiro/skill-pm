@@ -952,24 +952,36 @@ def _launch(ctx, sq, args, goal):
     sid = str(uuid.uuid4())
     prompt = "/pm squad-lead %s: %s" % (sq["name"], goal)
     # What the user and the PM wrote before the launch goes in the first
-    # prompt (docs/squad-messages.md, 12.3); marked read once it started.
-    p = squad_messages.for_prompt(ctx.conn, ctx.project, sq["name"],
-                                  mark=False)
+    # prompt (docs/squad-messages.md, 12.3); claimed for it (the new
+    # lead's first commands don't show them again), marked read once it
+    # started (pmtool.squad_claim).
+    from pmtool import squad_claim
+    if args.dry_run:
+        p = squad_messages.for_prompt(ctx.conn, ctx.project, sq["name"],
+                                      mark=False)
+    else:
+        p = squad_claim.take(ctx.conn, ctx.project, sq["name"],
+                             by=squad_claim.LAUNCH)
     extra = None
     if p["messages"]:
         prompt += "\n\n%s\n\n%s" % (
             squad_reach.LAUNCH_HEAD.format(name=sq["name"]), p["text"])
         extra = {"delivered": {"first": p["messages"][0]["id"],
                                "upto": p["upto"], "by": "launch"}}
-    argv = build_argv(prompt, sid,
-                      session_name(ctx.project, sq["name"]), opts["model"],
-                      opts["max_turns"], opts["budget"], allowed,
-                      rules=lead_rules(ctx, sq, goal, args.dry_run))
-    out = _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes,
-               run_extra=extra)
+    try:
+        argv = build_argv(prompt, sid,
+                          session_name(ctx.project, sq["name"]),
+                          opts["model"], opts["max_turns"], opts["budget"],
+                          allowed,
+                          rules=lead_rules(ctx, sq, goal, args.dry_run))
+        out = _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes,
+                   run_extra=extra)
+    except BaseException:
+        if extra and not args.dry_run:
+            squad_claim.release(p, ctx.conn)
+        raise
     if extra and not args.dry_run:
-        squad_messages.mark_read(ctx.conn, ctx.project, sq["name"], "lead",
-                                 p["upto"])
+        squad_claim.confirm(p, ctx.conn)
     return out
 
 

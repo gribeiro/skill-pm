@@ -204,7 +204,7 @@ class Commands(Base):
     def test_every_command_with_and_without_json(self):
         out = self.ok("user", "squad", "thread", "web")
         self.assertEqual(out, "Thread of squad web (0 messages; 0 new for "
-                              "you)\n")
+                              "you)\nLead: not started\n")
         v = self.j("user", "squad", "thread", "web")
         self.assertEqual(
             {k: v[k] for k in ("project", "squad", "messages", "total",
@@ -216,7 +216,9 @@ class Commands(Base):
         self.assertEqual(v["unread"], {"you": 0, "pm": 0, "lead": 0})
 
         self.assertEqual(self.ok("user", "squad", "say", "web", "Nav first"),
-                         "said in squad web's thread (message 1)\n")
+                         "said in squad web's thread (message 1); its "
+                         "lead was never launched: pm squad launch web puts "
+                         "it in its first prompt\n")
         d = self.j("pm", "squad", "say", "web", "-", stdin="From the\nPM")
         self.assertEqual((d["message"]["author"], d["message"]["kind"],
                           d["message"]["body"], d["message"]["data"]),
