@@ -6,3 +6,8 @@
   view links sit in the same place on every view: the current view is no longer semibold (its fill and
   colour mark it), which had moved the links after it by 1 or 2 px (`css/870-view-links-place.css`).
 - Board: grouped by squad, an archived squad's row says "<name> (archived)", as the squad filter does.
+- `pm sprint delete` by you at a terminal counts as yours, as on the board: a roadmap goal planned into
+  the sprint goes back to approved and waits on the PM again. Its refusal for a sprint with tasks names
+  `pm task update SLUG --sprint` and `pm task drop`. The PM's last check of the requests waiting on it is
+  also recorded from `pm request wait` and the commands that lead with `needs_pm` (a hook looked up a
+  function that did not exist).

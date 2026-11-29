@@ -267,7 +267,8 @@ def pm_acks(conn, project, iid=None):
     column). ``ack`` and ``planned`` acknowledge (``planned`` drops an
     earlier note), and so does an ``unplan`` by the PM (it deleted the
     sprint itself). ``approve``, ``update`` (the user changed the goal) and
-    an ``unplan`` by the user (it deleted the sprint on the board) take
+    an ``unplan`` by the user (it deleted the sprint, on the board or at a
+    terminal) take
     the acknowledgement back; ``since`` is when that happened."""
     q = ("SELECT ts, data FROM events WHERE project = ? AND kind ="
          " 'roadmap_item' AND json_extract(data, '$.action') IN ('ack',"

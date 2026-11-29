@@ -256,16 +256,11 @@ def for_pm(conn, project, environ=None):
 
 def pm_checked(conn, project, n):
     """The PM just looked at what waits on it (``n``: :func:`check`'s
-    result). The one call site for recording the time of the PM's last
-    check (task ``request-wait-on-board`` owns that record, in
-    :mod:`pmtool.request_waiting`); it records nothing until then, so the
-    wait and the commands stay read-only."""
-    record = getattr(request_waiting, "record_pm_check", None)
-    if record is not None:
-        try:
-            record(conn, project)
-        except (sqlite3.Error, TypeError, ValueError):
-            pass
+    result). Records the time of the PM's last check through
+    :func:`pmtool.request_waiting.note_pm_check`, which counts only the
+    session holding the PM role, writes at most once a minute and never
+    raises."""
+    request_waiting.note_pm_check(conn, project)
 
 
 def _project(ctx):
