@@ -2,7 +2,7 @@
 // planned group, built from the board's own sprints (state.sprints, in
 // their order: the active one, then the planned ones) with the roadmap goal
 // each came from, and the small parts every row shares. A planned row is
-// read only and settled: its sprint, its tasks and "Open on the board"
+// settled (it moves with its sprint: roadmap-move-rows.js): its sprint, its tasks and "Open on the board"
 // (request-goal.js's button). Its task count is the item's `tasks` when the
 // API gives it (roadmap-handoff: a list or a number), else the board's
 // tasks in that sprint. In the "Waiting for the PM to plan" group each goal
@@ -118,7 +118,8 @@ export function plannedEntries(d) {
   return out;
 }
 
-export function plannedRow(e, n) {
+// nextName: the first planned sprint in run order ("Runs next" on its row).
+export function plannedRow(e, n, nextName) {
   var li = el("li", "rm-item is-planned"), card = el("div", "rm-card"), it = e.item, s = e.sprint;
   li.dataset.key = e.key;
   var head = el("div", "rm-card-head"), now = s.status === "active";
@@ -126,6 +127,7 @@ export function plannedRow(e, n) {
   // The group says "Planned"; only the sprint under way gets a word.
   if (now) head.append(tone(el("span", "badge rm-state", "Now"), "accent"));
   var tasks = taskCount(it, s), bits = [sprintLabel(s.name)], acts = el("div", "rm-acts");
+  if (s.name === nextName) bits.push("Runs next");
   if (tasks !== null) bits.push(plural(tasks, "task"));
   var open = sprintButton(state.project, s.name);
   open.textContent = "Open on the board";
