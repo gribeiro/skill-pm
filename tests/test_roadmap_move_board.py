@@ -113,9 +113,10 @@ class MoveChrome(unittest.TestCase):
         from pmtool import roadmap as rm
         return [i for i in rm.view(self.conn(), PROJECT)["items"] if i["title"] == title][0]
 
-    def load(self, w=1440, h=900, touch=False):
+    def load(self, w=1440, h=900, touch=False, mode="light"):
         b = self.b
         b.size(w, h, touch=touch)
+        b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": mode}])
         b.open("/roadmap?project=" + PROJECT, rendered=False)
         b.wait("!!document.querySelector('#roadmap-view:not([hidden]) .rm-group[data-group=planned] .rm-item')", 30)
         b.wait("document.querySelectorAll('.rm-group[data-group=planned] .rm-item').length === 8", 30)
@@ -340,7 +341,7 @@ class TestRefusalsInChrome(MoveChrome):
         b.wait("document.getElementById('undo-text').textContent.indexOf('Can\\u2019t undo the move') === 0 ||"
                " document.getElementById('undo-text').textContent.indexOf(\"Can't undo the move\") === 0", 10)
         self.assertIn("Hardening was added", self.toast())
-        self.assertEqual(self.sprints()[-2], "Sprint 27")
+        self.assertEqual([n for n in self.sprints() if n != "Hardening"][-2:], ["Sprint 27", "Sprint 26"])  # not undone
 
 
 class TestNotByNumberAndBoardInChrome(MoveChrome):
@@ -363,9 +364,7 @@ class TestNotByNumberAndBoardInChrome(MoveChrome):
 class TestPhoneInChrome(MoveChrome):
     def test_phone_buttons_dark(self):
         b = self.b
-        b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])
-        self.addCleanup(b.cdp.call, "Emulation.setEmulatedMedia", features=[])
-        self.load(390, 844, touch=True)
+        self.load(390, 844, touch=True, mode="dark")
         sel = self.sel("Teams")
         self.assertFalse(b.js("!!document.querySelector(%s).offsetParent" % json.dumps(self.sel("Teams", ".rm-grip"))))
         self.assertTrue(b.js("!!document.querySelector(%s).offsetParent" % json.dumps(self.sel("Teams", ".rm-step-down"))))
@@ -386,11 +385,9 @@ class TestWidthsInChrome(MoveChrome):
         for w, h in ((1440, 900), (1024, 800), (390, 844)):
             for mode in ("light", "dark"):
                 with self.subTest(w=w, mode=mode):
-                    b.cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": mode}])
-                    self.load(w, h)
+                    self.load(w, h, mode=mode)
                     self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
                     b.shot("move-%d-%s" % (w, mode))
-        b.cdp.call("Emulation.setEmulatedMedia", features=[])
 
 
 if __name__ == "__main__":
