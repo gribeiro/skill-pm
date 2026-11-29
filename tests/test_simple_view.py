@@ -87,8 +87,10 @@ class TestModuleWiring(unittest.TestCase):
         self.assertIn('<!-- section order="10" title="Anywhere" -->', html)
         self.assertIn("<dt><kbd>M</kbd></dt>", html)
         page = board_files.page()
-        # Right after the Display shortcuts in the dialog.
-        self.assertLess(page.index("Switch between the board and the list"), page.index("Simple view on or off"))
+        # Under Anywhere (it works on every view); the Display shortcuts are
+        # under "On the board" (header-and-shortcut-help-leftovers).
+        self.assertLess(page.index("Simple view on or off"), page.index("<h3>On the board</h3>"))
+        self.assertLess(page.index("<h3>On the board</h3>"), page.index("Switch between the board and the list"))
         from pmtool.plugins import keys
         plain = {x["key"]: x["where"] for x in keys.reserved_keys()["keys"]}
         self.assertEqual(plain.get("m"), ["Anywhere"])

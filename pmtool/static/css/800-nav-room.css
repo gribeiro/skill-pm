@@ -1,0 +1,46 @@
+/* Room for the header's view links (nav-room.js; docs/design/direction.md,
+   Header, "View links first"). From 1024 px a view link with data-nav-fit
+   (every plugin's header link) shows on every view in the same place; where
+   the row is full, nav-room.js takes these steps on the row
+   (`.bar[data-room~=STEP]`), in this order and only as far as the links
+   need. Each is a state the header already has at a narrower width, so it
+   adds no new look; every accessible name stays (words are only visually
+   hidden). A link still without room is hidden (.nav-nofit) and the command
+   menu leads to its page. The "pickers" step has no rule: it lets the
+   pickers' own last resort (490-touch-header.css) narrow them. */
+
+header.top .views a.nav-nofit { display: none; }
+
+@media (min-width: 1024px) {
+  /* words: Inbox, Triage and Requests are icons and counts (all three). */
+  header.top .bar[data-room~="words"] :is(.inbox-label, .triage-open-text, .requests-label) {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  header.top .bar[data-room~="words"] :is(#inbox-open, #requests-toggle) { justify-content: center; }
+  /* labels: the Project label, "Show " and the live word. */
+  header.top .bar[data-room~="labels"] :is(#live-text, .closed-show) {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  header.top .bar[data-room~="labels"] > label.filter[for="project"] { font-size: 0; gap: 0; }
+  header.top .bar[data-room~="labels"] > label.filter[for="project"] select { font-size: var(--text-sm); }
+  /* needs: the person icon and the count (its name stays "Needs you N"). */
+  header.top .bar[data-room~="needs"] #needs { font-size: 0; gap: var(--space-1); }
+  header.top .bar[data-room~="needs"] #needs::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon-person) center / 16px no-repeat; mask: var(--icon-person) center / 16px no-repeat; }
+  header.top .bar[data-room~="needs"] #needs .count { font-size: var(--text-2xs); }
+  /* activity: its icon (phone.js's); the name stays "Activity". */
+  header.top .bar[data-room~="activity"] #activity-toggle.toggle { font-size: 0; gap: 0; min-width: var(--control-h); padding: 0; justify-content: center; }
+  header.top .bar[data-room~="activity"] #activity-toggle svg { display: inline-block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+  /* mode: the mode switch goes (Settings > Board and the command menu). */
+  header.top .bar[data-room~="mode"] .theme-switch { display: none; }
+  /* closed: Show closed goes (Settings > Board, "Show closed sprints"). */
+  header.top .bar[data-room~="closed"] > #closed-wrap { display: none; }
+}
+
+/* /squads's summary wraps onto two lines inside the row: two lines fit the
+   controls' height, so the header keeps its height (it grew by 2 px in
+   Simple view at 1024 px). */
+@media (min-width: 641px) {
+  header.top .bar > .summary { line-height: min(calc(var(--leading-tight) * 1em), calc(var(--control-h) / 2)); }
+}

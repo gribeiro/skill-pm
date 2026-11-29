@@ -240,10 +240,12 @@ def prepare_solo(conn):
 class TestPluginLinkPhoneStatic(unittest.TestCase):
     def test_wiring(self):
         pp = read("plugin-pages.js")
-        self.assertIn("if (window.matchMedia && window.matchMedia(PHONE_QUERY).matches) return;", pp)
         self.assertIn('var row = el("a", "plugin-nav-row");', pp)
-        self.assertIn("scrollWidth > screenWidth()", pp)
-        self.assertNotIn("scrollWidth > window.innerWidth", pp)
+        # The fit moved to nav-room.js (header-and-shortcut-help-leftovers).
+        room = read("nav-room.js")
+        self.assertIn("if (matches(PHONE_QUERY)) {", room)
+        self.assertIn("scrollWidth > screenWidth()", room)
+        self.assertNotIn("scrollWidth > window.innerWidth", room)
         css = read("css/640-plugin-nav-phone.css")
         self.assertIn("header.top .views a.plugin-nav { display: none; }", css)
         self.assertIn(".plugin-nav-row", read("filters-order.js"))

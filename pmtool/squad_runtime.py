@@ -912,7 +912,7 @@ def _claim(ctx, sq):
             return ("squad %r was launched by another pm process meanwhile "
                     "(pid %s, session %s); nothing was started. Check `pm "
                     "squad ps`" % (name, now.get("lead_pid"),
-                                   now.get("lead_session")))
+                                   usage_mask.own(now.get("lead_session"))))
         return None
     return launch_claim.held(ctx.conn, ctx.project, "squad", name,
                              still_free)

@@ -106,6 +106,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm run attach SLUG --transcript PATH [--run N]` / `pm run transcript SLUG [--run N] [--tail N]` | record where a run's agent transcript is (the Agent tool's `output_file`, or Antigravity's subagent `transcript.jsonl`) / print it; `pm run finish` keeps a compacted copy (`--no-archive` skips it) |
 | `pm run list SLUG` | a task's runs and summary (`runs`, `rework`, `open`, `total_seconds`); `pm task show` includes them too |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint and totals: `done`/`total`, `avg_cycle_seconds` (first `in_progress` to last `done`), `rework_rate` (done tasks with rework / done), `success_rate` (ok runs / finished runs), plus per-task `cycle_seconds`, `runs`, `rework`, `outcomes`, the 5 slowest and reworked tasks (default: the active sprint, else all) |
+| `pm insights [--window sprint\|N\|all]` | findings to act on, one sentence each with the tasks behind it and a suggested action: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints); read it when you close a sprint and turn what you agree with into tasks |
 | `pm serve --ensure [--port 8765]` | make sure the local board server is running (reuses the recorded one, else starts it detached, trying the next ports if 8765 is taken); `--json`: `{url, pid, port, reused, restarted}` |
 | `pm serve --status` | whether that server is running, and its URL |
 | `pm serve --stop` | stop it; `--json`: `{stopped, pid}` |

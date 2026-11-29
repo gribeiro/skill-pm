@@ -439,7 +439,10 @@ def running(old, old_db):
     for n in names:
         if n.startswith("merge") and n.endswith(".lock") \
                 and merge_train.lock_held(os.path.join(old, n)):
-            out.append("a `pm merge` holds the merge lock (%s)" % n)
+            # A name found on disk (merge-qa-s15-main.lock looks generated
+            # to the masker): readable in the error.
+            out.append("a `pm merge` holds the merge lock (%s)"
+                       % usage_mask.own(n))
     return out
 
 

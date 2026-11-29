@@ -214,7 +214,7 @@ API"), and at the top of `pmtool/static/plugins.js`. In short:
 | `board.onRender(fn)`, `board.refresh()` | `fn()` after each board render / re-apply the card chips now |
 | `board.settingsSection(spec)` | `{title, build(box), render?(box)}` under Settings > Plugins |
 | `board.page(spec)` | `{path, title, render(box)}`: a page of its own at one of `provides.pages` (see [Pages and header links](#pages-and-header-links)) |
-| `board.navLink(spec)` | `{title, href}`: a link in the header's views, shown only where the header has room |
+| `board.navLink(spec)` | `{title, href}`: a link in the header's views; from 1024 px the header makes room for it on every view |
 | `board.name`, `board.el`, `board.enc`, `board.state`, `board.findTask` | the plugin's name and the board's DOM and state helpers |
 
 Every registration returns an `off()` function, and all of them are
@@ -274,13 +274,15 @@ board.navLink({ title: "Hello", href: "/hello" });
   update the box yourself from `board.onEvents`. "Go to TITLE" joins the
   command menu.
 - **The header link** (`board.navLink`) joins the views after Board,
-  Squads and Insights and follows the header's width rules
-  (`docs/design/direction.md`, Header): it never pushes the header onto a
-  second row. After every render and resize the board shows it only if
-  every other header item keeps its size and row, nothing overflows and
-  16 px stay free (the current page's link is tried first); otherwise it
-  is hidden and "Go to TITLE" in the command menu is the way there. On a
-  crowded row (1024-1599 px on the board) expect it to be hidden.
+  Squads and Insights and follows the header's rule for view links
+  (`docs/design/direction.md`, Header, "View links first";
+  `static/nav-room.js`): it never pushes the header onto a second row.
+  From 1024 px it shows on every view in the same place. On a full row
+  (the board's) the header's later items give way for it first, such as
+  labels, the page buttons' words, the mode switch and Show closed. Only if they
+  can't make room is it hidden, and then "Go to TITLE" in the command
+  menu is the way there. With one plugin link that never happens at
+  1024 px and up; a second or third link may be hidden at 1024 px.
 
 Three built-in plugins are complete examples of board modules:
 `pmtool/plugins/builtin/burnup/` (the sprint strip's burn-up graph),
