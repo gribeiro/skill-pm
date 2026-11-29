@@ -253,3 +253,5 @@ def register(sub):
     squad_merge.register(ssub)
     from pmtool import squad_messages_cmd
     squad_messages_cmd.register(ssub)
+    from pmtool import squad_reach
+    squad_reach.register(ssub)
