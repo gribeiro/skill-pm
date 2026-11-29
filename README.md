@@ -11,6 +11,7 @@ SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex an
 - **The `/pm` skill and sprints:** a goal becomes prioritized tasks, each with a done definition you can check, grouped into sprints; the PM closes each sprint with a short retro and starts the next.
 - **The `pm` CLI:** a standard-library Python tool that holds every project, sprint, task and run in one local database and does the git work (review, test, merge, recover, clean up).
 - **The board** (`pm serve`): a local kanban page over the same data. Move a card, change a priority or set the owner to `you`, and the PM treats it as an instruction.
+  - **Needs you:** what waits on you, at the top of the board, each as a question with its choices ("Merge this?", then Merge it, Send it back or Drop the work); you answer in place and the PM, or the squad lead that asked, is told.
   - **Ask the PM:** write a request in your own words; an assistant files it as tasks or asks you a few multiple-choice questions first.
   - **Planner mode:** a request too big for one task is handed to the PM to plan as a sprint of its own.
   - **Roadmap:** write the vision, plan future sprints in a dialogue with an AI product owner, then edit, reorder and approve its sprint goals; the PM plans only what you approve (`G` then `R`).
@@ -23,7 +24,7 @@ SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex an
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
   - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras (an Ask the PM button stays in the header); press it again to get the full board back.
-  - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark, in the header) is separate: it picks the theme's light or dark version. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
+  - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark) is separate: it picks the theme's light or dark version. It is in Settings > Board and the command menu ("Mode: Dark"), and at the right of the header on a wide screen when there is room. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
@@ -77,7 +78,7 @@ The board's Roadmap (`/roadmap`, or `G` then `R`) is where you plan the next few
 3. **Talk it over:** write to it in the dialogue ("phones can wait"); it answers and changes its proposal.
 4. **Edit, reorder and remove** the goals until the order is the one you want; add your own with "+ Add a goal".
 5. **Approve** the goals you want planned, one by one or with Approve all. They move to "Waiting for the PM to plan"; the rest stay proposed.
-6. **The PM plans them:** it says it has seen each one (its note shows on the goal), then makes each one a sprint with its tasks, in your order. Planned sprints appear at the top of the line, with "Open sprint".
+6. **The PM plans them:** it says it has seen each one (its note shows on the goal), then makes each one a sprint with its tasks, in your order. Planned sprints appear at the top of the line, each with "Open on the board".
 
 The same works from a terminal: `pm roadmap vision`, `pm roadmap propose`, `pm roadmap approve` ([Roadmap](README_AGENTS.md#roadmap-plan-future-sprints)).
 

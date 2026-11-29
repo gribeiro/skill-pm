@@ -13,6 +13,7 @@
 import { $, SPRINT_PREFIX, ago, api, el, enc, errorText, eventKind, feature, state, when } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
+import { keepFitting } from "/word-fit.js";
 
 export var HEALTH = [["on-track", "On track"], ["at-risk", "At risk"], ["off-track", "Off track"]];
 var LABEL = {};
@@ -117,7 +118,10 @@ function paintLine(name) {
     mini.replaceChildren();
     return;
   }
-  lineBtn.replaceChildren(badge(u.health), el("span", "su-text", text), facts("su-meta", [who(u), age]));
+  // The one line ends at a word (word-fit.js); the button's name has it all.
+  var said = el("span", "su-text");
+  lineBtn.replaceChildren(badge(u.health), said, facts("su-meta", [who(u), age]));
+  keepFitting(said, text);
   if (list.length > 1) lineBtn.append(el("span", "su-meta su-count", list.length + " updates"));
   lineBtn.title = when(u.created);
   lineBtn.setAttribute("aria-label", "Sprint update: " + LABEL[u.health] + ". " + text + " " +
