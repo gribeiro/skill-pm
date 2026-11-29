@@ -14,6 +14,9 @@ screenshots (board-nits-from-demo-shots):
 4. A done card says its merge once: a note that says only "Merged into
    main (c161650)" is hidden while the card has the "merged c161650" chip;
    a note that says more stays, and the task sheet keeps the whole note.
+6b. The header's Sprint picker has no 13rem cap from 1280 px: a sprint
+   name of about 22 characters ("Reminders and waitlist (active)") shows
+   whole at 1440 px; it narrows only as a give-way step.
 
 Static checks always run; the Chrome checks need PM_BROWSER_TESTS=1 (and
 Chrome) and run on the demo story (scripts/demo_story.py, project
@@ -53,8 +56,12 @@ def _story():
 class Browser(_Browser):
     """The demo story served, a phone or a desktop page."""
 
-    def __init__(self, case_cls):
-        super().__init__(case_cls, n_tasks=4, prepare=lambda conn: _story().seed_story(conn))
+    def __init__(self, case_cls, then=None):
+        def prepare(conn):
+            _story().seed_story(conn)
+            if then:
+                then(conn)
+        super().__init__(case_cls, n_tasks=4, prepare=prepare)
 
     def size(self, w, h=900, mobile=False, touch=False, scheme="light"):
         self.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=mobile)
@@ -364,6 +371,61 @@ class TestMergeNoteInChrome(unittest.TestCase):
         b.js("document.querySelector('.card[data-slug=\"reply-c-to-cancel\"] .card-title').click(), 1")
         b.wait("document.getElementById('detail').open", 5)
         b.wait("document.getElementById('detail-notes').value === 'Merged into main (c161650)'", 5)
+
+
+# ------------------------------------------- 6b. the Sprint picker's room
+
+LONG = "Reminders and waitlist"
+
+
+def long_sprint(conn):
+    """The story's active sprint under a 22-character name (the header's
+    ordinary content, direction.md "View links first")."""
+    with conn:
+        conn.execute("UPDATE sprints SET name = ? WHERE project = 'bookings' AND name = 'Reminders'", (LONG,))
+        for table in ("tasks", "sprint_updates", "roadmap_items", "insight_runs"):
+            conn.execute("UPDATE %s SET sprint = ? WHERE project = 'bookings' AND sprint = 'Reminders'" % table, (LONG,))
+
+
+PICKER = """(() => { const c = document.querySelector('#sprint-wrap .combo'), i = c.querySelector('input');
+  return { w: Math.round(c.getBoundingClientRect().width), cut: i.scrollWidth > i.clientWidth + 0.5, value: i.value,
+           room: document.querySelector('header.top .bar').getAttribute('data-room') || '' }; })()"""
+
+
+class TestSprintPickerRoomStatic(unittest.TestCase):
+    def test_no_cap_from_1280(self):
+        rules = css("css/895-board-nits.css")
+        self.assertRegex(rules, r"@media \(min-width: 1280px\) \{\s*header\.top \.bar > #sprint-wrap \.combo \{ max-width: none; \}")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestSprintPickerRoomInChrome(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(cls, then=long_sprint)
+
+    def test_whole_name_where_the_row_has_room(self):
+        from tests.test_board_leftovers_4 import HEADER_ROWS
+        b = self.b
+        for w in (1280, 1440, 1600, 1920):
+            for touch in (False, True):
+                with self.subTest(w=w, touch=touch):
+                    b.size(w, touch=touch)
+                    b.go("/")
+                    b.wait("document.querySelector('#sprint-wrap .combo input').value.startsWith(%r)" % LONG, 10)
+                    time.sleep(0.2)
+                    got = b.js(PICKER)
+                    self.assertEqual(got["value"], LONG + " (active)")
+                    # Whole, unless the row had to give way that far.
+                    if "names" not in got["room"].split():
+                        self.assertFalse(got["cut"], (w, touch, got))
+                    self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
+                    if w == 1440 and not touch:
+                        b.shot("nits-header-1440-long-sprint")
+        # Below 1280 px the mid-width look stays: 136 px (120 on touch).
+        b.size(1024)
+        b.go("/")
+        self.assertLessEqual(b.js(PICKER)["w"], 136)
 
 
 if __name__ == "__main__":

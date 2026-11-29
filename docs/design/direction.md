@@ -401,7 +401,10 @@ and the Requests, Triage and Inbox words go (all three words or none);
 below 1280 px the Project label, "Show ", the live word, the command button and the mode switch go, and the
 insets tighten (toggles 6 px, icon buttons and counts 4 px, sprint picker
 136 px) and Needs you is `--icon-person` plus its count; from 1280 to
-1599 px "Show closed" is "closed". (The /squads summary was a header
+1599 px "Show closed" is "closed". From 1280 px the Sprint picker has no
+fixed cap: it is as wide as its longest choice and narrows only as a
+give-way step (below), so "Reminders and waitlist (active)" shows whole
+at 1440 px (`css/895-board-nits.css`). (The /squads summary was a header
 item until the page heads pass; it is the Squads page head's sentence
 now.) A new header item must fit 1024 px on `/` with the needs, inbox and triage
 counts showing; measure, do not guess. Inbox (a tray with an arrow in),

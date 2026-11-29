@@ -18,3 +18,6 @@
   "Merged into main (c161650)" is hidden on the card while it shows the
   "merged c161650" chip; a note that says more stays, and the task sheet
   shows the whole note (`static/merge-note.js`).
+- Board header: from 1280 px the Sprint picker is no longer capped at 13rem,
+  which cut "Reminders and waitlist (active)" at 1440 px with room to spare;
+  it narrows only as one of the header's give-way steps.

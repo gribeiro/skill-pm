@@ -35,3 +35,13 @@
       "Merged into main (c161650)" goes while the card shows the gitlinks
       plugin's "merged c161650" chip; the sheet keeps the whole note. */
 .card:has(.run-chip.merged) > p.note[data-merge-only] { display: none; }
+
+/* -- The header's Sprint picker from 1280 px: no fixed 13rem cap (it cut
+      "Reminders and waitlist (active)" at 1440 px and wider, with room to
+      spare). It is as wide as its longest choice, and narrows only as the
+      header's give-way step (nav-room.js "names", to 8rem, then
+      "pickers"), through its flex shrink (490-touch-header.css). Below
+      1280 px it keeps its 136 px (120 px on touch) mid-width look. */
+@media (min-width: 1280px) {
+  header.top .bar > #sprint-wrap .combo { max-width: none; }
+}
