@@ -37,7 +37,8 @@ from pmtool import db
 PREFIX = "launch."
 TTL_S = 120  # a launch takes seconds; a claim older than this is stale
 KINDS = {"squad": "squad", "worker": "worker for task",
-         "roadmap": "product owner run for project"}
+         "roadmap": "product owner run for project",
+         "insights": "Insights analyst run for project"}
 _KEY_RE = re.compile(r"^[a-z0-9._-]{1,64}$")
 
 
@@ -78,7 +79,8 @@ def fresh(holder, now=None):
 
 def busy_text(kind, name, holder):
     check = {"squad": "`pm squad ps`", "worker": "`pm worker ps`",
-             "roadmap": "`pm roadmap show`"}[kind]
+             "roadmap": "`pm roadmap show`",
+             "insights": "`pm insights runs`"}[kind]
     return ("%s %r is being launched by another pm process (pid %s, since "
             "%s); nothing was started. Wait for it to finish, then check "
             "%s" % (KINDS[kind], name, holder.get("pid"),

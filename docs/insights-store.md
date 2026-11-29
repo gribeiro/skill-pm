@@ -600,3 +600,141 @@ key line names that insight and run; a section you edited away is simply
 not found (`corrections.removed: false`). You may edit the page like any
 other; at 48,000 characters it is full and marking wrong asks you to
 shorten it first.
+
+## 13. The analyst run (insights-analyst-run)
+
+Code: `pmtool/insights_run.py` (start, settle, the prompt's data),
+`pmtool/insights_run_cli.py` (`pm insights write`, and the additions to
+`pm sprint close` and `pm project show`), `pmtool/routes/insights_run.py`,
+the prompt `pmtool/templates/insights_analyst_prompt.md` with its one
+checked example `pmtool/templates/insights_analyst_example.json`. Tests:
+`tests/test_insights_run.py` with the fake analyst `tests/fake_analyst.py`
+(it never calls a model). No migration.
+
+### 13.1 Starting a run
+
+| Start | Who | Kind | Answer |
+|---|---|---|---|
+| `pm insights write [--wait S] [--sprint NAME]` | you, the PM | `manual` | the run (3.1) and its log path |
+| `POST /api/insights/<project>/run` `{}` (optional `{sprint}`) | the board (as you): Write insights now, Look again, Try again | `manual` | **202** `{run, launch}`; **409** while a run is running (or another pm is starting one: the launch claim, kind `insights`); **400** when the assistant is off (`error`: "The analyst uses the assistant, which is turned off for this project (assistant.enabled in Settings > Assistant)."); 404 unknown project; 400 unknown field |
+| `pm sprint close` when `insights.auto` is on (default on) | the PM, you | `close` (`sprint` = the closed sprint) | a line in the close output, `retro.insights` in its JSON (13.5) |
+| `GET /api/insights/<project>/run` | anyone | | `{latest, launch}` after settling |
+
+`launch` is `{session, log, max_turns, budget_usd, model}` (or null): the
+transcript ("Open the log") is `launch.log`, a stream-json file in
+`<state>/insights/`. The run itself is the store's run (3.1); the page
+reads it from `GET .../current` (`latest`), which settles first (13.3).
+Try again is a new start: a failed run kept nothing, so a retry is a new
+run in a new session.
+
+Settings (project prefs, no migration; `pm prefs set KEY VALUE`):
+`insights.auto` (true/false, default true: a sprint close starts a run),
+`insights.max_turns` (default 40), `insights.budget_usd` (default 2,
+passed as `--max-budget-usd`); the model and the on/off switch are the
+assistant's (`assistant.model`, `assistant.enabled`). `pm project show`
+prints `insights: written at each sprint close (insights.auto on); at
+most 40 turns and $2 a run` and its JSON has `insights: {auto,
+max_turns, budget_usd}`. `PM_INSIGHTS_AUTO=0` turns the sprint-close
+start off for a process (tests/__init__.py sets it for every test).
+
+What a start does, in order: settle the project's runs (13.3); take the
+launch claim; collect the reference data; **`start_run`** (the run is
+`running` from here: this row is the pending record a reader settles if
+the start dies); render the prompt; spawn `claude -p` under the wrapper
+(`pmtool/worker_wrap.py`, exit record) in the project's main checkout,
+with `PM_AGENT=1 PM_INSIGHTS=<run id>` and no other run's marker; record
+the pid in the state file and the session with `update_run`. `run.commit`
+is always the checkout's `HEAD` at the start: the commit the analyst
+reads and the check reads files at.
+
+The session: `assistant.build_argv` (the assistant's model, `--max-turns`
+from `insights.max_turns`, `--max-budget-usd` from `insights.budget_usd`,
+`--permission-mode dontAsk`, `--strict-mcp-config`, `--tools
+Bash,Read,Glob,Grep`), name `insights-<project>`, and `--allowedTools`
+only `Bash(pm -p <project> <read> *)` for the reads below plus `Read`,
+`Glob`, `Grep`. pm_gate checks every `pm` command again
+(`ANALYST_READS` and `pm insights runs|show|history|add|say|done|fail`);
+`pm insights write`, `dismiss`, `wrong`, `undo`, `act`, `pm task add`,
+`pm kb add`, `pm roadmap approve`, `pm prefs set` and every other write
+are refused (exit 2).
+
+### 13.2 States and the page's band
+
+A run is the store's (3.1, 4): `running` -> `done` | `failed`.
+
+| `latest` | The page shows |
+|---|---|
+| `state: running`, `activity: null` | the analyst is starting (it has not said anything yet) |
+| `state: running`, `activity` set | "The analyst is reading the project: {activity}. ..." |
+| `state: done` | its insights (`run`); `insights: 0` and `dropped: 0`: "The analyst found nothing worth a conclusion" |
+| `state: failed`, `reason` | "The analyst stopped before it finished: {reason}. Nothing it wrote was kept." with Open the log and Try again; the previous run's insights stay |
+
+The **activity** strings the analyst is told to say, in this order
+(`pm insights say`): `Reading the findings`, `Reading the sprint figures`,
+`Reading the knowledge base`, `Reading QA reports, 2 of 7` (its numbers
+vary), `Reading the code`, `Checking insight 2` (before each add),
+`Finishing`. They are the analyst's words, so treat them as text (at most
+200 characters); the list is `insights_run.ACTIVITIES`.
+
+### 13.3 How a run ends, and its reasons
+
+The analyst ends its run with `pm insights done` (or `fail REASON`).
+Anything else is settled by the **next reader** (`insights_run.reconcile`,
+called by `pm insights show|runs|write`, every `GET
+/api/insights/<project>/...` route, and every start), once, under the
+state file's lock: the run is failed with one of these reasons (the
+`reason` field; plain words that follow "The analyst stopped before it
+finished: "):
+
+| Case | `reason` |
+|---|---|
+| no `claude` on PATH | `the claude command wasn't found on the board server's PATH (set PM_CLAUDE_BIN)` |
+| the spawn raised | `it could not be started: {error}` |
+| started, but no process recorded 60 s later (the starting pm died) | `it was started but its process never ran (the pm that started it stopped first)` |
+| the process exited before its first event (start-up death) | `it stopped as it started, before reading anything: exit status 1: {its last stderr line}` |
+| the process crashed after starting | `it stopped with an error: exit status 3: {its last stderr line}` |
+| the turn cap | `it reached its limit of 40 turns` |
+| the cost cap (also before its first turn) | `it reached its budget of $2` |
+| it ended normally without `done` or `fail` | `the analyst stopped before it finished: it ended without pm insights done` |
+| the process vanished with no exit record (killed, a restart) | `its process ended without finishing (it may have been stopped, or the computer restarted)` |
+| `done` with every insight dropped by the check | `every insight it wrote was dropped: their figures could not be checked (3 dropped)` (`pm insights done` fails the run instead: the previous insights stay) |
+
+The texts are `insights_run.REASONS`. A failed run's insights are deleted
+(4). After the process ends, the reader also records the session's
+`cost_usd` and `turns` on the run (`update_run`).
+
+An insight refused twice is dropped for the run: sending its key a third
+time is refused without a check ("was dropped earlier in this run").
+
+### 13.4 The prompt
+
+`pmtool/templates/insights_analyst_prompt.md`: what an insight is (and is
+not), three true conclusions over five thin ones and none over padding,
+where patterns hide, the corrections and dismissed keys first, the
+previous run (say what changed; keep the key), the rights and caps, the
+activity words, the shape, the receipt types, the check's ten common
+refusals and what words are free, the refusal line and what to do on one
+(fix every problem named, send once more, a second refusal drops it),
+one complete checked example (the fixture `pm-signals-unread`), how to
+send JSON in one line, and the steps. Its reference data, in one fence
+longer than any run of backticks inside it (nothing inside can close it;
+placeholders inside it are never filled): the sprints, `pm stats` for
+every sprint and all, the findings uncapped (`pm insights --all`), the
+knowledge base (every entry, attempt and outcome with times, and whether
+each outcome was written in the same minute as its attempt), the QA
+reports at the run's commit, `insights_reactions.memory_text()` (the
+corrections page and dismissed keys) and the previous run's insights.
+`insights_run.reference_data()` also gives the run's `sources`.
+
+### 13.5 `pm sprint close`
+
+After the close (and its QA plan and update), when `insights.auto` is on,
+the assistant is on and the caller is you or the PM: a `close` run
+starts, and the output says `  insights: the analyst is writing insights
+about the project (run #N); they replace the Insights page's when it
+finishes (pm insights show)`. A start that fails is a warning line, never
+a failed close: `warning: insights were not started: {why} (pm insights
+write starts them)` (a 409, a refusal), or `warning: insights were not
+written: the analyst stopped before it finished: {reason} (pm insights
+write tries again)` (it failed at once). JSON: `retro.insights` is
+`{run}`, `{error}` or `{off}`.
