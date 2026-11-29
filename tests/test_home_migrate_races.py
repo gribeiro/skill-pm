@@ -240,6 +240,17 @@ class MigrateAfterMigrateTest(RaceCase):
                 self.assertEqual(tasks(self.old_db), {"t1", "t2"}, said)
 
 
+class VanishedFileTest(unittest.TestCase):
+    def test_a_file_gone_between_check_and_size_counts_zero(self):
+        """A migration racing another once failed with a bare "[Errno 2]":
+        a size read after an exists check, of a file the other process
+        removed in between (SQLite drops pm.db-wal and -shm on close)."""
+        with mock.patch("os.path.getsize", side_effect=FileNotFoundError(
+                2, "No such file or directory")):
+            self.assertEqual(hm._size(__file__), 0)
+            self.assertEqual(hm._getsize(__file__), 0)
+
+
 class RollbackRaceTest(RaceCase):
     def test_rollback_decided_before_a_resume_finished_refuses(self):
         """A rollback that read the killed migration's journal before a
