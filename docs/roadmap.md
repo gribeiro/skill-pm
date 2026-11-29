@@ -689,13 +689,20 @@ terminal): the PM knows. A goal waits on the PM (`pm_waiting.since`):
 
 A move changes nothing.
 
-**On the board.** The Roadmap view's "Waiting for the PM to plan" group
-shows the request wait lines (`static/request-wait.js`, the same wording
-as a request waiting on the PM, refreshed every 30 s from `GET
-/api/projects/<project>/pm-check`) for the goal that has waited longest:
-"Waiting for the PM for 4 min", "The PM last checked 2 min ago" or "No PM
-session has checked since you sent this", and whether a PM session runs.
-An acknowledged goal says "The PM has seen it: <note>" instead.
+**On the board.** Each goal in the Roadmap view's "Waiting for the PM to
+plan" group says whether the PM has seen it: "Seen by the PM: <note>"
+(acknowledged or planned), "Seen by the PM, not planned yet" (its
+acknowledgement went stale and the PM is woken again) or "Not seen by the
+PM yet", with when (seen 12 min ago, approved 40 min ago). Under the
+group's title, the request wait lines (`static/request-wait.js`, in the
+goals' own words, refreshed every 30 s from `GET
+/api/projects/<project>/pm-check`) say how long the oldest unseen goal has
+waited ("Waiting for the PM for 40 min"), when the PM last checked ("The
+PM last checked 2 min ago" or "No PM session has checked since you
+approved these goals") and whether a PM session runs; with none, one
+alert says it ("No PM session is running, so nobody will see these goals
+until you start one: run /pm in your agent in this project") and the
+unseen goals' marks take its colour.
 
 **The PM's steps** (the /pm skill's *Roadmap goals to plan* and *Requests
 while you work*): woken with a goal in `needs_pm.roadmap_to_plan`, run
