@@ -77,7 +77,7 @@ def _requests(pg):
 def _gallery(pg):
     pg.open("/settings/board")
     pg.wait(ta.SETTINGS_READY, 10)
-    pg.js("(() => { const g = document.querySelector('.theme-gallery, [class*=theme-gallery]'); if (g) g.scrollIntoView({block: 'start'}); return 1; })()")
+    pg.js("(() => { const g = document.querySelector('.tg-field'); if (g) g.scrollIntoView({block: 'start'}); return 1; })()")
     time.sleep(0.6)
 
 

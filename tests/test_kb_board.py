@@ -537,10 +537,22 @@ class TestKBPageInChrome(unittest.TestCase):
                     scheme(b, sch)
                     open_kb(b)
                     self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
+                    # Titles read as text (design pass 2): the --fg colour, not the accent.
+                    b.wait("document.querySelector('.kb-row-title') !== null")
+                    self.assertTrue(b.js(
+                        "(() => { const p = document.createElement('span'); p.style.color = 'var(--fg)';"
+                        " document.querySelector('.kb').append(p); const fg = getComputedStyle(p).color; p.remove();"
+                        " return [...document.querySelectorAll('.kb-row-title')]"
+                        ".every(a => getComputedStyle(a).color === fg); })()"))
                     b.shot("kb-list-%d-%s" % (w, sch))
                     open_kb(b, "entry=merge-lock-timeout")
                     b.wait("document.querySelectorAll('.kb-attempt').length === 3")
                     self.assertLessEqual(b.js("document.documentElement.scrollWidth - innerWidth"), 0)
+                    # Kind, slug, tags and who added it: one meta line, no dots.
+                    facts = b.js("document.querySelector('.kb-meta .kb-facts').textContent")
+                    self.assertIn("merge-lock-timeout", facts)
+                    self.assertIn("Added by ", facts)
+                    self.assertNotIn(" · ", b.js("document.querySelector('.kb-meta').textContent"))
                     side = b.js("(() => { const f = document.querySelectorAll('#kb-attempt-1 .kb-pvo > .kb-field');"
                                 " return Math.abs(f[0].getBoundingClientRect().top - f[1].getBoundingClientRect().top) < 2; })()")
                     self.assertEqual(side, w >= 1024)
