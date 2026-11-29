@@ -74,12 +74,16 @@ class TestTabletHeaderStatic(unittest.TestCase):
         # From 641 px the search row is not in the disclosure: it is not counted.
         self.assertIn('var f = phone() ? filters : { q: "", pri: [], owner: [], label: "" };', js)
 
-    def test_insights_link_shows_where_the_pickers_fold(self):
+    def test_insights_link_follows_the_rule_for_view_links(self):
+        # No width rule of its own any more (insights-link-same-rule): it
+        # carries data-nav-fit (nav-room.js) and stays last in the views.
         css = re.sub(r"/\*.*?\*/", "", read("css/540-insights.css"), flags=re.S)
-        self.assertIn("@media (min-width: 1024px) and (max-width: 1599px),\n"
-                      "       (pointer: coarse) and (min-width: 1024px) and (max-width: 1699px),\n"
-                      "       (pointer: coarse) and (min-width: 768px) and (max-width: 799px) {\n"
-                      '  header.top #nav-insights:not([aria-current="page"]) { display: none; }', css)
+        # Only the phone's rules (640 px and less) name it.
+        self.assertNotIn("(max-width: 1599px)", css)
+        self.assertNotIn("(min-width: 768px) and (max-width: 799px)", css)
+        self.assertIn('link.dataset.navFit = "end";', read("insights.js"))
+        self.assertIn("nav.insertBefore(a, nav.querySelector(':scope > a[data-nav-fit=\"end\"]'));",
+                      read("plugin-pages.js"))
 
     def test_direction_states_the_rule(self):
         doc = (ROOT / "docs" / "design" / "direction.md").read_text(encoding="utf-8")
@@ -221,26 +225,34 @@ class TestTabletHeaderInChrome(unittest.TestCase):
                     self.assertEqual(self.b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
 
     def test_where_the_insights_link_shows(self):
-        # A third view where the row keeps 16 px to spare with the widest
-        # counts (css/540-insights.css): with the pickers folded (641-1023
-        # px; touch screens not 768-799) and from 1600 px (touch: 1700).
+        # From 641 to 1023 px no step is taken (nav-room.js): a view link
+        # shows where it fits, the last (Insights) giving way first, and
+        # its going moves no other link; on /insights it always shows.
         b = self.b
-        shown = "!!document.getElementById('nav-insights').offsetParent"
-        for touch, w, shows in ((False, 641, True), (False, 767, True), (False, 768, True), (False, 1023, True),
-                                (False, 1024, False), (False, 1440, False), (False, 1599, False), (False, 1600, True),
-                                (True, 641, True), (True, 767, True), (True, 768, False), (True, 799, False),
-                                (True, 800, True), (True, 1023, True), (True, 1024, False), (True, 1600, False),
-                                (True, 1700, True)):
-            with self.subTest(touch=touch, width=w):
-                self.load(w, "/", touch)
-                self.assertEqual(b.js(shown), shows)
-                if shows:
-                    self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
-        # On /insights itself it shows at every width from 641 px.
+        links = """[...document.querySelectorAll('header.top nav.views > a[data-nav-fit]')].map(a =>
+          [a.id || a.textContent.trim(), a.getClientRects().length ? Math.round(a.getBoundingClientRect().left) : null])"""
         for touch in (False, True):
-            with self.subTest(touch=touch, page="/insights"):
-                self.load(1280, "/insights", touch)
-                self.assertTrue(b.js(shown))
+            for w in (641, 700, 767, 768, 799, 800, 900, 1023):
+                with self.subTest(touch=touch, width=w):
+                    self.load(w, "/", touch)
+                    board = b.js(links)
+                    self.assertEqual(board[-1][0], "nav-insights")
+                    self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
+                    self.load(w, "/insights", touch)
+                    here = dict(b.js(links))
+                    self.assertIsNotNone(here["nav-insights"])
+                    self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
+                    # /insights hides the Board's Needs you: every link the
+                    # Board shows is here too, in the same place.
+                    for k, left in board:
+                        if left is not None:
+                            self.assertIsNotNone(here[k], (k, here, board))
+                            self.assertLessEqual(abs(here[k] - left), 3, (k, here, board))
+        # Where the row has room, it shows on the Board too.
+        for touch in (False, True):
+            with self.subTest(touch=touch, width=1023):
+                self.load(1023, "/", touch)
+                self.assertTrue(b.js("!!document.getElementById('nav-insights').offsetParent"))
 
 
 if __name__ == "__main__":

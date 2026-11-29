@@ -9,8 +9,9 @@
 //     opens, into an emptied box under an h2 of `title`. A "Go to <title>"
 //     command-menu entry leads to it;
 //   - board.navLink({title, href}): a link in the header's views (after
-//     Board, Squads and Insights) that follows the header's rule for view
-//     links (nav-room.js; docs/design/direction.md, Header): from 1024 px
+//     Board, Roadmap and Squads, before Insights) that follows the
+//     header's rule for view links (nav-room.js; docs/design/direction.md,
+//     Header): from 1024 px
 //     it shows on every view in the same place, the row's later items
 //     giving way for it; only if they can't is it hidden, and "Go to
 //     <title>" in the command menu is the way there. On a phone (640 px
@@ -143,8 +144,9 @@ export function addNavLink(plugin, spec) {
   a.dataset.plugin = plugin;
   a.dataset.navFit = "";
   a.setAttribute("aria-current", "false");
+  // Before a built-in link kept last (data-nav-fit="end": Insights).
   var nav = document.querySelector("header.top nav.views");
-  if (nav) nav.append(a);
+  if (nav) nav.insertBefore(a, nav.querySelector(':scope > a[data-nav-fit="end"]'));
   // The phone's Filters row (before Settings, as Insights's).
   var row = el("a", "plugin-nav-row");
   row.href = href;

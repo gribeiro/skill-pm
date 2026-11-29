@@ -1,9 +1,11 @@
 """Header and shortcuts-help leftovers (header-and-shortcut-help-leftovers):
 
-1. A plugin's header link (board.navLink; the built-in Knowledge one) shows
-   on every view, in the same place, from 1024 px: where the Board's row is
-   full, the row's later items give way first, step by step (nav-room.js
-   STEPS, css/800-nav-room.css), before a view link is hidden.
+1. A plugin's header link (board.navLink; the built-in Knowledge one),
+   Roadmap's and Insights's show on every view, in the same place, from
+   1024 px: where the Board's row is full, the row's later items give way
+   first, step by step (nav-room.js STEPS, css/800-nav-room.css), before a
+   view link is hidden; Insights is last in the views and gives way first
+   (insights-link-same-rule), so its going moves no other link.
 2. /squads's summary wraps onto two lines inside the row without making
    the header taller (it grew by 2 px in Simple view at 1024 px).
 3. The shortcuts help lists `/`, Shift+V, V and Ctrl/Cmd+B under "On the
@@ -33,7 +35,8 @@ STATE = """(() => { const k = document.querySelector('header.top nav.views a.plu
   const rm = document.getElementById('nav-roadmap');
   return { kb: shown(k) ? Math.round(k.getBoundingClientRect().left) : null,
            rm: shown(rm) ? Math.round(rm.getBoundingClientRect().left) : null,
-           ins: shown(ins) ? Math.round(ins.getBoundingClientRect().width) : 0,
+           ins: shown(ins) ? Math.round(ins.getBoundingClientRect().left) : null,
+           last: document.querySelector('header.top nav.views > a:last-child').id,
            h: Math.round(document.querySelector('header.top .bar').getBoundingClientRect().height),
            room: bar.getAttribute('data-room') || '' }; })()"""
 VISIBLE = "(n => !!n && n.getClientRects().length > 0)(document.querySelector(%r))"
@@ -52,6 +55,10 @@ class TestStatic(unittest.TestCase):
         self.assertIn('a.dataset.navFit = "";', pages)
         self.assertIn('import { fitNav, fitNavSoon } from "/nav-room.js";', pages)
         self.assertNotIn("function fits(", pages)
+        # Insights follows the same rule, kept last in the views.
+        self.assertIn('link.dataset.navFit = "end";', read("insights.js"))
+        self.assertIn("""nav.insertBefore(a, nav.querySelector(':scope > a[data-nav-fit="end"]'));""", pages)
+        self.assertNotIn("(max-width: 1599px)", read("css/540-insights.css"))  # its old width rule
 
     def test_every_step_has_its_rule(self):
         css = read("css/800-nav-room.css")
@@ -122,6 +129,10 @@ class _Sweep(unittest.TestCase):
                         board = self.state(big)
                         self.assertIsNotNone(board["kb"], "Knowledge on the Board")
                         self.assertIsNotNone(board["rm"], "Roadmap on the Board")
+                        self.assertEqual(board["last"], "nav-insights")
+                        if board["ins"] is None:
+                            # It gives way only once every step is taken.
+                            self.assertIn("pickers", board["room"].split(), board)
                         self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
                         if w == 1024 and big and not simple:
                             b.shot("nav-room-board-%s-1024-big" % ("touch" if touch else "mouse"))
@@ -134,14 +145,17 @@ class _Sweep(unittest.TestCase):
                             else:
                                 b.open(path)
                             got = self.state(big)
-                            # The same place on every view; on /insights the Insights
-                            # link shows before it where it shows nowhere else.
-                            shift = got["ins"] + 2 if got["ins"] and not board["ins"] else 0
+                            # The same place on every view, Insights included where
+                            # the Board shows it; on /insights it always shows.
                             self.assertIsNotNone(got["kb"], path)
+                            if board["ins"] is not None or path == "/insights":
+                                self.assertIsNotNone(got["ins"], path)
+                            if board["ins"] is not None:
+                                self.assertLessEqual(abs(got["ins"] - board["ins"]), 3, (path, got, board))
                             # Roadmap is right after Board: nothing before it moves.
                             self.assertIsNotNone(got["rm"], path)
                             self.assertLessEqual(abs(got["rm"] - board["rm"]), 2, (path, got, board))
-                            self.assertLessEqual(abs(got["kb"] - shift - board["kb"]), 3, (path, got, board))
+                            self.assertLessEqual(abs(got["kb"] - board["kb"]), 3, (path, got, board))
                             self.assertEqual(got["h"], board["h"], path)  # the header's height
                             self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False}, path)
         self.simple(False)
@@ -168,9 +182,12 @@ class TestNavLinkEveryViewMouse(_Sweep):
                 room = self.state(True)["room"].split()
                 self.assertEqual(room, steps[:len(room)])
                 taken[w] = len(room)
+        # No step at 1920; the most at 1024. (Not strictly more on every
+        # narrower row: below 1440 px the words are gone anyway, so 1280
+        # can need fewer steps than 1440.)
         self.assertEqual(taken[1920], 0)
-        self.assertEqual([taken[w] for w in (1920, 1600, 1440, 1280, 1024)],
-                         sorted(taken[w] for w in (1920, 1600, 1440, 1280, 1024)))
+        self.assertEqual(taken[1024], max(taken.values()))
+        self.assertLessEqual(taken[1600], taken[1280])
         # Off the Board there is room: nothing gives way.
         b.size(1024, 900)
         for path in ("/squads", "/settings", "/kb"):

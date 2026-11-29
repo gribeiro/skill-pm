@@ -178,8 +178,8 @@ class TestKnowledgeLinkInChrome(unittest.TestCase):
                         seen.append(on_board)
                         for sel, path in (("#nav-squads", "/squads"), ("#nav-insights", "/insights"),
                                           ("a.plugin-nav", "/kb"), ("#nav-board", "/"), ("#nav-squads", "/squads")):
-                            # Insights is in the header only from 1600 px (1920 on touch);
-                            # below it is a Filters row: open it by its address.
+                            # A link that gave way (Insights on the Board at 1024 px)
+                            # is opened by its address.
                             if b.js("(n => !!n && n.getClientRects().length > 0)(document.querySelector(%r))" % sel):
                                 self.go(sel)
                             else:

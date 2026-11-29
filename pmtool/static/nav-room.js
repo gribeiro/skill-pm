@@ -26,7 +26,9 @@
 // the fold is the header's overflow and no step is taken; on a phone the
 // links are rows of the Filters disclosure (css/640-plugin-nav-phone.css).
 // The current page's link is tried first, then the others in their order
-// in the views. Measured after every render, resize and header change;
+// in the views, so the last link gives way first and its going moves no
+// other link: Insights (kept last, data-nav-fit="end", insights.js), then
+// the plugins' links from the last, then Roadmap. Measured after every render, resize and header change;
 // the steps are taken and measured within one task, so nothing flickers.
 import { feature } from "/core.js";
 import { PHONE_QUERY } from "/phone.js";

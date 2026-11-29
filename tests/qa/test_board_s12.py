@@ -499,9 +499,12 @@ class Insights(S12Case):
 # ====================================================================== insights-milestones-leftovers (1)
 
 class InsightsLink(S12Case):
-    """Where the header shows the Insights link (direction.md: 641-1023 px,
-    touch not 768-799, and from 1600 px / 1700 on touch), and that the row
-    stays one row there; the other ways in everywhere else."""
+    """Where the header shows the Insights link (direction.md, "View links
+    first"; insights-link-same-rule): last in the views, under the rule
+    for view links: where it shows it is in the same place on every view,
+    where it gives way (the Board at 1024 px with the widest counts) no
+    other link moves and every step was taken; on /insights it always
+    shows; the row stays one row everywhere."""
 
     seed_fn = staticmethod(qa.seed_s11)
 
@@ -510,17 +513,31 @@ class InsightsLink(S12Case):
         with contextlib.closing(b.conn()) as c:
             qa.add_counts(c, waiting=100, triage=100, requests=100)
 
+    LINKS = """[...document.querySelectorAll('header.top nav.views > a')].map(a =>
+      [a.id || a.textContent.trim(), a.getClientRects().length ? Math.round(a.getBoundingClientRect().left) : null])"""
+
     def test_where_the_link_shows(self):
-        cases = [(False, 641, True), (False, 767, True), (False, 768, True), (False, 1023, True),
-                 (False, 1024, False), (False, 1440, False), (False, 1599, False), (False, 1600, True),
-                 (True, 641, True), (True, 768, False), (True, 799, False), (True, 800, True),
-                 (True, 1023, True), (True, 1600, False), (True, 1700, True)]
-        for touch, w, shows in cases:
-            for th in ("light", "dark"):
-                with self.subTest(touch=touch, width=w, theme=th):
-                    b = self.fresh(width=w, theme=th, touch=touch)
-                    self.assertEqual(b.visible("#nav-insights"), shows)
-                    self.header_ok("Insights link %d touch=%s" % (w, touch))
+        for touch in (False, True):
+            for w in (1024, 1280, 1440, 1600, 1920):
+                for th in ("light", "dark"):
+                    with self.subTest(touch=touch, width=w, theme=th):
+                        b = self.fresh(width=w, theme=th, touch=touch)
+                        board = dict(b.js(self.LINKS))
+                        self.assertEqual(b.js(self.LINKS)[-1][0], "nav-insights")  # last in the views
+                        self.header_ok("Insights link %d touch=%s" % (w, touch))
+                        if board["nav-insights"] is None:
+                            # It gave way only once every step was taken.
+                            self.assertIn("pickers", b.js("document.querySelector('header.top .bar').dataset.room || ''"))
+                        if w >= 1280:
+                            self.assertIsNotNone(board["nav-insights"], "room for it from 1280 px")
+                        b = self.fresh("/insights", width=w, theme=th, touch=touch)
+                        got = dict(b.js(self.LINKS))
+                        self.assertIsNotNone(got["nav-insights"])
+                        self.header_ok("on /insights %d touch=%s" % (w, touch))
+                        # Every link the Board shows is in the same place here.
+                        for k, left in board.items():
+                            if left is not None:
+                                self.assertLessEqual(abs(got[k] - left), 3, (k, got, board))
         # on a phone it is a row of the Filters disclosure
         b = self.fresh(width=390)
         b.click("#filters-toggle")
