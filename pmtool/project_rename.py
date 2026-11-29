@@ -79,6 +79,8 @@ TABLES = {
     "kb_links": {"entry_id": KEEP},
     "kb_history": {"entry_id": KEEP},
     "squads": {"project": PROJECT},
+    "squad_messages": {"project": PROJECT, "squad_id": KEEP},
+    "squad_reads": {"squad_id": KEEP, "last_read": KEEP},
     "host_sessions": {"project": PROJECT, "session_id": KEEP},
     "pm_roles": {"project": PROJECT, "session_id": KEEP},
     "comments": {"task_id": TASK},

@@ -13,8 +13,9 @@ import sys
 from pmtool import cli, roadmap as rm, roadmap_run, text_mask
 
 
-def fmt_run(r):
-    """One line about the run, for ``pm roadmap show`` and ``propose``."""
+def fmt_run(r, questions=None):
+    """One line about the run, for ``pm roadmap show`` and ``propose``
+    (``questions``: the roadmap's pending round, if any)."""
     if r["state"] == "running":
         line = "Product owner: running since %s (%s)" % (
             r["started"], (r["activity"] or "working").rstrip("…"))
@@ -24,6 +25,11 @@ def fmt_run(r):
     if r["state"] == "failed":
         return ("Product owner: failed: %s (pm roadmap propose retries it)"
                 % r["error"])
+    if r["runs"] and questions:
+        return ("Product owner: asked round %d of questions at %s; answer "
+                "them (pm roadmap answer, or the board), then pm roadmap "
+                "propose sends your answers" % (questions["round"],
+                                                r["ended"]))
     if r["runs"]:
         return "Product owner: done at %s (pm roadmap propose MESSAGE " \
                "answers it)" % r["ended"]
@@ -46,7 +52,15 @@ def cmd_propose(ctx, args):
         text_mask.cli_warn(writer, body)
     if args.wait:
         r = roadmap_run.wait(ctx.conn, ctx.project, args.wait, hint=ctx.repo)
-    return {"run": r, "roadmap": rm.view(ctx.conn, ctx.project)}, fmt_run(r)
+    v = rm.view(ctx.conn, ctx.project)
+    text = fmt_run(r, v["questions"])
+    if args.wait and r["state"] != "running" and r.get("started"):
+        # What it wrote in this run, so a terminal user needn't run show.
+        from pmtool import roadmap_cli
+        for m in v["messages"]:
+            if m["author"] == rm.OWNER and m["created"] >= r["started"]:
+                text += "\n" + "\n".join(roadmap_cli.fmt_message(m))
+    return {"run": r, "roadmap": v}, text
 
 
 def add_to(rsub):

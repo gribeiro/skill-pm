@@ -50,6 +50,7 @@ PM_ONLY = {
                                        "move", "rule_write"),
     # Approved roadmap goals become sprints: the PM's (docs/roadmap.md).
     "pmtool.roadmap_cli.cmd_planned": (PM, "pm roadmap planned", None),
+    "pmtool.roadmap_cli.cmd_ack": (PM, "pm roadmap ack", None),
 }
 
 # The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only

@@ -282,7 +282,16 @@ class TestGoKeysInChrome(unittest.TestCase):
     def test_g_shows_the_hint_and_t_always_opens_triage(self):
         b = self.b
         b.key("g")
-        self.assertEqual(self.hint(), "G… I Inbox · S Settings · T Triage")
+        # Every page's letter, sorted by name; features add letters (N
+        # Insights, K Knowledge base, R Roadmap...), so check the ones this
+        # test is about and the order, not the whole list.
+        h = self.hint()
+        self.assertTrue(h.startswith("G… "), h)
+        entries = h[len("G… "):].split(" · ")
+        for want in ("I Inbox", "S Settings", "T Triage"):
+            self.assertIn(want, entries)
+        names = [e.split(" ", 1)[1] for e in entries]
+        self.assertEqual(names, sorted(names, key=str.lower))
         b.shot("go-hint")
         b.key("t")
         b.wait("location.pathname === '/triage'")

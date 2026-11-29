@@ -25,7 +25,8 @@ Who may do what comes from who the caller is (:func:`caller`, like
 (the user: no agent marker, or the board) may do everything but say as
 the owner or ask; ``owner`` (the product owner run, :data:`ENV`) may
 say, ask, add items and update proposed ones; ``pm`` (the PM session)
-may only mark approved items planned. Every other agent reads only.
+may only acknowledge approved items (:func:`ack`) and mark them planned.
+Every other agent reads only.
 
 Text is masked like task text (:mod:`pmtool.text_mask`): an agent's
 always, the user's stored as typed (the CLI warns, the board checks
@@ -36,6 +37,7 @@ only.
 
 import json
 import os
+from datetime import timedelta
 
 from pmtool import db, hosts, text_mask
 from pmtool.storage import (MAX_BODY, check_id, clean_body, clean_name,
@@ -48,13 +50,14 @@ AUTHORS = (YOU, OWNER)         # who writes messages and proposes items
 STATES = ("proposed", "approved", "planned", "removed")
 KINDS = ("text", "questions", "answers")
 ACTIONS = ("add", "update", "move", "remove", "restore", "approve",
-           "unapprove", "planned", "unplan")
+           "unapprove", "planned", "unplan", "ack")
 # ``pm task add --roadmap ID`` records ``source: "roadmap:<id>"`` in the
 # task's task_add event (as ``--request N`` records ``request:<id>``):
 # the task's link back to its goal, with no new column.
 SOURCE = "roadmap:"
 
 TITLE_MAX, GOAL_MAX, RATIONALE_MAX = 120, 2000, 2000
+NOTE_MAX = 500                 # the PM's note on an acknowledgement
 MAX_ITEMS = 50                 # items not removed, per project
 
 # action -> who may do it (``caller()["as"]``); docs/roadmap.md has the
@@ -73,6 +76,7 @@ ALLOWED = {
     "approve": (YOU,),
     "unapprove": (YOU,),
     "planned": (PM, YOU),
+    "ack": (PM,),
 }
 COMMANDS = {"vision": "pm roadmap vision", "say": "pm roadmap say",
             "ask": "pm roadmap ask", "answer": "pm roadmap answer",
@@ -82,7 +86,7 @@ COMMANDS = {"vision": "pm roadmap vision", "say": "pm roadmap say",
             "restore": "pm roadmap item restore",
             "approve": "pm roadmap approve",
             "unapprove": "pm roadmap unapprove",
-            "planned": "pm roadmap planned"}
+            "planned": "pm roadmap planned", "ack": "pm roadmap ack"}
 _WHO = {YOU: "you", OWNER: "the product owner run", PM: "the PM"}
 _USER_DOES = ("the user does this on the board's Roadmap view, or with %s "
               "in a terminal")
@@ -97,6 +101,8 @@ _HINT = {
     "ask": "only the product owner run asks the user questions",
     "planned": "the PM marks an approved goal planned once it filed the "
                "sprint and its tasks",
+    "ack": "the PM acknowledges an approved goal it will plan, so it stops "
+           "waking for it",
 }
 
 
@@ -234,7 +240,64 @@ def linked_tasks(conn, project, iid=None):
     return out
 
 
-def _item(conn, row, tasks=None):
+# An acknowledged goal still not planned this long after the PM's
+# acknowledgement waits on the PM again (docs/roadmap.md, section 14), so an
+# acknowledgement can't hide a goal for long.
+ACK_FRESH_MINUTES = 120
+
+
+def pm_acks(conn, project, iid=None):
+    """``{item id: {"ack": {at, note} or None, "since": ts}}`` from the
+    ``roadmap_item`` events, oldest first (docs/roadmap.md, section 14; no
+    column). ``ack`` and ``planned`` acknowledge (``planned`` drops an
+    earlier note), and so does an ``unplan`` by the PM (it deleted the
+    sprint itself). ``approve``, ``update`` (the user changed the goal) and
+    an ``unplan`` by the user (it deleted the sprint on the board) take
+    the acknowledgement back; ``since`` is when that happened."""
+    q = ("SELECT ts, data FROM events WHERE project = ? AND kind ="
+         " 'roadmap_item' AND json_extract(data, '$.action') IN ('ack',"
+         " 'planned', 'approve', 'update', 'unplan')")
+    args = [project]
+    if iid is not None:
+        q += " AND json_extract(data, '$.item') = ?"
+        args.append(int(iid))
+    out = {}
+    for ts, raw in conn.execute(q + " ORDER BY id", args):
+        try:
+            d = json.loads(raw)
+            n = int(d["item"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        a = d.get("action")
+        cur = out.setdefault(n, {"ack": None, "since": ts})
+        if a == "ack":
+            cur["ack"] = {"at": ts, "note": d.get("note") or ""}
+        elif a == "planned" or (a == "unplan" and d.get("by") == PM):
+            cur["ack"] = {"at": ts, "note": ""}  # an earlier note is done
+        else:
+            cur["ack"], cur["since"] = None, ts
+    return out
+
+
+def waiting_since(mark, approved_at, now=None):
+    """When an approved goal started waiting on the PM (``mark``: its
+    :func:`pm_acks` entry), or None while a fresh acknowledgement holds:
+    with no acknowledgement, since it was approved (or changed); with one
+    older than :data:`ACK_FRESH_MINUTES`, since it went stale."""
+    ack = (mark or {}).get("ack")
+    if ack is None:
+        return (mark or {}).get("since") or approved_at
+    at = db._parse_now_ts(ack["at"])
+    if at is None:
+        return None
+    stale = at + timedelta(minutes=ACK_FRESH_MINUTES)
+    now = db._parse_now_ts(now or db.now())
+    if now is None or now < stale:
+        return None
+    return stale.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _item(conn, row, tasks=None, acks=None):
     d = dict(row)
     d.pop("project", None)
     if d["state"] == "removed" or not d["position"]:
@@ -247,9 +310,18 @@ def _item(conn, row, tasks=None):
         tasks = linked_tasks(conn, row["project"], row["id"])
     d["tasks"] = list(tasks.get(row["id"], ()))
     d["task_count"] = len(d["tasks"])
+    d["pm_ack"] = d["pm_waiting"] = None
+    if d["state"] == "approved":
+        if acks is None:
+            acks = pm_acks(conn, row["project"], row["id"])
+        mark = acks.get(row["id"])
+        d["pm_ack"] = (mark or {}).get("ack")
+        since = waiting_since(mark, d["approved_at"])
+        d["pm_waiting"] = {"since": since} if since else None
     keys = ("id", "position", "title", "goal", "rationale", "proposed_by",
             "edited_by", "state", "sprint", "sprint_status", "tasks",
-            "task_count", "approved_at", "planned_at", "created", "updated")
+            "task_count", "pm_ack", "pm_waiting", "approved_at",
+            "planned_at", "created", "updated")
     return {k: d[k] for k in keys}
 
 
@@ -261,7 +333,9 @@ def list_items(conn, project, states=None):
         " state = 'removed', CASE WHEN state = 'removed' THEN 0 ELSE"
         " position END, id", (project,)).fetchall()
     linked = linked_tasks(conn, project) if rows else {}
-    out = [_item(conn, r, linked) for r in rows]
+    acks = pm_acks(conn, project) if any(
+        r["state"] == "approved" for r in rows) else {}
+    out = [_item(conn, r, linked, acks) for r in rows]
     if states is not None:
         out = [i for i in out if i["state"] in states]
     return out
@@ -728,6 +802,43 @@ def mark_planned(conn, project, iid, sprint, by=PM):
     return _set_state(conn, project, item, "planned", "planned", by,
                       {"sprint": s["name"]}, sprint=s["name"],
                       planned_at=db.now())
+
+
+@db.atomic
+def ack(conn, project, ids, note="", by=PM):
+    """The PM saw approved goals and will plan them (docs/roadmap.md,
+    section 14): one ``roadmap_item`` ``ack`` event per goal (``note``,
+    masked: what it will do and when), so ``needs_pm`` and ``pm request
+    wait`` stop counting them; they stay in ``roadmap_to_plan`` until
+    planned. All or none: a proposed or removed goal refuses the lot.
+    Planned goals, and goals whose acknowledgement still holds when no new
+    note is given, are left alone and log nothing. Returns the items."""
+    _by(by, "ack")
+    items = _many(conn, project, ids)
+    for it in items:
+        if it["state"] == "proposed":
+            raise ValueError(
+                "roadmap item #%d is proposed, not approved: only goals the "
+                "user approved are acknowledged and planned" % it["id"])
+        if it["state"] == "removed":
+            raise ValueError("roadmap item #%d was removed by the user: "
+                             "nothing is planned for it" % it["id"])
+    note = text_mask.prepare(conn, text_mask.AGENT, clean_body(
+        "note", note or "", NOTE_MAX, allow_empty=True))
+    note = " ".join(note.split())
+    out, ts = [], None
+    for it in items:
+        if it["state"] != "approved" or (not it["pm_waiting"]
+                                         and not note):
+            out.append(it)
+            continue
+        if ts is None:
+            ts = db.now()
+            _ensure(conn, project, ts)
+        extra = {"note": note} if note else None
+        _log_item(conn, project, "ack", it, by, extra)
+        out.append(get_item(conn, project, it["id"]))
+    return out
 
 
 @db.atomic

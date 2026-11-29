@@ -647,6 +647,34 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_roadmap_items_project
         ON roadmap_items(project, state, position);
     """,
+    # v17: a squad's message thread (squad-msg-store;
+    # docs/squad-messages.md). squad_messages is one stream per squad
+    # between you, the PM and the squad's lead; squad_reads holds how far
+    # each reader has read it. Both go with their squad (ON DELETE
+    # CASCADE). Additive only and idempotent: two new tables, no existing
+    # table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS squad_messages (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        squad_id INTEGER NOT NULL REFERENCES squads(id) ON DELETE CASCADE,
+        author TEXT NOT NULL CHECK (author IN ('you','pm','lead')),
+        kind TEXT NOT NULL CHECK (kind IN ('text','question','answer')),
+        body TEXT NOT NULL,
+        created TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_squad_messages_squad
+        ON squad_messages(squad_id, id);
+    CREATE INDEX IF NOT EXISTS idx_squad_messages_project
+        ON squad_messages(project, id);
+    CREATE TABLE IF NOT EXISTS squad_reads (
+        squad_id INTEGER NOT NULL REFERENCES squads(id) ON DELETE CASCADE,
+        reader TEXT NOT NULL CHECK (reader IN ('you','pm','lead')),
+        last_read INTEGER NOT NULL DEFAULT 0,
+        updated TEXT NOT NULL,
+        PRIMARY KEY (squad_id, reader)
+    );
+    """,
 ]
 
 
