@@ -989,6 +989,11 @@ def _rollback(old, dest, out):
             new_lock.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             new_lock.close()
         aside = os.path.join(r.dest, home.ROLLED_BACK_PREFIX + _stamp())
+        n = 1
+        while os.path.lexists(aside):  # two rollbacks in the same second
+            n += 1
+            aside = os.path.join(r.dest, "%s%s-%d" % (
+                home.ROLLED_BACK_PREFIX, _stamp(), n))
         moved = []
         names = list(r.journal.get("created") or []) + list(DB_FILES) + [
             PARTIAL, PARTIAL + "-wal", PARTIAL + "-shm",
@@ -1085,6 +1090,17 @@ def history(start):
     return list(reversed(out))
 
 
+def _frozen_if_allowed(dbf):
+    """:func:`frozen`, but only from code allowed to open that database
+    (pmtool.install_guard): opening it, even read-only, can write its WAL
+    files, and a checkout's ``pm home status`` must leave a real home as it
+    is. None when not allowed (unknown)."""
+    from pmtool import install_guard
+    if install_guard.problem(dbf):
+        return None
+    return frozen(dbf)
+
+
 def _homes_seen(env, res, hist):
     """``[{path, db, db_bytes, frozen, pointer}]`` for each of the three
     homes that exists."""
@@ -1097,7 +1113,7 @@ def _homes_seen(env, res, hist):
         out.append({"path": h, "db": os.path.exists(dbf),
                     "db_bytes": os.path.getsize(dbf)
                     if os.path.exists(dbf) else 0,
-                    "frozen": frozen(dbf),
+                    "frozen": _frozen_if_allowed(dbf),
                     "pointer": ({"state": p.get("state"), "to": p.get("to")}
                                 if p else None),
                     "in_use": os.path.abspath(h) == os.path.abspath(
@@ -1141,7 +1157,7 @@ def status(env=None):
     seen = _homes_seen(env, res, hist)
     if state not in ("override", "migrating"):
         for h in seen:
-            if h["in_use"] or not h["db"] or h["frozen"] \
+            if h["in_use"] or not h["db"] or h["frozen"] is not False \
                     or os.path.abspath(h["path"]) in in_history \
                     or (h["pointer"] or {}).get("state") == "done":
                 continue

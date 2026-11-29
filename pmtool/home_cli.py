@@ -230,9 +230,10 @@ def cmd_migrate(ctx, args):
                           " and ".join(env), "is" if len(env) == 1 else
                           "are", " and ".join(env)))
     old, dest, s = _endpoints(args)
-    if not args.dry_run:  # it writes both homes: the installed app only
-        from pmtool import install_guard
-        install_guard.check(os.path.join(old, home.DB_NAME))
+    # It reads (the dry run) or writes both homes: the installed app only.
+    from pmtool import install_guard
+    install_guard.check(os.path.join(old, home.DB_NAME))
+    install_guard.check(os.path.join(dest, home.DB_NAME))
     if args.rollback:
         if args.dry_run:
             return ({"rollback": True, "from": old, "to": dest},

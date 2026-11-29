@@ -51,11 +51,13 @@ def _version(path):
 
 
 class FakeHome(unittest.TestCase):
+    HOME_PARTS = (".skillpm",)
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="pm-guard-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.user = os.path.join(self.tmp, "user")
-        self.home = os.path.join(self.user, ".skillpm")
+        self.home = os.path.join(self.user, *self.HOME_PARTS)
         os.makedirs(self.home)
         self.app = os.path.join(self.home, "app")
         os.symlink(ROOT, self.app)
@@ -173,6 +175,30 @@ class CheckoutRefusedTest(FakeHome):
         os.symlink(os.path.join(self.tmp, "gone"), self.app)
         r = self.run_py(CONNECT, code=self.copy)
         self.assertIn("holds no pmtool (run ./install.sh", r.stderr)
+
+
+class CheckoutRefusedServicePMTest(FakeHome):
+    """An install from before the rename: data and the only app link in
+    ``~/.servicepm`` (tests/test_home_skillpm.py and
+    tests/test_real_home_guard.py have the chain)."""
+
+    HOME_PARTS = (".servicepm",)
+
+    def test_installed_works_and_a_copy_is_refused(self):
+        self.make_db(0)
+        r = self.run_py(CONNECT)
+        self.assertEqual((r.returncode, r.stdout.strip()),
+                         (0, str(len(db.MIGRATIONS))), r.stderr)
+        mtime = os.stat(self.db).st_mtime_ns
+        r = self.run_py(CONNECT, code=self.copy)
+        self.assertIn("refusing to open your real pm database", r.stderr)
+        self.assertIn("~/.servicepm/pm.db", r.stderr)  # the home found
+        self.assertEqual(os.stat(self.db).st_mtime_ns, mtime)
+        # A fresh ~/.skillpm is guarded by the same (old) link.
+        r = self.run_py(CONNECT, code=self.copy, PM_HOME=os.path.join(
+            self.user, ".skillpm"))
+        self.assertIn("refusing to open your real pm database", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.user, ".skillpm")))
 
 
 class OverrideTest(FakeHome):

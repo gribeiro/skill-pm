@@ -3,7 +3,7 @@
   {"fingerprint": [6801, 474457430], "module": "pmtool.comment_cli", "tops": [["comment", "a task's comment thread"]], "touches": ["comment", "task"]},
   {"fingerprint": [10921, 2761912317], "module": "pmtool.doctor_cli", "tops": [["doctor", "checks of the task store"]], "touches": ["doctor"]},
   {"fingerprint": [12908, 2427817606], "module": "pmtool.gc", "tops": [["gc", "remove worktrees whose branches are merged or gone"]], "touches": ["gc"]},
-  {"fingerprint": [13594, 1388471321], "module": "pmtool.home_cli", "tops": [["home", "where pm keeps its data, and moving it from an older home to ~/.skillpm"]], "touches": ["home"]},
+  {"fingerprint": [13646, 1780028204], "module": "pmtool.home_cli", "tops": [["home", "where pm keeps its data, and moving it from an older home to ~/.skillpm"]], "touches": ["home"]},
   {"fingerprint": [10173, 1572598276], "module": "pmtool.hosts_cli", "tops": [["pm", "the PM role: which host session is the PM"], ["host", "connected host sessions"]], "touches": ["host", "pm"]},
   {"fingerprint": [7288, 1384844304], "module": "pmtool.inbox_cli", "tops": [["inbox", "what happened that matters to you (the board's Inbox)"]], "touches": ["inbox"]},
   {"fingerprint": [1613, 710483253], "module": "pmtool.insights_cli", "tops": [["insights", "what keeps going wrong, where the work gets stuck and what it cost, as findings to act on"]], "touches": ["insights"]},
