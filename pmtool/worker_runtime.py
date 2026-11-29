@@ -675,6 +675,10 @@ def cmd_logs(ctx, args):
     lines = transcript_mask.mask_lines(
         _redact(ctx.conn, st.get("model"), lines),
         transcript_mask.model_keys(ctx.conn))[-args.lines:]
+    from pmtool import ref_fence  # the worker's words: fenced for an agent
     return ({"slug": slug, "run": st.get("run"), "transcript": log,
              "raw": bool(args.raw), "lines": lines},
-            "\n".join(lines) or "(transcript is empty)")
+            ref_fence.block("Worker %s's transcript, last %d line(s)"
+                            % (slug, len(lines)), "\n".join(lines),
+                            "what the worker and its tools wrote")
+            if lines else "(transcript is empty)")

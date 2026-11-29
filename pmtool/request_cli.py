@@ -22,7 +22,7 @@ import json
 import sys
 
 from pmtool import assistant, cli, db, request_waiting, requests_store as rs
-from pmtool import request_goal, request_wait, text_mask
+from pmtool import ref_fence, request_goal, request_wait, text_mask
 from pmtool.sprint_label import sprint_label
 
 CLOSE_STATUSES = ("planned", "declined", "answered")
@@ -49,23 +49,29 @@ def _short(text, n=72):
     return s if len(s) <= n else s[:n - 1] + "…"
 
 
-def fmt_row(r):
-    line = "#%d  %-8s  %s  %s" % (r["id"], r["status"], r["label"],
-                                  json.dumps(_short(r["body"]),
-                                             ensure_ascii=False))
+def fmt_row(r, user=None):
+    """A request on a few lines. An agent reads the request, and what the
+    assistant made of it, quoted (pmtool/ref_fence.py)."""
+    if user is None:
+        user = ref_fence.for_user()
+    q = (lambda x: x) if user else (  # noqa: E731
+        lambda x: ref_fence.quote(x, 300, user=False))
+    body = (json.dumps(_short(r["body"]), ensure_ascii=False) if user
+            else ref_fence.quote(_short(r["body"]), 300, user=False))
+    line = "#%d  %-8s  %s  %s" % (r["id"], r["status"], r["label"], body)
     if r["understood"]:
-        line += "\n    understood: " + r["understood"]
+        line += "\n    understood: " + q(r["understood"])
     if r.get("goal") and not r.get("plan"):
-        line += "\n    goal to plan as a sprint: " + r["goal"]["title"]
+        line += "\n    goal to plan as a sprint: " + q(r["goal"]["title"])
     if r.get("plan"):
-        line += "\n    planned as %s" % sprint_label(r["plan"]["sprint"],
-                                                    lower=True)
+        line += "\n    planned as %s" % sprint_label(ref_fence.name(
+            r["plan"]["sprint"], user=user), lower=True)
     for i in r["instructions"]:
-        line += "\n    instruction: " + i
+        line += "\n    instruction: " + q(i)
     if r["tasks"]:
         line += "\n    tasks: " + ", ".join(r["tasks"])
     if r["failure"]:
-        line += "\n    assistant failed: " + r["failure"]
+        line += "\n    assistant failed: " + q(r["failure"])
     if r.get("waiting_on_pm"):
         line += "\n    waiting on the PM since %s: %s" % (
             r["waiting_since"], r["waiting_reason"])
