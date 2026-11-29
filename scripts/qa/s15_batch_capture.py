@@ -44,6 +44,7 @@ def _setup(tree, dbfile):
     home = tempfile.mkdtemp(prefix="qa-s15-batch-home-")
     os.environ.update({"PM_DB": dbfile, "PM_HOME": os.path.join(home, "pm"),
                        "HOME": home, "PM_SECRETS": "file",
+                       "PM_INSIGHTS_AUTO": "0",
                        "PM_NO_PLUGINS": "1", "COLUMNS": "100",
                        "TZ": "UTC"})
     for k in ("PM_AGENT", "CLAUDECODE", "ANTIGRAVITY_AGENT",

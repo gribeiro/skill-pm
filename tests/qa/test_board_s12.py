@@ -184,7 +184,7 @@ class S12Case(unittest.TestCase):
         if path != "/" or project != P:
             b.open(path, project=project)
         b.wait("document.querySelector('.card') || document.querySelector('.inbox-view') "
-               "|| document.querySelector('.ins-panel') || document.querySelector('.ins-status')"
+               "|| document.querySelector('.ins-findings')"  # the Insights page since b4f89bf
                "|| document.querySelector('.squads-view, #squads-grid .squad, .squad')", quiet=True)
         sweep.console_errors(b)
         return b
@@ -928,14 +928,16 @@ class WritesWithToken(S12Case):
         self.assertEqual(after, before + 1)
         self.assertWritesOk("save a view")
         b.key("Escape")
-        # Insights: the range is a pref write
+        # Insights: the findings' time window is a pref write (the old
+        # page's range control went with it in insights-page-2, b4f89bf;
+        # its successor is the window control, board.insights {window})
         b.open("/insights")
-        b.wait("document.querySelector('.ins-range')")
-        b.click('.ins-range button[data-range="3"]')
+        b.wait("document.querySelector('.fnd-window button')")
+        b.click('.fnd-window button[data-window="sprint"]')
         b.settle(1.2)
-        b.click('.ins-range button[data-range="all"]')
+        b.click('.fnd-window button[data-window="all"]')
         b.settle(1.2)
-        w = self.assertWritesOk("Insights range")
+        w = self.assertWritesOk("Insights window")
         self.assertTrue(any("/api/prefs" in x["u"] for x in w), w)
         self.no_page_errors()
 

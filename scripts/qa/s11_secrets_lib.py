@@ -238,6 +238,8 @@ class World:
         env.update({"PM_DB": self.db, "PM_HOME": self.home,
                     "HOME": self.userhome, "PM_SECRETS": "file",
                     "PM_PLUGIN_TRUST": "1",
+                    # no Insights analyst at sprint close (e670be5)
+                    "PM_INSIGHTS_AUTO": "0",
                     "PM_CLAUDE_BIN": os.path.join(self.tmp, "bin",
                                                   "no-such-claude")})
         self.env = env

@@ -161,7 +161,9 @@ class KBCase(unittest.TestCase):
         env.update(GIT_ENV)
         env.update({"PM_DB": self.db, "PM_HOME": self.home,
                     "HOME": self.userhome, "PM_SECRETS": "file",
-                    "PM_PLUGIN_TRUST": "1"})
+                    "PM_PLUGIN_TRUST": "1",
+                    # no Insights analyst at sprint close (e670be5)
+                    "PM_INSIGHTS_AUTO": "0"})
         self.env = refuse_real(env)
         self.repo = self.make_repo(self.PROJECT)
 

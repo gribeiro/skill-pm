@@ -127,8 +127,17 @@ def progress(msg):
         print("  [s18] " + msg, file=sys.stderr, flush=True)
 
 
+# The rebuilt Insights page probes what this board's pm can do with a GET
+# of the reaction route, which answers 405 when the route exists (and 404
+# on an older pm): pmtool/static/insights-react.js probe(), by design since
+# insights-reactions (1422d61) and insights-page-2 (b4f89bf). Chrome logs
+# that 405 as a failed resource load; it is not a page error.
+_CAPS_PROBE = re.compile(r"status of 40[45]\b.*/api/insights/[^/\s]+/0/react\b")
+
+
 def page_errors():
-    return [e for e in H.errors() if "favicon" not in e[1] and "net::ERR" not in e[1]]
+    return [e for e in H.errors() if "favicon" not in e[1] and "net::ERR" not in e[1]
+            and not _CAPS_PROBE.search(e[1])]
 
 
 # Known open bugs: (slug, category, regex over the finding's text). A

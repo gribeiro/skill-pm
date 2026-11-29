@@ -485,6 +485,8 @@ class Box:
         e = clean_env()
         e.update(GIT_ENV)
         e.update({"HOME": self.user, "PM_SECRETS": "file",
+                  # no Insights analyst at sprint close (e670be5)
+                  "PM_INSIGHTS_AUTO": "0",
                   "PYTHONDONTWRITEBYTECODE": "1",
                   "TMPDIR": os.path.join(self.tmp, "tmpdir"),
                   "PM_CLAUDE_BIN": os.path.join(self.tmp, "no-such-claude")})
@@ -652,6 +654,7 @@ class ServeBox:
         e.update(GIT_ENV)
         e.update({"HOME": self.user, "PM_SECRETS": "file",
                   "PM_DB": self.dbfile, "PM_HOME": self.home,
+                  "PM_INSIGHTS_AUTO": "0",
                   "PYTHONDONTWRITEBYTECODE": "1",
                   "TMPDIR": os.path.join(self.tmp, "tmpdir"),
                   "PM_CLAUDE_BIN": os.path.join(self.tmp, "no-such-claude"),

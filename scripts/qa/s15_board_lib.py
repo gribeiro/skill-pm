@@ -98,6 +98,8 @@ def temp_env(base=None):
     refuse_real(*env.values())
     for k in ("HOME", "PM_HOME"):
         pathlib.Path(env[k]).mkdir(parents=True, exist_ok=True)
+    # no Insights analyst at sprint close (insights-analyst-run, e670be5)
+    env["PM_INSIGHTS_AUTO"] = "0"
     return env
 
 

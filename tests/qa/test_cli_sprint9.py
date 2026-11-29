@@ -72,7 +72,10 @@ class S9Case(unittest.TestCase):
         self.env.update(GIT_ENV)
         self.env.update({"PM_DB": self.db, "PM_HOME": self.home,
                          "HOME": self.userhome, "PM_SECRETS": "file",
-                         "PM_PLUGIN_TRUST": "1"})
+                         "PM_PLUGIN_TRUST": "1",
+                         # pm sprint close never starts the Insights
+                         # analyst (insights-analyst-run, e670be5)
+                         "PM_INSIGHTS_AUTO": "0"})
         self.repo = self.make_repo(self.PROJECT)
 
     # -------------------------------------------------------------- git

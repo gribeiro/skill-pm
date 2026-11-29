@@ -26,6 +26,7 @@ def env_for(db):
            if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS")}
     env.update({"PM_DB": db, "PM_HOME": os.path.dirname(os.path.abspath(db)),
                 "PM_SECRETS": "file", "PM_PLUGIN_TRUST": "1",
+                "PM_INSIGHTS_AUTO": "0",  # no analyst at sprint close
                 # worktrees go under $HOME/projects/.pm-worktrees: keep
                 # them in the throwaway dir too
                 "HOME": os.path.join(os.path.dirname(os.path.abspath(db)),

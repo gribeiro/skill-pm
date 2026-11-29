@@ -186,6 +186,8 @@ class Box:
         e = clean_env()
         e.update(GIT_ENV)
         e.update({"HOME": self.user, "PM_SECRETS": "file",
+                  # no Insights analyst at sprint close (e670be5)
+                  "PM_INSIGHTS_AUTO": "0",
                   "TMPDIR": os.path.join(self.tmp, "tmpdir"),
                   "PM_CLAUDE_BIN": os.path.join(self.tmp, "bin",
                                                 "no-such-claude")})

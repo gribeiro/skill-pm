@@ -299,8 +299,10 @@ class Harness:
         self.home = self.tmp / "home"
         self.home.mkdir()
         self.db_file = self.home / "pm.db"
+        # PM_INSIGHTS_AUTO=0: a sprint close never starts the Insights
+        # analyst (insights-analyst-run, e670be5; as tests/__init__.py)
         env = {"PM_DB": str(self.db_file), "PM_HOME": str(self.home),
-               "PM_SECRETS": "file"}
+               "PM_SECRETS": "file", "PM_INSIGHTS_AUTO": "0"}
         bindir = self.tmp / "bin"
         bindir.mkdir()
         if self.fake_assistant:
@@ -1385,7 +1387,7 @@ def run_pm(h, project, *args):
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "PM_AGENT", "PM_NO_PLUGINS")}
     env.update({"PM_DB": str(h.db_file), "PM_HOME": str(h.home),
-                "PM_SECRETS": "file"})
+                "PM_SECRETS": "file", "PM_INSIGHTS_AUTO": "0"})
     proc = subprocess.run([sys.executable, str(ROOT / "bin" / "pm"), "-p",
                            project, "--json"] + list(args), cwd=str(h.tmp),
                           env=env, capture_output=True, text=True,
