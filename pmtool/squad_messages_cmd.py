@@ -62,6 +62,18 @@ def _unread_text(v, reader):
                                    else "the lead")
 
 
+def _with_notices(msgs, notices):
+    """Text lines of ``msgs`` with each notice (section 12.5) after the
+    message it follows."""
+    lines, pending = [], sorted(notices or [], key=lambda n: n["id"])
+    for m in msgs:
+        while pending and pending[0]["after"] < m["id"]:
+            lines.append("  -- " + pending.pop(0)["text"])
+        lines += fmt_message(m)
+    lines += ["  -- " + n["text"] for n in pending]
+    return lines
+
+
 def fmt_thread(v, reader, fenced, only=None):
     """The thread as text. ``fenced``: the messages inside a
     reference-data fence (what an agent reads)."""
@@ -74,7 +86,11 @@ def fmt_thread(v, reader, fenced, only=None):
             v["squad"], len(msgs), "" if len(msgs) == 1 else "s")
     elif len(msgs) < v["total"]:
         head += ", %d shown" % len(msgs)
-    lines = [line for m in msgs for line in fmt_message(m)]
+    first = msgs[0]["id"] if msgs else None
+    notes = [n for n in v.get("notices") or []
+             if first is not None and n["after"] >= first - 1] \
+        if only != "unread" else []
+    lines = _with_notices(msgs, notes)
     out = [head + (":" if lines else "")]
     if lines and fenced:
         body = "\n".join(lines)
@@ -91,6 +107,8 @@ def fmt_thread(v, reader, fenced, only=None):
         out.append("Round %s of the lead's questions waits on the user's "
                    "answer (pm squad answer %s --data '{\"answers\": "
                    "[...]}', or the squad's page)" % (q["round"], v["squad"]))
+    if v.get("lead") not in (None, "none") and only != "unread":
+        out.append("Lead: %s" % v["lead"])
     return "\n".join(out)
 
 
@@ -122,7 +140,23 @@ def _input(args):
 
 
 def _with(ctx, name, key, value, text):
-    return {key: value, "thread": sm.view(ctx.conn, ctx.project, name)}, text
+    from pmtool import squad_reach
+    return {key: value, "thread": squad_reach.extend(
+        ctx.conn, ctx.project, sm.view(ctx.conn, ctx.project, name))}, text
+
+
+def _kick(ctx, name, by, data, text):
+    """After a message from you or the PM: wake a stopped lead
+    (docs/squad-messages.md, section 12.2)."""
+    if by == sm.LEAD:
+        return data, text
+    from pmtool import squad_reach
+    state = squad_reach.kick(ctx.conn, ctx.project, name)
+    data["lead"] = state
+    if state == "waking":
+        data["thread"] = squad_reach.extend(ctx.conn, ctx.project,
+                                            data["thread"])
+    return data, text + squad_reach.kick_text(state, name)
 
 
 # ---------------------------------------------------------------- commands
@@ -140,12 +174,16 @@ def cmd_thread(ctx, args):
         keep = {m["id"] for m in sm.unread(ctx.conn, ctx.project, name,
                                            reader)}
         v["messages"] = [m for m in v["messages"] if m["id"] in keep]
+    from pmtool import squad_reach
+    squad_reach.extend(ctx.conn, ctx.project, v)
     marked, before = None, v["unread"]
     if reader and not args.no_mark and v["messages"]:
         marked = max(m["id"] for m in v["messages"])
         marks = sm.mark_read(ctx.conn, ctx.project, name, reader, marked)
         shown = v["messages"]
-        v = dict(sm.view(ctx.conn, ctx.project, name), messages=shown)
+        v = dict(squad_reach.extend(ctx.conn, ctx.project,
+                                    sm.view(ctx.conn, ctx.project, name)),
+                 messages=shown)
         v["reads"] = marks
     v["caller"] = by
     v["marked"] = marked
@@ -164,8 +202,10 @@ def cmd_say(ctx, args):
     text, writer = _text(args.text), _writer(by)
     m = sm.say(ctx.conn, ctx.project, name, text, by=by, writer=writer)
     text_mask.cli_warn(writer, text)
-    return _with(ctx, name, "message", m, "said in squad %s's thread "
-                                         "(message %d)" % (name, m["id"]))
+    data, out = _with(ctx, name, "message", m, "said in squad %s's thread "
+                                              "(message %d)"
+                      % (name, m["id"]))
+    return _kick(ctx, name, by, data, out)
 
 
 def cmd_ask(ctx, args):
@@ -181,9 +221,10 @@ def cmd_answer(ctx, args):
     name, by = _caller(ctx, args.name, "answer")
     m = sm.answer(ctx.conn, ctx.project, name, _input(args), by=by,
                   writer=_writer(by))
-    return _with(ctx, name, "message", m,
-                 "answered round %d of squad %s's questions (message %d)"
-                 % (m["data"]["round"], name, m["id"]))
+    data, out = _with(ctx, name, "message", m,
+                      "answered round %d of squad %s's questions (message "
+                      "%d)" % (m["data"]["round"], name, m["id"]))
+    return _kick(ctx, name, by, data, out)
 
 
 def cmd_read(ctx, args):

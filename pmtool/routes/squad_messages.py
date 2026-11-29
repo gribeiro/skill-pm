@@ -46,16 +46,22 @@ def _int(value, key):
 
 
 def _view(req, p, name, **kw):
-    v = sm.view(req.conn, p, name, **kw)
+    from pmtool import squad_reach
+    v = squad_reach.extend(req.conn, p, sm.view(req.conn, p, name, **kw))
     v["caller"] = sm.YOU
     return v
 
 
-def _do(req, p, name, key, fn, *args, **kw):
+def _do(req, p, name, key, fn, *args, kick=False, **kw):
     try:
         out = fn(req.conn, p, name, *args, **kw)
     except sm.Refused as e:
         raise HTTPError(403, str(e)) from None
+    if kick:
+        # A stopped lead is woken by the write itself, detached
+        # (docs/squad-messages.md, section 12.2).
+        from pmtool import squad_reach
+        squad_reach.kick(req.conn, p, name)
     return {key: out, "thread": _view(req, p, name)}
 
 
@@ -84,7 +90,7 @@ def post_message(req):
     if not isinstance(body.get("body"), str) or not body["body"].strip():
         raise HTTPError(400, "Write a message.", field="body")
     return 201, _do(req, p, name, "message", sm.say, body["body"],
-                    by=sm.YOU, writer=text_mask.USER), None
+                    by=sm.YOU, writer=text_mask.USER, kick=True), None
 
 
 @route("POST", "squads/<project>/<name>/answers", doc="""{answers:
@@ -94,7 +100,7 @@ def post_answers(req):
     p, name = _squad(req)
     body = _fields(req.body, ("answers",))
     return 201, _do(req, p, name, "message", sm.answer, body.get("answers"),
-                    by=sm.YOU, writer=text_mask.USER), None
+                    by=sm.YOU, writer=text_mask.USER, kick=True), None
 
 
 @route("POST", "squads/<project>/<name>/read", doc="""{upto?}: you have

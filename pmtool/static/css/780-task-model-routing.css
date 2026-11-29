@@ -3,14 +3,18 @@
    (settings-routing.js). Structural only: tokens from app.css. */
 /* contrast: warn on card text: a skipped rule or task model, on the sheet and in Settings */
 /* contrast: fg on card text: the routed model line */
+/* contrast: muted on card text: the "How models are chosen" disclosure */
 
-/* ---- the task sheet */
-.route-sec .route-row { flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; }
-.route-field { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
-.route-field select { min-height: 24px; max-width: 100%; }
-.route-sec p { margin: var(--space-1-5) 0 0; }
-.route-why { color: var(--fg); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.route-warn { color: var(--warn); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+/* ---- the task sheet: Model and Size are fields of the sheet's grid
+   (080-detail.css); under it, one line says what runs the task, then the
+   "How models are chosen" disclosure. */
+.route-sec { display: flex; flex-direction: column; gap: var(--space-1); margin-top: calc(-1 * var(--space-1)); }
+.route-sec p { margin: 0; }
+.route-why { color: var(--fg); font-size: var(--text-sm); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.route-warn { color: var(--warn); font-size: var(--text-sm); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.route-how summary { width: fit-content; min-height: 24px; line-height: 24px; font-size: var(--text-xs); color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); }
+.route-how summary:hover { color: var(--fg); }
+.route-how p { margin-top: var(--space-1); max-width: 60ch; }
 
 /* ---- Settings > Models: routing rules */
 .route-rules { margin-top: var(--space-6); padding-top: var(--space-4); border-top: var(--border-width) solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
@@ -34,5 +38,8 @@
 .route-form .settings-field input[type="text"], .route-form select { max-width: 100%; }
 
 @media (pointer: coarse) {
-  .route-field select, .route-check { min-height: 44px; }
+  .route-check { min-height: 44px; }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .route-how summary { min-height: 44px; line-height: 44px; }
 }

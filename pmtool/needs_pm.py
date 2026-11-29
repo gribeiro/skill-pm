@@ -28,6 +28,11 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   editing it or deleting its sprint makes it count again at once
   (docs/roadmap.md, section 14).
 
+* ``squads``: squads whose lead wrote messages in their thread that the
+  PM hasn't read (:func:`pmtool.squad_reach.for_pm`): ``{squad, unread,
+  first, last}``. Reading the thread as the PM (``pm squad thread
+  NAME``) clears one (docs/squad-messages.md, section 12.7).
+
 Each kind is one entry of :data:`KINDS`: add a kind by adding a function
 there, nothing else changes. Acknowledged goals still to plan are not in
 it: the PM said when it will plan them (``goals_to_plan`` and
@@ -108,11 +113,19 @@ def _roadmap_to_plan(conn, project, hint, data):
             for g in roadmap_handoff.unacknowledged(items)]
 
 
+def _squads(conn, project, hint, data):
+    """Squads whose lead wrote something the PM hasn't read: one
+    statement."""
+    from pmtool import squad_reach
+    return squad_reach.for_pm(conn, project)
+
+
 # (key, function(conn, project, hint, data) -> list), in report order.
 KINDS = (
     ("requests", _requests),
     ("from_user", _from_user),
     ("roadmap_to_plan", _roadmap_to_plan),
+    ("squads", _squads),
 )
 
 
@@ -141,6 +154,9 @@ def summary_line(n):
     if n.get("roadmap_to_plan"):
         todo.append("ack each roadmap goal now (pm roadmap ack ID --note "
                     "\"when you'll plan it\")")
+    if n.get("squads"):
+        todo.append("read each squad's thread (pm squad thread NAME) and "
+                    "answer the lead there (pm squad say NAME \"...\")")
     for r in n.get("requests", []):
         what = "goal to plan: %s" % r["goal"] if r.get("goal") \
             else r["reason"]
@@ -153,6 +169,10 @@ def summary_line(n):
         bits.append("roadmap goal %s approved by the user, to plan" % (
             "#%s %s" % (g.get("id"), title) if title else "#%s" % (
                 g.get("id") if isinstance(g, dict) else g)))
+    for q in n.get("squads", []):
+        bits.append("squad %s's lead wrote %d message%s you haven't read"
+                    % (q["squad"], q["unread"],
+                       "" if q["unread"] == 1 else "s"))
     todo = "; ".join(todo) or "handle each"
     return ("Waiting on the PM, handle first: %s. %s, then go on."
             % ("; ".join(bits), todo[0].upper() + todo[1:]))
