@@ -106,7 +106,7 @@ export function refresh(events) {
     state.sprints = p ? sprints : [];
     state.allSprints = p ? [] : sprints;
     if (res[2]) state.latestId = res[2].latest_id || 0;
-    state.squadRows = (res[3] && res[3].squads) || [];
+    state.squadRows = (res[3] && res[3].squads) || []; state.squadArchived = ((res[3] || {}).archived || {}).names || [];
     state.squadsFor = p;
     ui.renderSprintPicker();
     ui.renderSquadPicker();
@@ -156,8 +156,8 @@ export function patchPlan(events) {
 function inScope(t) {
   if (state.squad === ALL) return true;
   if (state.squad !== SUPERVISOR) return t.squad === state.squad;
-  var row = t.squad ? squadRow(t.squad) : null;
-  return !row || !!row.supervisor;
+  var row = t.squad ? squadRow(t.squad) : null; // an archived squad has no row; its tasks stay its own
+  return row ? !!row.supervisor : (state.squadArchived || []).indexOf(t.squad) < 0;
 }
 
 // Refetch the tasks of `plan` one by one and patch them into state.tasks:

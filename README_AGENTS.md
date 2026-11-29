@@ -49,6 +49,7 @@ This file is for agents (the PM, squad leads, workers, the request assistant) an
   - [JSON API](#json-api)
 - [Squads](#squads)
   - [Squads and scopes](#squads-and-scopes)
+  - [Archiving a squad](#archiving-a-squad)
   - [Talking to a squad](#talking-to-a-squad)
   - [Launching leads](#launching-leads)
   - [Permission profiles](#permission-profiles)
@@ -607,10 +608,11 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M]` | add a squad |
-| `pm squad list` | list squads |
+| `pm squad list [--archived]` | list squads (archived ones only with `--archived`, marked; otherwise a line says how many were left out) |
 | `pm squad show NAME` | a squad, its tasks and counts |
 | `pm squad update NAME` | edit a squad's fields |
 | `pm squad remove NAME [--force]` | delete a squad |
+| `pm squad archive NAME [--yes]` / `pm squad restore NAME` | hide a squad from the lists, history kept (refused with what is still open unless `--yes`, which stops a running lead first) / bring it back. You or the PM only ([Archiving a squad](#archiving-a-squad)) |
 | `pm squad assign SLUG NAME\|-` | put a task in a squad (`-`: supervisor-level) |
 | `pm squad which PATH` | which squad owns a path |
 | `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
@@ -621,7 +623,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad threads` | every squad's thread in brief: messages, unread for you, open questions |
 | `pm squad wake NAME [--after-run EXIT_FILE]` | resume a stopped lead with the messages it hasn't read, under the launch claim (you, the PM, the squad's own lead; `pm squad say`/`answer` and the board start it detached, the lead's wrapper with `--after-run`) ([docs/squad-messages.md](docs/squad-messages.md), section 12) |
 | `pm squad launch NAME [--goal G] [--model M] [--max-turns N] [--budget USD\|--no-budget] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start the squad's lead as a detached headless Claude Code session |
-| `pm squad ps` | each lead's status, pid (alive, dead or unknown), budget, exit record, session totals and last result |
+| `pm squad ps [--archived]` | each lead's status, pid (alive, dead or unknown), budget, exit record, session totals and last result |
 | `pm squad stop NAME` | stop a lead (SIGINT, then SIGTERM, then SIGKILL) |
 | `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
 | `pm squad resume NAME [--message TEXT] [--budget USD\|--no-budget]` | relaunch a stopped lead with `--resume <session>` |
@@ -794,8 +796,10 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |
 | `GET /api/themes` | `{default, attribute, themes: [{id, name, author, licence, credit, description, fonts, preview: {light, dark, style}}]}`: the board's themes, the default first (one per file in `pmtool/static/themes/`; one that breaks the contract is left out; [docs/design/themes.md](docs/design/themes.md)) |
 | `GET /api/transcripts/<project>` | `{tasks: {slug: {run, open}}}`: tasks with a transcript recorded (the cards' Transcript button) |
-| `GET /api/squads?project=&sprint=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks |
-| `GET /api/squads/<project>/<name>` | one such row |
+| `GET /api/squads?project=&sprint=&archived=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks; archived squads only with `archived=1` (each row has `archived`, `archived_at`); `archived: {count, shown, names}` either way |
+| `GET /api/squads/<project>/<name>` | one such row (an archived squad's too) |
+| `GET /api/squads/<project>/<name>/archive` | what archiving the squad would meet, without doing it: `{squad, archived, archived_at, refused: {reason, message}\|null, open: [{kind, text, ...}]}` ([Archiving a squad](#archiving-a-squad)) |
+| `POST /api/squads/<project>/<name>/archive` / `POST /api/squads/<project>/<name>/restore` | `{confirm?}`: archive it as you; 409 `{error, reason: "open", open}` unless `confirm` (stops a running lead); 200 `{squad, archived_at, open, stopped}` / `{}`: restore it; 409 `{error, reason: "scope", conflicts}`; 200 `{squad, overlaps}`. Refusals: [Archiving a squad](#archiving-a-squad) |
 | `GET /api/squads/<project>/<name>/messages?after=&limit=` | the squad's message thread as you (`pm squad thread NAME --json`; never marks it read): `{project, squad, messages: [{id, author, kind, body, data, created}], total, last_id, question, reads, unread, caller, lead, notices}` ([docs/squad-messages.md](docs/squad-messages.md)) |
 | `POST /api/squads/<project>/<name>/messages` / `POST /api/squads/<project>/<name>/answers` | your message to the squad (`{body}`) / your answers to its lead's open question (`{answers: [{selected, other}]}`); 201 and `{message, thread, lead}`; a stopped lead is woken with it (`pm squad wake`, detached); `lead`: what that did for the lead (`waking`, `running`, `none`...) |
 | `POST /api/squads/<project>/<name>/read` | `{upto?}`: you read the thread up to that message (default: the newest); `{reads, thread}` |
@@ -888,7 +892,21 @@ A squad owns a set of repo-relative path globs, its scope (`pm squad add NAME --
 - Tasks carry an optional squad (`pm task add --squad`, `pm task update --squad`, `pm squad assign`); a task in no squad is supervisor-level, shown as `(supervisor)` in the API and "No squad" on the board.
 - A squad has its own `max_workers` (default 3) and `worker_model` (default `opus`). `pm squad update` also sets `--goal`, `--status idle|running|stopped`, and the lead's session and pid (`--lead-session`, `--lead-pid`, `--clear-lead`).
 - `pm squad remove NAME` refuses while the squad has open tasks unless `--force`; its tasks (open and done) then become supervisor-level.
-- `pm status --squads` gives one line per squad, needs-you first, with its escalations (blocked tasks with owner `pm`). It never writes, so a lead that died while marked `running` keeps `status: "running"` until `pm squad ps` marks it stopped; its row has `alive: false` and the text says `not running (was running; pm squad ps to update)`.
+- `pm status --squads` gives one line per squad (not archived ones: `--archived` adds them), needs-you first, with its escalations (blocked tasks with owner `pm`). It never writes, so a lead that died while marked `running` keeps `status: "running"` until `pm squad ps` marks it stopped; its row has `alive: false` and the text says `not running (was running; pm squad ps to update)`.
+
+### Archiving a squad
+
+A finished squad can be archived: it leaves the lists and its history stays. `pm squad archive NAME` (or the board's Squads page, `POST /api/squads/<project>/<name>/archive`) and `pm squad restore NAME`. Nothing is deleted and there is no migration: the state is the squad's latest `squad_archive` / `squad_restore` event (read with the squad rows, `squads.list_squads`), so a project rename carries it.
+
+- **Who:** you and the PM. A squad lead may not archive or restore any squad, its own included; a worker or any other agent never (exit 2, 403 on the board).
+- **The guard:** the archive is refused, with nothing changed, while something is open, and the message lists each: the lead is running (or `ps` couldn't tell), tasks of the squad are in progress or in review, `squad/NAME` has commits the base lacks, the lead wrote messages you (or, for the PM, the PM) haven't read, or the lead's question round waits on the user. `--yes` (`{"confirm": true}`) archives anyway: a running lead is stopped first, as `pm squad stop` does (if it can't be stopped, nothing is archived), and the rest is recorded on the event's `open`. The project's QA squad is never archived while QA is on (`pm project set --no-qa` first), and an archived squad can't become the QA squad.
+- **Hidden, counted:** an archived squad is left out of `pm squad list`, `pm squad ps`, `pm status --squads` and `/api/squads` (so the board's Squads page, squad filter and squad groups), each saying how many it left out (`(1 archived squad not shown: --archived lists it)`; `archived: {count, shown}` in the JSON, plus `names` in the API). `--archived` (`?archived=1`) lists them, marked `archived`. Its tasks stay in it, never the supervisor's: they show on the full board and with `--squad NAME`.
+- **Still readable:** `pm squad show NAME`, `pm squad thread NAME`, `pm squad logs NAME`, `GET /api/squads/<project>/<name>` and its thread, and the tasks, runs and transcripts, as before.
+- **Refused until restored**, with one sentence naming `pm squad restore NAME`: `pm squad launch`, `resume` and `wake` (the lead's wrapper's after-run wake doesn't wake it either), `pm squad assign` and `--squad NAME` on a new or moved task (a task already in it keeps it), and any new message in its thread (`pm squad say`, `ask`, `answer`, the board's 409): it is refused rather than stored, so nothing waits to wake a lead. Its open question leaves Needs you, and its lead's messages leave `needs_pm`. `pm squad integrate` still lands its branch.
+- **Scope:** an archived squad owns no paths: `pm squad which` and the review's scope check skip it (a task of an archived squad is not scope-checked). Restoring gives its scope back, and is refused when another squad has one of its globs now, or a path the two would tie on; a glob that only overlaps another squad's (the longest match still decides) is a warning. An archived squad's scope can still be changed with `pm squad update`.
+- **Branch and worktree:** left alone. `pm gc` treats an archived squad as any existing squad: its integration worktree is kept, and `pm gc --squads` retires it under the usual rules (nothing ahead of the base, clean, no task in progress or review).
+- **Board API refusals:** `{error, reason, open?, conflicts?}`, 409 with `reason` `open` (with `open`), `qa`, `archived`, `not_archived`, `busy` (a launch of the squad is starting) or `scope` (with `conflicts: [{squad, glob, theirs, path?}]`), 403 with `rights`. An open item is `{kind, text, ...}`: `lead_running` / `lead_unknown` (`pid`), `tasks` (`tasks: [{slug, status}]`), `unmerged` (`branch`, `base`, `commits`), `branch_unchecked` (`branch`), `unread` (`messages`, `first`, `last`), `question` (`round`, `message`).
+- **Events:** `squad_archive` (`squad`, `squad_id`, `created`, `by`, `confirmed`, `open`, `scope`, `stopped`) and `squad_restore` (`squad`, `squad_id`, `created`, `by`, `overlaps`), in the Activity feed ("You archived squad web and stopped its lead with 2 things still open"). An archive resolves the Inbox's "Squad X needs a resume".
 
 ### Talking to a squad
 

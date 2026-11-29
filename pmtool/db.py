@@ -1307,9 +1307,11 @@ def _norm_deps(slug, depends_on):
     return deps
 
 
-def _check_squad(conn, project, squad):
+def _check_squad(conn, project, squad, keep=None):
     """Normalized squad name (None for unassigned) that exists in
-    ``project``, or ValueError. ``None`` and ``""`` mean unassigned."""
+    ``project``, or ValueError. ``None`` and ``""`` mean unassigned. An
+    archived squad takes no new task (pmtool/squad_archive.py); ``keep``
+    is the task's current squad, which it may keep."""
     if squad is None or not str(squad).strip():
         return None
     name = slugify(squad)
@@ -1317,6 +1319,9 @@ def _check_squad(conn, project, squad):
             "SELECT 1 FROM squads WHERE project = ? AND name = ?",
             (project, name)).fetchone() is None:
         raise ValueError("unknown squad %r in project %r" % (squad, project))
+    if name != keep:
+        from pmtool import squads  # squads imports db
+        squads.refuse_if_archived(squads.get_squad(conn, project, name))
     return name
 
 
@@ -1625,7 +1630,8 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
     if "labels" in fields:
         fields["labels"] = clean_labels(fields["labels"])
     if "squad" in fields:
-        fields["squad"] = _check_squad(conn, project, fields["squad"])
+        fields["squad"] = _check_squad(conn, project, fields["squad"],
+                                       keep=current.get("squad"))
     if "sprint" in fields and fields["sprint"] != current["sprint"]:
         fields["sprint"] = _check_task_sprint(conn, project, fields["sprint"])
     if "model" in fields or "size" in fields:
