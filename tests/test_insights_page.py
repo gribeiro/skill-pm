@@ -105,9 +105,8 @@ class TestStatic(unittest.TestCase):
             st.clean_insight(i)
 
     def test_changelog_fragment(self):
-        with open(os.path.join(ROOT, "changes", "insights-page-2.md"), encoding="utf-8") as f:
-            text = f.read()
-        self.assertIn("GET /api/insights", text)
+        from tests.changelog_entry import entry
+        self.assertIn("GET /api/insights", entry("insights-page-2"))
 
 
 class TestRoutes(ServerTestCase):

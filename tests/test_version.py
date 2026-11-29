@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -12,8 +13,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class VersionTest(unittest.TestCase):
-    def test_version_is_0_2_0(self):
-        self.assertEqual(pmtool.__version__, "0.2.0")
+    def test_version_is_x_y_z_and_matches_plugin_json(self):
+        # scripts/release.py bumps both (tests/test_release.py checks no
+        # other file names the version).
+        self.assertRegex(pmtool.__version__, r"^\d+\.\d+\.\d+$")
+        with open(os.path.join(ROOT, "plugin.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["version"], pmtool.__version__)
 
     def test_main_version_flag(self):
         out = io.StringIO()

@@ -12,9 +12,15 @@ Usage:
     scripts/changelog.py check      validate every fragment (scripts/check.sh)
     scripts/changelog.py preview    print [Unreleased] with the fragments in
     scripts/changelog.py collect    write them into CHANGELOG.md and delete
-                                    the fragment files (at release time)
+                                    the fragment files
+    scripts/changelog.py collect --version X.Y.Z [--date YYYY-MM-DD]
+                                    the same, then move everything under
+                                    [Unreleased] into a new ``## [X.Y.Z] -
+                                    DATE`` section (scripts/release.py)
 
-Fragments go in file-name order (sorted), after the existing bullets.
+Fragments go in file-name order (sorted), after the existing bullets. In a
+released section the main list (fragments without a ``section:`` line)
+is filed under ``### Added``, and the sections go in :data:`ORDER`.
 Standard library only.
 """
 
@@ -124,9 +130,118 @@ def load(changes=CHANGES):
     return out
 
 
+# ---------------------------------------------------------------- releases
+
+# The main list (no ``section:`` line) is filed under this heading when a
+# version is released.
+DEFAULT_SECTION = "Added"
+# Section order in a released version (Keep a Changelog's, with Breaking
+# first); any other section follows these, in name order.
+ORDER = ("Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed",
+         "Security", "Docs")
+VERSION_HEAD_RE = re.compile(r"^## \[([^\]]+)\]")
+
+
+def unreleased(changelog_text):
+    """The [Unreleased] part of ``changelog_text`` as ``(intro, sections)``:
+    ``intro`` the prose lines before the first bullet or heading (kept in
+    [Unreleased] at a release), ``sections`` {name or None: [items]}, each
+    item a bullet's lines (continuations included)."""
+    lines = changelog_text.split("\n")
+    try:
+        start = lines.index(UNRELEASED)
+    except ValueError:
+        raise SystemExit("CHANGELOG.md has no %r heading" % UNRELEASED)
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].startswith("## ")), len(lines))
+    intro, sections, current = [], {}, None
+    seen_item = False
+    for ln in lines[start + 1:end]:
+        if ln.startswith("### "):
+            current = ln[4:].strip()
+            sections.setdefault(current, [])
+            seen_item = True
+        elif not ln.strip():
+            continue
+        elif ln.startswith("- "):
+            sections.setdefault(current, []).append([ln])
+            seen_item = True
+        elif ln.startswith((" ", "\t")) and sections.get(current):
+            sections[current][-1].append(ln)
+        elif not seen_item:
+            intro.append(ln)
+        else:  # prose inside a section: keep it there, as its own item
+            sections.setdefault(current, []).append([ln])
+    return intro, {k: v for k, v in sections.items() if v}
+
+
+def released_sections(sections):
+    """``sections`` as they read in a released version: [(name, items)] in
+    :data:`ORDER`, the main list under :data:`DEFAULT_SECTION`."""
+    merged_ = {}
+    for name, items in sections.items():
+        merged_.setdefault(name or DEFAULT_SECTION, []).extend(items)
+    known = [n for n in ORDER if n in merged_]
+    rest = sorted(n for n in merged_ if n not in ORDER)
+    return [(n, merged_[n]) for n in known + rest]
+
+
+def release(changelog_text, version, date):
+    """``(new text, section text)``: everything under [Unreleased] moved
+    into a new ``## [version] - date`` section right below it, [Unreleased]
+    left with its intro only. The section starts with one line counting
+    the changes; with none it says there are no notable changes."""
+    if any(VERSION_HEAD_RE.match(ln) and VERSION_HEAD_RE.match(ln).group(1)
+           == version for ln in changelog_text.split("\n")):
+        raise SystemExit("CHANGELOG.md already has a %s section" % version)
+    intro, sections = unreleased(changelog_text)
+    out = ["## [%s] - %s" % (version, date), ""]
+    secs = released_sections(sections)
+    total = sum(len(items) for _, items in secs)
+    if not total:
+        out += ["No notable changes.", ""]
+    else:
+        counts = ", ".join("%d %s" % (len(items), name.lower())
+                           for name, items in secs)
+        out += ["%d change%s: %s." % (total, "" if total == 1 else "s",
+                                      counts), ""]
+    for name, items in secs:
+        out += ["### " + name, ""]
+        for item in items:
+            out += item
+        out.append("")
+    section = "\n".join(out).rstrip("\n") + "\n"
+    lines = changelog_text.split("\n")
+    start = lines.index(UNRELEASED)
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].startswith("## ")), len(lines))
+    head = [UNRELEASED, ""] + (intro + [""] if intro else [])
+    new = lines[:start] + head + section.split("\n") + lines[end:]
+    text = "\n".join(new)
+    if not text.endswith("\n"):
+        text += "\n"
+    return text, section
+
+
+def entry(slug, root=ROOT):
+    """A change's changelog text: its fragment ``changes/<slug>.md`` while
+    it waits for a release, else the whole CHANGELOG.md, where a release
+    moved it. For tests that check what a feature's entry says, so they
+    keep passing after a release."""
+    path = os.path.join(root, "changes", slug + ".md")
+    if not os.path.isfile(path):
+        path = os.path.join(root, "CHANGELOG.md")
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("action", choices=("check", "preview", "collect"))
+    ap.add_argument("--version", help="collect: release the result as "
+                    "this version (a new dated section)")
+    ap.add_argument("--date", help="with --version: the section's date "
+                    "(default: today, YYYY-MM-DD)")
     ap.add_argument("--changes", default=CHANGES, help=argparse.SUPPRESS)
     ap.add_argument("--changelog", default=CHANGELOG, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -145,6 +260,10 @@ def main(argv=None):
         nxt = text.find("\n## ", start + 1)
         print(text[start:nxt if nxt >= 0 else None].rstrip())
         return 0
+    if args.version:
+        import datetime
+        text, _ = release(text, args.version,
+                          args.date or datetime.date.today().isoformat())
     with open(args.changelog, "w", encoding="utf-8") as f:
         f.write(text)
     for name in fragment_files(args.changes):
