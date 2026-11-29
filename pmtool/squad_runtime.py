@@ -57,7 +57,20 @@ LEAD_RULES = (
     "`pm squad show {name} --json` and confirm no task of your squad is "
     "in progress (`rollup.in_progress` is empty). Write to the task store "
     "only through `pm`; never call the board's HTTP API, and tell your "
-    "workers the same.")
+    "workers the same. " + "{messages}")
+# How the lead hears from the user and the PM (docs/squad-messages.md,
+# section 12): part of LEAD_RULES.
+MESSAGE_RULES = (
+    "The user and the PM write to you in your squad's thread. New messages "
+    "lead the output of pm next, pm status, pm run finish, pm review, pm "
+    "merge and pm squad show, fenced; `pm squad thread {name} --unread` "
+    "shows them too. Read them between tasks: answer each with `pm squad "
+    "say {name} \"...\"` (what you will change, or why not) before you go "
+    "on, and change course when they tell you to, within your rules. To "
+    "ask the user something, use `pm squad ask {name} --data "
+    "'{{\"questions\": [...]}}'`; it never blocks: keep working, and the "
+    "answer comes the same way. Run `pm squad thread {name} --unread` once "
+    "more just before you end your turn.")
 # Resume message when the lead stopped with tasks in progress.
 CUT_OFF_MESSAGE = (
     "Your previous turn ended while {tasks} {were} in progress, so {its} "
@@ -782,7 +795,8 @@ def budget_text(budget):
     return "$" + ("%.4f" % budget).rstrip("0").rstrip(".")
 
 
-def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=()):
+def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
+         run_extra=None):
     cwd = ctx.repo_root()
     log, err = log_paths(ctx.project, sq["name"], sid)
     info = {"squad": sq["name"], "session": sid, "argv": argv, "cwd": cwd,
@@ -817,15 +831,25 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=()):
     # and end time on disk whoever reaps it; the pid is the wrapper's (it
     # leads the process group, so `pm squad stop` signals the group).
     exit_file = _exit_path(ctx.project, sq["name"], sid, len(runs) + 1)
-    from pmtool import worker_runtime
-    wrap = [sys.executable, "-I", worker_runtime.WRAP, exit_file, "-", "--",
-            resolved] + argv[1:]
+    from pmtool import squad_reach, worker_runtime
+    # When the lead's process ends, pm squad wake --after-run looks for a
+    # message that came in meanwhile (docs/squad-messages.md, 12.4).
+    then = squad_reach.wake_argv(ctx.project, sq["name"], cwd,
+                                 after_run=exit_file)
+    wrap = [sys.executable, "-I", worker_runtime.WRAP, "--then",
+            json.dumps(then), exit_file, "-", "--", resolved] + argv[1:]
+    try:
+        offset = os.path.getsize(log)
+    except OSError:
+        offset = 0
     # The squad this lead may merge into (pmtool/pm_gate.py, docs/hosts.md).
     env["PM_SQUAD"] = sq["name"]
     pid = _spawn(wrap, cwd, log, err, env)
     ts = db.now()
-    runs.append({"kind": kind, "pid": pid, "started": ts,
-                 "exit_file": exit_file})
+    run = {"kind": kind, "pid": pid, "started": ts, "exit_file": exit_file,
+           "offset": offset}
+    run.update(run_extra or {})
+    runs.append(run)
     st.update(opts)
     st.update({"session": sid, "pid": pid, "log": log, "err": err,
                "cwd": cwd, "argv": argv, "started": ts, "runs": runs,
@@ -919,14 +943,31 @@ def _claim(ctx, sq):
 
 
 def _launch(ctx, sq, args, goal):
+    from pmtool import squad_messages, squad_reach
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
     sid = str(uuid.uuid4())
-    argv = build_argv("/pm squad-lead %s: %s" % (sq["name"], goal), sid,
+    prompt = "/pm squad-lead %s: %s" % (sq["name"], goal)
+    # What the user and the PM wrote before the launch goes in the first
+    # prompt (docs/squad-messages.md, 12.3); marked read once it started.
+    p = squad_messages.for_prompt(ctx.conn, ctx.project, sq["name"],
+                                  mark=False)
+    extra = None
+    if p["messages"]:
+        prompt += "\n\n%s\n\n%s" % (
+            squad_reach.LAUNCH_HEAD.format(name=sq["name"]), p["text"])
+        extra = {"delivered": {"first": p["messages"][0]["id"],
+                               "upto": p["upto"], "by": "launch"}}
+    argv = build_argv(prompt, sid,
                       session_name(ctx.project, sq["name"]), opts["model"],
                       opts["max_turns"], opts["budget"], allowed,
                       rules=lead_rules(ctx, sq, goal, args.dry_run))
-    return _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes)
+    out = _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes,
+               run_extra=extra)
+    if extra and not args.dry_run:
+        squad_messages.mark_read(ctx.conn, ctx.project, sq["name"], "lead",
+                                 p["upto"])
+    return out
 
 
 def cmd_resume(ctx, args):
@@ -952,7 +993,8 @@ def _resume(ctx, sq, args, sid):
                       allowed, resume=True,
                       rules=lead_rules(ctx, sq, sq.get("goal") or "",
                                        args.dry_run))
-    return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes)
+    return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes,
+                run_extra=getattr(args, "run_extra", None))
 
 
 def routing_rules(ctx, tasks):
@@ -982,7 +1024,8 @@ def lead_rules(ctx, sq, goal, dry_run=False):
     knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
     logs no ``kb_brief``)."""
     from pmtool import kb_brief
-    rules = LEAD_RULES.format(name=sq["name"])
+    rules = LEAD_RULES.format(name=sq["name"], messages=MESSAGE_RULES
+                              .format(name=sq["name"]))
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t.get("squad") == sq["name"] and t["status"] != "done"]
     rules += routing_rules(ctx, tasks)

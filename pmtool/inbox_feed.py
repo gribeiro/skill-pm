@@ -691,12 +691,43 @@ def _waiting(conn, project, f, saved, last_id, now, requests):
                          "%s: %s" % (label, body) if body else label,
                          sentence(e, None), e, saved, last_id, now,
                          count=len(rows), events=rows))
+    out += _squad_questions(conn, project, f, saved, last_id, now)
     paused = db.push_paused(conn, project)
     if paused:
         out.append(_item("push", WAITING, "push_failed",
                          "Push failed: auto-push is paused",
                          sentence(paused, None), paused, saved, last_id,
                          now))
+    return out
+
+
+def _squad_questions(conn, project, f, saved, last_id, now):
+    """A squad lead's open question waits on you (docs/squad-messages.md,
+    section 12.7): one item per squad, until you answer it or write to
+    the squad."""
+    from pmtool import squad_messages
+    out = []
+    try:
+        qs = squad_messages.needs_you(conn, project)
+    except Exception:  # noqa: BLE001 - the rest of the inbox still shows
+        return out
+    for q in qs:
+        e = next((x for x in f["events"] if x["kind"] == "squad_message"
+                  and isinstance(x.get("data"), dict)
+                  and x["data"].get("message") == q["message"]), None)
+        if e is None:  # asked before the window
+            e = {"id": 0, "ts": q["created"], "kind": "squad_message",
+                 "data": {}}
+        name = str(q["squad"])
+        key = ("squadq:" + name if _SAFE_KEY.match("squadq:" + name)
+               else "squadq:%d" % q["message"])
+        words = "; ".join(x.get("question", "") for x in q["questions"])
+        out.append(_item(key, WAITING, "squad_question",
+                         "The lead of squad %s asked you: %s"
+                         % (name, clip(words, TITLE_MAX)),
+                         "Round %s; answer it on the squad's page or with "
+                         "pm squad answer %s" % (q["round"], name),
+                         e, saved, last_id, now, since=q["created"]))
     return out
 
 
