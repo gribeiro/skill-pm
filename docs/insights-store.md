@@ -300,9 +300,12 @@ task, entry or goal that doesn't exist, or the same action and ref twice.
 ## 5. Who may do what
 
 From who the caller is (`insights_store.caller`), never from a flag:
-`PM_INSIGHTS` set at all is the analyst; otherwise `hosts.detect`: the
-user (no agent marker) is `you`, a host session holding the PM role (or
-any host session with hosts off) is `pm`, anyone else is `agent`.
+`hosts.detect`: the user (no agent marker) is `you`, a host session
+holding the PM role (or any host session with hosts off) is `pm`, anyone
+else is `agent`. `PM_INSIGHTS` only ever narrows: it makes the analyst of
+a process pm started for it (role `analyst`) or of your own terminal (no
+agent marker, no `PM_ROADMAP`); the PM, a worker, the assistant, the
+product owner run or a sub-agent that sets it is `agent`.
 
 | Action (function) | you | the PM | the analyst run | other agents |
 |---|---|---|---|---|

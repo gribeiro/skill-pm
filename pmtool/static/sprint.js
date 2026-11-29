@@ -162,7 +162,11 @@ export function renderSprint(tasks, hide) {
   c.total += c.carried;
   var inSquad = state.squad !== ALL;
 
-  setText($("sprint-name"), sc.title);
+  // On a phone the folded strip's name may not fit: it ends at a word
+  // (word-fit.js, through ui), the heading keeps the whole name as its
+  // accessible name.
+  var name = $("sprint-name");
+  if (ui.keepFitting) ui.keepFitting(name, sc.title, { named: name }); else setText(name, sc.title);
   var st = $("sprint-status");
   st.hidden = !sc.status;
   setText(st, sc.status || "");
