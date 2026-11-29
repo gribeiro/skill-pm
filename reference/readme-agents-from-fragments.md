@@ -1,0 +1,3 @@
+## development.list
+
+35 - **`scripts/reference.py --check|--write|--list [REGION]|--print|--diff [--strict]`** assembles README_AGENTS.md's shared tables and lists (the command tables and the notes under them, the JSON API table, the board's lists, this list and Docs) from the fragments in `reference/` (`reference/README.md`): each region is marked by an HTML comment and its entries are sorted by their key, then by file name. `--check` (in `scripts/check.sh`) fails on a broken fragment, a line twice or a region edited by hand, and passes a file that is only behind its fragments, as on a feature branch; `pm merge` regenerates it on the base (pref `merge.regenerate`); `--list REGION` shows the keys in use.
