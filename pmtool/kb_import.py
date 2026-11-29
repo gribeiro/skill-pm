@@ -291,7 +291,7 @@ def parse(doc):
                                       _str(wa, a, "predicted"), kb.MAX_TEXT),
                    "files": files, "claim": _claim(wa, a, "author"),
                    "outcome": None}
-            if a.get("outcome") is not None and a.get("outcomes"):
+            if a.get("outcome") is not None and "outcomes" in a:
                 _fail(wa, "give outcome or outcomes, not both")
             chain = a.get("outcomes")
             where = wa + ".outcomes"

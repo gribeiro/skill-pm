@@ -164,7 +164,11 @@ def _attempt_text(slug, a):
     o = a["outcome"]
     s = "attempt %d on %s recorded" % (a["seq"], slug)
     if o:
-        s += ": %s" % o["status"]
+        s += ": %s, %s" % (o["status"], kb.basis_label(o))
+        if a["awaiting"]:
+            s += ("\nnote: an outcome recorded with its attempt is a claim "
+                  "until someone else observes it (pm kb confirm %s %d)"
+                  % (slug, a["seq"]))
     else:
         s += "; record what happened with `pm kb outcome %s %d STATUS " \
              "--observed ...`" % (slug, a["seq"])

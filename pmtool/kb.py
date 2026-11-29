@@ -1050,10 +1050,10 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
         raise ValueError("attempt %d of %r has no outcome to correct yet"
                          % (n, slug))
     ts = _created(p, created)
-    basis, observer = would_be_basis(conn, row["id"], n, status, p, ts)
+    basis, observer, why = would_be_basis(conn, row["id"], n, status, p, ts)
     if require_observed and basis != "observed":
         raise ValueError(_CONFIRM_REFUSED % {"slug": slug, "n": n,
-                                             "author": p["author"]})
+                                             "why": why})
     with conn:
         _insert_outcome(conn, a["id"], status, observed,
                         last["id"] if last is not None else None, p, ts)
@@ -1069,8 +1069,8 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
 
 
 _CONFIRM_REFUSED = (
-    "this would be another claim, not an observation: attempt %(n)d of "
-    "%(slug)s was made, recorded or merged by %(author)s already. Confirming "
+    "this would be another claim on attempt %(n)d of %(slug)s, not an "
+    "observation: %(why)s. Confirming "
     "records what someone other than the change's author saw: name the "
     "task or run that saw it with --observed-by TASK[#RUN] (QA's task, a "
     "later run that used it), or let QA (--author qa), a squad lead who "
@@ -1079,15 +1079,24 @@ _CONFIRM_REFUSED = (
 
 
 def would_be_basis(conn, entry_id, seq, status, prov, created):
-    """``(basis, observer)`` that an outcome with provenance ``prov`` and
-    timestamp ``created`` would get as the next outcome of attempt
-    ``seq`` (:func:`outcome_basis`), computed before anything is
-    written."""
+    """``(basis, observer, why)`` that an outcome with provenance ``prov``
+    and timestamp ``created`` would get as the next outcome of attempt
+    ``seq`` (:func:`outcome_basis`), computed before anything is written;
+    ``why``: for a claim, the reason in words."""
     att = [a for a in _attempts(conn, entry_id) if a["seq"] == seq][0]
+    p = _prov_out(prov)
     att["outcomes"].append({"status": status, "created": created,
-                            "provenance": _prov_out(dict(
-                                prov, commit_sha=prov.get("commit_sha")))})
-    return outcome_basis(att, len(att["outcomes"]) - 1)
+                            "provenance": p})
+    basis, observer = outcome_basis(att, len(att["outcomes"]) - 1)
+    q = att["provenance"]
+    if basis == "observed":
+        why = None
+    elif p.get("task") and q.get("task") in (None, p["task"]):
+        why = "it comes from the change's own task (%s), where it was made " \
+              "and merged" % p["task"]
+    else:
+        why = "%s already made or recorded this attempt" % p["author"]
+    return basis, observer, why
 
 
 def observed_by(conn, project, value):
