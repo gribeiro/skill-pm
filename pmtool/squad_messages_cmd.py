@@ -107,8 +107,9 @@ def fmt_thread(v, reader, fenced, only=None):
         out.append("Round %s of the lead's questions waits on the user's "
                    "answer (pm squad answer %s --data '{\"answers\": "
                    "[...]}', or the squad's page)" % (q["round"], v["squad"]))
-    if v.get("lead") not in (None, "none") and only != "unread":
-        out.append("Lead: %s" % v["lead"])
+    if v.get("lead") and only != "unread":
+        out.append("Lead: %s" % ("not started" if v["lead"] == "none"
+                                 else v["lead"]))
     return "\n".join(out)
 
 
@@ -179,11 +180,25 @@ def cmd_thread(ctx, args):
     marked, before = None, v["unread"]
     if reader and not args.no_mark and v["messages"]:
         marked = max(m["id"] for m in v["messages"])
-        marks = sm.mark_read(ctx.conn, ctx.project, name, reader, marked)
         shown = v["messages"]
+        if reader == sm.LEAD:
+            # The lead's mark moves once this output was written
+            # (squad_claim.deliver, from cli._main): a reader gone
+            # mid-read loses nothing (docs/squad-messages.md, 12.1).
+            from pmtool import squad_claim
+            ctx.lead_claim = squad_claim.deferred(ctx.conn, ctx.project,
+                                                  name, marked)
+            marks = dict(v["reads"])
+            marks[reader] = max(marks[reader], marked)
+            left = len([m for m in sm.unread(ctx.conn, ctx.project, name,
+                                             reader) if m["id"] > marked])
+        else:
+            marks = sm.mark_read(ctx.conn, ctx.project, name, reader, marked)
         v = dict(squad_reach.extend(ctx.conn, ctx.project,
                                     sm.view(ctx.conn, ctx.project, name)),
                  messages=shown)
+        if reader == sm.LEAD:
+            v["unread"] = dict(v["unread"], lead=left)
         v["reads"] = marks
     v["caller"] = by
     v["marked"] = marked

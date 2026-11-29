@@ -315,7 +315,29 @@ def sentence(ev, title):
             return "The PM closed request " + str(d.get("request"))
         return ("The PM replied to request " if d.get("author") == "pm"
                 else "New message on request ") + str(d.get("request"))
+    if k in ASK_SENTENCE:
+        return ASK_SENTENCE[k](d, T)
     return k
+
+
+def _asked(d, T):
+    qs = d.get("questions") if isinstance(d.get("questions"), list) else []
+    q = qs[0].get("question") if qs and isinstance(qs[0], dict) else ""
+    who = ("Squad %s's lead" % plain(d.get("squad")) if d.get("by") == "lead"
+           else "The PM")
+    return "%s asked you about %s%s" % (who, T, ": " + clip(q, TEXT_MAX)
+                                        if q else "")
+
+
+# Needs you as questions (pmtool/needs_ask.py; the board's sentences are
+# in needs-ask-feed.js).
+ASK_SENTENCE = {
+    "task_ask": _asked,
+    "task_answer": lambda d, T: "You answered on %s: %s" % (
+        T, clip(plain(d.get("words") or d.get("choice")), TEXT_MAX)),
+    "task_answer_undo": lambda d, T: "You took back your answer on " + T,
+    "task_answer_read": lambda d, T: "The PM read your answer on " + T,
+}
 
 
 # ---------------------------------------------------------------- events
@@ -659,9 +681,10 @@ def _item(key, section, kind, title, summary, e, saved, last_id, now,
 
 def _waiting(conn, project, f, saved, last_id, now, requests):
     out = []
+    asks = _asks(conn, project)
     for tid, t in f["tasks"].items():
-        if not db.needs_you(t):
-            continue
+        if not db.needs_you(t) or (asks is not None and tid not in asks):
+            continue  # "Keep it" in Needs you: it left the list
         why = _why(t)
         e = f["into"].get(tid)
         if e is None:  # it came in before the window: since the last edit
@@ -675,6 +698,10 @@ def _waiting(conn, project, f, saved, last_id, now, requests):
         elif why == "review" and t.get("branch"):
             summary = "Branch %s, owner %s" % (plain(t["branch"]),
                                                plain(t["owner"]))
+        q = (asks or {}).get(tid)
+        if q is not None and q["kind"] == "ask":
+            summary = "%s asks: %s" % (q["asker"]["label"],
+                                       clip(q["question"], TEXT_MAX))
         title = "%s: %s" % (WHY[why], clip(t["title"], TITLE_MAX))
         key = "task:" + t["slug"]
         out.append(_item(key, WAITING, why, title, summary, e, saved,
@@ -699,6 +726,18 @@ def _waiting(conn, project, f, saved, last_id, now, requests):
                          sentence(paused, None), paused, saved, last_id,
                          now))
     return out
+
+
+def _asks(conn, project):
+    """``{task id: Needs you item}`` (pmtool/needs_ask.py), so a task's
+    item reads as the question asked on it and a task you kept leaves the
+    list as it does on the board; None if that can't be read."""
+    from pmtool import needs_ask
+    try:
+        return {i["task"]["id"]: i
+                for i in needs_ask.task_items(conn, project)[0]}
+    except Exception:  # noqa: BLE001 - the rest of the inbox still shows
+        return None
 
 
 def _squad_questions(conn, project, f, saved, last_id, now):
