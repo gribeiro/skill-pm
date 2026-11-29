@@ -114,8 +114,17 @@ def _name(s):
     return "test_" + re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
 
 
+# Fixed on main and re-tested by qa-s18-report (main b1052dd): their tests
+# are plain tests now (all eight fixed in masking-judge-every-token, 99d859d).
+FIXED = {BUG_PREFIX, BUG_NAMES, BUG_WRAP, BUG_PEM, BUG_URL, BUG_SEP, BUG_GEN,
+         BUG_DETAIL}
+
+
 def xfail(bug):
     def deco(f):
+        if bug in FIXED:
+            f.__doc__ = (f.__doc__ or "") + " [fixed bug %s]" % bug
+            return f
         f = unittest.expectedFailure(f)
         f.__doc__ = (f.__doc__ or "") + " [bug %s]" % bug
         return f
@@ -261,6 +270,41 @@ for _cause, _bug in sorted(GEN_BUGS.items()):
         _t.__name__ = _name("gen %s %s" % (_cause, _m))
         _t.__doc__ = "generated values kept (%s, %s masker)" % (_cause, _m)
         setattr(Generated, _t.__name__, xfail(_bug)(_t))
+
+
+# Round 8 (qa-s18-report, main b1052dd): the same generator with six fresh
+# seed prefixes the fix of round 7 never saw. Round 7's own seed keeps
+# nothing now; these keep 12 of 14,103 values (limits out), all of the
+# full-ASCII alphabet, by six causes (read-as-code, next-assign-shape,
+# unquoted-trimmed, quote-or-bracket-start, read-as-regex,
+# url-at-word-then-slash): the round 7 rate (0.085 %) again.
+BUG_GEN8 = "qa-bug-generated-full-ascii-values-kept-round-8"
+GEN8_SEEDS = ("s18r8/a", "s18r8/b", "s18r8/c", "s18r8/d", "s18r8/e", "s18r8/f")
+
+
+class GeneratedRound8(unittest.TestCase):
+    """Fresh seeds, the text masker (what is stored)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kept = collections.defaultdict(set)
+        cls.values = set()
+        for seed in GEN8_SEEDS:
+            for cid, text, v, aname, fname, n in lib.gen_cases18(seed=seed):
+                if s14.exempt(v):
+                    continue
+                cls.values.add(v)
+                if s15.kept15(v, mask("text", text)):
+                    cls.kept[s15.cause15(v, fname)].add(v)
+        print("\n[s18] round 8: %d values, kept %s" % (
+            len(cls.values), {c: len(s) for c, s in cls.kept.items()}))
+
+    def test_sample_size(self):
+        self.assertGreater(len(self.values), 14000)
+
+    @xfail(BUG_GEN8)
+    def test_no_generated_value_kept(self):
+        self.assertEqual(sorted(c for c in self.kept if c not in GEN_LIMITS), [])
 
 
 # ------------------------------------------------------------ 3. keep

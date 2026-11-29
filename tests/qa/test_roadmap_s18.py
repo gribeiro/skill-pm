@@ -528,7 +528,8 @@ class TestRights(Base):
             self.assertTrue(lib.refused(code, err), (name, err))
         self.assertEqual(self.core(), before)
 
-    @unittest.expectedFailure  # qa-bug-pm-roadmap-env-widens-rights
+    # qa-bug-pm-roadmap-env-widens-rights: fixed (02b87a6), re-tested by
+    # qa-s18-report on main b1052dd
     def test_pm_roadmap_marker_never_widens(self):
         """docs/roadmap.md section 1: PM_ROADMAP 'can only narrow what a
         process may do, never widen it'. A worker, a lead, the request

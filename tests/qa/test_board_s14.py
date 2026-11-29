@@ -200,16 +200,51 @@ def wait_saved():
     time.sleep(1.4)  # display.js writes 1 s after the last change
 
 
+class PluginRenderHook(Base):
+    """docs/plugins/design.md: board.onRender(fn) runs fn "after each
+    board render". The plugins load after the board's first render, so a
+    hook registered then waits for the next one; on a board that renders
+    once (the fleet project) qa-panels' panel and header button came only
+    with the next refetch, 15-35 s later (qa-s18-report, probe
+    scripts/qa/s18_report_s14_probe.py). Whether a second render comes
+    first is a race, so the test makes the order sure: the board is drawn
+    with qa-panels off, then the plugin is turned on and loaded
+    (plugins.js loadPlugins, as its 30 s poll does); its card chip (run at
+    once on registration) says it has mounted, and a second later its
+    render hook's parts must be there too. Opened without Harness.open,
+    which renders by hand to keep the other tests off this bug."""
+
+    PARTS = ("({panel: !!document.querySelector('.qa-main-panel'),"
+             " button: !!document.getElementById('qa-head-btn')})")
+
+    def tearDown(self):
+        H.api("PUT", "/api/plugins/qa-panels", {"enabled": True})
+        super().tearDown()
+
+    @unittest.expectedFailure  # qa-bug-plugin-render-hook-waits-for-next-render
+    def test_on_render_hook_runs_for_the_board_already_drawn(self):
+        self.assertEqual(H.api("PUT", "/api/plugins/qa-panels", {"enabled": False})[0], 200)
+        H.size("1440", "light")
+        H.goto("/", project=s13.FLEET)
+        H.wait("!!document.querySelector('#board .card')", what="cards")
+        time.sleep(1.5)
+        self.assertEqual(H.js(self.PARTS), {"panel": False, "button": False}, "qa-panels off, parts shown")
+        self.assertEqual(H.api("PUT", "/api/plugins/qa-panels", {"enabled": True})[0], 200)
+        H.js("import('/plugins.js').then(m => m.loadPlugins()), 1")
+        H.wait("[...document.querySelectorAll('#board .card *')].some(n => n.textContent.trim() === 'qa-field')",
+               timeout=15, what="qa-panels' card chip (the plugin mounted)")
+        time.sleep(1.0)
+        self.assertEqual(H.js(self.PARTS), {"panel": True, "button": True})
+
+
 class SimpleViewWidths(Base):
     """Every width and theme, the plugins enabled."""
 
-    @unittest.expectedFailure
     def test_bug_phone_filters_taller_than_screen(self):
-        """qa-bug-phone-filters-taller-than-screen: at 390 px the Simple view
-        button of the open Filters disclosure is below the screen (the
-        sticky header is 1,124 px tall), so a click does not turn it on.
-        The 390 px part of test_every_width_and_theme and
-        test_combined_options_at_390_and_1024 (qa-s18-tidy)."""
+        """qa-bug-phone-filters-taller-than-screen (fixed in 0876134, merged
+        b1052dd; re-tested by qa-s18-report): at 390 px the Simple view
+        button of the open Filters disclosure was below the screen (the
+        sticky header was 1,124 px tall), so a click did not turn it on."""
         bad = {}
         for theme in qa.THEMES:
             lib.clear_prefs(H)
@@ -228,8 +263,6 @@ class SimpleViewWidths(Base):
         shots = {("390", "light"), ("390", "dark"), ("768", "light"), ("1024", "dark"), ("1440", "light"),
                  ("1440", "dark"), ("1920", "dark")}
         for width in lib.WIDTHS:
-            if width == "390":
-                continue  # test_bug_phone_filters_taller_than_screen (qa-s18-tidy)
             for theme in qa.THEMES:
                 key = "%s %s" % (width, theme)
                 probs = []
@@ -613,10 +646,9 @@ class SimpleViewDisplay(Base):
 
     def test_combined_options_at_390_and_1024(self):
         bad = {}
-        # 390 dark left out while qa-bug-phone-filters-taller-than-screen is
-        # open (SimpleViewWidths.test_bug_phone_filters_taller_than_screen;
-        # qa-s18-tidy): put ("390", "dark") back when it is fixed.
-        for width, theme in (("1024", "light"), ("768", "dark"), ("1920", "light")):
+        # 390 dark is back since qa-bug-phone-filters-taller-than-screen was
+        # fixed (0876134; re-tested by qa-s18-report).
+        for width, theme in (("390", "dark"), ("1024", "light"), ("768", "dark"), ("1920", "light")):
             H.open(width, theme)
             change({"layout": "list", "group": "owner", "density": "compact", "fields": {"slug": True}})
             wait_saved()

@@ -129,14 +129,57 @@ class Harness(qa.Harness):
         self.size(width, theme)
         self.goto(path, project=project)
         self.wait("!!document.querySelector('#board .card') || location.pathname !== '/'", what="cards")
-        # The plugins mount after the first render: wait for qa-panels'
-        # main panel when it is on (its parts are part of the board's look).
+        # The plugins mount after the first render, and a plugin's
+        # board.onRender runs only at the board's next render
+        # (qa-bug-plugin-render-hook-waits-for-next-render, found by
+        # qa-s18-report): on a board that renders once, qa-panels' panel and
+        # header button come only with the next refetch, 15-35 s later. The
+        # old 4 s wait gave up silently, so test_every_width_and_theme now
+        # and then compared a board drawn before the plugin's parts with one
+        # drawn after. When qa-panels is mounted, render the board by hand
+        # (core.js ui.render, as tests/test_insights_page.py does) until its
+        # parts are in, then let the header row settle (nav-room.js lets
+        # items give way once the button is in). The bug's own test is
+        # test_board_s14.PluginRenderHook, which never renders by hand.
         if path == "/":
-            try:
-                self.wait("!!document.querySelector('.qa-main-panel')", timeout=4, what="plugins")
-            except qa.QAError:
-                pass
+            if self.qa_panels_mounted():
+                self.wait_qa_panels()
+            self.settle_header()
         time.sleep(0.5)
+
+    QA_PARTS_JS = ("(!!document.querySelector('.qa-main-panel') || !document.querySelector('main .board-layout'))"
+                   " && (!!document.getElementById('qa-head-btn') || !document.querySelector('header.top .bar'))")
+
+    def wait_qa_panels(self, timeout=20.0):
+        """qa-panels' parts in, each where its anchor is (the panel needs
+        the lanes, the button the header row: PANELS_JS's onRender)."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.js(self.QA_PARTS_JS):
+                return
+            self.js("import('/core.js').then(m => m.ui.render()), 1")
+            time.sleep(0.5)
+        raise qa.QAError("timed out waiting for qa-panels panel and header button")
+
+    def qa_panels_mounted(self):
+        status, val = self.api("GET", "/api/plugins")
+        rows = val.get("plugins", []) if status == 200 and isinstance(val, dict) else []
+        return any(p.get("name") == "qa-panels" and p.get("status") == "mounted" for p in rows)
+
+    def settle_header(self, timeout=5.0):
+        """Until the header row's shown items and their give-way marks read
+        the same twice in a row, 0.3 s apart."""
+        sig = ("(() => { const b = document.querySelector('header.top .bar'); if (!b) return '';"
+               " return [...b.querySelectorAll('*')].filter(n => n.getClientRects().length)"
+               ".map(n => (n.id || n.tagName) + (n.dataset.room || '')).join(','); })()")
+        end = time.monotonic() + timeout
+        last = self.js(sig)
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            now = self.js(sig)
+            if now == last:
+                return
+            last = now
 
 
 def harness(out, **kw):

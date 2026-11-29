@@ -219,23 +219,36 @@ class Inventory(unittest.TestCase):
 
 
 class NotKeys(unittest.TestCase):
-    """HTML-escaped, base64-wrapped and look-alike keys are stored as
-    written (they are not the key) and nothing decodes them."""
+    """Keys in a form that is not the key itself. Since
+    masking-judge-every-token (99d859d) the judge looks at every long run
+    of key characters wherever it stands, so the HTML-escaped key's body
+    and the look-alike AWS id (Cyrillic A) are masked: two documented
+    limits closed. A base64-encoded key is still a documented limit
+    (docs/storage.md, "What masking can't catch") and is stored as written.
+    Nothing decodes any of them."""
 
     def _detail(self, slug):
         return WORLD.j("task", "show", slug, record=False)["detail"]
 
-    def test_html_escaped_stays_escaped(self):
+    def test_html_escaped_masked_never_decoded(self):
         pl = WORLD.plants["detail-html-escaped"]
-        self.assertIn(pl.text, self._detail("s11-v-html-escaped"))
+        detail = self._detail("s11-v-html-escaped")
+        self.assertNotIn(pl.text, detail)
+        self.assertFalse([p for p in pl.probes if p in detail], detail)
+        self.assertIn("[masked]", detail)
         decoded = pl.text.replace("&#45;", "-")
         for label, text in WORLD.outputs:
             self.assertNotIn(decoded, text, label)
 
-    def test_base64_and_lookalike_unchanged(self):
-        for v in ("base64-wrapped", "lookalike"):
-            pl = WORLD.plants["detail-" + v]
-            self.assertIn(pl.text, self._detail("s11-v-" + v))
+    def test_lookalike_masked(self):
+        pl = WORLD.plants["detail-lookalike"]
+        detail = self._detail("s11-v-lookalike")
+        self.assertFalse([p for p in pl.probes if p in detail], detail)
+        self.assertIn("[masked]", detail)
+
+    def test_base64_unchanged(self):
+        pl = WORLD.plants["detail-base64-wrapped"]
+        self.assertIn(pl.text, self._detail("s11-v-base64-wrapped"))
 
 
 # ------------------------------------------------- the user's own text
