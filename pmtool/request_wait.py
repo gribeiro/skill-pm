@@ -165,6 +165,9 @@ def fmt(out, project):
     if out["code"] == WAITING:
         n = out["needs_pm"]
         lines = []
+        from pmtool import needs_ask
+        for a in n.get("answers", []):
+            lines.append(needs_ask.line(a))
         for r in n["requests"]:
             what = ("goal to plan as a sprint: %s" % r["goal"]
                     if r.get("goal") else r["reason"])
@@ -184,6 +187,9 @@ def fmt(out, project):
                              "" if q["unread"] == 1 else "s", q["first"],
                              q["last"]))
         todo = []
+        if n.get("answers"):
+            todo.append("read the user's answers (pm task answers) and act "
+                        "on each")
         if n["requests"]:
             todo.append("reply or ack each request now (pm request "
                         "reply|ack ID)")

@@ -26,6 +26,7 @@ module writes nothing about hosts):
   never reviews its own work.
 - the request assistant (``PM_REQUEST``): none.
 - the roadmap's product owner run (``PM_ROADMAP``): none.
+- the Insights analyst run (``PM_INSIGHTS``): none.
 
 The board and ``pm kb import`` don't take ``--author``: the board writes as
 you, an import's rows carry what its file claims and are labelled so.
@@ -74,6 +75,8 @@ def problem(conn, project, author, environ=None):
         return "this is the request assistant, which reviews no work"
     if role == "owner":
         return "this is the product owner run, which reviews no work"
+    if role == "analyst":
+        return "this is the Insights analyst run, which reviews no work"
     if role == "lead":
         if author == "lead" or (author == "qa" and _qa_squad(
                 conn, project, actor.get("squad"))):

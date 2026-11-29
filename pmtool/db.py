@@ -675,6 +675,70 @@ MIGRATIONS = [
         PRIMARY KEY (squad_id, reader)
     );
     """,
+    # v18: the Insights store (insights-store; docs/insights-store.md).
+    # insight_runs is one analyst run (running, done or failed), insights
+    # the conclusions a run wrote (receipts, trend and actions as JSON),
+    # insight_reactions what the user did about one (acted, dismissed,
+    # wrong, undo). All go with their project (ON DELETE CASCADE).
+    # Additive only and idempotent: three new tables, no existing table or
+    # row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS insight_runs (
+        id INTEGER PRIMARY KEY,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('close','manual')),
+        sprint TEXT,
+        state TEXT NOT NULL DEFAULT 'running' CHECK (state IN
+            ('running','done','failed')),
+        reason TEXT,
+        activity TEXT NOT NULL DEFAULT '',
+        sources TEXT NOT NULL DEFAULT '{}',
+        model TEXT,
+        session TEXT,
+        commit_sha TEXT,
+        cost_usd REAL,
+        turns INTEGER,
+        dropped INTEGER NOT NULL DEFAULT 0,
+        started_by TEXT NOT NULL CHECK (started_by IN ('you','pm')),
+        started TEXT NOT NULL,
+        ended TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_insight_runs_project
+        ON insight_runs(project, state, id);
+    CREATE TABLE IF NOT EXISTS insights (
+        id INTEGER PRIMARY KEY,
+        run INTEGER NOT NULL REFERENCES insight_runs(id) ON DELETE CASCADE,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        rank INTEGER NOT NULL,
+        headline TEXT NOT NULL,
+        facts TEXT NOT NULL,
+        why TEXT NOT NULL DEFAULT '',
+        change TEXT NOT NULL DEFAULT '',
+        trend TEXT,
+        actions TEXT NOT NULL DEFAULT '[]',
+        receipts TEXT NOT NULL DEFAULT '[]',
+        created TEXT NOT NULL,
+        UNIQUE (run, key),
+        UNIQUE (run, rank)
+    );
+    CREATE INDEX IF NOT EXISTS idx_insights_key
+        ON insights(project, key, run);
+    CREATE TABLE IF NOT EXISTS insight_reactions (
+        id INTEGER PRIMARY KEY,
+        insight INTEGER NOT NULL REFERENCES insights(id) ON DELETE CASCADE,
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN
+            ('acted','dismissed','wrong','undo')),
+        text TEXT NOT NULL DEFAULT '',
+        action INTEGER,
+        ref TEXT,
+        author TEXT NOT NULL CHECK (author IN ('you','pm')),
+        at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_insight_reactions_insight
+        ON insight_reactions(insight, id);
+    """,
 ]
 
 
