@@ -9,7 +9,8 @@ insight (:mod:`pmtool.insights_reactions`; contract in
                                            the knowledge base page
                                            analyst-corrections)
     pm insights undo INSIGHT              (you: show it again)
-    pm insights act INSIGHT [N] [--ref R] (you or the PM: take action N:
+    pm insights act INSIGHT [N] [--ref R] (you or the PM: take action N,
+                                           1 for the first:
                                            file the task, add the
                                            convention or goal, or record
                                            the setting; --ref links one
@@ -125,10 +126,14 @@ def cmd_undo(ctx, args):
 def cmd_act(ctx, args):
     by = _who(ctx, "act")
     iid = ir.resolve(ctx.conn, ctx.project, args.insight)
+    # N counts from 1, as people do; the store and the routes use the
+    # action's 0-based index.
+    args.action = ir.index_of(ctx.conn, ctx.project, iid, args.action)
     if args.dry_run:
-        d = ir.draft(ctx.conn, ctx.project, iid, args.action)
+        d = dict(ir.draft(ctx.conn, ctx.project, iid, args.action))
+        d["number"] = d["action"] + 1
         lines = ["%s (action %d of insight #%d), would be:" % (
-            d["label"], d["action"], d["insight"])]
+            d["label"], d["number"], d["insight"])]
         for k, v in d["fields"].items():
             lines.append("  %s: %s" % (k, v))
         return d, "\n".join(lines)
@@ -193,8 +198,9 @@ def add_to(sub):
                         "record the setting) and record it")
     a.add_argument("insight", metavar="INSIGHT", help="#N or its key")
     a.add_argument("action", nargs="?", type=int, default=None, metavar="N",
-                   help="the action's number (default: the first not taken "
-                        "yet)")
+                   help="the action's number, 1 for the first, as pm "
+                        "insights show lists them (default: the first not "
+                        "taken yet)")
     a.add_argument("--ref", metavar="REF",
                    help="link what exists instead: a task or knowledge base "
                         "slug, a roadmap goal id, a setting")

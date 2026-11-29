@@ -12,8 +12,11 @@
 # It never starts a host (codex, Antigravity, claude) and never runs
 # install.sh against your real HOME: the install check runs with HOME set
 # to a folder inside the trial. It refuses a trial folder in your home
-# folder itself or inside ~/.servicepm, ~/.claude, ~/.codex, ~/.gemini,
-# ~/.agents or ~/.local. --dry-run prints the plan and writes nothing.
+# folder itself or inside ~/.skillpm, ~/.servicepm, ~/.claude (with
+# ~/.claude/pm), ~/.codex, ~/.gemini, ~/.agents or ~/.local. The trial
+# project's Insights analyst is off (insights.auto false): closing its
+# sprint starts no paid analyst run. --dry-run prints the plan and writes
+# nothing.
 # --clean DIR removes a trial made by this script: its board server, the
 # worker worktrees git registered for its project, and DIR.
 set -euo pipefail
@@ -29,7 +32,7 @@ port=8790
 pm_entry=""
 
 usage() {
-  sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -105,7 +108,7 @@ refuse_real_home() {
     if [ "$target" = "$hr" ]; then
       die "refusing $1: it is your home folder ($hr); pick a folder of its own (the default is a new one under \$TMPDIR)"
     fi
-    for sub in .servicepm .claude .codex .gemini .agents .local; do
+    for sub in .skillpm .servicepm .claude .codex .gemini .agents .local; do
       case "$target/" in
         "$hr/$sub/"*)
           die "refusing $1: it is inside $hr/$sub, which holds your real pm data or host configuration" ;;
@@ -214,15 +217,25 @@ link_state() {
 }
 codex_link="$HOME/.agents/skills/pm"
 claude_link="$HOME/.claude/skills/pm"
-agy_link="$HOME/.gemini/config/plugins/servicepm"
+# Antigravity's plugin link: plugins/skillpm since the rename, else the
+# plugins/servicepm an install from before it left.
+agy_link="$HOME/.gemini/config/plugins/skillpm"
+if [ ! -e "$agy_link" ] && [ ! -L "$agy_link" ] && \
+   { [ -e "$HOME/.gemini/config/plugins/servicepm" ] || [ -L "$HOME/.gemini/config/plugins/servicepm" ]; }; then
+  agy_link="$HOME/.gemini/config/plugins/servicepm"
+fi
 codex_state="$(link_state "$codex_link" SKILL.md)"
 claude_state="$(link_state "$claude_link" SKILL.md)"
 agy_state="$(link_state "$agy_link" skills/pm/SKILL.md)"
-# The install the host reads the skill from (~/.servicepm/app), if any.
+# The install the host reads the skill from (~/.skillpm/app, else the
+# ~/.servicepm/app an install from before the rename left), if any.
 installed_app=""
-if [ -L "$HOME/.servicepm/app" ]; then
-  installed_app="$(abspath "$HOME/.servicepm/app")"
-fi
+for app_link in "$HOME/.skillpm/app" "$HOME/.servicepm/app"; do
+  if [ -L "$app_link" ]; then
+    installed_app="$(abspath "$app_link")"
+    break
+  fi
+done
 
 # prompt HOST: the message to paste into that host.
 prompt() {
@@ -272,6 +285,7 @@ summary() {
   echo "  pm:        $T/bin/pm runs $pm_entry on that home only"
   echo "  look:      $T/bin/pm-look, the same with host recording off: for checks from another session"
   echo "  board:     $T/bin/pm serve --ensure --port $port --json (start it before the host)"
+  echo "  insights:  the Insights analyst is off for this project (insights.auto false): closing the sprint starts no analyst run"
   if [ "$cli_runner" != "none" ]; then
     echo "  worker CLI model: trial-cli (runner $cli_runner, model id $cli_model)"
   else
@@ -286,7 +300,7 @@ summary() {
   echo "  $codex_link: $codex_state"
   echo "  $claude_link: $claude_state"
   echo "  $agy_link: $agy_state"
-  echo "What it never touches: ~/.servicepm, ~/.claude/pm, the board on port 8765, your host configuration; it starts no host."
+  echo "What it never touches: ~/.skillpm, ~/.servicepm, ~/.claude/pm, the board on port 8765, your host configuration; it starts no host."
   echo "What the trial itself will write outside $T once a host runs it:"
   echo "  - worker worktrees in $wt_root (the skill's fixed place; --clean removes them)"
   echo "  - the host's own session files (~/.codex/sessions, ~/.gemini/antigravity/brain, ~/.claude/projects), and its trust or recent-folder entry for $T/project if you approve one"
@@ -427,6 +441,10 @@ setup_pm() {
 }
 setup_pm -p "$project" project set --goal "$goal" --base main --test-cmd "$test_cmd" \
   --max-workers 3 --auto-merge --no-auto-push
+# No Insights analyst at the trial's sprint close (insights.auto is on by
+# default): a throwaway project shouldn't start a paid analyst run, and
+# the host's pm runs in a fresh environment, without PM_INSIGHTS_AUTO=0.
+setup_pm -p "$project" prefs set insights.auto false
 if [ "$cli_runner" = "codex" ]; then
   setup_pm model add trial-cli --provider openai --model-id "$cli_model" --runner codex
 elif [ "$cli_runner" = "claude" ]; then

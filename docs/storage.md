@@ -145,12 +145,34 @@ after all, it appends v8; it never edits v7.
   joined to words, and usage errors.
 - **What masking can't catch.** Masking is a safety net against
   accidents (an agent pasting what it read), not a barrier against an
-  agent hiding a secret on purpose. Out of reach: a key encoded (base64,
-  hex, HTML entities such as `&#45;`, ROT13, reversed), split across two
+  agent hiding a secret on purpose. Every run of 16 or more key
+  characters (letters, digits, `- _ . ~`) that looks generated is masked
+  wherever it stands, whatever prefix, name or separator is next to it
+  (`mask_rules.standing`: letters outside words, two of lower case, upper
+  case and digits; about 99% of random runs of 24 characters, 93% of
+  16, fewer of one case), so the limits below that name a form (a flag,
+  a separator, a name, a look-alike prefix, an encoding) hold only for
+  values that this judge doesn't catch: under 16 characters, or a
+  generated password holding other symbols (it splits into short runs).
+  Left to context, and kept without it: hex strings and UUIDs (a hex
+  string is a key joined to a word that does not name a hash, as a URL
+  path segment outside a code host and after no commit or object
+  segment, or after a name ending in key, token, secret, password or
+  auth unless a word of it says lookup or hash: `cache_key`), base64
+  holding `+` or `/` (encoded data: a picture, a hash, a certificate; a
+  private key's body is found by its lines, whatever their prefix),
+  base64 of text, a run next to a base64 line or a PEM marker, a run
+  assigned to an id's name (`client_id=`, `username:`), ids with a known
+  prefix (`session_`, `msg_`, `req_`, `toolu_`), hashes after `sha256:`,
+  `sha512-`, `h1:`, `base64,`. Out of reach: a key encoded (base64,
+  hex, HTML entities such as `&#45;`, ROT13, reversed) when the encoded
+  form doesn't itself look generated, split across two
   fields, two writes or two commits, spelled with look-alike letters
-  (a Cyrillic `А` in `AKIA`), cut into pieces shorter than a rule needs,
-  or in a format with no fixed prefix and no telling name (a bare random
-  password); a key split by a visible blank (a space, NBSP, U+3000, the
+  (a Cyrillic `А` in `AKIA`) and a short rest, cut into pieces shorter
+  than a rule needs, or with no fixed prefix and no telling name and
+  under 16 characters or holding symbols (a bare random password); a
+  continuation line under 4 characters or after a line under 40 wide; a
+  key split by a visible blank (a space, NBSP, U+3000, the
   Braille blank, U+2028: it reads as two words) or by a character shown
   as a box (U+FFFC, U+FFFD); a YAML value two lines or more after its
   name, a `-p` value (`mysql -pVALUE`, `docker login
@@ -303,10 +325,74 @@ write to the old database and another to the new one:
 - The migration holds `BEGIN EXCLUSIVE` on the old database from before
   the journal is written until the triggers are committed, so a writer
   that resolved the old home just before waits, then hits the triggers.
+- **Two migrations never both run.** A migration takes the migration lock
+  (`flock` on `<dest>/.migration.lock`) and then the old database's
+  `BEGIN EXCLUSIVE`, and only then makes its decisions: every check is
+  made again under both locks, the journal is read after them, and
+  nothing that decides whether to copy was read before. A second `pm home
+  migrate` that passed its first checks while another was running and
+  gets the locks after it finished finds the pointer saying `done` (or the
+  marker, or the freeze) and refuses with exit 2: `nothing to migrate: the
+  data has already moved to ~/.skillpm; nothing to do`, the message a
+  moved home gets. Before this it ran the whole migration again and
+  copied the frozen old database over the new one, losing everything
+  written since (qa-bug-migrate-after-preflight-redoes-migration; two
+  migrations started together did it in a fifth to a half of the rounds on a small home).
+- **A rollback freezes the new database before it lets go of it.** It
+  checks "nothing new" (below) under `BEGIN EXCLUSIVE` on the new
+  database, writes its journal and sets the marker aside while holding
+  it, then commits the same freeze triggers in that transaction, naming
+  the old database ("SkillPM is rolling back the move of its data to this
+  database ...: nothing was written here. The data is back in ... once
+  the rollback finishes: run the command again"), and only then moves the
+  files aside. Before this it rolled the transaction back first: a `pm`
+  that had opened the new database before the journal existed, waiting on
+  the busy timeout, committed in between, its write went into the copy set
+  aside and it reported success
+  (rollback-freeze-before-move-aside). Holding the lock across the move
+  would not do: a rename leaves open files open (macOS and Linux alike),
+  so that writer would commit into the moved file once the lock went,
+  while the triggers are in the file itself and also stop a connection
+  that writes later. Such a writer now gets exit 2 with the
+  unfinished-migration refusal (the journal is still there when pm reports
+  it) or, after the rollback, the freeze's words. The copy set aside stays
+  frozen. A rollback killed or failing after the freeze leaves the journal:
+  every command refuses, `pm home migrate` says "a `pm home migrate
+  --rollback` ... stopped before it finished: run `pm home migrate
+  --rollback` again to finish it" (the journal's `state` is
+  `rolling_back`; it never copies forward over a database the rollback
+  froze), and running the rollback again finishes it.
+  The forward migration has no such gap: its `BEGIN EXCLUSIVE` on the old
+  database is taken before its copy reads anything and the freeze is
+  committed in that transaction, and the old file is never moved.
+- **The refusal comes first.** While a migration is unfinished (or
+  `PM_DB` names a moved database), a command that fails before it opens
+  the database (argparse's usage error, or its own checks: `pm insights
+  answer` with no `--file`/`--data`, `pm merge` with no slug) reports the
+  home's refusal instead (`cli._unsettled_home`); `pm home` keeps its own
+  errors.
+- **A migration never replaces a live database**
+  (`home_migrate.overwrite_problems`), whatever the checks said: before
+  the journal, at the copy and right before `place_db` it refuses when the
+  destination holds a `migrated.json`, when the journal there is not this
+  run's (pid and start time), or when a `pm.db` is there that this
+  migration did not place or that changed since: at `place_db` the journal
+  records the row counts and SHA-256 of what it placed (`placing` before
+  the rename, `placed` after), and a resume replaces only a file equal to
+  one of them.
 
 `tests/test_home.py`, `ConcurrentTest`, races writer processes against a
 migration (each write lands in exactly one database and none is lost) and
 checks that six processes started mid-migration all refuse.
+`tests/test_home_migrate_races.py` holds a migration (or a rollback)
+between its first checks and the lock while another runs to the end, then
+writes, then lets it go on; starts two migrations together for 20 rounds;
+and reaches the overwrite refusal with the checks bypassed.
+`tests/test_home_rollback_freeze.py` holds a `pm task add` that opened the
+database before a rollback (and before a migration) until the lock is
+taken, so it writes while it is held; kills or fails a rollback after
+`rb_frozen`, `rb_moved` and `rb_unfrozen`; and runs every command of the
+parser with no arguments mid-migration (each must give the refusal).
 
 A database or home on a network drive or in a file-sync folder (iCloud
 Drive, Dropbox, OneDrive, Google Drive; by path, and on macOS by the
@@ -423,8 +509,15 @@ migrated. `pmtool/install_guard.py` closes the class:
 (`~/.servicepm`, or straight from `~/.claude/pm` when the data never moved)
 to `~/.skillpm` (or `PATH`). A home reached through a `--to` pointer is not
 offered a move. Checks first, all
-read-only (nothing is written or logged until they pass, and they run
-again under the locks): no `pm serve` alive on the old home, whether
+read-only (nothing is written or logged until they pass, and every one
+runs again under the locks, right before the journal is read; see "Two
+migrations never both run" above): the data has not moved already (the
+old home's `moved.json` says `done` or names another destination, the
+destination's `migrated.json` is from this home, or the old database is
+frozen: "nothing to migrate: the data has already moved to ..."); no
+other `pm home migrate` or rollback holds the destination's migration
+lock (so `--dry-run` says so instead of offering to resume a run that is
+alive); no `pm serve` alive on the old home, whether
 recorded in `serve.json` (`--ensure`) or started in a terminal; no squad
 lead, `pm worker` run or request assistant alive, no merge lock held; the
 destination empty (the installer's `app` link, rolled-back folders,
@@ -437,7 +530,7 @@ each step recorded in the journal:
 
 | step | does |
 |---|---|
-| `lock` | `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing") |
+| `lock` | the migration lock, then `BEGIN EXCLUSIVE` on the old database (2 s, else "another pm process is writing"); then every check again |
 | `journal` | `migration.json` in the destination, `moved.json` (`migrating`) in the old home |
 | `copy_db` | SQLite backup API from a read snapshot to `pm.db.partial` |
 | `verify` | `integrity_check`, `user_version`, rows and SHA-256 per table equal the source |
@@ -467,7 +560,15 @@ first, the marker set aside, the entries the migration created moved into
 `<dest>/rolled-back-<time>/` (never deleted), the triggers dropped, the
 pointer removed and the journal last. A finished migration can be rolled
 back the same way while the new database has nothing new; after that it
-refuses. `FaultTest` kills the process after every step
+refuses. The rollback reads the journal, the marker, the pointer and the
+freeze again once it holds the migration lock, and checks that they name
+these two homes: a rollback that decided before a resume finished (and
+pm wrote to the new home) refuses over those writes instead of moving the
+live database aside, and one that decided before another rollback
+finished finds "there is no migration ... to roll back" instead of
+failing half-way with a journal left behind. `--rollback --dry-run` runs
+the same checks read-only and says `Would refuse:` (exit 1) when the real
+one would. `FaultTest` kills the process after every step
 (`PM_HOME_MIGRATE_FAULT=<step>:kill`, tests only) and checks both.
 
 **What "nothing new" means** (`pmtool/home_guards.py`). The rollback moves
@@ -674,6 +775,7 @@ insert and commit, measured on the 10× copy).
 | roadmap (v16) | `roadmaps`, `roadmap_messages`, `roadmap_items` | `pmtool/roadmap.py` (`view`, `set_vision`, `say`, `ask`, `answer`, `add_item`, `update_item`, `move_item`, `remove_item`, `restore_item`, `approve`, `unapprove`, `mark_planned`, `approved_items`, `caller`, `check`; the contract in `docs/roadmap.md`) |
 | squad threads (v17) | `squad_messages`, `squad_reads` | `pmtool/squad_messages.py` (`view`, `say`, `ask`, `answer`, `mark_read`, `unread`, `summary`, `needs_you`, `for_prompt`, `caller`, `check`; the contract in `docs/squad-messages.md`) |
 | insights (v18) | `insight_runs`, `insights`, `insight_reactions` | `pmtool/insights_store.py` (`start_run`, `set_activity`, `update_run`, `finish_run`, `fail_run`, `clean_insight`, `verify`, `add_insight`, `refuse_insight`, `add_reaction`, `show`, `current`, `history`, `dismissed_keys`, `list_runs`, `get_run`, `get_insight`, `caller`, `check`; the contract in `docs/insights-store.md`) |
+| insight questions (v19) | `insight_questions` | `pmtool/insights_ask.py` (`add_question`, `can_ask`, `set_session`, `record`, `fail_question`, `clean_answer`, `verify`, `refuse_answer`, `store_answer`, `answer`, `read_shape`, `earlier`, `thread`, `running`, `get_question`; the session: `pmtool/insights_ask_run.py`; the contract in `docs/insights-store.md`, section 14) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`

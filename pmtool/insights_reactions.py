@@ -15,7 +15,8 @@ Four reactions, each on what already exists:
   to it). Each is recorded as an ``acted`` reaction in the same
   transaction; the read shape's ``acted[].followup`` says what became of
   it. ``pm task add --insight-run RUN --insight KEY`` files a task the
-  same way (:func:`task_link`, :func:`record_task`).
+  same way (:func:`task_link`, :func:`record_task`), also from an
+  insight that offers no task (recorded with no action index).
 * **Dismiss** (:func:`react`, ``dismissed``): with a reason. The key and
   reason reach the next run (:func:`memory`), and a later run that raises
   the key again without ``changed`` is refused
@@ -133,8 +134,10 @@ def _kb_exists(conn, project):
 
 
 def _action(ins, action):
-    """The action numbered ``action`` (None: the first one not taken yet,
-    else the first)."""
+    """The action whose ``index`` is ``action`` (0-based, as the store and
+    the board's routes name it; the CLI's N is ``index + 1``, see
+    :func:`index_of`). None: the first one not taken yet, else the
+    first."""
     acts = ins["actions"]
     if not acts:
         raise ValueError("insight #%d offers no action to take" % ins["id"])
@@ -144,8 +147,25 @@ def _action(ins, action):
     if isinstance(action, bool) or not isinstance(action, int) or \
             not 0 <= action < len(acts):
         raise ValueError("insight #%d has %d action(s): action must be 0 to "
-                         "%d" % (ins["id"], len(acts), len(acts) - 1))
+                         "%d (its 0-based index)" % (ins["id"], len(acts),
+                                                   len(acts) - 1))
     return acts[action]
+
+
+def index_of(conn, project, insight, n):
+    """The action index for the number ``n`` a person types (1 for the
+    first action; None stays None), or ValueError naming the range."""
+    if n is None:
+        return None
+    ins = st.get_insight(conn, project, insight)
+    acts = ins["actions"]
+    if not acts:
+        raise ValueError("insight #%d offers no action to take" % ins["id"])
+    if not 1 <= n <= len(acts):
+        raise ValueError("insight #%d has %d action(s): N must be %s" % (
+            ins["id"], len(acts), "1" if len(acts) == 1 else
+            "1 to %d" % len(acts)))
+    return n - 1
 
 
 def draft(conn, project, insight, action=None):
@@ -326,15 +346,14 @@ def task_link(conn, project, run, key, c):
             ins["id"], ins["key"], "dismissed" if ins["state"] ==
             "dismissed" else "marked wrong"))
     tasks = [a for a in ins["actions"] if a["kind"] == "file_task"]
-    if not tasks:
-        raise ValueError("insight %s offers no task to file (its actions: "
-                         "%s); record another action with pm insights act"
-                         % (ins["key"], ", ".join(a["label"] for a in
-                                                  ins["actions"]) or "none"))
     taken = {a["action"] for a in ins["acted"]}
-    a = next((x for x in tasks if x["index"] not in taken), tasks[0])
-    return {"insight": ins["id"], "action": a["index"], "by": by,
-            "extra": _link_extra(ins)}
+    a = next((x for x in tasks if x["index"] not in taken),
+             tasks[0] if tasks else None)
+    # An insight that offers no task (only "Add as a convention", say)
+    # still takes one: recorded with no action index, as the caller's own
+    # ("The PM filed SLUG from this").
+    return {"insight": ins["id"], "action": a["index"] if a else None,
+            "by": by, "extra": _link_extra(ins)}
 
 
 def record_task(conn, project, link, slug, writer=None):

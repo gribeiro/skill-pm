@@ -1,0 +1,59 @@
+/* Asking the analyst about an insight (insights-ask.js; docs/design/
+   insights-2.md, section 7 "Asking", the mock's state=dialogue). A short
+   thread under the insight's foot, at the prose's measure: your question on
+   a quiet rule, the analyst's answer as prose with cited figures (the same
+   dotted-accent links as the insight's), then the field for the next one.
+   Tokens only, so every theme reaches it. */
+/* contrast: fg on card text: the questions, the answers, the field */
+/* contrast: muted on card text: who asked and when, the hint, the check's reasons */
+/* contrast: error on card ui: the rule beside an answer that is not shown */
+/* contrast: accent on card ui: the answering pulse */
+.ins-talk { margin-top: var(--space-4); border-top: var(--border-width) solid var(--line); padding-top: var(--space-4); max-width: 68ch; min-width: 0; }
+.ins-talk > ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.ins-msg { min-width: 0; }
+.ins-msg-who { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.ins-msg-who strong { color: var(--fg); font-weight: var(--weight-semibold); }
+.ins-msg p.ins-msg-text, .ins-earlier p.ins-msg-text { margin: var(--space-1) 0 0; font-size: var(--text-md); line-height: 1.55; color: var(--fg); overflow-wrap: anywhere; text-wrap: pretty; }
+.ins-msg[data-who="you"] p.ins-msg-text { padding-left: var(--space-3); border-left: 2px solid var(--line); white-space: pre-wrap; }
+.ins-msg p.ins-msg-wait { color: var(--muted); }
+.ins-msg p.ins-msg-fail { padding-left: var(--space-3); border-left: 3px solid var(--danger); }
+.ins-msg .ins-pulse { display: inline-block; vertical-align: middle; margin-right: var(--space-2); width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .ins-msg[data-state="running"] .ins-pulse { animation: ins-pulse 1.6s var(--ease-in-out) infinite; }
+}
+.ins-msg > button { margin-top: var(--space-2); }
+.ins-msg-why { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
+.ins-msg-why summary { cursor: pointer; color: var(--fg); }
+.ins-msg-why ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
+.ins-msg-why li { overflow-wrap: anywhere; }
+
+/* An answer's own receipts: the insight's receipt rows, under the answer. */
+.ins-msg-ev { margin-top: var(--space-2); }
+.ins-msg-ev[hidden] { display: none; }
+.ins-msg-ev ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.ins-msg-ev-foot { margin: var(--space-1) 0 0; font-size: var(--text-xs); color: var(--muted); }
+.ins-msg-ev-toggle[aria-expanded] { font-size: var(--text-sm); }
+
+.ins-earlier { margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--muted); }
+.ins-earlier summary { cursor: pointer; color: var(--fg); }
+.ins-earlier ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-3); }
+.ins-earlier .hint { margin: var(--space-2) 0 0; font-size: var(--text-xs); }
+.ins-earlier-a { color: var(--muted); }
+
+.ins-ask-wrong { margin-top: var(--space-3); }
+.ins-ask { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+.ins-ask input { flex: 1 1 auto; min-width: 0; font: inherit; font-size: var(--text-md); }
+.ins-talk > .hint { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--muted); }
+.ins-talk > .field-error { margin: var(--space-1) 0 0; }
+.ins-ask-cap { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--fg); }
+.ins-ask-cap:focus { outline: none; }
+.ins-ask-cap:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .ins-talk { max-width: none; }
+  .ins-ask { flex-direction: column; }
+  .ins-msg p.ins-msg-text, .ins-earlier p.ins-msg-text { font-size: var(--text-md); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .ins-ask > *, .ins-msg > button, .ins-ask-wrong, .ins-msg-ev-toggle { min-height: 44px; }
+}

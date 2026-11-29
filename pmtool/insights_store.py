@@ -142,18 +142,33 @@ def caller(conn, project, environ=None):
     you|pm|analyst|agent, "who": a plain label, "run": the analyst's run
     id or None}``.
 
-    ``PM_INSIGHTS`` (:data:`ENV`) set at all makes it the analyst run,
-    whatever else is set (it only narrows what is allowed). Otherwise
-    :func:`pmtool.hosts.detect`: the user (no agent marker) is ``you``; a
+:func:`pmtool.hosts.detect`: the user (no agent marker) is ``you``; a
     host session is ``pm`` when it holds the project's PM role, or when
     hosts are off (a test or temp database); everyone else (a sub-agent,
     a host session that isn't the PM, a lead, a worker, the request
-    assistant, the product owner run) is ``agent`` and reads only."""
+    assistant, the product owner run) is ``agent`` and reads only.
+
+    ``PM_INSIGHTS`` (:data:`ENV`) can only narrow what is allowed, never
+    widen it: it makes the analyst run of a process pm started for it
+    (``hosts.detect`` says ``analyst``) and of the user's own process (no
+    agent marker, no ``PM_ROADMAP``); anyone else that sets it (the PM, a
+    worker, the assistant, the product owner run, a sub-agent) reads
+    only, as ``agent``."""
     env = os.environ if environ is None else environ
     run = marked_run(env)
-    if run is not None:
-        return {"as": ANALYST, "who": _WHO[ANALYST], "run": run}
     actor = hosts.detect(env)
+    if (run is not None and actor["role"] in ("user", "analyst")
+            and not (env.get(hosts.ROADMAP_ENV) or "").strip()):
+        return {"as": ANALYST, "who": _WHO[ANALYST], "run": run}
+    c = _unmarked(conn, project, env, actor)
+    if run is not None:
+        return {"as": AGENT, "run": None,
+                "who": "%s with %s set (it only narrows)" % (c["who"], ENV)}
+    return c
+
+
+def _unmarked(conn, project, env, actor):
+    """:func:`caller` as if ``PM_INSIGHTS`` weren't set."""
     role = actor["role"]
     if role == "user":
         return {"as": YOU, "who": "you", "run": None}
@@ -870,7 +885,7 @@ def _followup(conn, project, kind, ref, action=None):
     return out
 
 
-def _insight(conn, row, reactions, history, changed=None):
+def _insight(conn, row, reactions, history, changed=None, talk=None):
     d = dict(row)
     receipts = load_json(d["receipts"], [])
     actions = load_json(d["actions"], [])
@@ -885,9 +900,26 @@ def _insight(conn, row, reactions, history, changed=None):
         "provenance": _provenance(receipts), "created": d["created"],
         "state": state, "folded": folded,
         "acted": [dict(a, followup=_followup(
-            conn, d["project"], (by_index.get(a["action"]) or {}).get("kind"),
+            conn, d["project"], "file_task" if a["action"] is None else
+            (by_index.get(a["action"]) or {}).get("kind"),
             a["ref"], by_index.get(a["action"]))) for a in acted],
-        "reactions": rs, "history": history, "changed": changed}
+        "reactions": rs, "history": history, "changed": changed,
+        # The questions asked about it and the analyst's checked answers
+        # (pmtool.insights_ask, insights-dialogue; docs/insights-store.md,
+        # section 14): thread, ask {max, used, left, running}, earlier.
+        "thread": (talk or {}).get("thread", []),
+        "ask": (talk or {}).get("ask"),
+        "earlier": (talk or {}).get("earlier", [])}
+
+
+def _talk(conn, project, rows):
+    import sqlite3
+    from pmtool import insights_ask
+    try:
+        return insights_ask.read_shape(conn, project, rows)
+    except sqlite3.OperationalError:
+        # A database older than v19 (no insight_questions): no thread.
+        return {r["id"]: None for r in rows}
 
 
 def _changed_of(conn, project, ids):
@@ -952,8 +984,9 @@ def _insights_of(conn, project, run):
     rx = _reactions_of(conn, [r["id"] for r in rows])
     hist = _occurrences(conn, project, [r["key"] for r in rows], before=run)
     ch = _changed_of(conn, project, [r["id"] for r in rows])
-    return [_insight(conn, r, rx[r["id"]], hist[r["key"]], ch.get(r["id"]))
-            for r in rows]
+    talk = _talk(conn, project, rows)
+    return [_insight(conn, r, rx[r["id"]], hist[r["key"]], ch.get(r["id"]),
+                     talk[r["id"]]) for r in rows]
 
 
 def get_insight(conn, project, iid):
@@ -966,7 +999,7 @@ def get_insight(conn, project, iid):
     hist = _occurrences(conn, project, [row["key"]], before=row["run"])
     return _insight(conn, row, _reactions_of(conn, [iid])[iid],
                     hist[row["key"]], _changed_of(conn, project, [iid]).get(
-                        iid))
+                        iid), _talk(conn, project, [row])[iid])
 
 
 def _counts(items):
@@ -1076,8 +1109,9 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
     * ``acted``: action number ``action`` (its ``index``) was taken on an
       open insight; ``ref`` is what it made (``file_task``: the task's
       slug, ``convention``: the entry's slug, ``goal``: the roadmap item
-      id, ``setting``: the setting's name, optional). The same action and
-      ref twice: refused.
+      id, ``setting``: the setting's name, optional). ``action`` None: a
+      task filed from it that is none of its actions (``ref``: the task's
+      slug). The same action and ref twice: refused.
 
     ``text`` is stored as typed for the user (``writer``), masked for an
     agent. Returns the insight, folded."""
@@ -1103,12 +1137,19 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
                              "wrong: nothing to undo" % ins["id"])
         text, action, ref = "", None, None
     if kind == "acted":
-        if isinstance(action, bool) or not isinstance(action, int) or \
+        if action is None:
+            # A task filed from the insight that isn't one of its actions
+            # (pm task add --insight-run on an insight offering none).
+            made = "file_task"
+        elif isinstance(action, bool) or not isinstance(action, int) or \
                 not 0 <= action < len(ins["actions"]):
             raise ValueError("insight #%d has %d action(s): action must be"
-                             " 0 to %d" % (ins["id"], len(ins["actions"]),
-                                           len(ins["actions"]) - 1))
-        ref = _clean_ref(conn, project, ins["actions"][action]["kind"], ref)
+                             " 0 to %d (its 0-based index)" % (
+                                 ins["id"], len(ins["actions"]),
+                                 len(ins["actions"]) - 1))
+        else:
+            made = ins["actions"][action]["kind"]
+        ref = _clean_ref(conn, project, made, ref)
         if any(a["action"] == action and a["ref"] == ref
                for a in ins["acted"]):
             raise ValueError("that action is already recorded for insight "
@@ -1127,6 +1168,6 @@ def add_reaction(conn, project, insight, kind, text="", action=None,
         "reaction": cur.lastrowid, "insight": ins["id"], "run": ins["run"],
         "key": ins["key"], "headline": preview(ins["headline"]),
         "kind": kind, "action": action, "ref": ref, "by": by,
-        "made": ins["actions"][action]["kind"] if kind == "acted" else None,
+        "made": made if kind == "acted" else None,
         "preview": preview(text) if text else ""})
     return get_insight(conn, project, ins["id"])

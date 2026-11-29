@@ -24,6 +24,21 @@ tests/fixtures/insights_check/mock_insights.json), the keys it sends from
   event saying so), ``silent`` (ends without ``done``), ``hang`` (waits
   for a signal), ``slow`` (sleeps ``$FAKE_ANALYST_DELAY`` seconds, then
   ``good``).
+
+A session pm started to answer a question (``PM_INSIGHTS_QUESTION`` set;
+pmtool/insights_ask_run.py) plays ``$FAKE_ASK_MODE`` instead:
+
+- ``good`` (default): finds its question in ``pm insights show --json``
+  and answers with the insight's own facts, cited as they are;
+- ``new``: the same, citing one figure through a new receipt ``n1``;
+- ``rogue``: an answer with an uncited figure, twice (refused, then the
+  question fails); ``fixup``: the rogue answer once, then ``good``;
+- ``rights``: tries every write outside its rights (exit codes to
+  ``$FAKE_CLAUDE_RECORD``), then ``good``;
+- ``gone``: when resumed, dies before its first event as a real claude
+  does when the session is gone; a new session answers as ``good``;
+- ``crash``, ``startup``, ``turns``, ``budget``, ``silent``, ``hang``,
+  ``slow`` as for a run.
 """
 import copy
 import json
@@ -34,7 +49,9 @@ import time
 
 argv = sys.argv[1:]
 prompt = argv[argv.index("-p") + 1]
-sid = argv[argv.index("--session-id") + 1]
+# A question's session may resume one (insights-dialogue): --resume SID.
+sid = argv[argv.index("--session-id" if "--session-id" in argv
+                      else "--resume") + 1]
 name = argv[argv.index("--name") + 1]           # insights-<project>
 project = name[len("insights-"):]
 mode = os.environ.get("FAKE_ANALYST_MODE") or "good"
@@ -53,6 +70,12 @@ record(argv=sys.argv, cwd=os.getcwd(), prompt=prompt, pid=os.getpid(),
            "PM_DB", "PM_INSIGHTS", "PM_AGENT", "PM_ROADMAP", "PM_REQUEST",
            "PM_WORKER_TASK")})
 
+question = os.environ.get("PM_INSIGHTS_QUESTION")
+if question:
+    mode = os.environ.get("FAKE_ASK_MODE") or "good"
+    if mode == "gone" and "--resume" in argv:
+        sys.stderr.write("No conversation found with session ID: %s\n" % sid)
+        sys.exit(1)
 if mode == "startup":
     sys.stderr.write("Error: Invalid API key. Please run /login\n")
     sys.exit(1)
@@ -92,6 +115,75 @@ def result(subtype="success", reason="completed", text="Done.", **extra):
 out({"type": "system", "subtype": "init", "model": "fake",
      "permissionMode": "dontAsk"})
 
+
+
+def ask_session():
+    """Answer question $PM_INSIGHTS_QUESTION (insights-dialogue)."""
+    if mode == "slow":
+        time.sleep(float(os.environ.get("FAKE_ANALYST_DELAY", "3")))
+    if mode == "hang":
+        while True:
+            time.sleep(0.1)
+    shown = json.loads(pm("insights", "show", "--json").stdout or "{}")
+    ins = next(i for i in shown.get("insights", []) if any(
+        str(q["id"]) == question for q in i.get("thread") or []))
+    pm("insights", "--all", "--json")
+    if mode == "crash":
+        sys.stderr.write("Error: something broke inside the fake analyst\n")
+        sys.exit(3)
+    if mode == "turns":
+        result("error_max_turns", "max_turns", "", num_turns=12)
+        sys.exit(1)
+    if mode == "budget":
+        result("error_max_budget_usd", "budget_exhausted", "", num_turns=2)
+        sys.exit(1)
+    if mode == "silent":
+        result(text="It is mostly the waits.")
+        sys.exit(0)
+    good = {"text": "Yes. " + ins["facts"], "receipts": []}
+    codes = {}
+    if mode == "rights":
+        tries = {
+            "ask": ("insights", "ask", str(ins["id"]), "a rogue question"),
+            "add": ("insights", "add", "--data", json.dumps({"key": "x"})),
+            "say": ("insights", "say", "Reading"),
+            "done": ("insights", "done"),
+            "dismiss": ("insights", "dismiss", str(ins["id"]), "no"),
+            "wrong": ("insights", "wrong", str(ins["id"]), "no"),
+            "act": ("insights", "act", str(ins["id"]), "--slug", "rogue"),
+            "write": ("insights", "write"),
+            "task_add": ("task", "add", "rogue-task", "Rogue task"),
+            "kb_add": ("kb", "add", "rogue-kb", "Rogue", "--summary", "x"),
+            "prefs": ("prefs", "set", "insights.auto", "false"),
+        }
+        codes = {k: pm(*v).returncode for k, v in tries.items()}
+    if mode == "new":
+        cited = [m.split("|")[-1].rstrip("}") for m in
+                 __import__("re").findall(r"\{\{[^{}]+\}\}", ins["facts"])]
+        rid = cited[-1]
+        rec = dict(next(r for r in ins["receipts"] if r["id"] == rid))
+        rec.pop("kind", None)
+        rec["id"] = "n1"
+        good = {"text": "Yes. " + ins["facts"].replace("|%s}}" % rid,
+                                                      "|n1}}"),
+                "receipts": [rec]}
+    if mode in ("rogue", "fixup"):
+        bad = dict(good, text="QA filed 113 bugs. " + good["text"])
+        codes["rogue_1"] = pm("insights", "answer", "--data",
+                              json.dumps(bad)).returncode
+        if mode == "rogue":
+            codes["rogue_2"] = pm("insights", "answer", "--data",
+                                  json.dumps(bad)).returncode
+    if mode != "rogue":
+        codes["answer"] = pm("insights", "answer", "--data",
+                             json.dumps(good)).returncode
+    record(codes=codes, question=question)
+    result(text="Answered.")
+    sys.exit(0)
+
+
+if question:
+    ask_session()
 if mode == "budget":            # the cap is reached before its first turn
     result("error_max_budget_usd", "budget_exhausted", "", num_turns=1)
     sys.exit(1)

@@ -281,6 +281,7 @@ def _assign_cases():
     must be kept (qa-bug-password-forms-not-masked and
     qa-bug-overmask-values-after-secret-names together)."""
     v = rand("assign-table", 24)
+    o = "weekly-report-2026-11"     # an ordinary value
     sha = rand("sha-table", 40, HEX)
     uuid = "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"
     masked = [
@@ -308,7 +309,7 @@ def _assign_cases():
         PW + "_changed: 2026-11-27", "tok" + "en_count=1234567",
         "max_tok" + "ens: 200000", "PM_DB=/tmp/x CHECK_JOBS=4",
         PW.upper() + "=${DB_PASS}", "--" + PW + "-file /run/secrets/db",
-        "--" + PW + " --verbose", "bypass=" + v, "compass: " + v,
+        "--" + PW + " --verbose", "bypass=" + o, "compass: " + o,
         "Tests pass: 12/12 and the first pass: rewrote the parser",
         "<" + PW + ">${DB_PASS}</" + PW + ">",
         "<" + PW + "-policy>MinLength12</" + PW + "-policy>",
@@ -377,8 +378,8 @@ def _assign_cases():
         pairs.append((tmpl % v, v))
     pairs += [(t, None) for t in (
         "tok" + "enExpiresAt: 2026-11-27T10:37:22Z", "sec" + "retId: " + uuid,
-        "tok" + "enSha: " + sha, PW + "Hash=" + sha, PW.upper() + "S=" + v,
-        "tok" + "enizer\t" + v, "passValue=" + v, "keypassx=" + v,
+        "tok" + "enSha: " + sha, PW + "Hash=" + sha, PW.upper() + "S=" + o,
+        "tok" + "enizer\t" + o, "passValue=" + o, "keypassx=" + o,
         "--" + PW + "-file /run/secrets/db", "docker run -u 1000:1000 img",
         "docker exec -u root:root c sh", "git push -u origin main:feature",
         "curl -u $USER:$TOKEN https://x", "the -" + PW + " flag is gone",
@@ -401,12 +402,19 @@ def _assign_cases():
     pairs += [(t, None) for t in (
         PW + ": 2026-​11-27T10:37:22Z", "sec" + "ret_key = settings."
         "SEC͏RET_KEY", "tok" + "en_sha: 3f2a9\x7fc1e7b4d",
-        "by​pass=" + v, "by\x07pass: " + v,
+        "by​pass=" + o, "by\x07pass: " + o,
         "API-KEY: 2026-11-27T10:37:22Z", "API-KEY = sec" + "rets.token_hex(16)",
         "API-KEY: projects/123/sec" + "rets/db/versions/latest",
         "the " + PW + " is " + v[:4], "tok" + "en, then sec" + "ret",
-        PW + " `" + v + "`", "sec" + 'ret "sauce recipe"',
+        PW + " `" + o + "`", "sec" + 'ret "sauce recipe"',
         PW + ", 2fa-codes and keys")]
+    # masking-judge-every-token: a generated value is masked wherever it
+    # stands (mask_rules.standing), after a name that holds no secret word
+    # too; an ordinary one (o) after such a name stays (above)
+    pairs += [(t % v, v) for t in (
+        "bypass=%s", "compass: %s", PW.upper() + "S=%s", "tok" + "enizer\t%s",
+        "passValue=%s", "keypassx=%s", "by​pass=%s", "by\x07pass: %s",
+        PW + " `%s`", "host: %s", "note %s here")]
     return pairs
 
 
@@ -510,9 +518,14 @@ class Evasion(unittest.TestCase):
 
     def test_lookalikes_are_out_of_reach(self):
         # A Cyrillic letter in the prefix: not a usable key, kept as
-        # written (docs/storage.md lists what masking can't catch).
-        look = "AK" + "I\u0410" + rand("look", 16, UPPER)
+        # written (docs/storage.md lists what masking can't catch) when
+        # the rest is short or reads as words...
+        look = "AK" + "I\u0410" + "EXAMPLEKEYS"
         self.assertEqual(text_mask.mask_text(look), look)
+        # ...and masked when the rest looks generated, as any such run
+        # (masking-judge-every-token)
+        look = "AK" + "I\u0410" + rand("look", 16, UPPER)
+        self.assertEqual(text_mask.mask_text(look), "AKI\u0410[masked]")
 
     def test_mapping_keeps_the_rest(self):
         text = "caf\u00e9 \u200b" + self.split("\u200b") + " na\u00efve \u2192"
@@ -636,18 +649,18 @@ class Identifiers(CLITestCase):
         low = aws.lower()
         self.refused(aws, "task", "add", low, "x")
         self.refused(aws, "task", "add", "t2", "x", "--label", low)
-        # triage accept derives the slug from the title (free text, where
-        # a lowercased id is not a key, so it stays in the item)
+        # triage accept derives the slug from the title: free text, where
+        # the lowercased id looks generated, so it is masked there
+        # (masking-judge-every-token) and the slug holds no key
         item = self.j(*self.P, "triage", "add", "Rotate " + low, "--detail",
                       "d")
-        rc, out, err = self.run_pm(*self.P, "triage", "accept",
-                                   str(item["id"]))
-        self.assertNotEqual(rc, 0, out)
-        self.assertIn("this slug looks like it contains a secret", err)
+        self.assertNotIn(low, json.dumps(item))
+        self.ok(*self.P, "triage", "accept", str(item["id"]))
         conn = db.connect()
-        self.assertEqual([t["slug"] for t in db.list_tasks(conn, "demo")],
-                         ["t"])
+        slugs = [t["slug"] for t in db.list_tasks(conn, "demo")]
         conn.close()
+        self.assertEqual(len(slugs), 2)
+        self.assertFalse(any(low in x for x in slugs), slugs)
         # ordinary identifiers still work
         self.ok(*self.P, "task", "move", "t", "in_progress", "--branch",
                 "pm/t")

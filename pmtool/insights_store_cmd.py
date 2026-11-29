@@ -123,7 +123,7 @@ def fmt_insight(i):
     if i["change"]:
         out.append("   What to change. " + plain(i["change"]))
     for a in i["actions"]:
-        out.append("   action %d, %s: %s" % (a["index"], a["label"],
+        out.append("   action %d, %s: %s" % (a["index"] + 1, a["label"],
                                              a["title"]))
     from pmtool.insights_reactions_cmd import acted_line
     for a in i["acted"]:
@@ -132,6 +132,12 @@ def fmt_insight(i):
         out.append("   receipt %s, %s: %s%s" % (
             r["id"], r["kind"], r["title"],
             " (%s)" % r["where"] if r.get("where") else ""))
+    if i.get("thread"):
+        from pmtool.insights_ask_cmd import question_lines
+        out.append("   Questions (%d of %d asked):" % (
+            i["ask"]["used"], i["ask"]["max"]))
+        for q in i["thread"]:
+            out += question_lines(q, "   ")
     return "\n".join(out)
 
 
@@ -200,8 +206,9 @@ def _input(args):
 def _settle(ctx):
     """Settle a run whose process ended (the reader's side:
     pmtool.insights_run.reconcile)."""
-    from pmtool import insights_run
+    from pmtool import insights_ask_run, insights_run
     insights_run.reconcile(ctx.conn, ctx.project)
+    insights_ask_run.reconcile(ctx.conn, ctx.project)
 
 
 def cmd_runs(ctx, args):
@@ -342,3 +349,7 @@ def add_to(p):
     # insight (pmtool.insights_reactions_cmd, insights-reactions).
     from pmtool import insights_reactions_cmd
     insights_reactions_cmd.add_to(sub)
+    # pm insights ask|answer: a question about an insight and the analyst's
+    # checked answer (pmtool.insights_ask_cmd, insights-dialogue).
+    from pmtool import insights_ask_cmd
+    insights_ask_cmd.add_to(sub)

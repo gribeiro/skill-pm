@@ -175,9 +175,45 @@ class HostTrialScriptTest(TrialCase):
         self.assertIn("--model trial-cli", prompt)
         self.assertIn("pm request add", out)
         self.assertIn("host_trial_report.py --trial %s" % trial, out)
-        self.assertIn("never touches", out)
+        self.assertIn("never touches: ~/.skillpm, ~/.servicepm, "
+                      "~/.claude/pm", out)
         self.assertFalse(os.path.exists(
             os.path.join(trial, "prompt-antigravity.txt")))
+        # No Insights analyst at the trial's sprint close, and it says so.
+        self.assertIn("the Insights analyst is off for this project", out)
+        auto = subprocess.run(
+            [os.path.join(trial, "bin", "pm-look"), "prefs", "get",
+             "insights.auto", "--json"], cwd=project, env=self.env(),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(auto.returncode, 0, auto.stderr)
+        self.assertIn("false", auto.stdout)
+
+    def test_finds_the_installed_app_and_plugin_at_the_new_paths(self):
+        plugins = os.path.join(self.home, ".gemini", "config", "plugins")
+        os.makedirs(plugins)
+        app = os.path.join(self.tmp, "app")
+        os.makedirs(os.path.join(app, "skills", "pm"))
+        open(os.path.join(app, "skills", "pm", "SKILL.md"), "w").close()
+        old = os.path.join(self.tmp, "old-app")
+        os.makedirs(old)
+        # Only the old paths: they are used.
+        os.makedirs(os.path.join(self.home, ".servicepm"))
+        os.symlink(old, os.path.join(self.home, ".servicepm", "app"))
+        os.symlink(app, os.path.join(plugins, "servicepm"))
+        out = self.script("--dir", os.path.join(self.tmp, "t1"),
+                          "--dry-run").stdout
+        self.assertIn("the install at %s" % old, out)
+        self.assertIn(os.path.join(plugins, "servicepm") + ": linked", out)
+        # The new ones win once they exist.
+        os.makedirs(os.path.join(self.home, ".skillpm"))
+        os.symlink(app, os.path.join(self.home, ".skillpm", "app"))
+        os.symlink(app, os.path.join(plugins, "skillpm"))
+        out = self.script("--dir", os.path.join(self.tmp, "t2"),
+                          "--dry-run").stdout
+        self.assertIn("the install at %s" % app, out)
+        self.assertIn(os.path.join(plugins, "skillpm") + ": linked", out)
+        self.assertNotIn(os.path.join(plugins, "servicepm") + ":", out)
+        self.assert_no_host_started()
 
     def test_every_host_gets_its_prompt(self):
         trial = os.path.join(self.tmp, "trial")
@@ -213,12 +249,14 @@ class HostTrialScriptTest(TrialCase):
         env = self.env(HOST_TRIAL_PROTECT=fake)
         real = _real_home()
         targets = [fake, os.path.join(fake, ".servicepm", "trial"),
+                   os.path.join(fake, ".skillpm", "trial"),
                    os.path.join(fake, ".claude", "pm", "t"),
                    os.path.join(fake, ".codex", "t"),
                    os.path.join(fake, ".gemini", "t"),
                    os.path.join(fake, ".agents", "t"), self.home,
                    os.path.join(self.home, ".servicepm"),
                    os.path.join(real, ".servicepm", "host-trial-test"),
+                   os.path.join(real, ".skillpm", "host-trial-test"),
                    os.path.join(real, ".claude", "pm", "host-trial-test")]
         for target in targets:
             for args in (["--dir", target], ["--dir", target, "--dry-run"],
@@ -357,7 +395,13 @@ class HostTrialReportTest(TrialCase):
             self.pm("run", "finish", slug, "--outcome", "ok", "--verdict",
                     "meets the done definition")
             self.pm("merge", slug, "--json")
-        self.pm("sprint", "close", "--json")
+        close = self.pm("sprint", "close", "--json")
+        # The trial's project has the Insights analyst off: its close
+        # starts no run, though this pm runs without PM_INSIGHTS_AUTO=0.
+        self.assertNotIn("analyst is writing", close)
+        runs = json.loads(self.pm("insights", "runs", "--json"))
+        self.assertEqual(runs.get("runs", runs) if isinstance(runs, dict)
+                         else runs, [], runs)
         # A second Codex session is refused the role.
         self.pm("pm", "claim", "--json", who="second", rc=1)
         with open(os.path.join(self.trial, "pmhome", "serve.json"),

@@ -236,11 +236,18 @@ def cmd_migrate(ctx, args):
     install_guard.check(os.path.join(dest, home.DB_NAME))
     if args.rollback:
         if args.dry_run:
-            return ({"rollback": True, "from": old, "to": dest},
-                    "Would roll back the migration from %s to %s: move what "
-                    "it created in %s aside, let the old database take "
-                    "writes again and remove the pointer." % (
-                        _tilde(old), _tilde(dest), _tilde(dest)))
+            # The rollback's own checks, read-only (it makes them again
+            # under the migration lock).
+            p = hm.rollback_preflight(old, dest)
+            lines = ["Would roll back the migration from %s to %s: move "
+                     "what it created in %s aside, let the old database "
+                     "take writes again and remove the pointer." % (
+                         _tilde(old), _tilde(dest), _tilde(dest))]
+            if p["problems"]:
+                ctx.exit_code = 1
+                lines.append("Would refuse:")
+                lines += ["  " + x for x in p["problems"]]
+            return dict(p, rollback=True, dry_run=True), "\n".join(lines)
         lines = []
         r = hm.rollback(old, dest, out=lines.append)
         lines.append("Rolled back: pm uses %s again." % _tilde(old))
@@ -256,6 +263,9 @@ def cmd_migrate(ctx, args):
     include = not args.no_backups
     if args.dry_run:
         p = hm.preflight(old, dest, include)
+        if p.get("moved"):
+            # Moved since `pm home status` looked: as for a moved home.
+            raise PMError(p["moved"])
         p["install"] = s["install"]
         if p["problems"]:
             ctx.exit_code = 1

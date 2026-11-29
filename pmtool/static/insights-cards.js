@@ -2,8 +2,8 @@
 // sections 3.2, 3.3, 5.4 and 7), from the store's read shape
 // (docs/insights-store.md, 3.3). Reading order, for the eye, the keyboard
 // and a screen reader: the headline, what it rests on, what was counted,
-// "Why.", "What to change.", then the actions (act, look at the evidence,
-// push back) and the receipts. The trend sits beside the prose (under it
+// "Why.", "What to change.", then the actions (act, ask about it, look at
+// the evidence, push back), the questions asked about it and the receipts. The trend sits beside the prose (under it
 // below 1024 px) and is an image with every value in its name.
 //   card(ins, ctx)   a new <li> for the list; ctx: {reload, react (bool)}
 //   sig(ins)         what a card shows, as one string: a poll rebuilds a card
@@ -15,6 +15,7 @@ import { el, feature } from "/core.js";
 import { drawTrend } from "/insights-trend.js";
 import { day, hit, openEv, openEvidence, openTask, prose, receiptList, showReceipt, sources } from "/insights-receipts.js";
 import { act, drafts, pushBack, undo } from "/insights-react.js";
+import { askButton, talk } from "/insights-ask.js";
 import { entryUrl, openUrl } from "/kb-events.js";
 
 var STATUS = { backlog: ["Backlog", "neutral"], in_progress: ["In progress", "progress"], review: ["In review", "you"],
@@ -113,6 +114,8 @@ export function card(ins, ctx) {
   (ins.actions || []).forEach(function (a) {
     (actedBy[a.index] || []).forEach(function (x) { main.append(done(a, x)); });
   });
+  // A task filed from it that is none of its actions (action null).
+  (actedBy["null"] || []).forEach(function (x) { main.append(done({ label: "File a task" }, x)); });
   grid.append(main);
   var fig = ins.trend ? drawTrend(ins.trend) : null;
   if (fig) {
@@ -131,7 +134,8 @@ export function card(ins, ctx) {
     b.disabled = !ctx.react;
     foot.append(b);
   });
-  foot.append(el("span", "spacer"));
+  // Ask about this: a short thread under the insight (insights-ask.js).
+  foot.append(askButton(ins, art, ctx), el("span", "spacer"));
   var n = (ins.receipts || []).length;
   var evb = button("Evidence (" + n + ")", "quiet ins-ev-toggle ins-quiet");
   var chev = el("span", "chev", "▾");
@@ -148,6 +152,8 @@ export function card(ins, ctx) {
   });
   foot.append(evb, dis, wrong);
   art.append(foot);
+  var thread = talk(ins, art, ctx);
+  if (thread) art.append(thread);
 
   var ev = el("div", "ins-ev");
   ev.id = "ev-" + ins.id;

@@ -26,6 +26,13 @@ QA's Sprint 11 attack on the masking:
   ``IDENTIFIED BY v``, ``gh secret set N --body v``, ``redis-cli -a v``,
   and two private-key body lines alone (``sed -n 4,5p key.pem``).
   ``tests/test_mask_grammar.py`` enumerates the forms.
+* :func:`standing` (masking-judge-every-token): every run of key
+  characters judged by its value wherever it stands, so a prefix, name,
+  separator or line shape no rule lists doesn't keep a generated key;
+  hex, UUIDs and base64 data left to context; the one list is of what is
+  kept. :func:`prefixed_key_lines` finds a key's body lines whatever
+  prefix they have, :func:`continued` the lines a masked secret goes on
+  to.
 * :func:`normalised`: the text as the rules see it a second time, with
   invisible characters (:func:`invisible`: format characters, Unicode's
   default-ignorable code points, control characters other than tab and
@@ -42,6 +49,8 @@ linear: names and values have bounded lengths and rules start only where
 a name can start. Standard library only.
 """
 
+import base64
+import binascii
 import bisect
 import re
 import unicodedata
@@ -436,13 +445,24 @@ _BLOCK = r"(?:[|>][+\-]?[1-9]?[+\-]?[ \t]*\r?\n[ \t]+)?"
 # set to v
 _PROSE = (r"[ \t]+(?:(?:is|was|has[ \t]+been|will[ \t]+be)[ \t]+"
           r"(?:set|changed|reset)[ \t]+to|is|was|will[ \t]+be)[ \t]*:?[ \t]+")
+# Separators as a class, not a list: two to four marks holding '=' or ':'
+# (?=, +=, ||=, ??=, ::, ==>, :=), R's <- and <<-, or one mark outside
+# ASCII (≔, ↦); not a table's '|' alone, & ; , . $ % @ # * or brackets,
+# which start an entity, a template or a tag, or end a sentence
+_SEP_MARKS = r"[\u2190-\u2bff]"
+_SEP_MARKS2 = (r"(?:<<?-|(?=[=:?|+\-~!^/>]{2,4}(?![=:?|+\-~!^/>]))"
+               r"[?|+\-~!^/]{0,3}[=:][=:?|+\-~!^/>]{0,3})")
 # (``sep``: what separates name and value, for the ``=>`` case in
 # :meth:`Values.span`)
 ASSIGN = re.compile(r"(?i)(?<![A-Za-z0-9_.\-])(?:--?|_{1,2})?" + _NAME +
-                    _NAME_QUOTE + r"\]?(?P<sep>[ \t]*(?::=|=>|->|=|"
+                    _NAME_QUOTE + r"\]?(?P<sep>[ \t]*" + _SEP_MARKS2 +
+                    r"[ \t]*(?=\S)|[ \t]*(?::=|=>|->|=|"
                     r":[ \t]*" + _TAGS + _BLOCK + r")[ \t]*" +
                     r"|[ \t]*,[ \t]*" + _QUOTED_AHEAD +
-                    r"|[ \t]+" + _QUOTED_AHEAD + r"|" + _PROSE + r")" +
+                    r"|[ \t]+" + _QUOTED_AHEAD + r"|" + _PROSE +
+                    # any other separator: a run of up to four marks
+                    # (R's <-, ?=, ||=, ??=, ≔, ::, | in a table)
+                    r"|[ \t]*" + _SEP_MARKS + r"[ \t]*(?=\S))" +
                     _ANY_VALUE)
 # Dockerfile's legacy ENV NAME value (a blank, not '=')
 ENV_SPACE = re.compile(r"(?<![A-Za-z0-9_.\-])ENV[ \t]+(?i:" + _NAME +
@@ -533,8 +553,10 @@ def _regex(run):
     if _REGEX.search(run) is None:
         return False
     rest = _REGEX_PART.sub("", run)
-    # what is left judged at the whole's length (9n&\Sy);L$?b is no regex)
-    return not secret_value(rest, len(run))
+    # what is left judged at the whole's length (9n&\Sy);L$?b is no regex),
+    # without the path or template start taking a class out can leave
+    # (*.K+{Yik5... is no regex)
+    return not secret_value(rest.lstrip("/.~$%{<") or rest, len(run))
 
 # Words after a secret word that make the name describe the secret rather
 # than hold it: token_expires_at, secret_id, token-refresh, password_hash.
@@ -773,6 +795,27 @@ class Values:
             j = k + 1
         return -1
 
+    def closing_below(self, i, q, lines=3):
+        """Where the value opened by ``q`` at ``i`` and not closed on its
+        line closes on one of the next ``lines`` lines, each piece of it
+        one run with no blank (a value pasted with a line break inside), or
+        -1."""
+        t = self.t
+        pos = i
+        for _ in range(lines + 1):
+            nl = t.find("\n", pos)
+            end = nl if nl != -1 else len(t)
+            k = t.find(q, pos, end)
+            piece = t[pos:k if k != -1 else end].rstrip("\r")
+            if not piece or _WS.search(piece) or len(piece) > VALUE_JUDGED:
+                return -1
+            if k != -1:
+                return k if pos != i else -1
+            if nl == -1:
+                return -1
+            pos = nl + 1
+        return -1
+
     def closed(self, after):
         """Does the quoted value whose closing quote ends at ``after`` end
         there? Yes before a blank, the end, or punctuation that closes
@@ -835,9 +878,18 @@ class Values:
             i = m.end("open")
             n = len(gd.get("bs") or "")
             k = self.closing(i, gd["q"], n)
-            if k == i:
-                return None               # "" (empty)
+            if k == -1 and len(gd["q"]) == 1 and not n:
+                k2 = self.closing_below(i, gd["q"])
+                if k2 != -1:
+                    # one quoted value over a line break: judged joined
+                    v = t[i:min(k2, i + VALUE_JUDGED)].replace(
+                        "\r", "").replace("\n", "")
+                    return (i, k2, i, (v,))
             after = k + n + len(gd["q"])
+            if k == i and (after >= len(t) or t[after] in " \t\r\n,;)]}"):
+                return None               # "" (empty)
+            if k == i:
+                k = -1                    # ''Q2]... : read unquoted
             if k > i and (xml or self.closed(after)):
                 v = t[i:min(k, i + VALUE_JUDGED)]
                 return (i, k, i, (v,)) if _quoted_ok(v) else None
@@ -862,10 +914,14 @@ class Values:
         judged = [head]
         # 'name=>value' with no blank: the '>' may be the value's own
         # (DB_PASSWORD=>>!9Mn...)
+        # 'name=>value', 'name=>>!v' with no blank: the marks after the
+        # first '=' or ':' may be the value's own (DB_PASSWORD=>>!9Mn...)
         sep = gd.get("sep")
-        if sep and sep.endswith("=>") and not gd.get("q") and \
-                t[s - 1:s] == ">":
-            judged.append(t[s - 1:min(raw, s + VALUE_JUDGED)])
+        if sep and sep[-1:] not in " \t":
+            k = min((sep.find(c) for c in "=:" if c in sep), default=-1)
+            if 0 <= k < len(sep) - 1:
+                judged.append(t[s - (len(sep) - k - 1):
+                                min(raw, s + VALUE_JUDGED)])
         if h >= e and raw == e:
             return (s, e, h, tuple(judged))
         run = normalised_text(t[s:min(e, s + VALUE_JUDGED)])
@@ -954,9 +1010,488 @@ def _assigned(rxs, t):
     return out
 
 
+# ------------------------------------------------------------ standing keys
+
+# Every run of key characters, wherever it stands, judged by its value
+# (:func:`generated`): a provider key with a prefix nobody listed
+# (GOCSPX-..., gsk_..., xai-...), a value after a separator, a header or a
+# name nobody listed, a URL's password or path segment, a key on a line of
+# its own. No list of prefixes, names or separators decides it. What a
+# value alone can't tell apart from a key is left to its context, and the
+# one list is of what is kept (KEEP_BEFORE, _ID_PREFIX, _HASH_WORDS,
+# _HEX_HOSTS): a hex string (a SHA or hash; 32+ joined to a word that is
+# not a hash's name, or a URL's path segment, is a key), a UUID, base64
+# holding '+' or '/' (encoded data: a picture, a hash, a certificate; a
+# private key's body is found by its lines, KEY_BLOCK and
+# :func:`prefixed_key_lines`), base64 of text, ids with a known prefix.
+_RUN = re.compile(r"[A-Za-z0-9_\-+/.~]{16,}={0,2}")
+_PIECE = re.compile(r"[^/.]+")
+_RUN_PART = re.compile(r"[A-Z][a-z]+|[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+_STD_B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
+_HEXISH = re.compile(r"[0-9a-fA-F_\-]+")
+_HEX_TAIL = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32,}\Z")
+_EXT = re.compile(r"\.[a-z]{1,4}\Z")
+_DIGIT_RUN = re.compile(r"[0-9]+")
+_JOINERS = re.compile(r"[_.+~]")
+# What comes just before encoded data or a hash: a data URI, an SRI or
+# go.sum hash, a digest
+KEEP_BEFORE = re.compile(r"(?i)(?:base64,|sha(?:1|224|256|384|512)[-:=]|"
+                         r"md5[-:=]|h1:|blake2b?[-:=])\Z")
+_KEEP_HEAD = re.compile(r"(?i)(?:sha(?:1|224|256|384|512)|md5|blake2b?)-")
+# Ids that look generated and are not secrets (a Claude session, an API
+# message, request or tool-use id)
+_ID_PREFIX = re.compile(r"(?:session|msg|req|toolu)_")
+# A word before 32+ hex characters naming a hash, not a key
+_HASH_WORDS = re.compile(r"(?i)(?:sha\d*|md5|hash|digest|commit|rev|build|"
+                         r"cache|blob|tree|etag|id|uuid|sum|checksum|"
+                         r"object|oid|ref)[_\-.:]?\Z")
+# URL path segments a hex string after them is a commit or object (and
+# code hosts, where it is one: a gist)
+_HASH_SEGMENT = re.compile(r"(?i)(?:commits?|tree|blob|compare|raw|"
+                           r"objects?|sha\d*|revisions?|builds?|gists?|"
+                           r"pull|ipfs|releases?|tags?|actions|runs)\Z")
+_HEX_HOSTS = re.compile(r"(?i)(?:^|\.)(?:github\.com|gitlab\.com|"
+                        r"bitbucket\.org|githubusercontent\.com)\Z")
+# Letter pairs inside English words (from the project's docs and a dictionary): a word
+# made of them, with at most one other in five letters or more, reads as
+# one; a generated value's letter runs mostly don't.
+_COMMON_PAIRS = frozenset((
+    "ab ac ad af ag ai ak al am an ap ar as at au av aw ax ay ba bb bc be "
+    "bi bj bl bo bp br bs bt bu by ca cc ce ch ci ck cl co cr cs ct cu cy "
+    "da db dd de dg di dl dm dn do dr ds dt du dy ea eb ec ed ee ef eg eh "
+    "ei el em en eo ep eq er es et eu ev ew ex ey fa fe ff fi fl fo fr fs "
+    "ft fu ga ge gg gh gi gl gm gn go gr gs gu ha he hi hm ho hp hr hs ht "
+    "hu hy ia ib ic id ie if ig ik il im in io ip ir is it iv ix iz je jo "
+    "js ju ka kd ke ki kl kn ks kt ku ky la lb ld le lf li lk ll lo lp ls "
+    "lt lu lv ly ma mb me mi ml mm mo mp ms mu na nb nc nd ne nf ng ni nj "
+    "nk nl nm nn no np nr ns nt nu nv ny oa ob oc od oe of og oi oj ok ol "
+    "om on oo op or os ot ou ov ow ox oz pa pd pe pg ph pi pl pm po pp pr "
+    "ps pt pu py ql qu ra rb rc rd re rf rg ri rk rl rm rn ro rp rr rs rt "
+    "ru rv rw ry sa sb sc se sh si sk sl sm sn so sp sq sr ss st su sw sy "
+    "ta tc td te tf th ti tl to tp tr ts tt tu tw ty ua ub uc ud ue ug ui "
+    "ul um un uo up ur us ut va ve vi vo wa wd we wh wi wl wn wo wr ws xa "
+    "xc xe xi xp xt yc ye yi yl ym yn yo yp ys yt yw ze zo "
+    # and pairs in 500+ words of a dictionary (/usr/share/dict/words)
+    "ae ah az dj fy gy hl hn iu ja ko lc lg lm ln mn my nh nw oh oy rh tm "
+    "uf xo xy ya yd yg yr za zi").split())
+STANDING_NOISE = 8      # letters outside words a generated run holds
+STANDING_SHARE = 0.5    # and their share of its letters
+
+
+def _wordlike(p):
+    """Is the letter run ``p`` a word: letter pairs found in words (at
+    most one other in five letters or more), pronounceable?"""
+    low = p.lower()
+    if len(p) < 3:
+        return low in _TWO_LETTER
+    rare = 0
+    for i in range(len(low) - 1):
+        if low[i:i + 2] not in _COMMON_PAIRS:
+            rare += 1
+    return rare <= (1 if len(low) >= 5 else 0) and _pronounceable(low)
+
+
+def _noise(core):
+    """``(letters, letters outside words)`` of ``core``. A capital run of
+    2 to 5 (HTML, JSON) counts as a word when the other letters are mostly
+    in words (insertAdjacentHTML)."""
+    letters = bad = caps = caps_bad = 0
+    for p in _RUN_PART.findall(core):
+        if p.isdigit():
+            continue
+        letters += len(p)
+        if _wordlike(p):
+            continue
+        if p.isupper() and 2 <= len(p) <= 5:
+            caps += len(p)
+        else:
+            bad += len(p)
+    other = letters - caps
+    if caps and other and bad * 4 <= other and core.upper() != core:
+        return letters, bad
+    return letters, bad + caps
+
+
+def _sequence(s):
+    """An alphabet or a run of counting characters (abcdef..., 0123...)."""
+    return sum(ord(b) - ord(a) == 1 for a, b in zip(s, s[1:])) * 2 >= len(s)
+
+
+def _base64_text(core):
+    """Is ``core`` base64 of text (``aGVsbG8gd29ybGQ=``)?"""
+    if len(core) % 4 or not _STD_B64.fullmatch(core):
+        return False
+    try:
+        raw = base64.b64decode(core, validate=True).decode("utf-8")
+    except (binascii.Error, ValueError):
+        return False
+    return sum(c.isprintable() or c in "\n\t\r" for c in raw) * 20 >= \
+        len(raw) * 19
+
+
+def generated(tok):
+    """Does the run of key characters ``tok``, standing anywhere, look
+    generated? 16+ characters, holding 8+ letters of which 10 or more,
+    and half, are not in words (digits count for neither); two of lower
+    case, upper case and digits; not hex, a UUID, a placeholder, an
+    alphabet, plainly something else (:func:`plain`), encoded data (base64
+    holding '+' or '/') or base64 of text."""
+    core = tok.strip("._-~/")
+    if "." in core:
+        core = _EXT.sub("", core)
+    if len(core) < 16 or _HEXISH.fullmatch(core):
+        return False
+    low = up = dig = False
+    letters = 0
+    for c in core:
+        if c.isdigit():
+            dig = True
+        elif c.isalpha():
+            letters += 1
+            if c.islower():
+                low = True
+            else:
+                up = True
+    if letters < 8 or low + up + dig < 2 or len(set(core)) < 8:
+        return False        # (aaaa...TAIL: too few characters to be random)
+    if _STD_B64.fullmatch(core) and ("+" in core or "/" in core):
+        return False
+    letters, bad = _noise(core)
+    # one case broken by digits in four places or more (ASHYHR52C5QBTTU3...)
+    # is how generators write base32 and hex-like ids, not how names are
+    broken = not (low and up) and not _JOINERS.search(core) and \
+        len(_DIGIT_RUN.findall(core)) >= 4
+    if not broken and (bad < STANDING_NOISE or
+                       bad < letters * STANDING_SHARE):
+        return False
+    return not (placeholder(core) or _sequence(core) or is_path(core) or
+                _DOTTED.fullmatch(core) or _CONST.fullmatch(core) or
+                _WORDS.fullmatch(core) or _ISO_TIME.fullmatch(core) or
+                _base64_text(core))
+
+
+def _hex_key(piece):
+    """A word joined to 32+ hex characters (``shpat_<hex>``,
+    ``key-<hex>``, ``dapi<hex>``): a key, unless the word names a hash."""
+    m = _HEX_TAIL.search(piece)
+    if not m or m.start() == 0:
+        return False
+    head = piece[:m.start()]
+    return 1 <= len(head.strip("_-.:")) <= 24 and \
+        _HASH_WORDS.search(head) is None
+
+
+def _url_host(t, s):
+    """The host of the URL whose path starts at ``s`` (``//host/...``)."""
+    e = t.find("/", s + 2)
+    host = t[s + 2:e if e != -1 else len(t)]
+    return host.rsplit("@", 1)[-1].split(":", 1)[0]
+
+
+# A name whose last word says the value is an id or a digest, not a secret
+_ID_WORDS = frozenset((
+    "id", "ids", "uuid", "guid", "name", "names", "user", "username",
+    "login", "email", "sha", "hash", "digest", "commit", "rev", "revision",
+    "version", "etag", "checksum", "fingerprint"))
+_B64_LINE = re.compile(r"[ \t]*[A-Za-z0-9+/]{16,}={0,2}[ \t]*\r?")
+_ESCAPE_HEAD = re.compile(r"u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv0]")
+
+
+def _lines_of(t):
+    """The starts of the lines of ``t``, for :func:`_line`."""
+    out = [0]
+    i = t.find("\n")
+    while i != -1:
+        out.append(i + 1)
+        i = t.find("\n", i + 1)
+    return out
+
+
+def _line(t, starts, k):
+    """Line ``k`` of ``t`` (without its line break), or None."""
+    if k < 0 or k >= len(starts):
+        return None
+    e = starts[k + 1] - 1 if k + 1 < len(starts) else len(t)
+    return t[starts[k]:e]
+
+
+def _encoded_neighbour(line):
+    """Is ``line`` a line of a base64 block (holding ``+`` or ``/``) or a
+    PEM marker: the run next to it is part of encoded data?"""
+    return line is not None and (
+        "-----BEGIN " in line or "-----END " in line or
+        (_B64_LINE.fullmatch(line) is not None and
+         ("+" in line or "/" in line)))
+
+
+# The last word of a name that holds a key, whatever words come before
+# it (Ocp-Apim-Subscription-Key, x-functions-key), and words that say a
+# key named so is a lookup key or a hash (cache_key, idempotency-key)
+_KEY_WORDS = frozenset(("key", "token", "secret", "password", "passwd",
+                        "pwd", "pass", "auth", "credential", "credentials",
+                        "signature", "sig", "apikey"))
+_LOOKUP_WORDS = frozenset(("cache", "idempotency", "etag", "partition",
+                           "sort", "primary", "foreign", "object", "lookup",
+                           "dedup", "routing", "public", "row", "map",
+                           "dict", "hash", "sha", "digest", "commit"))
+
+
+_NAME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                        "0123456789_.-")
+
+
+def _name_before(t, s):
+    """The name a value at ``s`` is assigned to (``client_id=``,
+    ``"requestId": "``, ``Key: ``), or None; read backwards, a bounded
+    look."""
+    i = s
+    n = 0
+    while i > 0 and t[i - 1] in " \t\"'" and n < 4:
+        i, n = i - 1, n + 1
+    if i == 0 or t[i - 1] not in ":=":
+        return None
+    i -= 1
+    n = 0
+    while i > 0 and t[i - 1] in " \t\"'" and n < 4:
+        i, n = i - 1, n + 1
+    j = i
+    while j > 0 and t[j - 1] in _NAME_CHARS and i - j < 64:
+        j -= 1
+    return t[j:i] or None
+
+
+def _key_name_before(t, s):
+    """Is the value at ``s`` (a hex string) assigned to a name whose last
+    word holds a key (``Ocp-Apim-Subscription-Key:``), not a lookup key or
+    hash (``cache_key:``)?"""
+    name = _name_before(t, s)
+    if name is None:
+        return False
+    words = [w.lower() for w in _AFTER_WORD.findall(name)]
+    return bool(words) and words[-1] in _KEY_WORDS and \
+        not _LOOKUP_WORDS.intersection(words) and \
+        not _ID_WORDS.intersection(words[:-1])
+
+
+def _id_value(t, s):
+    """Is the run at ``s`` assigned to a name ending in an id word
+    (``client_id=``, ``requestId:``)?"""
+    name = _name_before(t, s)
+    if name is None:
+        return False
+    words = _AFTER_WORD.findall(name)
+    return bool(words) and words[-1].lower() in _ID_WORDS
+
+
+def standing(t):
+    """``[(start, end)]`` of the runs of key characters in ``t`` that look
+    generated (:func:`generated`), wherever they stand; a run holding
+    ``/`` or ``.`` is judged whole and by its parts (a URL's segments, a
+    dotted token's parts); a local path's segments are names (a temp
+    folder's too). A run that is a line of its own next to a base64 line
+    or a PEM marker is encoded data; one at a line's end continued by a
+    line of one run (a key wrapped at a width) is judged joined. Hex: see
+    :func:`_hex_key`; a URL path segment of 32+ hex is a key unless the
+    segment before it or the host says it is a commit or an object. A
+    value assigned to an id's name (``client_id=``) is an id."""
+    out = []
+    starts = None
+    has_nl = "\n" in t
+    for m in _RUN.finditer(t):
+        tok = m.group(0)
+        s, e = m.span()
+        if s and t[s - 1] == "\\":
+            # an escape is not part of the run (\u200b, \x2d, \n)
+            esc = _ESCAPE_HEAD.match(tok)
+            if esc:
+                s += esc.end()
+                tok = tok[esc.end():]
+                if len(tok) < 16:
+                    continue
+        if tok[:1] == "-" and tok[1:2].isalpha() and (
+                s == 0 or t[s - 1] in " \t\n\"'"):
+            # a short flag joined to its value (-pVALUE): the value alone
+            s += 2
+            tok = tok[2:]
+            if len(tok) < 16:
+                continue
+        if KEEP_BEFORE.search(t, max(0, s - 12), s) or \
+                _KEEP_HEAD.match(tok):
+            continue
+        core = tok.rstrip("=")
+        if (_STD_B64.fullmatch(core) and ("+" in core or "/" in core)) or \
+                _base64_text(tok):
+            continue
+        if s and t[s - 1] in ":=\"' \t" and _id_value(t, s):
+            continue
+        if len(tok) >= 32 and _HEX.fullmatch(tok) and s and \
+                t[s - 1] in ":=\"' \t" and _key_name_before(t, s):
+            out.append((s, e))      # Ocp-Apim-Subscription-Key: <hex>
+            continue
+        whole = ((s == 0 or t[s - 1] in " \t\n") and
+                 (e == len(t) or t[e] in " \t\r\n"))
+        if whole and has_nl:
+            if starts is None:
+                starts = _lines_of(t)
+            k = bisect.bisect_right(starts, s) - 1
+            line = _line(t, starts, k)
+            if line.strip() == tok:
+                prev, nxt = _line(t, starts, k - 1), _line(t, starts, k + 1)
+                if _encoded_neighbour(prev) or _encoded_neighbour(nxt):
+                    continue
+                if nxt is not None and _RUN.fullmatch(nxt.strip()) and \
+                        "/" not in tok and generated(tok + nxt.strip()):
+                    # a key wrapped at a width: this line and the next
+                    ns = starts[k + 1] + len(nxt) - len(nxt.lstrip())
+                    out.append((s, e))
+                    out.append((ns, ns + len(nxt.strip())))
+                    continue
+        if "/" not in tok:
+            if not _ID_PREFIX.match(tok) and (generated(tok) or
+                                              _hex_key(tok)):
+                # the closing '.', '-' or '~' of a sentence or a word is not
+                # the key's
+                out.append((s, s + len(tok.rstrip(".-~"))))
+                continue
+            if "." not in tok:
+                continue
+        j = -1
+        if tok.startswith("//") and t[s - 1:s] == ":":
+            j = s - 1
+        elif "/" in tok:
+            # inside a URL: its '://' before the run, no blank between
+            j = t.rfind("://", max(0, s - 2048), s)
+            if j != -1 and _WS.search(t, j, s) is not None:
+                j = -1
+        url = j != -1
+        if "/" in tok and tok[0] in "/~." and not url:
+            continue
+        host = _url_host(t, j + 1) if url else ""
+        prev = ""
+        for p in _PIECE.finditer(tok):
+            piece = p.group(0)
+            if not _ID_PREFIX.match(piece) and (
+                    generated(piece) or _hex_key(piece) or
+                    (url and len(piece) >= 32 and _HEX.fullmatch(piece) and
+                     piece != host and _HASH_SEGMENT.search(prev) is None
+                     and _HEX_HOSTS.search(host) is None)):
+                out.append((s + p.start(), s + p.end()))
+            prev = piece
+    return out
+
+
+STANDING_KIND = "random-looking token"
+
+
+def with_standing(t, found):
+    """``found`` (``[(start, end, ...)]`` of the other rules) plus the
+    :func:`standing` runs of ``t`` that none of them overlaps (a rule that
+    knows the kind masks it more exactly: ``pm/s11-[masked]``)."""
+    found = list(found)
+    runs = standing(t)
+    if not runs:
+        return found
+    spans = sorted((f[0], f[1]) for f in found)
+    starts = [s for s, _ in spans]
+    reach = []
+    hi = -1
+    for _, e in spans:
+        hi = max(hi, e)
+        reach.append(hi)
+    for s, e in runs:
+        # any found span starting before e that ends after s
+        k = bisect.bisect_left(starts, e) - 1
+        if k >= 0 and reach[k] > s:
+            # (reach is a running maximum: some span before e ends past s)
+            continue
+        found.append((s, e, STANDING_KIND))
+    return found
+
+
+# A line of a key's body after any short prefix: cat -n's number and tab,
+# '# ', '> ', '+', a quote (the prefix is not read: whatever stands before
+# 40 to 70 base64 characters that end the line, but a closing quote,
+# comma or escaped line break)
+_PREFIXED_LINE = re.compile(r"(?m)^[^\n]{0,16}?(?<![A-Za-z0-9+/])"
+                            r"([A-Za-z0-9+/]{40,70}={0,2})"
+                            r"[ \t\"',;]*(?:\\n)?[ \t\"',;]*\r?$")
+_LINE_PRIVATE = re.compile(r"-----(?:BEGIN|END) [A-Z0-9 ]*PRIVATE KEY")
+
+
+def prefixed_key_lines(t):
+    """``[(start, end)]`` of a private key's body lines whatever prefix
+    each line has (``cat -n key.pem``, a commented-out key, a quoted log):
+    three or more lines in a row of 40 to 70 base64 characters, two of them
+    60+, with upper and lower case, digits and ``+`` or ``/``, not the
+    body of a certificate or public key (a BEGIN line other than a private
+    key's just before it)."""
+    out = []
+    group = []
+
+    def flush():
+        if len(group) >= 3 and sum(len(g[2]) >= 60 for g in group) >= 2:
+            body = "".join(g[2] for g in group)
+            if _mixed(body) and ("+" in body or "/" in body):
+                a = t.rfind("\n", 0, max(0, group[0][0] - 1))
+                before = t[a + 1:group[0][0]]
+                if not ("-----BEGIN " in before and
+                        not _LINE_PRIVATE.search(before)):
+                    out.extend((g[0], g[1]) for g in group)
+        group.clear()
+
+    last = -2
+    for m in _PREFIXED_LINE.finditer(t):
+        line_start = t.rfind("\n", 0, m.start(1)) + 1
+        if group and line_start != last + 1:
+            flush()
+        group.append((m.start(1), m.end(1), m.group(1)))
+        last = m.end()
+    flush()
+    return out
+
+
+_CONT_LINE = re.compile(r"[ \t]*([A-Za-z0-9_\-+/.~]{4,}={0,2})[\"'`]?[ \t]*"
+                        r"\r?")
+_LINE_END = re.compile(r"[=\\ \t\"'`]*\r?")
+
+
+def continued(t, found):
+    """Spans of the lines that continue a masked secret (a key or JWT
+    wrapped at a width, a quoted-printable soft break): a masked span that
+    reaches the end of a line 40 or more wide (but ``=``, ``\\``, a
+    quote), then a line of one run of key characters, no wider, that is
+    not plainly something else; line after line. ``found``: ``[(start,
+    end, ...)]``."""
+    out = []
+    ends = sorted({f[1] for f in found})
+    done = -1
+    for e in ends:
+        if e <= done:
+            continue
+        while True:
+            nl = t.find("\n", e)
+            if nl == -1 or _LINE_END.fullmatch(t, e, nl) is None:
+                break
+            ls = t.rfind("\n", 0, e) + 1
+            width = nl - ls
+            if width < 40:
+                break
+            ne = t.find("\n", nl + 1)
+            ne = len(t) if ne == -1 else ne
+            m = _CONT_LINE.fullmatch(t, nl + 1, ne)
+            if m is None or ne - nl - 1 > width or plain(m.group(1)):
+                break
+            out.append((m.start(1), m.end(1), "continued secret"))
+            e = m.end(1)
+            done = e
+    return out
+
+
 def extra(t):
     """``[(start, end, kind)]`` found by the context rules (unsorted)."""
     out = []
+    if "\n" in t:
+        out += [sp + ("private key",) for sp in prefixed_key_lines(t)]
     if "aws" in t.lower() or "AKIA" in t or "ASIA" in t:
         out += [m.span(1) + ("AWS secret key",) for m in AWS_NAMED.finditer(t)
                 if _mixed(m.group(1))]
@@ -972,9 +1507,7 @@ def extra(t):
         out += [m.span(1) + ("URL token",) for m in URL_QUERY.finditer(t)
                 if not placeholder(m.group(1)) and
                 (random_value(m.group(1)) or len(m.group(1)) >= 16)]
-    rxs = ((ASSIGN,) if "=" in t or ":" in t or '"' in t or "'" in t or
-           "->" in t or " is " in t or " was " in t or " be " in t or
-           " been " in t else ()) + \
+    rxs = (ASSIGN,) + \
         ((ENV_SPACE,) if "ENV" in t else ()) + \
         ((SQL_IDENTIFIED,) if "dentified" in t or "DENTIFIED" in t
          else ()) + \

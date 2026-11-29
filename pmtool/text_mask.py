@@ -201,6 +201,16 @@ WRITERS = {
     "pmtool.insights_reactions.react": "reason, also in the "
                                        "analyst-corrections page (writer; "
                                        "an agent's always)",
+    "pmtool.insights_ask.add_question": "text (writer: the user's question "
+                                        "as typed)",
+    "pmtool.insights_ask.set_session": "no free text (a session id, "
+                                       "refused when secret-like)",
+    "pmtool.insights_ask.record": "no free text (numbers)",
+    "pmtool.insights_ask.fail_question": "reason, problems (always)",
+    "pmtool.insights_ask.refuse_answer": "events only (the check's "
+                                         "reasons); fail_question",
+    "pmtool.insights_ask.store_answer": "answer, receipts (always: the "
+                                        "analyst's; JSON by value)",
     "pmtool.insights_reactions.record_task": "no free text (writer: the "
                                              "acted reaction has none)",
     "pmtool.routing.add_rule": "no free text (labels, priorities, sizes, "
@@ -259,7 +269,10 @@ def findings(text, keys=()):
     if not text or not isinstance(text, str):
         return []
     keys = [k for k in keys if k and len(k) >= KEY_RUN]
-    return sorted(mask_rules.through(text, lambda t: _findings(t, keys)))
+    found = mask_rules.through(text, lambda t: _findings(t, keys))
+    if found and "\n" in text:
+        found += mask_rules.continued(text, found)
+    return sorted(found)
 
 
 def _findings(text, keys):
@@ -277,7 +290,7 @@ def _findings(text, keys):
     if keys:
         out += [s + ("stored model key",)
                 for s in tm._key_spans(text, keys, KEY_RUN)]
-    return out
+    return mask_rules.with_standing(text, out)
 
 
 def kinds(text, keys=()):
