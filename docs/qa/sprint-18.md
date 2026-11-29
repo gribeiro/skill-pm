@@ -36,10 +36,15 @@ own run on `b1052dd`.
 
 | Sprint | Rows | Pass at the part's run | Fail at the part's run | Pass now (`b1052dd`) | Not tested |
 | --- | --- | --- | --- | --- | --- |
-| Sprint 18 | 19 | 12 | 6 | 18 | 1 (a spike) |
+| Sprint 18 | 19 | 14 | 4 | 18 | 1 (a spike) |
 | Sprint 19 (squad messages) | 4 | 2 | 2 | 4 | 0 |
 | Sprint 24 (findings) | 2 | 2 | 0 | 2 | 0 |
-| **All** | **25** | **16** | **8** | **24** | **1** |
+| **All** | **25** | **18** | **6** | **24** | **1** |
+
+"Fail" means a point of the task's done definition broke (the row names
+the bug); a task whose done definition held with a smaller bug beside it
+(rows 5, 13 and 16 of Sprint 18) counts as a pass, the bug named in its
+row.
 
 **30 bugs filed this pass (27 by the parts, 3 by this report): 13 P0, 6 P1,
 11 P2.** All 27 earlier ones are done on main and **every one passes its
@@ -69,7 +74,7 @@ what this report saw.
 | `qa-bug-docs-readme-agents-pass2` | `0c23175` | `DocsVsBoard.test_readme_agents_matches_the_board` | **pass** |
 | `qa-bug-docs-contributing-shortcut-sections` | `0c23175` | `DocsVsBoard.test_contributing_matches_the_board` | **pass** |
 | `qa-bug-pm-roadmap-env-widens-rights` | `02b87a6` (in `0c23175`) | `test_roadmap_s18.TestRights.test_pm_roadmap_marker_never_widens` | **pass** (34 of 34) |
-| `qa-bug-provider-key-prefixes-unknown`, `-secret-names-subscription-key-passcode-se`, `-secret-continued-on-next-line-kept`, `-key-body-lines-with-prefix-kept`, `-url-password-before-markdown-brace-semico`, `-password-separators-arrow-qeq-set-kept`, `-generated-value-read-as-regex-or-empty-qu`, `-run-failure-detail-masked-whole` | masking-judge-every-token (`99d859d`) | `test_security_s18.py`: the 120 form tests, the 6 `ThroughPm.test_stored_*` samples, the 4 `Generated.test_gen_*`, `FailureDetail` (2) and `Surfaces.test_owner_failure_detail_keeps_the_exit_line`: 132 markers, all removed (`FIXED` in the module) | **pass** (391 ran, 0 failures, 18 skips by design) |
+| `qa-bug-provider-key-prefixes-unknown`, `-secret-names-subscription-key-passcode-se`, `-secret-continued-on-next-line-kept`, `-key-body-lines-with-prefix-kept`, `-url-password-before-markdown-brace-semico`, `-password-separators-arrow-qeq-set-kept`, `-generated-value-read-as-regex-or-empty-qu`, `-run-failure-detail-masked-whole` | masking-judge-every-token (`99d859d`) | `test_security_s18.py`: the 119 form tests (60 forms in both maskers, one in task text only), the 6 `ThroughPm.test_stored_*` samples, the 4 `Generated.test_gen_*`, `FailureDetail` (2) and `Surfaces.test_owner_failure_detail_keeps_the_exit_line`: 132 markers, all removed (`FIXED` in the module) | **pass** (391 ran, 0 failures, 18 skips by design) |
 | (documented limits closed by `99d859d`) | `99d859d` | `test_security_s11.NotKeys`: the HTML-escaped key and the look-alike AWS id (Cyrillic A) are now masked: `test_html_escaped_masked_never_decoded` and `test_lookalike_masked` replace the two tests that said "stored as written"; base64 of a key is still a limit (`test_base64_unchanged`) | **pass** (151 ran) |
 | `qa-bug-migrate-after-preflight-redoes-migration` | `1e4a6a2`, `b69ba53` (merged `6b42f34`) | `test_standalone_s15.HomeRaces.test_migrate_checked_before_another_ran_refuses_after_it` (marker removed) and `test_two_migrations_at_once` (the `[0, 0]` escape removed: it now asserts `[0, 2]` every round) | **pass, 5 runs of 5** (6 of 6 HomeRaces each; 15 rounds of two migrations at once, all `[0, 2]`; it was about 1 round in 5 before) |
 | `qa-bug-phone-filters-taller-than-screen` | `0876134` (merged `b1052dd`) | `test_board_s14.SimpleViewWidths.test_bug_phone_filters_taller_than_screen` (marker removed); 390 px put back in `test_every_width_and_theme` and `("390", "dark")` in `test_combined_options_at_390_and_1024` | **pass** (`SimpleViewWidths` 4 runs of 4, 5 of 5 tests each, 390 px included in every test) |
@@ -145,9 +150,9 @@ triage).
 | 18 | header-and-shortcut-help-leftovers | D | **fail**: P1 and 3 P2 docs | pass | The header sweep (960 measurements): the order of giving way broke at 1024 touch and 641 px (`qa-bug-nav-later-link-stays-after-one-gives-way`); README, README_AGENTS and CONTRIBUTING still described the board before the pass (3 P2). All fixed, Q pass. |
 | 19 | insights-link-same-rule | D | **fail**: the same P1 | pass | View links first: the same sweep and bug as row 18; Q: view links in the same place on every view from 1024, the current page's link never hidden. |
 
-Rows 9, 12, 18 and 19 failed at the part's run and pass now; row 5's
-docs bug and rows 13 and 16's P2s likewise (counted as pass at the
-part's run: their done definitions held). Row 6 is not tested.
+Rows 9, 12, 18 and 19 failed at the part's run and pass now; the bugs
+beside rows 5, 13 and 16 are fixed and re-tested too. Row 6 is not
+tested.
 
 ## Sprint 19: squad messages (4 done)
 
@@ -286,7 +291,18 @@ fixed bugs' findings kept as `FIXED` for each bug's own test.
 
 Every module once, one at a time per batch (`python3
 scripts/qa/run_modules.py OUTDIR ...`, the Chrome modules with
-`--browser`); the non-browser batch ran beside the browser batch.
+`--browser`); the non-browser batch ran beside the browser batch. Three
+first runs did not count: `test_board_s18` lost its Chrome mid-module
+("websocket closed by Chrome" in `SurfaceDetails`, every later test a
+broken pipe; run again alone: 31 of 31), and `test_board_themes_s15` had one
+stale pin (`ThemeFiles.test_readmes_and_themes_doc_say_mode_and_theme`
+still quoted README's "(System / Light / Dark, in the header)", which the
+fix of `qa-bug-docs-readme-pass2` rewrote; pin updated, run again: OK).
+`test_board_s12` lost its Chrome once in `CoreSweep` ("Broken pipe"), then
+passed alone (the first batch had also reached the 2-hour limit of a
+background run). Two Chrome crashes in one day of long runs; no leftover
+Chrome was running (checked), nothing points at the board; noted, not
+filed.
 
 | Module | Ran | Result | Expected failures (open bug) | Skipped | Seconds |
 | --- | --- | --- | --- | --- | --- |
@@ -310,7 +326,8 @@ scripts/qa/run_modules.py OUTDIR ...`, the Chrome modules with
 | `test_standalone_s15.py` | 86 | OK (marker and `[0, 0]` escape removed; `HomeRaces` 5 more runs, 6 of 6 each) | 0 | 0 | 110 |
 | `test_guard_server_s18.py` | 49 | OK | 0 | 1 (by design) | 109 |
 | `test_board_s14.py` | 45 | OK (marker removed, 390 px back; `PluginRenderHook` added) | 1 (`qa-bug-plugin-render-hook-waits-for-next-render`) | 0 | 747 |
-@@REG18@@
+| `test_board_s18.py` | 31 | OK (8 markers removed, `KNOWN` empty; earlier the same day 31 of 31 too) | 0 | 0 | 665 |
+| `test_board_themes_s15.py` | 34 | OK (one README wording pin updated to `0c23175`'s text) | 0 | 0 | 372 |
 | `test_board_core.py` | 29 | OK | 0 | 0 | 156 |
 | `test_board_pages.py` | 57 | OK | 0 | 0 | 216 |
 | `test_board_pages_s10.py` | 31 | OK | 0 | 0 | 197 |
@@ -321,7 +338,10 @@ scripts/qa/run_modules.py OUTDIR ...`, the Chrome modules with
 | `test_board_s13.py` | 18 | OK | 0 | 0 | 327 |
 | `test_board_scroll_bottom.py` | 5 | OK | 0 | 0 | 42 |
 | `test_board_kb_s16.py` | 10 | OK | 0 | 0 | 55 |
-@@REG12@@
+| `test_board_s12.py` | 24 | OK (run alone; an earlier run lost its Chrome in `CoreSweep`, "Broken pipe") | 0 | 0 | 1933 |
+
+**All 33 `tests/qa` modules pass on `b1052dd`**, with two expected
+failures, each naming an open bug filed by this report.
 
 Product test run by this report (not QA code): `tests/test_insights_page`
 `TestInsightsPageInChrome`: 7 ran, **6 subtests failed** (the `none`
