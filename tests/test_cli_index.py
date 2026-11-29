@@ -1,11 +1,13 @@
 """``pm`` imports only the CLI modules the command it runs needs
-(pmtool/cli_index.py, pmtool/cli_index.json).
+(pmtool/cli_index.py; the index is a cache in pmtool/__pycache__/).
 
 Every ``pm`` process imported all ``*_cli`` modules and the board server
 to register their commands (about 0.1 CPU-second of a 0.29 s ``pm
 next``). The others' commands are now stubs from the index; the lazy
 parser tests (tests/test_lazy_parser.py) check that help, errors and
 parse results stay those of the full build for every command path.
+The index is derived: rebuilt when a module changes, never committed (it
+was pmtool/cli_index.json, rewritten by hand after most merges).
 """
 
 import os
@@ -18,10 +20,6 @@ from unittest import mock
 from pmtool import cli, cli_index, lazy_parser, plugin_trust
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# A feature adds a *_cli module without editing the index (CONTRIBUTING:
-# new files only); its module is imported until the index is rewritten.
-MAX_NOT_INDEXED = 5
-REGEN = "python3 -m pmtool.cli_index --write"
 
 PROBE = r"""
 import os, sys
@@ -59,25 +57,21 @@ class TheIndexIsRight(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.built = {e["module"]: e for e in cli_index.build()["modules"]}
-        cls.index = cli_index.load()
+        cls.index = cli_index.current()
 
-    def test_every_current_entry_is_what_registration_does(self):
-        current = [m for m, e in self.index.items()
-                   if cli_index.fingerprint(m) == e["fingerprint"]]
-        self.assertGreater(len(current), 10)
-        for mod in current:
+    def test_every_entry_is_what_registration_does(self):
+        self.assertGreater(len(self.index), 10)
+        self.assertEqual(sorted(self.index), sorted(cli.PLUGINS))
+        for mod in self.index:
             with self.subTest(mod):
-                self.assertEqual(self.index[mod], self.built[mod],
-                                 "rewrite it: " + REGEN)
+                self.assertEqual(self.index[mod], self.built[mod])
 
-    def test_close_to_current(self):
-        stale = sorted(m for m in cli.PLUGINS
-                       if m not in self.index or self.index[m]["fingerprint"]
-                       != cli_index.fingerprint(m))
-        self.assertLessEqual(len(stale), MAX_NOT_INDEXED,
-                             "%d CLI modules are imported by every pm "
-                             "command (%s): rewrite the index with `%s`"
-                             % (len(stale), ", ".join(stale), REGEN))
+    def test_it_is_not_in_the_repo(self):
+        # A committed index went stale with every *_cli.py edit, and two
+        # branches' rewrites conflicted.
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "pmtool",
+                                                     "cli_index.json")))
+        self.assertIn("__pycache__", cli_index.INDEX_FILE)
 
     def test_a_changed_or_new_module_is_imported(self):
         index = dict(self.index)
@@ -109,6 +103,68 @@ class TheIndexIsRight(unittest.TestCase):
             self.assertEqual(cli_index.load(bad), {})
 
 
+class TheCacheFollowsTheCode(unittest.TestCase):
+    """:func:`cli_index.current` rebuilds the cache when a module is new
+    or changed, so nobody rewrites an index after a merge."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "cache", "cli_index.json")
+
+    def test_a_missing_cache_is_built_and_written(self):
+        got = cli_index.current(path=self.path)
+        self.assertIn("pmtool.kb_cli", got)
+        self.assertEqual(cli_index.load(self.path), got)
+
+    def test_a_changed_module_rebuilds_it(self):
+        cli_index.current(path=self.path)
+        stale = cli_index.load(self.path)
+        stale["pmtool.kb_cli"]["fingerprint"] = [1, 2]
+        stale["pmtool.kb_cli"]["tops"] = [["kb", "old help"]]
+        cli_index._write({"comment": "", "modules": list(stale.values())},
+                         self.path)
+        with mock.patch.object(cli_index, "build",
+                               wraps=cli_index.build) as build:
+            got = cli_index.current(path=self.path)
+            self.assertEqual(build.call_count, 1)
+            # Current again: no second build.
+            cli_index.current(path=self.path)
+            self.assertEqual(build.call_count, 1)
+        self.assertEqual(got["pmtool.kb_cli"]["fingerprint"],
+                         cli_index.fingerprint("pmtool.kb_cli"))
+        self.assertNotEqual(got["pmtool.kb_cli"]["tops"], [["kb", "old help"]])
+
+    def test_an_unwritable_cache_still_gives_the_index(self):
+        os.makedirs(os.path.dirname(self.path))
+        with mock.patch.object(cli_index, "_write",
+                               side_effect=PermissionError("read-only")):
+            got = cli_index.current(path=self.path)
+        self.assertIn("pmtool.kb_cli", got)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_a_failed_build_imports_the_stale_modules(self):
+        cli_index.current(path=self.path)
+        stale = cli_index.load(self.path)
+        stale["pmtool.kb_cli"]["fingerprint"] = [1, 2]
+        cli_index._write({"comment": "", "modules": list(stale.values())},
+                         self.path)
+        with mock.patch.object(cli_index, "build",
+                               side_effect=ImportError("broken")):
+            got = cli_index.current(path=self.path)
+        self.assertNotIn("pmtool.kb_cli", got)
+        self.assertIn("pmtool.inbox_cli", got)
+        self.assertNotIn("pmtool.kb_cli",
+                         cli_index.stubs_for("status", cli.PLUGINS, got))
+
+    def test_a_module_that_needs_real_parsers_is_always_imported(self):
+        index = {"pmtool.kb_cli": {
+            "module": "pmtool.kb_cli", "full": True, "tops": [],
+            "touches": [], "fingerprint": cli_index.fingerprint("pmtool.kb_cli")}}
+        self.assertEqual(cli_index.stubs_for("status", ["pmtool.kb_cli"],
+                                             index), {})
+
+
 class StubsStayStubs(unittest.TestCase):
     def test_touching_a_stub_builds_everything(self):
         sub = lazy_parser.LazySubparsers({})
@@ -135,6 +191,10 @@ class StubsStayStubs(unittest.TestCase):
 
 
 class ImportsPerCommand(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cli_index.current()     # the first pm after a code change builds it
+
     def test_help_and_next_import_no_cli_module_nor_the_server(self):
         for argv in (["--help"], ["-p", "demo", "next"]):
             with self.subTest(argv=argv):

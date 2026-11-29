@@ -47,7 +47,10 @@ import re
 import subprocess
 import sys
 
-from pmtool import cli, db, kb, kb_brief, kb_import, kb_review, text_mask
+from pmtool import cli, db, kb, kb_brief, kb_import, kb_review, ref_fence, \
+    text_mask
+
+WHAT = "what agents and people working on this project recorded"
 
 OFF = ("the knowledge base is off: %s. Turn it on with `pm plugin enable kb`"
        " in a terminal (or Settings > Plugins on the board); its entries are"
@@ -148,7 +151,8 @@ def _rows(entries, extra=None):
     w = max(len(e["slug"]) for e in entries)
     lines = []
     for e in entries:
-        line = "%-7s  %-*s  %s" % (e["kind"], w, e["slug"], e["title"])
+        line = "%-7s  %-*s  %s" % (e["kind"], w, e["slug"],
+                                   ref_fence.quote(e["title"], 200))
         if e["tags"]:
             line += "  [%s]" % ", ".join(e["tags"])
         c = _counts_text(e)
@@ -187,7 +191,8 @@ def cmd_add(ctx, args):
                      tags=args.tag, tasks=args.link, writer=writer,
                      prov=_prov(ctx, args, writer))
     text_mask.cli_warn(writer, args.title, summary, body)
-    return e, "added %s %s: %s" % (e["kind"], e["slug"], e["title"])
+    return e, "added %s %s: %s" % (e["kind"], e["slug"],
+                                   ref_fence.quote(e["title"], 200))
 
 
 def cmd_attempt(ctx, args):
@@ -273,7 +278,8 @@ def _claimed_rows(rows):
                                        else ""))
         bits.append("merged %s" % r["merge_sha"][:12] if r["merge_sha"]
                     else "not merged")
-        bits.append("to be observed by: %s" % r[kb.EXPECT_KEY]
+        bits.append("to be observed by: %s"
+                    % ref_fence.quote(r[kb.EXPECT_KEY], 200)
                     if r[kb.EXPECT_KEY] else "NO OBSERVER NAMED")
         lines.append("  ".join(bits))
     return lines
@@ -326,7 +332,10 @@ def cmd_show(ctx, args):
     # An agent's read is logged (quiet: kb_read) for the later evaluation.
     kb_brief.log_read(ctx.conn, ctx.project, e["slug"],
                       text_mask.cli_writer())
-    return e, kb.entry_markdown(e, history=args.history).rstrip()
+    text = kb.entry_markdown(e, history=args.history).rstrip()
+    # An agent reads the whole entry inside one reference-data fence.
+    return e, ref_fence.block("Knowledge base entry %s" % e["slug"], text,
+                              WHAT)
 
 
 def cmd_brief(ctx, args):
@@ -365,7 +374,7 @@ def cmd_search(ctx, args):
     def extra(e):
         out = ["         matched: %s" % ", ".join(e["matched"])]
         if e["snippet"]:
-            out.append("         " + e["snippet"])
+            out.append("         " + ref_fence.quote(e["snippet"], 200))
         return out
     return data, "\n".join(_rows(rows, extra))
 
@@ -449,8 +458,13 @@ def cmd_export(ctx, args):
         data["path"] = path
         return data, "wrote %s" % path
     if args.format == "import":
+        if not ref_fence.for_user():  # still JSON; no bidi passes
+            text = json.dumps(doc, indent=2, ensure_ascii=True) + "\n"
         return data, text.rstrip()
-    return data, text.rstrip() if text else "no knowledge base entries yet"
+    if not text:
+        return data, "no knowledge base entries yet"
+    return data, ref_fence.block("The knowledge base, as Markdown",
+                                 text.rstrip(), WHAT)
 
 
 def _source(ctx, path):

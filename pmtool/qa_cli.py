@@ -6,7 +6,7 @@ the QA task ``pm sprint close`` generates.
 
 import os
 
-from pmtool import cli, db, qa
+from pmtool import cli, db, qa, ref_fence
 
 
 def cmd_qa_checklist(ctx, args):
@@ -48,12 +48,13 @@ def cmd_qa_status(ctx, args):
             state = "no QA task"
         else:
             state = "-"
-        lines.append("  %s (%s): %s" % (r["sprint"], r["sprint_status"],
-                                        state))
+        lines.append("  %s (%s): %s" % (ref_fence.name(r["sprint"]),
+                                        r["sprint_status"], state))
     ob, cb = data["bugs"]["open"], data["bugs"]["closed"]
     lines.append("bugs (qa + bug): %d open, %d closed" % (len(ob), len(cb)))
     lines += ["  %s %s [%s] %s" % (b["priority"], b["slug"], b["status"],
-                                   b["title"]) for b in ob]
+                                   ref_fence.quote(b["title"], 200))
+              for b in ob]
     return data, "\n".join(lines)
 
 

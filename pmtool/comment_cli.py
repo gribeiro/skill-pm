@@ -23,7 +23,7 @@ edit. Standard library only.
 import re
 import sys
 
-from pmtool import cli, comments, db, text_mask
+from pmtool import cli, comments, db, ref_fence, text_mask
 
 _TIME_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
@@ -99,6 +99,10 @@ def cmd_list(ctx, args):
                 "latest_event_id": latest}
     text = "\n".join(fmt_comment(c, slug=not args.slug)
                      for c in rows) or "no comments"
+    if rows:  # an agent reads the comments inside one fence
+        text = ref_fence.block("%d comment(s), oldest first" % len(rows),
+                               text, "what the user, the PM and workers "
+                               "wrote on the task")
     return data, text
 
 
@@ -134,9 +138,11 @@ def _show_with_comments(show):
         rows = comments.list_comments(ctx.conn, ctx.project, out["slug"])
         out["comments"] = rows
         if rows:
-            text += "\n  comments:\n" + "\n".join(
-                "    " + fmt_comment(c).replace("\n", "\n    ")
-                for c in rows)
+            body = "\n".join("    " + fmt_comment(c).replace("\n", "\n    ")
+                             for c in rows)
+            text += "\n  comments:\n" + ref_fence.block(
+                "  %d comment(s), oldest first" % len(rows), body,
+                "what the user, the PM and workers wrote on the task")
         return out, text
     return cmd_task_show
 

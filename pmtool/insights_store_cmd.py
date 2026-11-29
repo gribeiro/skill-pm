@@ -22,7 +22,9 @@ command takes ``--json``. Standard library only.
 import re
 import sys
 
-from pmtool import cli, insights_store as st
+from pmtool import cli, insights_store as st, ref_fence
+
+Q = ref_fence.quote  # an agent reads the analyst's words quoted
 
 _CITE = re.compile(r"\{\{([^{}|]+)\|[^{}|]+\}\}")
 
@@ -91,15 +93,30 @@ def fmt_run(r):
         bits.append("%d turns" % r["turns"])
     out = head + "; " + ", ".join(bits)
     if r["state"] == "failed" and r["reason"]:
-        out += "\n      stopped: " + r["reason"]
+        out += "\n      stopped: " + Q(r["reason"], 300)
     elif r["state"] == "running" and r["activity"]:
-        out += "\n      reading: " + r["activity"]
+        out += "\n      reading: " + Q(r["activity"])
     return out
 
 
-def fmt_insight(i):
-    out = ["%d. %s  [%s, #%d]" % (i["rank"], i["headline"], i["key"],
-                                   i["id"])]
+def fmt_insight(i, user=None):
+    """An insight. An agent reads the headline quoted and the rest (the
+    analyst's facts, reasons, actions and receipts, the user's words on
+    it) inside one reference-data fence."""
+    if user is None:
+        user = ref_fence.for_user()
+    body = _insight_lines(i)
+    head = "%d. %s  [%s, #%d]" % (i["rank"], Q(i["headline"], 200, user),
+                                   i["key"], i["id"])
+    if user or not body:
+        return "\n".join([head] + body)
+    return "\n".join([head, ref_fence.wrap(
+        "   The insight's text", "\n".join(body),
+        "what the analyst wrote, and the user's words on it")])
+
+
+def _insight_lines(i):
+    out = []
     line = " ".join(x for x in (_rests_on(i["provenance"]),
                                 also_on(i["history"])
                                 and also_on(i["history"]) + ".") if x)
@@ -116,7 +133,7 @@ def fmt_insight(i):
             "You dismissed this" if i["state"] == "dismissed"
             else "You marked this wrong", day(f["at"]),
             ': "%s"' % f["text"] if f["text"] else ""))
-        return "\n".join(out)
+        return out
     out.append("   " + plain(i["facts"]))
     if i["why"]:
         out.append("   Why. " + plain(i["why"]))
@@ -138,7 +155,7 @@ def fmt_insight(i):
             i["ask"]["used"], i["ask"]["max"]))
         for q in i["thread"]:
             out += question_lines(q, "   ")
-    return "\n".join(out)
+    return out
 
 
 def fmt_show(v):
@@ -157,13 +174,14 @@ def fmt_show(v):
     if latest and (run is None or latest["id"] != run["id"]):
         if latest["state"] == "running":
             out.append("The analyst is reading the project (run #%d)%s. "
-                       "Started %s." % (latest["id"], ": " + latest[
-                           "activity"] if latest["activity"] else "",
+                       "Started %s." % (latest["id"], ": " + Q(latest[
+                           "activity"]) if latest["activity"] else "",
                            latest["started"]))
         elif latest["state"] == "failed":
             out.append("The analyst stopped before it finished (run #%d): "
                        "%s. Nothing it wrote was kept." % (
-                           latest["id"], latest["reason"] or "no reason"))
+                           latest["id"], Q(latest["reason"], 300)
+                           if latest["reason"] else "no reason"))
     for i in v["insights"]:
         out += ["", fmt_insight(i)]
     return "\n".join(out)
@@ -236,7 +254,8 @@ def cmd_history(ctx, args):
         h["insights"]) == 1 else "s")]
     for o in h["insights"]:
         lines.append("  %s, run #%d, rank %d, %s: %s" % (
-            day(o["at"]), o["run"], o["rank"], o["state"], o["headline"]))
+            day(o["at"]), o["run"], o["rank"], o["state"],
+            Q(o["headline"], 200)))
     return h, "\n".join(lines)
 
 
@@ -279,7 +298,7 @@ def cmd_say(ctx, args):
     text = sys.stdin.read() if args.text == "-" else args.text
     r = st.set_activity(ctx.conn, ctx.project, _target(ctx, c, None), text,
                         by=by)
-    return {"run": r}, "run #%d: reading %s" % (r["id"], r["activity"])
+    return {"run": r}, "run #%d: reading %s" % (r["id"], Q(r["activity"]))
 
 
 def cmd_done(ctx, args):
@@ -293,7 +312,7 @@ def cmd_done(ctx, args):
         r = st.fail_run(ctx.conn, ctx.project, rid,
                         insights_run.finish_text(r), by=by)
         return {"run": r}, "run #%d stopped: %s; nothing it wrote was " \
-            "kept" % (r["id"], r["reason"])
+            "kept" % (r["id"], Q(r["reason"], 300))
     r = st.finish_run(ctx.conn, ctx.project, rid, by=by)
     return {"run": r}, "run #%d is done: %d insight%s now show" % (
         r["id"], r["insights"], "" if r["insights"] == 1 else "s")
@@ -304,7 +323,7 @@ def cmd_fail(ctx, args):
     r = st.fail_run(ctx.conn, ctx.project, _target(ctx, c, args.run),
                     args.reason, by=by)
     return {"run": r}, "run #%d stopped: %s; nothing it wrote was kept" % (
-        r["id"], r["reason"])
+        r["id"], Q(r["reason"], 300))
 
 
 # ---------------------------------------------------------------- parser

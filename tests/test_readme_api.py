@@ -17,11 +17,14 @@ import glob
 import json
 import os
 import re
+import sys
 import unittest
 
 from pmtool import routes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import reference  # noqa: E402
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 # Registered routes the table leaves out on purpose: (method, path): why.
@@ -92,8 +95,9 @@ def plugin_routes():
 
 class ReadmeApiTable(unittest.TestCase):
     def setUp(self):
-        with open(os.path.join(ROOT, "README_AGENTS.md"), encoding="utf-8") as f:
-            self.rows = api_rows(f.read())
+        # As generated from reference/ (the table is the json-api.routes
+        # region), so a branch's own rows count before regeneration.
+        self.rows = api_rows(reference.agents_text(ROOT))
         self.assertGreater(len(self.rows), 50)
 
     def test_every_registered_route_has_a_row(self):

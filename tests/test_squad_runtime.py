@@ -575,8 +575,11 @@ class SquadRuntimeTest(SquadRuntimeCase):
         self.assertIn("CLAUDE_CODE_SESSION_ID", text)
         self.assertNotIn("secret-token", text)        # names only
         self.assertNotIn("zzz", json.dumps(d))
-        # The argv line comes first, unchanged.
-        self.assertTrue(text.startswith(self.fake + " -p "))
+        # The argv line comes first, unchanged (for an agent, inside a
+        # reference-data fence: its prompt carries others' words).
+        first = [l for l in text.split("\n")
+                 if not l.startswith(("The command line", "`"))][0]
+        self.assertTrue(first.startswith(self.fake + " -p "), text)
 
     def test_spawn_env_drops_parent_session_keeps_auth(self):
         with mock.patch.dict(os.environ, self.PARENT_ENV):

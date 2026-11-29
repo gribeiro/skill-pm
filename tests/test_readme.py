@@ -12,16 +12,23 @@ README.md stays a short overview: under ``MAX_README_LINES`` lines, no table
 rows of ``pm`` commands or API routes, and a link to README_AGENTS.md near
 the top and in its Docs section. Every relative link in either file points
 at a file that exists, and an ``#anchor`` at one of that file's headings.
+
+README_AGENTS.md is read as ``scripts/reference.py`` generates it from
+``reference/`` (:func:`reference.agents_text`), so a branch's own rows
+count before the file on disk is regenerated.
 """
 
 import argparse
 import os
 import re
+import sys
 import unittest
 
 from pmtool import cli
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import reference  # noqa: E402
 README = os.path.join(ROOT, "README.md")
 AGENTS = os.path.join(ROOT, "README_AGENTS.md")
 MAX_CELL = 300
@@ -29,6 +36,9 @@ MAX_README_LINES = 200
 
 
 def read(path):
+    """A file's text; README_AGENTS.md as generated from its fragments."""
+    if os.path.abspath(path) == AGENTS:
+        return reference.agents_text(ROOT)
     with open(path, encoding="utf-8") as f:
         return f.read()
 

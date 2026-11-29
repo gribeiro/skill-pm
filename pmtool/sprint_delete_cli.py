@@ -10,7 +10,7 @@ items snoozed until it starts (moved to the next planned sprint, or woken
 when none is left) and the ids of the roadmap goals put back to approved.
 """
 
-from pmtool import cli, sprint_delete
+from pmtool import cli, ref_fence, sprint_delete
 
 
 def cmd_delete(ctx, args):
@@ -21,7 +21,7 @@ def cmd_delete(ctx, args):
     by = "you" if needs_pm.for_pm(ctx.conn, ctx.project) == "user" else "pm"
     out = sprint_delete.delete_sprint(ctx.conn, ctx.project, args.name,
                                       force=args.force, by=by)
-    text = "deleted sprint %s" % out["sprint"]
+    text = "deleted sprint %s" % ref_fence.name(out["sprint"])
     if out["plans"]:
         text += " (the plan of request%s %s now shows it as deleted)" % (
             "" if len(out["plans"]) == 1 else "s",
@@ -37,13 +37,15 @@ def cmd_delete(ctx, args):
         text += "\nsaved view%s %s still pick%s it (left as %s; the board shows " \
                 "the sprint as deleted)" % (
                     "" if len(out["views"]) == 1 else "s",
-                    ", ".join(repr(v["name"]) for v in out["views"]),
+                    ", ".join(ref_fence.named(v["name"])
+                              for v in out["views"]),
                     "s" if len(out["views"]) == 1 else "",
                     "it is" if len(out["views"]) == 1 else "they are")
     sn = out["snoozes"]
     if sn["moved"]:
         text += "\ntriage %s snoozed until it starts: now until %s starts" % (
-            ", ".join("#%d" % i for i in sn["moved"]), sn["until"])
+            ", ".join("#%d" % i for i in sn["moved"]),
+            ref_fence.name(sn["until"]))
     if sn["woke"]:
         text += "\ntriage %s snoozed until it starts: back in triage (no " \
                 "planned sprint left)" % ", ".join("#%d" % i for i in sn["woke"])

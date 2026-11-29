@@ -634,7 +634,9 @@ class TestReadAndExport(KBTestCase):
         self.assertEqual([e["slug"] for e in self.pj(
             "kb", "list", "--task", "flaky")["entries"]], ["branches"])
         text = self.pm("kb", "list")
-        self.assertRegex(text, r"page\s+branches\s+Branch naming  \[docs\]")
+        # An agent reads the title quoted (pmtool/ref_fence.py).
+        self.assertRegex(text, r"page\s+branches\s+“?Branch naming”?  "
+                               r"\[docs\]")
         db.upsert_project(self.conn, "other")
         self.assertIn("no knowledge base entries yet",
                       self.ok("-p", "other", "kb", "list"))

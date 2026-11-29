@@ -66,7 +66,9 @@ def cmd_decline(ctx, args):
     ctx.require_project()
     d = triage.decline(ctx.conn, ctx.project, _id(args.id), args.reason,
                        by=BY)
-    return d, "declined #%d: %s" % (d["id"], d["reason"])
+    from pmtool import ref_fence
+    return d, "declined #%d: %s" % (d["id"], ref_fence.quote(d["reason"],
+                                                               200))
 
 
 def cmd_duplicate(ctx, args):

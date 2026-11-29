@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repo self-check: compile, unit tests, CLI smoke test.
+# Repo self-check: compile, changelog, logo, reference, unit tests, CLI smoke test.
 # Usage: scripts/check.sh   (CHECK_VERBOSE=1 for verbose test output,
 #   CHECK_JOBS=N for N test processes, CHECK_SERIAL=1 for one process,
 #   CHECK_QA=1 to also run the QA squad's slow tests/qa suites,
@@ -53,6 +53,11 @@ step_logo() {
   python3 scripts/logo.py --check
 }
 
+step_reference() {
+  # README_AGENTS.md's generated tables and lists (reference/ fragments).
+  python3 scripts/reference.py --check
+}
+
 step_tests() {
   # In parallel, one test class per process (scripts/run_tests.py).
   local args=()
@@ -84,5 +89,6 @@ PY
 run_step compile step_compile
 run_step changelog step_changelog
 run_step logo step_logo
+run_step reference step_reference
 run_step tests step_tests
 run_step smoke step_smoke
