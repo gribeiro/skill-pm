@@ -212,6 +212,9 @@ class ArchiveInChromeTest(ChromeCase):
         self.click(p + " .sq-arch-go")
         self.wait("!document.querySelector('%s')" % self.card("docs"))
         self.wait("!document.getElementById('undo-toast').hidden")
+        # Focus lands on the next card's Archive, not on the page.
+        self.wait("document.activeElement.matches('.sq-arch-btn, "
+                  "#sq-arch-toggle')")
         self.assertIn("Archived squad docs. Its tasks, runs and thread stay "
                       "readable.", self.js("document.getElementById("
                                            "'undo-text').textContent"))
