@@ -530,7 +530,7 @@ class SkillAndDocs(unittest.TestCase):
         self.assertIn("pm roadmap ack --order", goals)
         wait = s[s.index("### Requests while you work"):
                  s.index("### Plan a goal request")]
-        self.assertIn("`roadmap_order`", wait)
+        self.assertIn("`needs_pm.roadmap_order`", wait)
         self.assertIn("pm roadmap ack --order", wait)
         table = s[s.index("## The `pm` CLI"):s.index("## 0. Orient first")]
         self.assertIn("--out-of-order", table)
