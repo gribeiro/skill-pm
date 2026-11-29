@@ -75,10 +75,16 @@ the destination's entries this migration created are moved aside into
 the pointer is removed and the journal last. Its checks (journal, marker,
 pointer and freeze naming these two homes, nothing running) are made
 again under the migration lock before it acts, and the "nothing written
-since" check under ``BEGIN EXCLUSIVE`` on the new database.
+since" check under ``BEGIN EXCLUSIVE`` on the new database; the new
+database is then frozen in that same transaction (:data:`ROLLBACK_FREEZE`)
+before the lock goes, so a pm that opened it before the journal and waits
+on the lock gets that refusal instead of writing into the copy about to be
+moved aside. A rollback stopped after that is finished by running it
+again (``pm home migrate`` refuses it: :data:`ROLLING_BACK`).
 
 ``PM_HOME_MIGRATE_FAULT=<step>:kill|raise`` (tests only) kills the process
-or raises right after ``<step>``.
+or raises right after ``<step>`` (a step above, or the rollback's
+``rb_frozen``, ``rb_moved``, ``rb_unfrozen``).
 """
 
 import contextlib
@@ -288,9 +294,12 @@ def scan_paths(conn, old, new, apply=False):
     return found
 
 
-def freeze_sql(conn, to_db):
-    msg = ("SkillPM moved this database to %s (pm home migrate). Use the "
-           "current pm: run install.sh from your SkillPM checkout"
+def freeze_sql(conn, to_db, msg=None):
+    """The statements that freeze the database on ``conn``: a table naming
+    ``to_db`` and, on every table, triggers aborting any write with ``msg``
+    (by default "SkillPM moved this database to ``to_db``")."""
+    msg = (msg or "SkillPM moved this database to %s (pm home migrate). Use "
+           "the current pm: run install.sh from your SkillPM checkout"
            % to_db).replace("'", "''")
     out = ["CREATE TABLE IF NOT EXISTS %s (to_db TEXT, at TEXT)"
            % FREEZE_TABLE,
@@ -719,6 +728,13 @@ def _preflight(old, dest, include_backups, lock=None):
     if moved:
         problems.append(moved)
         out.update(empty, moved=moved, link=link_plan(old, dest))
+        return out
+    # A rollback of this migration stopped half-way (its journal says so):
+    # finish that, never copy forward over a database it froze.
+    j = home.read_json(os.path.join(dest, home.JOURNAL)) or {}
+    if j.get("state") == "rolling_back" and _same(j.get("from"), old):
+        problems.append(ROLLING_BACK % (old, dest))
+        out.update(empty, link=link_plan(old, dest))
         return out
     ro, rd = os.path.realpath(old), os.path.realpath(_existing_parent(dest))
     rdest = os.path.join(rd, os.path.relpath(dest, _existing_parent(dest)))
@@ -1182,6 +1198,16 @@ def rollback(old, dest, out=None):
 
 
 NOTHING_TO_ROLL_BACK = "there is no migration"
+# The new database's freeze while a rollback sets it aside: what a writer
+# that opened it before the rollback's journal gets instead of a write
+# into a file about to be moved away.
+ROLLBACK_FREEZE = ("SkillPM is rolling back the move of its data to this "
+                   "database (pm home migrate --rollback): nothing was "
+                   "written here. The data is back in %s once the rollback "
+                   "finishes: run the command again")
+ROLLING_BACK = ("a `pm home migrate --rollback` from %s to %s stopped "
+                "before it finished: run `pm home migrate --rollback` again "
+                "to finish it")
 
 
 def _rollback_state(r, probe=True):
@@ -1303,9 +1329,18 @@ def _rollback(old, dest, out):
             r.journal.setdefault("created", marker.get("created") or [])
             r.write_journal()
         if new_lock is not None:
-            new_lock.execute("ROLLBACK")
+            # Freeze it before letting go (as the migration freezes the old
+            # one): a pm that opened it before the journal and waits on the
+            # lock, or writes later through its open file, would otherwise
+            # commit into the copy moved aside below and lose that write
+            # silently. The triggers travel with the file; a lock would not.
+            for sql in freeze_sql(new_lock, r.old_db,
+                                  ROLLBACK_FREEZE % r.old_db):
+                new_lock.execute(sql)
+            new_lock.execute("COMMIT")
             new_lock.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             new_lock.close()
+        _fault("rb_frozen")
         aside = os.path.join(r.dest, home.ROLLED_BACK_PREFIX + _stamp())
         n = 1
         while os.path.lexists(aside):  # two rollbacks in the same second
