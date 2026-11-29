@@ -22,7 +22,7 @@ import os
 import re
 import shlex
 
-from pmtool import db, prefs, squads
+from pmtool import db, prefs, ref_fence, squads
 from pmtool.sprint_label import sprint_label
 
 DEFAULT_SQUAD = "qa"
@@ -354,13 +354,15 @@ def fmt_plan(q):
         return lines
     if q["created_sprint"]:
         lines.append("qa: no planned sprint after this one: added planned "
-                     "%s" % sprint_label(q["created_sprint"], lower=True))
+                     "%s" % sprint_label(ref_fence.name(q["created_sprint"]),
+                                         lower=True))
     if q["created"]:
         lines.append("qa: added %s for squad %s in %s"
-                     % (q["task"], q["squad"], q["sprint"]))
+                     % (q["task"], q["squad"], ref_fence.name(q["sprint"])))
     else:
         lines.append("qa: %s already exists (in %s)"
-                     % (q["task"], q["sprint"] or "no sprint"))
+                     % (q["task"], ref_fence.name(q["sprint"])
+                        or "no sprint"))
     lines.append("qa: start it with: %s" % q["launch_cmd"])
     return lines
 

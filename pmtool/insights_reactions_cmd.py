@@ -28,7 +28,7 @@ Who may run what comes from who the caller is, never from a flag.
 import sys
 
 from pmtool import cli, insights_reactions as ir, insights_store as st, \
-    text_mask
+    ref_fence, text_mask
 from pmtool.insights_store_cmd import day
 
 
@@ -49,7 +49,8 @@ def _folded_line(ins):
     return "%s insight #%d (%s) on %s%s" % (
         "dismissed" if ins["state"] == "dismissed" else "marked wrong",
         ins["id"], ins["key"], day(f["at"]),
-        ': "%s"' % f["text"] if f["text"] else " (no reason given)")
+        ": " + ref_fence.quote(f["text"], 300, plain='"%s"') if f["text"]
+        else " (no reason given)")
 
 
 def acted_line(a):
@@ -135,8 +136,10 @@ def cmd_act(ctx, args):
         d["number"] = d["action"] + 1
         lines = ["%s (action %d of insight #%d), would be:" % (
             d["label"], d["number"], d["insight"])]
-        for k, v in d["fields"].items():
-            lines.append("  %s: %s" % (k, v))
+        fields = "\n".join("  %s: %s" % (k, v)
+                           for k, v in d["fields"].items())
+        lines.append(ref_fence.block(  # the analyst's words, for an agent
+            "  The fields", fields, "what the analyst wrote"))
         return d, "\n".join(lines)
     writer = text_mask.cli_writer()
     fields = {k: getattr(args, k) for k in ("slug", "title", "priority",

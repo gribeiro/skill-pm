@@ -6,7 +6,7 @@ Registered through ``cli.PLUGINS``; the DB side lives in
 
 import os
 
-from pmtool import (cli, db, squad_merge, squad_runtime, squads,
+from pmtool import (cli, db, ref_fence, squad_merge, squad_runtime, squads,
                     text_mask)
 
 
@@ -18,8 +18,8 @@ def fmt_squad(sq):
     if sq.get("lead_pid"):
         bits.append("lead pid %s" % sq["lead_pid"])
     line = "%s  (%s)" % (sq["name"], "; ".join(bits))
-    if sq.get("goal"):
-        line += "  " + sq["goal"]
+    if sq.get("goal"):  # an agent reads the goal quoted
+        line += "  " + ref_fence.quote(sq["goal"], 200)
     return line
 
 
@@ -31,7 +31,7 @@ def fmt_squad_full(sq):
         lines.append("  archived: %s (pm squad restore %s brings it back)"
                      % (sq["archived_at"], sq["name"]))
     if sq.get("goal"):
-        lines.append("  goal: %s" % sq["goal"])
+        lines.append("  goal: %s" % ref_fence.quote(sq["goal"], 300))
     lines.append("  scope: %s" % (", ".join(sq["scope"]) or "(none)"))
     if sq.get("lead_session") or sq.get("lead_pid"):
         lines.append("  lead: session %s  pid %s"
@@ -208,8 +208,8 @@ def status_squads(ctx, args):
     head = "%s squads (%d)" % (ctx.project, len(rows) - 1)
     if hidden and not shown:
         head += ", %d archived not shown (--archived)" % hidden
-    if sprint is not None:
-        head += ", %s" % sprint["name"]
+    if sprint is not None:  # an agent reads the name quoted
+        head += ", %s" % ref_fence.name(sprint["name"])
     lines = [head + ":"]
     lines += ["  " + fmt_rollup_row(r) for r in rows]
     return {"project": ctx.project, "order": list(cli.STATUS_ORDER),
