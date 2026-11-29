@@ -714,3 +714,21 @@ the lead `stopped`; the next message wakes it.
 
 Tests: `tests/test_squad_wake_never_silent.py` (with the fake lead; the
 Chrome checks show "Can't be reached" with the reason).
+
+## 13. An archived squad's thread (squad-archive-core)
+
+While a squad is archived (`pm squad archive`, README_AGENTS.md
+"Archiving a squad") its thread stays readable (`pm squad thread`, `GET
+.../messages`, `pm squad read` and `POST .../read` still move read marks)
+and takes no new message: `pm squad say`, `ask` and `answer` are refused
+with `squad NAME is archived: restore it first with pm squad restore NAME`
+(exit 2; `POST .../messages` and `.../answers` answer 409). The refusal is
+in the store (`squad_messages._add`), inside the write's transaction, so
+nothing is stored that a later wake would deliver. `pm squad wake` refuses
+an archived squad, `wake()` returns `woken: false` with the same sentence
+(the lead's wrapper's after-run wake included), and the launch claim
+refuses it too, so an archive racing a wake or launch never leaves a lead
+running. The squad's open question leaves Needs you (`needs_you()`, and
+`summary()`'s `questions`; each `summary()` entry has `archived`), and its
+lead's unread messages leave `needs_pm`. Restoring brings all of it back
+as it was.
