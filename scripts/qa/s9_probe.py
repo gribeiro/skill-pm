@@ -15,7 +15,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PM = os.path.join(ROOT, "bin", "pm")
 REAL = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))  # the real DB, new and old home
+    "~/.skillpm/pm.db", "~/.servicepm/pm.db",
+    "~/.claude/pm/pm.db"))  # the real DB: the home since skillpm-home, older homes
 
 
 def env_for(db):

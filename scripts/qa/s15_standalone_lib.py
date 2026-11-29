@@ -10,12 +10,13 @@ Safety (the whole point of this file's first half):
 * Every ``pm`` and ``install.sh`` run goes through :func:`guard`, which
   refuses unless ``HOME`` is a folder inside this box's temp root (never the
   real home, never empty), ``PM_DB``/``PM_HOME`` are unset or inside the
-  temp root, nothing resolves into the real ``~/.servicepm`` or
-  ``~/.claude/pm``, and ``PM_SECRETS=file`` (so the Keychain is never
+  temp root, nothing resolves into the real ``~/.skillpm``,
+  ``~/.servicepm`` or ``~/.claude/pm``, and ``PM_SECRETS=file`` (so the Keychain is never
   reached, even with ``PM_DB`` unset). The real home comes from the
   password database, not from ``$HOME``.
 * ``pm home migrate`` needs ``PM_DB`` and ``PM_HOME`` unset; it then works
-  on ``$HOME/.claude/pm`` and ``$HOME/.servicepm`` of the *temp* HOME.
+  on ``$HOME/.claude/pm``, ``$HOME/.servicepm`` and ``$HOME/.skillpm`` of
+  the *temp* HOME.
 * The real home's install folders are only ever ``lstat``-ed
   (:func:`real_install_snapshot`), never listed deeper or written.
 * install.sh runs with stub ``mkdir``/``ln``/``mv``/``rm`` first in PATH

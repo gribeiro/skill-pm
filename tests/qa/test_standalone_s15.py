@@ -599,7 +599,19 @@ class EveryCommandRefuses(HomeCase):
            ("request", "ask"): ["request", "ask", "1", "--data", "{}"],
            ("request", "result"): ["request", "result", "1", "--data",
                                    "{}"],
-           ("squad", "integrate"): ["squad", "integrate", "core"]}
+           ("squad", "integrate"): ["squad", "integrate", "core"],
+           # Sprint 18-19 commands with a required (--file | --data) or
+           # (--to | --up | --down) group: argparse's usage error (exit 2,
+           # nothing read or written) comes before the data, as for every
+           # usage error; a full line reaches the refusal (qa-s18-tidy).
+           ("insights", "add"): ["insights", "add", "--data", "{}"],
+           ("roadmap", "ask"): ["roadmap", "ask", "--data", "{}"],
+           ("roadmap", "answer"): ["roadmap", "answer", "--data", "{}"],
+           ("roadmap", "item", "move"): ["roadmap", "item", "move", "x",
+                                         "--up"],
+           ("squad", "ask"): ["squad", "ask", "core", "--data", "{}"],
+           ("squad", "answer"): ["squad", "answer", "core", "--data",
+                                 "{}"]}
     maxDiff = None
 
     def test_every_command(self):
@@ -616,7 +628,7 @@ class EveryCommandRefuses(HomeCase):
             if tuple(argv[:2]) in self.NO_DATA or tuple(argv[:1]) in \
                     self.NO_DATA:
                 return argv, None, "", ""
-            for n in (2, 1):
+            for n in (3, 2, 1):
                 if tuple(argv[:n]) in self.FIX:
                     argv = self.FIX[tuple(argv[:n])]
                     break

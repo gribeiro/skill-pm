@@ -6,8 +6,8 @@ Safety (CONTRIBUTING.md; ``pm kb show conv-safety-real-db-board-keychain``):
 
 * every ``pm`` subprocess, test server and in-process store use a temp
   ``HOME``, ``PM_HOME`` and ``PM_DB`` and ``PM_SECRETS=file``;
-  :func:`refuse_real` refuses the real store (``~/.servicepm``, the frozen
-  ``~/.claude/pm``) and the real HOME before anything runs;
+  :func:`refuse_real` refuses the real store (``~/.skillpm``, the older
+  ``~/.servicepm``, the frozen ``~/.claude/pm``) and the real HOME before anything runs;
 * servers are our own ``pm serve --port 0`` / in-process ``BoardServer``
   on a free port (never 8765), stopped in cleanup;
 * fake secrets are built at run time (``s11_secrets_lib.make``): no key
@@ -48,7 +48,8 @@ SHOTS = os.environ.get("QA_SHOTS_DIR") or os.path.join(
 
 _REAL_HOME = os.path.realpath(os.path.expanduser("~"))
 REAL_STORES = tuple(os.path.realpath(os.path.join(_REAL_HOME, p))
-                    for p in (".servicepm", os.path.join(".claude", "pm")))
+                    for p in (".skillpm", ".servicepm",
+                              os.path.join(".claude", "pm")))
 
 # The one list of agent markers (pm kb show tests-fail-inside-agent-session:
 # don't keep a private copy).

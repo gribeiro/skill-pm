@@ -17,8 +17,8 @@
   :func:`form_cases`), built at run time from fragments
   (``s11_secrets_lib.rand``/``make``): no full key literal in any file.
 
-Safety: every path is a temp dir; the real DBs (~/.servicepm/pm.db and the
-frozen ~/.claude/pm/pm.db) and their folders are refused; servers run on
+Safety: every path is a temp dir; the real DBs (~/.skillpm/pm.db, ~/.servicepm/pm.db
+and the frozen ~/.claude/pm/pm.db) and their folders are refused; servers run on
 port 0 only; the Keychain is never used (``PM_SECRETS=file``). Standard
 library only.
 """
@@ -49,7 +49,7 @@ import s14_hosts_lib as s14  # noqa: E402
 PM = os.path.join(ROOT, "bin", "pm")
 CAPTURE = os.path.join(HERE, "s15_batch_capture.py")
 REAL_HOMES = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm", "~/.claude/pm"))
+    "~/.skillpm", "~/.servicepm", "~/.claude/pm"))
 REAL_DB = s11.REAL_DB
 
 # The merge of db-batch-task-reads and the main commit before it.

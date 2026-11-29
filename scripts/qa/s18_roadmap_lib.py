@@ -47,8 +47,8 @@ import s14_hosts_lib as s14  # noqa: E402
 PM = os.path.join(ROOT, "bin", "pm")
 FAKE_OWNER = os.path.join(ROOT, "tests", "fake_owner.py")
 REAL_HOMES = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm", "~/.claude/pm"))
-P = ("-p", "demo")
+    "~/.skillpm", "~/.servicepm", "~/.claude/pm"))
+P =("-p", "demo")
 
 PM_SID = "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a18"
 OTHER_SID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"

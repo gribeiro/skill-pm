@@ -249,8 +249,8 @@ def real_home():
 def real_home_snapshot():
     """``{path: (exists, is_link, link target, mtime_ns, ino)}`` of the
     real home's install folders and targets (lstat only, read-only). The
-    hosts' targets only: ~/.servicepm (APP's folder, the user's data home)
-    is never read by QA, not even with lstat."""
+    hosts' targets only: ~/.skillpm (APP's folder, the user's data home),
+    the older ~/.servicepm and ~/.claude/pm are never read by QA, not even with lstat."""
     home = real_home()
     paths = set()
     for parts in TARGETS.values():
@@ -346,7 +346,7 @@ class InstallBox:
 def expected_hosts(flags):
     """Which targets install.sh should link for ``flags`` (README: no flag
     installs every host; a host flag installs that host; pm always; the one
-    install ~/.servicepm/app always too, not listed here)."""
+    install ~/.skillpm/app always too, not listed here)."""
     hosts = {"--claude": "claude", "--codex": "codex",
              "--antigravity": "antigravity"}
     picked = {hosts[f] for f in flags if f in hosts}

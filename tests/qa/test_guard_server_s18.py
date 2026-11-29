@@ -197,7 +197,8 @@ class CommandsFromACopy(GuardCase):
                 if argv[1:2] == ["migrate"] and "--dry-run" not in argv:
                     self.assertNotEqual(rc, 0, out)
 
-    @unittest.expectedFailure  # qa-bug-checkout-plugin-doctor-writes-real-home
+    # was expectedFailure (qa-bug-checkout-plugin-doctor-writes-real-home);
+    # fixed by fix-s18-real-home-guard (47db96b)
     def test_plugin_doctor(self):
         self.b.seed()
         rc, out, err, changed = self.run_cmd("plugin", "doctor")
@@ -222,7 +223,8 @@ class CommandsFromACopy(GuardCase):
                 rc, out, err, changed = self.run_cmd(*argv)
                 self.assertEqual(changed, "", err[-600:])
 
-    @unittest.expectedFailure  # qa-bug-checkout-serve-writes-real-home
+    # was expectedFailure (qa-bug-checkout-serve-writes-real-home); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_foreground_serve_writes_nothing_in_the_real_home(self):
         self.b.seed()
         before = self.b.snap()
@@ -248,7 +250,8 @@ class CommandsFromACopy(GuardCase):
              changed or "unchanged while it ran")
         self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-checkout-serve-writes-real-home
+    # was expectedFailure (qa-bug-checkout-serve-writes-real-home); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_ensure_from_a_copy_leaves_the_installed_board_alone(self):
         """The user's board (installed code, its own record in the real
         home) keeps running when a worktree runs pm serve --ensure."""
@@ -268,7 +271,8 @@ class CommandsFromACopy(GuardCase):
             try:
                 second = json.loads(out)
                 self.b.pids.add(second["pid"])
-            except ValueError:
+            except (ValueError, KeyError):
+                # a refused --json prints {"error": ...} (no pid)
                 second = {}
             info = lib.get_json(port, "/api/info") or {}
             if info.get("pid"):
@@ -289,7 +293,8 @@ class CommandsFromACopy(GuardCase):
                          "the installed board was replaced: %s" % err[-400:])
         self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-checkout-serve-writes-real-home
+    # was expectedFailure (qa-bug-checkout-serve-writes-real-home); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_ensure_from_a_copy_starts_nothing_on_the_real_home(self):
         self.b.seed()
         before = self.b.snap()
@@ -313,9 +318,9 @@ class EveryLeafCommand(GuardCase):
     a port); commands that open a browser are skipped."""
 
     SKIP = ("serve",)
-    # Has its own expectedFailure (qa-bug-checkout-plugin-doctor-writes-
-    # real-home): CommandsFromACopy.test_plugin_doctor.
-    KNOWN = (["plugin", "doctor"],)
+    # Was (["plugin", "doctor"],) while qa-bug-checkout-plugin-doctor-writes-
+    # real-home was open; fixed by fix-s18-real-home-guard (47db96b).
+    KNOWN = ()
 
     def test_every_leaf_command_from_a_copy(self):
         self.b.seed()
@@ -494,7 +499,8 @@ class PathTricks(GuardCase):
                 self.assertIn(REFUSE, err)
                 self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-guard-misses-real-home-subfolders
+    # was expectedFailure (qa-bug-guard-misses-real-home-subfolders); fixed
+    # by fix-s18-real-home-guard (47db96b)
     def test_database_in_a_subfolder_of_the_real_home(self):
         """``PM_DB=~/.servicepm/backups/x.db`` (or ``PM_HOME`` a folder
         inside the real home): still the real home's folder tree."""
@@ -678,7 +684,8 @@ class NewerSchema(GuardCase):
                                                   "WAL, fake real home")
         self.assertEqual(changed, "")
 
-    @unittest.expectedFailure  # qa-bug-newer-schema-db-switched-to-wal
+    # was expectedFailure (qa-bug-newer-schema-db-switched-to-wal); fixed by
+    # fix-s18-real-home-guard (47db96b)
     def test_newer_rollback_journal_database_left_as_it_was(self):
         """A database a newer pm wrote in rollback-journal mode (or any
         non-WAL file): refusing it must not rewrite its header."""

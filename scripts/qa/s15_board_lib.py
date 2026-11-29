@@ -8,7 +8,7 @@ board seed plus the qa-panels plugin):
 
 - its own free port (Sprint 14's 8937 may be in use by the tidy worker's
   run) and its own temp HOME (as well as PM_DB, PM_HOME, PM_SECRETS=file);
-- a guard that refuses the real stores (~/.servicepm, ~/.claude/pm) for
+- a guard that refuses the real stores (~/.skillpm, ~/.servicepm, ~/.claude/pm) for
   every path it sets, and an atexit hook that closes Chrome (its process
   group) if the module dies before tearDown;
 - ``self.chrome`` kept, so a second tab (Target.createTarget, the same
@@ -60,7 +60,7 @@ import s14_board_lib as s14  # noqa: E402
 
 bs = qa.bs
 P = qa.PROJECT
-REAL = tuple(os.path.realpath(os.path.expanduser(p)) for p in ("~/.servicepm", "~/.claude/pm"))
+REAL = tuple(os.path.realpath(os.path.expanduser(p)) for p in ("~/.skillpm", "~/.servicepm", "~/.claude/pm"))
 WIDTHS = {"390": (390, 844, 2, True), "1024": (1024, 768, 1, False), "1440": (1440, 900, 1, False)}
 # (mode, the OS's colour scheme): the System / Light / Dark switch, each
 # pinned mode on an OS that prefers the other one.

@@ -19,8 +19,8 @@ Safety (the first half of this file):
 * Every child process gets its environment from :meth:`Box.env`, which
   :func:`guard` checks: ``HOME`` inside the temp root, ``PM_DB`` /
   ``PM_HOME`` unset or inside it, ``PYTHONPATH`` only naming trees inside
-  it or this checkout, nothing resolving into the real ``~/.servicepm`` or
-  ``~/.claude/pm`` (found from the password database, never from
+  it or this checkout, nothing resolving into the real ``~/.skillpm``,
+  ``~/.servicepm`` or ``~/.claude/pm`` (found from the password database, never from
   ``$HOME``), ``PM_SECRETS=file`` (never the Keychain), a ``claude`` that
   does not exist, every host/agent variable removed.
 * Servers only on random free ports in 20000-32000 (never 8765, the
@@ -74,7 +74,9 @@ def real_home():
 
 def real_data_dirs():
     h = real_home()
-    return [os.path.join(h, ".servicepm"), os.path.join(h, ".claude", "pm")]
+    # ~/.skillpm is the data home since skillpm-home (2ed3399)
+    return [os.path.join(h, ".skillpm"), os.path.join(h, ".servicepm"),
+            os.path.join(h, ".claude", "pm")]
 
 
 def _norm(path):

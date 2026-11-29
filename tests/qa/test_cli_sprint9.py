@@ -2,8 +2,8 @@
 
 Every test runs the worktree's ``bin/pm`` in a subprocess against a
 throwaway ``PM_DB``/``PM_HOME``/``HOME`` and throwaway git repos; nothing
-touches the real database (~/.servicepm/pm.db; the old ~/.claude/pm/pm.db
-is frozen, and REAL_DB refuses both) or the live board on port
+touches the real database (~/.skillpm/pm.db; the older ~/.servicepm/pm.db
+and ~/.claude/pm/pm.db are frozen, and REAL_DB refuses all three) or the live board on port
 8765 (merges always pass ``--no-serve --no-push``; the API checks start
 their own ``pm serve --port 0``). ``PM_AGENT`` and ``CLAUDECODE`` are
 dropped from the child's environment so the plugin trust rules can be
@@ -35,7 +35,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 PM = os.path.join(ROOT, "bin", "pm")
 REAL_DB = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
-    "~/.servicepm/pm.db", "~/.claude/pm/pm.db"))  # the real DB, new and old home
+    "~/.skillpm/pm.db", "~/.servicepm/pm.db",
+    "~/.claude/pm/pm.db"))  # the real DB: the home since skillpm-home, older homes
 HELLO = os.path.join(ROOT, "examples", "plugins", "hello")
 PLANTED_KEY = "sk-qa-PLANTED-s9-7f3a9c2e1b5d"
 
