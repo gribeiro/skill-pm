@@ -568,6 +568,35 @@ the Filters count become corner badges on square icon buttons, gaps go to
 sized to 0, so its name is still "Needs you N"); as a last resort the row
 wraps, it never overflows 390 px.
 
+**The header sticks while it fits** (`static/header-pin.js`,
+`css/850-header-pin.css`). The header sticks to the top of the window
+only while it is at most 40 % of the visible screen (the visual
+viewport, which the on-screen keyboard shortens); taller, it scrolls with
+the page like any other block. That is the case on a phone with Filters
+open (the page links, the plugins' pages, the pickers, Show closed, the
+mode switch and the search row make it about 1,100 px tall), on a
+landscape phone (844 x 390: the row and the search row are 181 px), and
+with the keyboard up. Every row of the open disclosure and the board
+under it are then reached by scrolling, and nothing under the header
+keeps room for it while it does not stick (`--top-h` is 0 for the lanes,
+the pinned sprint band and the Activity rail). Closed again, it sticks
+again. Escape, with focus in the header, closes the open disclosure and
+puts focus on Filters (its `aria-expanded` says it is collapsed); a
+search box with text takes the first Escape to clear it. Why not a
+bounded panel scrolling inside the header, or a sheet: the disclosure is
+the header's overflow at every width below 1024 px, a band in the row's
+flow, and the phone's other disclosure (the sprint strip) also pushes the
+page down; a scroller inside a sticky header is a second scroller under
+a finger, and a sheet would take the search row away from the lanes it
+filters. A new header item needs no rule of its own: the measure follows
+the header's height. Checked by `tests/test_header_pin.py` at 360 x 640,
+390 x 844, 844 x 390 and 768 x 1024, with Filters closed, open, open with
+more rows, and the search box focused with the keyboard's shorter screen,
+light and dark: a sticky header is at most 40 % of the visible screen,
+the first lane shows at least 120 px when scrolled to, every header
+control is the element under its own centre once scrolled to, and nothing
+overflows sideways.
+
 **Phone.** Lane tabs are a segmented control (quiet buttons in one
 `--line`-bordered group), each as wide as its name (the lanes' own names:
 "In progress", not "Doing"); the current tab is the `--lane` surface with its
