@@ -1024,3 +1024,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/kb/design.md`: the knowledge base (`pm kb`): what the Self-Improvement Memory paper found, the data model, provenance and masking, what is not done and how to evaluate it (current).
 - `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points), `authoring.md` (how to write one) and `core-wiring.md` (the plugin board's core wiring).
 - `docs/design/`: the board's visual direction: `direction.md` (what the design is and why, the token system, component rules) and `shots/` (before and after screenshots).
+- `docs/design/insights.md`: the design note for the rebuilt Insights page (findings under three questions, the trace, the states, every string, the decisions for the user); its static mock is `docs/design/mocks/insights/` (open `index.html` from a checkout; it links the board's own stylesheets).
