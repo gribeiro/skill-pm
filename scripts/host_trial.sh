@@ -158,6 +158,7 @@ if [ -n "$dir" ]; then
 else
   base="${TMPDIR:-/tmp}"
   base="${base%/}"
+  refuse_real_home "$base/skillpm-trial.check"  # before mktemp makes it
   if [ "$dry" -eq 1 ]; then
     T="$(abspath "$base")/skillpm-trial.XXXXXX"
   else
