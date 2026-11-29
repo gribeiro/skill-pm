@@ -138,8 +138,10 @@ after all, it appends v8; it never edits v7.
   its closing quote (escapes honoured, on its line, any length); an
   unquoted one to the next blank or line end (`.env`, YAML and
   `--password=` take `& , ; | ( ) < > { } [ ]` and quotes unquoted),
-  before a following `&name=` or `;name=`, without the closing
-  punctuation it ends on. It is judged on its first 256 characters and
+  before a following `&name=` or `;name=` that reads as the next
+  setting (below), without the closing punctuation it ends on. It is
+  judged on its first 256 characters, at the length it is written (a
+  `%XX` or `\xXX` escape of a key character counts as written), and
   masked whole. `tests/test_mask_grammar.py` enumerates names x forms x
   quotes x values x insertions x contexts, URL passwords, provider keys
   joined to words, and usage errors.
@@ -189,18 +191,28 @@ after all, it appends v8; it never edits v7.
   names that run words together in upper case (`DBPASS`) or have
   more than 8 words before the secret word (or a word over 40
   characters); an unquoted value holding a blank, or `&name=` / `;name=`
-  where the name reads as one (a vowel in it, or UID, PWD...: read as
-  the next setting: `?token=v&next=x`), one that reads as code
-  (`getpass()`, `os.environ["X"]`, `getSecret('db')`: a word or dotted
-  name, a bracket, then a quote, a number or a name) or as a regex
-  (`whsec_[A-Za-z0-9]{24,}`: what is left without its classes,
-  quantifiers and escapes is not a secret), a value with one `.` that
-  reads as a dotted name, one
-  starting with `/`, `.`, `~`, `$`, `%`, `{` or `<` (a path or a
+  / `,name=` that reads as the next setting (`?token=v&next=x`: a name
+  that is a word, or UID, PWD...; a value after its `=`; and no bracket,
+  quote, `# | ^ ? ! * ~` in the values on either side), one that reads
+  as code (`getpass()`, `os.environ["X"]`, `getSecret('db', 'prod')`:
+  names that are code's, `mask_rules.code_name`, and a call that closes
+  on its line and ends the value) or as a regex
+  (`whsec_[A-Za-z0-9]{24,}`: classes whose ranges go up, and neither what
+  is left without its classes, quantifiers and escapes nor any piece
+  between them is a secret), a value with one `.` that reads as a dotted
+  name of code (`settings.SECRET_KEY`, not `eMWbyo.NrUk`), one
+  starting with `/`, with `.` or `~` as a path does (`./x`, `.env`,
+  `~/x`), with `$` or `%` before a name, brace or parenthesis
+  (`$DB_PASS`, `${X}`, `%(x)s`), or with `{` or `<` (a path or a
   template, also in a URL password; `PWD={v}`, ODBC's braces, is read
-  inside), holding an example word (`example`,
-  `your`), under 12 characters (also with the closing punctuation it
-  ends on), or plainly not a secret (`mask_rules.plain`: words of one
+  inside when they close the value), a relative or Windows path whose
+  names are words or short, holding an example word written as one
+  (`example`, `your-token`, `ChangeMe`), under 12 characters (also with
+  the closing punctuation it ends on; a quoted value inside its quotes:
+  a generated 12-character value that opens and closes with a quote,
+  `"XTv9kCBhGd"`, is read as the 10-character password inside and kept),
+  a closing quote followed by closing punctuation, a method call or the
+  next item, or plainly not a secret (`mask_rules.plain`: words of one
   case or capitalised that can be words, numbers and the punctuation
   between them, an e-mail address, a slug, or symbols and letters of one
   case that are mostly words, as code and regexes are: a generated value
@@ -213,8 +225,17 @@ after all, it appends v8; it never edits v7.
   digits reads as words about 1 time in 400 at 16 characters, 1 in
   30,000 at 24); a URL password with no scheme (`app:pw@host`), over
   1024 characters, holding a quote, `<`, `>` or a backquote and not
-  looking generated, or holding `@` and a host-like word right before a
-  quote or the end (`a@b"c@host`: cut there); a key joined to a letter
+  looking generated unless it ends at a dotted host and a port (then it
+  is judged as a value after a name), or holding `@` and a host-like
+  word right before a quote or the end (`a@b"c@host`: cut there).
+  Measured with QA's generator (Sprint 15's forms x five alphabets) on
+  seeds the rules were never tuned on: 0 of 14,128 values kept after a
+  known name; of 93,590 full-ASCII values 15 (0.016%): 9 the quoted
+  value under 12 above, the rest a value that holds by chance what
+  reads as the next setting (`ab12;IKM=x`), the next flag (`--name=`),
+  a URL (`cGxQS6://`) or words of one case
+  (qa-bug-generated-full-ascii-values-kept-round-8; round 8 kept 12 of
+  14,103); a key joined to a letter
   or digit (`OLDghp_...`; `_`, `-`, `.` and other joiners are fine), a
   lowercased AWS key id in free text (only identifiers catch it), or one
   in an identifier, joined to other characters, whose 16 characters
