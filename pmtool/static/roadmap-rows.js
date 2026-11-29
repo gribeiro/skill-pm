@@ -69,7 +69,9 @@ export function pmLine(it) {
   when.dataset.at = at || "";
   when.dataset.lead = lead;
   var text = el("span", "rm-pm-text", words + (ack && ack.note ? ": " + ack.note : ""));
-  p.append(mark, text, when);
+  var body = el("span", "rm-pm-body");
+  body.append(text, " ", when);
+  p.append(mark, body);
   stamp(when);
   if (!ticker) ticker = setInterval(tick, 30000);
   return p;

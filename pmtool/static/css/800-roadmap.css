@@ -140,14 +140,14 @@ header.top #nav-roadmap { white-space: nowrap; }
 .rm-approve { color: var(--accent); border-color: var(--accent); font-weight: var(--weight-semibold); }
 
 /* Has the PM seen this approved goal? A mark, the words, then when. */
-.rm-pm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); font-size: var(--text-sm); color: var(--fg); min-width: 0; }
-.rm-pm-mark { flex: none; align-self: center; width: 10px; height: 10px; box-sizing: border-box; border-radius: var(--radius-pill); border: 2px solid var(--muted); }
+.rm-pm { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); line-height: var(--leading); color: var(--fg); min-width: 0; }
+.rm-pm-mark { flex: none; margin-top: calc((1em * var(--leading) - 10px) / 2); width: 10px; height: 10px; box-sizing: border-box; border-radius: var(--radius-pill); border: 2px solid var(--muted); }
+.rm-pm-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .rm-pm[data-seen="yes"] .rm-pm-mark { background: var(--accent); border-color: var(--accent); }
 .rm-pm[data-seen="again"] .rm-pm-mark { border-color: var(--accent); }
 .rm-group:has(.rm-wait.is-alert) .rm-pm[data-seen="no"] .rm-pm-mark { border-color: var(--warn); }
-.rm-pm-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .rm-pm[data-seen="no"] .rm-pm-text { font-weight: var(--weight-semibold); }
-.rm-pm-when { font-size: var(--text-xs); color: var(--muted); font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
+.rm-pm-when { white-space: nowrap; font-size: var(--text-xs); color: var(--muted); font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
 .rm-pm-when:empty { display: none; }
 /* The group's wait lines: the session, the last check, what happens next. */
 .rm-group > .rm-wait { font-size: var(--text-sm); gap: var(--space-1); }
