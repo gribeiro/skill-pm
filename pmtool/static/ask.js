@@ -26,7 +26,7 @@ import {
 var POLL_MS = 1500, RETRY_MS = 4000, DRAFT_KEY = "pm-ask-draft";
 var dialog, body, heading, returnTo = null;
 var cur = null;          // {project, id} of the request shown; null: compose
-var view = null, sig = "", busy = false, timer = null, clockTimer = null, seq = 0;
+var view = null, sig = "", busy = false, timer = null, clockTimer = null, seq = 0, extra = null;
 var drafts = {};         // "project/id/round" -> readAnswers().draft
 
 function readDraft() { try { return sessionStorage.getItem(DRAFT_KEY) || ""; } catch (e) { return ""; } }
@@ -58,7 +58,8 @@ function build() {
 
 // ------------------------------------------------------------ open / close
 
-// opts: {project, id} reopens a request; {} composes a new one.
+// opts: {project, id} reopens a request; {} composes a new one; {text,
+// insight} composes one filled in, from an Insights finding (its id is sent).
 export function openAsk(opts) {
   opts = opts || {};
   if (!canAsk()) { announce("There is no project to ask about yet"); return; }
@@ -66,6 +67,8 @@ export function openAsk(opts) {
     returnTo = opts.from || document.activeElement;
     dialog.showModal();
   }
+  extra = opts.insight ? { insight: opts.insight } : null;
+  if (opts.text) writeDraft(opts.text);
   if (opts.id) showRequest(opts.project, opts.id); else showCompose();
 }
 
@@ -157,7 +160,7 @@ function sendRequest() {
   heading.textContent = "Ask the PM";
   body.replaceChildren(quote(text), statusLine(null, true));
   announce("Sending your request");
-  api("POST", "/api/requests", { project: project, body: text }).then(function (v) {
+  api("POST", "/api/requests", Object.assign({ project: project, body: text }, extra)).then(function (v) {
     busy = false;
     writeDraft("");
     if (my !== seq || !dialog.open) { if (ui.refreshRequests) ui.refreshRequests(); return; }

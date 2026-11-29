@@ -1,21 +1,18 @@
-"""Insights: ``pmtool/insights.py`` (the maths, groupings, small-n rules,
-duplicates and archived tasks), ``pm stats --by``, ``GET /api/insights``,
-the /insights page's wiring and, in Node, the chart geometry helpers
-(``static/insights-geom.js``)."""
+"""``pmtool/insights.py`` (the maths, groupings, small-n rules, duplicates
+and archived tasks) behind ``pm stats --by``. The board's /insights page
+and its old ``GET /api/insights`` went with insights-page-2: the page is
+tested in tests/test_insights_page.py."""
 
 import contextlib
 import io
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from pmtool import cli, db, insights, relations
-from tests import board_files
-from tests.test_server import ServerTestCase
 
 
 def _ts(minute):
@@ -274,161 +271,6 @@ class TestSquadCost(unittest.TestCase):
                           "stops": 1})
 
 
-class TestRoute(ServerTestCase):
-    def setUp(self):
-        super().setUp()
-        conn = db.connect()
-        db.add_sprint(conn, "alpha", "S1")
-        db.update_task(conn, "alpha", "api", sprint="S1")
-        db.start_sprint(conn, "alpha", "S1")
-        db.update_task(conn, "alpha", "api", status="in_progress")
-        db.update_task(conn, "alpha", "api", status="done")
-        db.close_sprint(conn, "alpha", "S1", carry_to="")
-        conn.close()
-
-    def test_payload(self):
-        d = self.get("/api/insights?project=alpha")
-        self.assertEqual(d["scope"]["sprints"], ["S1"])
-        self.assertEqual(set(d["groups"]), set(insights.GROUPINGS))
-        self.assertEqual(d["sprints"][0]["done"], 1)
-        self.assertEqual(d["chart_min"], 3)
-        self.assertEqual(self.get("/api/insights?project=alpha&range=3"
-                                  )["scope"]["last"], 3)
-        self.assertEqual(self.get("/api/insights?project=beta")["sprints"], [])
-
-    def test_errors(self):
-        for q, status in (("", 400), ("?project=ghost", 404),
-                          ("?project=alpha&range=7", 400),
-                          ("?project=alpha&sprint=nope", 404)):
-            with self.subTest(q=q):
-                self.assertIn("error", self.get("/api/insights" + q,
-                                                status=status))
-
-    def test_page_is_served(self):
-        resp, html = self.request("GET", "/insights?project=alpha")
-        self.assertEqual(resp.status, 200)
-        self.assertIn(b'id="nav-board"', html)
-
-
-class TestStaticWiring(unittest.TestCase):
-    def test_modules_and_styles(self):
-        feats = board_files.features()
-        self.assertEqual(feats["insights"][:2], ("insights.js", 540))
-        src = board_files.read("insights.js")
-        self.assertIn('pageRoute("insights", "/insights");', src)
-        self.assertIn('goKey("n", "Insights"', src)
-        self.assertIn('id: "go:insights"', src)
-        self.assertIn('e.kind === "sprint_close"', src)
-        for name in ("insights.js", "insights-view.js", "insights-charts.js",
-                     "insights-geom.js"):
-            text = board_files.read(name)
-            self.assertNotRegex(text, r"\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML", name)
-            self.assertLessEqual(len(text.splitlines()), 400, name)
-        css = board_files.css()
-        self.assertIn("html.view-insights", css)
-        # The header link follows the rule for view links (nav-room.js),
-        # with no width rule of its own (insights-link-same-rule).
-        self.assertIn("#nav-insights", css)  # the phone's rules only
-        self.assertIn('link.dataset.navFit = "end";', board_files.read("insights.js"))
-        self.assertIn("/* contrast: p1 on card ui:", css)
-
-    def test_no_other_go_key_uses_n(self):
-        import re
-        for name in board_files.MODULES:
-            if name == "insights.js":
-                continue
-            self.assertIsNone(re.search(r'goKey\("n"', board_files.read(name)),
-                              name)
-
-    def test_every_chart_has_a_table_and_finding(self):
-        view = board_files.read("insights-view.js")
-        for chart in ("cycle", "done", "first-pass", "models", "slowest",
-                      "qa", "squads"):
-            block = view.split('id: "%s"' % chart, 1)[1][:2500]
-            self.assertIn("finding:", block, chart)
-            self.assertIn("table:", block, chart)
-
-
-NODE = shutil.which("node")
-RUN = r"""
-import * as g from "./geom.mjs";
-const out = {};
-out.dur = [g.dur(null), g.dur(42), g.dur(61), g.dur(3600 * 2 + 840), g.dur(90000)];
-out.short = [g.durShort(2460), g.durShort(7500), g.durShort(3600)];
-out.pct = [g.pct(null), g.pct(0.954)];
-out.ticksCount = g.ticks(62, 4);
-out.ticksTime = g.ticks(8814, 4, true);
-out.ticksZero = g.ticks(0, 4);
-const y = g.yScale(100, 200, 10);
-out.y = [y(0), y(50), y(100), y(-5)];
-const b = g.bands(4, 400, 0.5);
-out.bands = [b.step, b.band, b.x(0), b.mid(3)];
-out.stack = g.stack([{key: "P0", value: 2}, {key: "P1", value: 0}, {key: "P2", value: 3}]);
-out.forms = [g.spreadForm({n: 0}), g.spreadForm({n: 2, q1: null}),
-             g.spreadForm({n: 3, q1: null}), g.spreadForm({n: 5, q1: 3})];
-const sp = (name, n, med) => ({name, cycle: {n, median: med}, done: n,
-  done_by_priority: {P0: 1, P1: 0, P2: 0}, first_pass: {n, ok: n - 1, rate: (n - 1) / n}, qa: {filed: 0}});
-out.cycle = g.cycleFinding([sp("Sprint 1", 5, 2460), sp("Sprint 2", 2, 60), sp("Sprint 3", 4, 2220)]);
-out.cycleFew = g.cycleFinding([sp("Sprint 1", 2, 60)]);
-out.through = g.throughputFinding([sp("S1", 5, 1), sp("S2", 9, 1)]);
-out.group = g.groupFinding([{key: "qa", done: 30, rework_rate: 0.1, rework_tasks: 3},
-                            {key: "x", done: 2, rework_rate: 1, rework_tasks: 2}], "label");
-out.squads = g.squadFinding([{squad: "qa", cost_usd: 119.278}, {squad: "ui", cost_usd: 1}]);
-console.log(JSON.stringify(out));
-"""
-
-
-@unittest.skipUnless(NODE, "node is not installed")
-class TestGeometry(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        tmp = tempfile.mkdtemp()
-        cls.addClassCleanup(shutil.rmtree, tmp)
-        for name, text in (("geom.mjs", board_files.read("insights-geom.js")),
-                           ("run.mjs", RUN)):
-            with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
-                f.write(text)
-        res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")],
-                             capture_output=True, text=True, timeout=30)
-        if res.returncode:
-            raise AssertionError(res.stderr)
-        cls.out = json.loads(res.stdout)
-
-    def test_formats(self):
-        self.assertEqual(self.out["dur"], ["–", "42s", "1m 1s", "2h 14m",
-                                           "1d 1h"])
-        self.assertEqual(self.out["short"], ["41m", "2h 5m", "1h"])
-        self.assertEqual(self.out["pct"], ["–", "95%"])
-
-    def test_ticks_and_scales(self):
-        self.assertEqual(self.out["ticksCount"],
-                         {"top": 80, "step": 20, "ticks": [0, 20, 40, 60, 80]})
-        t = self.out["ticksTime"]
-        self.assertEqual((t["step"], t["top"]), (3600, 10800))
-        self.assertEqual(self.out["ticksZero"]["ticks"], [0, 1])
-        self.assertEqual(self.out["y"], [200, 105, 10, 200])
-        self.assertEqual(self.out["bands"], [100, 50, 25, 350])
-        self.assertEqual(self.out["stack"], [
-            {"key": "P0", "from": 0, "to": 2, "value": 2},
-            {"key": "P2", "from": 2, "to": 5, "value": 3}])
-
-    def test_small_n_draws_dots_not_boxes(self):
-        self.assertEqual(self.out["forms"], ["none", "dots", "dots", "box"])
-
-    def test_findings_state_the_result_with_n(self):
-        # Sprint 2 (n=2) is skipped: too few to compare.
-        self.assertEqual(self.out["cycle"],
-                         "Median cycle time held steady: 41m in Sprint 1, "
-                         "37m in Sprint 3 (2 sprints with 3+ timed tasks).")
-        self.assertIn("Too few", self.out["cycleFew"])
-        self.assertEqual(self.out["through"],
-                         "14 tasks done in 2 sprints; the most in S2 (9), 2 "
-                         "of them P0.")
-        # A group with fewer than 3 done tasks can't be "the worst".
-        self.assertEqual(self.out["group"],
-                         "Most rework: qa, 10% (3 of 30 done tasks).")
-        self.assertEqual(self.out["squads"],
-                         "$120.28 across 2 squads; the most: qa ($119.28).")
 
 
 if __name__ == "__main__":

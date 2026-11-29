@@ -18,7 +18,7 @@ SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex an
   - **Inbox:** only what waits on you, what failed, and a roll-up of what got merged.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
   - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
-  - **Insights:** charts of cycle time, rework, first-pass rate and cost across sprints.
+  - **Insights:** a few conclusions an AI analyst draws from the project's records, every figure linked to its evidence, and the findings: what keeps going wrong, where work gets stuck, what it cost.
   - **Milestones:** goals that span several sprints, with progress and a target date.
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.

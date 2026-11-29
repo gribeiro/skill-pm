@@ -6,9 +6,9 @@
 - pm's own error messages keep the names pm made readable (a migration
   temp file and the other entries of a folder that is "not empty (...)",
   a squad lead's session id), while a usage error, which echoes what the
-  caller typed, is masked as before (pmtool.usage_mask.own);
-- the cycle-time chart's "above the axis" labels never overlap, also at
-  phone width (insights-over.js).
+  caller typed, is masked as before (pmtool.usage_mask.own).
+(The cycle-time chart's labels went with the old Insights page:
+insights-page-2.)
 """
 
 import io
@@ -172,82 +172,6 @@ class NotEmptyNames(GuardCase):
                     "Q7xk2Rt9vB3mN8pL", rc=2)
         self.assertNotIn("Q7xk2Rt9vB3mN8pL", p.stderr)
         self.assertIn(MASK, p.stderr)
-
-
-OVER_RUN = r"""
-import { overLayout } from "./over.mjs";
-const it = (cx, v, text) => ({ cx, v, text });
-const out = {};
-// Wide bands: every label right of its arrow.
-out.wide = overLayout([it(30, 9, "9d"), it(130, 5, "5d")], 300);
-// Phone width, 10 bands of 30 px: two neighbours above the axis (the
-// labels ran into each other and the second arrow), then one more.
-out.phone = overLayout([it(105, 4, "3d 4h"), it(135, 5, "3d 4h"), it(255, 3, "12d")], 300);
-// Every band above the axis: no room beside most arrows.
-out.all = overLayout(Array.from({ length: 10 }, (_, i) => it(15 + 30 * i, i, "3d 4h")), 300);
-// Two dots of one band above the axis: one arrow, the larger value.
-out.same = overLayout([it(50, 2, "2d"), it(50, 7, "7d")], 300);
-// The last band: no room at the right, so the label goes left.
-out.end = overLayout([it(290, 3, "3d 4h")], 300);
-console.log(JSON.stringify(out));
-"""
-
-
-@unittest.skipUnless(NODE, "node is not installed")
-class OverLabels(unittest.TestCase):
-    CH = 6.5
-
-    @classmethod
-    def setUpClass(cls):
-        cls.out = _node(cls.addClassCleanup, {"over.mjs": board_files.read("insights-over.js")}, OVER_RUN)
-
-    def spans(self, layout):
-        """Every drawn thing's [left, right]: arrows and labels."""
-        out = []
-        for o in layout:
-            out.append((o["cx"] - 5, o["cx"] + 5))
-            if o["anchor"]:
-                w = len(o["text"]) * self.CH
-                out.append((o["x"], o["x"] + w) if o["anchor"] == "start" else (o["x"] - w, o["x"]))
-        return sorted(out)
-
-    def assert_apart(self, layout, width):
-        s = self.spans(layout)
-        for (a0, a1), (b0, b1) in zip(s, s[1:]):
-            self.assertLessEqual(a1, b0 + 1e-9, (s, layout))
-        self.assertGreaterEqual(s[0][0], -5)
-        self.assertLessEqual(max(r for _, r in s), width + 5)
-
-    def test_wide_keeps_labels_right(self):
-        self.assertEqual([(o["x"], o["anchor"]) for o in self.out["wide"]],
-                         [(37, "start"), (137, "start")])
-
-    def test_phone_neighbours_take_either_side(self):
-        lay = self.out["phone"]
-        self.assertEqual([(o["anchor"], o["x"]) for o in lay],
-                         [("end", 98), ("start", 142), ("start", 262)])
-        self.assert_apart(lay, 300)
-
-    def test_every_band_above_never_overlaps(self):
-        lay = self.out["all"]
-        self.assertEqual(len(lay), 10)          # every arrow is drawn
-        self.assert_apart(lay, 300)
-        self.assertTrue(any(o["anchor"] is None for o in lay))   # no room: left out
-
-    def test_one_arrow_per_band(self):
-        self.assertEqual([(o["v"], o["text"]) for o in self.out["same"]], [(7, "7d")])
-
-    def test_last_band_label_goes_left(self):
-        (o,) = self.out["end"]
-        self.assertEqual((o["anchor"], o["x"]), ("end", 283))
-
-    def test_wiring(self):
-        charts = board_files.read("insights-charts.js")
-        self.assertIn('import { drawOver } from "/insights-over.js";', charts)
-        self.assertNotIn('class: "over-val"', charts)
-        over = board_files.read("insights-over.js")
-        self.assertLessEqual(len(charts.splitlines()), 400)
-        self.assertNotRegex(over, r"(?m)innerHTML|insertAdjacentHTML|^import")
 
 
 if __name__ == "__main__":
