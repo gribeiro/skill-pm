@@ -408,6 +408,15 @@ p = squad_messages.for_prompt(conn, project, squad_name, mark=True)
   open question is answered with `POST .../answers`, or in words with
   `POST .../messages` (which also closes it).
 - `unread.you` is the badge count for the user.
+- Built (squad-msg-board): `pmtool/static/squad-thread*.js`,
+  `css/810-squad-messages.css`, `tests/test_squad_msg_board.py`. It also
+  reads `GET /api/squads/<project>/<name>/delivery`
+  (`pmtool/routes/squad_delivery.py`): `read_at` (when each reader last
+  read the thread: `squad_reads.updated`, refreshed by every read) for
+  "The lead last checked 2 min ago", and the lead's process as the Squads
+  view sees it (`running`, `stopped`, `idle`) when the thread has no
+  `lead` field (the lead's side's field, section 12.5, wins when present). `notices` show as lines
+  between messages.
 
 ## 11. Not done here
 
