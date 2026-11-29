@@ -506,7 +506,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm request ack ID [TEXT]` | acknowledge a request: a short reply (default "The PM has seen this and is on it."), so it stops waiting on the PM |
 | `pm request add TEXT [--no-assistant] [--insight ID]` | file a request to the PM in your own words and start the PM assistant on it (`--no-assistant`: just store it; `--insight ID`: it asks about Insights finding ID, recorded on its `request_add` event, so the finding's `followup` shows it and the PM's reply) |
 | `pm request list [--open \| --waiting \| --status S] [--limit N]` | every request, newest first, with what the assistant made of them (`--limit N`: the newest N, and `more` / a closing line says how many it left out); `--open` (or `--waiting`): every request waiting on the PM, whatever its status, oldest first, with why (`waiting_reason`, `waiting_since`) |
-| `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost |
+| `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost; for an agent caller the text is inside a reference-data fence (`--json` unchanged) |
 | `pm request wait [--timeout SECONDS] [--interval SECONDS] [--parent-pid PID]` | block until something waits on the PM (run in the background): exit 0 with `needs_pm`; 1 after `--timeout` (default 1800 s, max 3600); 3 session gone; 4 pm was updated and it could not follow (it follows merges itself). `--timeout 0` checks once. See "When the PM reads a request" |
 | `pm request reply ID TEXT` | the PM's reply, shown on the board |
 | `pm request close ID --status planned\|declined\|answered [--task SLUG ...] [--sprint NAME]` | close a request (`--task`: a task it became; `--sprint NAME` with `--status planned`: the sprint a goal request was planned into, with its tasks: the `--task` ones, else the sprint's tasks tied to it, filed by its assistant or with `pm task add ... --request N`; refused when none) |
@@ -537,7 +537,7 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 | `pm roadmap planned ID --sprint NAME` | the PM: an approved goal became this sprint (PM-only; the sprint must exist and be open) |
 | `pm roadmap propose [MESSAGE] [--wait SECONDS]` | you: start the product owner run, resume it with your message (said first), or retry it after a failure; while it runs, a message queues its next turn (docs/roadmap.md, section 13) |
 | `pm roadmap say TEXT` | you or the product owner run: a message in the dialogue (`-` reads stdin) |
-| `pm roadmap show` | the vision, the dialogue, the pending questions and the goals in order with their state |
+| `pm roadmap show` | the vision, the dialogue, the pending questions and the goals in order with their state; for any caller but the user the text is inside a reference-data fence (`--json` unchanged) |
 | `pm roadmap vision TEXT` | you: set the vision (`""` clears it, `-` reads stdin) |
 
 - Who may do what comes from who runs the command, never from a flag: only you approve, unapprove, remove, restore, reorder, answer and write the vision; an agent session is refused. The product owner run may only say, ask, add goals and update proposed ones; outside `pm roadmap` it may only read (`pm status`, `pm task list|show`, `pm sprint list|show`, `pm kb search|show`, ...), so it never creates sprints or tasks (`pm_gate.OWNER_READS`). The PM may only acknowledge approved goals and mark them planned; other agents read only.
