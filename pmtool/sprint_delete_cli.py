@@ -10,13 +10,14 @@ items snoozed until it starts (moved to the next planned sprint, or woken
 when none is left) and the ids of the roadmap goals put back to approved.
 """
 
-from pmtool import cli, needs_pm, sprint_delete
+from pmtool import cli, sprint_delete
 
 
 def cmd_delete(ctx, args):
     ctx.require_project()
     # The user at a terminal deletes as "you", as on the board, so a
     # roadmap goal put back to approved waits on the PM again.
+    from pmtool import needs_pm
     by = "you" if needs_pm.for_pm(ctx.conn, ctx.project) == "user" else "pm"
     out = sprint_delete.delete_sprint(ctx.conn, ctx.project, args.name,
                                       force=args.force, by=by)

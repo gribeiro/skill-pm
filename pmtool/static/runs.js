@@ -164,18 +164,18 @@ export function runKey(t) {
   return i ? [i.open, i.run, i.started, i.rework, i.lastFailed] : null;
 }
 
-// The run chip's and card description's words for it (pass-2.md, copy
-// sheet: "Running, run 1, under a minute"); tables and the peek keep "<1m".
-export function sinceWords(iso) {
-  var s = elapsed(iso);
-  return s === "<1m" ? "under a minute" : s;
-}
-
 // An elapsed-time label ("12m") that tickRuns() keeps current.
 function since(iso) {
   var s = el("span", "since", sinceWords(iso));
   s.dataset.since = iso;
   return s;
+}
+
+// The run chip's and card description's words for it (pass-2.md, copy
+// sheet: "Running, run 1, under a minute"); tables and the peek keep "<1m".
+export function sinceWords(iso) {
+  var s = elapsed(iso);
+  return s === "<1m" ? "under a minute" : s;
 }
 
 // The chips for a card (maybe none). An open run replaces "last run failed".
