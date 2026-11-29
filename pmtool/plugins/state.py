@@ -157,7 +157,10 @@ def read(project=None):
     one, :mod:`pmtool.install_guard`) or doesn't know its schema; the
     command that then connects says why."""
     from pmtool import db, install_guard
-    path = db.db_path()
+    try:
+        path = db.db_path()
+    except install_guard.NotInstalledApp:
+        return State(project=project)
     if not os.path.exists(str(path)):
         return State(project=project)
     if install_guard.problem(path) is not None:

@@ -105,6 +105,11 @@ def fmt_insight(i):
                                 and also_on(i["history"]) + ".") if x)
     if line:
         out.append("   " + line)
+    if i.get("changed"):
+        out.append("   Raised again after you %s it: %s" % (
+            "marked wrong" if ((i["changed"].get("after") or {}).get(
+                "state")) == "wrong" else "dismissed",
+            plain(i["changed"]["text"])))
     if i["state"] != "open":
         f = i["folded"]
         out.append("   %s on %s%s" % (
@@ -120,15 +125,9 @@ def fmt_insight(i):
     for a in i["actions"]:
         out.append("   action %d, %s: %s" % (a["index"], a["label"],
                                              a["title"]))
+    from pmtool.insights_reactions_cmd import acted_line
     for a in i["acted"]:
-        f = a["followup"] or {}
-        what = {"task": "filed as %s%s" % (a["ref"], ", %s" % f["status"]
-                                          if f.get("status") else
-                                          " (deleted since)"),
-                "kb": "added as %s" % a["ref"],
-                "goal": "added as roadmap goal #%s" % a["ref"]}.get(
-                    f.get("kind"), "done")
-        out.append("   %s on %s" % (what, day(a["at"])))
+        out.append("   " + acted_line(a))
     for r in i["receipts"]:
         out.append("   receipt %s, %s: %s%s" % (
             r["id"], r["kind"], r["title"],
@@ -307,3 +306,7 @@ def add_to(p):
     f.add_argument("reason")
     f.add_argument("--run", type=int, default=None, metavar="N",
                    help="you or the PM: the run (default: the running one)")
+    # pm insights dismiss|wrong|undo|act|memory: what you do about an
+    # insight (pmtool.insights_reactions_cmd, insights-reactions).
+    from pmtool import insights_reactions_cmd
+    insights_reactions_cmd.add_to(sub)
