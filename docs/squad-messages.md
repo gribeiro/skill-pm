@@ -411,12 +411,133 @@ p = squad_messages.for_prompt(conn, project, squad_name, mark=True)
 
 ## 11. Not done here
 
-- No board UI (squad-msg-board) and no waking or prompt wiring for leads
-  (squad-msg-lead).
-- `pm status`, `pm orient` and the Inbox don't list open squad questions
-  or unread lead messages yet; `summary()` and `needs_you()` are there
-  for it.
+- No board UI (squad-msg-board).
 - No editing or deleting of messages, and no way for the lead to withdraw
   an open question (it says so in words; your next message closes it).
 - Archiving a squad (and so keeping its thread) is a later task; removing
   one deletes its thread.
+
+## 12. Reaching the lead (squad-msg-lead)
+
+A lead is a headless `claude -p` session: it runs `pm` commands, and when
+its turn ends it is gone until something resumes it
+(`headless-lead-ends-turn` in the knowledge base). So a message can reach
+it at exactly two moments, and pm uses both. Code:
+`pmtool/squad_reach.py`; tests: `tests/test_squad_reach.py`.
+
+### 12.1 A running lead: through the commands it runs between tasks
+
+When the caller is a squad's lead (section 5) and its thread has messages
+it hasn't read, these commands lead their output with them:
+`pm next`, `pm status`, `pm orient`, `pm review`, `pm merge`, `pm recover`,
+`pm run start`, `pm run finish`, `pm squad show`, `pm squad ps` and
+`pm squad say` (`squad_reach.LEAD_COMMANDS`). Not the commands whose
+output a lead pastes into a worker's brief (`pm kb brief`, `pm task show`,
+...): the messages are for the lead, not its workers.
+
+- Text output: `for_prompt()`'s fenced text (section 10), a blank line,
+  then the command's own output.
+- `--json`: a top-level `lead_messages` field `{squad, messages, upto,
+  text}` (`for_prompt()`'s shape), and the same text on stderr (a lead
+  that pipes the JSON into a parser still sees it in its Bash output).
+- The lead's mark moves to `upto` only after the text was built for this
+  command's output, so a message is shown as new exactly once. A message
+  written while the command runs stays unread for the next one.
+- `pm squad thread NAME --unread` shows the same text and marks it read
+  (section 6). The lead's rules (`LEAD_RULES` in `squad_runtime.py`) say:
+  read and answer the thread between tasks, change course when told, and
+  read it once more before ending the turn.
+
+### 12.2 A stopped lead: woken with the messages in its resume prompt
+
+**Who starts it.** The write path itself, never a PM session: `pm squad
+say` and `pm squad answer` (by you or the PM) and the board's `POST
+.../messages` and `POST .../answers` call `squad_reach.kick()` after the
+message is stored. `kick()` does nothing when the squad was never
+launched (its launch prompt will carry the messages: 12.3) or its lead is
+running (12.1 and 12.4 reach it); otherwise it starts `pm squad wake NAME`
+detached (its own session, output appended to
+`<state>/squads/<project>/<name>-wake.log`), so the write returns at once,
+and it works at 3 am with no PM session and no terminal open.
+
+**`pm squad wake NAME [--after-run EXIT_FILE]`** (you, the PM, or the
+squad's own lead; refused for anyone else; `--json`): resumes a stopped
+lead if, and only if, its thread has messages it hasn't read. Under the
+squad's launch claim (`pmtool.launch_claim`, the same one `pm squad
+launch` and `resume` take) it builds the resume prompt from
+`for_prompt(mark=False)`, starts the lead (`--resume <session>`, the
+stored model, budget, turns and trust, in the cwd of the last run, which
+`claude --resume` needs), and only then moves the lead's mark to the
+prompt's `upto`. The prompt is:
+
+```
+New messages in your squad's thread woke you up: you had stopped. Read them and answer them in the thread first (pm squad say NAME "..."), then carry on with your squad's work.
+
+<for_prompt()'s fenced text>
+
+<the usual resume message: pm recover --squad NAME and the foreground rule, or the cut-off message when tasks are in progress>
+```
+
+Output: `{squad, woken, state, why, run?, messages?: [first, upto]}`;
+`state` is the lead state below, `why` says why nothing was started
+(`nothing new for the lead`, `the lead is running: it reads them between
+tasks`, `another launch of this squad is under way: ...`).
+
+### 12.3 A lead that is launched
+
+`pm squad launch` also puts the unread messages (fenced, as above) after
+the goal in the first prompt, and marks them read once the lead started,
+so what you wrote before the first launch isn't lost either.
+
+### 12.4 The races
+
+| Race | What happens |
+| --- | --- |
+| A message arrives while the lead is finishing its turn (it already ran its last `pm` command) | The lead is still alive, so `kick()` starts nothing. Its wrapper (`worker_wrap.py --then`) runs `pm squad wake NAME --after-run EXIT_FILE` detached once the lead's process ended; that sees the unread message and resumes it. |
+| Two messages in quick succession | Two `pm squad wake` at once: the launch claim lets one start the lead, the other starts nothing (`another launch ... under way`). A message the winner's prompt didn't include stays unread and reaches the lead through 12.1, or the after-run wake. |
+| A message arrives while a wake is starting the lead | Not in that prompt (built under the claim before it), so it stays unread: 12.1 or the after-run wake. Never twice: the mark moves only up to the prompt's `upto`. |
+| The lead was stopped on purpose (`pm squad stop`, a signal) | The after-run wake does nothing (the exit record lists the signals). A new message wakes it. |
+| A resumed lead that never really started (the session can't be resumed, `claude` exits at once) | The after-run wake sees no assistant turn in the log since that run began: the messages of its prompt are given back (the lead's mark goes back to just before them, `squad_messages.give_back()`, the one exception to "a mark never moves back") and the thread gets an `unreachable` notice. It doesn't retry by itself (that could loop); the next message, or `pm squad wake NAME`, tries again with all of them. |
+| The lead can't be resumed at all (no `claude`, `ps` failing, the resume refused) | Nothing is marked read and the thread gets a notice: `The lead could not be woken: <why>`. |
+
+### 12.5 New fields of the thread (`pm squad thread --json`, `GET .../messages`)
+
+- `lead`: the lead's state now, one of `none` (never launched), `running`,
+  `waking` (a launch or wake holds the squad's launch claim), `stopped`,
+  `unreachable` (the last wake failed and no lead was started since).
+  Read only: a `GET` marks nothing and changes nothing.
+- `notices`: system lines for the thread, oldest first, from the
+  `squad_wake` events of this squad (not messages: no author, no read
+  mark, not counted in `total` or `unread`):
+  `{id (the event's), after (the id of the newest message when it
+  happened: show it after that message), kind: "woken" | "wake_failed",
+  text, messages: [first, upto], created}`. Texts:
+  `Woke the lead with messages #3 to #4.` /
+  `The lead could not be woken: <why>. Messages #3 to #4 are still unread
+  for it; the next message tries again (or pm squad wake web).`
+- `pm squad thread` (text) prints each notice as a `  -- <text>` line in
+  its place, and a last line `Lead: <state>`.
+
+### 12.6 Event `squad_wake`
+
+`{squad, squad_id, ok, by: you|pm|lead|after-run, first, upto, why?,
+run?}`: a wake that started the lead (`ok: true`) or failed (`ok:
+false`, `why`). A wake that had nothing to do logs nothing. The squad's
+`squad_resume` event is logged as for `pm squad resume`. Feed sentence in
+`pmtool/static/squad-wake-feed.js`.
+
+### 12.7 What waits on the user and the PM
+
+- **The lead's question** (an open round): `pm status` and `pm orient`
+  add `squad_questions` (`needs_you()`'s list) and a line `Questions from
+  squad leads for you: web (round 1: Keep the old footer links?); answer
+  with pm squad answer NAME or on the squad's page`. The Inbox (`pm
+  inbox`, `GET /api/inbox`) lists it under Waiting on you: key
+  `squadq:<name>`, kind `squad_question`, title `The lead of squad web
+  asked you: <questions>`, until you answer it or write to the squad.
+- **For the PM**: `needs_pm` has one more kind, `squads`: `[{squad,
+  unread, first, last}]`, the squads whose lead wrote messages the PM
+  hasn't read (the PM's mark: `pm squad thread NAME` as the PM marks them
+  read). So `pm status`, `pm next`, `pm review`, `pm merge`, `pm run
+  finish` lead with `squad web's lead wrote 2 message(s) you haven't
+  read`, and `pm request wait` exits 0 with it, until the PM reads them.
