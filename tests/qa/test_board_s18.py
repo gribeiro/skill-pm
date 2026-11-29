@@ -317,7 +317,7 @@ class Surfaces(Base):
         self.assertEqual(of_bug(MATRIX["midword"], "qa-bug-phone-sprint-name-cut-mid-word"), [])
 
     def test_bug_ellipsis_cuts_words_in_update_and_triage(self):
-        """qa-bug-ellipsis-cuts-words-in-update-and-triage"""
+        """qa-bug-ellipsis-cuts-words-in-update-and-triage (fixed)"""
         self.assertEqual(of_bug(MATRIX["midword"], "qa-bug-ellipsis-cuts-words-in-update-and-triage"), [])
 
     def test_matrix_is_complete(self):

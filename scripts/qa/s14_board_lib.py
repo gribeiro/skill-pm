@@ -130,13 +130,38 @@ class Harness(qa.Harness):
         self.goto(path, project=project)
         self.wait("!!document.querySelector('#board .card') || location.pathname !== '/'", what="cards")
         # The plugins mount after the first render: wait for qa-panels'
-        # main panel when it is on (its parts are part of the board's look).
+        # main panel and its header button when the plugin is mounted (its
+        # parts are part of the board's look), then for the header row to
+        # settle (nav-room.js lets items give way once the button is in).
+        # qa-s18-report: a fixed 4 s wait that gave up silently let
+        # test_every_width_and_theme compare a board drawn before the
+        # plugin mounted with one drawn after, now and then at 1440/1920.
         if path == "/":
-            try:
-                self.wait("!!document.querySelector('.qa-main-panel')", timeout=4, what="plugins")
-            except qa.QAError:
-                pass
+            if self.qa_panels_mounted():
+                self.wait("!!document.querySelector('.qa-main-panel') && !!document.getElementById('qa-head-btn')",
+                          timeout=20, what="qa-panels panel and header button")
+            self.settle_header()
         time.sleep(0.5)
+
+    def qa_panels_mounted(self):
+        status, val = self.api("GET", "/api/plugins")
+        rows = val.get("plugins", []) if status == 200 and isinstance(val, dict) else []
+        return any(p.get("name") == "qa-panels" and p.get("status") == "mounted" for p in rows)
+
+    def settle_header(self, timeout=5.0):
+        """Until the header row's shown items and their give-way marks read
+        the same twice in a row, 0.3 s apart."""
+        sig = ("(() => { const b = document.querySelector('header.top .bar'); if (!b) return '';"
+               " return [...b.querySelectorAll('*')].filter(n => n.getClientRects().length)"
+               ".map(n => (n.id || n.tagName) + (n.dataset.room || '')).join(','); })()")
+        end = time.monotonic() + timeout
+        last = self.js(sig)
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            now = self.js(sig)
+            if now == last:
+                return
+            last = now
 
 
 def harness(out, **kw):
