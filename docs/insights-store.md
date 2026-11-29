@@ -221,7 +221,7 @@ receipt's `kind`; and the folded reactions and history:
   folded it (`{id, kind, text, at, by, ref}`; `text` is the user's reason
   or correction, `ref` for `wrong` the knowledge base entry it went to),
   null when open. Page: "You dismissed this on {date}" + `Your reason:
-  "…"`, "You marked this wrong on {date}".
+  "…"` (or "No reason given."), "You marked this wrong on {date}".
 - `acted`: every action taken, oldest first; `followup` is what it made,
   read now: `{kind: "task", slug, status}` (`status` null: deleted since),
   `{kind: "kb", slug, exists}`, `{kind: "goal", id, state}` or `{kind:
@@ -466,12 +466,11 @@ migration: the reactions table and its kinds are v18's.
 | act `goal` | a proposed roadmap goal by you (`roadmap.add_item`; the PM may not propose goals: refused) | `followup: {kind: goal, id, state}` |
 | act `setting` | only the reaction, `ref` = the setting's name: pm doesn't change settings from here, the page links to Settings | `followup: {kind: setting, name, value?, suggested?, set?}` (`value`: now, for a project setting) |
 | act with `ref` | links what exists (a task, entry, goal or setting) | as above |
-| dismiss | a `dismissed` reaction with your reason (required) | `state: dismissed`, `folded: {kind, text, at, by}`; the key is in `dismissed_keys` |
+| dismiss | a `dismissed` reaction with your reason (optional) | `state: dismissed`, `folded: {kind, text, at, by}`; the key is in `dismissed_keys` |
 | wrong | your reason appended to the knowledge base page `analyst-corrections` (created on first use, by you; restored if you had removed it), a `wrong` reaction with `ref: analyst-corrections` | `state: wrong`, `folded: {kind, text, ref: "analyst-corrections", at, by}` |
 | undo | an `undo` reaction; for a "wrong", its section is removed from `analyst-corrections` | `state: open`, `folded: null`; `acted` unchanged (what was done stays) |
 
-Refused: a reason missing for dismiss or wrong ("say why you dismiss it
-...", "say what is wrong with it ..."); acting on, dismissing or marking
+Refused: a reason missing for wrong ("say what is wrong with it ..."); acting on, dismissing or marking
 wrong a folded insight ("undo that first"); undo of an open one; the same
 action and ref twice; an insight of a run that isn't done; and every
 refusal of section 4.
@@ -497,7 +496,7 @@ which always writes as you).
 |---|---|
 | `pm insights act INSIGHT [N] [--ref REF] [--slug S] [--title T] [--detail TEXT\|-] [--priority P] [--sprint NAME] [--label L] [--dry-run]` | `pm insights act review-passes-what-qa-fails 1 --slug merge-runs-area-qa` → `Filed as merge-runs-area-qa, backlog on 29 Nov`. N counts from 1, as `pm insights show` lists the actions (`action 1, File a task: ...`); out of range: `insight #2 has 1 action(s): N must be 1`. `--dry-run --json` gives the draft with `action` (the 0-based index) and `number` (N) |
 | `pm task add SLUG TITLE --insight-run RUN --insight KEY` | `pm task add reader-side-tests "Reader-side tests" --insight-run 2 --insight pm-signals-unread` (the PM's sprint-close path; the first `file_task` action not taken yet; an insight that offers no task, only "Add as a convention" say, still takes it, recorded with `action` null: "The PM filed SLUG from this") |
-| `pm insights dismiss INSIGHT REASON\|-` | `pm insights dismiss merge-conflicts-flat "Not now: the fragments land next sprint"` |
+| `pm insights dismiss INSIGHT [REASON\|-]` | `pm insights dismiss merge-conflicts-flat "Not now: the fragments land next sprint"` |
 | `pm insights wrong INSIGHT REASON\|-` | `pm insights wrong pm-signals-unread "The waits are fixed since Sprint 22."` |
 | `pm insights undo INSIGHT` | `pm insights undo '#14'` → `insight #14 (pm-signals-unread) shows again` / `Its correction was removed from analyst-corrections.` / `Undo doesn't undo what was done from it: filed as ...` |
 | `pm insights memory` | prints what the next run is given (12.4) |
@@ -573,7 +572,7 @@ or a `ref` that doesn't exist), 409 (a race).
 | `acted[]` kb | `Added as the convention SLUG on {date}; briefs include it from now on.` (`exists: false`: removed since) |
 | `acted[]` goal | `Proposed as roadmap goal #N on {date}.` + `followup.state` |
 | `acted[]` setting | `You went to the setting NAME on {date}.` (+ `Now {value}` when known) |
-| `state: dismissed` | `You dismissed this on {date}` + `Your reason: "{folded.text}"` |
+| `state: dismissed` | `You dismissed this on {date}` + `Your reason: "{folded.text}"`, or `No reason given.` |
 | `state: wrong` | `You marked this wrong on {date}` + `Saved as a correction in the knowledge base (analyst-corrections): "{folded.text}"` |
 | after undo, `acted` not empty | `Undo brings it back; what you did from it stays (SLUG stays filed).` |
 | `changed` set | `Raised again after you dismissed it (or marked it wrong) on {after.at}: {changed.text}` |

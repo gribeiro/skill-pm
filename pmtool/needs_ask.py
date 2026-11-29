@@ -757,9 +757,22 @@ def mark_read(conn, project, answers):
     return len(answers)
 
 
-def line(a):
-    """One answer as the PM reads it."""
-    words = a.get("words") or (a["choice"] + (": %s" % a["text"]
-                                               if a.get("text") else ""))
-    return "task %s: the user answered “%s”: %s" % (
-        a["task"], a["question"], words)
+def answer_words(a):
+    """What the user answered, as one string (an :func:`unread_for_pm`
+    row)."""
+    return a.get("words") or (a["choice"] + (": %s" % a["text"]
+                                              if a.get("text") else ""))
+
+
+def line(a, user=None):
+    """One answer as the PM reads it. The question (a worker's or a
+    lead's words) and the answer (the user's) are quoted for an agent
+    reader (:func:`pmtool.ref_fence.quote`); the user reads them as
+    written."""
+    from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
+    words = answer_words(a)
+    return "task %s: the user answered %s: %s" % (
+        a["task"], ref_fence.quote(a["question"], user=user, plain="“%s”"),
+        ref_fence.quote(words, cap=300, user=user))

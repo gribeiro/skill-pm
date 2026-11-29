@@ -17,8 +17,8 @@ Four reactions, each on what already exists:
   it. ``pm task add --insight-run RUN --insight KEY`` files a task the
   same way (:func:`task_link`, :func:`record_task`), also from an
   insight that offers no task (recorded with no action index).
-* **Dismiss** (:func:`react`, ``dismissed``): with a reason. The key and
-  reason reach the next run (:func:`memory`), and a later run that raises
+* **Dismiss** (:func:`react`, ``dismissed``): with a reason or none. The
+  key and the reason, if any, reach the next run (:func:`memory`), and a later run that raises
   the key again without ``changed`` is refused
   (:func:`pmtool.insights_store.raised_again`, in the store's add path).
 * **Mark wrong** (``wrong``): the reason is appended to the knowledge base
@@ -58,10 +58,9 @@ CORRECTIONS_HEAD = (
     "insight wrong, and removes the section when the user undoes it.\n")
 CONVENTION_TAGS = ("convention", "insights")
 REACTIONS = ("dismissed", "wrong", "undo")
-REASON_NEEDED = {"dismissed": "say why you dismiss it (the analyst is told, "
-                              "and won't raise it again unless its evidence "
-                              "changes)",
-                 "wrong": "say what is wrong with it (saved as a correction "
+# A dismissal's reason is optional (docs/design/insights-2.md: "Why dismiss
+# it?" (optional)); what is wrong with an insight is not.
+REASON_NEEDED = {"wrong": "say what is wrong with it (saved as a correction "
                           "the analyst reads on every run)"}
 SETTINGS_HREF = "/settings"
 _KEY_LINE = re.compile(r"^Key `[^`\n]*`, insight #(\d+) of run #(\d+)\.",
@@ -369,7 +368,7 @@ def record_task(conn, project, link, slug, writer=None):
 @db.atomic
 def react(conn, project, insight, kind, text="", by=st.YOU, writer=None,
           host=None):
-    """Dismiss (``dismissed``, a reason required), mark wrong (``wrong``,
+    """Dismiss (``dismissed``, a reason optional), mark wrong (``wrong``,
     what is wrong required; appended to :data:`CORRECTIONS`) or ``undo``
     either (its correction section removed). Returns ``{insight (folded),
     corrections: {slug, added|removed} or None, kept: [what was done from

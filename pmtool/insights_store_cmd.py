@@ -259,7 +259,7 @@ def cmd_add(ctx, args):
                          "check refused it twice): it is not stored. Don't "
                          "send it again; carry on with the others"
                          % clean["key"])
-    problems = st.verify(ctx.conn, ctx.project, run, clean)
+    problems = st.verify(ctx.conn, ctx.project, run, clean, repo=ctx.repo)
     if problems:
         res = st.refuse_insight(ctx.conn, ctx.project, rid, clean["key"],
                                 problems, by=by)
