@@ -11,7 +11,7 @@ throwaway ``PM_DB``/``PM_HOME``/``HOME`` and a throwaway git repo (the
 the live board on port 8765 or the real DB, ~/.servicepm/pm.db (the old
 ~/.claude/pm/pm.db is frozen; the guards refuse both). tests/fake_assistant.py
 is ``claude`` where a request needs the assistant. Board JS (feed.js,
-sprint.js, insights-geom.js) runs in Node on real API data.
+sprint.js) runs in Node on real API data.
 
 Run from the repo root:
     python3 -m unittest discover -s tests/qa -t . -p 'test_cli_sprint13.py'
@@ -179,29 +179,6 @@ class RetestFixedBugs(Base):
         rows = self.request_rows(rid)
         self.assertEqual([r[2] for r in rows if r[0] != "request_add"],
                          ["Request %d closed as planned" % rid], rows)
-
-    @unittest.skipUnless(NODE, "node is not installed")
-    def test_leftovers_dur_short_in_days(self):
-        # leftovers-from-board-leftovers-5 item 5 (durShort shows long
-        # times as hours). Items 2 and 4 are re-run in test_cli_sprint12
-        # (SprintMilestonesCli.test_remove_and_move, SprintMilestonesApi,
-        # ServeEnsureAndToken.test_status_on_a_hung_server_is_quick);
-        # items 1, 3 and 6 are the board's (qa-s13-board).
-        tmp = tempfile.mkdtemp(dir=self.tmp)
-        with open(os.path.join(tmp, "g.mjs"), "w") as f:
-            f.write(read("pmtool", "static", "insights-geom.js"))
-        with open(os.path.join(tmp, "run.mjs"), "w") as f:
-            f.write('const { durShort } = await import("./g.mjs");\n'
-                    'console.log(JSON.stringify([5, 600, 3600, 5400, 86400, '
-                    '172800, 216 * 3600, 777600 + 3 * 3600, null]'
-                    '.map(durShort)));\n')
-        p = subprocess.run([NODE, os.path.join(tmp, "run.mjs")],
-                           capture_output=True, text=True, timeout=60,
-                           cwd=tmp)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout),
-                         ["5s", "10m", "1h", "1h 30m", "24h", "2d", "9d",
-                          "9d 3h", "–"])
 
 
 # ========================================================== pm request list
@@ -516,10 +493,11 @@ class Counters:
                                         int(m.group(3) or 0))
         st = c.j("stats", "--sprint", sprint)["totals"]
         out["pm stats"] = (st["total"], st["done"], st["duplicates"])
-        ins = [s for s in c.api("GET", "/api/insights?project=demo&sprint="
-                                + sprint.replace(" ", "%20"))["sprints"]
+        # pm stats --by: the payload GET /api/insights served until the old
+        # Insights page went (insights-page-2).
+        ins = [s for s in c.j("stats", "--by", "label", "--sprint", sprint)["sprints"]
                if s["name"] == sprint][0]
-        out["/api/insights"] = (ins["tasks"], ins["done"], ins["duplicates"])
+        out["pm stats --by"] = (ins["tasks"], ins["done"], ins["duplicates"])
         if milestone:
             ms = c.j("milestone", "show", milestone)
             srow = [s for s in ms["sprints"] if s["name"] == sprint][0]
@@ -538,7 +516,7 @@ class DuplicateCounts(Base):
     and milestones; every counter against one expected count."""
 
     ONE_RULE = ("pm sprint show", "pm sprint list", "pm sprint list (text)",
-                "pm stats", "/api/insights", "pm milestone show (sprint row)",
+                "pm stats", "pm stats --by", "pm milestone show (sprint row)",
                 "sprint.js countTasks")
 
     def setUp(self):
@@ -636,8 +614,7 @@ class DuplicateCounts(Base):
         self.assertEqual(burn["totals"]["scope"],
                          len(retro["done"]) + len(retro["carried"]))
         self.assertEqual(burn["totals"]["completed"], len(retro["done"]))
-        ins_all = {s["name"]: s for s in self.api(
-            "GET", "/api/insights?project=demo&range=all")["sprints"]}
+        ins_all = {s["name"]: s for s in self.j("stats", "--by", "label")["sprints"]}
         self.assertEqual((ins_all["S1"]["tasks"], ins_all["S1"]["done"],
                           ins_all["S1"]["duplicates"]), (1, 1, 1))
         self.agree("carried", "S2", "M1", (4, 0, 2))

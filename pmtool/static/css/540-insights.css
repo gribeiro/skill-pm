@@ -1,34 +1,28 @@
-/* The Insights page (insights.js, insights-view.js, insights-charts.js):
-   panels of charts over closed sprints, each with its finding, its n and a
-   "Show table" toggle. Structural rules on the board's tokens only, so a
-   restyle of app.css applies here too. Panels follow direction.md section 4
-   (card surface, --line border, --radius-lg, --shadow-1, one uppercase
-   title). Marks take the role colours (accent = done/ok, error = failed,
-   p0/p1/p2 = priorities, focus = in progress, you = review, blocked =
-   blocked, border = neutral counts and waiting) and, past the first series,
-   a pattern on top, so no series is told apart by colour alone.
+/* The Insights page: the frame and its ways in (insights.js), and the
+   findings under the analyst's insights (insights-findings.js,
+   insights-traces.js), the first design (docs/design/insights.md) as the
+   second one keeps it (docs/design/insights-2.md, section 7). The insights
+   themselves: css/545-insights-2.css. Structural rules on the board's
+   tokens only, so every theme reaches the page.
    The Insights link is last in the header's views (after Board, Roadmap,
    Squads and the plugins' links) and follows the header's rule for view
    links like them (data-nav-fit, nav-room.js; insights-link-same-rule):
    it shows on every view in the same place where the row has room, on
    /insights always, and being last it is the first to give way, so it
    never moves another link. G then N, the command menu and the sprint
-   strip's "Compare sprints in Insights" lead here at every width. */
-/* contrast: muted on card text: findings, notes, axis labels, table headers */
-/* contrast: fg on card text: values, KPI numbers, table cells */
-/* contrast: muted on bg text: the page's scope line and notes */
-/* contrast: accent on card text: Show table */
-/* contrast: accent on card ui: done/ok marks, first-pass points and line */
-/* contrast: p0 on card ui: P0 bar segments */
-/* contrast: p1 on card ui: P1 bar segments (hatched) */
-/* contrast: p2 on card ui: P2 bar segments (dotted) */
-/* contrast: error on card ui: failed run segments (hatched) */
-/* contrast: border on card ui: abandoned runs, waiting time, neutral bars, whiskers */
-/* contrast: focus on card ui: in-progress time */
-/* contrast: you on card ui: review time (hatched) */
-/* contrast: blocked on card ui: blocked time (cross-hatched) */
-/* contrast: fg on lane text: the tooltip */
-/* contrast: accent on accent-soft text: the current range and grouping, the Insights link on /insights */
+   strip's "See what stands out in Insights" lead here at every width. */
+/* contrast: fg on card text: the finding's claim, evidence links */
+/* contrast: muted on card text: the finding's detail, evidence words, trace captions, notes */
+/* contrast: muted on bg text: the findings' sentence, the closing line */
+/* contrast: fg on bg text: the question headings */
+/* contrast: error on card ui: the rule of a finding that is wrong now, failed marks */
+/* contrast: you on card ui: the rule and bar of a finding waiting on you */
+/* contrast: accent on card ui: worked marks, the fix line */
+/* contrast: p1 on card ui: mixed marks, open bugs, waits and costs */
+/* contrast: border on card ui: no-outcome marks, the usual bar */
+/* contrast: accent on card text: links on hover, the "and N more" button */
+/* contrast: accent on bg text: the sprint strip's link to Insights */
+/* contrast: accent on accent-soft text: the window's current choice, the Insights link on /insights */
 
 /* While /insights shows, the board's own parts are hidden whatever their
    modules set; the header keeps the project picker and the views. */
@@ -43,113 +37,116 @@ html.view-insights .new-task-fab { display: none !important; }
 .ins-facts-link { align-self: center; font-size: var(--text-xs); color: var(--accent); min-height: 24px; display: inline-flex; align-items: center; }
 #sprint-strip[hidden] .ins-facts-link { display: none; }
 
-.insights-view { padding-block: var(--space-6) var(--space-12); min-width: 0; }
-.insights-view[hidden] { display: none; }
-/* The head: css/820-page-head.css. */
-.ins-by { align-self: flex-start; flex-wrap: wrap; }
-.ins-range button, .ins-by button { min-height: 28px; padding-inline: var(--space-2); font-size: var(--text-sm); }
-.ins-status { margin: var(--space-3) 0 0; color: var(--muted); }
-.ins-status:empty { display: none; }
+.ins-page[hidden] { display: none; }
 
-/* The KPI row: four numbers with their n. */
-.ins-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-4) 0 0; }
-.ins-kpi { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-3) var(--space-4); min-width: 0; }
-.ins-kpi dt { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
-.ins-kpi dd { margin: 0; }
-.ins-kpi-value { font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-2xl); font-weight: var(--weight-semibold); color: var(--fg); line-height: var(--leading-tight); margin-top: var(--space-1) !important; }
-.ins-kpi-sub { font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+/* -- The findings' head: its sentence and the window --------------------- */
+.ins-findings { margin-top: var(--space-12); }
+.ins-findings-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3) var(--space-6); padding-top: var(--space-6); border-top: var(--border-width) solid var(--line); }
+.ins-findings-head h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); color: var(--fg); }
+.ins-findings-head h2:focus { outline: none; }
+.ins-findings-head p { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-md); max-width: 72ch; }
+.fnd-window { flex: none; }
+.fnd-window > button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.fnd-status { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--muted); }
+.fnd-status:empty { display: none; }
 
-/* The panels: two columns from 1024 px, one below. */
-.ins-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
-.ins-panel { background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-3) var(--space-4); min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.ins-panel[data-chart="breakdown"] { grid-column: 1 / -1; }
-.ins-title { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); }
-.ins-title:focus { outline: none; }
-.ins-finding { margin: 0; font-size: var(--text-md); color: var(--fg); text-wrap: pretty; }
-.ins-note { margin: 0; font-size: var(--text-xs); color: var(--muted); text-wrap: pretty; }
-.ins-figure { min-width: 0; }
-.ins-figure[hidden] { display: none; }
-.ins-scroll { overflow-x: auto; }
-.ins-table-toggle { align-self: flex-start; min-height: 24px; padding: 0; color: var(--accent); font-size: var(--text-sm); }
-.ins-table-wrap { overflow-x: auto; }
-.ins-table-wrap[hidden] { display: none; }
+/* -- A question: its heading in the margin, its findings beside it ------ */
+.fnd-q { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: var(--space-6); margin-top: var(--space-8); }
+.fnd-q > h3 { margin: 0; padding-top: var(--space-3); align-self: start; position: sticky; top: calc(var(--top-h, 45px) + var(--space-4)); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); color: var(--fg); text-wrap: balance; }
+.fnd-panel { background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); min-width: 0; }
+.fnd-list { list-style: none; margin: 0; padding: 0; }
 
-/* Tables (the text alternative, and the breakdown itself). */
-.ins-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.ins-table th, .ins-table td { padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--line); text-align: left; vertical-align: baseline; }
-.ins-table thead th { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); white-space: nowrap; }
-.ins-table tbody th { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.ins-table .num { text-align: right; font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-xs); white-space: nowrap; }
-.ins-breakdown tbody th { white-space: nowrap; overflow-wrap: normal; }
-.ins-barcell { min-width: 9rem; }
-.ins-barcell > span:last-child { display: inline-block; min-width: 4.5rem; }
-.ins-track { display: inline-block; width: 5rem; height: 8px; margin-right: var(--space-2); vertical-align: middle; background: var(--lane); border-radius: var(--radius-sm); overflow: hidden; }
-.ins-bar { display: block; height: 100%; border-radius: var(--radius-sm); }
-.ins-bar.cycle { background: var(--border); }
-.ins-bar.rework { background: var(--p1); }
+/* -- A finding: trace | sentence, then evidence and the action ---------- */
+.fnd { position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr); column-gap: var(--space-5); row-gap: var(--space-2); padding: var(--space-4) var(--space-5); }
+.fnd + .fnd { border-top: var(--border-width) solid var(--line); }
+.fnd:focus { outline: none; }
+.fnd:focus-visible { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-offset)); }
+.fnd[data-hit="true"] { background: var(--accent-soft); }
+.fnd-claim { grid-column: 2; grid-row: 1; margin: 0; max-width: 70ch; font-size: var(--text-lg); line-height: 1.5; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.fnd-claim strong { font-weight: var(--weight-semibold); color: var(--fg); }
+.fnd-claim .fnd-detail { color: var(--muted); }
+.fnd-trace { grid-column: 1; grid-row: 1 / span 2; align-self: start; padding-top: var(--space-1); min-width: 0; }
+.fnd-foot { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
 
-/* Few values: the numbers themselves. */
-.ins-numbers { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-sm); }
-.ins-numbers dt { color: var(--muted); }
-.ins-numbers dd { margin: 0; font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-xs); overflow-wrap: anywhere; }
+/* Wrong now: one 3 px rule, the board's alert signal (direction.md,
+   Strips and banners). Waiting on you: the needs-you violet instead. */
+.fnd[data-severity="high"]::before { content: ""; position: absolute; left: -1px; top: var(--space-3); bottom: var(--space-3); width: 3px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--danger); }
+.fnd[data-severity="high"][data-on="you"]::before { background: var(--needs-you); }
+/* History worth knowing: the sentence steps back. */
+.fnd[data-severity="low"] .fnd-claim strong { font-weight: var(--weight-regular); color: var(--muted); }
 
-/* The SVG figures. */
-.ins-svg { display: block; overflow: visible; font-family: var(--font-figures); font-size: var(--text-2xs); }
-.ins-svg .axis text { fill: var(--muted); }
-.ins-svg .axis .n { font-size: var(--text-3xs); }
-.ins-svg .grid { stroke: var(--line); stroke-width: 1; }
-.ins-svg .base { stroke: var(--border); stroke-width: 1; }
-.ins-svg .val, .ins-svg .row-label { fill: var(--fg); }
-.ins-svg .row-label { font-family: var(--font-body); font-size: var(--text-xs); }
-.ins-svg .none { fill: var(--muted); }
-.ins-svg .hit { fill: transparent; }
-.ins-svg .whisker { stroke: var(--border); stroke-width: 1.5; fill: none; }
-.ins-svg .box { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
-.ins-svg .median { stroke: var(--fg); stroke-width: 2.5; }
-.ins-svg .dot { fill: var(--accent); stroke: var(--card); stroke-width: 1.5; }
-.ins-svg .point, .ins-legend .point { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
-.ins-svg .rate-line, .ins-legend .rate-line { stroke: var(--accent); stroke-width: 2; fill: none; }
-.ins-mark { outline: none; cursor: default; }
-.ins-mark:focus-visible .hit { stroke: var(--focus); stroke-width: 2; rx: var(--radius-sm); }
-.ins-mark:hover .hit { fill: var(--surface-hover); fill-opacity: 0.5; }
-.mark.p0 { fill: var(--p0); }
-.mark.p1 { fill: var(--p1); }
-.mark.p2 { fill: var(--p2); }
-.mark.ok { fill: var(--accent); }
-.mark.failed { fill: var(--error); }
-.mark.abandoned, .mark.queue, .mark.neutral { fill: var(--border); }
-.mark.progress { fill: var(--focus); }
-.mark.review { fill: var(--you); }
-.mark.blocked { fill: var(--blocked); }
-.pat { pointer-events: none; }
-.pat-line { stroke: var(--card); stroke-width: 1.5; }
-.pat-dot { fill: var(--card); }
+/* -- Evidence: what the claim stands on --------------------------------- */
+.fnd-ev { flex: 1 1 24rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.fnd-ev > span { min-width: 0; overflow-wrap: anywhere; }
+.fnd-ev a { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.fnd-ev a:hover { color: var(--accent); text-decoration-color: currentColor; }
+.fnd-ev .fnd-k { margin-right: var(--space-1); }
+.fnd-more { min-height: 24px; padding: 0 var(--space-1); border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.fnd-more:hover { color: var(--fg); }
 
-.ins-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
-.ins-legend li { display: inline-flex; align-items: center; gap: var(--space-1-5); }
-.ins-legend svg { flex: none; border-radius: var(--radius-xs); }
+/* -- The action, and what happened after it ----------------------------- */
+.fnd-act { flex: none; display: flex; gap: var(--space-2); }
+.fnd-done { flex: 1 1 100%; margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.fnd-done a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.fnd-done a.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.fnd-done a:hover { color: var(--accent); }
+.fnd-done .badge { margin-left: var(--space-2); vertical-align: 1px; }
+.fnd-reply { flex: 1 1 100%; margin: var(--space-1) 0 0; padding-left: var(--space-3); border-left: 2px solid var(--line); font-size: var(--text-sm); color: var(--fg); max-width: 70ch; overflow-wrap: anywhere; }
 
-.ins-flaky { border-top: var(--border-width) solid var(--line); padding-top: var(--space-2); }
-.ins-flaky h4 { margin: 0 0 var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-.ins-flaky ul { margin: 0; padding-left: var(--space-4); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.ins-flaky p { margin: 0; font-size: var(--text-sm); }
+/* -- Traces: the evidence drawn small ----------------------------------- */
+.trace { display: block; overflow: visible; }
+.trace .t-ok { fill: var(--accent); }
+.trace .t-fail { stroke: var(--danger); stroke-width: 2; stroke-linecap: round; fill: none; }
+.trace .t-mixed { stroke: var(--p1); stroke-width: 1.5; fill: none; }
+.trace .t-mixed-fill { fill: var(--p1); }
+.trace .t-none { stroke: var(--border); stroke-width: 1.5; fill: none; }
+.trace .t-gone { stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.trace .t-open { stroke: var(--p1); stroke-width: 1.5; fill: none; }
+.trace .t-open-p0 { stroke: var(--danger); stroke-width: 2; fill: none; }
+.trace .t-track { stroke: var(--line); stroke-width: 1; }
+.trace .t-before { fill: var(--muted); }
+.trace .t-after { fill: var(--danger); }
+.trace .t-fix { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.trace .t-usual { fill: var(--border); }
+.trace .t-now { fill: var(--p1); }
+.trace .t-now-you { fill: var(--needs-you); }
+.trace-cap { display: block; margin-top: var(--space-1); font-size: var(--text-2xs); line-height: var(--leading-tight); color: var(--muted); font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
 
-.ins-notes { margin: var(--space-4) 0 0; padding-left: var(--space-4); }
+/* -- Notes and the closing line ----------------------------------------- */
+.fnd-note { margin: 0; padding: var(--space-3) var(--space-5); border-top: var(--border-width) solid var(--line); font-size: var(--text-xs); color: var(--muted); }
+.fnd-rest { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: var(--space-6); margin-top: var(--space-6); }
+.fnd-rest > div { grid-column: 2; }
+.fnd-rest p { margin: 0 0 var(--space-1); font-size: var(--text-sm); color: var(--muted); max-width: 72ch; }
+.fnd-none { margin: var(--space-6) 0 0; font-size: var(--text-lg); color: var(--fg); max-width: 72ch; }
+.fnd-none button { margin-left: var(--space-2); vertical-align: baseline; }
+.fnd-none-notes { margin-top: var(--space-2); }
+.fnd-none-notes p { margin: 0 0 var(--space-1); font-size: var(--text-xs); color: var(--muted); }
 
-/* The tooltip: a nicety (each mark's value is its accessible name and in the
-   table too). */
-.ins-tip { position: absolute; z-index: var(--z-menu); max-width: 280px; padding: var(--space-1) var(--space-2); background: var(--lane); color: var(--fg); border: var(--border-width) solid var(--border-hover); border-radius: var(--radius-sm); box-shadow: var(--shadow-3); font-size: var(--text-xs); pointer-events: none; }
-.ins-tip[hidden] { display: none; }
+/* Words for screen readers only ("Wrong now:", "Waiting on you:"). */
+.fnd-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
+/* -- Narrower: the heading goes above its findings ---------------------- */
 @media (max-width: 1023px) {
-  .ins-grid { grid-template-columns: minmax(0, 1fr); }
-  .ins-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fnd-q, .fnd-rest { grid-template-columns: minmax(0, 1fr); }
+  .fnd-q > h3 { position: static; padding: 0 0 var(--space-3); font-size: var(--text-lg); }
+  .fnd-rest > div { grid-column: 1; }
 }
+
+/* -- Phone: one column; the trace under the sentence -------------------- */
 @media (max-width: 640px) {
   html.view-insights .lane-bar { display: none !important; }
-  .insights-view { padding-top: var(--space-3); }
-  .ins-kpi-value { font-size: var(--text-xl); }
-  .ins-range button, .ins-by button, .ins-table-toggle, .ins-facts-link { min-height: 44px; }
+  .ins-findings-head { align-items: stretch; flex-direction: column; }
+  .fnd-window { display: flex; width: 100%; }
+  .fnd-window > * { flex: 1 1 0; }
+  .fnd-q { margin-top: var(--space-6); }
+  .fnd { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
+  .fnd > * { grid-column: 1; }
+  .fnd-claim { grid-row: 1; font-size: var(--text-md); }
+  .fnd-trace { grid-row: 2; display: flex; align-items: center; gap: var(--space-3); padding-top: 0; }
+  .fnd-trace .trace-cap { margin-top: 0; }
+  .fnd-act, .fnd-act > button { flex: 1 1 100%; }
+  .fnd-note { padding: var(--space-3) var(--space-4); }
+  .fnd-none button { display: flex; align-items: center; justify-content: center; margin: var(--space-3) 0 0; }
   /* The phone row has Board and Squads only: Insights is a row of the
      Filters disclosure (with Inbox and Settings), and stays in the row on
      /insights itself. */
@@ -162,6 +159,6 @@ html.view-insights .new-task-fab { display: none !important; }
 }
 /* The phone's Filters row only. */
 #insights-open { display: none; }
-@media (pointer: coarse) {
-  .ins-range button, .ins-by button, .ins-table-toggle, .ins-facts-link { min-height: 44px; }
+@media (pointer: coarse), (max-width: 640px) {
+  .fnd-act > button, .fnd-none button, .fnd-window > button, .ins-facts-link { min-height: 44px; }
 }

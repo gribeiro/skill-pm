@@ -1,12 +1,5 @@
 /* Small board fixes (board-leftovers-5). */
 
-/* Insights, cycle time: a task far slower than the rest is an arrow at the
-   top of the axis with its time (insights-charts.js cycleFigure). */
-/* contrast: fg on card text: the time next to an arrow above the axis */
-/* contrast: fg on card ui: the arrow above the axis */
-.ins-svg .over { fill: var(--fg); }
-.ins-svg .over-val { fill: var(--fg); font-size: var(--text-3xs); }
-
 /* Settings > Milestones: a milestone's sprints, each with Remove, and the
    Add a sprint picker (milestone-sprints.js). */
 .ms-sprints { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
