@@ -260,8 +260,9 @@ def cmd_threads(ctx, args):
     lines = []
     for t in s["squads"]:
         reader = sm.role_for(c, t["squad"])
-        line = "%s: %d message%s" % (t["squad"], t["total"],
-                                     "" if t["total"] == 1 else "s")
+        line = "%s%s: %d message%s" % (
+            t["squad"], " (archived)" if t.get("archived") else "",
+            t["total"], "" if t["total"] == 1 else "s")
         if reader in sm.READERS:
             line += ", %d unread for %s" % (
                 t["unread"][reader], "you" if reader == sm.YOU else

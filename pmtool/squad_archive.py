@@ -279,7 +279,7 @@ def archive(conn, project, name, yes=False, caller=None, repo=None):
             data = {"squad": name, "squad_id": now["id"],
                     "created": now["created"], "by": by,
                     "confirmed": bool(yes and items),
-                    "open": [_brief(i) for i in items],
+                    "open": [dict(i) for i in items],
                     "scope": list(now["scope"])}
             if stopped is not None:
                 data["stopped"] = {"pid": stopped.get("pid"),
@@ -288,11 +288,6 @@ def archive(conn, project, name, yes=False, caller=None, repo=None):
     sq = squads.get_squad(conn, project, name)
     return {"squad": sq, "archived_at": sq["archived_at"], "by": by,
             "open": items, "stopped": stopped}
-
-
-def _brief(item):
-    """An open item as the event keeps it (no free text but ``text``)."""
-    return {k: v for k, v in item.items()}
 
 
 # ---------------------------------------------------------------- restore

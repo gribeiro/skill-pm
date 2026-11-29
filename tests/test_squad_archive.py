@@ -178,6 +178,8 @@ class ArchiveAndListsTest(ArchiveCase):
         self.assertEqual([t["squad"] for t in lst["tasks"]], ["api"])
         self.assertEqual(self.pj("next", "--squad", "api")["tasks"], [])
         self.assertEqual(self.pj("task", "show", "a1")["squad"], "api")
+        self.assertIn("api (archived): 1 message", self.pm("squad",
+                                                           "threads"))
         # and the thread summary marks it
         s = {x["squad"]: x for x in sm.summary(c, "demo")["squads"]}
         self.assertTrue(s["api"]["archived"])
