@@ -360,7 +360,15 @@ Group headings sentence case, `--text-xs` semibold `--muted`.
 inset; title `--text-xl` semibold with a quiet close button at the right;
 actions at the bottom right, primary last. The **detail sheet** is a side
 dialog: full height, no radius, `--sheet-shadow`, slides 24 px in over
-`--dur-slow`; section headings as the panel title style.
+`--dur-slow`; section headings as the panel title style. Its top block
+(pass 2) is one unit with no rule inside: the field grid (Status with its
+lane's pipeline edge, Priority, Owner, Sprint, Model, Size), the routed
+model line with its "How models are chosen" disclosure, and Labels; then
+Detail, Notes, dependencies and the record under rules. The shortcuts
+dialog (pass 2) is three groups (Anywhere and on the board, Cards, Pages
+and dialogs) with jump buttons under the title; from 1024 px it is up to
+1200 px wide and each group's sections sit in two columns; the head stays
+put while the groups scroll (`keys-help.js`, `css/050-keys.css`).
 
 **Toast.** `--card`, 1 px `--border-hover`, `--radius`, `--shadow-3`,
 bottom centre (full width less 32 px on phones), one action button in
