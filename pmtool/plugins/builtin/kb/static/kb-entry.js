@@ -1,6 +1,6 @@
 // PM local board, knowledge base: one entry (kb.js shows it at
-// /kb#entry=SLUG). Read first: the title, its kind, tags, linked tasks and
-// who added it; the diagnosis (a problem) or summary, the page or notes;
+// /kb#entry=SLUG). Read first: the title, then one meta line (kind, slug,
+// tags, who added it and when) and the linked tasks; the diagnosis (a problem) or summary, the page or notes;
 // then the heart of it, the attempt timeline (kb-attempts.js), oldest
 // first, failed attempts shown like the others and the ones awaiting an
 // outcome marked; then the change history, folded. Edit, Add attempt and
@@ -132,15 +132,18 @@ export function renderEntry(box, ctx, slug) {
 
   function meta(e) {
     var box = el("div", "kb-meta");
-    var line = el("p", "kb-meta-line");
-    line.append(el("span", "badge kb-kind-badge", kindLabel(e.kind)), " ", el("code", "kb-slug", e.slug));
-    e.tags.forEach(function (t) { line.append(" ", el("span", "tag", t)); });
+    var line = el("p", "meta-line kb-facts");
+    line.append(el("span", "kb-kind-word", kindLabel(e.kind)), el("code", "kb-slug", e.slug));
+    if (e.tags.length) {
+      var tags = el("span", "kb-tags");
+      e.tags.forEach(function (t) { tags.append(el("span", "tag", t)); });
+      line.append(tags);
+    }
+    var by = el("span", "kb-by");
+    by.append("Added by " + who(e.created_by) + " ", stamp(e.created), ", ", stamp(e.updated, "updated "));
+    line.append(by);
     box.append(line);
     if (e.tasks.length) box.append(taskLinks(e, ctx));
-    var by = el("p", "kb-meta-line kb-by");
-    by.append("Added by " + who(e.created_by) + " ", stamp(e.created), el("span", "kb-dot", " · "),
-              stamp(e.updated, "updated "));
-    box.append(by);
     return box;
   }
 
