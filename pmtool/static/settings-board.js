@@ -3,8 +3,8 @@
 // Board keeps no copy of the choices: each control calls its module's own
 // setter and reads its getter at every render; every one of them is saved
 // with the prefs API (prefs.js), so every browser shows the same, except the
-// theme and the mode, which are per device. The theme is the gallery of
-// theme-gallery.js (through ui, as Simple view), with the mode at its top; the mode buttons carry
+// theme and the mode, which are per device. The mode comes first; the theme
+// is the gallery of theme-gallery.js (through ui, as Simple view), last; the mode buttons carry
 // data-theme-choice, so theme.js applies and keeps a click on them as on
 // the header's (and theme-pref.js saves it as the default for new
 // browsers); card density is display.js's changeDisplay() (the project's
@@ -89,15 +89,20 @@ function fillOptions() {
   if (had && document.getElementById(had)) document.getElementById(had).focus();
 }
 
+// The section, top to bottom: the mode first (the header's mode switch is
+// the first thing it gives up on a crowded row, so this is where it is
+// then), the everyday choices, and the theme gallery last (it is 22 cards
+// tall; above it, the switches stay in sight).
 function buildBoard(box) {
   var mode = segmented("Mode", "set-mode", MODES, "data-theme-choice", modeNow());
-  mode.field.append(el("p", "muted small settings-help", "Light or dark, in any theme. Also in the header. Kept on this device; your latest pick is also the mode a new browser starts with."));
-  var theme = { field: ui.themeGallery ? ui.themeGallery(mode.field) : mode.field };
+  mode.field.className = "settings-field tg-mode";
+  mode.field.append(el("p", "muted small settings-help", "Light or dark, in any theme. System follows your computer's setting. Kept on this device; a new browser starts with your latest pick."));
+  var theme = { field: ui.themeGallery ? ui.themeGallery() : null };
 
   var density = segmented("Card density", "set-density", DENSITY, "data-density-choice", getDisplay().density);
   densityGroup = density.group;
   density.field.append(el("p", "muted small settings-help",
-    "Compact cards are tighter and leave out the notes. Saved for every browser, for the project picked in the header (under All projects, for every project without its own); also under Display in the filter row."));
+    "Compact cards are tighter and leave out the notes. Also under Display in the filter row. Saved for every browser, per project (the one picked in the header; under All projects, for every project without its own)."));
   densityGroup.addEventListener("click", function (e) {
     var b = e.target.closest("button[data-density-choice]");
     if (b) changeDisplay({ density: b.getAttribute("data-density-choice") });
@@ -105,15 +110,16 @@ function buildBoard(box) {
 
   var simple = switchRow({ id: "simple-view", label: "Simple view", get: function () { return !!(ui.simpleViewOn && ui.simpleViewOn()); },
     set: function (on) { if (ui.setSimpleView) ui.setSimpleView(on); },
-    help: "Cards show only the title, priority, sprint and labels (a card that needs you, yours or waiting on you, keeps its purple left edge), and the Activity rail and the extra header and filter controls are hidden. Your display options stay as they are. Also the Simple view button in the filter row, M, or the command menu. Remembered for every browser, per project (the one picked in the header)." });
+    help: "Cards show only the title, priority, sprint and labels, and the Activity rail and the extra header and filter controls are hidden. A card that needs you, yours or waiting on you, keeps its purple left edge; your display options stay as they are. Also M, or the Simple view button in the filter row. Remembered for every browser, per project." });
   var closed = switchRow({ id: "show-closed", label: "Show closed sprints", get: function () { return state.showClosed; },
     set: setShowClosed, help: "Lists closed sprints in the Sprint picker and shows their tasks under All sprints. Also next to the Sprint picker. Saved for every browser." });
   var rail = switchRow({ id: "activity-rail", label: "Show the Activity rail on wide screens", get: activityRailShown,
-    set: setActivityRail, help: "On: from 1280 px wide, the Activity feed stays open next to the lanes. Off: it opens from the Activity button in the header, as on smaller screens, and the lanes get the width. Saved for every browser." });
+    set: setActivityRail, help: "On: from 1280 px wide, the Activity feed stays open next to the lanes. Off: it opens from the Activity button in the header, and the lanes get the width. Saved for every browser." });
   optionBox = el("div", "settings-form settings-board-options");
   fillOptions();
-  box.append(el("p", "muted settings-intro", "How the board looks for you. Saved with your board preferences, so every browser shows the same; only the theme and the mode are kept per device. Nothing here changes what the PM does."),
-             theme.field, density.field, simple, closed, rail, optionBox);
+  box.append(el("p", "muted settings-intro", "How the board looks to you. Nothing here changes what the PM does."),
+             mode.field, density.field, simple, closed, rail, optionBox);
+  if (theme.field) box.append(theme.field);
 }
 
 function renderBoard() {

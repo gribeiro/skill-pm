@@ -132,7 +132,9 @@ function fieldRow(f) {
   }
   input.id = id;
   if (f.mono) input.className = "mono";
-  var help = el("p", "muted small settings-help");
+  // A switch that changes what the PM does on its own says so in a line
+  // set off from plain help (css/210-settings.css, .settings-effect).
+  var help = el("p", f.effect ? "small settings-help settings-effect" : "muted small settings-help");
   help.id = id + "-help";
   help.textContent = f.effect || f.help;
   if (f.kind === "model") {
@@ -197,7 +199,7 @@ function build(box) {
     formBox.append(fieldRow(f));
     EXTRA.forEach(function (x) { if (x.after === f.key) formBox.append(x.build()); });
   });
-  box.append(el("p", "muted settings-intro", "These are the project brief the PM works from. It reads them again before each decision, so a change applies from its next step."),
+  box.append(el("p", "muted settings-intro", "The brief the PM works from for this project. It reads these again before each decision, so a change applies from its next step."),
              pickerBox, formBox);
 }
 

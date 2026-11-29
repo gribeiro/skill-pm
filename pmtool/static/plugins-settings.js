@@ -37,8 +37,7 @@ function row(p) {
   li.append(head);
   if (p.description) li.append(el("p", "muted small plugin-desc", p.description));
   var dl = el("dl", "plugin-facts");
-  fact(dl, "Origin", p.origin || "unknown");
-  fact(dl, "Enabled", p.enabled ? "yes" : "no");
+  fact(dl, "Origin", p.origin || "unknown");   // on or off: the status and the switch say it
   li.append(dl);
   if (p.error) li.append(el("p", "field-error plugin-error", p.error));
 
@@ -83,7 +82,9 @@ function toggle(name, on, note) {
 }
 
 function build(box) {
-  box.append(el("p", "muted settings-intro", "Plugins are local code that runs as you. Add one with pm plugin add PATH in a terminal; here you can turn installed plugins on and off."));
+  var intro = el("p", "muted settings-intro", "Plugins are local code that runs as you. Add one with ");
+  intro.append(el("code", "mono", "pm plugin add PATH"), document.createTextNode(" in a terminal; here you can turn installed plugins on and off."));
+  box.append(intro);
   state = el("p", "muted small");
   state.setAttribute("role", "status");
   list = el("ul", "plugins-list");
