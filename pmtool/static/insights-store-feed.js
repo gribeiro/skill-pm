@@ -28,13 +28,26 @@ eventKind("insight_run", {
   feed: function (d) { return !!ROWS[d.action]; }
 });
 
-var WORDS = { acted: "acted on", dismissed: "dismissed", wrong: "marked as wrong", undo: "restored" };
+// What a reaction made (its data's "made": the action's kind), for
+// "You filed SLUG from the insight ..." (pmtool/insights_reactions.py).
+var MADE = { file_task: "filed ", convention: "added the convention ", goal: "proposed roadmap goal #", setting: "went to the setting " };
 
-eventKind("insight_reaction", { board: false, sentence: function (d) {
-  var text = (d.by === "pm" ? "The PM " : "You ") + (WORDS[d.kind] || d.kind) + " the insight “" + (d.headline || d.key) + "”";
-  if (d.kind === "acted" && d.ref) text += ": " + d.ref;
-  else if (d.preview) text += ": " + d.preview;
-  return [text];
-} });
+function about(d) { return "the insight “" + (d.headline || d.key) + "”"; }
+
+eventKind("insight_reaction", {
+  sentence: function (d) {
+    var who = d.by === "pm" ? "The PM " : "You ";
+    var tail = d.preview ? ": " + d.preview : "";
+    if (d.kind === "acted") {
+      if (d.ref && MADE[d.made]) return [who + MADE[d.made] + d.ref + " from " + about(d)];
+      return [who + "acted on " + about(d) + (d.ref ? ": " + d.ref : "")];
+    }
+    if (d.kind === "wrong") return [who + "marked " + about(d) + " wrong" + tail];
+    if (d.kind === "dismissed") return [who + "dismissed " + about(d) + tail];
+    if (d.kind === "undo") return [who + "brought back " + about(d)];
+    return [who + "reacted to " + about(d)];
+  },
+  board: false
+});
 
 feature({ name: "insights-store-feed", order: 427 });

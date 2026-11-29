@@ -428,6 +428,12 @@ class TestEndToEnd(WorkerCase):
         env = mock.patch.dict(os.environ, {"PYTHONPATH": str(ROOT)})
         env.start()
         self.addCleanup(env.stop)
+        # Run as the user even when the suite runs inside an agent's or a
+        # squad lead's session: an inherited PM_AGENT/PM_SQUAD makes
+        # --author pm a lead's claim, which pm refuses.
+        from tests.test_roadmap import MARKERS
+        for var in MARKERS:
+            os.environ.pop(var, None)
         agent = os.path.join(self.tmp, "bin", "fake-agent")
         with open(agent, "w") as f:
             f.write(AGENT % {"python": sys.executable})
