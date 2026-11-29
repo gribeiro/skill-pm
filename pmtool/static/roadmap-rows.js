@@ -4,9 +4,13 @@
 // each came from, and the small parts every row shares. A planned row is
 // read only; "Open sprint" shows it on the board (request-goal.js). Its
 // task count is the item's `tasks` when the API gives it (roadmap-handoff:
-// a list or a number), else the board's tasks in that sprint.
-import { el, state } from "/core.js";
+// a list or a number), else the board's tasks in that sprint. The
+// "Waiting for the PM to plan" group says, with the request wait lines
+// (request-wait.js), how long the oldest goal has waited for the PM and
+// when the PM last checked (pm_waiting.since; docs/roadmap.md, section 14).
+import { api, el, enc, state } from "/core.js";
 import { sprintButton } from "/request-goal.js";
+import { waitLines } from "/request-wait.js";
 import { sprintLabel } from "/sprint-label.js";
 import { who } from "/roadmap-data.js";
 
@@ -60,9 +64,13 @@ export function plannedEntries(d) {
   var planned = d.items.filter(function (i) { return i.state === "planned"; }), out = [], used = {};
   state.sprints.forEach(function (s) {
     if (s.status !== "active" && s.status !== "planned") return;
-    var its = planned.filter(function (i) { return i.sprint === s.name; });
-    its.forEach(function (i) { used[i.id] = true; });
-    out.push({ key: "s:" + s.name, sprint: { name: s.name, status: s.status, goal: s.goal || "" }, item: its[0] || null });
+    var its = planned.filter(function (i) { return i.sprint === s.name; }), sp = { name: s.name, status: s.status, goal: s.goal || "" };
+    // A sprint the PM planned two goals into shows a row for each.
+    if (!its.length) out.push({ key: "s:" + s.name, sprint: sp, item: null });
+    its.forEach(function (i, k) {
+      used[i.id] = true;
+      out.push({ key: k ? "i:" + i.id : "s:" + s.name, sprint: sp, item: i });
+    });
   });
   planned.forEach(function (i) {
     if (used[i.id] || i.sprint_status === "closed" || !i.sprint_status) return;
@@ -83,4 +91,33 @@ export function plannedRow(e, n) {
   card.append(head, text("rm-goal", it ? it.goal : ""), foot(it, bits, acts));
   li.append(node(n), card);
   return li;
+}
+
+// The wait lines under the approved group's note: the oldest goal waiting
+// on the PM (not acknowledged, or acknowledged too long ago), as a request
+// waiting on the PM shows it. Rebuilt only when that time changes.
+var waitBox = null, waitSig = "";
+export function paintWaiting(group, approved) {
+  var since = approved.map(function (i) { return i.pm_waiting && i.pm_waiting.since; }).filter(Boolean).sort()[0] || "";
+  var sig = state.project + "|" + since;
+  if (sig === waitSig && (!waitBox || waitBox.isConnected)) return;
+  waitSig = sig;
+  if (waitBox) { waitBox.remove(); waitBox = null; }
+  if (!since) return;
+  var r = { project: state.project, pm_heard: "waiting", pm_waiting: { since: since }, pm_checked: null, pm_session: null };
+  function show() {
+    if (waitSig !== sig) return;
+    if (waitBox) waitBox.remove();
+    waitBox = waitLines(r);
+    if (!waitBox) return;
+    waitBox.classList.add("rm-wait");
+    var note = group.querySelector(".rm-group-note");
+    if (note) note.after(waitBox); else group.append(waitBox);
+  }
+  show();
+  api("GET", "/api/projects/" + enc(state.project) + "/pm-check").then(function (c) {
+    r.pm_checked = c.pm_checked;
+    r.pm_session = c.pm_session;
+    show();
+  }, function () { /* the lines still say how long it has waited */ });
 }

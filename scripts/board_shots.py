@@ -4,6 +4,7 @@
 Usage:
     scripts/board_shots.py --out DIR [--tasks N | --db PATH]
                            [--path /squads ...] [--project NAME]
+                           [--roadmap]
     scripts/board_shots.py --out DIR --themes all|ID,ID [--pages P,P]
                            [--no-sheets] [--sheet-format png|jpeg]
     scripts/board_shots.py --out DIR --sheets-only [--sheet-format ...]
@@ -21,6 +22,8 @@ For each path (``/`` plus any ``--path``) it writes four PNGs to ``--out``:
 
 so desktop shots are 1440x900 pixels and phone shots 780x1688 pixels. Shots
 for another path get a prefix from it (``/squads`` -> ``squads-desk-light.png``).
+``--roadmap`` gives the demo project a roadmap (:func:`seed_roadmap`), for
+``--path /roadmap``.
 
 Chrome is looked up at ``$CHROME`` (if set, only there), then the standard
 macOS location, then ``google-chrome``/``chromium`` on PATH; when it is not
@@ -519,6 +522,59 @@ def seed(conn, n_tasks=40, project=DEMO_PROJECT):
     return project
 
 
+def seed_roadmap(conn, project=DEMO_PROJECT):
+    """A roadmap mid-way for the demo project (``--roadmap``; the README's
+    Roadmap screenshot): a vision, a dialogue with one answered round of
+    questions, and goals in every state: one planned as a sprint of its
+    own with three tasks, one approved and acknowledged by the PM, two proposed
+    (one of them a suggestion) and one removed."""
+    from pmtool import roadmap as rm
+    rm.set_vision(conn, project, "In the next three months: the board works "
+                  "offline, it is comfortable on a phone, and a small team "
+                  "can share it.", by=rm.YOU)
+    rm.say(conn, project, "Phones matter most: I check the board on the "
+           "train.", by=rm.YOU)
+    rm.ask(conn, project, {"questions": [{
+        "header": "Offline", "question": "Offline for reading only, or for "
+        "edits too?", "options": [{"label": "Reading first"},
+                                  {"label": "Edits too"}]}]})
+    rm.answer(conn, project, {"answers": [{"selected": ["Reading first"]}]})
+    phone = rm.add_item(conn, project, "Phone layout polish",
+                        goal="Every view is comfortable at 390 px.",
+                        rationale="From your vision: you check the board on "
+                        "the train.", by=rm.OWNER)
+    read = rm.add_item(conn, project, "Offline reading",
+                       goal="The board opens and reads without the server.",
+                       rationale="From your vision: reading first, as you "
+                       "answered.", by=rm.OWNER)
+    rm.add_item(conn, project, "Edits made offline",
+                goal="Edits wait and merge when the server is back.",
+                rationale="Suggestion: the next step after reading offline.",
+                by=rm.OWNER)
+    rm.add_item(conn, project, "Shared boards for small teams",
+                goal="Two or three people work on one board.",
+                rationale="From your vision: a small team can share it.",
+                by=rm.OWNER)
+    native = rm.add_item(conn, project, "A native phone app",
+                         rationale="Suggestion: an app store presence.",
+                         by=rm.OWNER)
+    rm.say(conn, project, "I proposed four goals in order, phones first, and "
+           "one suggestion of mine. I left out a server rewrite: nothing in "
+           "your vision needs it.", by=rm.OWNER)
+    rm.remove_item(conn, project, native["id"])
+    rm.approve(conn, project, [phone["id"], read["id"]])
+    db.add_sprint(conn, project, "Phones", goal="Phone layout polish")
+    for slug, title in (("phone-grid", "Board grid at 390 px"),
+                        ("phone-sheet", "Task sheet as a full-screen page"),
+                        ("phone-header", "Header menu for small screens")):
+        db.add_task(conn, project, slug, title, sprint="Phones",
+                    source=rm.SOURCE + str(phone["id"]))
+    rm.mark_planned(conn, project, phone["id"], "Phones", by=rm.PM)
+    rm.ack(conn, project, [read["id"]], note="Planning this as a sprint "
+           "after Phones.", by=rm.PM)
+    return project
+
+
 def copy_db(src, dest_dir):
     """Copy the DB at ``src`` (and its WAL, if any) into ``dest_dir`` without
     opening it, and return the copy's path."""
@@ -879,6 +935,9 @@ def parse_args(argv=None):
     ap.add_argument("--path", action="append", default=[], metavar="PATH",
                     help="also shoot this page, e.g. /squads (repeatable)")
     ap.add_argument("--project", help="project to show")
+    ap.add_argument("--roadmap", action="store_true",
+                    help="give the demo project a roadmap (for --path "
+                         "/roadmap; not with --db)")
     ap.add_argument("--themes", metavar="all|ID,ID",
                     help="shoot these themes (one folder each) and compose contact sheets")
     ap.add_argument("--pages", default=",".join(THEME_PAGES), metavar="P,P",
@@ -897,6 +956,8 @@ def parse_args(argv=None):
         ap.error("--path is for the plain shots, not --themes")
     if args.tasks < 1:
         ap.error("--tasks must be at least 1")
+    if args.roadmap and args.db:
+        ap.error("--roadmap seeds the demo DB: not with --db")
     for p in args.path:
         if not p.startswith("/"):
             ap.error("--path must start with '/': %r" % p)
@@ -928,6 +989,12 @@ def run(args):
         # DB through db.db_path().
         os.environ["PM_DB"] = str(pathlib.Path(tmp) / "unused.db")
         db_file = prepare_db(tmp, args.db, args.tasks)
+        if args.roadmap:
+            conn = db.connect(db_file)
+            try:
+                seed_roadmap(conn)
+            finally:
+                conn.close()
         if args.project:
             conn = db.connect(db_file)
             try:
