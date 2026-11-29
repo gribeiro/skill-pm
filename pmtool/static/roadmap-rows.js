@@ -2,15 +2,17 @@
 // planned group, built from the board's own sprints (state.sprints, in
 // their order: the active one, then the planned ones) with the roadmap goal
 // each came from, and the small parts every row shares. A planned row is
-// read only; "Open sprint" shows it on the board (request-goal.js). Its
-// task count is the item's `tasks` when the API gives it (roadmap-handoff:
-// a list or a number), else the board's tasks in that sprint. The
-// "Waiting for the PM to plan" group says, with the request wait lines
-// (request-wait.js), how long the oldest goal has waited for the PM and
-// when the PM last checked (pm_waiting.since; docs/roadmap.md, section 14).
+// read only and settled: its sprint, its tasks and "Open on the board"
+// (request-goal.js's button). Its task count is the item's `tasks` when the
+// API gives it (roadmap-handoff: a list or a number), else the board's
+// tasks in that sprint. In the "Waiting for the PM to plan" group each goal
+// says whether the PM has seen it (pmLine: pm_ack, pm_waiting), and the
+// group says, with the request wait lines (request-wait.js, in the goals'
+// wording), how long the oldest unseen goal has waited, when the PM last
+// checked and whether a PM session runs (docs/roadmap.md, section 14).
 import { api, el, enc, state } from "/core.js";
 import { sprintButton } from "/request-goal.js";
-import { waitLines } from "/request-wait.js";
+import { since, waitLines } from "/request-wait.js";
 import { sprintLabel } from "/sprint-label.js";
 import { who } from "/roadmap-data.js";
 
@@ -39,16 +41,52 @@ export function whyLine(t) {
   return p;
 }
 
-// The last line of a card: who proposed it (and edited it), extra bits
-// first, then the card's buttons.
-export function foot(it, extra, acts) {
-  var bits = (extra || []).slice(), f = el("div", "rm-foot");
-  if (it) {
+// The last line of a card: facts side by side (a .meta-line), who proposed
+// it (and edited it) unless `settled`, then the card's buttons.
+export function foot(it, extra, acts, settled) {
+  var bits = (extra || []).slice(), f = el("div", "rm-foot"), line = el("p", "rm-meta meta-line");
+  if (it && !settled) {
     bits.push("Proposed by " + who(it.proposed_by, true));
     if (it.edited_by && it.edited_by !== it.proposed_by) bits.push("edited by " + who(it.edited_by, true));
   }
-  f.append(el("p", "rm-meta", bits.join(" · ")), acts);
+  bits.forEach(function (b) { line.append(el("span", null, b)); });
+  f.append(line, acts);
   return f;
+}
+
+// Has the PM seen this approved goal? "Seen by the PM: <its note>" (it ran
+// pm roadmap ack, or planned it), "Seen by the PM, not planned yet" (the
+// acknowledgement went stale: it is woken again), or "Not seen by the PM
+// yet"; then when. The times tick with the wait lines (every 30 s).
+export function pmLine(it) {
+  if (it.state !== "approved") return "";
+  var ack = it.pm_ack, p = el("p", "rm-pm"), mark = el("span", "rm-pm-mark"), words, at, lead;
+  mark.setAttribute("aria-hidden", "true");
+  if (ack && !it.pm_waiting) { p.dataset.seen = "yes"; words = "Seen by the PM"; at = ack.at; lead = ""; }
+  else if (ack) { p.dataset.seen = "again"; words = "Seen by the PM, not planned yet"; at = ack.at; lead = "seen "; }
+  else { p.dataset.seen = "no"; words = "Not seen by the PM yet"; at = it.approved_at; lead = "approved "; }
+  var when = el("span", "rm-pm-when");
+  when.dataset.at = at || "";
+  when.dataset.lead = lead;
+  var text = el("span", "rm-pm-text", words + (ack && ack.note ? ": " + ack.note : ""));
+  var body = el("span", "rm-pm-body");
+  body.append(text, " ", when);
+  p.append(mark, body);
+  stamp(when);
+  if (!ticker) ticker = setInterval(tick, 30000);
+  return p;
+}
+
+var ticker = null;
+function stamp(n) {
+  var t = n.dataset.at ? since(n.dataset.at, Date.now()) : "";
+  var s = t ? n.dataset.lead + t : "";
+  if (n.textContent !== s) n.textContent = s;
+}
+function tick() {
+  var all = document.querySelectorAll(".rm-pm-when");
+  if (!all.length) { clearInterval(ticker); ticker = null; return; }
+  all.forEach(stamp);
 }
 
 export function taskCount(it, sprint) {
@@ -83,28 +121,35 @@ export function plannedRow(e, n) {
   var li = el("li", "rm-item is-planned"), card = el("div", "rm-card"), it = e.item, s = e.sprint;
   li.dataset.key = e.key;
   var head = el("div", "rm-card-head"), now = s.status === "active";
-  head.append(el("span", "rm-title", it ? it.title : s.goal || sprintLabel(s.name)),
-              tone(el("span", "badge rm-state", now ? "Now" : "Planned"), now ? "accent" : "neutral"));
+  head.append(el("span", "rm-title", it ? it.title : s.goal || sprintLabel(s.name)));
+  // The group says "Planned"; only the sprint under way gets a word.
+  if (now) head.append(tone(el("span", "badge rm-state", "Now"), "accent"));
   var tasks = taskCount(it, s), bits = [sprintLabel(s.name)], acts = el("div", "rm-acts");
   if (tasks !== null) bits.push(plural(tasks, "task"));
-  acts.append(sprintButton(state.project, s.name));
-  card.append(head, text("rm-goal", it ? it.goal : ""), foot(it, bits, acts));
+  var open = sprintButton(state.project, s.name);
+  open.textContent = "Open on the board";
+  open.setAttribute("aria-label", "Open " + sprintLabel(s.name, true) + " on the board");
+  acts.append(open);
+  card.append(head, text("rm-goal", it ? it.goal : ""), foot(it, bits, acts, true));
   li.append(node(n), card);
   return li;
 }
 
-// The wait lines under the approved group's note: the oldest goal waiting
-// on the PM (not acknowledged, or acknowledged too long ago), as a request
-// waiting on the PM shows it. Rebuilt only when that time changes.
+// The wait lines under the approved group's note: the goals waiting on the
+// PM (not acknowledged, or acknowledged too long ago), as a request waiting
+// on the PM shows it, from the oldest. Rebuilt only when that time or the
+// count changes. While no PM session runs (the alert), the unseen goals'
+// marks take the alert's colour (css/800-roadmap.css, :has()).
 var waitBox = null, waitSig = "";
 export function paintWaiting(group, approved) {
-  var since = approved.map(function (i) { return i.pm_waiting && i.pm_waiting.since; }).filter(Boolean).sort()[0] || "";
-  var sig = state.project + "|" + since;
+  var times = approved.map(function (i) { return i.pm_waiting && i.pm_waiting.since; }).filter(Boolean).sort();
+  var first = times[0] || "", sig = state.project + "|" + first + "|" + times.length;
   if (sig === waitSig && (!waitBox || waitBox.isConnected)) return;
   waitSig = sig;
   if (waitBox) { waitBox.remove(); waitBox = null; }
-  if (!since) return;
-  var r = { project: state.project, pm_heard: "waiting", pm_waiting: { since: since }, pm_checked: null, pm_session: null };
+  if (!first) return;
+  var r = { project: state.project, pm_heard: "waiting", pm_waiting: { since: first }, pm_checked: null, pm_session: null,
+            goals: times.length };
   function show() {
     if (waitSig !== sig) return;
     if (waitBox) waitBox.remove();

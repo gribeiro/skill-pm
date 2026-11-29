@@ -359,7 +359,10 @@ class TestReviewInChrome(RoadmapChrome):
         self.click(self.row_sel(one, ".rm-approve"))
         b.wait("document.activeElement.classList.contains('rm-unapprove')")
         self.assertEqual(self.item(one)["state"], "approved")
-        self.assertIn("Waiting for the PM to plan", b.js(self.row(one) + ".innerText"))
+        # In the "Waiting for the PM to plan" group (no badge on the card),
+        # saying whether the PM has seen it.
+        self.assertEqual(b.js(self.row(one) + ".closest('.rm-group').dataset.group"), "approved")
+        self.assertIn("Not seen by the PM yet", b.js(self.row(one) + ".innerText"))
         n = len(self.order())
         self.assertEqual(b.js("document.getElementById('rm-approve-all').textContent"), "Approve all %d" % n)
         self.click("#rm-approve-all")

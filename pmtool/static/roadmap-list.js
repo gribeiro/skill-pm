@@ -2,7 +2,7 @@
 // ordered sequence of future sprints in three groups:
 //   - Planned: the active and planned sprints (the board's sprints, in
 //     their order), each with the roadmap goal it came from, if any, and
-//     its tasks; read only here, "Open sprint" shows it on the board;
+//     its tasks; read only here, "Open on the board" shows it there;
 //   - Waiting for the PM to plan: the goals you approved;
 //   - Proposed: the goals to review: Edit (in place), Remove (Undo puts it
 //     back in its place), Approve, Approve all, and reorder by dragging the
@@ -19,11 +19,11 @@ import { sprintLabel } from "/sprint-label.js";
 import { current, findItem, items, who, write } from "/roadmap-data.js";
 import { changes, goalForm } from "/roadmap-forms.js";
 import { moveKey, placeBetween, startDrag, stepTo } from "/roadmap-order.js";
-import { btn, foot, node, paintWaiting, plannedEntries, plannedRow, plural, taskCount, text, tone, whyLine } from "/roadmap-rows.js";
+import { btn, foot, node, paintWaiting, plannedEntries, plannedRow, plural, pmLine, taskCount, text, whyLine } from "/roadmap-rows.js";
 
 var GROUPS = [
   ["planned", "Planned", "Sprints the PM has planned, in order. Open one to see its tasks on the board."],
-  ["approved", "Waiting for the PM to plan", "You approved these. The PM turns each one into a sprint with tasks."],
+  ["approved", "Waiting for the PM to plan", "You approved these. The PM marks each one seen, then plans it as a sprint with tasks."],
   ["proposed", "Proposed", "Review these: edit, reorder, remove or approve. Nothing is planned until you approve it."]
 ];
 var sec, lists = {}, heads = {}, approveAll, addBtn, addForm, doneBox, removedBox;
@@ -32,7 +32,8 @@ var rows = {}, editors = {}, want = null, host = null;
 function build() {
   sec = el("section", "rm-seq");
   sec.setAttribute("aria-labelledby", "rm-seq-h");
-  var h = el("h3", "rm-sec-title", "Future sprints");
+  // A heading for screen readers: the groups' own titles say it on screen.
+  var h = el("h3", "rm-sr", "Future sprints");
   h.id = "rm-seq-h";
   sec.append(h);
   GROUPS.forEach(function (g) {
@@ -90,11 +91,10 @@ function goalRow(it, n) {
   grip.addEventListener("pointerdown", function (e) { startDrag(e, li, dropped); });
   var head = el("div", "rm-card-head");
   head.append(grip, el("span", "rm-title", it.title));
-  if (it.state === "approved") head.append(tone(el("span", "badge rm-state", "Waiting for the PM to plan"), "progress"));
   var acts = el("div", "rm-acts");
-  // The PM's acknowledgement (pm roadmap ack): it has seen the goal.
-  var ack = it.state === "approved" && it.pm_ack && !it.pm_waiting ? "The PM has seen it" + (it.pm_ack.note ? ": " + it.pm_ack.note : ".") : "";
-  card.append(head, text("rm-goal", it.goal), it.rationale ? whyLine(it.rationale) : "", text("muted small rm-ack", ack), foot(it, null, acts));
+  // Approved: has the PM seen it (pm roadmap ack)? The group's title says
+  // it waits for the PM, so the card has no badge.
+  card.append(head, text("rm-goal", it.goal), it.rationale ? whyLine(it.rationale) : "", pmLine(it), foot(it, null, acts));
   acts.append(btn("quiet rm-edit", "Edit", "Edit “" + it.title + "”", function () { openEditor(it.id); }),
               btn("quiet rm-remove", "Remove", "Remove “" + it.title + "”", function () { removeGoal(it.id); }),
               it.state === "proposed"
