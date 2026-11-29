@@ -465,7 +465,9 @@ def print_plan(repo, r, args, bumps, section, regen):
     print(section)
     if regen:
         print("README_AGENTS.md: regenerated (scripts/reference.py --write)")
-    print("commit: %s" % commit_message(r, args).strip().replace("\n", "\n  "))
+    print("commit:")
+    for ln in commit_message(r, args).strip().split("\n"):
+        print("  " + ln if ln else "")
     print("tag: %s (annotated; its message is the section above)" % r["tag"])
     print("commands:")
     print("  git add -A")

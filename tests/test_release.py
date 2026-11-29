@@ -301,6 +301,30 @@ class ReleaseTest(RepoCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.out("tag", "-l", cwd=self.bare), "v0.3.0")
 
+    def test_failed_commit_undoes_the_writes(self):
+        hook = os.path.join(self.repo, ".git", "hooks", "pre-commit")
+        with open(hook, "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        before = self.snapshot()
+        res = self.release("0.3.0")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("release: git commit", res.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_changelog_collect_version_cli(self):
+        script = os.path.join(ROOT, "scripts", "changelog.py")
+        res = sh(self.repo, sys.executable, script, "collect", "--version",
+                 "0.3.0", "--date", "2026-11-30", "--changes",
+                 os.path.join(self.repo, "changes"), "--changelog",
+                 os.path.join(self.repo, "CHANGELOG.md"), env=self.env)
+        self.assertIn("collected", res.stdout)
+        log = self.read("CHANGELOG.md")
+        self.assertIn("## [0.3.0] - 2026-11-30\n\n3 changes", log)
+        self.assertLess(log.index("### Added"), log.index("### Fixed"))
+        self.assertEqual(os.listdir(os.path.join(self.repo, "changes")),
+                         ["README.md"])
+
     def test_github_url(self):
         for url in ("https://github.com/o/r.git", "git@github.com:o/r.git",
                     "ssh://git@github.com/o/r", "https://github.com/o/r"):
