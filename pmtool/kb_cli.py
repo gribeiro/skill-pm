@@ -167,8 +167,8 @@ def _attempt_text(slug, a):
         s += ": %s, %s" % (o["status"], kb.basis_label(o))
         if a["awaiting"]:
             s += ("\nnote: an outcome recorded with its attempt is a claim "
-                  "until someone else observes it (pm kb confirm %s %d)"
-                  % (slug, a["seq"]))
+                  "until someone else observes it (pm kb confirm %s %d)%s"
+                  % (slug, a["seq"], _observer_note(o)))
     else:
         s += "; record what happened with `pm kb outcome %s %d STATUS " \
              "--observed ...`" % (slug, a["seq"])
@@ -203,7 +203,8 @@ def cmd_attempt(ctx, args):
                        rationale=texts["rationale"] or "",
                        predicted=texts["predicted"] or "", files=args.file,
                        outcome=args.outcome, observed=texts["observed"] or "",
-                       writer=writer, prov=_prov(ctx, args, writer))
+                       writer=writer, prov=_prov(ctx, args, writer),
+                       expected_observer=args.observer)
     text_mask.cli_warn(writer, *texts.values())
     return dict(a, entry=db._clean_slug(args.entry)), \
         _attempt_text(db._clean_slug(args.entry), a)
@@ -217,7 +218,8 @@ def cmd_outcome(ctx, args):
     a = kb.record_outcome(ctx.conn, ctx.project, args.entry, args.attempt,
                           args.status, observed=observed or "",
                           correct=args.correct, writer=writer,
-                          prov=_prov(ctx, args, writer))
+                          prov=_prov(ctx, args, writer),
+                          expected_observer=args.observer)
     text_mask.cli_warn(writer, observed)
     slug = db._clean_slug(args.entry)
     return dict(a, entry=slug), _outcome_text(slug, a)
@@ -234,8 +236,16 @@ def _outcome_text(slug, a):
     if a["awaiting"]:
         text += ("\nnote: this is a claim until someone else observes it: "
                  "QA, the user or a later run confirms or refutes it with "
-                 "`pm kb confirm %s %d --observed ...`" % (slug, a["seq"]))
+                 "`pm kb confirm %s %d --observed ...`%s"
+                 % (slug, a["seq"], _observer_note(o)))
     return text
+
+
+def _observer_note(o):
+    if o.get(kb.EXPECT_KEY):
+        return "; to be observed by: %s" % o[kb.EXPECT_KEY]
+    return ("; no observer named (--observer \"QA: <task>\" or \"real use: "
+            "<when>\" says who will see it)")
 
 
 def cmd_confirm(ctx, args):
@@ -263,6 +273,8 @@ def _claimed_rows(rows):
                                        else ""))
         bits.append("merged %s" % r["merge_sha"][:12] if r["merge_sha"]
                     else "not merged")
+        bits.append("to be observed by: %s" % r[kb.EXPECT_KEY]
+                    if r[kb.EXPECT_KEY] else "NO OBSERVER NAMED")
         lines.append("  ".join(bits))
     return lines
 
@@ -274,10 +286,17 @@ def cmd_claimed(ctx, args):
     if not rows:
         return data, "no claimed outcomes waiting to be observed%s" % (
             " for task %s" % args.task if args.task else "")
-    return data, "\n".join(
-        ["%d claimed outcome%s not yet observed, oldest first (confirm or "
-         "refute: pm kb confirm ENTRY N --observed ... [--status failed]):"
-         % (len(rows), "" if len(rows) == 1 else "s")] + _claimed_rows(rows))
+    nobody = sum(1 for r in rows if not r[kb.EXPECT_KEY])
+    head = ["%d claimed outcome%s not yet observed, oldest first (confirm or "
+            "refute: pm kb confirm ENTRY N --observed ... [--status failed]):"
+            % (len(rows), "" if len(rows) == 1 else "s")]
+    if nobody:
+        head.append("%d name%s no observer: nothing is set to check %s, so "
+                    "%s until the next surprise." % (
+                        nobody, "s" if nobody == 1 else "", "it" if nobody == 1
+                        else "them", "it stays a claim" if nobody == 1
+                        else "they stay claims"))
+    return data, "\n".join(head + _claimed_rows(rows))
 
 
 def cmd_list(ctx, args):
@@ -495,6 +514,14 @@ def _prov_opts(p, author=True):
                         "as HEAD resolved in the repo)")
 
 
+def _observer_opt(p):
+    p.add_argument("--observer", metavar="TEXT",
+                   help="who will observe this claim, and where: \"QA: "
+                        "qa-sprint-20\", \"real use: the first real pm home "
+                        "migrate --rollback\" (shown with the claim; a claim "
+                        "naming nobody stands out in pm kb list --claimed)")
+
+
 def _observed_by_opt(p):
     p.add_argument("--observed-by", metavar="TASK[#RUN]",
                    help="the task (and run) whose work observed it, such "
@@ -539,6 +566,7 @@ def register(subparsers):
                    help="record the outcome now too")
     t.add_argument("--observed", metavar="TEXT",
                    help="what happened (with --outcome)")
+    _observer_opt(t)
     _prov_opts(t)
 
     o = cli.add_command(sub, "outcome", cmd_outcome,
@@ -553,6 +581,7 @@ def register(subparsers):
     o.add_argument("--correct", action="store_true",
                    help="correct the recorded outcome (both are kept)")
     _observed_by_opt(o)
+    _observer_opt(o)
     _prov_opts(o)
 
     cf = cli.add_command(sub, "confirm", cmd_confirm,

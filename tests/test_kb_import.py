@@ -184,7 +184,8 @@ class TestImport(ImportCase):
         md = kb.entry_markdown(e)
         self.assertIn("worker (imported, task old-task, commit 48173d58a3ad),"
                       " 2026-11-20", md)
-        self.assertIn("worked (the file says it was claimed)", md)
+        self.assertIn("worked (the file says it was claimed; no observer "
+                      "named)", md)
         self.assertIn("failed (the file says it was observed by qa)", md)
         self.assertEqual(e["history"][0]["provenance"]["host"], "import")
         # Who ran it, the file and the key are in the events.
@@ -490,7 +491,7 @@ class TestEndToEnd(WorkerCase):
                       "lock with a 5 s timeout", b["text"])
         self.assertIn("- **Predicted:** test_merge_lock passes 20 of 20",
                       b["text"])
-        self.assertIn("- **Outcome:** worked (claimed). pm review: "
+        self.assertIn("- **Outcome:** worked (claimed; no observer named). pm review: "
                       "test_merge_lock 20 of 20", b["text"])
         self.assertRegex(b["text"], r"pm \([a-z-]+, task t1 run 1\), "
                          r"\S+\)")

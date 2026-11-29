@@ -123,6 +123,15 @@ function outcomeBox(o, a, i, ctx, transcripts) {
   box.append(head);
   box.append(o.observed && o.observed.trim() ? textBlock(o.observed, ctx.project)
     : el("p", "kb-none-text", "No evidence written."));
+  // Who a claim says will observe it (its author's text, shown as text), or
+  // that the claim waiting now names nobody.
+  if (o.basis !== "observed" && (o.expected_observer || (a.awaiting && i === a.outcomes.length - 1))) {
+    var ob = el("p", "kb-expect");
+    ob.dataset.named = o.expected_observer ? "true" : "false";
+    if (o.expected_observer) ob.append(el("span", "kb-label", "To be observed by "), o.expected_observer);
+    else ob.append("No observer named: nothing is set to check this claim.");
+    box.append(ob);
+  }
   var line = el("p", "kb-prov");
   line.append(cap(who(o.provenance)));
   // The attempt's line already names the task, model and commit when they are the same.

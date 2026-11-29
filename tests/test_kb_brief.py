@@ -216,7 +216,7 @@ class TestFraming(BriefCase):
         self.assertIn("2026", md)
         # The worker's own outcome, with its attempt: a claim, and a
         # claimed "worked" never reads as a plain one.
-        self.assertRegex(md, r"\*\*Outcome:\*\* worked \(claimed\)\. "
+        self.assertRegex(md, r"\*\*Outcome:\*\* worked \(claimed; no observer named\)\. "
                              r"test_merge_lock 20/20 \(worker ")
         self.assertIn("### 1. worked (claimed, not yet observed): retry", md)
         self.assertIn("1 attempt: 1 worked (claimed).", md)
@@ -230,7 +230,7 @@ class TestFraming(BriefCase):
         self.assertIn("### 1. worked (confirmed, claimed, not yet observed): "
                       "retry", md)
         self.assertRegex(md, r"\*\*Confirmed outcome:\*\* worked "
-                             r"\(claimed\)\. pm review: 20/20 \(pm ")
+                             r"\(claimed; no observer named\)\. pm review: 20/20 \(pm ")
         # QA's test: an observation, the claims kept above it.
         self.pj("kb", "outcome", "lock", "1", "failed", "--correct",
                 "--author", "qa", "--observed", "flaked in QA")
@@ -238,6 +238,7 @@ class TestFraming(BriefCase):
         self.assertIn("**Corrected outcome:** failed (observed by qa)", md)
         self.assertIn("### 1. failed (corrected, observed by qa): retry", md)
         self.assertEqual(md.count("(claimed)."), 2)
+        self.assertNotIn("no observer named", md)  # nothing waits now
 
     def test_instructions_name_the_task_and_run(self):
         self.pj("kb", "add", "lock", "Merge lock", "--link", "merge-retry")

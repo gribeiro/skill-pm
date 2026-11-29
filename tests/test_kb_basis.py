@@ -564,5 +564,70 @@ class BoardConfirm(BoardPluginTestCase):
         self.assertEqual(rows[0]["counts"]["claimed"], 0)
 
 
+class ExpectedObserver(KBTestCase):
+    """--observer: who a claim says will observe it, shown with the claim;
+    a claim naming nobody stands out in pm kb list --claimed and QA's
+    sprint brief. No enforcement."""
+
+    def setUp(self):
+        super().setUp()
+        db.add_task(self.conn, "demo", "fix-a", "A")
+        self.pm("kb", "add", "lock", "Merge lock")
+        with clean_env(PM_AGENT="1", PM_WORKER_TASK="fix-a"):
+            self.pm("kb", "attempt", "lock", "--change", "a", "--outcome",
+                    "worked", "--author", "worker", "--observer",
+                    "QA: qa-sprint-20")
+            self.pm("kb", "attempt", "lock", "--change", "b", "--outcome",
+                    "worked", "--author", "worker")
+            self.pm("kb", "attempt", "lock", "--change", "c")
+            self.pm("kb", "outcome", "lock", "3", "mixed", "--observer",
+                    "real use: the first real pm home migrate --rollback")
+
+    def test_shown_with_the_claim_and_missing_ones_stand_out(self):
+        e = kb.get_entry(self.conn, "demo", "lock")
+        self.assertEqual([a["outcome"]["expected_observer"]
+                          for a in e["attempts"]],
+                         ["QA: qa-sprint-20", None, "real use: the first real "
+                          "pm home migrate --rollback"])
+        md = self.pm("kb", "show", "lock")
+        self.assertIn("worked (claimed; to be observed by: QA: qa-sprint-20)",
+                      md)
+        self.assertIn("worked (claimed; no observer named)", md)
+        rows = self.pj("kb", "list", "--claimed")["claimed"]
+        self.assertEqual([r["expected_observer"] is None for r in rows],
+                         [False, True, False])
+        out = self.pm("kb", "list", "--claimed")
+        self.assertIn("1 names no observer", out)
+        self.assertIn("lock #2  worked  claimed by worker", out)
+        self.assertEqual(out.count("NO OBSERVER NAMED"), 1)
+        sec = kb_brief.claims_section(self.conn, "demo", ["fix-a"])
+        self.assertIn("1 of them names no observer", sec)
+        self.assertEqual(sec.count("NO OBSERVER NAMED"), 1)
+        # The observer's text is the author's: it stays in the entry.
+        self.assertNotIn("qa-sprint-20", sec)
+        self.assertIn("observer named (`pm kb show lock`)", sec)
+        # It stays with the claim after an observation, which names none.
+        with clean_env(CLAUDECODE="1"):
+            self.pm("kb", "confirm", "lock", "1", "--observed", "ok",
+                    "--author", "qa")
+        md = self.pm("kb", "show", "lock")
+        self.assertIn("worked (claimed; to be observed by: QA: qa-sprint-20)",
+                      md)
+        self.assertEqual(len(self.pj("kb", "list", "--claimed")["claimed"]),
+                         2)
+
+    def test_checked_masked_and_carried_by_export(self):
+        err = self.pm_err("kb", "attempt", "lock", "--change", "d",
+                          "--observer", "QA")
+        self.assertIn("--observer goes with --outcome", err)
+        err = self.pm_err("kb", "outcome", "lock", "2", "worked", "--correct",
+                          "--observer", "x" * 201)
+        self.assertIn("observer", err)
+        doc = self.pj("kb", "export", "--format", "import")["document"]
+        outs = [a["outcomes"][0] for a in doc["entries"][0]["attempts"]]
+        self.assertEqual(outs[0]["expected_observer"], "QA: qa-sprint-20")
+        self.assertNotIn("expected_observer", outs[1])
+
+
 if __name__ == "__main__":
     unittest.main()

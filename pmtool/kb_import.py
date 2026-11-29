@@ -65,7 +65,7 @@ _CLAIM = {"author", "task", "run", "model", "commit", "date"}
 _ATTEMPT = {"key", "change", "rationale", "predicted", "files",
             "outcome", "outcomes"} | _CLAIM
 _OUTCOME = {"status", "observed", "checked_by", "author", "basis", "task",
-            "run", "model", "commit", "date"}
+            "run", "model", "commit", "date", "expected_observer"}
 
 
 class ImportError_(ValueError):
@@ -223,7 +223,8 @@ def _parse_outcome(wo, o):
     return {"status": o["status"],
             "observed": _text(wo, "observed", _str(wo, o, "observed"),
                               kb.MAX_TEXT),
-            "claim": _claim(wo, o, key), "basis": basis or None}
+            "claim": _claim(wo, o, key), "basis": basis or None,
+            "expected_observer": _str(wo, o, "expected_observer") or None}
 
 
 def parse(doc):
@@ -581,6 +582,7 @@ def _outcome(conn, project, slug, seq, key, o, base, correct=False):
     c = o["claim"]
     kb.record_outcome(conn, project, slug, seq, o["status"],
                       observed=o["observed"], correct=correct,
+                      expected_observer=o.get("expected_observer"),
                       writer=text_mask.AGENT,
                       prov=_prov(conn, project, c,
                                  c.get("author") or "agent"),
@@ -729,6 +731,8 @@ def export(conn, project, slugs=None):
                 x["outcomes"] = [dict(
                     {"status": o["status"], "observed": o["observed"],
                      "basis": o["basis"]},
+                    **({"expected_observer": o[kb.EXPECT_KEY]}
+                       if o.get(kb.EXPECT_KEY) else {}),
                     **_claim_out(o["provenance"], o["created"]))
                     for o in a["outcomes"]]
             atts.append(x)

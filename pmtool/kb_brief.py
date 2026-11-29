@@ -711,12 +711,23 @@ def claims_section(conn, project, tasks, author="qa"):
            "hold; the claim is kept). Add a row for each in the report."
            % (len(rows), "" if len(rows) == 1 else "s",
               "is" if len(rows) == 1 else "are", author), ""]
+    # Who a claim says will observe it is an agent's text: it stays in the
+    # entry (inside the brief's fence); here only whether one is named.
+    nobody = sum(1 for r in rows if not r.get(kb.EXPECT_KEY))
+    if nobody:
+        out += ["%d of them name%s no observer: no test is set to re-run "
+                "%s, so test %s first or say in the report that you can't."
+                % (nobody, "s" if nobody == 1 else "",
+                   "it" if nobody == 1 else "them",
+                   "it" if nobody == 1 else "those"), ""]
     for r in rows[:_CLAIMS_SHOWN]:
         task = r["attempt_task"] or r["task"]
-        out.append("- `%s` attempt %d: %s, claimed by %s on %s%s%s" % (
+        out.append("- `%s` attempt %d: %s, claimed by %s on %s%s%s; %s" % (
             r["entry"], r["attempt"], r["status"], r["author"],
             r["created"][:10], " for task %s" % task if task else "",
-            " (merged %s)" % r["merge_sha"][:12] if r["merge_sha"] else ""))
+            " (merged %s)" % r["merge_sha"][:12] if r["merge_sha"] else "",
+            "observer named (`pm kb show %s`)" % r["entry"]
+            if r.get(kb.EXPECT_KEY) else "NO OBSERVER NAMED"))
     if len(rows) > _CLAIMS_SHOWN:
         out.append("- and %d more: `pm kb list --claimed`"
                    % (len(rows) - _CLAIMS_SHOWN))

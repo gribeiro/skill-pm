@@ -442,7 +442,11 @@ def _attempts(conn, entry_id):
             a = by_id[o["attempt_id"]]
             a["outcomes"].append(_outcome(o))
             a["outcome"] = a["outcomes"][-1]
+    named = _expected(conn, [entry_id], [o["id"] for a in attempts
+                                         for o in a["outcomes"]])
     for a in attempts:
+        for o in a["outcomes"]:
+            o[EXPECT_KEY] = named.get(o["id"])
         _label(a)
     return attempts
 
@@ -595,8 +599,12 @@ def light_attempts(conn, entry_ids):
                               "provenance": _prov_out(o),
                               "created": o["created"]})
         a["outcome"] = a["outcomes"][-1]
+    named = _expected(conn, ids, [o["id"] for att in out.values()
+                                  for a in att for o in a["outcomes"]])
     for att in out.values():
         for a in att:
+            for o in a["outcomes"]:
+                o[EXPECT_KEY] = named.get(o["id"])
             _label(a)
     return out
 
@@ -604,7 +612,9 @@ def light_attempts(conn, entry_ids):
 def claimed_outcomes(conn, project, tasks=None):
     """Claimed outcomes not yet observed (:func:`awaiting`), oldest claim
     first: ``[{entry, title, attempt, status, author, host, task, run,
-    commit, created, attempt_task, attempt_created, merge_sha}]`` (the
+    commit, created, attempt_task, attempt_created, expected_observer,
+    merge_sha}]`` (``expected_observer``: who the claim says will observe
+    it, or None: no observer named; the
     current outcome's provenance; ``attempt_task`` the attempt's;
     ``merge_sha`` the task's merge, or None). With ``tasks`` only those of
     an attempt or outcome of those tasks."""
@@ -634,6 +644,7 @@ def claimed_outcomes(conn, project, tasks=None):
                         "commit": p["commit"], "created": o["created"],
                         "attempt_task": q["task"],
                         "attempt_created": a["created"],
+                        EXPECT_KEY: o.get(EXPECT_KEY),
                         "merge_sha": merges.get(task) if task else None})
     out.sort(key=lambda x: (x["created"] or "", x["entry"], x["attempt"]))
     return out
@@ -950,13 +961,14 @@ def _created(p, created):
 
 def add_attempt(conn, project, slug, change, rationale="", predicted="",
                 files=(), outcome=None, observed="", writer=None, prov=None,
-                created=None, event=None):
+                created=None, event=None, expected_observer=None):
     """Append an attempt to entry ``slug`` (number ``seq``: 1, 2, ... per
     entry). ``predicted``: what it should do, written before it is
     checked. With ``outcome`` (a status) its outcome is recorded too, as
     :func:`record_outcome` would. ``created`` (imported rows only: the
     date the file claims) and ``event`` (extra event data, e.g. the
-    import's key) are for :mod:`pmtool.kb_import`. Returns the attempt
+    import's key) are for :mod:`pmtool.kb_import`; ``expected_observer``
+    as for :func:`record_outcome`. Returns the attempt
     (``{seq, change, rationale, predicted, files, provenance, created,
     outcome, outcomes}``)."""
     slug = db._clean_slug(slug)
@@ -970,6 +982,10 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
     if outcome is not None:
         check_status(outcome)
         observed = _text(conn, w, "observed", observed)
+    elif expected_observer:
+        raise ValueError("--observer goes with --outcome: it names who will "
+                         "observe that outcome")
+    expect = clean_observer(conn, w, expected_observer)
     ts = _created(p, created)
     now = db.now()
     with conn:
@@ -984,9 +1000,10 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
             + _prov_values(p) + (ts, row["id"]))
         seq = conn.execute("SELECT seq FROM kb_attempts WHERE id = ?",
                            (cur.lastrowid,)).fetchone()[0]
+        oid = None
         if outcome is not None:
-            _insert_outcome(conn, cur.lastrowid, outcome, observed, None, p,
-                            ts)
+            oid = _insert_outcome(conn, cur.lastrowid, outcome, observed,
+                                  None, p, ts)
         _touch(conn, row["id"], now)
         data = dict(event or {}, entry=slug, attempt=seq)
         if outcome is not None:
@@ -994,15 +1011,60 @@ def add_attempt(conn, project, slug, change, rationale="", predicted="",
             me = {"provenance": _prov_out(p), "created": ts}
             data["basis"] = outcome_basis(dict(me, outcomes=[dict(
                 me, status=outcome)]), 0)[0]
+            data["outcome_id"] = oid
+            if expect:
+                data[EXPECT_KEY] = expect
         db._log(conn, project, "kb_attempt", None, _ev(p, data))
     return [a for a in _attempts(conn, row["id"]) if a["seq"] == seq][0]
 
 
 def _insert_outcome(conn, attempt_id, status, observed, corrects, p, ts):
-    conn.execute(
+    return conn.execute(
         "INSERT INTO kb_outcomes (attempt_id, status, observed, corrects,"
         " %s, created) VALUES (?, ?, ?, ?, %s, ?)" % (_PROV_COLS, _PROV_QS),
-        (attempt_id, status, observed, corrects) + _prov_values(p) + (ts,))
+        (attempt_id, status, observed, corrects) + _prov_values(p) + (ts,)
+    ).lastrowid
+
+
+# Who a claim says will observe it ("QA: qa-sprint-20", "real use: the
+# first real pm home migrate --rollback"): free text on the outcome's
+# event (``expected_observer``, with ``outcome_id``), which the store reads
+# back with the outcome. No column, nothing enforced: a claim that names
+# nobody stands out in ``pm kb list --claimed`` and QA's sprint brief.
+EXPECT_KEY = "expected_observer"
+MAX_OBSERVER = 200
+
+
+def clean_observer(conn, writer, text):
+    """``--observer`` text: one line of at most :data:`MAX_OBSERVER`
+    characters, masked for an agent; None when empty."""
+    if text is None or not str(text).strip():
+        return None
+    v = storage.clean_name("observer", str(text).strip(), MAX_OBSERVER)
+    return text_mask.prepare(conn, writer, v)
+
+
+def _expected(conn, entry_ids, outcome_ids):
+    """``{outcome id: expected observer}`` from the outcomes' events (of
+    the entries' projects: one indexed read per project and kind)."""
+    ids = {i for i in outcome_ids if i is not None}
+    if not ids:
+        return {}
+    eids = list(entry_ids)
+    projects = [r[0] for r in conn.execute(
+        "SELECT DISTINCT project FROM kb_entries WHERE id IN (%s)"
+        % ",".join("?" * len(eids)), eids)]
+    out = {}
+    for project in projects:
+        for oid, text in conn.execute(
+                "SELECT json_extract(data, '$.outcome_id'), json_extract("
+                "data, '$.%s') FROM events WHERE project = ? AND kind IN"
+                " ('kb_attempt', 'kb_outcome') AND json_extract(data,"
+                " '$.%s') IS NOT NULL" % (EXPECT_KEY, EXPECT_KEY),
+                (project,)):
+            if oid in ids:
+                out[oid] = text
+    return out
 
 
 def _seq(value):
@@ -1018,7 +1080,8 @@ def _seq(value):
 
 def record_outcome(conn, project, slug, attempt, status, observed="",
                    correct=False, writer=None, prov=None, created=None,
-                   event=None, require_observed=False):
+                   event=None, require_observed=False,
+                   expected_observer=None):
     """Record what attempt number ``attempt`` of entry ``slug`` did:
     ``status`` (worked, failed, mixed, unknown) and ``observed`` (the
     evidence). Once only: a second call is a ValueError unless
@@ -1026,8 +1089,9 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
     (``corrects``) and becomes current; the old one stays. ``created``
     and ``event`` as for :func:`add_attempt`; ``require_observed``
     refuses (before writing) an outcome that would be a claim
-    (:func:`confirm`). The event carries the outcome's ``basis``.
-    Returns the attempt."""
+    (:func:`confirm`). ``expected_observer``: who a claim says will
+    observe it (:data:`EXPECT_KEY`). The event carries the outcome's
+    ``basis``. Returns the attempt."""
     slug = db._clean_slug(slug)
     row = _live(conn, project, slug)
     n = _seq(attempt)
@@ -1038,6 +1102,7 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
     check_status(status)
     p = _prov(conn, project, writer, prov)
     observed = _text(conn, p["writer"], "observed", observed)
+    expect = clean_observer(conn, p["writer"], expected_observer)
     last = conn.execute("SELECT id, status, created FROM kb_outcomes WHERE"
                         " attempt_id = ? ORDER BY id DESC LIMIT 1",
                         (a["id"],)).fetchone()
@@ -1055,11 +1120,14 @@ def record_outcome(conn, project, slug, attempt, status, observed="",
         raise ValueError(_CONFIRM_REFUSED % {"slug": slug, "n": n,
                                              "why": why})
     with conn:
-        _insert_outcome(conn, a["id"], status, observed,
-                        last["id"] if last is not None else None, p, ts)
+        oid = _insert_outcome(conn, a["id"], status, observed,
+                              last["id"] if last is not None else None, p,
+                              ts)
         _touch(conn, row["id"], db.now())
         data = dict(event or {}, entry=slug, attempt=n, status=status,
-                    basis=basis)
+                    basis=basis, outcome_id=oid)
+        if expect:
+            data[EXPECT_KEY] = expect
         if observer:
             data["observer"] = observer
         if last is not None:
@@ -1431,8 +1499,14 @@ def entry_markdown(entry, history=False, brief=False):
         out.append("- **By:** %s, %s" % (_who(a["provenance"]),
                                           a["created"]))
         for i, o in enumerate(a["outcomes"]):
+            words = check_label(o)
+            if o.get("basis") != "observed":
+                if o.get(EXPECT_KEY):
+                    words += "; to be observed by: " + o[EXPECT_KEY]
+                elif i == len(a["outcomes"]) - 1 and a.get("awaiting"):
+                    words += "; no observer named"
             line = "- **%s:** %s (%s)" % (outcome_label(a, i), o["status"],
-                                          check_label(o))
+                                          words)
             if o["observed"]:
                 line += ". " + _quote(o["observed"])
             line += " (%s, %s)" % (_who(o["provenance"]), o["created"])

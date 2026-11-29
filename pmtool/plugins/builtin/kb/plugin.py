@@ -21,7 +21,7 @@ from pmtool import db, kb, runs, text_mask
 ENTRY_FIELDS = ("slug", "title", "kind", "summary", "body", "tags", "tasks")
 EDIT_FIELDS = ("title", "summary", "body", "kind", "tags")
 ATTEMPT_FIELDS = ("change", "rationale", "predicted", "files", "outcome",
-                  "observed", "task", "run", "commit")
+                  "observed", "observer", "task", "run", "commit")
 OUTCOME_FIELDS = ("status", "observed", "correct")
 LINK_FIELDS = ("task",)
 
@@ -181,7 +181,8 @@ def edit(req):
 
 
 # POST /api/x/kb/<project>/<slug>/attempts {change, rationale?, predicted?,
-# files?, outcome?, observed?, task?, run?, commit?}: append an attempt (as
+# files?, outcome?, observed?, observer?, task?, run?, commit?}: append an
+# attempt (observer: who will observe its outcome, a claim; as
 # `pm kb attempt`); 201 and the attempt
 def attempt(req):
     project = _project(req)
@@ -193,6 +194,7 @@ def attempt(req):
                        files=_list(b, "files"),
                        outcome=b.get("outcome") or None,
                        observed=_text(b, "observed") or "",
+                       expected_observer=_text(b, "observer") or None,
                        writer=text_mask.USER, prov=_prov(req, project, b))
     return 201, a
 

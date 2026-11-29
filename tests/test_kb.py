@@ -605,7 +605,8 @@ class TestReadAndExport(KBTestCase):
                           "writer"])
         o = self.pj("kb", "outcome", "merge-lock", "1", "worked")
         self.assertEqual(sorted(o["outcome"]), ["basis", "check",
-                                                "corrects", "created", "id",
+                                                "corrects", "created",
+                                                "expected_observer", "id",
                                                 "label", "observed",
                                                 "observer", "provenance",
                                                 "status"])

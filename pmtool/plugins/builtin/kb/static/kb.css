@@ -139,6 +139,8 @@
 .kb-basis { font-size: var(--text-xs); color: var(--muted); }
 .kb-basis[data-basis="observed"] { font-weight: var(--weight-semibold); color: var(--fg); }
 .kb-attempt[data-awaiting="true"] { border-left-style: dashed; }
+.kb-expect { font-size: var(--text-xs); color: var(--fg); overflow-wrap: anywhere; }
+.kb-expect[data-named="false"] { color: var(--muted); font-style: italic; }
 .kb-claimed[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 .kb-files { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); font-size: var(--text-xs); }
 .kb-files code { background: var(--lane); padding: 0 var(--space-1); border-radius: var(--radius-sm); overflow-wrap: anywhere; }

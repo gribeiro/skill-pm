@@ -241,14 +241,16 @@ export function openAttemptForm(ctx, entry, done) {
       { name: "outcome", label: "Outcome", type: "select",
         options: [["", "Not checked yet"]].concat(STATUSES) },
       { name: "observed", label: "Observed", type: "area", rows: 3,
-        help: "With an outcome: what it actually did, with evidence (the command and its result)." }
+        help: "With an outcome: what it actually did, with evidence (the command and its result)." },
+      { name: "observer", label: "Who will observe it",
+        help: "With an outcome it is your claim until someone else sees it hold: for example, QA: qa-sprint-20." }
     ],
     submit: "Add attempt", fallback: focusTitle,
     save: function (v) {
       var body = { change: v.change, rationale: v.rationale, predicted: v.predicted, files: tags(v.files) };
       if (v.task) body.task = v.task;
       if (v.commit) body.commit = v.commit;
-      if (v.outcome) { body.outcome = v.outcome; body.observed = v.observed; }
+      if (v.outcome) { body.outcome = v.outcome; body.observed = v.observed; if (v.observer) body.observer = v.observer; }
       return ctx.api("POST", ctx.board.enc(entry.slug) + "/attempts", body);
     }
   }, done);
