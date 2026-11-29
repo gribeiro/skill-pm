@@ -545,7 +545,7 @@ class TestHelloPageInChrome(unittest.TestCase):
                 b.wait("(() => { const s = document.querySelector('.plugin-page[data-plugin=\"hello\"]');"
                        " return s && !s.hidden && !!s.offsetParent; })()", 10)
                 self.assertEqual(b.js("document.querySelector('.plugin-page[data-plugin=hello] h2').textContent"), "Hello")
-                self.assertTrue(b.js("document.title").endswith("Hello · ServicePM"))
+                self.assertTrue(b.js("document.title").endswith("Hello · SkillPM"))
                 self.assertTrue(b.js("document.documentElement.classList.contains('view-plugin')"))
                 for sel in ("#board", "#filter-row", "#sprint-strip", ".new-task-fab"):
                     self.assertFalse(b.js("(() => { const n = document.querySelector(%s); return !!(n && n.offsetParent); })()"

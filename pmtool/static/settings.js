@@ -140,7 +140,7 @@ export function renderSettings() {
     var cur = a.dataset.section === s.id ? "page" : "false";
     if (a.getAttribute("aria-current") !== cur) a.setAttribute("aria-current", cur);
   });
-  document.title = s.title + " · Settings · ServicePM";
+  document.title = s.title + " · Settings · SkillPM";
   var box = boxOf(s);
   if (shown !== s.id) {
     SECTIONS.forEach(function (x) { boxOf(x).hidden = x !== s; });

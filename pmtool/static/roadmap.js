@@ -273,7 +273,7 @@ function render() {
   if (on && !wasOn) view.querySelector("#roadmap-title").focus({ preventScroll: true });
   wasOn = on;
   if (!on) { if (timer) { clearTimeout(timer); timer = null; } return; }
-  document.title = "Roadmap · ServicePM";
+  document.title = "Roadmap · SkillPM";
   if (hasProject() && (stale || loadedFor !== state.project)) {
     stale = false;
     loadedFor = state.project;

@@ -440,10 +440,10 @@ class TestThemeInChrome(unittest.TestCase):
         # The default theme is a command too.
         b.js("document.getElementById('cmdk-open').click(), 1")
         b.wait("document.getElementById('cmdk').open")
-        b.js("(() => { const q = document.getElementById('cmdk-q'); q.value = 'servicepm theme';"
+        b.js("(() => { const q = document.getElementById('cmdk-q'); q.value = 'skillpm theme';"
              " q.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()")
         b.wait("[...document.querySelectorAll('#cmdk-list [role=option]')]"
-               ".some(n => n.textContent.indexOf('Theme: ServicePM') >= 0)")
+               ".some(n => n.textContent.indexOf('Theme: SkillPM') >= 0)")
         b.key("Enter")
         b.wait("!document.documentElement.hasAttribute('data-theme-name')")
 
