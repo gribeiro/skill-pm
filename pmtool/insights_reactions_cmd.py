@@ -136,12 +136,12 @@ def cmd_act(ctx, args):
     fields = {k: getattr(args, k) for k in ("slug", "title", "priority",
                                             "sprint") if getattr(args, k)
               is not None}
+    kind = _kind(ctx, iid, args.action) if (
+        args.detail is not None or args.label) else None
     if args.detail is not None:
-        fields["detail" if _kind(ctx, iid, args.action) == "file_task"
-               else "body"] = _text(args.detail)
+        fields[_DETAIL.get(kind, "detail")] = _text(args.detail)
     if args.label:
-        fields["labels" if _kind(ctx, iid, args.action) == "file_task"
-               else "tags"] = cli._label_args(args.label)
+        fields[_LABELS.get(kind, "labels")] = cli._label_args(args.label)
     out = ir.act(ctx.conn, ctx.project, iid, args.action, by=by,
                  writer=writer, ref=args.ref, **fields)
     text_mask.cli_warn(writer, *[v for v in fields.values()
@@ -152,6 +152,11 @@ def cmd_act(ctx, args):
         text += "\npm doesn't change settings from here: change it in " \
                 "Settings (pm project set)."
     return out, text[0].upper() + text[1:]
+
+
+# --detail and --label, by the action's kind (the draft's field names).
+_DETAIL = {"file_task": "detail", "convention": "body", "goal": "goal"}
+_LABELS = {"file_task": "labels", "convention": "tags"}
 
 
 def _kind(ctx, iid, action):
