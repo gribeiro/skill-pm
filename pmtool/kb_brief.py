@@ -624,7 +624,9 @@ def summary(conn, project):
     return {"entries": sum(counts.values()),
             "problems": counts.get("problem", 0),
             "pages": counts.get("page", 0), "pending": n,
-            "claimed": len(kb.claimed_outcomes(conn, project))}
+            # Only problems have attempts: no problem, nothing to read.
+            "claimed": kb.count_claimed(conn, project)
+            if counts.get("problem") else 0}
 
 
 def summary_line(s):

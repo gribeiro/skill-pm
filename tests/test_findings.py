@@ -815,10 +815,9 @@ class TestCliAndApiAgree(ServerTestCase):
                                         status=404))
 
 
-# 26: the knowledge base's outcomes are read four times more
-# (kb.light_attempts: who saw each outcome, and who a claim names as its
-# observer), still the same number at any size.
-STATEMENTS = 26
+# 24: the knowledge base's outcomes are read twice more (kb.light_attempts:
+# who saw each outcome), still the same number at any size.
+STATEMENTS = 24
 _LIT = re.compile(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b")
 
 

@@ -569,13 +569,14 @@ def _summaries(conn, project, rows):
     return out
 
 
-def light_attempts(conn, entry_ids):
+def light_attempts(conn, entry_ids, expected=True):
     """``{entry_id: [attempt]}`` for the given entries, each attempt
     without its text (``{id, seq, provenance, created, outcomes, outcome,
     basis, awaiting, status_label}``, outcomes ``{id, status, corrects,
     provenance, created, basis, observer, label, check}``): what lists,
     counts and the findings need to say who saw each outcome, in two
-    statements."""
+    statements (two more for each outcome's ``expected_observer``; leave
+    them out with ``expected=False``)."""
     ids = list(entry_ids)
     if not ids:
         return {}
@@ -600,13 +601,24 @@ def light_attempts(conn, entry_ids):
                               "created": o["created"]})
         a["outcome"] = a["outcomes"][-1]
     named = _expected(conn, ids, [o["id"] for att in out.values()
-                                  for a in att for o in a["outcomes"]])
+                                  for a in att for o in a["outcomes"]]) \
+        if expected else {}
     for att in out.values():
         for a in att:
             for o in a["outcomes"]:
                 o[EXPECT_KEY] = named.get(o["id"])
             _label(a)
     return out
+
+
+def count_claimed(conn, project):
+    """How many claims wait to be observed (:func:`claimed_outcomes`,
+    counted in three statements: for ``pm status``)."""
+    ids = [r[0] for r in conn.execute(
+        "SELECT id FROM kb_entries WHERE project = ? AND removed IS NULL",
+        (project,))]
+    return sum(1 for att in light_attempts(conn, ids, expected=False)
+               .values() for a in att if a["awaiting"])
 
 
 def claimed_outcomes(conn, project, tasks=None):

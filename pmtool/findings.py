@@ -257,7 +257,8 @@ def _load_kb(conn, project):
         if r["entry_id"] in entries:
             entries[r["entry_id"]]["attempts"].append(dict(r, basis=None))
     from pmtool import kb
-    for eid, att in kb.light_attempts(conn, list(entries)).items():
+    for eid, att in kb.light_attempts(conn, list(entries),
+                                         expected=False).items():
         basis = {a["seq"]: a["basis"] for a in att}
         for a in entries[eid]["attempts"]:
             a["basis"] = basis.get(a["seq"])

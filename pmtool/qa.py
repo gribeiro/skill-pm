@@ -206,7 +206,8 @@ def kb_section(conn, project, sprint, delivered, detail, task=None):
     knowledge base is off or empty. It is frozen into the QA task's detail,
     so its heading says it is a snapshot (today's date, ``sprint``'s name)
     and points QA (``task``: the QA task's slug) at ``pm kb brief`` for the
-    current state."""
+    current state. Before it, the claimed outcomes of the delivered tasks
+    for QA to confirm or refute (``kb_brief.claims_section``)."""
     from pmtool import kb_brief
     labels = []
     for d in delivered:
