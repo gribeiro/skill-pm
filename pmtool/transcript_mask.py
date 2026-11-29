@@ -197,13 +197,18 @@ def spans(text, keys=(), inside=False, before=""):
     off = len(before) + 1 if before else 0
     t = before + "\n" + text if before else text
     found = mask_rules.through(t, lambda x: _found(x, keys))
+    inside_unknown = inside is None
     if inside or inside is None:
         e = PEM_END.search(t, off)
         if inside is None and e is not None:
             b = PEM_BEGIN.search(t, off, e.start())
             inside = b is None
         if inside:
-            found.append((off, e.end() if e else len(t)))
+            found.append((_key_start(t, off, e.start()) if
+                          inside_unknown and e else off,
+                          e.end() if e else len(t)))
+    if found and "\n" in t:
+        found += [f[:2] for f in mask_rules.continued(t, found)]
     out = []
     for s, e in sorted(found):
         s, e = max(s - off, 0), e - off
@@ -215,6 +220,27 @@ def spans(text, keys=(), inside=False, before=""):
         else:
             out.append([s, e])
     return [tuple(x) for x in out]
+
+
+_KEY_BODY_LINE = re.compile(r"[ \t]*(?:[A-Za-z0-9+/]+={0,2}|"
+                            r"[A-Z][A-Za-z]*-[A-Za-z-]+: [^\n]*|=[A-Za-z0-9+/]{4})?[ \t]*\r?")
+
+
+def _key_start(t, off, end):
+    """Where the key material that ends at the END line starting at
+    ``end`` starts, in a text that starts inside it (the tail of a log
+    with no BEGIN line): the first of the base64, header (``DEK-Info:``)
+    and blank lines just before it; what comes before them (pm's own
+    first line, a traceback) is not the key's."""
+    pos = end
+    while pos > off:
+        ls = t.rfind("\n", off, pos - 1)
+        ls = off if ls == -1 else ls + 1
+        if _KEY_BODY_LINE.fullmatch(t, ls, pos - 1 if pos - 1 >= ls
+                                     else ls) is None:
+            return pos
+        pos = ls
+    return off
 
 
 def apply(text, found, lo=0, hi=None):

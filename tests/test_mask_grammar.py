@@ -323,10 +323,23 @@ def expected(name, form, quote, value, insert, context):
         if " -p" in form[0] and not (any(c.isupper() for c in v) and
                                      any(c.islower() for c in v) and
                                      any(c.isdigit() for c in v)):
-            return "kept"   # -p is no secret's name (pm -p PROJECT): a
-            #                 value there needs both cases and a digit
-    if nkind == "plain" or shape.startswith("kept"):
+            # -p is no secret's name (pm -p PROJECT): a value there needs
+            # both cases and a digit, or to look generated wherever it
+            # stands (masking-judge-every-token: not promised either way)
+            return "kept" if value[1] in ("hex", "uuid", "word") or \
+                value[1].startswith("kept") else "either"
+    if shape.startswith("kept"):
         return "kept"
+    if nkind == "plain":
+        # masking-judge-every-token: no name list decides; a value of 24+
+        # letters and digits (or '-' '_') in one run is masked wherever it
+        # stands (mask_rules.standing), a shorter or split one is not
+        # promised either way after a name that holds no secret word
+        v = value[0]
+        if shape == "random" and len(v) >= 24 and \
+                all(c.isalnum() or c in "-_" for c in v):
+            return "masked"
+        return "kept" if shape in ("hex", "uuid", "word") else "either"
     if shape in ("hex", "uuid", "word") and nkind == "meta":
         return "kept"
     return "masked"
@@ -404,6 +417,8 @@ def check(combo):
     """None, or why ``combo`` fails (with the text, to reproduce it)."""
     text, v = build(*combo)
     want = expected(*combo)
+    if want == "either":
+        return None
     got = text_mask.mask_text(text)
     if want == "kept":
         if got != text:

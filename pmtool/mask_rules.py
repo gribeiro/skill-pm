@@ -535,8 +535,10 @@ def _regex(run):
     if _REGEX.search(run) is None:
         return False
     rest = _REGEX_PART.sub("", run)
-    # what is left judged at the whole's length (9n&\Sy);L$?b is no regex)
-    return not secret_value(rest, len(run))
+    # what is left judged at the whole's length (9n&\Sy);L$?b is no regex),
+    # without the path or template start taking a class out can leave
+    # (*.K+{Yik5... is no regex)
+    return not secret_value(rest.lstrip("/.~$%{<") or rest, len(run))
 
 # Words after a secret word that make the name describe the secret rather
 # than hold it: token_expires_at, secret_id, token-refresh, password_hash.
@@ -775,6 +777,27 @@ class Values:
             j = k + 1
         return -1
 
+    def closing_below(self, i, q, lines=3):
+        """Where the value opened by ``q`` at ``i`` and not closed on its
+        line closes on one of the next ``lines`` lines, each piece of it
+        one run with no blank (a value pasted with a line break inside), or
+        -1."""
+        t = self.t
+        pos = i
+        for _ in range(lines + 1):
+            nl = t.find("\n", pos)
+            end = nl if nl != -1 else len(t)
+            k = t.find(q, pos, end)
+            piece = t[pos:k if k != -1 else end].rstrip("\r")
+            if not piece or _WS.search(piece) or len(piece) > VALUE_JUDGED:
+                return -1
+            if k != -1:
+                return k if pos != i else -1
+            if nl == -1:
+                return -1
+            pos = nl + 1
+        return -1
+
     def closed(self, after):
         """Does the quoted value whose closing quote ends at ``after`` end
         there? Yes before a blank, the end, or punctuation that closes
@@ -837,9 +860,18 @@ class Values:
             i = m.end("open")
             n = len(gd.get("bs") or "")
             k = self.closing(i, gd["q"], n)
-            if k == i:
-                return None               # "" (empty)
+            if k == -1 and len(gd["q"]) == 1 and not n:
+                k2 = self.closing_below(i, gd["q"])
+                if k2 != -1:
+                    # one quoted value over a line break: judged joined
+                    v = t[i:min(k2, i + VALUE_JUDGED)].replace(
+                        "\r", "").replace("\n", "")
+                    return (i, k2, i, (v,))
             after = k + n + len(gd["q"])
+            if k == i and (after >= len(t) or t[after] in " \t\r\n,;)]}"):
+                return None               # "" (empty)
+            if k == i:
+                k = -1                    # ''Q2]... : read unquoted
             if k > i and (xml or self.closed(after)):
                 v = t[i:min(k, i + VALUE_JUDGED)]
                 return (i, k, i, (v,)) if _quoted_ok(v) else None
@@ -981,6 +1013,7 @@ _EXT = re.compile(r"\.[a-z]{1,4}\Z")
 # go.sum hash, a digest
 KEEP_BEFORE = re.compile(r"(?i)(?:base64,|sha(?:1|224|256|384|512)[-:=]|"
                          r"md5[-:=]|h1:|blake2b?[-:=])\Z")
+_KEEP_HEAD = re.compile(r"(?i)(?:sha(?:1|224|256|384|512)|md5|blake2b?)-")
 # Ids that look generated and are not secrets (a Claude session, an API
 # message, request or tool-use id)
 _ID_PREFIX = re.compile(r"(?:session|msg|req|toolu)_")
@@ -1162,6 +1195,31 @@ def _encoded_neighbour(line):
          ("+" in line or "/" in line)))
 
 
+# The last word of a name that holds a key, whatever words come before
+# it (Ocp-Apim-Subscription-Key, x-functions-key), and words that say a
+# key named so is a lookup key or a hash (cache_key, idempotency-key)
+_KEY_WORDS = frozenset(("key", "token", "secret", "password", "passwd",
+                        "pwd", "pass", "auth", "credential", "credentials",
+                        "signature", "sig", "apikey"))
+_LOOKUP_WORDS = frozenset(("cache", "idempotency", "etag", "partition",
+                           "sort", "primary", "foreign", "object", "lookup",
+                           "dedup", "routing", "public", "row", "map",
+                           "dict", "hash", "sha", "digest", "commit"))
+
+
+def _key_name_before(t, s):
+    """Is the value at ``s`` (a hex string) assigned to a name whose last
+    word holds a key (``Ocp-Apim-Subscription-Key:``), not a lookup key or
+    hash (``cache_key:``)?"""
+    m = _NAME_BEFORE.search(t, max(0, s - 72), s)
+    if m is None:
+        return False
+    words = [w.lower() for w in _AFTER_WORD.findall(m.group(1))]
+    return bool(words) and words[-1] in _KEY_WORDS and \
+        not _LOOKUP_WORDS.intersection(words) and \
+        not _ID_WORDS.intersection(words[:-1])
+
+
 def _id_value(t, s):
     """Is the run at ``s`` assigned to a name ending in an id word
     (``client_id=``, ``requestId:``)?"""
@@ -1197,13 +1255,25 @@ def standing(t):
                 tok = tok[esc.end():]
                 if len(tok) < 16:
                     continue
-        if KEEP_BEFORE.search(t, max(0, s - 12), s):
+        if tok[:1] == "-" and tok[1:2].isalpha() and (
+                s == 0 or t[s - 1] in " \t\n\"'"):
+            # a short flag joined to its value (-pVALUE): the value alone
+            s += 2
+            tok = tok[2:]
+            if len(tok) < 16:
+                continue
+        if KEEP_BEFORE.search(t, max(0, s - 12), s) or \
+                _KEEP_HEAD.match(tok):
             continue
         core = tok.rstrip("=")
         if (_STD_B64.fullmatch(core) and ("+" in core or "/" in core)) or \
                 _base64_text(tok):
             continue
         if s and t[s - 1] in ":=\"' \t" and _id_value(t, s):
+            continue
+        if len(tok) >= 32 and _HEX.fullmatch(tok) and s and \
+                t[s - 1] in ":=\"' \t" and _key_name_before(t, s):
+            out.append((s, e))      # Ocp-Apim-Subscription-Key: <hex>
             continue
         whole = ((s == 0 or t[s - 1] in " \t\n") and
                  (e == len(t) or t[e] in " \t\r\n"))
@@ -1230,10 +1300,18 @@ def standing(t):
                 continue
             if "." not in tok:
                 continue
-        url = tok.startswith("//") and t[s - 1:s] == ":"
+        j = -1
+        if tok.startswith("//") and t[s - 1:s] == ":":
+            j = s - 1
+        elif "/" in tok:
+            # inside a URL: its '://' before the run, no blank between
+            j = t.rfind("://", max(0, s - 2048), s)
+            if j != -1 and _WS.search(t, j, s) is not None:
+                j = -1
+        url = j != -1
         if "/" in tok and tok[0] in "/~." and not url:
             continue
-        host = _url_host(t, s) if url else ""
+        host = _url_host(t, j + 1) if url else ""
         prev = ""
         for p in _PIECE.finditer(tok):
             piece = p.group(0)
@@ -1275,9 +1353,90 @@ def with_standing(t, found):
     return found
 
 
+# A line of a key's body after any short prefix: cat -n's number and tab,
+# '# ', '> ', '+', a quote (the prefix is not read: whatever stands before
+# 40 to 70 base64 characters that end the line, but a closing quote,
+# comma or escaped line break)
+_PREFIXED_LINE = re.compile(r"(?m)^[^\n]{0,16}?(?<![A-Za-z0-9+/])"
+                            r"([A-Za-z0-9+/]{40,70}={0,2})"
+                            r"[ \t\"',;]*(?:\\n)?[ \t\"',;]*\r?$")
+_LINE_PRIVATE = re.compile(r"-----(?:BEGIN|END) [A-Z0-9 ]*PRIVATE KEY")
+
+
+def prefixed_key_lines(t):
+    """``[(start, end)]`` of a private key's body lines whatever prefix
+    each line has (``cat -n key.pem``, a commented-out key, a quoted log):
+    three or more lines in a row of 40 to 70 base64 characters, two of them
+    60+, with upper and lower case, digits and ``+`` or ``/``, not the
+    body of a certificate or public key (a BEGIN line other than a private
+    key's just before it)."""
+    out = []
+    group = []
+
+    def flush():
+        if len(group) >= 3 and sum(len(g[2]) >= 60 for g in group) >= 2:
+            body = "".join(g[2] for g in group)
+            if _mixed(body) and ("+" in body or "/" in body):
+                a = t.rfind("\n", 0, max(0, group[0][0] - 1))
+                before = t[a + 1:group[0][0]]
+                if not ("-----BEGIN " in before and
+                        not _LINE_PRIVATE.search(before)):
+                    out.extend((g[0], g[1]) for g in group)
+        group.clear()
+
+    last = -2
+    for m in _PREFIXED_LINE.finditer(t):
+        line_start = t.rfind("\n", 0, m.start(1)) + 1
+        if group and line_start != last + 1:
+            flush()
+        group.append((m.start(1), m.end(1), m.group(1)))
+        last = m.end()
+    flush()
+    return out
+
+
+_CONT_LINE = re.compile(r"[ \t]*([A-Za-z0-9_\-+/.~]{4,}={0,2})[\"'`]?[ \t]*"
+                        r"\r?")
+_LINE_END = re.compile(r"[=\\ \t\"'`]*\r?")
+
+
+def continued(t, found):
+    """Spans of the lines that continue a masked secret (a key or JWT
+    wrapped at a width, a quoted-printable soft break): a masked span that
+    reaches the end of a line 40 or more wide (but ``=``, ``\\``, a
+    quote), then a line of one run of key characters, no wider, that is
+    not plainly something else; line after line. ``found``: ``[(start,
+    end, ...)]``."""
+    out = []
+    ends = sorted({f[1] for f in found})
+    done = -1
+    for e in ends:
+        if e <= done:
+            continue
+        while True:
+            nl = t.find("\n", e)
+            if nl == -1 or _LINE_END.fullmatch(t, e, nl) is None:
+                break
+            ls = t.rfind("\n", 0, e) + 1
+            width = nl - ls
+            if width < 40:
+                break
+            ne = t.find("\n", nl + 1)
+            ne = len(t) if ne == -1 else ne
+            m = _CONT_LINE.fullmatch(t, nl + 1, ne)
+            if m is None or ne - nl - 1 > width or plain(m.group(1)):
+                break
+            out.append((m.start(1), m.end(1), "continued secret"))
+            e = m.end(1)
+            done = e
+    return out
+
+
 def extra(t):
     """``[(start, end, kind)]`` found by the context rules (unsorted)."""
     out = []
+    if "\n" in t:
+        out += [sp + ("private key",) for sp in prefixed_key_lines(t)]
     if "aws" in t.lower() or "AKIA" in t or "ASIA" in t:
         out += [m.span(1) + ("AWS secret key",) for m in AWS_NAMED.finditer(t)
                 if _mixed(m.group(1))]
