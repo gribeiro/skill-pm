@@ -900,8 +900,17 @@ def cmd_sprint_list(ctx, args):
                    if not t["sprint"]]
     if unscheduled:
         lines.append("Unscheduled: " + ", ".join(unscheduled))
+    # The list is the run order (docs/roadmap.md, section 15): say so when
+    # it isn't the sprints' numbers.
+    from pmtool import roadmap_order
+    note = roadmap_order.out_of_number_text(rows)
+    if note:
+        lines.append(note)
+    nxt = db.next_planned_sprint(ctx.conn, ctx.project)
     return ({"project": ctx.project, "sprints": rows,
-             "unscheduled": unscheduled}, "\n".join(lines) or "no sprints")
+             "unscheduled": unscheduled,
+             "next_sprint": nxt["name"] if nxt else None,
+             "run_order_note": note}, "\n".join(lines) or "no sprints")
 
 
 def cmd_sprint_start(ctx, args):
@@ -1132,7 +1141,9 @@ def _status_data_tx(ctx, args):
             "triage": {"new": triage.new_count(ctx.conn, ctx.project)},
             "archived": n_arch,
             "sprint": _sprint_brief(sprint),
-            "active_sprint": _sprint_brief(active)}
+            "active_sprint": _sprint_brief(active),
+            "next_sprint": _sprint_brief(db.next_planned_sprint(
+                ctx.conn, ctx.project) if exists else None)}
 
 
 # The shared rule (db.needs_you / db.is_escalation) under the old names.
@@ -1277,6 +1288,13 @@ def cmd_status(ctx, args):
     elif active is not None:
         lines.append("All sprints (active: %s)" % _fmt_sprint_head(
             active, user=user))
+    if data["exists"]:
+        from pmtool import roadmap_order
+        note = roadmap_order.next_sprint_note(
+            ctx.conn, ctx.project,
+            lambda n: ref_fence.ident(n, user=user))[1]
+        if note:
+            lines.append(note)
     lines.append(head)
     if not data["exists"]:
         lines.append("(project not in the DB yet)")
@@ -1487,6 +1505,12 @@ def cmd_orient(ctx, args):
             name, data["project"]["open_total"],
             ", ".join("%s %d" % (k, v) for k, v in open_counts.items())))
         lines.append(qa.fmt_settings(data["project"]["qa"]))
+        from pmtool import roadmap_order
+        nxt, note = roadmap_order.next_sprint_note(
+            ctx.conn, name, lambda n: ref_fence.ident(n, user=user))
+        data["project"]["next_sprint"] = nxt
+        if note:
+            lines.append(note)
         if data["project"]["requests_waiting"]["count"]:
             lines.append(_fmt_requests_waiting(
                 data["project"]["requests_waiting"]))
