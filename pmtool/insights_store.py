@@ -684,14 +684,17 @@ def clean_insight(data):
 def verify(conn, project, run, insight):
     """The check of design note 5.2: the reasons ``insight`` (as
     :func:`clean_insight` returns it) may not be stored, ``[]`` when it
-    may. **The seam for insights-check:** it adds
-    ``pmtool/insights_check.py`` with ``check(conn, project, run,
-    insight) -> [reason, ...]``, and this calls it; until then only the
-    dismissed-key rule (:func:`raised_again`, insights-reactions) refuses
-    here."""
+    may. Two rules: the dismissed-key rule (:func:`raised_again`,
+    insights-reactions) and :func:`pmtool.insights_check.check` (every
+    figure and quote backed by a receipt; rules: docs/insights-check.md).
+    Without that module only the first refuses."""
+    import importlib
     problems = raised_again(conn, project, insight)
     try:
-        from pmtool import insights_check
+        # import_module, not ``from pmtool import``: it reads sys.modules
+        # first, so a test can put a stand-in there even after the real
+        # module was imported in the same process.
+        insights_check = importlib.import_module("pmtool.insights_check")
     except ImportError:
         return problems
     return problems + list(insights_check.check(conn, project, run, insight))
