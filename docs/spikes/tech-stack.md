@@ -76,7 +76,7 @@ The N+1 queries the database spike found are gone: statement counts no longer gr
 
 ### The checks
 
-`scripts/check.sh` with `CHECK_JOBS=4`, timed with `/usr/bin/time -l` (`check1.*`): CHECK_PLACEHOLDER
+`scripts/check.sh` with `CHECK_JOBS=4`, timed with `/usr/bin/time -l` (`check1.*`), load 25 at the start and 32 to 44 during the run: **1,325 s wall (22 min), 1,154 s user + 579 s sys = 1,733 CPU-s**, exit 0, 3,612 tests (`scripts/run_tests.py --list`). Sys time is a third of the CPU: processes and git, not Python. The `check-faster-again` profile at load 25 to 29 was 568 s wall, so the wall time here mostly measures the other workers' load.
 
 From the shared test-times file (the slowest classes across recent runs): the three `test_real_home_guard.EveryCommandFromACopy*` classes take 66 to 89 s each, then the generated masking tests (`test_mask_generated_causes`, 27 to 48 s), then end-to-end host tests. 3,410 of 3,996 recorded items take under 2 s. The `check-faster-again` profile (one run at load 25 to 29: 568 s wall, 879 CPU-s) found the costs are argparse builds in-process (26%), about 16,500 git subprocesses (a quarter of CPU, most of the sys time) and child start-up; none of them is the test runner's fault, and none would change with pytest or Rust.
 
