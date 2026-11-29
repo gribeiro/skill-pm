@@ -729,6 +729,17 @@ class TestModelAPI(APIMixin, TempDBCase):
             self.assertEqual(st, 403)
         self.assertFalse(models.get_model(self.conn, "opus")["has_key"])
 
+    def test_oversize_body_gets_its_413_not_a_reset(self):
+        # test_guards' 70 KB POST was flaky once: the server answered 413
+        # and closed without reading the body, so a client still sending it
+        # got a reset (BrokenPipeError / ConnectionResetError). With 1 MB
+        # that was most attempts (135 of 2000 got the 413); the server now
+        # half-closes and discards the rest (BoardHandler._linger).
+        for _ in range(20):
+            st, d = self.request("POST", "/api/models", b"x" * (1 << 20))
+            self.assertEqual(st, 413)
+            self.assertIn("too large", d["error"])
+
     def test_loopback_client_check(self):
         from pmtool import model_api
         h = mock.Mock()
