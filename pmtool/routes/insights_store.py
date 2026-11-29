@@ -16,8 +16,11 @@ def _project(req):
         raise HTTPError(404, "unknown project %r" % p)
     # A run whose process ended without reporting is settled by its next
     # reader, here (insights-analyst-run: pmtool.insights_run.reconcile).
-    from pmtool import insights_run
+    from pmtool import insights_ask_run, insights_run
     insights_run.reconcile(req.conn, p)
+    # And a question whose session ended without an answer
+    # (insights-dialogue: pmtool.insights_ask_run.reconcile).
+    insights_ask_run.reconcile(req.conn, p, db_path=req.server.db_path)
     return p
 
 

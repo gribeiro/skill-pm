@@ -154,7 +154,7 @@ function refocus(li, k) {
   if (!found) return;
   if (found.tagName === "H3") found.tabIndex = -1;
   found.focus({ preventScroll: true });
-  if (k.tag === "TEXTAREA" && k.start != null) { try { found.setSelectionRange(k.start, k.end); } catch (e) { /* ignore */ } }
+  if ((k.tag === "TEXTAREA" || k.tag === "INPUT") && k.start != null) { try { found.setSelectionRange(k.start, k.end); } catch (e) { /* ignore */ } }
 }
 
 function paintList() {
