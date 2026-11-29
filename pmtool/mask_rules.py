@@ -1152,8 +1152,8 @@ def generated(tok):
                 low = True
             else:
                 up = True
-    if letters < 8 or low + up + dig < 2:
-        return False
+    if letters < 8 or low + up + dig < 2 or len(set(core)) < 8:
+        return False        # (aaaa...TAIL: too few characters to be random)
     if _STD_B64.fullmatch(core) and ("+" in core or "/" in core):
         return False
     letters, bad = _noise(core)
@@ -1349,7 +1349,9 @@ def standing(t):
         if "/" not in tok:
             if not _ID_PREFIX.match(tok) and (generated(tok) or
                                               _hex_key(tok)):
-                out.append((s, e))
+                # the closing '.', '-' or '~' of a sentence or a word is not
+                # the key's
+                out.append((s, s + len(tok.rstrip(".-~"))))
                 continue
             if "." not in tok:
                 continue
