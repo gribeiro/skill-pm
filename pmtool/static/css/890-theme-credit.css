@@ -1,0 +1,4 @@
+/* Theme gallery: a card's credit stays within two lines (s20-small-design):
+   long ones ran to four on some cards, the rows grew uneven, and at 390 px
+   the gallery was about 5000 px tall. The card's title has the whole credit. */
+.tg-credit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }

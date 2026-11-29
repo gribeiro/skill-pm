@@ -82,7 +82,7 @@ class TestModuleWiring(unittest.TestCase):
         self.assertIn("ui: { simpleViewOn: simpleViewOn, setSimpleView: setSimpleView }", read(JS))
         # Still right after density; the mode is first and the theme gallery
         # last since design-settings-gallery.
-        self.assertIn("mode.field, density.field, simple, closed, rail, optionBox);", js)
+        self.assertIn("mode.field, density.field, simple, closed, rail, optionBox, keys);", js)
 
     def test_shortcut_listed_and_reserved(self):
         html = read("shortcuts/231-simple-view.html")
