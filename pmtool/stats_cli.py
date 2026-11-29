@@ -1,7 +1,7 @@
 """``pm stats [--sprint NAME|all] [--burnup] [--by X [--last N]]``: cycle
 time, runs, rework, success; ``--burnup`` prints a sprint's burn-up series
 instead; ``--by`` splits closed sprints' tasks by label, priority, model,
-squad or template (``--json``: :func:`pmtool.insights.insights`).
+squad or template (``--json``: the board's /insights payload).
 
 See :mod:`pmtool.stats`, :mod:`pmtool.burnup` and :mod:`pmtool.insights`.
 Read-only.
