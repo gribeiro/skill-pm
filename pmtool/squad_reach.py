@@ -918,17 +918,22 @@ def register(ssub):
 
 # ---------------------------------------------------------------- needs you
 
-def questions_line(qs):
+def questions_line(qs, user=True):
+    """The leads' questions to the user, for ``pm status`` and ``pm
+    orient``; each question (a lead's words) quoted when an agent reads
+    it (``user`` False; :mod:`pmtool.ref_fence`)."""
     if not qs:
         return ""
+    from pmtool import ref_fence
     return ("Questions from squad leads for you: %s; answer with pm squad "
             "answer NAME or on the squad's page" % "; ".join(
                 "%s (round %s: %s)" % (q["squad"], q["round"], "; ".join(
-                    x.get("question", "") for x in q["questions"]))
+                    ref_fence.quote(x.get("question", ""), user=user)
+                    for x in q["questions"]))
                 for q in qs))
 
 
-def add_questions(ctx, data, exists, lines):
+def add_questions(ctx, data, exists, lines, user=True):
     """``squad_questions`` (``needs_you()``) and its line, for ``pm
     status`` and ``pm orient``; no key when no question was ever asked in
     the project."""
@@ -945,7 +950,7 @@ def add_questions(ctx, data, exists, lines):
     except Exception:  # noqa: BLE001 - the status still shows
         return
     data["squad_questions"] = qs
-    line = questions_line(qs)
+    line = questions_line(qs, user=user)
     if line:
         lines.append(line)
 

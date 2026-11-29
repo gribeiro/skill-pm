@@ -238,9 +238,13 @@ def _status_with_milestone(status):
              if sp and data.get("exists") else None)
         data["milestone"] = p
         if p:
+            from pmtool import ref_fence
+            user = ref_fence.for_user()  # an agent reads the name quoted
             lines = text.split("\n")  # after the sprint's head line
-            lines[1:1] = ["Milestone " + ms.summary(p)]
-            text = "\n".join(lines)
+            lines[1:1] = ["Milestone " + ms.summary(
+                p if user else dict(p, name=ref_fence.ident(p["name"],
+                                                            user=False)))]
+            text = ref_fence.framed("\n".join(lines), user=user)
         return data, text
     return cmd_status
 

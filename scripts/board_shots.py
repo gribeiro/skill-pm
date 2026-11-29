@@ -8,6 +8,15 @@ Usage:
     scripts/board_shots.py --out DIR --themes all|ID,ID [--pages P,P]
                            [--no-sheets] [--sheet-format png|jpeg]
     scripts/board_shots.py --out DIR --sheets-only [--sheet-format ...]
+    scripts/board_shots.py --out DIR --story [--path /squads ...]
+    scripts/board_shots.py --readme
+
+``--story`` serves the believable demo project of scripts/demo_story.py
+(a clinic booking service mid-sprint, with every page filled) instead of
+the quick ``seed()``. ``--readme`` retakes README.md's two images from it
+in place (desktop, light): docs/design/shots/readme/board-desk-light.png
+and docs/design/shots/roadmap/roadmap-desk-light.png (``--out`` elsewhere
+writes the same paths under that folder).
 
 By default it seeds a throwaway DB with demo data (``--tasks``, default 40);
 ``--db PATH`` instead copies that DB to a temp file and serves the copy, so
@@ -636,8 +645,31 @@ def seed_history(conn, project=DEMO_PROJECT, sprints=5, per_sprint=6):
                 ev(tid, "status", {"from": "review", "to": "done"}, begin + took)
 
 
-def prepare_db(tmp, src=None, n_tasks=40):
-    """The DB to serve: a copy of ``src`` or a freshly seeded one in ``tmp``."""
+def demo_story():
+    """scripts/demo_story.py as a module (this script is also loaded by
+    path from tests, with scripts/ not on sys.path)."""
+    import importlib.util
+    name = "demo_story"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(
+            name, ROOT / "scripts" / "demo_story.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
+
+
+def prepare_db(tmp, src=None, n_tasks=40, story=False):
+    """The DB to serve: a copy of ``src``, the demo story (``story``) or a
+    freshly seeded ``seed()`` one in ``tmp``."""
+    if story:
+        path = pathlib.Path(tmp) / "board.db"
+        conn = db.connect(path)
+        try:
+            demo_story().seed_story(conn)
+        finally:
+            conn.close()
+        return path
     if src is not None:
         path = copy_db(src, tmp)
         conn = db.connect(path)
@@ -763,6 +795,46 @@ def take_shots(cdp, base, paths, out, project=None, log=print):
                 pw, ph = png_size(dest)
                 log("%s  %dx%d  (%s)" % (dest, pw, ph, url))
                 written.append(dest)
+    return written
+
+
+# README.md's images: (page, file under the repo root, the most CSS px of
+# height to grow to so the whole page shows; None: the 900 px viewport),
+# desktop light. The Roadmap grows so no goal is cut at the bottom edge.
+README_SHOTS = (("/", "docs/design/shots/readme/board-desk-light.png", None),
+                ("/roadmap", "docs/design/shots/roadmap/roadmap-desk-light.png",
+                 1400))
+
+
+def take_readme_shots(cdp, base, root, log=print):
+    """README.md's images from the demo story, written under ``root``."""
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    name, w, h, scale, mobile = VIEWPORTS[0]
+    cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
+             deviceScaleFactor=scale, mobile=mobile)
+    cdp.call("Emulation.setEmulatedMedia", features=[
+        {"name": "prefers-color-scheme", "value": "light"}])
+    written = []
+    for path, rel, grow in README_SHOTS:
+        cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
+                 deviceScaleFactor=scale, mobile=mobile)
+        cdp.call("Page.navigate", url=page_url(base, path))
+        wait_rendered(cdp)
+        if grow:
+            need = cdp.evaluate("document.documentElement.scrollHeight")
+            cdp.call("Emulation.setDeviceMetricsOverride", width=w,
+                     height=max(h, min(int(need), grow)),
+                     deviceScaleFactor=scale, mobile=mobile)
+            wait_rendered(cdp)
+        data = cdp.call("Page.captureScreenshot", format="png",
+                        fromSurface=True)["data"]
+        dest = pathlib.Path(root) / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(base64.b64decode(data))
+        pw, ph = png_size(dest)
+        log("%s  %dx%d" % (dest, pw, ph))
+        written.append(dest)
     return written
 
 
@@ -926,12 +998,19 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(
         description="Screenshot the board at desktop and phone widths in "
                     "light and dark themes.")
-    ap.add_argument("--out", required=True, help="directory for the PNGs")
+    ap.add_argument("--out", help="directory for the PNGs (required, except "
+                    "with --readme: the repo by default)")
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--tasks", type=int, default=40,
                      help="tasks in the seeded demo DB (default 40)")
     src.add_argument("--db", metavar="PATH",
                      help="serve a temp copy of this DB instead of demo data")
+    src.add_argument("--story", action="store_true",
+                     help="serve the believable demo project "
+                          "(scripts/demo_story.py) instead of seed()")
+    src.add_argument("--readme", action="store_true",
+                     help="retake README.md's two images from the demo "
+                          "story, in the repo (or under --out)")
     ap.add_argument("--path", action="append", default=[], metavar="PATH",
                     help="also shoot this page, e.g. /squads (repeatable)")
     ap.add_argument("--project", help="project to show")
@@ -948,6 +1027,12 @@ def parse_args(argv=None):
     ap.add_argument("--sheet-format", choices=("png", "jpeg"), default="png",
                     help="contact sheet format (default png; jpeg is about a tenth the size)")
     args = ap.parse_args(argv)
+    if args.out is None and not args.readme:
+        ap.error("--out is required (except with --readme)")
+    if args.readme and (args.path or args.themes or args.sheets_only):
+        ap.error("--readme takes its own pages: not with --path or --themes")
+    if (args.story or args.readme) and args.roadmap:
+        ap.error("the demo story has its own roadmap: not with --roadmap")
     args.pages = [p.strip() for p in args.pages.split(",") if p.strip()]
     bad = [p for p in args.pages if p not in THEME_PAGES]
     if bad:
@@ -973,8 +1058,9 @@ def run(args):
     if chrome_bin is None:
         print(chrome_missing_message(), file=sys.stderr)
         return EXIT_NO_CHROME
-    out = pathlib.Path(args.out).expanduser()
+    out = pathlib.Path(args.out or ROOT).expanduser()
     out.mkdir(parents=True, exist_ok=True)
+    story = args.story or args.readme
     paths = ["/"] + [p for p in args.path if p != "/"]
     theme_ids = None
     if args.themes or args.sheets_only:
@@ -988,7 +1074,7 @@ def run(args):
         # Belt and braces: nothing in this process may fall back to the real
         # DB through db.db_path().
         os.environ["PM_DB"] = str(pathlib.Path(tmp) / "unused.db")
-        db_file = prepare_db(tmp, args.db, args.tasks)
+        db_file = prepare_db(tmp, args.db, args.tasks, story=story)
         if args.roadmap:
             conn = db.connect(db_file)
             try:
@@ -1028,8 +1114,11 @@ def run(args):
         chrome.wait_port()
         ws = WebSocket(chrome.page_ws_url())
         stack.callback(ws.close)
+        if args.readme:
+            take_readme_shots(CDP(ws), srv.url, out)
+            return 0
         if theme_ids:
-            if not args.db:  # the demo board, with Insights history to draw
+            if not args.db and not story:  # Insights history to draw
                 conn = db.connect(db_file)
                 try:
                     seed_history(conn)
@@ -1037,7 +1126,8 @@ def run(args):
                     conn.close()
             cdp = CDP(ws)
             take_theme_shots(cdp, srv.url, out, theme_ids, args.pages,
-                             args.project or DEMO_PROJECT)
+                             args.project or (demo_story().PROJECT if story
+                                              else DEMO_PROJECT))
             if not args.no_sheets:
                 compose_sheets(cdp, out, theme_ids, args.pages, args.sheet_format)
             return 0

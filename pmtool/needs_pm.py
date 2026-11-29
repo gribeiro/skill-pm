@@ -183,11 +183,40 @@ def item_text(item):
     return " ".join(str(item).split())[:120]
 
 
-def summary_line(n):
+# Each kind's text, decided once (fence-agent-text-in-status-lines): the
+# fields of its items that someone other than pm wrote, which the text an
+# agent reads quotes (pmtool.ref_fence.quote), and what the rest is. A
+# kind added to KINDS without a decision here fails
+# tests/test_status_line_fence.py; until then other_kinds quotes all of
+# an undecided kind's text.
+TEXT_DECISIONS = {
+    "answers": (("question", "words"), "the task's slug (checked)"),
+    "requests": (("goal", "body"), "the id, the minutes and the reason "
+                 "(pm's own words, request_waiting.reason)"),
+    "from_user": (("title",), "the slug (checked); the title only in pm "
+                  "request wait"),
+    "roadmap_to_plan": (("title",), "the goal's id"),
+    "squads": ((), "the squad's name (a checked slug) and message ids"),
+}
+
+
+def item_quote(item, user=None):
+    """:func:`item_text`, quoted for an agent reader."""
+    from pmtool import ref_fence
+    return ref_fence.quote(item_text(item), user=user)
+
+
+def summary_line(n, user=None):
     """One line, for a command's first line of text: what waits and what
-    to do now. Empty when nothing waits."""
+    to do now. Empty when nothing waits. Text others wrote is quoted for
+    an agent reader (:data:`TEXT_DECISIONS`); ``user``: the reader is the
+    user (default :func:`pmtool.ref_fence.for_user`)."""
     if not n or not n.get("count"):
         return ""
+    from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
+    q = lambda s: ref_fence.quote(s, user=user)  # noqa: E731
     bits, todo = [], []
     if n.get("answers"):
         todo.append("read the user's answers (pm task answers) and act on "
@@ -204,9 +233,9 @@ def summary_line(n):
                     "answer the lead there (pm squad say NAME \"...\")")
     from pmtool import needs_ask
     for a in n.get("answers", []):
-        bits.append(needs_ask.line(a))
+        bits.append(needs_ask.line(a, user=user))
     for r in n.get("requests", []):
-        what = "goal to plan: %s" % r["goal"] if r.get("goal") \
+        what = "goal to plan: %s" % q(r["goal"]) if r.get("goal") \
             else r["reason"]
         bits.append("request #%d (%s; %d min)" % (r["id"], what,
                                                  r.get("minutes", 0)))
@@ -215,19 +244,22 @@ def summary_line(n):
     for g in n.get("roadmap_to_plan", []):
         title = g.get("title") if isinstance(g, dict) else None
         bits.append("roadmap goal %s approved by the user, to plan" % (
-            "#%s %s" % (g.get("id"), title) if title else "#%s" % (
+            "#%s %s" % (g.get("id"), q(title)) if title else "#%s" % (
                 g.get("id") if isinstance(g, dict) else g)))
-    for q in n.get("squads", []):
+    for s in n.get("squads", []):
         bits.append("squad %s's lead wrote %d message%s you haven't read"
-                    % (q["squad"], q["unread"],
-                       "" if q["unread"] == 1 else "s"))
+                    % (s["squad"], s["unread"],
+                       "" if s["unread"] == 1 else "s"))
     for kind, items in other_kinds(n):
-        bits.append("%s: %s" % (kind_label(kind),
-                                ", ".join(item_text(i) for i in items)))
+        bits.append("%s: %s" % (kind_label(kind), ", ".join(
+            item_quote(i, user=user) for i in items)))
         todo.append("handle each %s" % kind_label(kind))
     todo = "; ".join(todo) or "handle each"
-    return ("Waiting on the PM, handle first: %s. %s, then go on."
+    line = ("Waiting on the PM, handle first: %s. %s, then go on."
             % ("; ".join(bits), todo[0].upper() + todo[1:]))
+    if not user and "“" in line:
+        line += " " + ref_fence.QUOTED
+    return line
 
 
 def for_pm(conn, project, environ=None):

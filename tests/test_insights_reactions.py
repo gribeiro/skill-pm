@@ -307,10 +307,15 @@ class Rights(Reactions):
         for who in ("user", "pm", "worker"):
             self.assertIn("merge-flat: dismissed", self.ok(
                 who, "insights", "memory"))
-        # A reason is needed for both folds.
+        # A reason is optional for a dismissal (docs/design/insights-2.md),
+        # needed for marking it wrong.
         self.ok("user", "insights", "undo", key)
-        self.assertIn("say why you dismiss it", self.refuse(
+        self.assertIn("(no reason given)", self.ok(
             "user", "insights", "dismiss", key, " "))
+        self.ok("user", "insights", "undo", key)
+        self.assertIn("(no reason given)", self.ok(
+            "user", "insights", "dismiss", key))
+        self.ok("user", "insights", "undo", key)
         self.assertIn("say what is wrong", self.refuse(
             "user", "insights", "wrong", key, ""))
         # Store guards for callers that pass by= directly.
@@ -362,10 +367,10 @@ class Api(ServerTestCase):
 
     def test_react_and_act(self):
         resp, data = self.request("POST", self.base + "/react",
-                                  body={"kind": "dismissed"})
+                                  body={"kind": "wrong"})
         self.assertEqual(resp.status, 400)
         self.assertEqual(json.loads(data)["field"], "text")
-        self.assertIn("say why", json.loads(data)["error"])
+        self.assertIn("say what is wrong", json.loads(data)["error"])
         resp, _ = self.request("POST", self.base + "/react",
                                body={"kind": "liked"})
         self.assertEqual(resp.status, 400)

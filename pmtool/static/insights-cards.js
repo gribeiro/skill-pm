@@ -44,8 +44,9 @@ function folded(li, art, ins, ctx) {
     a.href = entryUrl(null, slug);
     a.addEventListener("click", function (e) { e.preventDefault(); openUrl(a.getAttribute("href")); });
     why.append("Saved as a correction in the knowledge base (", a, "): ");
-  } else why.append("Your reason: ");
-  why.append(el("span", "ins-fold-text", "“" + (f.text || "") + "”"));
+  } else if (f.text) why.append("Your reason: ");
+  if (wrong || f.text) why.append(el("span", "ins-fold-text", "“" + (f.text || "") + "”"));
+  else why.append("No reason given.");
   var u = button("Undo", "quiet ins-undo", function () { u.disabled = true; undo(ins, ctx.reload); });
   u.setAttribute("aria-describedby", h.id + (ctx.react ? "" : " ins-off"));
   u.disabled = !ctx.react;
