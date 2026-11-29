@@ -629,5 +629,175 @@ class ExpectedObserver(KBTestCase):
         self.assertNotIn("expected_observer", outs[1])
 
 
+# ---------------------------------------------------------------- Chrome
+
+from tests.test_board_leftovers_3 import BROWSER  # noqa: E402
+
+
+def _seed_claims(conn):
+    from tests.test_kb_board import seed_kb
+    seed_kb(conn)
+    w = {"writer": "agent", "author": "worker", "host": "claude-code"}
+    kb.add_entry(conn, "demo", "header-overflow", "The header overflows at "
+                 "widths nobody measured", summary="Each change was measured "
+                 "at a few widths.", tags=["board"], writer="agent", prov=w)
+    kb.add_attempt(conn, "demo", "header-overflow", "Measure every width "
+                   "from 320 to 1600 in the sweep.", outcome="worked",
+                   observed="test_header_sweep passes.", writer="agent",
+                   prov=w, expected_observer="QA: qa-sprint-20")
+    kb.add_attempt(conn, "demo", "header-overflow", "Wrap the filters row.",
+                   outcome="worked", observed="passes at 390.",
+                   writer="agent", prov=w)
+    kb.record_outcome(conn, "demo", "header-overflow", 2, "worked",
+                      observed="QA's sweep at 390, 1024, 1440: no overflow.",
+                      correct=True, writer="agent",
+                      prov={"writer": "agent", "author": "qa",
+                            "host": "claude-code"})
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestClaimedOnThePage(unittest.TestCase):
+    """The Knowledge page: a claimed status is an outlined, dashed badge
+    with "Claimed" beside it, an observed one filled; the Claimed filter;
+    Confirm and Refute from the keyboard, as the user's observation."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_4 import Browser
+        cls.b = Browser(cls, n_tasks=10, prepare=_seed_claims)
+
+    def entry(self):
+        from tests.test_kb_board import open_kb, scheme
+        if self.b.js("innerWidth") == 1440:
+            scheme(self.b, "light")
+        open_kb(self.b, "entry=header-overflow")
+        self.b.wait("document.querySelectorAll('.kb-attempt').length === 2")
+
+    def test_claimed_and_observed_look_different_everywhere(self):
+        from tests.test_kb_board import scheme
+        b = self.b
+        for w, h in ((390, 844), (1024, 768), (1440, 900)):
+            for sch in ("light", "dark"):
+                with self.subTest(width=w, scheme=sch):
+                    b.size(w, h)
+                    scheme(b, sch)
+                    self.entry()
+                    self.assertLessEqual(b.js(
+                        "document.documentElement.scrollWidth - innerWidth"),
+                        0)
+                    st = b.js("""(() => {
+                      const c = document.querySelector('#kb-attempt-1 .kb-attempt-head .kb-status');
+                      const o = document.querySelector('#kb-attempt-2 .kb-attempt-head .kb-status');
+                      const cs = getComputedStyle(c), os = getComputedStyle(o);
+                      return [c.dataset.basis, cs.borderTopStyle, cs.backgroundColor,
+                              o.dataset.basis, os.borderTopStyle, os.backgroundColor,
+                              document.querySelector('#kb-attempt-1 .kb-basis').textContent,
+                              document.querySelector('#kb-attempt-2 .kb-basis').textContent,
+                              getComputedStyle(document.getElementById('kb-attempt-1')).borderLeftStyle];
+                    })()""")
+                    self.assertEqual(st[0], "claimed")
+                    self.assertEqual(st[1], "dashed")
+                    self.assertEqual(st[2], "rgba(0, 0, 0, 0)")
+                    self.assertEqual(st[3], "observed")
+                    self.assertNotEqual(st[4], "dashed")
+                    self.assertNotEqual(st[5], "rgba(0, 0, 0, 0)")
+                    self.assertEqual(st[6], "Claimed, not yet observed")
+                    self.assertEqual(st[7], "Observed by qa")
+                    self.assertEqual(st[8], "dashed")
+                    text = b.js("document.getElementById('kb-attempt-1')"
+                                ".innerText")
+                    self.assertIn("To be observed by QA: qa-sprint-20", text)
+                    b.shot("kb-claimed-entry-%d-%s" % (w, sch))
+                    from tests.test_kb_board import open_kb
+                    open_kb(b)
+                    self.assertLessEqual(b.js(
+                        "document.documentElement.scrollWidth - innerWidth"),
+                        0)
+                    b.shot("kb-claimed-list-%d-%s" % (w, sch))
+
+    def test_claimed_filter(self):
+        from tests.test_kb_board import open_kb
+        b = self.b
+        b.size(1440, 900)
+        from tests.test_kb_board import scheme
+        scheme(b, "light")
+        open_kb(b)
+        self.assertTrue(b.js("!document.querySelector('.kb-claimed').hidden"))
+        b.js("document.querySelector('.kb-claimed').focus()")
+        b.key("Enter")
+        b.wait("document.querySelector('.kb-claimed').getAttribute("
+               "'aria-pressed') === 'true'")
+        rows = b.js("[...document.querySelectorAll('.kb-row-title')]"
+                    ".map(n => n.textContent)")
+        # merge-lock-timeout (a PM claim, mixed) and header-overflow.
+        self.assertEqual(len(rows), 2, rows)
+        meta = b.js("document.querySelector('.kb-list').innerText")
+        self.assertIn("2 worked (1 claimed)", meta)
+        self.assertIn("1 mixed (claimed)", meta)
+        b.shot("kb-claimed-filter-1440-light")
+        b.key("Enter")
+        b.wait("document.querySelector('.kb-claimed').getAttribute("
+               "'aria-pressed') === 'false'")
+
+    def test_confirm_and_refute_from_the_keyboard(self):
+        b = self.b
+        b.size(1440, 900)
+        self.entry()
+        # Keyboard order inside the claimed attempt: Confirm, then Refute.
+        b.js("document.querySelector('[data-k=\"outcome:1\"]').focus()")
+        self.assertEqual(b.js("document.activeElement.textContent"),
+                         "Confirm")
+        b.key("Tab")
+        self.assertEqual(b.js("document.activeElement.textContent"),
+                         "Refute")
+        b.js("document.querySelector('[data-k=\"outcome:1\"]').focus()")
+        b.key("Enter")
+        b.wait("document.getElementById('kb-dialog').open")
+        self.assertEqual(b.js("document.getElementById('kb-dialog-h')"
+                              ".textContent"), "Confirm attempt 1")
+        self.assertEqual(b.js("document.activeElement.tagName"), "TEXTAREA")
+        b.wait("getComputedStyle(document.getElementById('kb-dialog'))"
+               ".opacity === '1'")
+        b.shot("kb-confirm-dialog-1440-light")
+        # Nothing typed: refused in the form.
+        b.js("document.querySelector('#kb-dialog button.primary').click()")
+        self.assertIn("is needed", b.js("document.querySelector("
+                                        "'#kb-dialog .field-error:not([hidden])')"
+                                        ".textContent"))
+        for ch in "Ran the sweep":
+            b.key(ch)
+        b.js("document.querySelector('#kb-dialog button.primary').click()")
+        b.wait("document.getElementById('kb-attempt-1') && document"
+               ".getElementById('kb-attempt-1').dataset.basis === 'observed'")
+        b.wait("document.activeElement.dataset.k === 'outcome:1'")
+        self.assertEqual(b.js("document.activeElement.textContent"),
+                         "Correct outcome")
+        self.assertIn("Observed by you", b.js(
+            "document.getElementById('kb-attempt-1').innerText"))
+        conn = db.connect(b.db_path)
+        self.addCleanup(conn.close)
+        a = kb.get_entry(conn, "demo", "header-overflow")["attempts"][0]
+        self.assertEqual((a["outcome"]["observer"], a["outcome"]["observed"],
+                          len(a["outcomes"])), ("you", "Ran the sweep", 2))
+        # Refute the other claim (merge-lock-timeout attempt 2, mixed).
+        from tests.test_kb_board import open_kb
+        open_kb(b, "entry=merge-lock-timeout")
+        b.wait("!!document.querySelector('[data-k=\"refute:2\"]')")
+        b.js("document.querySelector('[data-k=\"refute:2\"]').focus()")
+        b.key("Enter")
+        b.wait("document.getElementById('kb-dialog').open")
+        opts = b.js("[...document.querySelectorAll('#kb-dialog input[type=radio]')]"
+                    ".map(n => n.value)")
+        self.assertNotIn("mixed", opts)
+        b.js("document.querySelector('#kb-dialog input[value=failed]').click();"
+             "document.querySelector('#kb-dialog textarea').value = "
+             "'CI hit the lock again on Tuesday.'")
+        b.js("document.querySelector('#kb-dialog button.primary').click()")
+        b.wait("document.getElementById('kb-attempt-2').dataset.status === 'failed'")
+        self.assertIn("Failed (corrected)", b.js(
+            "document.getElementById('kb-attempt-2').innerText"))
+        b.shot("kb-refuted-1440-light")
+
+
 if __name__ == "__main__":
     unittest.main()
