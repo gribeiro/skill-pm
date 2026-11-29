@@ -64,6 +64,7 @@ DEFAULT_MAX_TURNS = 40
 AUTO_ENV = "PM_INSIGHTS_AUTO"
 GRACE_S = 60      # a run with no process recorded this long after it began
 STATE_KEEP = 30   # runs remembered in the state file
+DATA_MAX = 400000  # characters of reference data (the prompt is one argv)
 
 # What the analyst reads, in the order it is told to (the activity line
 # the page shows while it runs comes from ``pm insights say``).
@@ -251,7 +252,7 @@ def _findings_text(conn, project):
     return out or ["(none: the engine found nothing)"], len(data["findings"])
 
 
-def _kb_text(conn, project):
+def _kb_text(conn, project, summary_cut=600, text_cut=240):
     from pmtool import kb
     entries = kb.list_entries(conn, project)
     out = []
@@ -263,7 +264,7 @@ def _kb_text(conn, project):
             e["created"], e["updated"]))
         out.append("title: " + _cut(e["title"], 200))
         if e["summary"]:
-            out.append("summary: " + _cut(e["summary"], 600))
+            out.append("summary: " + _cut(e["summary"], summary_cut))
         if full["attempts"]:
             out.append("attempts: %d (%s)" % (len(full["attempts"]), ", ".join(
                 "%d %s" % (c[k], k) for k in ("worked", "mixed", "failed",
@@ -274,12 +275,12 @@ def _kb_text(conn, project):
             out.append("  %d. %s by %s%s: %s" % (
                 a["seq"], a["created"], p.get("author") or "?",
                 ", task %s" % p["task"] if p.get("task") else "",
-                _cut(a["change"], 240)))
+                _cut(a["change"], text_cut)))
             for o in a["outcomes"]:
                 same = abs(_ts(o["created"]) - _ts(a["created"])) <= 60
                 out.append("     outcome %s at %s (%s)%s" % (
                     o["status"], o["created"], "same minute as the attempt"
-                    if same else "later", ": " + _cut(o["observed"], 240)
+                    if same else "later", ": " + _cut(o["observed"], text_cut)
                     if o.get("observed") else ""))
     return out or ["(empty)"], len(entries)
 
@@ -366,11 +367,18 @@ def reference_data(conn, project, repo=None, commit=None):
     from pmtool import insights_reactions
     findings, n_findings = _findings_text(conn, project)
     kb_lines, n_kb = _kb_text(conn, project)
+    if sum(len(x) + 1 for x in kb_lines) > DATA_MAX // 2:
+        # A large knowledge base: shorter texts (pm kb show has them all).
+        kb_lines, n_kb = _kb_text(conn, project, 200, 100)
     qa_lines, n_qa = _qa_text(repo, commit)
     sprints = db.list_sprints(conn, project)
     out = ["# Project %s, as pm read it on %s%s" % (
         project, db.now(), " (repository commit %s)" % commit if commit
         else " (no repository)")]
+    out += ["", "## What the user told the analyst (pm insights memory)", ""]
+    out.append(insights_reactions.memory_text(conn, project).rstrip("\n"))
+    out += ["", "## The previous run's insights (what the page shows now)"]
+    out += _previous_text(conn, project)
     out += ["", "## Sprints (in order)"] + _sprints_text(conn, project)
     out += ["", "## Sprint figures (pm stats, every sprint)"]
     out += _stats_text(conn, project)
@@ -381,13 +389,15 @@ def reference_data(conn, project, repo=None, commit=None):
     out += kb_lines
     out += ["", "## QA reports in the repository (read them with Read)"]
     out += qa_lines
-    out += ["", "## What the user told the analyst (pm insights memory)", ""]
-    out.append(insights_reactions.memory_text(conn, project).rstrip("\n"))
-    out += ["", "## The previous run's insights (what the page shows now)"]
-    out += _previous_text(conn, project)
+    text = "\n".join(out)
+    if len(text) > DATA_MAX:
+        # The prompt is one argument: keep it well under the system's limit.
+        text = text[:DATA_MAX] + ("\n[the rest is cut: read it with pm "
+                                  "insights --all --json, pm kb show and pm "
+                                  "insights memory]")
     sources = {"sprints": len(sprints), "qa_reports": n_qa,
                "kb_entries": n_kb, "findings": n_findings}
-    return "\n".join(out), sources
+    return text, sources
 
 
 def _fence(body):

@@ -718,12 +718,12 @@ refusals and what words are free, the refusal line and what to do on one
 one complete checked example (the fixture `pm-signals-unread`), how to
 send JSON in one line, and the steps. Its reference data, in one fence
 longer than any run of backticks inside it (nothing inside can close it;
-placeholders inside it are never filled): the sprints, `pm stats` for
+placeholders inside it are never filled), first what the user told the analyst (`insights_reactions.memory_text()`: the corrections page and dismissed keys) and the previous run's insights, then the sprints, `pm stats` for
 every sprint and all, the findings uncapped (`pm insights --all`), the
 knowledge base (every entry, attempt and outcome with times, and whether
 each outcome was written in the same minute as its attempt), the QA
-reports at the run's commit, `insights_reactions.memory_text()` (the
-corrections page and dismissed keys) and the previous run's insights.
+reports at the run's commit. Over 400,000 characters the knowledge
+base's texts are cut shorter, then the rest (the prompt is one argument).
 `insights_run.reference_data()` also gives the run's `sources`.
 
 ### 13.5 `pm sprint close`
