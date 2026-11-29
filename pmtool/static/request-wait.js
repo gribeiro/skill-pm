@@ -11,6 +11,10 @@
 //     holder's heartbeat, pmtool/hosts.py): running, quiet (it may be
 //     waiting on long work) or gone, said as an alert with what to do.
 // Once the PM replies: "The PM replied after 6 min" (pm_reply_wait).
+// Roadmap goals you approved wait on the PM too (roadmap-rows.js): with
+// `goals` (how many) on the object, the same lines speak of the goals
+// ("No PM session has checked since you approved these goals"), and the
+// check line is left out while no session runs (the alert says it).
 // The lines are plain text (no live region: the minutes tick without being
 // announced; requests.js announces the reply). While a line shows, it is
 // updated in place every 30 s, and GET /api/projects/<p>/pm-check refreshes
@@ -34,7 +38,8 @@ export function span(d) {
   return Math.floor(h / 24) + " days";
 }
 
-function since(iso, now) {
+// "just now", "4 min ago" (roadmap-rows.js says when the PM saw a goal).
+export function since(iso, now) {
   var t = ms(iso);
   if (t === null) return "";
   return now - t < 60000 ? "just now" : span(now - t) + " ago";
@@ -46,29 +51,40 @@ function waitSince(r) { return (r.pm_waiting && r.pm_waiting.since) || r.waiting
 
 export function isWaiting(r) { return !!r && r.pm_heard === "waiting" && !!waitSince(r); }
 
+// The words for a request, or for `n` approved roadmap goals.
+function words(n) {
+  if (!n) return { nocheck: "No PM session has checked since you sent this",
+                   nobody: "No PM session is running, so nobody will read this until you start one: ",
+                   ifso: "If it has, nobody will read this until you start one: ", reads: "reads this" };
+  var it = n === 1 ? "this goal" : "these goals";
+  return { nocheck: "No PM session has checked since you approved " + it,
+           nobody: "No PM session is running, so nobody will see " + it + " until you start one: ",
+           ifso: "If it has, nobody will see " + it + " until you start one: ", reads: "sees " + it };
+}
+
 // The lines for a request waiting on the PM: {wait, check, note, alert}
 // ("" when a line has nothing to say; alert: note is the no-PM alert).
+// With r.goals, the lines for that many roadmap goals (words()).
 export function waitTexts(r, now) {
   now = now === undefined ? Date.now() : now;
   var start = ms(waitSince(r)), out = { wait: "", check: "", note: "", alert: false };
   if (start === null) return out;
   out.wait = "Waiting for the PM for " + span(now - start);
-  var s = r.pm_session;
+  var s = r.pm_session, w = words(r.goals);
   if (!s) return out;  // hosts are off: nobody is recorded
   var checked = ms(r.pm_checked), seen = checked !== null && checked >= start;
-  out.check = seen ? "The PM last checked " + since(r.pm_checked, now)
-                   : "No PM session has checked since you sent this";
+  out.check = seen ? "The PM last checked " + since(r.pm_checked, now) : w.nocheck;
   if (s.state === "gone") {
     out.alert = true;
+    if (r.goals && !seen) out.check = "";  // the alert says it
     out.note = s.why === "stale"
-      ? "The PM session hasn't run a pm command for " + span(now - ms(s.last_seen)) +
-        ": it may have stopped. If it has, nobody will read this until you start one: " + START
-      : "No PM session is running, so nobody will read this until you start one: " + START;
+      ? "The PM session hasn't run a pm command for " + span(now - ms(s.last_seen)) + ": it may have stopped. " + w.ifso + START
+      : w.nobody + START;
   } else if (!seen && s.state === "running") {
-    out.note = "A PM session is running (active " + since(s.last_seen, now) + ") and reads this at its next check";
+    out.note = "A PM session is running (active " + since(s.last_seen, now) + ") and " + w.reads + " at its next check";
   } else if (!seen) {
     out.note = "The PM session was last active " + since(s.last_seen, now) +
-               ": it may be waiting on long work, and reads this when it next checks";
+               ": it may be waiting on long work, and " + w.reads + " when it next checks";
   }
   return out;
 }

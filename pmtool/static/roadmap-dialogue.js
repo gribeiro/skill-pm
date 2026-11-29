@@ -3,7 +3,11 @@
 // them on narrower screens:
 //   - the thread, oldest first: your messages, the owner's replies, its
 //     multiple-choice questions and your answers (docs/roadmap.md: the same
-//     kinds as Ask the PM's request thread);
+//     kinds as Ask the PM's request thread). The latest exchange shows;
+//     earlier messages fold behind "Show N earlier messages". Long replies
+//     are plain text read as paragraphs and lists (msgBody);
+//   - the next step while goals wait on your review: "Review proposed
+//     goals" takes you to them;
 //   - the owner's pending round as a form (ask-view.js's markup and
 //     readAnswers(); "Other" takes your own words; number keys pick, Enter
 //     sends); answering in words in the box below also answers it;
@@ -12,14 +16,15 @@
 //     answering, starts or resumes the owner (roadmap-data.js startRun()).
 // The boxes are built once and kept through polls; the thread is redrawn
 // only when its messages change, and new owner messages are announced.
-import { ago, el, errorText, feature, state } from "/core.js";
+import { el, errorText, feature, state } from "/core.js";
 import { announce } from "/keys.js";
 import { OTHER, readAnswers } from "/ask-view.js";
+import { message } from "/roadmap-thread.js";
 import { current, rm, runState, startRun } from "/roadmap-data.js";
 
 var DRAFT_KEY = "pm-roadmap-say", TICK_MS = 1000;
-var panel, thread, runLine, qBox, compose, box, err, sendBtn, unavailable;
-var threadSig = "", qSig = "", lastSeen = null, lastProject = null, tick = null, drafts = {}, busy = false;
+var panel, thread, runLine, qBox, compose, box, err, sendBtn, unavailable, nextBox, nextText;
+var threadSig = "", qSig = "", lastSeen = null, lastProject = null, tick = null, drafts = {}, busy = false, unfolded = {};
 
 function draftKey() { return DRAFT_KEY + ":" + state.project; }
 function readDraft() { try { return sessionStorage.getItem(draftKey()) || ""; } catch (e) { return ""; } }
@@ -29,13 +34,21 @@ function build() {
   panel = el("aside", "rm-dialogue");
   panel.id = "rm-dialogue";
   panel.setAttribute("aria-labelledby", "rm-dlg-h");
-  var head = el("div", "rm-dlg-head"), h = el("h3", "rm-sec-title", "Plan future sprints");
+  var head = el("div", "rm-dlg-head"), h = el("h3", "rm-sec-title", "Product owner");
   h.id = "rm-dlg-h";
   h.tabIndex = -1;
-  head.append(h, el("p", "muted small", "A dialogue with an AI product owner. It proposes sprint goals; " +
-    "you decide which ones go to the PM."));
+  head.append(h, el("p", "muted small", "An AI product owner proposes sprint goals from your vision. " +
+    "You decide which ones go to the PM."));
   thread = el("ol", "rm-thread");
   thread.setAttribute("aria-label", "Messages with the product owner");
+  nextBox = el("div", "rm-next");
+  nextBox.hidden = true;
+  nextText = el("p", "rm-next-text");
+  var review = el("button", "rm-next-go", "Review proposed goals");
+  review.type = "button";
+  review.id = "rm-review";
+  review.addEventListener("click", reviewGoals);
+  nextBox.append(nextText, review);
   runLine = el("div", "rm-run");
   runLine.id = "rm-run";
   qBox = el("div", "rm-q-box");
@@ -68,55 +81,79 @@ function build() {
   box.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
   });
-  panel.append(head, thread, runLine, qBox, unavailable, compose);
+  panel.append(head, thread, nextBox, runLine, qBox, unavailable, compose);
+}
+
+// To the proposed goals' group: its title takes focus (and the page
+// scrolls to it, smoothly unless motion is reduced).
+function reviewGoals() {
+  var t = document.getElementById("rm-g-proposed");
+  if (!t) return;
+  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  t.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+  t.focus({ preventScroll: true });
+}
+
+// "2 proposed goals wait for your review": shown while goals are proposed
+// and nothing else is asked of you here (no open round, no run going).
+function paintNext(d, running) {
+  var n = d.items.filter(function (i) { return i.state === "proposed"; }).length;
+  var show = n > 0 && !d.questions && !running;
+  var t = !show ? "" : n === 1 ? "1 proposed goal waits for your review: approve, edit or remove it."
+    : n + " proposed goals wait for your review: approve, edit or remove each one.";
+  if (nextText.textContent !== t) nextText.textContent = t;
+  if (nextBox.contains(document.activeElement) && !show) box.focus({ preventScroll: true });
+  nextBox.hidden = !show;
 }
 
 // ------------------------------------------------------------ the thread
 
-function answerText(a) {
-  var picked = (a.selected || []).concat(a.other ? [a.other] : []);
-  return (a.header ? a.header + ": " : "") + (picked.join(", ") || "(no answer)");
+// Where the shown thread starts: the message you sent before the owner's
+// latest reply (so the latest exchange shows), or the start once unfolded.
+function firstShown(msgs) {
+  if (unfolded[state.project]) return 0;
+  for (var i = msgs.length - 1; i >= 0; i--) if (msgs[i].author === "owner") return Math.max(0, i - 1);
+  return Math.max(0, msgs.length - 2);
 }
 
-function message(m, pending) {
-  var li = el("li", "rm-msg"), mine = m.author === "you";
-  li.dataset.author = mine ? "you" : "owner";
-  li.dataset.id = String(m.id);
-  var head = el("p", "rm-msg-head");
-  head.append(el("span", "rm-msg-who", mine ? "You" : "Product owner"), el("span", "muted", " · " + ago(m.created)));
-  li.append(head);
-  var d = m.data || {};
-  if (m.kind === "questions") {
-    var qs = d.questions || [];
-    li.append(el("p", "rm-msg-body", (qs.length === 1 ? "Asked a question" : "Asked " + qs.length + " questions") +
-                                       (pending ? " (answer below):" : ":")));
-    var ul = el("ul", "rm-msg-list");
-    qs.forEach(function (q) { ul.append(el("li", null, q.question)); });
-    li.append(ul);
-  } else if (m.kind === "answers") {
-    var al = el("ul", "rm-msg-list");
-    (d.answers || []).forEach(function (a) { al.append(el("li", null, answerText(a))); });
-    li.append(el("p", "rm-msg-body", "Answered:"), al);
-  } else {
-    li.append(el("p", "rm-msg-body", m.body));
-  }
+function foldRow(n) {
+  var li = el("li", "rm-msg-fold"), b = el("button", "link rm-unfold",
+    "Show " + n + " earlier message" + (n === 1 ? "" : "s"));
+  b.type = "button";
+  b.id = "rm-unfold";
+  b.addEventListener("click", function () {
+    unfolded[state.project] = true;
+    var d = current();
+    if (d) paintThread(d);
+    var first = thread.querySelector(".rm-msg");
+    if (first) { first.tabIndex = -1; first.focus(); }
+  });
+  li.append(b);
   return li;
 }
 
 function paintThread(d) {
   var pend = d.questions ? d.questions.message : null;
-  var sig = JSON.stringify([d.messages.map(function (m) { return [m.id, m.created]; }), pend]);
+  var from = firstShown(d.messages);
+  var sig = JSON.stringify([d.messages.map(function (m) { return [m.id, m.created]; }), pend, from]);
   if (sig === threadSig) return;
   threadSig = sig;
   var near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
-  thread.replaceChildren.apply(thread, d.messages.map(function (m) { return message(m, m.id === pend); }));
+  var newest0 = d.messages.length ? d.messages[d.messages.length - 1].id : 0, grew = lastSeen !== null && newest0 > lastSeen;
+  var shown = d.messages.slice(from).map(function (m) { return message(m, m.id === pend); });
+  thread.replaceChildren.apply(thread, (from ? [foldRow(from)] : []).concat(shown));
   if (!d.messages.length) {
     var li = el("li", "rm-msg rm-msg-empty");
     li.append(el("p", "muted", d.vision ? "Nothing said yet. “Plan future sprints” asks the product owner to " +
       "propose goals from your vision; you can also write to it first." : "Write the vision first: the product owner plans from it."));
     thread.append(li);
   }
-  if (near || lastSeen === null) thread.scrollTop = thread.scrollHeight;
+  // The latest message from its first line: a long reply reads from its
+  // start, not its end.
+  if ((near || grew || lastSeen === null) && shown.length) {
+    var last = shown[shown.length - 1];
+    thread.scrollTop = Math.min(last.offsetTop, thread.scrollHeight);
+  }
   // New owner messages since the last paint: say so (not on the first load).
   var newest = d.messages.length ? d.messages[d.messages.length - 1].id : 0;
   if (lastSeen !== null && lastProject === state.project) {
@@ -239,8 +276,8 @@ function paintRun() {
     }
     var t = runLine.querySelector(".rm-run-text"), update = function () {
       t.textContent = busy && r.state !== "running" ? "Starting the product owner…"
-        : "The product owner is working" + (r.started ? " · " + clock(r.started) : "…") +
-          (r.activity ? " · " + r.activity : "") + (r.queued ? " · your new message is next" : "");
+        : "The product owner is working" + (r.started ? ", " + clock(r.started) : "…") +
+          (r.activity ? ", " + r.activity : "") + (r.queued ? ", your new message is next" : "");
     };
     update();
     if (r.started) tick = setInterval(update, TICK_MS);
@@ -322,6 +359,7 @@ function paint(layout) {
   paintThread(d);
   paintQuestions(d);
   paintRun();
+  paintNext(d, runState().state === "running" || busy);
   compose.querySelector("label").textContent = d.questions ? "Or answer in your own words" : "Write to the product owner";
   sendBtn.classList.toggle("primary", !d.questions); // one primary: Send answers, while a round is open
 }

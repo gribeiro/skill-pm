@@ -316,7 +316,9 @@ class TestDocs(unittest.TestCase):
 
     def test_the_board_shows_the_acknowledgement(self):
         from tests import board_files
-        self.assertIn("it.pm_ack", board_files.read("roadmap-list.js"))
+        # Each approved goal says whether the PM has seen it (pmLine).
+        self.assertIn("it.pm_ack", board_files.read("roadmap-rows.js"))
+        self.assertIn("pmLine(it)", board_files.read("roadmap-list.js"))
         self.assertIn('ack: "saw"', board_files.read("roadmap-feed.js"))
 
 
@@ -441,19 +443,21 @@ class TestChrome(RoadmapChrome):
         self.assertEqual(self.in_group("approved"), ["Team accounts", "Revised: Offline sprint"])
         self.assertEqual(self.in_group("proposed"), ["Phone first layout"])
         # The group says how long they have waited, and that no PM check
-        # has happened since (request-wait.js's lines and wording).
+        # has happened since (request-wait.js's lines, in the goals' words);
+        # each goal says the PM hasn't seen it.
         wait = "(document.querySelector('.rm-group[data-group=approved] .rm-wait') || {}).innerText || ''"
         b.wait("(%s).indexOf('Waiting for the PM for') === 0" % wait, 10)
-        b.wait("(%s).indexOf('No PM session has checked since you sent this') >= 0" % wait, 10)
+        b.wait("(%s).indexOf('No PM session has checked since you approved these goals') >= 0" % wait, 10)
+        self.assertIn("Not seen by the PM yet", b.js(self.row("Team accounts") + ".innerText"))
         b.shot("roadmap-e2e-waiting-1440")
         # 6. The PM is woken by exactly those two, acknowledges them, and
         # the page shows it has seen them; the wait lines go.
         self.assertEqual(self.waiting(), [team, offline])
         self.pm_ok("roadmap", "ack", str(team), str(offline), "--note", NOTE)
         self.assertEqual(self.waiting(), [])
-        b.wait("document.querySelectorAll('.rm-group[data-group=approved] .rm-ack').length === 2", 10)
+        b.wait("document.querySelectorAll('.rm-group[data-group=approved] .rm-pm[data-seen=yes]').length === 2", 10)
         b.wait("!document.querySelector('.rm-group[data-group=approved] .rm-wait')", 10)
-        self.assertIn("The PM has seen it: " + NOTE, b.js(self.row("Team accounts") + ".innerText"))
+        self.assertIn("Seen by the PM: " + NOTE, b.js(self.row("Team accounts") + ".innerText"))
         b.shot("roadmap-e2e-acknowledged-1440")
         # 7. It plans them as sprints with tasks; the third stays proposed.
         for iid, sprint, slug in ((team, "Teams", "team-model"), (offline, "Offline", "offline-read")):
@@ -485,7 +489,7 @@ class TestChrome(RoadmapChrome):
         from pmtool import request_waiting
         with mock.patch.object(request_waiting, "CHECK_EVERY_S", 0):
             self.assertEqual(self.waiting(), [offline])
-        self.assertEqual(self.b.js("document.querySelectorAll('.rm-group[data-group=approved] .rm-ack').length"), 0)
+        self.assertEqual(self.b.js("document.querySelectorAll('.rm-group[data-group=approved] .rm-pm[data-seen=yes]').length"), 0)
         b.wait("(%s).indexOf('The PM last checked') >= 0" % wait, 40)
 
 
