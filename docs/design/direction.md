@@ -468,10 +468,21 @@ pushes the row onto a second line (`static/nav-room.js`,
 move. Where the row is full (the Board's, with its pickers and counts) the
 items after the spacer give way first, one step at a time and only as far
 as the links need. Each step is a look the header already has at a narrower
-width: the Project label, "Show " and the live word, then Needs you as its
-icon and count, then the mode switch (last in the row), then the Inbox,
-Triage and Requests words (all three), then Activity as its icon, then Show
-closed (Settings > Board has it), and last the pickers narrowing to their 4.5rem floor. With
+width: the Project label, "Show ", the live word and (with a mouse) the
+command button, then Needs you as its icon and count, then the mode switch
+(last in the row), then Show closed while it is off (Settings > Board has
+it), then the Inbox, Triage and Requests words (all three), then Activity
+as its icon, and last the pickers narrowing to their 4.5rem floor. The
+words come after Show closed by the PM's decision (Sprint 20): 1440 px is
+the most common desktop width, and there the words show with ordinary
+content (a project name of ordinary length, counts up to two digits, the
+default view links, no plugin links); measured on the Board at 1440 px
+with a mouse, the row with the words needs 1,445 px with the demo's counts
+and 1,508 px with two-digit Needs you, Inbox, Triage and Requests counts,
+against 1,424 px (1,440 less the 16 to spare); the command button gives
+38 px and Show closed 78 px, so the row fits with 33 and 48 px to spare.
+With unusual content (a long project name, plugin links, three-digit
+counts) the words may give way: that is the rule working. With
 the steps taken, nothing overflows, the row keeps its height and 16 px stay
 free. This is measured after
 every render, resize and header change. Only when every step is taken is a
@@ -495,8 +506,10 @@ counts (insights-link-same-rule): on the Board at 1024 px Roadmap and
 Knowledge take every step, the pickers narrowing included, and Insights
 does not fit (mouse and touch), so it shows there only on /insights; from
 1280 px it shows on the Board too (1280: labels, Needs you, mode switch
-with a mouse, also the words, Activity and Show closed on touch; 1440
-with a mouse: also the words; 1920: no step). On every other view all
+with a mouse, also Show closed, the words and Activity on touch; 1440
+with a mouse: Show closed with two-digit or three-digit counts, the
+words only with longer content still, such as a long project name or a
+plugin's link; 1920: no step). On every other view all
 three show at 1024 px with no step. A "More" control for the links that
 give way was weighed and left out: at 1024 px on the Board, with every
 step taken, the pickers can still give 68 px with a mouse but 43 px on

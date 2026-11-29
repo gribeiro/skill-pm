@@ -575,6 +575,17 @@ BIG_COUNTS = """(() => { document.querySelectorAll('#needs .count, #inbox-open .
   return true; })()"""
 
 
+# Two-digit counts on Needs you, Inbox, Triage (new items) and Requests:
+# the most ordinary content puts in the row.
+TWO_DIGIT_COUNTS = BIG_COUNTS.replace("'999'", "'99'").replace("'3'", "'99'")
+
+WORDS = """(() => { const bar = document.querySelector('header.top .bar');
+  const shown = s => { const n = document.querySelector(s);
+    return !!n && getComputedStyle(n).position === 'static' && n.getBoundingClientRect().width > 20; };
+  return { words: [shown('.inbox-label'), shown('.triage-open-text'), shown('.requests-label')],
+           room: bar.getAttribute('data-room') || '' }; })()"""
+
+
 class TestHeaderOneRowStatic(unittest.TestCase):
     def test_rules(self):
         css = read("css/490-touch-header.css")
@@ -614,25 +625,51 @@ class TestHeaderOneRowInChrome(unittest.TestCase):
                                          ".filter(n => n.offsetParent && n.getBoundingClientRect().width > 2"
                                          " && !n.closest('h1') && n.getBoundingClientRect().height < 43.5).map(n => n.id)")
                             self.assertEqual(small, [])
-        # Triage, Inbox and Requests show their words at the same widths
-        # (1440 px with a mouse, 1600 px on touch): all three or none (the
-        # Inbox word stayed down to 1280 px with a mouse, qa-bug-header-
-        # inbox-word-1280).
-        word = ("getComputedStyle(document.querySelector('.triage-open-text')).position === 'static'"
-                " && document.querySelector('.triage-open-text').getBoundingClientRect().width > 20")
-        inbox = ("getComputedStyle(document.querySelector('.inbox-label')).position === 'static'"
-                 " && document.querySelector('.inbox-label').getBoundingClientRect().width > 20")
-        for w, touch, shows in ((1440, False, True), (1366, False, False), (1280, False, False),
-                                (1440, True, False), (1600, True, True)):
-            with self.subTest(triage_word=w, touch=touch):
-                b.size(w, 900, touch=touch)
-                b.open("/?project=demo")
-                b.js(BIG_COUNTS)
-                self.assertEqual(b.js(word), shows)
-                self.assertEqual(b.js(inbox), shows)
-                self.assertEqual(b.js("getComputedStyle(document.querySelector('.requests-label')).position === 'static'"),
-                                 shows)
+    def test_words_rule(self):
+        """Inbox, Triage and Requests show their words all three or none.
+        With ordinary content (the demo project and one more of ordinary
+        length, counts up to two digits, the default view links, no plugin
+        links) they show at 1440 px and wider with a mouse, 1600 px and
+        wider on touch (s20-header-and-phone: the PM's decision; nav-room.js
+        takes Show closed before them). With unusual content (three-digit
+        counts) they may give way, but only in the header's order: every
+        step before "words" in nav-room.js's STEPS is taken first."""
+        b = self.b
+        steps = re.search(r"export var STEPS = (\[.*?\]);", read("nav-room.js")).group(1)
+        steps = json.loads(steps)
+        before = steps[:steps.index("words")]
+        for touch in (False, True):
+            pointer = "touch" if touch else "mouse"
+            for w in (1280, 1366, 1440, 1600, 1920):
+                for content, counts in (("ordinary", TWO_DIGIT_COUNTS), ("three-digit counts", BIG_COUNTS)):
+                    where = "%d px, %s, %s" % (w, pointer, content)
+                    with self.subTest(width=w, pointer=pointer, content=content):
+                        b.size(w, 900, touch=touch)
+                        b.open("/?project=demo")
+                        b.js(counts)
+                        time.sleep(0.15)  # the fit runs on the next frame after a header change
+                        got = b.js(WORDS)
+                        self.assertIn(got["words"], ([True] * 3, [False] * 3),
+                                      "%s: Inbox, Triage and Requests words all or none, got %s" % (where, got))
+                        room = got["room"].split()
+                        self.assertEqual(room, steps[:len(room)], "%s: the steps are taken in order" % where)
+                        wide = 1600 if touch else 1440
+                        if w >= wide and content == "ordinary":
+                            self.assertEqual(got["words"], [True] * 3,
+                                             "%s: the words show from %d px with ordinary content (room: %s)"
+                                             % (where, wide, got["room"]))
+                        if w < wide:
+                            self.assertEqual(got["words"], [False] * 3, "%s: no words below %d px" % (where, wide))
+                        elif not got["words"][0]:
+                            self.assertIn("words", room, "%s: the words go only as a step" % where)
+                            for step in before:
+                                self.assertIn(step, room, "%s: %r gives way before the words" % (where, step))
+                        self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False}, where)
+                        if not touch and w in (1280, 1440) and content == "ordinary":
+                            b.shot("header-words-%s-%d" % (pointer, w))
+    def test_names_stay(self):
         # The names stay when the words go.
+        b = self.b
         b.size(1024, 900, touch=True)
         b.open("/?project=demo")
         self.assertIn("Needs you", b.js("document.getElementById('needs').textContent"))

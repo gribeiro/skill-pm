@@ -48,7 +48,7 @@ class TestStatic(unittest.TestCase):
     def test_nav_room_module(self):
         js = read("nav-room.js")
         self.assertEqual(board_files.features()["nav-room"][:2], ("nav-room.js", 601))
-        self.assertIn('export var STEPS = ["labels", "needs", "mode", "words", "activity", "closed", "pickers"];', js)
+        self.assertIn('export var STEPS = ["labels", "needs", "mode", "closed", "words", "activity", "pickers"];', js)
         self.assertIn('export var DESKTOP_QUERY = "(min-width: 1024px)";', js)
         self.assertIn('querySelectorAll("nav.views > a[data-nav-fit]")', js)
         self.assertLessEqual(len(js.splitlines()), 400)
