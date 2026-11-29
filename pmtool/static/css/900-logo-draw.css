@@ -1,0 +1,43 @@
+/* The header mark draws itself once when the pointer moves onto the home
+   link, or when the keyboard focuses it: the S is drawn from its start in
+   the top lane (M24 8) to its end in the bottom lane, then the dot drops
+   into the last lane and settles (290-servicepm-logo.css has the mark;
+   docs/design/direction.md, Motion).
+
+   - At rest nothing here applies: the still mark is the default style, and
+     the animation runs only from keyframes while the link is hovered or
+     focus-visible. Leaving mid-way removes the animation, so the full mark
+     comes back at once; it never stays half-drawn. It plays once per hover
+     (iteration count 1) and a poll does not replay it (the h1 is static
+     markup, never rebuilt).
+   - The dash trick needs the path's length: index.html's path has
+     pathLength="1", so a dash of 1 is the whole S whatever its geometry.
+   - Stroke-dashoffset, transform and opacity only: no layout, the link and
+     the header keep their size. Colours stay the mark's tokens.
+   - Hover only where there is a real hover (hover: hover and pointer:
+     fine): a tap neither starts it nor leaves it stuck. Nothing moves under
+     prefers-reduced-motion: reduce (and app.css turns animation off). */
+:root { --dur-draw: 600ms; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-draw: 0ms; }
+}
+@keyframes logo-draw-s {
+  from { stroke-dasharray: 1 2; stroke-dashoffset: 1; }
+  70%, to { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
+}
+/* The dot waits for the pen, falls into the lane and squashes once on
+   landing (from its bottom edge), then settles round. */
+@keyframes logo-draw-dot {
+  from, 62% { opacity: 0; transform: translateY(-5px) scale(0.6); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  84% { opacity: 1; transform: translateY(0) scale(1.12, 0.88); animation-timing-function: var(--ease-out); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mark circle { transform-box: fill-box; transform-origin: 50% 100%; }
+  header.top h1 a:focus-visible .brand-mark path { animation: logo-draw-s var(--dur-draw) var(--ease-in-out) 1; }
+  header.top h1 a:focus-visible .brand-mark circle { animation: logo-draw-dot var(--dur-draw) linear 1; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  header.top h1 a:hover .brand-mark path { animation: logo-draw-s var(--dur-draw) var(--ease-in-out) 1; }
+  header.top h1 a:hover .brand-mark circle { animation: logo-draw-dot var(--dur-draw) linear 1; }
+}
