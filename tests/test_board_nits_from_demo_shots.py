@@ -75,10 +75,10 @@ BADGE = """(sel => { const b = document.querySelector(sel); if (!b || !b.getClie
 
 class TestCornerBadgesStatic(unittest.TestCase):
     def test_served(self):
-        self.assertIn("/css/900-board-nits.css", board_files.board_assets.stylesheets())
+        self.assertIn("/css/895-board-nits.css", board_files.board_assets.stylesheets())
 
     def test_one_geometry_for_both_badges(self):
-        rules = css("css/900-board-nits.css")
+        rules = css("css/895-board-nits.css")
         self.assertRegex(rules, r"\.triage-open\.has-new,\s*header\.top:has\(\.triage-open\.has-new:not\(\[hidden\]\)\) "
                                 r"\.filters-toggle \{ justify-content: center; gap: 1px; padding: 0; \}")
         self.assertRegex(rules, r"\.triage-open\.has-new \.count,\s*header\.top:has\(\.triage-open\.has-new:not\(\[hidden\]\)\) "
