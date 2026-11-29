@@ -42,38 +42,52 @@ export function api() { return Promise.resolve(globalThis.__list); }
     "plugin-pages.js": "export function addNavLink() { return () => {}; }\nexport function addPage() { return () => {}; }\n",
 }
 
-# Each plugin counts its hook's runs in __runs[name].
+# Each plugin counts its hook's runs in __runs[name], and its mount() ends
+# by adding its name to __mounted (what the run waits for).
 PLUGINS = {
     # registers a hook; nothing else
-    "plain": "export function mount(board) { board.onRender(() => { __runs.plain = (__runs.plain || 0) + 1; }); }\n",
+    "plain": ("export function mount(board) { board.onRender(() => { __runs.plain = (__runs.plain || 0) + 1; });"
+              " __mounted.add('plain'); }\n"),
     # a render follows the registration before mount() returns
     "followed": ("export function mount(board) {\n"
                  "  board.onRender(() => { __runs.followed = (__runs.followed || 0) + 1; });\n"
-                 "  __feature.render();\n}\n"),
+                 "  __feature.render();\n  __mounted.add('followed');\n}\n"),
     # drops its hook at once
     "dropped": ("export function mount(board) {\n"
-                "  board.onRender(() => { __runs.dropped = (__runs.dropped || 0) + 1; })();\n}\n"),
+                "  board.onRender(() => { __runs.dropped = (__runs.dropped || 0) + 1; })();\n"
+                "  __mounted.add('dropped');\n}\n"),
     # a hook that throws
     "broken": ("export function mount(board) {\n"
-               "  board.onRender(() => { __runs.broken = (__runs.broken || 0) + 1; throw new Error('boom'); });\n}\n"),
+               "  board.onRender(() => { __runs.broken = (__runs.broken || 0) + 1; throw new Error('boom'); });\n"
+               "  __mounted.add('broken');\n}\n"),
 }
 
 RUN = r"""
 globalThis.window = { addEventListener() {}, console: console };
 globalThis.document = { querySelector: () => null, head: { append() {} }, hidden: false };
 globalThis.__runs = {};
+globalThis.__mounted = new Set();
 const errors = [];
 console.error = (msg) => errors.push(String(msg));
 const dir = process.argv[2];
 const P = await import("./plugins.js");
 const F = globalThis.__feature;
 const rows = [];
-const settle = () => new Promise((r) => setTimeout(r, 50));
+// loadPlugins() resolves once the list is applied; the module's import and
+// mount() follow on their own. Wait for that mount() to have returned (a
+// fixed 50 ms missed it on a loaded machine: {'plain': 1} for "followed");
+// the catch-up runs in a microtask queued by then, before the next tick.
+const tick = () => new Promise((r) => setTimeout(r, 5));
 async function mount(name) {
   rows.push({ name, status: "mounted", version: "1", modules: ["file://" + dir + "/" + name + ".mjs"] });
   globalThis.__list = { plugins: rows.slice() };
   await P.loadPlugins();
-  await settle();
+  const end = Date.now() + 20000;
+  while (!__mounted.has(name)) {
+    if (Date.now() > end) throw new Error(name + " did not mount within 20 s");
+    await tick();
+  }
+  await tick();
   return Object.assign({}, __runs);
 }
 const out = {};

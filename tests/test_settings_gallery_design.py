@@ -8,6 +8,7 @@ The Chrome class sweeps 390 to 1600 px in light and dark, in the default
 theme and in two themes whose page font changes the measure (Greenbar,
 monospace; Sightline, larger text). Set PM_BROWSER_TESTS=1 to run it."""
 import json
+import time
 import unittest
 
 from pmtool import themes
@@ -76,12 +77,23 @@ class TestGalleryWordsInChrome(unittest.TestCase):
     def tearDown(self):
         self.b.js("window.pmTheme && window.pmTheme.chooseName('default'), 1")
 
-    def bad(self):
-        self.b.js("new Promise(r => setTimeout(() => requestAnimationFrame(() => r(1)), 650))")
-        rows = self.b.js("JSON.stringify(%s)" % CHECK)
-        rows = json.loads(rows)
+    def bad(self, timeout=5.0):
+        """The cards whose line doesn't end at a word or is cut, once the
+        fonts are in and the gallery has refitted. Polled on those two
+        conditions (a refit runs in the next frame, or 500 ms after a font
+        arrives) instead of a fixed 650 ms per check (54 checks per sweep);
+        cards still wrong after ``timeout`` are returned."""
+        end = time.monotonic() + timeout
+        while True:
+            loaded = self.b.js("document.fonts.status === 'loaded'")
+            rows = json.loads(self.b.js("JSON.stringify(%s)" % CHECK))
+            wrong = [r for r in rows if not (r[1] and r[2])]
+            every = [r[0] for r in rows] == self.ids
+            if (loaded and every and not wrong) or time.monotonic() > end:
+                break
+            time.sleep(0.1)
         self.assertEqual([r[0] for r in rows], self.ids)
-        return [r for r in rows if not (r[1] and r[2])]
+        return wrong
 
     def test_no_mid_word_ending_from_390_to_1600(self):
         b = self.b
@@ -93,7 +105,9 @@ class TestGalleryWordsInChrome(unittest.TestCase):
                         b.size(w, 900, touch=w <= 640)
                         b.cdp.call("Emulation.setEmulatedMedia",
                                    features=[{"name": "prefers-color-scheme", "value": scheme}])
-                        b.open("/settings/board?project=demo")
+                        # Loaded, the cards drawn, then bad() waits for the
+                        # fonts and the refit: the page's own conditions.
+                        b.open("/settings/board?project=demo", rendered=False)
                         b.wait("document.querySelectorAll('.tg-card').length > 0")
                         self.assertEqual(self.bad(), [])
                         self.assertEqual(b.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)

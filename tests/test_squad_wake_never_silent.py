@@ -375,8 +375,13 @@ class WakeFailsInChrome(tb.SquadThreadChrome):
     def send(self, name, text):
         b = self.load("/squad/" + name)
         self.click(".sq-crumb-btn")
-        b.wait("document.getElementById('sq-thread').open && !!document.getElementById('sq-say')")
-        b.js("document.getElementById('sq-say').focus(), 1")  # a question takes the focus first
+        # The thread is painted: openThread's own focus (the question's first
+        # choice when one waits, as for "web") runs right after its first
+        # paint. Focusing the box before that lost the focus to it on a slow
+        # load ("timed out waiting for focus on #sq-say").
+        b.wait("document.getElementById('sq-thread').open && !!document.getElementById('sq-say')"
+               " && !!document.querySelector('#sq-msgs .sq-msg[data-id]')")
+        b.js("document.getElementById('sq-say').focus(), 1")
         b.wait("document.activeElement.id === 'sq-say'")
         tb.typed(b, text)
         tb.ctrl_enter(b)

@@ -359,11 +359,23 @@ def frozen_to(path=None, conn=None):
 
 # ---------------------------------------------------------------- files
 
+def _getsize(path):
+    """``path``'s size, 0 when it is gone: a file can go between a check
+    and the read (SQLite removes ``pm.db-wal`` and ``-shm`` when another
+    process closes the database), which made a migration racing another
+    one fail with a bare "[Errno 2] No such file or directory" instead of
+    its reason."""
+    try:
+        return os.path.getsize(path)
+    except FileNotFoundError:
+        return 0
+
+
 def _size(path):
     if os.path.islink(path):
         return 0
     if os.path.isfile(path):
-        return os.path.getsize(path)
+        return _getsize(path)
     total = 0
     for base, _, names in os.walk(path):
         for n in names:
@@ -1464,8 +1476,7 @@ def _homes_seen(env, res, hist):
         dbf = os.path.join(h, home.DB_NAME)
         p = home.read_json(os.path.join(h, home.POINTER))
         out.append({"path": h, "db": os.path.exists(dbf),
-                    "db_bytes": os.path.getsize(dbf)
-                    if os.path.exists(dbf) else 0,
+                    "db_bytes": _getsize(dbf),
                     "frozen": _frozen_if_allowed(dbf),
                     "pointer": ({"state": p.get("state"), "to": p.get("to")}
                                 if p else None),
@@ -1530,7 +1541,7 @@ def status(env=None):
            "why": SOURCE_TEXT[res.source], "state": state,
            "old_home": res.old, "new_home": res.new, "dest": dest,
            "db_exists": exists,
-           "db_bytes": os.path.getsize(res.db) if exists else 0,
+           "db_bytes": _getsize(res.db) if exists else 0,
            "migration_available": available,
            "command": ("pm home migrate --dry-run, then pm home migrate"
                        if available else None),
