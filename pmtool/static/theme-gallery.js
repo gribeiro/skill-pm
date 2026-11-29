@@ -15,6 +15,7 @@
 // Light / Dark mode buttons are the first field of Settings > Board
 // (settings-board.js), above the other choices; the gallery is last.
 import { el, errorText, feature } from "/core.js";
+import { fitWords } from "/word-fit.js";
 import { announce } from "/keys.js";
 import { chooseTheme, listThemes, onThemeChange, themeName } from "/theme-name.js";
 import { endPreview, onPreview, previewTheme, previewed, themeInUse } from "/theme-preview.js";
@@ -132,21 +133,8 @@ function build(r) {
 // arrives.
 var clampKey = "", clampFrame = 0, clampLater = 0;
 
-function cut(words, n) { return words.slice(0, n).join(" ").replace(/[\s,;:.(\u2013-]+$/, "") + "\u2026"; }
-
-function fits(node) { return node.scrollHeight <= node.clientHeight + 1; }
-
-function clampDesc(node, text) {
-  if (node.textContent !== text) node.textContent = text;
-  if (fits(node)) return;
-  var words = text.split(/\s+/), lo = 1, hi = words.length - 1;
-  while (lo < hi) {
-    var mid = Math.ceil((lo + hi) / 2);
-    node.textContent = cut(words, mid);
-    if (fits(node)) lo = mid; else hi = mid - 1;
-  }
-  node.textContent = cut(words, lo);
-}
+// The cut is word-fit.js's, shared with the board's one-line ellipses.
+function clampDesc(node, text) { fitWords(node, text); }
 
 function clampAll() {
   clampFrame = 0;

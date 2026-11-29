@@ -86,7 +86,8 @@ def post_react(req):
 
 
 @route("GET", "insights/<project>/<insight>/actions/<n>", doc="""what
-       action N's dialog opens with: {insight, action, kind (file_task,
+       action N's dialog opens with (N: the action's 0-based index, as in
+       the insight's actions; the CLI's N counts from 1): {insight, action, kind (file_task,
        convention, goal, setting), label, fields} (file_task: {slug,
        title, detail, priority, labels, sprint}; convention: {slug, title,
        summary, body, tags}; goal: {title, goal, rationale}; setting:

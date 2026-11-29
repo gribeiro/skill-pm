@@ -25,9 +25,11 @@
 // free. From 641 to 1023 px
 // the fold is the header's overflow and no step is taken; on a phone the
 // links are rows of the Filters disclosure (css/640-plugin-nav-phone.css).
-// The current page's link is tried first, then the others in their order
-// in the views, so the last link gives way first and its going moves no
-// other link: Insights (kept last, data-nav-fit="end", insights.js), then
+// The current page's link is tried first and always shows; then the others
+// in their order in the views, and once one does not fit none after it
+// shows (the shown links are a prefix of the views' order, plus the current
+// page's), so the last link gives way first and its going moves no other
+// link: Insights (kept last, data-nav-fit="end", insights.js), then
 // the plugins' links from the last, then Roadmap. Measured after every render, resize and header change;
 // the steps are taken and measured within one task, so nothing flickers.
 import { feature } from "/core.js";
@@ -131,18 +133,36 @@ export function fitNav() {
   var top = matches(DESKTOP_QUERY) ? STEPS.length : 0;
   var base = measure(b);
   if (base.over) return;
-  var order = links.filter(function (a) { return a.getAttribute("aria-current") === "page"; })
-    .concat(links.filter(function (a) { return a.getAttribute("aria-current") !== "page"; }));
-  var level = 0;
-  order.forEach(function (a) {
+  var level = 0, gone = false;
+  // One link at a time, from the level reached so far: true when it fits.
+  function place(a) {
     a.classList.remove("nav-nofit");
-    if (!a.getClientRects().length) return;   // hidden by its own page's rules (Simple view, ...)
     for (var l = level; l <= top; l++) {
       setLevel(b, l);
-      if (fits(base, measure(b), l)) { level = l; return; }
+      if (fits(base, measure(b), l)) { level = l; return true; }
     }
+    return false;
+  }
+  // The current page's link first; it never gives way: where even it
+  // does not fit with every step taken, it shows with every step taken.
+  links.forEach(function (a) {
+    if (a.getAttribute("aria-current") !== "page") return;
+    if (!place(a)) level = top;
+    setLevel(b, level);
+  });
+  // Then the others in their order. Once one does not fit, every link
+  // after it stays hidden too, even a narrower one that would: the shown
+  // links are always the first ones in the views (and the current page's),
+  // so the last gives way first and a link's going moves no other link.
+  links.forEach(function (a) {
+    if (a.getAttribute("aria-current") === "page") return;
+    if (gone) return;
+    a.classList.remove("nav-nofit");
+    if (!a.getClientRects().length) return;   // hidden by its own page's rules (Simple view, ...)
+    if (place(a)) return;
     a.classList.add("nav-nofit");
     setLevel(b, level);
+    gone = true;
   });
 }
 

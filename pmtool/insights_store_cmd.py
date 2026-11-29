@@ -123,7 +123,7 @@ def fmt_insight(i):
     if i["change"]:
         out.append("   What to change. " + plain(i["change"]))
     for a in i["actions"]:
-        out.append("   action %d, %s: %s" % (a["index"], a["label"],
+        out.append("   action %d, %s: %s" % (a["index"] + 1, a["label"],
                                              a["title"]))
     from pmtool.insights_reactions_cmd import acted_line
     for a in i["acted"]:

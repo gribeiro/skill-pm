@@ -113,6 +113,8 @@ export function card(ins, ctx) {
   (ins.actions || []).forEach(function (a) {
     (actedBy[a.index] || []).forEach(function (x) { main.append(done(a, x)); });
   });
+  // A task filed from it that is none of its actions (action null).
+  (actedBy["null"] || []).forEach(function (x) { main.append(done({ label: "File a task" }, x)); });
   grid.append(main);
   var fig = ins.trend ? drawTrend(ins.trend) : null;
   if (fig) {
