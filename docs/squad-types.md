@@ -268,6 +268,39 @@ and every launch or resume refused because of its type or a tool not
 granted (`squad_launch_refused`, dry runs too) is an event: `pm log`
 shows them, and so does the board's activity feed.
 
+## On the board
+
+The Squads list shows each squad's type in a quiet tag beside its name
+(none for `build`, the type of every squad that names none). A squad's
+own page shows "Type NAME" in its lead panel: a button that opens the
+type as you would accept it: where it comes from, its digest (Copy gives
+the whole of it), whether you accepted it, what it delivers, how it is
+reviewed, what it asks for and whether the squad was granted it, and its
+Lead, Worker and Done when text, as plain text (masked, as pm reads it).
+The text is fetched only when you open it, from
+`GET /api/squad-types/<name>` (read only).
+
+Where the board shows a refused action, a squad whose type stops its
+lead gets a line saying so, with the command to run in a terminal and
+Copy:
+
+- not accepted: "The lead won't start or resume: its type NAME comes
+  from your own file and is not accepted yet. Read it, then accept it in a
+  terminal:" `pm squad type accept NAME`;
+- changed: "The lead won't start or resume: its type NAME changed since
+  you accepted it. Read it again, then accept this version in a
+  terminal:" `pm squad type accept NAME`;
+- a grant missing: "The lead won't start or resume: its type research
+  asks for web access, which you haven't granted to this squad. Grant it
+  in a terminal:" `pm squad grant SQUAD web`.
+
+The board reads pm's built-in types and yours, not the repository's (it
+has no checkout of the project): a squad whose type only the repository
+has says "The board can't see squad type NAME" and shows
+`pm squad type show NAME` to run in the repository; its text isn't shown.
+A repository's file that overrides a built-in's name isn't seen either:
+the board shows the built-in.
+
 ## Not built yet
 
 - The `check` command replacing the project's test command, and the
@@ -275,8 +308,8 @@ shows them, and so does the board's activity feed.
 - `pm worker launch` adds no web tools for a squad granted web; whether
   the Agent-tool workers of a lead with web tools get them is not
   verified yet.
-- The board shows no "Needs you" item for a type to accept, and grants
-  are given at a terminal only.
 - The skill's squad-lead text still has its own QA paragraph; the `qa`
   type says the same things (and the lead reads both).
-- No editing of types on the board, and no type on the Squads page yet.
+- No editing, accepting or granting on the board (by design for the last
+  two: only you, at a terminal), and no "Needs you" item for a type to
+  accept.

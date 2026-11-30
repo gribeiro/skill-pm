@@ -112,7 +112,7 @@ function follow(name, a) {
 
 // ------------------------------------------------------------ the pieces
 
-function copyCommand(text, btn) {
+export function copyCommand(text, btn) {
   function done(ok) { say(ok ? "Copied: " + text : "Couldn't copy; select the command and copy it."); btn.focus(); }
   function fallback() {
     var area = el("textarea");
@@ -131,8 +131,8 @@ function copyCommand(text, btn) {
   else fallback();
 }
 
-// A command to run in a terminal: selectable, with Copy.
-function command(text, cls) {
+// A command to run in a terminal: selectable, with Copy (squad-type.js too).
+export function command(text, cls) {
   var box = el("span", "sq-cmd " + (cls || "")), code = el("code", null, text), b = el("button", "quiet sq-copy", "Copy");
   b.type = "button";
   b.setAttribute("aria-label", "Copy the command " + text);
