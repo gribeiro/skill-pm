@@ -63,6 +63,8 @@ def fmt_rollup_row(r):
         if r.get("stop_reason") in ("max_turns", "budget", "error",
                                     "ended_early"):
             line += " (%s)" % squad_runtime.STOP_TEXT[r["stop_reason"]]
+    if r.get("state_word"):
+        line += "; lead: " + r["state_word"]
     return line
 
 
@@ -120,8 +122,7 @@ def cmd_squad_show(ctx, args):
     sq = _require_squad(ctx, args.name)
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t.get("squad") == sq["name"]]
-    row = next(r for r in squads.rollup(ctx.conn, ctx.project,
-                                        archived=True)
+    row = next(r for r in _rollup_with_lead(ctx, archived=True)
                if not r["supervisor"] and r["name"] == sq["name"])
     out = dict(sq)
     out["tasks"] = tasks
@@ -190,6 +191,47 @@ def cmd_squad_which(ctx, args):
              "squad": name}, name or squads.SUPERVISOR)
 
 
+def _rollup_with_lead(ctx, sprint=None, archived=False):
+    """:func:`squads.rollup` rows with the board's ``liveness``, ``lead``
+    and ``last_active`` (pmtool/squad_state.py) and the text's
+    ``state_word``: every lead checked once (ttl 0, as every CLI
+    command), the lead's state the active sprint's whatever ``sprint``
+    the counts are for."""
+    from pmtool import squad_state
+    conn, project = ctx.conn, ctx.project
+    ctx.require_project()
+    with db.read_tx(conn):
+        sqs = [dict(s, project=project) for s in
+               squads.list_squads(conn, project)
+               if archived or not s["archived"]]
+        tasks = db.list_tasks(conn, project)
+        checks = squads.lead_checks(sqs)
+        alive = {n: c[0] for n, c in checks.items()}
+        stops = squad_state.stop_reasons(project, sqs, checks, tasks)
+        rows = squads.rollup(conn, project, sprint=sprint, alive=alive,
+                             stops=stops, tasks=tasks, archived=archived)
+        same = db.sprint_scope(conn, project, sprint) == \
+            db.sprint_scope(conn, project, None)
+        act = rows if same else squads.rollup(
+            conn, project, alive=alive, stops=stops, tasks=tasks,
+            archived=archived)
+        _attach(conn, project, rows, sqs, checks, act)
+    return rows
+
+
+def _attach(conn, project, rows, sqs, checks, act):
+    from pmtool import squad_state
+    info = squad_state.lead_rows(conn, project, sqs, checks,
+                                 {r["name"]: r for r in act},
+                                 squad_state.questions(conn, project),
+                                 spend=False)
+    for r in rows:
+        i = info.get(r["name"])
+        if i is not None:
+            r.update(liveness=i["liveness"], lead=i["lead"],
+                     last_active=i["last_active"], state_word=i["word"])
+
+
 def status_squads(ctx, args):
     """``pm status --squads``: one line per squad, needs-you first.
     Blocked tasks with owner ``pm`` count as escalations (to the
@@ -200,9 +242,8 @@ def status_squads(ctx, args):
     from pmtool import squad_archive
     name, sprint = cli._scope(ctx, args)
     shown = bool(getattr(args, "archived", False))
-    rows = squads.rollup(ctx.conn, ctx.project,
-                         sprint=name if name is not None else "*",
-                         archived=shown)
+    rows = _rollup_with_lead(ctx, sprint=name if name is not None else "*",
+                             archived=shown)
     hidden = len(squads.list_squads(ctx.conn, ctx.project, archived="only"))
     rows.sort(key=lambda r: (-r["needs_you"], r["supervisor"], r["name"]))
     head = "%s squads (%d)" % (ctx.project, len(rows) - 1)

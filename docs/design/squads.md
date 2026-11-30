@@ -438,6 +438,23 @@ every sprint). The build adds, per squad row (`squads-page-data`):
 The words live in one module, `static/squad-state.js` (state key, word,
 tone, sentence parts, action), used by the list and the squad's page.
 
+**As built** (`squads-page-data`; the contract is README_AGENTS.md, "The
+lead's state"): the state keys are `archived`, `waiting` (never sent:
+the page's), `unknown`, `unreachable`, `ended_early`, `max_turns`,
+`budget`, `error`, `has_work`, `starting`, `stopping`, `waking`,
+`running`, `not_started`, `stopped`; `since` is an ISO time or null.
+Steps 5 and 6 also need a lead that ran before: a squad whose lead never
+ran is "not started" with ready tasks too (its action is Start). The
+rows also carry `sprint.ready`, `sprint.in_progress` and `sprint.empty`;
+`ready_titles` are `{slug, title}`; `spend` adds `sessions`. Because
+the order puts steps 5 and 6 above step 7, a Resume pressed on a row in
+those states keeps that state until the lead is recorded running (about
+a second; the button's own "Resuming…" covers it). Step 7 shows for a
+Start, a Stop, a wake, and a Resume of a lead with nothing left to do.
+`lead_controls.cap` stays set for a lead that stopped at a cap with
+nothing left (its state is then `stopped`); the page shows the cap note
+only in the `budget` and `max_turns` states.
+
 ## 12. What stays the same (muscle memory)
 
 - The page is at `/squads`, under the same header link, with the same
