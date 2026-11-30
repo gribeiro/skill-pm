@@ -8,6 +8,12 @@ soon as something waits on the PM (:func:`pmtool.needs_pm.check`), and its
 exit wakes the session. ``--timeout 0`` checks once: the cheap check the
 PM runs between its own steps.
 
+Idle worker slots (``needs_pm.idle_slots``) wake it only after a grace
+period and once per situation (:func:`pmtool.idle_slots.wake`, which
+:func:`_idle_gate` applies): the line in ``pm status`` shows at once, but a
+PM mid-step is not woken for it, and a wait started again right after is
+not woken again for the same slots.
+
 Exit codes: 0 something waits (``needs_pm`` in ``--json``, one line per
 item in text); 1 nothing waited before the timeout (text: nothing with
 ``--timeout 0``, else one line); 3 it stopped because its parent session
@@ -126,6 +132,23 @@ def _live_assistant(conn, project):
                         (project,)).fetchone() is not None
 
 
+def _idle_gate(conn, project, n):
+    """``(n, wake_entry, due_in)``: ``n`` with its counted ``idle_slots``
+    left out unless the wait should return for them now
+    (:func:`pmtool.idle_slots.wake`); ``wake_entry`` the entry to record
+    as told when it does; ``due_in`` the seconds until it might."""
+    items = n.get("idle_slots") or []
+    counted = [i for i in items if i.get("counts") is not False]
+    if not counted:
+        return n, None, None
+    from pmtool import idle_slots
+    e, due_in = idle_slots.wake(conn, project)
+    if e is None:
+        return dict(n, count=n["count"] - len(counted), idle_slots=[
+            i for i in items if i.get("counts") is False]), None, due_in
+    return dict(n, idle_slots=[idle_slots.public(e)]), e, None
+
+
 def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
          hint=None, watch=None, max_lifetime=MAX_LIFETIME,
          clock=time.monotonic, sleep=time.sleep, code_watch=None):
@@ -140,12 +163,13 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
     start = clock()
     checks, last_full, version, live = 0, None, None, False
     n = {"count": 0}
-    why = None
+    why = idle = idle_at = None
     while True:
         now = clock()
         v = _data_version(conn)
         full = last_full is None or v != version or live or v is None or \
-            now - last_full >= FULL_EVERY
+            now - last_full >= FULL_EVERY or (idle_at is not None and
+                                              now >= idle_at)
         if code_watch is not None and (full or code_watch.due(now)):
             why = code_watch.changed(now)
             if why:  # checked with the new code by cmd_wait, not this one
@@ -154,6 +178,8 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
         if full:
             try:
                 n = needs_pm.check(conn, project, hint=hint)
+                n, idle, due_in = _idle_gate(conn, project, n)
+                idle_at = None if due_in is None else now + due_in
                 live = _live_assistant(conn, project)
             except Exception:
                 # Old code reading new modules mid-merge: wait for the
@@ -183,6 +209,9 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
            "timeout": timeout, "capped": capped, "why": why}
     if code == WAITING:
         out["needs_pm"] = n
+        if idle is not None:  # told once: not again for the same slots
+            from pmtool import idle_slots
+            idle_slots.told(conn, project, idle)
     return out
 
 
@@ -222,6 +251,10 @@ def fmt(out, project):
                              q["squad"], q["unread"],
                              "" if q["unread"] == 1 else "s", q["first"],
                              q["last"]))
+        from pmtool import idle_slots
+        for e in n.get("idle_slots", []):
+            lines.append(idle_slots.held_line(e, user=user) if e.get("hold")
+                         else idle_slots.facts(e))
         for kind, items in needs_pm.other_kinds(n):
             for item in items:
                 lines.append("%s: %s" % (needs_pm.kind_label(kind),
@@ -243,6 +276,8 @@ def fmt(out, project):
         if n.get("squads"):
             todo.append("read each squad's thread (pm squad thread NAME) "
                         "and answer its lead (pm squad say NAME \"...\")")
+        if any(not e.get("hold") for e in n.get("idle_slots", [])):
+            todo.append(idle_slots.TODO)
         for kind, _ in needs_pm.other_kinds(n):
             todo.append("handle each %s" % needs_pm.kind_label(kind))
         todo = "; ".join(todo) or "handle each"

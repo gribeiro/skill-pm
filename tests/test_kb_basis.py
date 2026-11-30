@@ -96,9 +96,19 @@ class TheRule(unittest.TestCase):
         ("attempt with no task; the PM at merge names one",
          prov("worker"), [(prov("worker"), T0), (prov("pm", "fix-lock"), T1)],
          ("claimed", None)),
+        # An import file is text anyone can write: what it says about who
+        # saw an outcome is its statement (kb.stated_basis), and the
+        # outcome is a claim here (qa-bug-kb-import-heading-says-observed).
         ("imported, dated by day only, the file says qa",
          prov("worker", host="import"), [(prov("qa", host="import"),
                                           "2026-11-21")],
+         ("claimed", None)),
+        ("imported, the file says another task saw it",
+         prov("worker", "fix-lock", host="import"),
+         [(prov("pm", "qa-s20", host="import"), T2)], ("claimed", None)),
+        ("QA observing an imported claim here",
+         prov("worker", host="import"), [(prov("qa", host="import"), T1),
+                                         (prov("qa", "qa-s20", 1), T2)],
          ("observed", "qa")),
         ("imported, same full timestamp and author as its attempt",
          prov("pm", "t", host="import"), [(prov("pm", "t", host="import"),
@@ -110,6 +120,34 @@ class TheRule(unittest.TestCase):
             with self.subTest(case=case):
                 a = attempt(by, outs)
                 self.assertEqual(basis(a)[-1], want)
+
+    def test_what_an_import_file_says(self):
+        """kb.stated_basis reads an imported outcome's columns by the
+        native rule: what its file says, shown as the file's statement."""
+        a = attempt(prov("worker", host="import"),
+                    [(prov("qa", host="import"), "2026-11-21")])
+        self.assertEqual(kb.stated_basis(a, 0), ("observed", "qa"))
+        lab = kb._label(dict(a, outcome=a["outcomes"][-1]))
+        o = lab["outcome"]
+        self.assertEqual((o["basis"], o["observer"], o["file_says"],
+                          o["check"]),
+                         ("claimed", None, "observed by qa",
+                          "the file says it was observed by qa"))
+        self.assertTrue(lab["awaiting"])
+        self.assertEqual(lab["status_label"],
+                         "worked (imported, the file says observed by qa)")
+        a = attempt(prov("worker", host="import"),
+                    [(prov("agent", host="import"), "2026-11-21")])
+        lab = kb._label(dict(a, outcome=a["outcomes"][-1]))
+        self.assertEqual(lab["status_label"],
+                         "worked (imported claim, not yet observed)")
+        a["outcomes"][0]["status"] = "failed"
+        lab = kb._label(dict(a, outcome=a["outcomes"][-1]))
+        self.assertEqual(lab["status_label"], "failed (imported claim)")
+        # A native outcome never carries the file's words.
+        a = attempt(self.W, [(prov("qa", "qa-s20"), T2)])
+        o = kb._label(dict(a, outcome=a["outcomes"][-1]))["outcome"]
+        self.assertNotIn("file_says", o)
 
     def test_words(self):
         a = attempt(self.W, [(self.W, T0)])
@@ -432,7 +470,10 @@ class WhatWaits(KBTestCase):
 
 class ImportExport(KBTestCase):
     """pm kb export --format import, then pm kb import elsewhere: every
-    outcome reads with the same basis (the user's as a note)."""
+    outcome comes in as a claim with what the file says about who saw it
+    (an observation made here says so, and is noted at import); nothing
+    is upgraded, and importing it back where it came from changes
+    nothing."""
 
     def test_round_trip(self):
         for t in ("fix-lock", "qa-s20"):
@@ -473,17 +514,52 @@ class ImportExport(KBTestCase):
             json.dump(doc, f)
         d = self.j("-p", "other", "kb", "import", path)
         got = kb.get_entry(self.conn, "other", "lock")
+        # Every imported outcome is a claim there: the file's statement,
+        # never pm's knowledge (qa-bug-kb-import-heading-says-observed).
+        # The observations made here come in as claims, and say so: the
+        # file's words on each, a note for each at import.
         self.assertEqual([[o["basis"] for o in a["outcomes"]]
                           for a in got["attempts"]],
+                         [["claimed"], ["claimed", "claimed"],
+                          ["claimed", "claimed"], ["claimed", "claimed"]])
+        # The user's observation comes in as an agent's (a file can't
+        # speak for the user): another author's, so the file says it was
+        # observed by an agent.
+        self.assertEqual([[o.get("file_says") for o in a["outcomes"]]
+                          for a in got["attempts"]],
+                         [["claimed"], ["claimed", "observed by qa"],
+                          ["claimed", "observed by task qa-s20"],
+                          ["claimed", "observed by agent"]])
+        self.assertEqual([a["status_label"] for a in got["attempts"]], [
+            "worked (imported claim, not yet observed)",
+            "worked (confirmed, imported, the file says observed by qa)",
+            "worked (confirmed, imported, the file says observed by task "
+            "qa-s20)",
+            "failed (corrected, imported, the file says observed by "
+            "agent)"])
+        self.assertEqual(len(d["notes"]), 3, d["notes"])
+        self.assertIn("the file says the outcome worked was observed; it "
+                      "reads claimed here", d["notes"][0])
+        # Exported from there, a claim stays a claim: a round trip never
+        # upgrades one.
+        again = kb_import.export(self.conn, "other")
+        lock2 = [e for e in again["entries"] if e["slug"] == "lock"][0]
+        self.assertEqual({o["basis"] for a in lock2["attempts"]
+                          for o in a["outcomes"]}, {"claimed"})
+        # Back into the project it came from: nothing is added, and the
+        # observations made there stay observed.
+        doc["project"] = "demo"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        back = self.pj("kb", "import", path)
+        self.assertEqual((back["counts"]["attempts"],
+                          back["counts"]["outcomes"]), (0, 0))
+        self.assertEqual([[o["basis"] for o in a["outcomes"]] for a in
+                          kb.get_entry(self.conn, "demo", "lock")
+                          ["attempts"]],
                          [[o["basis"] for o in a["outcomes"]]
                           for a in src["attempts"]])
-        # The user's observation comes in as an agent's (a file can't
-        # speak for the user): still another author's, so still observed.
-        self.assertEqual([[o["observer"] for o in a["outcomes"]]
-                          for a in got["attempts"]],
-                         [[None], [None, "qa"], [None, "task qa-s20"],
-                          [None, "agent"]])
-        self.assertEqual(d["notes"], [])
+        doc["project"] = "other"
         # A file whose basis the columns don't carry says so.
         bad = {"format": "pm-kb-import", "version": 1, "entries": [{
             "slug": "x", "title": "X", "attempts": [{

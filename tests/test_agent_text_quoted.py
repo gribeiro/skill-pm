@@ -112,6 +112,9 @@ COMMANDS = {
     ("pm", "claim"): ["pm", "claim"],
     ("pm", "release"): ["pm", "release"],
     ("pm", "set"): ("user", ["pm", "set", "--connected-minutes", "5"]),
+    # The PM's stated hold: its reason is agent text, quoted when shown.
+    ("pm", "hold"): [["pm", "hold", "--reason", H("MKARGHOLD")],
+                     ["pm", "hold"], ["pm", "hold", "--clear"]],
     ("host", "list"): ["host", "list", "--all"],
     ("inbox",): ("user", ["inbox"]),
     ("inbox", "read"): ("user", ["inbox", "read", "--all"]),

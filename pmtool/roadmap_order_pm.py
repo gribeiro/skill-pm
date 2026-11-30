@@ -21,8 +21,9 @@ starts the sprint it had in mind and the user's reorder does nothing. So:
 * :func:`ack` is ``pm roadmap ack --order [--note TEXT]`` (the PM only):
   one ``roadmap_item`` ``ack`` event with ``order: true``.
 * :func:`check_start` is ``pm sprint start``'s refusal of a planned
-  sprint that is not the next one (``--out-of-order`` starts it anyway,
-  logged on the ``sprint_start`` event).
+  sprint that is not the next one when a roadmap goal's order is at stake
+  (``--out-of-order`` starts it anyway, logged on the ``sprint_start``
+  event); sprints no goal was planned into start in any order.
 
 Standard library only.
 """
@@ -262,10 +263,34 @@ def _moved(conn, project, name):
     return None
 
 
+def _goal_at_stake(conn, project, name):
+    """Would starting ``name`` now break the roadmap's order? True when
+    ``name``, or a planned sprint that runs before it, is planned from a
+    roadmap goal. The order the rule protects is the goals' order, which
+    only the user sets; sprints that no goal was planned into (every
+    sprint of a project with no roadmap) run in the order they were added,
+    which nobody chose and nothing can change but starting one: the PM
+    starts them in the order it needs, as before section 16."""
+    ahead = []
+    for s in db.list_sprints(conn, project):
+        if s["status"] == "planned":
+            ahead.append(s["name"])
+        if s["name"] == name:
+            break
+    if not ahead:
+        return False
+    return conn.execute(
+        "SELECT 1 FROM roadmap_items WHERE project = ? AND state = 'planned'"
+        " AND sprint IN (%s) LIMIT 1" % ",".join("?" * len(ahead)),
+        [project] + ahead).fetchone() is not None
+
+
 def check_start(conn, project, name, out_of_order=False, user=None):
     """``pm sprint start NAME``: refuse (ValueError, one sentence) a
     planned sprint that is not :func:`pmtool.db.next_planned_sprint`,
-    unless ``out_of_order``. Returns the ``sprint_start`` event's extra
+    unless ``out_of_order``, when a roadmap goal's order is at stake
+    (:func:`_goal_at_stake`: the sprint, or one that runs before it, was
+    planned from a goal). Returns the ``sprint_start`` event's extra
     data (``{out_of_order: true, next_was: NAME}`` for an override) or
     None. Anything else (an unknown, active or closed sprint, another one
     active) is left to :func:`pmtool.db.start_sprint`'s own checks."""
@@ -278,6 +303,8 @@ def check_start(conn, project, name, out_of_order=False, user=None):
         return None
     if out_of_order:
         return {"out_of_order": True, "next_was": nxt["name"]}
+    if not _goal_at_stake(conn, project, s["name"]):
+        return None   # no goal's order to keep: it starts, as before
     from pmtool import ref_fence
     i = lambda n: ref_fence.ident(n, user=user)  # noqa: E731
     moved = _moved(conn, project, nxt["name"])

@@ -378,11 +378,32 @@ rewritten. In order:
 
 | # | The outcome | Basis |
 |---|---|---|
+| imp | imported (host `import`, whatever its file says): its author and task are the file's statement, shown as such ("the file says it was observed by qa", `kb.stated_basis`: rows 0 to 4 on its columns) | claimed |
 | 0 | written with its attempt in one command: the attempt's first outcome with the attempt's timestamp (a full one), author, writer and host (`pm kb attempt --outcome`, the board's Add attempt with an outcome, an import of both at one time) | claimed |
 | 1 | author `qa` or `you` (QA's tests; the user at a terminal or on the board) | observed by them |
 | 2 | names a task other than the attempt's, when the attempt names one (`--observed-by TASK[#RUN]`, or a run of another task recording it) | observed by that task (run) |
 | 3 | a correction (not the first outcome) by an author who is neither the attempt's nor any earlier outcome's, naming no task or one that isn't the change's own (when the attempt names no task, any task counts as its own) | observed by that author |
 | 4 | anything else: the run's own worker, the PM or a lead at review or merge in the change's task, an author correcting itself | claimed |
+
+Imports first (qa-bug-kb-import-heading-says-observed): an import file
+is text anyone can write, and every imported row is written as an
+agent's, so a file saying `checked_by: qa` had made an agent's own claim
+read "worked (observed by qa)" in the heading a reader skims, and left
+`pm kb list --claimed` and `knowledge.claimed`. An imported outcome is a
+claim; rows 0 to 4 read on its columns say what the file says, kept on
+the outcome as `file_says` and shown as the file's words: the heading
+"worked (imported, the file says observed by qa)" (or "worked (imported
+claim, not yet observed)" when the file says claimed), the outcome line
+"the file says it was observed by qa". It waits to be observed like any
+claim, and a native outcome after it (QA's `pm kb confirm`, the user's
+Confirm) observes it. What the stored rows lack to do better: who
+actually saw the outcome is only the file's word (the event's `import.by`
+says who ran the import, not who saw it), so outcomes imported before
+this rule read the same way, as claims. A round trip (`pm kb export
+--format import`, then an import into another project) brings every
+outcome in as a claim, and the import notes each observation it
+downgrades; imported back into the project it came from, it adds
+nothing.
 
 The user's stated rule for existing outcomes was "claimed unless authored
 by qa or the user, or a `--correct` by a different author than the
@@ -473,11 +494,14 @@ it says who wrote it, where and for which task.
 The board shows the same words: each outcome in `pm kb show --json` and
 the board's API carries `basis` (`claimed`, `observed`), `observer`,
 `expected_observer`, `check` (`kb.check_label`: "claimed", "observed by
-qa", or for an import "the file says it was claimed") and `label`
+qa", or for an import "the file says it was claimed"), for an import
+`file_says` ("observed by qa", "claimed") and `label`
 ("Outcome", "Confirmed outcome", "Corrected outcome"), and each attempt
-`basis`, `awaiting` and `status_label` (`failed (confirmed, observed by
-qa)`); the Knowledge page shows them as written, capitalised, and words
-none of its own.
+`basis`, `awaiting`, `basis_label` (the words in brackets after
+"confirmed" or "corrected": "claimed, not yet observed", "imported, the
+file says observed by qa") and `status_label` (`failed (confirmed,
+observed by qa)`); the Knowledge page shows them as written, capitalised
+(the tag beside the status is `basis_label`), and words none of its own.
 
 ### Selection, and the thresholds
 

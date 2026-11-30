@@ -12,7 +12,7 @@ import re
 import time
 import unittest
 
-from tests import board_files
+from tests import board_files, width_bands
 from tests.test_board_leftovers_3 import BROWSER, prepare as demo_extras
 from tests.test_board_leftovers_4 import BIG_COUNTS, HEADER_ROWS, Browser
 from tests.test_header_tablet_widths import LONG_PROJECT, LONG_SQUAD, PAGES, WORST, prepare as long_names
@@ -282,10 +282,16 @@ class TestOneRowWithSimpleViewInChrome(unittest.TestCase):
     def setUpClass(cls):
         cls.b = Browser(cls, n_tasks=10, prepare=long_names)
 
-    def load(self, w, path, touch):
+    def load(self, w, path, touch, fresh=True):
+        # fresh=False: resize the loaded page instead (a width of the same
+        # JavaScript band, tests/width_bands.py), then set the same content
+        # again; Simple view is already on.
         b = self.b
-        b.size(w, 900, touch=touch)
-        b.open(path + "?project=" + LONG_PROJECT)
+        if not fresh:
+            width_bands.resize(b, w)
+        else:
+            b.size(w, 900, touch=touch)
+            b.open(path + "?project=" + LONG_PROJECT)
         b.js(SIMPLE % "true")
         b.wait("document.documentElement.hasAttribute('data-simple')")
         b.js(BIG_COUNTS)
@@ -301,14 +307,16 @@ class TestOneRowWithSimpleViewInChrome(unittest.TestCase):
         # narrowest width (641) and the two desktop widths. Touch (44 px
         # targets) is the tightest case, so it gets every page; with a
         # mouse, the board and the long-named squad's page (the widest
-        # header) are enough. 72 loads instead of 156 (about 270 s).
+        # header) are enough. 72 widths instead of 156 (about 270 s); each
+        # page is loaded at the first width of each JavaScript band and
+        # resized to the others (tests/width_bands.py): 32 loads.
         widths = (641, 767, 768, 1023, 1024, 1279, 1280, 1440, 1600)
         mouse_pages = ("/", "/squad/" + LONG_SQUAD)
         for touch in (True, False):
-            for w in widths:
-                for path in (PAGES if touch else mouse_pages):
+            for path in (PAGES if touch else mouse_pages):
+                for w, fresh in width_bands.steps(widths):
                     with self.subTest(touch=touch, width=w, path=path):
-                        self.load(w, path, touch)
+                        self.load(w, path, touch, fresh)
                         self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
                         self.assertTrue(shown(b, "#ask-head"))
                         r = b.js("document.getElementById('ask-head').getBoundingClientRect().height")

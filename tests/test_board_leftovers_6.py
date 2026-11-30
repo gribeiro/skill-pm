@@ -7,7 +7,7 @@ import os
 import time
 import unittest
 
-from tests import board_files
+from tests import board_files, width_bands
 
 read = board_files.read
 
@@ -541,14 +541,32 @@ class TestHelloPageInChrome(unittest.TestCase):
                 self.assertEqual(b.js(HEADER_ROWS)["overflow"], False)
                 b.shot("hello-page-%d-%s" % (w, scheme))
 
+    def resize(self, w):
+        """The loaded page at another width of the same JavaScript band
+        (tests/width_bands.py), then what load() does after loading: the
+        widest counts and a refit."""
+        b = self.b
+        width_bands.resize(b, w)
+        b.js(BIG_COUNTS)
+        b.js(REFIT)
+
     def test_link_follows_the_width_rules(self):
+        # A fresh load at the first width of each JavaScript band, a resize
+        # for the others in it (tests/width_bands.py): 30 loads, not 72.
+        # The link-hiding below is undone by REFIT (fit() starts again from
+        # no step and clears plugin-nav-nofit), so each width starts as a
+        # load would leave it.
         b = self.b
         seen = {}
+        widths = (390, 641, 700, 768, 900, 1023, 1024, 1280, 1440, 1600, 1700, 1920)
         for touch in (False, True):
-            for w in (390, 641, 700, 768, 900, 1023, 1024, 1280, 1440, 1600, 1700, 1920):
-                for path in ("/", "/hello", "/squads"):
+            for path in ("/", "/hello", "/squads"):
+                for w, fresh in width_bands.steps(widths):
                     with self.subTest(touch=touch, width=w, path=path):
-                        self.load(w, path, touch)
+                        if fresh:
+                            self.load(w, path, touch)
+                        else:
+                            self.resize(w)
                         rows = b.js(HEADER_ROWS)
                         b.js("document.querySelectorAll('header.top a.plugin-nav').forEach(a => a.classList.add('plugin-nav-nofit')), 1")
                         without = b.js(HEADER_ROWS)

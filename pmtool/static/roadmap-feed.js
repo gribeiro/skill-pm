@@ -35,6 +35,9 @@ function moveSentence(d) {
 eventKind("roadmap_item", { board: false, sentence: function (d) {
   var moved = d.action === "move" ? moveSentence(d) : null;
   if (moved) return [moved];
+  // pm roadmap ack --order (section 16): the PM saw the run order, not a
+  // goal (the event names the goal of the latest move only for its record).
+  if (d.action === "ack" && d.order) return [who(d.by) + " saw the roadmap's new order" + (d.note ? ": " + d.note : "")];
   var verb = d.action === "add" && d.by !== "owner" ? "added" : VERBS[d.action] || d.action;
   var text = who(d.by) + " " + verb + " the roadmap goal “" + d.title + "”";
   if (d.action === "planned" && d.sprint) text += " as sprint " + d.sprint;

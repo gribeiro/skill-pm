@@ -1049,27 +1049,55 @@ changed the sprints' order, else
   one that was next in the order the PM knew (`null` when `seen` or for an
   old move).
 
-The Roadmap view can say, as it does for approved goals: "Not seen by the
-PM yet: the new order has waited 12 min" (`waiting`, with the request
-wait lines' "The PM last checked ..." from `GET
-/api/projects/<project>/pm-check`) and "The PM saw the new order at 21:40:
-Sprint 25 starts after Sprint 20" (`seen`: `pm_ack.at`, `pm_ack.note`).
-The page reloads on `roadmap_item` events, the ack included.
+**On the board** (roadmap-shows-pm-saw-order; `static/roadmap-pm-order.js`,
+`css/809-roadmap-pm-order.css`, tests `tests/test_roadmap_pm_order.py`).
+The Planned group, where you drag, says it above its list, with the same
+mark as an approved goal's "Seen by the PM" line:
+
+- `waiting`: "The PM hasn't seen the new order yet (since 21:31)" (the
+  viewer's clock; "29 Nov, 21:31" on another day), then the request wait
+  lines in the order's words: "Waiting for the PM for 12 min", "The PM
+  last checked 2 min ago" or "No PM session has checked since you changed
+  the order", and the presence note ("A PM session is running and waiting
+  for requests: it sees the new order within a minute", or the alert "No
+  PM session is running, so nobody will see the new order until you
+  start one: run /pm in your agent in this project", which turns the
+  ring to the alert's colour);
+- `seen`: "The PM saw the new order at 21:40: Sprint 25 starts after
+  Sprint 20" (`pm_ack.at`, `pm_ack.note`, set as text), then how long
+  ago; left out once `pm_ack.next_sprint` has closed (it is history then);
+- `unchanged` or `null`: nothing.
+
+The page reloads the roadmap on `roadmap_item` events, the ack included,
+so the line changes without a reload; a change from waiting to seen while
+the page is open is announced. A later move makes it `waiting` again. The
+Activity feed says "The PM saw the roadmap's new order: <note>" for the
+ack (not "the roadmap goal ...").
 
 ### `pm sprint start` follows the run order
 
 `pm sprint start NAME` of a planned sprint that is not
 `db.next_planned_sprint` (the first planned one in run order), while no
-sprint is active, is refused (exit 2) with one sentence naming the next
-one and why:
+sprint is active, is refused (exit 2) when a roadmap goal's order is at
+stake: `NAME`, or a planned sprint that runs before it, was planned from
+a roadmap goal (`roadmap_order_pm._goal_at_stake`). One sentence names
+the next one and why:
 
 - `Sprint 25 is next in the roadmap's order (the user moved it ahead on 29
   Nov): start it, or pass --out-of-order to start Sprint 21 first` (your
   latest move that changed its place; "the user changed the order" when
   it moved down);
-- with no such move (a project with no roadmap, or a sprint simply added
-  later): `S2 is next in the run order (pm sprint list): start it, or pass
-  --out-of-order to start S3 first`.
+- with no such move (a sprint simply added later, such as a goal-less
+  Hardening sprint ahead of a goal's): `Sprint 21 is next in the run order
+  (pm sprint list): start it, or pass --out-of-order to start Hardening
+  first`.
+
+Sprints no goal was planned into (every sprint of a project with no
+roadmap) start in any order, with no flag (roadmap-shows-pm-saw-order):
+they run in the order they were added, which nobody chose and nothing
+but a start can change, so there is no order of yours to protect, and
+refusing would leave the PM a flag it may pass only when you ask. Such a
+start moves the sprint up as section 15 says, and logs nothing more.
 
 The same rule for the PM and for you at a terminal (it protects your own
 order); names are quoted for an agent reader. Starting the next sprint, or
@@ -1095,7 +1123,8 @@ follow the order. The PM never reorders.
 
 ### Not done
 
-- The Roadmap view's rendering of `pm_order` (`roadmap-reorder-board`).
+- The Roadmap view's rendering of `pm_order`: done, below ("On the
+  board").
 - `pm sprint close` does not lead with `needs_pm` (it is not one of
   `needs_pm.COMMANDS`); `pm status`, which the PM reads before starting
   the next sprint, does.

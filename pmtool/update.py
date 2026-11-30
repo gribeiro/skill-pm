@@ -80,6 +80,7 @@ HOST_FLAGS = ("--claude", "--codex", "--antigravity")
 CHANGELOG_LINES = 40
 HISTORY = 20
 FAULT_ENV = "PM_UPDATE_FAULT"   # tests: "after_move" fails the switch
+BY_ENV = "PM_UPDATE_BY"   # "auto": the automatic update ran it (the record)
 
 
 def _env_s(name, default):
@@ -776,7 +777,8 @@ def apply(p, env=None):
              "from_commit": p["head"], "to_commit": p["commit"],
              "at": _now(), "backup": backup, "how": p["how"],
              "branch": p["branch"], "checkout": p["checkout"],
-             "migration": p["migration"]}
+             "migration": p["migration"],
+             "by": "auto" if os.environ.get(BY_ENV) == "auto" else "command"}
     _write_record(p["home"], entry)
     links = _relink(p, env)
     board = _board()
@@ -837,17 +839,18 @@ def check(env=None, to=None):
     return run(env, to=to, check=True)
 
 
-def apply_in_new_process(timeout=900, to=None):
+def apply_in_new_process(timeout=900, to=None, env=None):
     """``pm update --json`` in a new process running the installed code
     (the process that switches must end right after): ``(exit code,
-    result dict or None, stderr)``. For the automatic update."""
+    result dict or None, stderr)``. For the automatic update, which passes
+    ``env`` with :data:`BY_ENV` set to ``auto``."""
     from pmtool import home
     app = home.app_link()
     pm = os.path.join(os.path.realpath(app) if app else "", "bin", "pm")
     cmd = [sys.executable, pm, "--json", "update"] + (
         ["--to", to] if to else [])
     r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
-                       text=True, timeout=timeout)
+                       text=True, timeout=timeout, env=env)
     try:
         data = json.loads(r.stdout)
     except ValueError:

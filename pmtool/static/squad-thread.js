@@ -12,8 +12,8 @@
 //     place; writing in the box below also answers it;
 //   - a box to write to the squad (Ctrl/Cmd+Enter sends), its draft kept
 //     per squad across polls, squads and reloads.
-// The thread is marked read for you while the sheet is open and scrolled
-// to its end. It refetches on the squad's squad_message events and every
+// The thread is marked read for you while the sheet is open, the tab
+// visible and the thread scrolled to its end. It refetches on the squad's squad_message events and every
 // 10 s while open (read marks log no event); a new lead message is
 // announced politely.
 import { ago, el, errorText, feature, state, when } from "/core.js";
@@ -342,6 +342,12 @@ function onEvents(events) {
   });
   if (mine) refresh();
 }
+
+// Back to a hidden tab with the thread open: fetch it now (the poll was
+// paused), so a reply that came meanwhile is read once you can see it.
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden && dlg && dlg.open && cur) refresh();
+});
 
 // The lead's line follows the squad rows (its liveness) between fetches.
 function render() { if (data && dlg.open) paintLead(); }

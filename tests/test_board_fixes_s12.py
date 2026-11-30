@@ -6,7 +6,7 @@ import json
 import time
 import unittest
 
-from tests import board_files
+from tests import board_files, width_bands
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_board_leftovers_4 import Browser
 from tests.test_board_leftovers_5 import NODE, run_node
@@ -496,12 +496,18 @@ class TestSearchRowLongLabelInChrome(unittest.TestCase):
         return [[k["id"] for k in line] for line in out], [k for line in out for k in line]
 
     def test_sweep(self):
+        # A fresh load at the first width of each JavaScript band, a resize
+        # for the others (tests/width_bands.py): 8 loads instead of 34.
         b = self.b
         bad = {}
+        widths = (641, 700, 768, 820, 839, 840, 860, 899, 900, 904, 944, 960, 1016, 1023, 1024, 1280, 1440)
         for touch, one_from in ((False, 840), (True, 900)):
-            for w in (641, 700, 768, 820, 839, 840, 860, 899, 900, 904, 944, 960, 1016, 1023, 1024, 1280, 1440):
-                b.size(w, 900, touch=touch)
-                b.open("/?project=demo")
+            for w, fresh in width_bands.steps(widths):
+                if fresh:
+                    b.size(w, 900, touch=touch)
+                    b.open("/?project=demo")
+                else:
+                    width_bands.resize(b, w)
                 b.wait("!document.getElementById('filter-label-wrap').hidden")
                 lines, items = self.lines()
                 want = 1 if w >= one_from else 2

@@ -280,7 +280,7 @@ def _kb_text(conn, project, summary_cut=600, text_cut=240):
             for o in a["outcomes"]:
                 same = abs(_ts(o["created"]) - _ts(a["created"])) <= 60
                 out.append("     outcome %s, %s by %s at %s (%s)%s" % (
-                    o["status"], kb.basis_label(o),
+                    o["status"], o.get("check") or kb.basis_label(o),
                     (o.get("provenance") or {}).get("author") or "?",
                     o["created"], "same minute as the attempt"
                     if same else "later", ": " + _cut(o["observed"], text_cut)

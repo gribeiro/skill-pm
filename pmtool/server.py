@@ -939,7 +939,11 @@ def _spawn(addr, port, dbfile, repo=None, extra=()):
     ``extra``: more ``pm serve`` options (``pm serve --ensure --lan``'s)."""
     log = os.path.join(state_dir(), LOG_FILE)
     os.makedirs(os.path.dirname(log), exist_ok=True)
+    # PM_DB makes the server use the database resolved here; the launch
+    # record says what the user set, for /api/home's reason (home.py).
+    from pmtool import home
     env = dict(os.environ, PM_DB=dbfile)
+    env[home.LAUNCH_ENV] = home.launch_record(os.environ, dbfile)
     with open(log, "w") as logf:
         proc = subprocess.Popen(
             [sys.executable, BIN_PM]
@@ -1229,6 +1233,8 @@ def cmd_serve(ctx, args):
         # terminal never does (its page shows the banner instead).
         server.watcher = serve_handover.Watcher(server)
         server.watcher.start()
+        from pmtool import auto_update  # the daily update check
+        auto_update.start(server)
     if handover:
         serve_handover.say_ready(handover, server)
     out = sys.stderr if ctx.json else sys.stdout

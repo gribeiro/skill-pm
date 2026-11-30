@@ -81,16 +81,39 @@ def check_writable(key, repo_root=None):
 # Internal keys: pm's own bookkeeping, not preferences. ``launch.`` holds
 # the launch claims (pmtool.launch_claim) for the seconds a launch takes;
 # ``requests.pm_wait.`` the PM's live waits (pmtool.pm_presence), which a
-# web page must not be able to fake.
+# web page must not be able to fake; ``slots.`` the PM's hold of the
+# worker slots and what pm request wait last woke it for
+# (pmtool.idle_slots).
 # They are left out of ``GET /api/prefs`` (so the board and its Settings
 # page never see them) and of ``pm prefs list|get`` unless ``--all``;
 # ``PUT /api/prefs`` refuses them.
-INTERNAL_PREFIXES = ("launch.", "requests.pm_wait.")
+INTERNAL_PREFIXES = ("launch.", "requests.pm_wait.", "slots.")
 
 
 def internal(key):
     """True for pm's internal keys (:data:`INTERNAL_PREFIXES`)."""
     return isinstance(key, str) and key.startswith(INTERNAL_PREFIXES)
+
+
+# Keys pm itself reads that are one choice for every project: set only at
+# the global scope (``--global``; a project value would never be read) and
+# only to a value of the given type. ``update.auto``: the automatic update
+# (pmtool/auto_update.py), on unless ``false``.
+GLOBAL_KEYS = {"update.auto": bool}
+
+
+def check_global_key(key, scope, value=None):
+    """ValueError when ``key`` is a :data:`GLOBAL_KEYS` key and ``scope``
+    is not ``global`` or ``value`` (when given) has the wrong type."""
+    want = GLOBAL_KEYS.get(key)
+    if want is None:
+        return
+    if scope != "global":
+        raise ValueError("%s is one setting for every project: add --global "
+                         "(e.g. pm prefs set %s false --global)" % (key, key))
+    if value is not None and not isinstance(value, want):
+        raise ValueError("%s takes %s" % (key, "true or false"
+                                          if want is bool else want.__name__))
 
 
 def _scope(conn, scope, project):
@@ -151,6 +174,7 @@ def set_pref(conn, scope, key, value, project=None):
     stored value. Unchanged values are a no-op (no event)."""
     check_key(key)
     proj = _scope(conn, scope, project)
+    check_global_key(key, scope, value)
     if value is None:
         unset_pref(conn, scope, key, project)
         return None
@@ -184,6 +208,7 @@ def unset_pref(conn, scope, key, project=None):
     event)."""
     check_key(key)
     proj = _scope(conn, scope, project)
+    check_global_key(key, scope)
     with conn:
         n = conn.execute("DELETE FROM prefs WHERE scope = ? AND project = ?"
                          " AND key = ?", (scope, proj, key)).rowcount

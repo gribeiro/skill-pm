@@ -872,8 +872,8 @@ def claims_section(conn, project, tasks, author="qa"):
                    "it" if nobody == 1 else "those"), ""]
     for r in rows[:_CLAIMS_SHOWN]:
         task = r["attempt_task"] or r["task"]
-        out.append("- `%s` attempt %d: %s, claimed by %s on %s%s%s; %s" % (
-            r["entry"], r["attempt"], r["status"], r["author"],
+        out.append("- `%s` attempt %d: %s, %s on %s%s%s; %s" % (
+            r["entry"], r["attempt"], r["status"], kb.claimer_words(r),
             r["created"][:10], " for task %s" % task if task else "",
             " (merged %s)" % r["merge_sha"][:12] if r["merge_sha"] else "",
             "observer named (`pm kb show %s`)" % r["entry"]
