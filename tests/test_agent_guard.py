@@ -228,6 +228,7 @@ NOT_AGENTS = {
     ("gitops.py", "push_branch"): "git",
     ("gitops.py", "run_tests_in_worktree"): "the project's test command",
     ("gitops.py", "_run_cmd"): "the project's test command",
+    ("init_repo.py", "_git"): "git",
     ("insights_check.py", "Repo._git"): "git",
     ("insights_run.py", "_git"): "git",
     ("kb_cli.py", "_commit"): "git",
