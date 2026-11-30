@@ -50,7 +50,7 @@ are never rewritten on a feature branch.
 
 | You are adding | Put it in | Don't edit |
 | --- | --- | --- |
-| A changelog entry | `changes/<task-slug>.md`: one or more `- ` bullets (a first line `section: Removed` files them under that heading). `scripts/changelog.py check` validates it; `collect` moves fragments into `CHANGELOG.md` at release time. | `CHANGELOG.md` |
+| A changelog entry | `changes/<task-slug>.md`: one or more `- ` bullets (a first line `section: Removed` files them under that heading). `scripts/changelog.py check` validates it; `scripts/release.py` moves the fragments into `CHANGELOG.md` when a version is cut (Releases, below), so a test that checks your entry's text reads `entry(SLUG)` from `tests/changelog_entry.py`, not the fragment file. | `CHANGELOG.md` |
 | A board feature (JS) | `pmtool/static/<feature>.js`, an ES module that starts with a `// PM local board: ...` line, imports from `"/core.js"` (absolute paths) and ends with `feature({ name: "<feature>", order: N, bind: bindX })`. The server's generated `/modules.js` imports every module in `static/`, and `index.html` gets a `modulepreload` for it. | `app.js`, `index.html`'s `<head>`, the `MODULES` list in tests (there is none any more) |
 | Hooks into the page | Keys of the same `feature({...})` call: `ui: { renderX: renderX }` (a named hook other modules call as `ui.renderX`), `onEvents(events)` (each poll's new events), `render()` (after every board render), `taskFetched(t, data)` (a single-task refetch). They run in `order` (ties by name); `onEventsOrder`, `renderOrder` and `taskFetchedOrder` override it for one hook. Existing orders are 10-150 in steps of 10; take a number above 150 unless your feature must run before one of them. | `app.js` |
 | Styles | `pmtool/static/css/<NNN>-<feature>.css`. Files load after `app.css` in file-name order, so the number sets the cascade: 010-170 are taken; use 200 or more (two branches picking the same number still merge; ties sort by name). Keep every `{` closed in your own file. | `app.css` (tokens and base rules only) |
@@ -76,3 +76,20 @@ with zero conflicts. `tests/test_reference_merge.py` does the same for the
 docs: two branches each add a route, a command, a doc, a changelog entry and
 their reference rows, merge with plain `git merge` in either order without
 a conflict to the same files, and the checks pass on the result.
+
+## Releases
+
+A version is cut at each sprint close, by the PM, with one command on an
+up-to-date `main`: `scripts/release.py --suggest` prints the next number,
+`scripts/release.py X.Y.Z --dry-run` shows what would change, and
+`scripts/release.py X.Y.Z` bumps the version (`pmtool/__init__.py`,
+`plugin.json`), moves the `changes/` fragments into a dated `CHANGELOG.md`
+section, commits "Release vX.Y.Z", makes the annotated tag `vX.Y.Z` and
+pushes `main` and the tag together. The number is a minor for a sprint
+with new or changed behaviour and a patch for fixes only (a fragment's
+`section:` line decides: Fixed, Security and Docs are patch-only). Before
+1.0 a breaking change (`section: Breaking`) is a minor too. It refuses,
+changing nothing, when `main` is dirty, behind origin, the tag exists, a
+`pm merge` is running or `scripts/check.sh` has not passed on that tree;
+tags only, no GitHub Release pages. [docs/releasing.md](docs/releasing.md)
+has the details and how to undo a tag.

@@ -13,7 +13,7 @@ in the ``run_start`` data counts too. Standard library only.
 import json
 from datetime import datetime, timezone
 
-from pmtool import db, text_mask
+from pmtool import db  # text_mask: where a run's text is written
 
 START = "run_start"
 FINISH = "run_finish"
@@ -156,6 +156,7 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
     The open-run check, the abandon and the start are one write
     transaction (:func:`db.write_tx`): of two concurrent starts on a task,
     one starts the run and the other sees it open and is refused."""
+    from pmtool import text_mask
     t = _task(conn, project, slug)
     note = text_mask.prepare(conn, text_mask.AGENT, note)  # agents only
     with db.write_tx(conn):
@@ -183,6 +184,7 @@ def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
     ``archive`` (the default) a run with a transcript also gets a compacted
     copy next to the DB (``transcripts.archive_run``); the result's
     ``archive`` says what happened (None: no transcript)."""
+    from pmtool import text_mask
     if outcome not in OUTCOMES:
         raise ValueError("invalid outcome %r; expected one of: %s"
                          % (outcome, ", ".join(OUTCOMES)))

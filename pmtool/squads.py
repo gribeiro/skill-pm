@@ -10,7 +10,7 @@ import fnmatch
 import json
 import time
 
-from pmtool import db, relations, text_mask
+from pmtool import db, relations  # text_mask: where squad text is checked
 
 SQUAD_STATUSES = ("idle", "running", "stopped")
 SQUAD_FIELDS = ("goal", "scope", "status", "lead_session", "lead_pid",
@@ -29,6 +29,7 @@ _LIVE_CACHE_MAX = 256
 # ---------------------------------------------------------------- helpers
 
 def _clean_name(name):
+    from pmtool import text_mask
     s = db.slugify(name) if name is not None else ""
     if not s:
         raise ValueError("invalid squad name %r" % (name,))
@@ -36,6 +37,7 @@ def _clean_name(name):
 
 
 def _check_scope(scope):
+    from pmtool import text_mask
     if isinstance(scope, str) or not isinstance(scope, (list, tuple)):
         raise ValueError("scope must be a list of path globs, got %r"
                          % (scope,))
@@ -67,6 +69,7 @@ def _check_pid(pid):
 
 
 def _check_session(s):
+    from pmtool import text_mask
     return text_mask.check_session_id("lead_session", s)
 
 
@@ -119,6 +122,7 @@ def add_squad(conn, project, name, goal="", scope=(), max_workers=3,
               worker_model="opus", writer=None):
     """Add a squad. ``writer``: who wrote the goal
     (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    from pmtool import text_mask
     name = _clean_name(name)
     goal = text_mask.prepare(conn, writer, goal)
     fields = _validate({"goal": goal, "scope": list(scope)
@@ -235,6 +239,7 @@ def refuse_if_archived(sq):
 def update_squad(conn, project, name, writer=None, **fields):
     """Change a squad's fields. ``writer``: who wrote the goal
     (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    from pmtool import text_mask
     unknown = set(fields) - set(SQUAD_FIELDS)
     if unknown:
         raise ValueError("unknown squad field(s): %s"

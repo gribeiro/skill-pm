@@ -35,11 +35,9 @@ Nothing here depends on a PM session being there. Standard library only.
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import time
-import uuid
 
 from pmtool import cli, db, hosts, launch_claim, squad_claim, squads
 from pmtool import squad_messages as sm
@@ -428,6 +426,8 @@ def _drop(conn, project, name, token):
 
 
 def _add_pending(conn, project, sq, first, upto):
+    import socket
+    import uuid
     log = wake_log(project, sq["name"])
     try:
         offset = os.path.getsize(log)
@@ -482,6 +482,7 @@ def _pending_open(rec, events):
 def _waker(rec):
     """``(alive, exit status)`` of a pending wake's process: alive is
     True, False, or None (can't tell: ps failed)."""
+    import socket
     sr = _sr()
     pid = rec.get("pid")
     if not pid:

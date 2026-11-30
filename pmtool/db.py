@@ -9,14 +9,15 @@ import functools
 import itertools
 import json
 import os
-import pathlib
 import re
 import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
 
-from pmtool import text_mask
+# The secret masker (pmtool.text_mask) is imported by the writes that use
+# it, not here: a command that only reads never loads it; pathlib by the
+# functions that open the database (tests/test_startup_imports.py).
 
 STATUSES = ("backlog", "in_progress", "review", "blocked", "done")
 PRIORITIES = ("P0", "P1", "P2")
@@ -795,6 +796,7 @@ def db_path():
     it raises :class:`pmtool.home.MigrationInProgress` mid-migration).
     Through :func:`pmtool.install_guard.resolve`: refused
     (``NotInstalledApp``) for a real home this code may not touch."""
+    import pathlib
     from pmtool import install_guard
     return pathlib.Path(install_guard.resolve().db)
 
@@ -960,6 +962,7 @@ def connect(path=None):
     (:mod:`pmtool.install_guard`), and a database ``pm home migrate``
     moved away. A database newer than this code is refused by
     :func:`migrate` (:class:`SchemaTooNew`)."""
+    import pathlib
     from pmtool import home, install_guard
     p = pathlib.Path(path).expanduser() if path is not None else db_path()
     install_guard.check(p)  # a checkout's code on the real data: refuse
@@ -1150,6 +1153,7 @@ _on_log = None
 def _log(conn, project, kind, task_id=None, data=None):
     # Secrets are masked in every event's data, whoever wrote it
     # (pmtool/text_mask.py): events are history and reach the Activity feed.
+    from pmtool import text_mask
     data = text_mask.event_data(conn, data)
     cur = conn.execute(
         "INSERT INTO events (ts, project, task_id, kind, data)"
@@ -1162,6 +1166,7 @@ def _log(conn, project, kind, task_id=None, data=None):
 
 
 def _clean_slug(slug):
+    from pmtool import text_mask
     s = slugify(slug)
     if not s:
         raise ValueError("invalid slug %r" % (slug,))
@@ -1265,6 +1270,7 @@ def clean_label(name):
     """One label name: trimmed, lowercased, inner whitespace collapsed to
     one space; 1-32 characters of ``[a-z0-9][a-z0-9 _-]*``. ValueError
     otherwise."""
+    from pmtool import text_mask
     if not isinstance(name, str):
         raise ValueError("label must be a string, got %r" % (name,))
     s = " ".join(name.split()).lower()
@@ -1394,6 +1400,7 @@ def upsert_project(conn, name, source=None, writer=None, **fields):
     when given, is recorded in the ``project`` event. ``writer``: who
     wrote the text fields (see :mod:`pmtool.text_mask`; None: an agent,
     masked)."""
+    from pmtool import text_mask
     unknown = set(fields) - set(PROJECT_FIELDS)
     if unknown:
         raise ValueError("unknown project field(s): %s"
@@ -1476,6 +1483,7 @@ def add_task(conn, project, slug, title, detail="", priority="P1",
     ``writer``: who wrote the title and detail (:mod:`pmtool.text_mask`;
     None: an agent, masked). ``model`` (a registered, enabled model; it overrides the routing
     rules) and ``size`` (S, M or L): see :mod:`pmtool.routing`."""
+    from pmtool import text_mask
     from pmtool import routing  # routing imports db
     slug = _clean_slug(slug)
     model = routing.check_task_model(conn, model)
@@ -1608,6 +1616,7 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
 
     The task is read again and compared inside the write transaction, so
     the event's ``from`` and ``changes`` are the row as it was replaced."""
+    from pmtool import text_mask
     if expect_status is not None:
         _check_enum("status", expect_status)
     unknown = set(fields) - set(TASK_FIELDS)
@@ -1846,6 +1855,7 @@ def _integration_waits(conn, project, tasks):
 # ---------------------------------------------------------------- sprints
 
 def _clean_sprint_name(name):
+    from pmtool import text_mask
     name = " ".join(str(name or "").split())
     if not name:
         raise ValueError("sprint name must not be empty")
@@ -1914,6 +1924,7 @@ def sprint_scope(conn, project, sprint=None):
 def add_sprint(conn, project, name, goal="", position=None, writer=None):
     """Add a planned sprint. ``writer``: who wrote the goal
     (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    from pmtool import text_mask
     name = _clean_sprint_name(name)
     goal = text_mask.prepare(conn, writer, goal)
     if get_project(conn, project) is None:
@@ -1960,8 +1971,10 @@ def active_sprint(conn, project):
 
 
 @atomic
-def start_sprint(conn, project, name):
-    """Make ``name`` the active sprint; only one may be active at a time."""
+def start_sprint(conn, project, name, extra=None):
+    """Make ``name`` the active sprint; only one may be active at a time.
+    ``extra``: more keys for the ``sprint_start`` event (``pm sprint start
+    --out-of-order`` records ``out_of_order`` and ``next_was``)."""
     s = _require_sprint(conn, project, name)
     if s["status"] == "active":
         return s
@@ -1976,7 +1989,8 @@ def start_sprint(conn, project, name):
     with conn:
         conn.execute("UPDATE sprints SET status = 'active', started = ?,"
                      " updated = ? WHERE id = ?", (ts, ts, s["id"]))
-        _log(conn, project, "sprint_start", None, {"sprint": s["name"]})
+        _log(conn, project, "sprint_start", None,
+             dict(extra or {}, sprint=s["name"]))
         _sync_order(conn, project)  # started out of order: it runs now
     return get_sprint(conn, project, s["name"])
 

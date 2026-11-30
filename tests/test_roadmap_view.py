@@ -61,10 +61,8 @@ class TestStatic(unittest.TestCase):
             self.assertIn('eventKind("%s"' % kind, js)
 
     def test_changelog_fragment(self):
-        import os
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "changes", "roadmap-view.md")
-        with open(path, encoding="utf-8") as f:
-            self.assertIn("Roadmap", f.read())
+        from tests.changelog_entry import entry
+        self.assertIn("Roadmap", entry("roadmap-view"))
 
 
 # ------------------------------------------------------------ Chrome

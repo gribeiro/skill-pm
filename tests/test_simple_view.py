@@ -103,9 +103,8 @@ class TestModuleWiring(unittest.TestCase):
         self.assertIn('root.setAttribute("data-simple", "")', js)
 
     def test_changelog_fragment(self):
-        path = os.path.join(os.path.dirname(os.path.dirname(board_files.STATIC)), "changes", "simple-view-mode.md")
-        with open(path, encoding="utf-8") as f:
-            self.assertIn("Simple view", f.read())
+        from tests.changelog_entry import entry
+        self.assertIn("Simple view", entry("simple-view-mode"))
 
 
 class TestStylesheet(unittest.TestCase):

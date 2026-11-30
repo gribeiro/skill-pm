@@ -29,10 +29,8 @@ Standard library only.
 """
 
 import os
-import socket
 import sys
 import time
-import uuid
 
 from pmtool import db, launch_claim
 from pmtool import squad_messages as sm
@@ -73,6 +71,7 @@ def live(rec, now=None):
     """True while claim ``rec`` holds its messages: it has a token, is
     younger than :data:`LEASE_S` and, on this host, its process is
     alive."""
+    import socket
     if not rec or not rec.get("token"):
         return False
     now = time.time() if now is None else now
@@ -103,6 +102,8 @@ def take(conn, project, name, by=COMMAND):
     when some of them were claimed before by a process that never
     confirmed. Takes the write lock only when there is something
     unread."""
+    import socket
+    import uuid
     sq = sm.get(conn, project, name)
     name = sq["name"]
     if not sm.unread(conn, project, name, sm.LEAD):

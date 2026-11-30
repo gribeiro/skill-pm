@@ -1,0 +1,3 @@
+## development.list
+
+45 - **Start-up imports** are pinned by `tests/test_startup_imports.py`: `pm --version`, `--help`, `status`, `next`, `task show`, `task list` and `request wait --timeout 0` run in a fresh process must not import the named heavy modules (the board server, `http.client`, `ssl`, `concurrent.futures`, the plugin kernel, the model registry; the masker and `sqlite3` for `--version` and `--help`). When it fails, import the module inside the function that needs it; `python3 -X importtime bin/pm ARGS` shows who pulls it in. Module-level regexes in the masker use `pmtool/lazy_re.py` (`from pmtool import lazy_re as re`: `re.compile` compiles on first use). `scripts/spike/bench_cpu.py` measures CPU per call.

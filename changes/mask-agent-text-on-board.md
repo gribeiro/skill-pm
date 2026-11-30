@@ -1,4 +1,0 @@
-- Secrets in what agents write to the task store are masked before they are stored: task titles, details and notes, comments, sprint updates and goals, triage items, run notes and verdicts, squad and project goals, and the request assistant's questions, answers and results. Private keys (also key material with no BEGIN line), provider API keys, JWTs, authorization headers and the models' stored keys become `[masked]`; env-var lines such as `PM_DB=/tmp/x`, git SHAs, UUIDs and hashes are kept. Every event's data is masked too.
-- What you type on the board is stored as you typed it, but a warning shows under the text box when it looks like it contains a secret (`POST /api/secret-check`).
-- `pm doctor secrets [--fix]` finds secrets already stored in the DB (where, and what kind, never the value) and, with `--fix`, masks them after backing the DB up.
-- The transcript masker also recognises key material with no BEGIN line (the output of `tail -5 key.pem`).

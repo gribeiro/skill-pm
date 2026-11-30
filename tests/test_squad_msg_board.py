@@ -60,11 +60,8 @@ class TestStatic(unittest.TestCase):
         self.assertEqual(css.count("{"), css.count("}"))
 
     def test_changelog_fragment(self):
-        import os
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "changes",
-                            "squad-msg-board.md")
-        with open(path, encoding="utf-8") as f:
-            self.assertIn("squad", f.read())
+        from tests.changelog_entry import entry
+        self.assertIn("squad", entry("squad-msg-board"))
 
 
 class TestDeliveryApi(ServerTestCase):

@@ -62,10 +62,8 @@ class TestStatic(unittest.TestCase):
         self.assertNotIn("paintAsks", read("squad-thread-entry.js"))
 
     def test_changelog_fragment(self):
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "changes",
-                            "needs-you-simple-ask.md")
-        with open(path, encoding="utf-8") as f:
-            self.assertIn("Needs you", f.read())
+        from tests.changelog_entry import entry
+        self.assertIn("Needs you", entry("needs-you-simple-ask"))
 
 
 # ------------------------------------------------------------ Chrome

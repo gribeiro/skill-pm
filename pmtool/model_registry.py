@@ -18,16 +18,16 @@ Builds on :mod:`pmtool.models` (the table) and :mod:`pmtool.secrets_store`
 Standard library only.
 """
 
-import http.client
 import json
 import os
 import re
 import shlex
 import shutil
-import socket
-import urllib.error
 import urllib.parse
-import urllib.request
+
+# http.client, socket and urllib.request (about 40 ms to import) are
+# imported by the model test that uses them, not here: pm status reaches
+# this module (tests/test_startup_imports.py).
 
 from pmtool import models, secrets_store
 
@@ -262,19 +262,33 @@ def _resolve(conn, m):
 
 # ---------------------------------------------------------------- test
 
-class _SameOriginRedirects(urllib.request.HTTPRedirectHandler):
-    max_redirections = 3
+_REDIRECTS = []
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        old = urllib.parse.urlsplit(req.full_url)
-        new = urllib.parse.urlsplit(urllib.parse.urljoin(req.full_url,
-                                                         newurl))
-        if (old.scheme, old.hostname, old.port) != \
-                (new.scheme, new.hostname, new.port):
-            raise urllib.error.HTTPError(
-                req.full_url, code, "redirect to another host refused",
-                headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+def _same_origin_redirects():
+    """The redirect handler class that refuses another host (made on first
+    use, with urllib.request)."""
+    if not _REDIRECTS:
+        import urllib.error
+        import urllib.request
+
+        class _SameOriginRedirects(urllib.request.HTTPRedirectHandler):
+            max_redirections = 3
+
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                old = urllib.parse.urlsplit(req.full_url)
+                new = urllib.parse.urlsplit(urllib.parse.urljoin(
+                    req.full_url, newurl))
+                if (old.scheme, old.hostname, old.port) != \
+                        (new.scheme, new.hostname, new.port):
+                    raise urllib.error.HTTPError(
+                        req.full_url, code, "redirect to another host refused",
+                        headers, fp)
+                return super().redirect_request(req, fp, code, msg, headers,
+                                                newurl)
+
+        _REDIRECTS.append(_SameOriginRedirects)
+    return _REDIRECTS[0]
 
 
 def _is_loopback(host):
@@ -288,7 +302,8 @@ def _is_loopback(host):
 
 
 def _opener(url):
-    handlers = [_SameOriginRedirects()]
+    import urllib.request
+    handlers = [_same_origin_redirects()()]
     if _is_loopback(urllib.parse.urlsplit(url).hostname or ""):
         handlers.append(urllib.request.ProxyHandler({}))
     return urllib.request.build_opener(*handlers)
@@ -371,6 +386,10 @@ def test_model(conn, name, timeout=None):
 
 
 def _http_test(m, key, timeout, out):
+    import http.client
+    import socket
+    import urllib.error
+    import urllib.request
     base = (m["base_url"] or DEFAULT_BASE.get(m["provider"], "")).rstrip("/")
     if not base:
         out["error"] = "no base URL set (--base-url)"

@@ -447,7 +447,7 @@ class TestOneAtATime(Seeded):
                       err)
         self.assertEqual(len(st.list_runs(self.conn(), P)), 1)
         # The sprint close's start is refused the same way: a warning.
-        self.ok(*self.P, "sprint", "start", "Sprint 24")
+        self.ok(*self.P, "sprint", "start", "Sprint 24", "--out-of-order")
         out = self.ok(*self.P, "sprint", "close")
         self.assertIn("warning: insights were not started: the analyst is "
                       "already running", out)
@@ -468,12 +468,12 @@ class TestOneAtATime(Seeded):
 
 class TestSprintClose(Seeded):
     def close(self):
-        self.ok(*self.P, "sprint", "start", "Sprint 24")
+        self.ok(*self.P, "sprint", "start", "Sprint 24", "--out-of-order")
         return self.j(*self.P, "sprint", "close")
 
     def test_a_close_starts_a_run(self):
         self.mode("none")
-        self.ok(*self.P, "sprint", "start", "Sprint 24")
+        self.ok(*self.P, "sprint", "start", "Sprint 24", "--out-of-order")
         out = self.ok(*self.P, "sprint", "close")
         self.assertIn("  insights: the analyst is writing insights about the"
                       " project (run #1)", out)
@@ -490,7 +490,7 @@ class TestSprintClose(Seeded):
                                                          "show"))
         os.environ[ir.AUTO_ENV] = "0"
         self.ok(*self.P, "prefs", "set", ir.AUTO_KEY, "true")
-        self.ok(*self.P, "sprint", "start", "Sprint 19")
+        self.ok(*self.P, "sprint", "start", "Sprint 19", "--out-of-order")
         self.assertEqual(self.j(*self.P, "sprint", "close")["insights"],
                          {"off": "PM_INSIGHTS_AUTO=0"})
         self.assertEqual(st.list_runs(self.conn(), P), [])
@@ -498,7 +498,7 @@ class TestSprintClose(Seeded):
 
     def test_a_failed_start_never_fails_the_close(self):
         os.environ["PM_CLAUDE_BIN"] = os.path.join(self.tmp, "no-claude")
-        self.ok(*self.P, "sprint", "start", "Sprint 24")
+        self.ok(*self.P, "sprint", "start", "Sprint 24", "--out-of-order")
         out = self.ok(*self.P, "sprint", "close")
         self.assertIn("closed Sprint 24", out)
         self.assertIn("warning: insights were not written: the analyst "

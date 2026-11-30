@@ -1,6 +1,0 @@
-- Plugins are wired into pm: enabled plugins add `pm` commands, see committed events (after a command's output, or after a board API response), and can refuse `pm merge` (a batch drops the task with reason `plugin_veto`), `pm squad integrate`, `pm run start` and `pm worker launch`. `--force` does not skip a refusal.
-- `pm --no-plugins` (or `PM_NO_PLUGINS=1`) runs a command with every plugin unmounted and says so on stderr.
-- `pm plugin add` and `pm plugin enable` no longer take `--yes`: they refuse whenever `CLAUDECODE` is set or stdin is not a terminal; `PM_PLUGIN_TRUST=1` skips only the terminal check (tests, your own scripts).
-- The prefs `plugins.enabled` and `plugins.disabled` are reserved: `pm prefs set|unset` and `PUT /api/prefs` refuse them (403 on the API).
-- The Activity feed describes `plugin_veto` (a plugin refused a merge or a run) and `plugin_error` (a plugin hook failed; pm carried on) events.
-- With no plugin enabled pm builds no plugin kernel and imports no plugin code.
