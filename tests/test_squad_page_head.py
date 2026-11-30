@@ -271,13 +271,14 @@ class SquadPageHeadSeededChromeTest(_HeadChrome):
         self.assertEqual(got["label"], ["Lead"])
         self.assertEqual(got["desc"][0], "Has work again")
         self.assertEqual(got["group"], "Actions for squad qa")
-        # Tab from "Squads": the actions in the crumb, then the panel's task links.
+        # Tab from "Squads": the actions in the crumb, then the panel's
+        # type (its top line, squads-page-type) and task links.
         b.js("document.querySelector('#crumb a').focus(), 1")
         seen = []
-        for _ in range(6):
+        for _ in range(7):
             b.key("Tab")
             seen.append(b.js("(a => a.getAttribute('aria-label') || a.textContent.trim())(document.activeElement)"))
-        self.assertEqual(seen, ["Resume squad qa", "Messages with squad qa", "Archive squad qa",
+        self.assertEqual(seen, ["Resume squad qa", "Messages with squad qa", "Archive squad qa", "Type build \u25B8",
                                 "QA pass: the board", "QA pass: the CLI", "QA pass: squads"])
 
     def test_5_a_poll_moves_nothing(self):
