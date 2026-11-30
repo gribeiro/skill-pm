@@ -89,6 +89,98 @@ behaviour, and a `section: Breaking` fragment is still a minor, listed
 first in its own `### Breaking` section so it can't be missed. From 1.0.0
 on, Breaking makes it a major. 1.0.0 itself is the user's call.
 
+## Updating an install
+
+An install is a clone with `~/.skillpm/app` linking to it (`install.sh`).
+`pm update` moves that clone to the newest release:
+
+```sh
+pm update --check     # installed version, newest release, what it would do
+pm update --dry-run   # every check, then the plan; changes nothing
+pm update             # for real
+pm update --to v0.4.0 # a named release instead of the newest
+```
+
+**What it does.** It asks `origin` for its tags (`git ls-remote`, then a
+fetch of the chosen tag and origin's default branch into
+`refs/skillpm-update/`, so local tags and branches are never overwritten).
+Only annotated `vX.Y.Z` tags count, compared as numbers (`v0.10.0` is
+newer than `v0.9.0`); lightweight tags, pre-releases (`v1.0.0-rc1`) and
+other forms are ignored. When HEAD is behind the newest release:
+
+1. it backs up the database with SQLite's backup API to
+   `<home>/backups/pm-before-update-<from>-to-<to>-<time>.db` (always: a
+   new version may migrate the database, and older code cannot open a
+   migrated one);
+2. on the default branch (`main`) it fast-forwards to exactly the tag's
+   commit (`git merge --ff-only`); on any other branch, or a detached HEAD,
+   it checks the tag out detached and says how to go back (`git -C
+   <checkout> switch <branch>`). Never a merge commit, a rebase or a forced
+   checkout; a switch that fails midway is put back on the old commit
+   (`git reset --keep`, which refuses to lose a file) and says so;
+3. it records the update (`<home>/update.json`: from, to, when, the
+   backup; `pm update --check` and `pm home status` show it) and logs an
+   `app_update` event;
+4. when `install.sh` differs between the two versions it runs the new
+   `./install.sh` with the host flags (`--claude`, `--codex`,
+   `--antigravity`) of the host links that point at the install now; when
+   it is the same, the links are already right and nothing runs;
+5. a running board server moves to the new code (`pm serve --refresh` in a
+   new process, the hand-over `pm merge` uses; the server's own watcher
+   would do it within seconds anyway);
+6. it prints the old and new version and the tag's message (the release's
+   changelog section), cut to 40 lines with a pointer to `CHANGELOG.md`.
+
+The database migrates itself the next time a `pm` command opens it (as on
+any upgrade, `docs/storage.md`); the output says when that will happen.
+
+**When it does nothing.** Already at the newest release, or a development
+checkout ahead of it (HEAD contains the tag's commit, as the maintainer's
+`main` usually does): "nothing to update", exit 0.
+
+**When it refuses** (exit 1, one sentence, nothing changed): this pm is
+not the installed one (a worktree or another clone never moves the
+install); `~/.skillpm/app` is not a link to the top of a git checkout (no
+other install layout is supported, Windows included); no `origin`; local
+changes to tracked files; HEAD has commits the tag does not contain; an
+untracked file is where the new version adds one; a squad lead, a `pm
+worker` run, a request assistant or a `pm merge` is running (listed; there
+is no override); git has a merge or rebase half done; another `pm update`
+is running; origin can't be reached or the fetch takes more than 120
+seconds (`PM_UPDATE_FETCH_TIMEOUT_S`; git's own last line is quoted;
+`GIT_TERMINAL_PROMPT=0` and ssh's `BatchMode` keep it from waiting for a
+password, so check your credentials with `git fetch origin` in the
+checkout); origin has no release tag; the tag is not on origin, is not
+an annotated tag object of that name, or is not on the history of
+origin's default branch; `--to` goes back past a database migration (the
+older code cannot open the newer database: it names the backup `pm update`
+took before that migration). `--to` may go back only from a released
+commit, and always detaches.
+
+Exit codes: 0 updated, nothing to update, or (`--check`, `--dry-run`) it
+would update; 1 refused; 2 pm's own errors (a usage error, an unfinished
+`pm home migrate`).
+
+**What it trusts.** `pm update` runs whatever code the newest tag points
+at, on your machine, with your permissions, the next time `pm` (or a host
+session's `/pm`) starts. It trusts the repository, not the tag: there is
+no signature check, because releases are not signed. Anyone who can push
+a tag and a commit to the repository's default branch (a collaborator, or
+someone with a stolen token) can make your next `pm update` run their code;
+the checks above only stop a stray tag (lightweight, renamed, or on a side
+branch), not an attacker with push access. Keep push access to the
+repository as tight as access to your machine, use `pm update --check` and
+read the changelog it prints before updating, and run it yourself rather
+than on a schedule if that matters to you.
+
+**For code that updates by itself** (the automatic update): call
+`pmtool.update.check()` for the data `pm update --check --json` prints (it
+changes nothing in the working tree, so it is safe in any process), and
+`pmtool.update.apply_in_new_process()` to update: it runs `pm update
+--json` in a new process, because the process that switches the checkout
+must end right after it (it still runs the old code, and importing a
+module of the new version into it mixes the two).
+
 ## Undoing a tag
 
 Only the user decides to delete a tag that has been pushed: someone may

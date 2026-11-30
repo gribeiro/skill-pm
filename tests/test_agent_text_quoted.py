@@ -296,6 +296,7 @@ COMMANDS = {
     ("template", "show"): ["template", "show", "evil"],
     ("template", "path"): ["template", "path"],
     ("test",): ["test"],
+    ("update",): SKIP,
     ("triage", "add"): ["triage", "add", H("MKARGTRIAGE", True),
                         "--detail", H("MKARGTDETAIL")],
     ("triage", "list"): [["triage", "list"],
@@ -327,6 +328,8 @@ SKIPPED = {
     ("model", "test"): "calls the model provider over the network",
     ("plugin", "add"): "installs code; a plugin's text is code the user "
                        "chose to run, not someone else's words",
+    ("update",): "fetches from the install's origin and moves its checkout "
+                 "(tests/test_update.py runs it in temp clones)",
 }
 
 
