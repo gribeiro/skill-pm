@@ -341,6 +341,27 @@ class TestThemePerProjectInChrome(unittest.TestCase):
         self.assertIsNone(painted["name"])
         b.cdp.call("Emulation.setEmulatedMedia", features=[])
 
+    def test_a_stale_cache_corrects_itself_once(self):
+        b = self.b
+        self.media("light")
+        b.open("/?project=%s" % A)
+        b.wait("%s === 'nord'" % NAME, 10)
+        # Another browser changed demo's theme: this one's copy still says Floe.
+        b.js("(() => { const c = JSON.parse(localStorage.getItem('pm-prefs')); c.layers[%r]['board.theme-name'] = 'floe';"
+             " localStorage.setItem('pm-prefs', JSON.stringify(c)); return 1; })()" % A)
+        ident = b.cdp.call("Page.addScriptToEvaluateOnNewDocument", source=(
+            "window.__names = []; new MutationObserver(() => window.__names.push("
+            "document.documentElement.getAttribute('data-theme-name'))).observe(document,"
+            " {subtree: true, attributes: true, attributeFilter: ['data-theme-name']});"))["identifier"]
+        try:
+            b.open("/?project=%s" % A)
+            b.wait("%s === 'nord'" % NAME, 10)
+            self.assertEqual(b.wait("window.__ready"), "floe")   # the stale copy, before the modules
+            time.sleep(2.5)                                       # a poll or two
+            self.assertEqual(b.js("window.__names"), ["floe", "nord"])
+        finally:
+            b.cdp.call("Page.removeScriptToEvaluateOnNewDocument", identifier=ident)
+
     def reload_with_slow_modules(self, path, scheme):
         """Navigate with app.js held back (the modules come after the first
         paint) and the OS in ``scheme``; returns what the first paint had."""
@@ -376,7 +397,12 @@ class TestThemePerProjectInChrome(unittest.TestCase):
         self.assertEqual(b.js("document.querySelector('#tg-scope-project-sub').textContent"), "No theme of its own")
         self.assertTrue(b.js("document.querySelector('.tg-scope-clear').hidden"))
         # Tab reaches the checked radio; an arrow moves and chooses.
-        b.js("document.querySelector('.tg-scope [data-scope=all]').focus(), 1")
+        b.js("(() => { const k = [...document.querySelectorAll('#settings-board input, #settings-board button')]"
+             ".filter(n => n.offsetParent && (document.querySelector('.tg-scope').compareDocumentPosition(n)"
+             " & Node.DOCUMENT_POSITION_PRECEDING)); k[k.length - 1].focus(); return 1; })()")
+        b.key("Tab")
+        self.assertEqual(b.js("document.activeElement.dataset.scope"), "all")
+        self.assertEqual(b.js("getComputedStyle(document.activeElement).outlineStyle"), "solid")
         self.press("ArrowLeft", 37)
         self.assertEqual(b.js("document.activeElement.dataset.scope"), "project")
         self.assertEqual(b.js("document.querySelector('.tg-scope [aria-checked=true]').dataset.scope"), "project")
