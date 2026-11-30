@@ -192,7 +192,9 @@ class TestStatementBudget(BoardCase):
              "GET /api/squads?sprint=s2": 20,
              # +2: the leads' facts for their state (their start, stop and
              # wake events; launch claims and pending wakes), one statement
-             # each for every squad (pmtool/squad_state.py).
+             # each for every squad (pmtool/squad_state.py); +1: the squads'
+             # board actions and their last results, one statement for every
+             # squad (pmtool/squad_actions.py).
              "GET /api/squads": 20}
 
     def counts(self, n, plugins=False):

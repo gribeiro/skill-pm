@@ -464,6 +464,25 @@ class UnknownLivenessTest(PageDataCase):
         self.assertEqual(self.api_rows()["run"]["lead"]["state"], "running")
         self.assertNotIn((P, "run"), squad_state._UNKNOWN_SINCE)
 
+    def test_lead_controls_share_the_rows_liveness(self):
+        # One ps per poll, and lead_controls (squad_actions) can never
+        # disagree with the row's liveness: it reads the row's.
+        self.api_rows()
+        self.procs.fail = True
+        self.now[0] += squads.LIVENESS_TTL + 1
+        self.procs.calls = 0
+        rows = {r["name"]: r for r in self.api(
+            "/api/squads?project=" + P)["squads"]}
+        self.assertEqual(self.procs.calls, 1)
+        for name in ("run", "gone", "was"):
+            self.assertEqual(rows[name]["lead_controls"]["liveness"],
+                             rows[name]["liveness"], name)
+        self.assertEqual(rows["run"]["lead_controls"]["liveness"], "unknown")
+        self.assertFalse(rows["run"]["lead_controls"]["can_start"])
+        one = self.api("/api/squads/%s/run" % P)["squad"]
+        self.assertEqual((one["liveness"], one["lead_controls"]["liveness"]),
+                         ("unknown", "unknown"))
+
     def test_a_ps_that_dies_without_output_is_unknown(self):
         def run(argv, *a, **kw):
             if argv and argv[0] == "ps":
