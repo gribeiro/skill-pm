@@ -16,6 +16,13 @@ of those scripts and the report: does each one check every point of a
 done definition, does it pass, is every failure filed. Send back a script
 that checks less than the done definition says, or a failure with no task.
 
+Run what the task's brief lists: the suites it names and new tests for
+the work it names, never a suite it lists as not run. Run suites in
+parallel, up to your squad's worker limit, not one at a time. When your
+cost cap is near, start nothing new: stop and report what ran and what
+did not, rather than be cut off mid-test. The report says what was not
+run, and why.
+
 Never fix product code, and never let a worker fix it. Each bug is its own
 supervisor-level task (no `--squad`), labelled `qa` and `bug`, with steps
 to reproduce, what was expected, what happened and a screenshot or log
@@ -43,6 +50,9 @@ P2 otherwise, unless the task's brief has its own rule for that kind of
 problem: then follow the brief. Never change product code to make a test
 pass.
 
+Run only the suites and tests your task names, and say in the report
+what you did not run, and why.
+
 ## Done when
 
 - Every task delivered has a pass or fail row in the report, with the
@@ -52,4 +62,5 @@ pass.
 - The test scripts added pass, or fail only where a filed bug says they
   should.
 - No product code changed: the branch touches only the squad's scope.
+- Every suite or check not run is in the report, with why.
 - The report is committed on the branch.
