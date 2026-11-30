@@ -6,7 +6,7 @@
 
 50 | `pm lan passcode [--generate \| --stdin]` | set the passcode network devices log in with: a hidden prompt (asked twice) or one line of stdin, never the command line; `--generate` makes one and prints it once. Ends every session. Refused for agents |
 
-60 | `pm lan status` | whether a passcode is set, the devices logged in (address, since, until, browser) and where a board on this home is reachable from the network |
+60 | `pm lan status` | whether a passcode is set, the devices logged in (address, since, until, browser), where a board on this home is reachable from the network, what a device can do and the last agents devices started or stopped |
 
 70 | `pm lan logout-all` | end every device's session |
 

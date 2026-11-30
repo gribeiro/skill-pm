@@ -43,7 +43,9 @@ RULES = {
         "shown": [("phone", ".lane-tab-name", r"^In progress\b")]},
     "Squads header summary (`squads-header.js`)": {
         "gone": [("squads", None, r"\d+ squads? · "), ("squads", "header.top", r"\d+ squads?\b")],
-        "shown": [("squads", "#squads-summary", r"^\d+ squads?, \d+ open, ")]},
+        # The squads-list-rows head sentence (docs/design/squads.md section 14).
+        "shown": [("squads", "#squads-summary",
+                   r"^(Nothing needs you\. \d+ squads?[:.]|.+ (is|are) waiting for you|.+ needs? a resume|.+ can't be woken)")]},
     "Squad card (`squads.js`)": {
         "gone": [("squads", None, r"Escalations · ")]},
     "Roadmap subtitle (`roadmap.js`)": {

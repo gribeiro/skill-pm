@@ -255,7 +255,7 @@ PAGE = """<!doctype html>
 %(error)s<button type="submit">Log in</button>
 </form>
 </div>
-<p class="note">The connection is not encrypted: anyone on this network can read what is sent, the passcode too. Use it only on a network you trust. The passcode is set on the computer that runs the board, with <code>pm lan passcode</code>.</p>
+<p class="note">Whoever logs in can start agents that spend money and run commands on that computer. The connection is not encrypted: anyone on this network can read what is sent, the passcode too. Use it only on a network you trust. The passcode is set on the computer that runs the board, with <code>pm lan passcode</code>.</p>
 </main>
 </body>
 </html>

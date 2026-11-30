@@ -9,7 +9,8 @@ Every refusal is ``{error, reason, open?, conflicts?}`` (``reason``:
 ``open``, ``qa``, ``archived``, ``not_archived``, ``scope``, ``rights``);
 an unknown project or squad is a 404."""
 
-from pmtool import db, squad_archive as sa, squad_messages as sm, squads
+from pmtool import db, lan_rules, squad_archive as sa, squad_messages as sm, \
+    squads
 from pmtool.routes import HTTPError, route
 
 
@@ -60,6 +61,8 @@ def get_archive(req):
        work, 409 ``{error, reason: "open", open}`` unless ``confirm`` is
        true, which stops a running lead first; 200 ``{squad (the row),
        archived_at, open (recorded on the event), stopped}``""")
+@lan_rules.agent_action("squad_archive", started=lambda req, body: bool(
+    (body or {}).get("stopped")))
 def post_archive(req):
     p, name = _squad(req)
     body = req.body or {}
