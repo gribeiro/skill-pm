@@ -127,14 +127,6 @@ class SprintMilestonesCli(S10Case):
         self.assertIn("no sprints yet (pm sprint add NAME --milestone Launch)",
                       self.pm("milestone", "show", "Launch"))
 
-    # roadmap-shows-pm-saw-order (open): since 108b2c7 pm sprint start
-    # refuses a planned sprint that is not next in the run order without
-    # --out-of-order, and this test starts Sprint 3 before Sprint 2. The
-    # rule is what is wrong, not this test: that task's fix (not yet on
-    # main at 73c66b0) applies --out-of-order only when a roadmap goal's
-    # sprint is involved, and this test passes unchanged with it. Remove
-    # this marker when it merges (qa-s19-tidy run 2).
-    @unittest.expectedFailure
     def test_sprints_progress_status_and_duplicates(self):
         self.pm("milestone", "add", "Launch", "--target", "2020-01-01")
         self.assertEqual(self.pm("sprint", "add", "Sprint 1", "--milestone",
@@ -1107,13 +1099,16 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
 
     def test_readme_settings_sections(self):
         # Seven since Settings gained a section after Sprint 12 (updated by
-        # qa-s15-tidy); eight since Settings > Network (serve-lan-with-
-        # passcode, 6bb0ee6, merged 43032a9; updated by qa-s19-tidy).
+        # qa-s15-tidy); nine since Settings > Network (serve-lan-with-
+        # passcode, 6bb0ee6, merged 43032a9) and Settings > Updates
+        # (auto-update-daily, 5807875 / e572975, merged b52be1a); updated
+        # by qa-s19-tidy.
         readme = read("README.md")
-        self.assertIn("has eight sections, each also at "
+        self.assertIn("has nine sections, each also at "
                       "`/settings/<section>`: Project, Milestones, Board, "
-                      "Models, Server, Network, Data and Plugins", readme)
-        for old in ("four", "six", "seven"):
+                      "Models, Server, Network, Updates, Data and Plugins",
+                      readme)
+        for old in ("four", "six", "seven", "eight"):
             self.assertNotIn(old + " sections", readme)
 
 

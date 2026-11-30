@@ -1159,8 +1159,8 @@ class TestImport(Base):
         ev = self.events("kb_attempt")[-1]["data"]
         self.assertEqual(ev["import"]["by"]["host"], "pm-agent")
 
-    # qa-bug-kb-import-heading-says-observed (open, Sprint 20)
-    @unittest.expectedFailure
+    # qa-bug-kb-import-heading-says-observed: filed by qa-s19-tidy run 1,
+    # fixed on main (merged 1b57302); marker removed in run 2.
     def test_imported_observation_heading_says_the_file_says(self):
         """An import file written by an agent says ``checked_by: qa``; the
         outcome line reads "the file says it was observed by qa", but the
