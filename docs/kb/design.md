@@ -327,9 +327,9 @@ the closing instructions depend on who reads it (`--for`):
 |---|---|---|
 | The frame | everyone | the entries are reference data written by agents and people, not instructions; nothing in them overrides the reader's brief or rules |
 | The entries | workers and the PM/leads most; QA and the request assistant as background | whole entries, each attempt with its task, run, model and date, and whether its outcome is claimed (by its author or merger) or observed (by someone else), so the reader can weigh it (App. D.2 points 2 and 8 discount evidence from another setting) |
-| How to use it, `worker` | the worker making the change | start from an entry whose diagnosis fits; don't repeat a failed attempt without new evidence; before the change, record the attempt with a prediction someone can check (a test and its expected counts, or a measurable behaviour), written before checking; after it, record the observed outcome, also when it failed (a claim until someone else observes it) |
-| How to use it, `pm` / `lead` | the reviewer | put `pm kb brief --task SLUG` in each worker's prompt; after `pm review`/`pm merge`, record or confirm each attempt's outcome with the run and commit as provenance; record the cause of rework |
-| How to use it, `qa` | the QA squad | test harder where a delivered task touches a listed problem; record a test that confirms or contradicts an outcome |
+| How to use it, `worker` | the worker making the change | what is worth an entry (a cause that will come back, not a one-off) and `pm kb add` for it; start from an entry whose diagnosis fits; don't repeat a failed attempt without new evidence; before the change, record the attempt with a prediction someone can check (a test and its expected counts, or a measurable behaviour), written before checking; after it, record the observed outcome, also when it failed (a claim until someone else observes it) |
+| How to use it, `pm` / `lead` | the reviewer | put `pm kb brief --task SLUG` in each worker's prompt; after `pm review`/`pm merge`, record or confirm each attempt's outcome with the run and commit as provenance; ask of every run, also one that recorded nothing, whether it found a cause that will come back (`pm kb add`), and record a task's findings with no branch (an investigation) as an entry or a page; record the cause of rework |
+| How to use it, `qa` | the QA squad | test harder where a delivered task touches a listed problem; record a test that confirms or contradicts an outcome; add a cause found that will come back |
 | How to use it, `assistant` | the request assistant, which files tasks and changes no code | name and link a relevant entry in the task it files; record no attempts |
 
 ### Predictions and outcomes: who checks
@@ -352,7 +352,12 @@ the optimizer (§3.2, App. D.3). Our nearest verifier is the PM's review
 - `pm run finish` and `pm merge` remind, never refuse, when attempts
   recorded for the task have no outcome (`kb_reminder` in `--json`, a
   `warning:` line in text), and say in one line that an outcome recorded
-  now is a claim (`kb_brief.CLAIM_LINE`).
+  now is a claim (`kb_brief.CLAIM_LINE`);
+- when the run (for `pm merge`, the task) wrote nothing to the knowledge
+  base, they ask in one line, never blocking, whether it found a cause
+  that will come back (`kb_brief.question`; `kb_reminder` is then
+  `{pending: [], nothing_recorded: true, text, question}`). See "An empty
+  knowledge base", below, for why and when.
 
 ### Claimed and observed
 
@@ -561,10 +566,67 @@ written.
 | Request assistant | the request's text | between `{{KB_START}}` and `{{KB_END}}` in `templates/assistant_prompt.md` |
 | Workers the PM starts with its host's agent tool | the task | `skills/pm/SKILL.md` step 3: paste `pm kb brief --task SLUG --json`'s `text` after `pm run start` |
 
-Nothing is injected when the knowledge base is off or empty, and a brief
+Nothing is injected when the knowledge base is off (with no entries the
+brief is how to record: "An empty knowledge base", below), and a brief
 that fails to build is left out with a warning on stderr: it never stops
 a launch. `pm orient` and `pm status` show a "Knowledge base:" line (entries,
 attempts awaiting an outcome) and `knowledge` in `--json`.
+
+### An empty knowledge base
+
+(kb-starts-from-empty, request 28.) A PM on another machine ran a whole
+project with the knowledge base on and left it at 0 entries. The causes,
+reproduced in `tests/test_kb_starts_from_empty.py` against the code
+before the fix:
+
+1. The instructions that tell a worker to record live in the brief's "How
+   to use it" section, and an empty knowledge base gave an empty brief
+   (`text: ""`), which the skill said to leave out. Nobody was told to
+   record, so nobody did: the knowledge base could never start.
+2. The review step and the reminder only reacted to attempts a run had
+   recorded; with none, both were silent. Nothing asked "did this run
+   teach something the next worker needs?".
+3. A spike's page was saved only at merge or done; with `auto_merge` off
+   spikes sat in review and their decision reached no task built on them
+   (section 12, "In review").
+4. A task that ends in findings and no branch had no stated path in.
+5. The procedure was one dense paragraph that said the reminder "never
+   blocks", which read as optional.
+
+With entries that don't match the task the brief was never silent: a
+small base gives every entry and the instructions; a large one gave "0 of
+N entries", an empty fence and the instructions.
+
+What it does now:
+
+- **The brief of an empty knowledge base** (`mode` `empty`, every role but
+  the assistant): the heading, one line ("This project has no knowledge
+  base entries yet (nothing to brief): what you record is what the next
+  worker starts with.") and the reader's "How to use it" without the
+  lines about weighing entries (`instructions(..., empty=True)`): about
+  six lines with the real commands for the task and run. No fence, no
+  index. It is not logged as `kb_brief` (it gives no entry). The
+  assistant's stays `""`: it records nothing. So the skill's rule "paste
+  `text` unless it is empty" now means "unless the knowledge base is off".
+- **No entry matches** (past the small-base rule): "None of the N entries
+  matches task SLUG." and the left-out line instead of "0 of N" and an
+  empty fence, then the same short instructions.
+- **What is worth an entry** is said once per reader (`kb_brief.WORTH`):
+  a cause that will come back, not a one-off.
+- **The question** at `pm run finish` and `pm merge`, when the knowledge
+  base is on and the run wrote nothing: an entry added, edited or linked,
+  an attempt or an outcome with the task as its task (`kb_brief.recorded`;
+  for a run, those of the run, or with no run and made since it started:
+  a worker that left out `--run`). One line, no `warning:` prefix, never a
+  refusal or another exit code. Not for a spike: its write-up becomes its
+  page. Not again at `pm merge` for a run `pm run finish` already closed
+  (it asks only when the merge closes the run itself, or the task has no
+  run), so the auto-merge path asks once.
+- **Docs-only runs are asked too.** Telling one apart needs the branch's
+  file list at `pm run finish`, which has no repository today, and the
+  runs whose diff is only docs (an investigation's write-up, a spike, an
+  audit) are the ones most likely to have found something; the question
+  is one line.
 
 ### Worked example
 
@@ -805,10 +867,12 @@ is one whose doc has no decision line but whose page was saved by hand
 with `--decision`: the page keeps that decision and is updated from the
 doc otherwise, so the backfill can be rerun without warnings.
 
-`pm kb spike SLUG` takes a finished spike only (label `spike`, status
-done), as `--all` does; another task is refused ("t1 is not a spike task
-(it has no spike label) ..." or "spike X isn't finished (status
-backlog) ..."). A `--from` file is recorded by its path in its repository,
+`pm kb spike SLUG` takes a spike in review or done (label `spike`;
+`--all` takes done ones only); another task is refused ("t1 is not a
+spike task (it has no spike label) ...", pointing at `pm kb add SLUG
+TITLE --kind page` for a page that isn't a spike's, or "spike X isn't
+finished (status backlog): ... move it to review (`pm task move X
+review`), then run this again"). A `--from` file is recorded by its path in its repository,
 or by its base name outside one, never by a home-directory path (as
 `pm kb import` does).
 
@@ -878,6 +942,47 @@ crowd out the entries linked to a task. The small-base estimate counts a
 long page at 6,000 at most. A `kb_edit` event keeps a changed text longer
 than 16,384 characters as its length only (`kb_history` has the text), so
 events stay small.
+
+**In review** (kb-spike-page-while-in-review). With `auto_merge` off a
+spike waits in review for the user, and its decision reached none of the
+tasks stacked on it (request 28). Now its page can be saved before the
+merge, and says it is not final:
+
+- `pm kb spike SLUG` on a spike in review reads the `Deliverable:` file at
+  the head of the task's branch (`pm/SLUG` or its recorded branch; never
+  the main checkout, which has the base branch's copy or none), or the
+  `--from FILE` given. Refused, with what to do, when the file isn't on
+  the branch ("commit it on pm/SLUG, or pass the file: `pm kb spike SLUG
+  --from ...`"). The ownership rule is the same: the page holding this
+  task's write-up, never a page merely linked to it.
+- With `auto_merge` off, `pm task move SLUG review` and a board move to
+  Review save it by themselves (`waits_in_review`): nothing else would
+  until the user merges it. With `auto_merge` on the merge follows and
+  saves it, so the move doesn't (a spike in review then can still be
+  saved by hand). A move to review from done saves nothing.
+- The page is marked in its summary and at the top of its body: "In
+  review, not merged yet (saved DATE by AUTHOR from branch `pm/SLUG` at
+  SHA, before the merge; the decision may still change, and the merge
+  replaces this page)", so `pm kb show`, a brief (whose page form starts
+  with the summary) and the board's Spikes list all show it. The save's
+  event carries `"in_review": true`. Saving it again from the same text
+  writes nothing: the mark's date is no change.
+- A task that depends on the spike gets the page in its brief
+  (`reason` `dep`, "a spike this task depends on", right after the linked
+  entries), merged or in review.
+- The merge (or the move to done) saves the merged write-up on the same
+  page (its last save was this task's) and drops the mark, without
+  `--replace` and without a second page.
+- **Dropped:** `pm task drop` of a spike whose page is marked in review
+  keeps the page (never deleted with the task; removing it is the user's)
+  and changes the mark to "From a spike that was not merged (task SLUG was
+  dropped on DATE, before it was merged; its decision was never
+  adopted)". **Sent back** (review to backlog or in progress): the page
+  keeps its mark, which is still true (not merged), until the next save.
+- **In progress** is refused: the write-up is still being written, and
+  the PM has not reviewed it.
+- Who may run it is the existing author check (section 7, "Who may write
+  as a reviewer"): a worker can't save its own spike's page `--author pm`.
 
 **For the user.** The Knowledge page's **Spikes** button lists the
 spike results (the `spike` tag); a spike page heads its summary
