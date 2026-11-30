@@ -2,7 +2,8 @@
 """Run every Chrome test class of the product suite, one at a time.
 
 Usage:
-  scripts/browser_sweep.py                  # every class, then a summary
+  scripts/browser_sweep.py                  # every class, 3 at a time, then a summary
+  scripts/browser_sweep.py --jobs 1         # one class at a time (one Chrome at a time)
   scripts/browser_sweep.py --list           # the classes it would run
   scripts/browser_sweep.py --only board     # classes whose name has "board"
   scripts/browser_sweep.py --only 'test_kb_*.*InChrome'   # a glob
@@ -12,10 +13,20 @@ Usage:
 scripts/check.sh never sets PM_BROWSER_TESTS, so the Chrome classes (layout
 sweeps, the header, dialogs driven with real keys) only run when someone
 asks. This runs each of them in its own ``scripts/run_tests.py
-module.Class`` call with PM_BROWSER_TESTS=1, one after another (one Chrome
-at a time), and retries a failed class once: one that then passes is
-"flaky" (listed, but the exit code stays 0). A class that fails twice fails
-the sweep (exit 1). The whole sweep takes about 40 minutes.
+module.Class`` call with PM_BROWSER_TESTS=1, ``--jobs`` at a time (default:
+a third of the cores, at most 3; each job has its own temp home, so its own
+Chromes, board servers and database; the longest classes start first, by
+the seconds the state file remembers), and retries a failed class once,
+alone, after the others: one that then passes is "flaky" (listed, but the
+exit code stays 0). A class that fails twice fails the sweep (exit 1); its
+retry's screenshots (PM_SHOTS_DIR) are kept and listed. ``--jobs 1`` runs
+the classes one after another and retries a failure right away, as the
+sweep always did. A class still running after ``--timeout`` seconds is
+stopped with its Chrome and fails with the test line it was waiting in
+(run_tests.py has it print its tracebacks first). Anything a class leaves
+running inside its job's temp folder is stopped and reported. The summary
+lists the classes in name order whatever the jobs, the slowest ten with
+their page loads, and ends with the same last line as ever.
 
 Discovery imports every tests/test*.py (not tests/qa) twice in a child
 process, once without PM_BROWSER_TESTS and once with it set to 1: a class
@@ -28,9 +39,10 @@ once, under the module that defines it.
 Everything runs with a temp HOME, PM_HOME and PM_DB of the sweep's own
 (and PM_CHROME_ROOT, so every Chrome it starts has its profile there); it
 refuses to start when it can't make them or when they would be inside your
-real home or a pm home (pmtool/install_guard.py). On exit, on Ctrl-C and on
-SIGTERM it stops the running test process and every Chrome whose profile is
-under its PM_CHROME_ROOT, then removes the temp folder.
+real home or a pm home (pmtool/install_guard.py), one set per job. On exit,
+on Ctrl-C and on SIGTERM it stops every running test process, every Chrome
+whose profile is under a job's folder and anything else running in it,
+then removes the temp folders.
 
 The state file (``--state``, default ``pm-browser-sweep-<hash>.json`` in
 the system temp folder, never in the repo) records each class's result as
