@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en" class="view-squads">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Squads, revamped mock · SkillPM</title>
+<!-- A static mock of the Squads page and a squad's page, revamped:
+     docs/design/squads.md. The squads are in data.js (four of this
+     project's real squads plus three invented ones, so that every lead
+     state shows on one page); mock.js draws them with the note's words;
+     squads.css is the design, in tokens only. The stylesheets before it are
+     the board's own, linked from this checkout, and the header is the
+     board's real markup (from the Insights mock). Open this file from a
+     checkout: it needs ../../../../pmtool/static. -->
+<link rel="stylesheet" href="../../../../pmtool/static/app.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/001-controls.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/002-chips.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/003-overlays.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/004-motion.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/010-header.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/020-sprint.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/030-filter.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/040-board.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/050-keys.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/060-needs.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/070-squads.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/080-detail.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/090-phone.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/100-feed.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/110-stale.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/120-cmdk.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/140-quick.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/150-labels.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/170-create.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/200-ask.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/210-settings.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/220-transcript.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/225-settings-lan.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/226-auto-update.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/230-display.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/240-board-auto-refresh.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/250-plugins.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/260-task-comments.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/270-relations.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/290-servicepm-logo.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/300-board-saved-views.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/310-inbox.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/320-triage.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/330-sprint-updates.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/335-idle-slots.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/340-archive.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/350-task-templates.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/360-board-bulk-edit.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/370-activity-rail.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/372-settings-gaps.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/380-board-invite.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/390-manual-order.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/400-go-keys.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/402-archive-note.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/440-transcript-output.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/450-sprint-combobox.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/480-qa-fixes-s9-b.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/490-touch-header.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/491-header-triage-word.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/492-phone-toast.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/493-phone-bulk-confirm.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/500-secret-warning.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/510-qa-fixes-s10-b.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/520-peek.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/530-squads-header.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/531-long-names.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/540-insights.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/545-insights-2.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/546-insights-ask.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/550-milestones.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/560-header-tablet.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/580-board-leftovers-5.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/600-plugin-pages.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/610-board-fixes-s12.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/620-leftovers-s13.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/630-request-goal.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/640-plugin-nav-phone.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/641-phone-header-narrow.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/650-sprint-delete.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/660-simple-view.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/670-theme-tokens.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/680-simple-view-popovers.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/690-simple-ask.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/700-kb-feed.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/710-theme-gallery.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/760-hosts-pm.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/780-task-model-routing.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/790-models-host-alias.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/800-nav-room.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/800-request-wait.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/800-roadmap.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/805-roadmap-move.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/808-roadmap-resize.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/809-roadmap-pm-order.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/810-squad-messages.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/820-page-head.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/830-needs-ask.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/840-word-fit.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/850-header-pin.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/860-squad-archive.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/870-view-controls.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/870-view-links-place.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/880-phone-filters.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/880-settings-groups.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/881-phone-selection-bar.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/890-theme-credit.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/895-board-nits.css">
+<link rel="stylesheet" href="../../../../pmtool/static/css/895-logo-draw.css">
+<link rel="stylesheet" href="squads.css">
+<link rel="stylesheet" href="../insights/mock.css">
+<script src="data.js"></script>
+<script src="mock.js"></script>
+</head>
+<body>
+<div class="mock-bar" id="mock-bar" role="region" aria-label="Mock controls">
+  <strong>Mock</strong>
+  <label>View <select id="mock-view">
+    <option value="list">1. Squads, every lead state</option>
+    <option value="archived">2. Squads with Show archived</option>
+    <option value="squad">3. A squad's page</option>
+    <option value="empty">4. No squads</option>
+  </select></label>
+  <label>Mode <select id="mock-mode">
+    <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+  </select></label>
+  <span class="mock-hint">A squad's name opens its page. Stop and Archive open their confirm; Resume and Start show the starting state; other buttons say what they would do. Under 640 px is the phone layout.</span>
+</div>
+<template id="header-desk"><header class="top">
+  <div class="wrap bar">
+    <h1><a href="/" data-route=""><svg class="brand-mark" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="7"></rect><path d="M24 8H12a4 4 0 0 0 0 8h8a4 4 0 0 1 0 8h-4"></path><circle cx="9" cy="24" r="3"></circle></svg><span class="brand-name">SkillPM</span></a></h1>
+    <nav class="views" aria-label="Views">
+      <a href="/?project=servicepm" data-route="" id="nav-board" aria-current="false">Board</a><a href="/roadmap?project=servicepm" id="nav-roadmap" data-route="" title="Roadmap: plan future sprints (G then R)" data-nav-fit="" aria-current="false" class="">Roadmap</a>
+      <a href="/squads?project=servicepm" data-route="" id="nav-squads" aria-current="page">Squads</a>
+    <a href="/insights?project=servicepm" id="nav-insights" data-route="" title="Insights (G then N)" aria-current="false">Insights</a><a class="plugin-nav" href="/kb?project=servicepm" data-route="" data-plugin="kb" data-nav-fit="" aria-current="false">Knowledge</a></nav>
+    <span class="summary" id="summary" hidden=""></span>
+    <span class="spacer"></span>
+    <label class="filter" for="project"><span id="project-filter-name">Project</span> <select id="project" class="combo-native" tabindex="-1"><option value="servicepm">servicepm</option></select><span class="combo"><input class="combo-input" type="text" id="project-combo" size="1" autocomplete="off" spellcheck="false" autocapitalize="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="project-combo-list" aria-labelledby="project-filter-name" title="servicepm"><span class="combo-sizer" aria-hidden="true"><span>servicepm</span></span><svg class="combo-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"></path></svg></span>
+    </label><label class="filter" for="squad" id="squad-wrap" hidden=""><span class="filter-name" id="squad-filter-name">Squad</span>
+      <select id="squad" class="combo-native" tabindex="-1"></select><span class="combo"><input class="combo-input" type="text" id="squad-combo" size="1" autocomplete="off" spellcheck="false" autocapitalize="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="squad-combo-list" aria-labelledby="squad-filter-name" title=""><span class="combo-sizer" aria-hidden="true"></span><svg class="combo-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"></path></svg></span>
+    </label><label class="filter" for="sprint-combo" id="sprint-wrap"><span class="filter-name" id="sprint-filter-name">Sprint</span>
+      <select id="sprint" class="combo-native" tabindex="-1"><option value="">All sprints</option><option value="s:Board polish">Board polish (active)</option><option value="s:Later">Later</option><option value="none">No sprint</option></select><span class="combo"><input class="combo-input" type="text" id="sprint-combo" size="1" autocomplete="off" spellcheck="false" autocapitalize="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sprint-combo-list" aria-labelledby="sprint-filter-name" title="Board polish (active)"><span class="combo-sizer" aria-hidden="true"><span>All sprints</span><span>Board polish (active)</span><span>Later</span><span>No sprint</span></span><svg class="combo-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"></path></svg></span>
+    </label><label class="filter closed-filter" for="closed-toggle" id="closed-wrap" title="1 closed sprint hidden"><span><span class="closed-show">Show </span>closed<span class="closed-count" id="closed-count"> (1 hidden)</span></span>
+      <input type="checkbox" id="closed-toggle" aria-describedby="closed-note-text">
+    </label><div class="combo-pop" popover="manual"><div class="combo-list" id="project-combo-list" role="listbox" tabindex="-1" aria-labelledby="project-filter-name"></div><p class="combo-empty" hidden="">No project matches</p></div><span class="sr-only" role="status"></span>
+    <div class="combo-pop" popover="manual"><div class="combo-list" id="squad-combo-list" role="listbox" tabindex="-1" aria-labelledby="squad-filter-name"></div><p class="combo-empty" hidden="">No squad matches</p></div><span class="sr-only" role="status"></span>
+    <div class="combo-pop" popover="manual"><div class="combo-list" id="sprint-combo-list" role="listbox" tabindex="-1" aria-labelledby="sprint-filter-name"></div><p class="combo-empty" hidden="">No sprint matches</p></div><span class="sr-only" role="status"></span>
+    
+    <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">14</span></button>
+    <button class="toggle filters-toggle" type="button" id="filters-toggle" hidden="" aria-expanded="false" aria-controls="project squad sprint filter-row theme-switch" aria-label="Filters"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z"></path></svg><span class="filters-label">Filters</span><span class="count" hidden=""></span></button><button class="toggle inbox-open" type="button" id="inbox-open" title="Inbox (G then I)" aria-label="Inbox, 17 waiting on you" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="inbox"><path d="M2 9.5V13.5h12V9.5"></path><path d="M2 9.5h3.5l1 1.5h3l1-1.5H14"></path><path d="M8 2v5.5"></path><path d="M5.5 5 8 7.5 10.5 5"></path></svg><span class="inbox-label">Inbox</span><span class="count">17</span></button><a class="toggle triage-open" id="triage-open" href="/triage?project=servicepm" data-route="" title="Triage (G then T)" aria-current="false" aria-label="Triage"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="triage"><path d="M2.5 4.5l1.25 1.25L6 3.5"></path><path d="M8.5 4.5h5"></path><path d="M2.5 10l3 3M5.5 10l-3 3"></path><path d="M8.5 11.5h5"></path></svg><span class="triage-open-text">Triage</span><span class="count" hidden=""></span></a><button class="toggle ask-head" type="button" id="ask-head" title="Ask the PM for something in your own words (C)" aria-keyshortcuts="c" aria-label="Ask the PM"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="requests"><path d="M4 2.5h8A2 2 0 0 1 14 4.5v5a2 2 0 0 1-2 2H8.5L5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"></path><path d="M5.5 7h0M8 7h0M10.5 7h0"></path></svg><span class="ask-head-label">Ask the PM</span><span class="count" hidden=""></span></button><button class="toggle requests-toggle" type="button" id="requests-toggle" aria-expanded="false" aria-controls="requests-panel" title="Requests to the PM" aria-label="Requests"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="requests"><path d="M4 2.5h8A2 2 0 0 1 14 4.5v5a2 2 0 0 1-2 2H8.5L5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"></path><path d="M5.5 7h0M8 7h0M10.5 7h0"></path></svg><span class="requests-label">Requests</span><span class="count" hidden=""></span></button><button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" hidden=""><path d="M1.5 8h3l2-5 3 10 2-5h3"></path></svg>Activity</button>
+    <a class="insights-open" id="insights-open" href="/insights?project=servicepm" data-route="" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon"><path d="M2 14h12M4 11.5v-3M8 11.5v-8M12 11.5v-5"></path></svg><span>Insights</span></a><button class="toggle simple-toggle simple-bar" type="button" id="simple-head" aria-pressed="false" aria-keyshortcuts="M" title="Simple view: only titles, priority, sprint and labels (M)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2.5 3.5h11v9h-11zM5 6.5h6M5 9.5h3.5"></path></svg><span class="simple-toggle-text">Simple view</span></button><a class="roadmap-open" id="roadmap-open" href="/roadmap?project=servicepm" data-route="" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon"><path d="M2 8h12M3.5 8a1.5 1.5 0 1 0 0 .01M8 8a1.5 1.5 0 1 0 0 .01M12.5 8a1.5 1.5 0 1 0 0 .01"></path></svg><span>Roadmap</span></a><a class="plugin-nav-row" href="/kb?project=servicepm" data-route="" data-plugin="kb" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon"><path d="M4 1.75h5.5L12.25 4.5v9.75h-8.5zM9.5 1.75V4.5h2.75M6 8h4M6 10.5h4"></path></svg><span>Knowledge</span></a><a class="settings-open" id="settings-open" href="/settings?project=servicepm" data-route="" aria-label="Settings" title="Settings (G then S)" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6" stroke-width="2.2" stroke-dasharray="2.36 2.36"></circle><circle cx="8" cy="8" r="4.4" stroke-width="1.5"></circle><circle cx="8" cy="8" r="1.6" stroke-width="1.5"></circle></svg><span class="settings-open-text">Settings</span></a><button type="button" class="cmdk-open" id="cmdk-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" aria-label="Command menu" title="Command menu (Cmd+K)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 4.5 6.5 8 3 11.5M8.5 11.5H13"></path></svg><span class="cmdk-open-text">Command menu</span></button>
+    <span class="live" id="live" data-state="live" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">live</span></span>
+    <div class="theme-switch" id="theme-switch" role="group" aria-labelledby="theme-label">
+      <span class="theme-label" id="theme-label">Mode</span>
+      <span class="theme-opts">
+        <button type="button" data-theme-choice="system" aria-pressed="true" aria-label="System mode" title="System mode (follow the computer's light or dark setting)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="9" rx="1"></rect><path d="M5.5 14h5M8 11.5V14"></path></svg><span class="theme-text">System</span></button>
+        <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light mode" title="Light mode"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.75"></circle><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.06 1.06M11.54 11.54l1.06 1.06M3.4 12.6l1.06-1.06M11.54 4.46l1.06-1.06"></path></svg><span class="theme-text">Light</span></button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1z"></path></svg><span class="theme-text">Dark</span></button>
+      </span>
+    </div>
+  </div>
+  <nav class="wrap favs-row" id="favs-row" hidden="" aria-label="Favourites"><span class="favs-title" aria-hidden="true">Favourites</span><ul class="favs-list"></ul></nav>
+  
+</header></template>
+<template id="header-phone"><header class="top">
+  <div class="wrap bar">
+    <h1><a href="/" data-route=""><svg class="brand-mark" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="7"></rect><path d="M24 8H12a4 4 0 0 0 0 8h8a4 4 0 0 1 0 8h-4"></path><circle cx="9" cy="24" r="3"></circle></svg><span class="brand-name">SkillPM</span></a></h1>
+    <nav class="views" aria-label="Views">
+      <a href="/?project=servicepm" data-route="" id="nav-board" aria-current="false">Board</a><a href="/roadmap?project=servicepm" id="nav-roadmap" data-route="" title="Roadmap: plan future sprints (G then R)" data-nav-fit="" aria-current="false" class="nav-nofit">Roadmap</a>
+      <a href="/squads?project=servicepm" data-route="" id="nav-squads" aria-current="page">Squads</a>
+    <a href="/insights?project=servicepm" id="nav-insights" data-route="" title="Insights (G then N)" aria-current="false">Insights</a><a class="plugin-nav nav-nofit" href="/kb?project=servicepm" data-route="" data-plugin="kb" data-nav-fit="" aria-current="false">Knowledge</a></nav>
+    <span class="summary" id="summary" hidden=""></span>
+    <span class="spacer"></span>
+    <div class="combo-pop" popover="manual"><div class="combo-list" id="project-combo-list" role="listbox" tabindex="-1" aria-labelledby="project-filter-name"></div><p class="combo-empty" hidden="">No project matches</p></div><span class="sr-only" role="status"></span>
+    <div class="combo-pop" popover="manual"><div class="combo-list" id="squad-combo-list" role="listbox" tabindex="-1" aria-labelledby="squad-filter-name"></div><p class="combo-empty" hidden="">No squad matches</p></div><span class="sr-only" role="status"></span>
+    <div class="combo-pop" popover="manual"><div class="combo-list" id="sprint-combo-list" role="listbox" tabindex="-1" aria-labelledby="sprint-filter-name"></div><p class="combo-empty" hidden="">No sprint matches</p></div><span class="sr-only" role="status"></span>
+    
+    <button type="button" class="toggle" id="needs" aria-pressed="false">Needs you <span class="count" id="needs-count">14</span></button>
+    <button class="toggle filters-toggle" type="button" id="filters-toggle" aria-expanded="false" aria-controls="project squad sprint filter-row theme-switch" aria-label="Filters"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z"></path></svg><span class="filters-label">Filters</span><span class="count" hidden=""></span></button><label class="filter" for="project"><span id="project-filter-name">Project</span> <select id="project" class="combo-native" tabindex="-1"><option value="servicepm">servicepm</option></select><span class="combo"><input class="combo-input" type="text" id="project-combo" size="1" autocomplete="off" spellcheck="false" autocapitalize="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="project-combo-list" aria-labelledby="project-filter-name" title="servicepm"><span class="combo-sizer" aria-hidden="true"><span>servicepm</span></span><svg class="combo-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"></path></svg></span>
+    </label><label class="filter" for="squad" id="squad-wrap" hidden=""><span class="filter-name" id="squad-filter-name">Squad</span>
+      <select id="squad" class="combo-native" tabindex="-1"></select><span class="combo"><input class="combo-input" type="text" id="squad-combo" size="1" autocomplete="off" spellcheck="false" autocapitalize="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="squad-combo-list" aria-labelledby="squad-filter-name" title=""><span class="combo-sizer" aria-hidden="true"></span><svg class="combo-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"></path></svg></span>
+    </label><label class="filter" for="sprint-combo" id="sprint-wrap"><span class="filter-name" id="sprint-filter-name">Sprint</span>
+      <select id="sprint" class="combo-native" tabindex="-1"><option value="">All sprints</option><option value="s:Board polish">Board polish (active)</option><option value="s:Later">Later</option><option value="none">No sprint</option></select><span class="combo"><input class="combo-input" type="text" id="sprint-combo" size="1" autocomplete="off" spellcheck="false" autocapitalize="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sprint-combo-list" aria-labelledby="sprint-filter-name" title="Board polish (active)"><span class="combo-sizer" aria-hidden="true"><span>All sprints</span><span>Board polish (active)</span><span>Later</span><span>No sprint</span></span><svg class="combo-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"></path></svg></span>
+    </label><label class="filter closed-filter" for="closed-toggle" id="closed-wrap" title="1 closed sprint hidden"><span><span class="closed-show">Show </span>closed<span class="closed-count" id="closed-count"> (1 hidden)</span></span>
+      <input type="checkbox" id="closed-toggle" aria-describedby="closed-note-text">
+    </label><button class="toggle inbox-open" type="button" id="inbox-open" title="Inbox (G then I)" aria-label="Inbox, 17 waiting on you" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="inbox"><path d="M2 9.5V13.5h12V9.5"></path><path d="M2 9.5h3.5l1 1.5h3l1-1.5H14"></path><path d="M8 2v5.5"></path><path d="M5.5 5 8 7.5 10.5 5"></path></svg><span class="inbox-label">Inbox</span><span class="count">17</span></button><a class="toggle triage-open" id="triage-open" href="/triage?project=servicepm" data-route="" title="Triage (G then T)" aria-current="false" aria-label="Triage"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="triage"><path d="M2.5 4.5l1.25 1.25L6 3.5"></path><path d="M8.5 4.5h5"></path><path d="M2.5 10l3 3M5.5 10l-3 3"></path><path d="M8.5 11.5h5"></path></svg><span class="triage-open-text">Triage</span><span class="count" hidden=""></span></a><button class="toggle ask-head" type="button" id="ask-head" title="Ask the PM for something in your own words (C)" aria-keyshortcuts="c" aria-label="Ask the PM"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="requests"><path d="M4 2.5h8A2 2 0 0 1 14 4.5v5a2 2 0 0 1-2 2H8.5L5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"></path><path d="M5.5 7h0M8 7h0M10.5 7h0"></path></svg><span class="ask-head-label">Ask the PM</span><span class="count" hidden=""></span></button><button class="toggle requests-toggle" type="button" id="requests-toggle" aria-expanded="false" aria-controls="requests-panel" title="Requests to the PM" aria-label="Requests"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon" data-icon="requests"><path d="M4 2.5h8A2 2 0 0 1 14 4.5v5a2 2 0 0 1-2 2H8.5L5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"></path><path d="M5.5 7h0M8 7h0M10.5 7h0"></path></svg><span class="requests-label">Requests</span><span class="count" hidden=""></span></button><button type="button" class="toggle" id="activity-toggle" aria-expanded="false" aria-controls="activity"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M1.5 8h3l2-5 3 10 2-5h3"></path></svg>Activity</button>
+    <a class="insights-open" id="insights-open" href="/insights?project=servicepm" data-route="" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon"><path d="M2 14h12M4 11.5v-3M8 11.5v-8M12 11.5v-5"></path></svg><span>Insights</span></a><button class="toggle simple-toggle simple-bar" type="button" id="simple-head" aria-pressed="false" aria-keyshortcuts="M" title="Simple view: only titles, priority, sprint and labels (M)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2.5 3.5h11v9h-11zM5 6.5h6M5 9.5h3.5"></path></svg><span class="simple-toggle-text">Simple view</span></button><a class="roadmap-open" id="roadmap-open" href="/roadmap?project=servicepm" data-route="" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon"><path d="M2 8h12M3.5 8a1.5 1.5 0 1 0 0 .01M8 8a1.5 1.5 0 1 0 0 .01M12.5 8a1.5 1.5 0 1 0 0 .01"></path></svg><span>Roadmap</span></a><a class="plugin-nav-row" href="/kb?project=servicepm" data-route="" data-plugin="kb" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="header-icon"><path d="M4 1.75h5.5L12.25 4.5v9.75h-8.5zM9.5 1.75V4.5h2.75M6 8h4M6 10.5h4"></path></svg><span>Knowledge</span></a><a class="settings-open" id="settings-open" href="/settings?project=servicepm" data-route="" aria-label="Settings" title="Settings (G then S)" aria-current="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6" stroke-width="2.2" stroke-dasharray="2.36 2.36"></circle><circle cx="8" cy="8" r="4.4" stroke-width="1.5"></circle><circle cx="8" cy="8" r="1.6" stroke-width="1.5"></circle></svg><span class="settings-open-text">Settings</span></a><button type="button" class="cmdk-open" id="cmdk-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" aria-label="Command menu" title="Command menu (Cmd+K)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 4.5 6.5 8 3 11.5M8.5 11.5H13"></path></svg><span class="cmdk-open-text">Command menu</span></button>
+    <span class="live" id="live" data-state="live" role="status"><span class="dot" aria-hidden="true"></span><span id="live-text">live</span></span>
+    <div class="theme-switch" id="theme-switch" role="group" aria-labelledby="theme-label">
+      <span class="theme-label" id="theme-label">Mode</span>
+      <span class="theme-opts">
+        <button type="button" data-theme-choice="system" aria-pressed="true" aria-label="System mode" title="System mode (follow the computer's light or dark setting)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="9" rx="1"></rect><path d="M5.5 14h5M8 11.5V14"></path></svg><span class="theme-text">System</span></button>
+        <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light mode" title="Light mode"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.75"></circle><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.06 1.06M11.54 11.54l1.06 1.06M3.4 12.6l1.06-1.06M11.54 4.46l1.06-1.06"></path></svg><span class="theme-text">Light</span></button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1z"></path></svg><span class="theme-text">Dark</span></button>
+      </span>
+    </div>
+  </div>
+  <nav class="wrap favs-row" id="favs-row" hidden="" aria-label="Favourites"><span class="favs-title" aria-hidden="true">Favourites</span><ul class="favs-list"></ul></nav>
+  
+</header></template>
+<main>
+  <div class="wrap" id="mock-main"></div>
+</main>
+<div class="toast mock-toast" id="mock-toast" role="status" hidden></div>
+</body>
+</html>
