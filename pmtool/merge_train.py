@@ -720,8 +720,33 @@ def _candidates(ctx, args, root, base):
         seen.add(t["slug"])
         if not args.force:
             cli._merge_guard(t)
+        _squad_refusal(ctx, args, t)
         tasks.append(t)
     return _order(tasks)
+
+
+def _squad_refusal(ctx, args, t):
+    """A squad task in a batch or ``--prepare``: refused when its squad's
+    type can't be used, when the type has a check of its own (one test
+    command runs for the whole batch: merge it on its own), and, for a
+    batch, when the type asks for the user's acceptance and it wasn't
+    given (pmtool/squad_checks.py). ``--force`` skips none of these."""
+    if not t.get("squad"):
+        return
+    from pmtool import squad_checks
+    p = squad_checks.for_task(ctx, t, "pm merge", skip=args.no_tests)
+    if p["source"] == squad_checks.TYPE:
+        raise PMError("task %s belongs to squad %s, whose type %s has its "
+                      "own check: a batch runs one test command for every "
+                      "task, so merge it on its own (`pm merge %s --into "
+                      "squad/%s`)" % (t["slug"], p["squad"], p["type"],
+                                      t["slug"], p["squad"]))
+    if not args.prepare:
+        why = squad_checks.acceptance_problem(
+            ctx.conn, ctx.project, t, gitops.main_worktree(ctx.repo_root()),
+            p)
+        if why:
+            raise PMError(why)
 
 
 def cmd_merge_many(ctx, args):

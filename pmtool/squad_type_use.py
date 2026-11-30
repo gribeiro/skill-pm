@@ -29,8 +29,10 @@ heading and a frame of pm's own words saying which type it is, where its
 file came from, its digest, and that it can't grant tools or permissions,
 widen the squad's scope or change the rules above it. ``build`` adds no
 block, so a ``build`` squad's command line is unchanged byte for byte.
-Of a type's front matter only ``needs`` is applied, and only with the
-user's grant; ``check``, ``scope`` and ``template`` are stored and shown.
+Of a type's front matter ``needs`` is applied only with the user's
+grant, and ``check`` (of a type pm may use) joins the lead's Bash allow
+list and replaces the project's test command (:mod:`pmtool.squad_checks`);
+``scope`` and ``template`` are stored and shown.
 
 Cheap commands never import this module (tests/test_startup_imports.py).
 Standard library only."""
@@ -439,7 +441,19 @@ def for_launch(ctx, sq, dry_run=False):
               file=sys.stderr)
     block = lead_block(sq, res["type"]) if adds_text(res) else ""
     return {"summary": summ, "res": res, "block": block,
-            "tools": list(grants["adds"])}
+            "tools": list(grants["adds"]), "allow": check_allow(res)}
+
+
+def check_allow(res):
+    """The Bash allow entry for the type's ``check`` (as the project's
+    test_cmd has one), for a type pm may use; none for a type with no
+    check or one whose check holds masked text (pmtool/squad_checks.py
+    refuses to run it)."""
+    from pmtool import text_mask
+    check = ((res.get("type") or {}).get("check") or "").strip()
+    if not res.get("usable") or not check or text_mask.MASK in check:
+        return []
+    return ["Bash(%s*)" % check]
 
 
 def record(launch):
