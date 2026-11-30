@@ -15,6 +15,14 @@ scripts/release.py 0.4.0 --dry-run    # every check, then what would change
 scripts/release.py 0.4.0              # for real
 ```
 
+QA (with `pm project set --qa`): `pm sprint close` files only the
+sprint's targeted QA task (the suites that cover what the sprint changed).
+For a release that is to get QA's full regression of every suite, run
+`pm qa plan --full` right after `pm sprint close`: it files
+`qa-full-<sprint-slug>` for the QA squad in the next sprint. Releases are
+cut at every sprint close here, so which of them get the full run is the
+user's call, not every one by default.
+
 `--minor`, `--patch` or `--major` can stand in for the number. The commit's
 trailer lines (co-author, session) come from `--trailer LINE` (repeatable)
 or `$RELEASE_TRAILERS` (one per line); nothing is hard-coded.
