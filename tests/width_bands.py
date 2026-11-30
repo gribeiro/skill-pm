@@ -68,9 +68,12 @@ SETTLED = """new Promise(done => {
   const want = %d, t0 = performance.now();
   (function check() {
     const at = matchMedia('(min-width: ' + want + 'px) and (max-width: ' + want + 'px)').matches;
-    if (at || innerWidth === want || performance.now() - t0 > 2000)
+    if (at || innerWidth === want || performance.now() - t0 > 2000) {
+      // Two frames; a timer too, in case a starved renderer gives none
+      // (the CDP call waiting on this promise has no deadline of its own).
       requestAnimationFrame(() => requestAnimationFrame(() => done(innerWidth)));
-    else setTimeout(check, 16);
+      setTimeout(() => done(innerWidth), 1500);
+    } else setTimeout(check, 16);
   })(); })"""
 
 

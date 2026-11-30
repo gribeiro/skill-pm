@@ -276,6 +276,17 @@ class ParallelSweepTest(unittest.TestCase):
         self.assertEqual([(r["class"], r["status"]) for r in serial],
                          [(r["class"], r["status"]) for r in res])
 
+    def test_a_failed_run_keeps_its_output(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        runner = type("R", (), {"shots_dir": d})()
+        res = {"class": "m.A"}
+        bs.keep_log(res, runner, "first", (1, "the whole output"))
+        self.assertEqual(res["logs"], [os.path.join(d, "m.A.first.log")])
+        self.assertEqual(Path(res["logs"][0]).read_text(), "the whole output")
+        bs.keep_log(res, object(), "retry", (1, "x"))   # no folder: nothing kept
+        self.assertEqual(len(res["logs"]), 1)
+
     def test_stop_starts_nothing_more(self):
         import threading
         stop = threading.Event()
@@ -299,11 +310,13 @@ class ParallelSweepTest(unittest.TestCase):
                 "first_failure": "", "launches": 1, "loads": 30},
                {"class": "m.B", "status": "fail", "seconds": 80.0, "tests": 1,
                 "first_failure": "x: boom", "retry_failure": "x: boom", "launches": 1,
-                "loads": 2, "shots": ["/tmp/s/m.B/a.png"], "left_behind": 2}]
+                "loads": 2, "shots": ["/tmp/s/m.B/a.png"], "logs": ["/tmp/s/m.B.first.log"],
+                "left_behind": 2}]
         text = bs.summary(res, 600, jobs=3)
         lines = text.splitlines()
         self.assertEqual(lines[-1], "Browser sweep: 2 classes in 10.0 min: 1 pass, 1 fail: FAILED")
         self.assertIn("    screenshot: /tmp/s/m.B/a.png", lines)
+        self.assertIn("    output: /tmp/s/m.B.first.log", lines)
         self.assertIn("slowest 2 classes (3 jobs; 2 Chrome launches, 32 page loads in all):", lines)
         self.assertLess(lines.index("     80.0s  m.B  (2 loads)"), lines.index("     12.0s  m.A  (30 loads)"))
         self.assertIn("LEFT BEHIND: m.B left 2 process(es) running after it ended (stopped)", lines)

@@ -560,9 +560,27 @@ def _retry(runner, name):
     return out, shots
 
 
+def keep_log(res, runner, which, out):
+    """Save a failed run's whole output next to the screenshots
+    (``<shots_dir>/<class>.<which>.log``) and list it in ``res``."""
+    folder = getattr(runner, "shots_dir", None)
+    if not folder:
+        return
+    try:
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"{res['class']}.{which}.log")
+        with open(path, "w", errors="replace") as f:
+            f.write(out[1])
+    except OSError:
+        return
+    res.setdefault("logs", []).append(path)
+
+
 def _settle_retry(res, out, shots, runner):
     """Fold a retry's outcome into ``res`` (the first run's result)."""
     status2, run2, retry = parse(*out)
+    if status2 not in (PASS, SKIPPED):
+        keep_log(res, runner, "retry", out)
     if status2 in (PASS, SKIPPED):
         res["status"], res["tests"] = FLAKY, run2
         if shots:
@@ -594,9 +612,11 @@ def sweep(classes, runner, state=None, skip=(), log=None, clock=time.monotonic):
         if log:
             log(f"[{i}/{len(classes)}] {name} ...")
         t0 = clock()
-        status, run, first = parse(*runner(name))
+        out = runner(name)
+        status, run, first = parse(*out)
         res = _result(name, status, 0, run, first, runner)
         if status == FAIL:
+            keep_log(res, runner, "first", out)
             if log:
                 log(f"    failed ({first}); retrying once")
             _settle_retry(res, *_retry(runner, name), runner)
@@ -655,6 +675,8 @@ def sweep_parallel(classes, runners, state=None, skip=(), log=None,
                 return   # stopped mid-class: not a result
             status, run, first = parse(*out)
             res = _result(name, status, clock() - t0, run, first, runner)
+            if status == FAIL:
+                keep_log(res, runner, "first", out)
             with lock:
                 done[name] = res
                 if log:
@@ -741,6 +763,8 @@ def summary(results, wall, jobs=1, slowest=SLOWEST):
                 lines.append(f"    retry: {r['retry_failure']}")
             for p in r.get("shots") or ():
                 lines.append(f"    screenshot: {p}")
+            for p in r.get("logs") or ():
+                lines.append(f"    output: {p}")
         lines.append("File each in triage (pm triage add ...).")
     ran = [r for r in results if r["status"] != EARLIER]
     left = [r for r in ran if r.get("left_behind")]
