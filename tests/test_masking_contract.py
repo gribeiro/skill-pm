@@ -88,6 +88,8 @@ def kept(secret, out, floor=8):
 class Contract(unittest.TestCase):
     """Seeded cases and the seed in every failure message."""
 
+    maxDiff = None      # every kept case printed whole, not "Diff is..."
+
     def rng(self, tag=""):
         return random.Random("%d/%s/%s" % (SEED, type(self).__name__, tag))
 
@@ -555,6 +557,15 @@ class GapUrlPasswordBeforeMarkdown(Contract):
         self.none_kept(cases, MASKERS[:1])
 
 
+def uuid4(rng, first=None):
+    """A version 4 UUID; ``first``: its first group."""
+    return "%s-%s-4%s-%s-%s" % (first or gen(rng, 8, HEX, False),
+                                gen(rng, 4, HEX, False),
+                                gen(rng, 3, HEX, False),
+                                rng.choice("89ab") + gen(rng, 3, HEX, False),
+                                gen(rng, 12, HEX, False))
+
+
 class PromiseHexUuidByContext(Contract):
     """Hex strings and UUIDs are masked by their context: after a name
     ending in a secret word (``token: <hex>``, 16+ hex; ``api_key:
@@ -574,12 +585,7 @@ class PromiseHexUuidByContext(Contract):
             nm = rng.choice((TOK, "api_" + TOK, PW, "client_" + SEC,
                              "DEPLOY_KEY", "x_api_key"))
             cases.append(("name", "%s: %s" % (nm, hx), [hx]))
-            u = "%s-%s-4%s-%s-%s" % (gen(rng, 8, HEX, False),
-                                    gen(rng, 4, HEX, False),
-                                    gen(rng, 3, HEX, False),
-                                    rng.choice("89ab") +
-                                    gen(rng, 3, HEX, False),
-                                    gen(rng, 12, HEX, False))
+            u = uuid4(rng)
             cases.append(("uuid", "api_key: " + u, [u]))
             h32 = gen(rng, rng.choice((32, 40, 64)), HEX, False)
             cases.append(("header", rng.choice(
@@ -590,6 +596,23 @@ class PromiseHexUuidByContext(Contract):
                 " was leaked", [h32]))
             cases.append(("url", "https://hooks.example.net/services/" +
                           h32 + "/run", [h32]))
+        self.none_kept(cases)
+
+    def test_uuid_whose_groups_read_as_words(self):
+        """A UUID is one whatever its groups hold: one whose first group
+        is hex letters only (``ebfabdeb-7e55-...``, about 1 in 2,500)
+        reads as a lower-case slug, and the slug excuse kept it after
+        ``api_key:`` (test_zero_kept kept one
+        in 40 of 2,000 seeds).
+        Here every case has such a group, so no seed misses it."""
+        rng = self.rng("words")
+        cases = []
+        for _ in range(60):
+            first = gen(rng, 8, "abcdef", False)
+            u = uuid4(rng, first)
+            nm = rng.choice(("api_key", TOK, "client_" + SEC, PW,
+                             "DEPLOY_KEY", "x-api-key"))
+            cases.append(("uuid-words", "%s: %s" % (nm, u), [u]))
         self.none_kept(cases)
 
 

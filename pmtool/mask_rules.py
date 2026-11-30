@@ -204,6 +204,15 @@ _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"
                      r"(?:\(\))?")
 _CONST = re.compile(r"[A-Z]+(?:_[A-Z0-9]+)+")
 _WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
+
+
+def _slug(v):
+    """Is ``v`` a lower-case slug (``add-login-page``, ``db_primary``)? Not
+    a UUID whose first group is hex letters (``ebfabdeb-7e55-47b4-...``):
+    a UUID is one whatever its groups hold, judged by its context (a
+    secret's name before it, :func:`assigned_secret`), not by the luck of
+    its first group."""
+    return _WORDS.fullmatch(v) is not None and _UUID.fullmatch(v) is None
 _DIGIT = re.compile(r"\d")
 _IDENT = re.compile(r"[A-Za-z_$][\w$]*")
 _HUMP = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
@@ -275,7 +284,7 @@ def random_value(v, length=None):
         return False
     if _ISO_TIME.fullmatch(v) or (len(v) < 16 and _HEX.fullmatch(v)):
         return False        # a date or time; an abbreviated git SHA
-    if _dotted(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
+    if _dotted(v) or _CONST.fullmatch(v) or _slug(v):
         return False
     # string methods, not a loop per character: a value is judged on up
     # to VALUE_JUDGED characters, once per name
@@ -364,12 +373,14 @@ def plain(v):
         core, n = core[:-1], n + 1
     if not core:
         return placeholder(v)
+    if _UUID.fullmatch(core):
+        return False        # by its context, whatever its groups read as
     if placeholder(core) or placeholder(v) or _url(core) or \
             (is_path(core) if path_ok else is_path(v)) or \
             _ISO_TIME.fullmatch(core) or \
             (len(core) < 16 and _HEX.fullmatch(core)) or \
             _dotted(core) or _CONST.fullmatch(core) or \
-            _WORDS.fullmatch(core) or _EMAIL.fullmatch(core):
+            _slug(core) or _EMAIL.fullmatch(core):
         return True
     if _WORDS_VALUE.fullmatch(core) and \
             all(_a_word(p) for p in _ALNUM_RUN.findall(core)):
