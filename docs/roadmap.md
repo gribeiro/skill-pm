@@ -717,8 +717,9 @@ goals' own words, refreshed every 30 s from `GET
 /api/projects/<project>/pm-check`) say how long the oldest unseen goal has
 waited ("Waiting for the PM for 40 min"), when the PM last checked ("The
 PM last checked 2 min ago" or "No PM session has checked since you
-approved these goals") and whether a PM session runs; with none, one
-alert says it ("No PM session is running, so nobody will see these goals
+approved these goals") and whether a PM is there (`pmtool/pm_presence.py`,
+the same decision as for requests: waiting, running between waits, quiet,
+or nobody); with nobody, one alert says it ("No PM session is running, so nobody will see these goals
 until you start one: run /pm in your agent in this project") and the
 unseen goals' marks take its colour.
 

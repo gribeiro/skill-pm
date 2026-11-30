@@ -79,11 +79,13 @@ def check_writable(key, repo_root=None):
 
 
 # Internal keys: pm's own bookkeeping, not preferences. ``launch.`` holds
-# the launch claims (pmtool.launch_claim) for the seconds a launch takes.
+# the launch claims (pmtool.launch_claim) for the seconds a launch takes;
+# ``requests.pm_wait.`` the PM's live waits (pmtool.pm_presence), which a
+# web page must not be able to fake.
 # They are left out of ``GET /api/prefs`` (so the board and its Settings
 # page never see them) and of ``pm prefs list|get`` unless ``--all``;
 # ``PUT /api/prefs`` refuses them.
-INTERNAL_PREFIXES = ("launch.",)
+INTERNAL_PREFIXES = ("launch.", "requests.pm_wait.")
 
 
 def internal(key):
