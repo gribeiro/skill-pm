@@ -382,6 +382,9 @@ class ArchivedInChromeTest(ChromeCase):
 
     def toggle(self, on):
         if self.js("document.getElementById('sq-arch-toggle').checked") != on:
+            # In view first: the rows are taller than the old cards, so a
+            # page scrolled down at 390 px stays scrolled at 1440.
+            self.js("document.getElementById('sq-arch-toggle').scrollIntoView({block: 'center'}), 1")
             self.click("#sq-arch-toggle")
         self.wait("document.getElementById('sq-arch-toggle').checked === %s"
                   % ("true" if on else "false"))
