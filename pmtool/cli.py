@@ -459,10 +459,12 @@ def cmd_project_set(ctx, args):
         if v is not None:
             fields[k] = v
     writer = text_mask.cli_writer()
+    before = db.get_project(ctx.conn, ctx.project)
     row = _project_out(db.upsert_project(ctx.conn, ctx.project,
                                          writer=writer, **fields))
     text_mask.cli_warn(writer, *[v for v in fields.values()
                                  if isinstance(v, str)])
+    kb_page = _kb_setup(ctx, before, row)
     from pmtool import qa
     if (args.qa, args.qa_squad, args.qa_scope) != (None, None, None):
         row["qa"] = qa.configure(ctx.conn, ctx.project, enabled=args.qa,
@@ -479,7 +481,22 @@ def cmd_project_set(ctx, args):
                          {"after_event": paused["id"]})
             text += ("\nauto-push resumed (paused since event #%d)"
                      % paused["id"])
+    if kb_page:
+        row["kb_setup"] = kb_page
+        text += "\n" + kb_page["text"]
     return row, text
+
+
+def _kb_setup(ctx, before, after):
+    """The knowledge base's setup page after a project write: added for a
+    new project (or an empty knowledge base), refreshed when the base
+    branch, test command or conventions changed (pmtool/kb_setup.py)."""
+    from pmtool import kb_setup
+    changed = [k for k in kb_setup.FACT_FIELDS
+               if before is None or before.get(k) != after.get(k)]
+    return kb_setup.after_project_write(ctx.conn, ctx.project,
+                                        created=before is None,
+                                        changed=changed, repo=ctx.repo)
 
 
 def cmd_project_show(ctx, args):
@@ -549,7 +566,7 @@ def register_project(sub):
 def cmd_task_add(ctx, args):
     from pmtool import text_mask
     if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+        _kb_setup(ctx, None, db.upsert_project(ctx.conn, ctx.project))
     deps = _split_deps(args.dep)
     _check_deps_exist(ctx, deps)
     sprint = args.sprint
@@ -952,7 +969,7 @@ def _pick_sprint(ctx, name):
 def cmd_sprint_add(ctx, args):
     from pmtool import text_mask
     if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+        _kb_setup(ctx, None, db.upsert_project(ctx.conn, ctx.project))
     writer = text_mask.cli_writer()
     s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "",
                       writer=writer)
