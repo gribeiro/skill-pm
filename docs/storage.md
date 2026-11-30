@@ -344,13 +344,14 @@ migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
 ### Which code may open the real database
 
 **The rule, in one paragraph.** Only the installed app touches a real
-home. A real home is `~/.servicepm`, the old `~/.claude/pm` and a `pm home
-migrate --to` destination (for `$HOME` and the password database's home),
-with everything inside it at any depth: the database and its backups,
+home. A real home is `~/.skillpm`, the older `~/.servicepm` and
+`~/.claude/pm` (kept until migrated) and a `pm home migrate --to`
+destination (for `$HOME` and the password database's home), with
+everything inside it at any depth: the database and its backups,
 `serve.json`, `serve-running/`, `plugins/`, `squads/`, `workers/`,
 `requests/`, `roadmap/`, logs, `secrets.json`, templates. The installed
-app is the `pmtool` that the home's `~/.servicepm/app` link names, by real
-path. Any other code (a worktree, a copy, another clone) is refused, with
+app is the `pmtool` that `~/.skillpm/app` names (else the
+`~/.servicepm/app` an install from before the rename left), by real path. Any other code (a worktree, a copy, another clone) is refused, with
 exit 2, before it reads or writes anything there and before it stops,
 signals or replaces a process recorded there (the board server, squad
 leads, workers, the request assistant). The check sits where pm finds its
