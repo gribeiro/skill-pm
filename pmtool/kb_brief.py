@@ -491,6 +491,11 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
     out = {"project": project, "task": task, "run": run, "role": role,
            "mode": "empty", "total": 0, "max_chars": max_chars, "chars": 0,
            "entries": [], "left_out": [], "unmatched": 0, "text": ""}
+    if log:
+        # pm's own page notes a new pm version where the knowledge base is
+        # read anyway, never in a cheap command (pmtool/kb_setup.py).
+        from pmtool import kb_setup
+        kb_setup.notice(conn, project)
     ranked = rank(conn, project, ctx)
     if not ranked:
         # No entries yet: still say how to record, or nobody writes the
