@@ -5,7 +5,7 @@ README_AGENTS.md "Launching leads").
 Against a real test server, with the scripted fake lead of
 tests/test_squad_reach.py as ``PM_CLAUDE_BIN``: each action and what the
 page reads afterwards, every refusal sentence, double clicks and racing
-tabs, a race with ``pm squad wake``, the network listener's refusal, an
+tabs, a race with ``pm squad wake``, a logged-in network device, an
 unknown and an archived squad, a fake binary that exits at once or isn't
 there, and that nothing from the request reaches the lead's argv but the
 resume message, inside its prompt. No real claude session is started.
@@ -24,7 +24,6 @@ from unittest import mock
 
 from pmtool import (db, launch_claim, server, squad_actions as sa,
                     squad_reach, squad_runtime, squads)
-from pmtool.routes import squad_actions as routes_sa
 from tests import server_threads
 from tests.board_files import served
 from tests.test_lan import LanCase
@@ -559,37 +558,24 @@ class BoardActionsOverNetworkTest(LanCase):
         squads.add_squad(conn, "zebraproject", "web", goal="Web")
         conn.close()
 
-    def test_logged_in_network_client_is_refused(self):
+    def test_logged_in_network_client_may_stop_a_lead(self):
+        # The one rule (pmtool/lan_rules.py): a logged-in device may
+        # start, resume and stop agents; tests/test_lan_rules.py has more.
         c = self.cookie()
         tok = self.page_token(c)
-        for verb in ("start", "stop", "resume"):
-            resp, data = self.request(
-                "POST", "/api/squads/zebraproject/web/" + verb, {}, cookie=c,
-                headers={server.TOKEN_HEADER: tok,
-                         "Origin": "http://" + self.host})
-            self.assertEqual(resp.status, 403, data)
-            self.assertEqual(json.loads(data)["error"],
-                             routes_sa.LOOPBACK_TEXT)
-        conn = db.connect()
-        self.addCleanup(conn.close)
-        self.assertEqual([e for e in db.list_events(conn, "zebraproject")
-                          if e["kind"].startswith("squad_")
-                          and e["kind"] != "squad"], [])
-
-    def test_the_guard(self):
-        class Req:
-            pass
-        for lan, addr, ok in ((None, "127.0.0.1", True),
-                              (None, "::1", True),
-                              (None, "192.168.1.20", False),
-                              (object(), "127.0.0.1", False)):
-            r = Req()
-            r.server = type("S", (), {"lan": lan})()
-            r.client_address = (addr, 1)
-            with self.subTest(lan=lan, addr=addr):
-                if ok:
-                    routes_sa._loopback_only(r)
-                else:
-                    with self.assertRaises(Exception) as e:
-                        routes_sa._loopback_only(r)
-                    self.assertEqual(e.exception.status, 403)
+        resp, data = self.request(
+            "POST", "/api/squads/zebraproject/web/stop", {}, cookie=c,
+            headers={server.TOKEN_HEADER: tok,
+                     "Origin": "http://" + self.host})
+        self.assertIn(resp.status, (200, 202), data)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            with sa._LOCK:
+                if not sa._RUNNING:
+                    break
+            time.sleep(0.05)
+        resp, data = self.request(
+            "POST", "/api/squads/zebraproject/web/stop", {},
+            headers={server.TOKEN_HEADER: tok,
+                     "Origin": "http://" + self.host})
+        self.assertEqual(resp.status, 401, data)

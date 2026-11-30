@@ -23,7 +23,9 @@ Events become items, grouped:
   early (exit status 0 with tasks still in progress) and needs a resume
   (``squad_exit`` / ``squad_stop`` with ``stop_reason``);
 * ``event:<id>``: a sprint closed (with its retro numbers) or started, the
-  project was renamed.
+  project was renamed;
+* ``network``: agents a device on your network started or stopped
+  (``lan_action``, :mod:`pmtool.lan_rules`), one item for all of them.
 
 An item shows its newest event. Events the user caused on the board (source
 ``local-board``, and the ``status`` / ``update`` event a board edit logs
@@ -217,6 +219,26 @@ def request_update_text(d):
     return None
 AUTHOR = {"you": "You", "pm": "The PM", "worker": "A worker"}
 SQUAD_VERB = {"squad_exit": "exited", "squad_stop": "stopped"}
+BOARD_DID = {"start": "started", "resume": "resumed", "stop": "stopped"}
+
+
+def _squad_board(d):
+    """static/squad-actions-feed.js sentence(), in Python."""
+    who = "squad %s's lead" % str(d.get("squad") or "?")
+    dev = d.get("device") if isinstance(d.get("device"), dict) else {}
+    frm = (" from a device on your network (%s)" % dev["addr"]
+           if dev.get("addr") else "")
+    if d.get("ok") is False:
+        return "You tried to %s %s on the board%s: %s" % (
+            d.get("action") if d.get("action") in BOARD_DID else "change",
+            who, frm, str(d.get("text") or d.get("why") or "it didn't work"))
+    s = "You %s %s on the board%s" % (BOARD_DID.get(d.get("action"),
+                                                    "changed"), who, frm)
+    if d.get("action") == "stop" and d.get("was_running") is False:
+        s += " (it was not running)"
+    elif d.get("pid") and d.get("action") != "stop":
+        s += " (pid %s)" % d["pid"]
+    return s
 
 
 def _message_kind(d):
@@ -317,6 +339,11 @@ def sentence(ev, title):
                 else "New message on request ") + str(d.get("request"))
     if k in ASK_SENTENCE:
         return ASK_SENTENCE[k](d, T)
+    if k == "squad_board":
+        return _squad_board(d)
+    if k == "lan_action":
+        from pmtool import lan_rules
+        return lan_rules.sentence(d)
     return k
 
 
@@ -404,6 +431,9 @@ def classify(ev, task, ctx):
         return None
     if k == "push_failed":
         return "push", "push_failed", "Push failed", True, ""
+    if k == "lan_action":
+        return ("network", "network_action",
+                "Done from a device on your network", False, "")
     if k == "plugin_veto":
         return ("event:%d" % ev["id"], "plugin_veto", "Plugin refused",
                 False, "")
@@ -591,7 +621,7 @@ def _scan(conn, project, days, now):
          "into": {}, "last_run": {}, "merges": {}, "after": {},
          "squads": {}, "pushes": [], "push_ok": 0, "requests": {},
          "req_last": {}, "closes": {}, "other": [], "vetoes": [], "fixed": [],
-         "routine": set()}
+         "routine": set(), "network": []}
     since = _ago_ts(now, SUMMARY_DAYS)
     for e in events:
         d = e["data"] if isinstance(e["data"], dict) else {}
@@ -641,6 +671,8 @@ def _scan(conn, project, days, now):
             f["squads"][str(d.get("squad") or "")] = ("needs", row)
         elif kind == "push_failed":
             f["pushes"].append(row)
+        elif kind == "network_action":
+            f["network"].append(row)
         elif kind == "request":
             f["requests"].setdefault(key, []).append(row)
         elif kind == "plugin_veto" and t is None:
@@ -929,6 +961,13 @@ def _results(conn, project, f, saved, last_id, now, requests, taken):
         sprint = _planned_sprint(conn, project, rows)
         if sprint:
             out[-1]["sprint"] = sprint
+    rows = f["network"]
+    if rows and "network" not in taken:
+        e = rows[-1][0]
+        out.append(_item("network", RESULTS, "network_action",
+                         "%s: %s" % (rows[-1][3], _n(len(rows), "action")),
+                         sentence(e, None), e, saved, last_id, now,
+                         count=len(rows), events=rows))
     return out
 
 
