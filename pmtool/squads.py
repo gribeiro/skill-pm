@@ -639,11 +639,14 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None):
         records = {s["name"]: s for s in list_squads(conn, project)}
         if hidden is not None:
             hidden.extend(n for n, s in records.items() if s["archived"])
-        # Looked up once; rollup and ready_tasks take it as is.
-        sprint = db.resolve_sprint(conn, project, sprint)
-        scope = db.sprint_scope(conn, project, sprint)
+        # Looked up once; rollup and ready_tasks take it as is. The active
+        # sprint (the lead's state, the sprint figures) is the one lookup
+        # when it is the one asked for.
         act = db.resolve_sprint(conn, project, None)
         act_scope = db.sprint_scope(conn, project, act)
+        sprint = act if sprint is not None and sprint == act_scope \
+            else db.resolve_sprint(conn, project, sprint)
+        scope = db.sprint_scope(conn, project, sprint)
         tasks = db.list_tasks(conn, project)
         shown = [s for s in records.values() if archived or not s["archived"]]
         # Every lead checked with one ps (cached LIVENESS_TTL seconds).

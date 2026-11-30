@@ -3,7 +3,7 @@ each lead log, kept per process and read incrementally.
 
 :func:`squad_runtime.session_totals` reads a whole stream-json log; a
 squad's log grows to tens of megabytes, and the board polls
-``/api/squads`` every few seconds. :func:`totals` keeps each log's
+its squads every few seconds. :func:`totals` keeps each log's
 :class:`squad_runtime.SessionTotals` with the log's size, modification
 time and inode, and the byte offset read so far:
 

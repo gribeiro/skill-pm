@@ -307,6 +307,13 @@ class EveryStateTest(PageDataCase):
                   exit={"returncode": 1})
         seed("has_work", "again", ("again-1", "backlog"))
         self.lead("again", exit={})
+        # Stopped by pm squad stop / the board's Stop (SIGINT: the last
+        # result is aborted_tools) with a task in progress: its reason is
+        # "interrupted", not a problem: has work again, not ended early.
+        seed("has_work", "halted", ("halted-1", "in_progress"))
+        self.lead("halted", results=[result("error_during_execution",
+                                            "aborted_tools")],
+                  exit={"returncode": 0, "signals_received": ["SIGINT"]})
         seed("starting", "start")
         self.claim = launch_claim.claim(c, P, "squad", "start")
         seed("waking", "wake")

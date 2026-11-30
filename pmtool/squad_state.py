@@ -2,7 +2,7 @@
 stored facts, in the fixed order of docs/design/squads.md section 4: the
 first that holds wins, so a squad never shows two states.
 
-``GET /api/squads`` rows (``lead``), ``pm squad ps``, ``pm squad show``
+The board's squad rows (``lead``), ``pm squad ps``, ``pm squad show``
 and ``pm status --squads`` all get it from :func:`lead_rows`. The page's
 words and sentences live in ``static/squad-state.js``; here are the
 machine keys, ``since`` (an ISO time or None) and ``was`` (the state the
