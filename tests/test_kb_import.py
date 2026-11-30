@@ -553,7 +553,12 @@ class TestImportedOnTheBoard(unittest.TestCase):
                 origins = b.js("[...document.querySelectorAll('.kb-origin')].map(n => n.dataset.origin + ':' + n.textContent)")
                 self.assertEqual(origins, ["claimed:The file says it was claimed",
                                            "claimed:The file says it was claimed",
-                                           "observed:The file says it was observed by qa"])
+                                           "claimed:The file says it was observed by qa"])
+                # A claim (the file's words beside it), with Confirm and Refute.
+                tag = b.js("document.querySelector('#kb-attempt-3 .kb-basis').textContent")
+                self.assertEqual(tag, "Imported, the file says observed by qa")
+                btns = b.js("[...document.querySelectorAll('#kb-attempt-3 .kb-attempt-actions button')].map(n => n.textContent)")
+                self.assertEqual(btns, ["Confirm", "Refute"])
                 prov = b.js("document.querySelector('#kb-attempt-3 .kb-attempt-prov').textContent.replace(/\\s+/g, ' ')")
                 self.assertIn("a worker (imported from a file)", prov)
                 self.assertIn("lead-foreground-workers", prov)
