@@ -46,8 +46,13 @@ STATUSES = ("worked", "failed", "mixed", "unknown")
 ACTIONS = ("add", "edit", "remove", "restore", "link", "unlink")
 # Who wrote it: "you" is the user at a terminal (or the board); the rest
 # are agent roles. "agent" is an agent that didn't say which.
-AUTHORS = ("you", "pm", "worker", "lead", "assistant", "qa", "agent")
-AGENT_AUTHORS = AUTHORS[1:]
+AGENT_AUTHORS = ("pm", "worker", "lead", "assistant", "qa", "agent")
+# pm itself, from its stored settings: the page pm keeps about how it is set
+# up on a project (pmtool/kb_setup.py). Not an agent and not the user, and
+# not an author anyone can name (`--author`, an import file): CLI_AUTHORS.
+FACTS_AUTHOR = "pm-facts"
+AUTHORS = ("you",) + AGENT_AUTHORS + (FACTS_AUTHOR,)
+CLI_AUTHORS = ("you",) + AGENT_AUTHORS
 # The host the writing process ran in (from the environment; "board" for
 # the user's edits on the board, plugins/builtin/kb; "import" for rows
 # `pm kb import` copied from a file, whose author, task, commit and date
@@ -1337,6 +1342,8 @@ def _who(prov):
     if not prov:
         return "unknown"
     s = prov["author"]
+    if s == FACTS_AUTHOR:
+        s = "pm itself, from stored facts"
     # An imported row: the author, task and commit are the file's claims.
     bits = ["imported" if prov["host"] == IMPORT_HOST else prov["host"]]
     if prov.get("task"):

@@ -311,7 +311,9 @@ class TestReadmeSettingsSections(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 titles.update(re.findall(r'settingsSection\(\{ id: "[a-z-]+", title: "([^"]+)"', f.read()))
         root = os.path.join(os.path.dirname(static), "..")
-        readme = open(os.path.join(root, "README_AGENTS.md"), encoding="utf-8").read()
+        # As generated from reference/ (a branch's own rows count).
+        from tests.test_readme import read as read_readme
+        readme = read_readme(os.path.join(root, "README_AGENTS.md"))
         words = {4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
         phrase = "has %s sections, each also at `/settings/<section>`" % words[len(titles)]
         self.assertIn(phrase, readme)
