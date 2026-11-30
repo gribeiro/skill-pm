@@ -18,7 +18,6 @@ runs with ``python3 -I`` and loads this file by path, not the package.
 
 import json
 import os
-import tempfile
 import time
 
 RETRY_DELAY = 0.01  # seconds before a reader's second try
@@ -28,6 +27,7 @@ def write_json(path, data, indent=2, newline=False):
     """Write ``data`` as JSON (sorted keys) to ``path`` through a temp file
     of this write's own, then ``os.replace``. Creates the folder. On any
     failure the temp file is removed and the old ``path`` is untouched."""
+    import tempfile
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".",
