@@ -2,10 +2,11 @@
 // planned group, built from the board's own sprints (state.sprints, in
 // their order: the active one, then the planned ones) with the roadmap goal
 // each came from, and the small parts every row shares. A planned row is
-// read only and settled: its sprint, its tasks and "Open on the board"
-// (request-goal.js's button). Its task count is the item's `tasks` when the
-// API gives it (roadmap-handoff: a list or a number), else the board's
-// tasks in that sprint. In the "Waiting for the PM to plan" group each goal
+// settled (it moves with its sprint: roadmap-move-rows.js): its sprint, its tasks and "Open on the board"
+// (request-goal.js's button). Its task count is the item's `task_count` (or
+// its `tasks`: roadmap-handoff, a list or a number) when the API gives it,
+// else the board's tasks in that sprint; either way without the tasks done
+// as duplicates, as the sprint strip counts (sprint.js countTasks()). In the "Waiting for the PM to plan" group each goal
 // says whether the PM has seen it (pmLine: pm_ack, pm_waiting), and the
 // group says, with the request wait lines (request-wait.js, in the goals'
 // wording), how long the oldest unseen goal has waited, when the PM last
@@ -16,6 +17,7 @@ import { since, waitLines } from "/request-wait.js";
 import { sprintLabel } from "/sprint-label.js";
 import { who } from "/roadmap-data.js";
 import { fillMeta } from "/meta-line.js";
+import { countTasks } from "/sprint.js";
 
 export function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
 export function tone(n, t) { n.dataset.tone = t; return n; }
@@ -91,10 +93,11 @@ function tick() {
 }
 
 export function taskCount(it, sprint) {
+  if (it && typeof it.task_count === "number") return it.task_count;
   if (it && Array.isArray(it.tasks)) return it.tasks.length;
   if (it && typeof it.tasks === "number") return it.tasks;
   if (!sprint) return null;
-  return state.tasks.filter(function (t) { return t.sprint === sprint.name && (!t.project || t.project === state.project); }).length;
+  return countTasks(state.tasks.filter(function (t) { return t.sprint === sprint.name && (!t.project || t.project === state.project); })).total;
 }
 
 // The planned group: the board's open sprints, then goals planned into an
@@ -118,7 +121,8 @@ export function plannedEntries(d) {
   return out;
 }
 
-export function plannedRow(e, n) {
+// nextName: the first planned sprint in run order ("Runs next" on its row).
+export function plannedRow(e, n, nextName) {
   var li = el("li", "rm-item is-planned"), card = el("div", "rm-card"), it = e.item, s = e.sprint;
   li.dataset.key = e.key;
   var head = el("div", "rm-card-head"), now = s.status === "active";
@@ -126,6 +130,7 @@ export function plannedRow(e, n) {
   // The group says "Planned"; only the sprint under way gets a word.
   if (now) head.append(tone(el("span", "badge rm-state", "Now"), "accent"));
   var tasks = taskCount(it, s), bits = [sprintLabel(s.name)], acts = el("div", "rm-acts");
+  if (s.name === nextName) bits.push("Runs next");
   if (tasks !== null) bits.push(plural(tasks, "task"));
   var open = sprintButton(state.project, s.name);
   open.textContent = "Open on the board";

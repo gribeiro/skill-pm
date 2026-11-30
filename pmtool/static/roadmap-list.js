@@ -5,9 +5,12 @@
 //     its tasks; read only here, "Open on the board" shows it there;
 //   - Waiting for the PM to plan: the goals you approved;
 //   - Proposed: the goals to review: Edit (in place), Remove (Undo puts it
-//     back in its place), Approve, Approve all, and reorder by dragging the
-//     grip or with Alt+Up/Down (roadmap-order.js). "Add a goal" proposes
-//     one yourself.
+//     back in its place), Approve, Approve all. "Add a goal" proposes one
+//     yourself.
+// Every goal that has not started moves, planned ones with their sprint:
+// the grip, Alt+Up/Down and the Move menu (roadmap-move-rows.js,
+// roadmap-move.js). When the sprints don't run in their numbers' order the
+// Planned group says so, so "Sprint 25 before Sprint 21" reads as meant.
 // Goals planned into a closed (or deleted) sprint and removed goals are in
 // two folded lists at the end; a removed one has Restore.
 // Rows are kept by key and rebuilt only when what they show changed, and
@@ -18,16 +21,20 @@ import { say, undoable } from "/undo.js";
 import { sprintLabel } from "/sprint-label.js";
 import { current, findItem, items, who, write } from "/roadmap-data.js";
 import { changes, goalForm } from "/roadmap-forms.js";
-import { moveKey, placeBetween, startDrag, stepTo } from "/roadmap-order.js";
+import { decorate, fixedReason, keyMove } from "/roadmap-move-rows.js";
+import { bindMoves } from "/roadmap-move.js";
 import { btn, foot, node, paintWaiting, plannedEntries, plannedRow, plural, pmLine, taskCount, text, whyLine } from "/roadmap-rows.js";
 
 var GROUPS = [
-  ["planned", "Planned", "Sprints the PM has planned, in order. Open one to see its tasks on the board."],
+  ["planned", "Planned", "Sprints the PM has planned, in the order they run. Move a goal to change when its sprint runs."],
   ["approved", "Waiting for the PM to plan", "You approved these. The PM marks each one seen, then plans it as a sprint with tasks."],
   ["proposed", "Proposed", "Review these: edit, reorder, remove or approve. Nothing is planned until you approve it."]
 ];
 var sec, lists = {}, heads = {}, approveAll, addBtn, addForm, doneBox, removedBox;
-var rows = {}, editors = {}, want = null, host = null;
+var rows = {}, editors = {}, want = null, host = null, orderNote;
+
+bindMoves({ repaint: function () { if (host) paint(host); },
+            want: function (id, sel) { want = { id: id, sel: sel || ".rm-grip", fallback: '[data-id="' + id + '"] .rm-move' }; } });
 
 function build() {
   sec = el("section", "rm-seq");
@@ -53,6 +60,11 @@ function build() {
     }
     var ol = el("ol", "rm-list");
     s.append(head, el("p", "muted small rm-group-note", g[2]), ol);
+    if (g[0] === "planned") {
+      orderNote = el("p", "rm-order-note", "Sprints run in this order, not by number");
+      orderNote.hidden = true;
+      ol.before(orderNote);
+    }
     lists[g[0]] = ol;
     heads[g[0]] = s;
     sec.append(s);
@@ -83,14 +95,8 @@ function goalRow(it, n) {
   var li = el("li", "rm-item is-" + it.state), card = el("div", "rm-card");
   li.dataset.key = "i:" + it.id;
   li.dataset.id = String(it.id);
-  var grip = btn("quiet rm-grip", "", "Move “" + it.title + "”: drag, or use the up and down arrow keys", function () {
-    announce("Drag “" + it.title + "” to move it, or use the up and down arrow keys");
-  });
-  grip.title = "Drag to reorder, or Alt+↑ ↓";
-  grip.append(el("span", "rm-grip-dots"));
-  grip.addEventListener("pointerdown", function (e) { startDrag(e, li, dropped); });
   var head = el("div", "rm-card-head");
-  head.append(grip, el("span", "rm-title", it.title));
+  head.append(el("span", "rm-title", it.title));
   var acts = el("div", "rm-acts");
   // Approved: has the PM seen it (pm roadmap ack)? The group's title says
   // it waits for the PM, so the card has no badge.
@@ -101,7 +107,7 @@ function goalRow(it, n) {
                 ? btn("rm-approve", "Approve", "Approve “" + it.title + "”", function () { approve([it.id], true); })
                 : btn("rm-unapprove", "Unapprove", "Unapprove “" + it.title + "”", function () { approve([it.id], false); }));
   li.append(node(n), card);
-  return li;
+  return decorate(li, it, null);
 }
 
 
@@ -110,7 +116,8 @@ function goalRow(it, n) {
 function row(key, sig, make) {
   if (editors[key]) return editors[key].li;
   var r = rows[key];
-  if (r && r.sig === sig) return r.li;
+  // A row holding a confirm or the position form stays as it is.
+  if (r && (r.sig === sig || r.li.classList.contains("rm-hold"))) return r.li;
   var li = make();
   rows[key] = { sig: sig, li: li };
   return li;
@@ -134,11 +141,15 @@ function paint(into) {
   if (sec.parentNode !== host) host.append(sec);
   var d = current();
   if (!d) return;
-  var n = 0, live = {};
+  var n = 0, live = {}, open = state.sprints.filter(function (s) { return s.status === "planned"; });
+  var nextName = open.length ? open[0].name : null;
+  orderNote.hidden = !outOfNumber(state.sprints);
   function keep(k) { live[k] = true; return k; }
   var planned = plannedEntries(d).map(function (e) {
     n++;
-    return row(keep(e.key), JSON.stringify([n, e, taskCount(e.item, e.sprint)]), function () { return plannedRow(e, n); });
+    return row(keep(e.key), JSON.stringify([n, e, taskCount(e.item, e.sprint), nextName]), function () {
+      return decorate(plannedRow(e, n, nextName), e.item, e);
+    });
   });
   var byGroup = { planned: planned };
   ["approved", "proposed"].forEach(function (g) {
@@ -179,6 +190,10 @@ function paintFolded(box, list, label, note) {
   ul.replaceChildren.apply(ul, list.map(function (i) {
     var li = el("li", "rm-folded-row");
     li.append(el("span", "rm-title", i.title), el("span", "muted small", note ? note(i) : "Proposed by " + who(i.proposed_by, true)));
+    if (note && i.sprint_status === "closed") {
+      li.title = fixedReason({ name: i.sprint, status: "closed" }, i);
+      li.append(el("span", "rm-sr", li.title));
+    }
     if (!note) li.append(btn("quiet rm-restore", "Restore", "Restore “" + i.title + "”", function () { restore(i.id, null); }));
     return li;
   }));
@@ -242,37 +257,26 @@ function restore(id, position) {
   }, fail("restore the goal"));
 }
 
-function move(id, to, sel) {
-  var it = findItem(id);
-  if (!it || to === null) { announce(it ? "“" + it.title + "” is already there" : "Gone"); return; }
-  want = { id: id, sel: sel || ".rm-grip" };
-  write("POST", "/items/" + id + "/move", { to: to }).then(function () {
-    var now = findItem(id), group = items(now.state);
-    var place = group.indexOf(group.filter(function (g) { return g.id === id; })[0]) + 1;
-    announce("Moved “" + now.title + "” to place " + place + " of " + group.length + " in " +
-             (now.state === "approved" ? "Waiting for the PM to plan" : "Proposed"));
-  }, fail("move the goal"));
-}
-
-function dropped(li, otherIds, index) {
-  var it = findItem(Number(li.dataset.id));
-  if (!it) return;
-  var others = otherIds.map(function (x) { return findItem(Number(x)); });
-  move(it.id, placeBetween(it, others[index - 1] || null, others[index] || null));
-}
-
+// Alt+arrows anywhere on a goal, arrows on its grip (roadmap-move-rows.js).
 function onKey(e) {
   if (e.defaultPrevented || e.isComposing) return;
   var li = e.target.closest && e.target.closest(".rm-item[data-id]");
   if (!li || editors["i:" + li.dataset.id] || (typing(e.target) && !e.altKey)) return;
-  var k = moveKey(e, e.target.classList.contains("rm-grip"));
-  if (!k) return;
-  e.preventDefault();
-  var it = findItem(Number(li.dataset.id));
-  if (!it) return;
-  var sel = e.target.classList.contains("rm-grip") ? ".rm-grip" : null;
-  if (!sel && e.target.matches("button")) sel = "." + e.target.className.split(" ").filter(function (c) { return /^rm-/.test(c); })[0];
-  move(it.id, stepTo(items(it.state), it, k.dir, k.far), sel);
+  keyMove(e, li);
+}
+
+// True when the open sprints (active, then planned, in run order) aren't
+// in their numbers' order ("Sprint 25" before "Sprint 21").
+export function outOfNumber(sprints) {
+  var last = -Infinity;
+  return sprints.some(function (s) {
+    if (s.status !== "planned" && s.status !== "active") return false;
+    var m = /(\d+)\s*$/.exec(String(s.name));
+    if (!m) return false;
+    var x = Number(m[1]), back = x < last;
+    last = Math.max(last, x);
+    return back;
+  });
 }
 
 // ------------------------------------------------------------ editing
