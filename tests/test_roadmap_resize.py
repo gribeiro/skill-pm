@@ -70,7 +70,8 @@ class TestResizeStatic(unittest.TestCase):
         self.assertIn("## what-it-shows.list", frag)
         self.assertIn("Make the dialogue wider or narrower", (ROOT / "pmtool/static/shortcuts/808-roadmap-resize.html")
                       .read_text(encoding="utf-8"))
-        self.assertIn("roadmap-resize.js", (ROOT / "changes/roadmap-dialogue-resize.md").read_text(encoding="utf-8"))
+        from tests.changelog_entry import entry
+        self.assertIn("roadmap-resize.js", entry("roadmap-dialogue-resize"))
         self.assertIn("roadmap-resize.js", (ROOT / "docs/roadmap.md").read_text(encoding="utf-8"))
 
 
