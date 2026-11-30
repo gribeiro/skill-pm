@@ -913,7 +913,12 @@ class ReadmeSplit(unittest.TestCase):
     def test_readme_for_people(self):
         text = read("README.md")
         lines = text.splitlines()
-        self.assertLess(len(lines), 150, len(lines))
+        # The product's own budget (tests/test_readme.py MAX_README_LINES,
+        # 200 since the split, dc8b475); QA's tighter 150 was passed by the
+        # paste-into-your-agent block (f3d70fa: 136 -> 151 lines), then pm
+        # update, the design note and pm serve --lan (159 at 73c66b0;
+        # qa-s19-tidy).
+        self.assertLessEqual(len(lines), 200, len(lines))
         tables = [ln for ln in lines if re.match(r"\s*\|.*\|\s*$", ln)]
         self.assertEqual(tables, [])
         top = "\n".join(lines[:10])

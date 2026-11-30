@@ -129,9 +129,11 @@ class SprintMilestonesCli(S10Case):
 
     # roadmap-shows-pm-saw-order (open): since 108b2c7 pm sprint start
     # refuses a planned sprint that is not next in the run order without
-    # --out-of-order, and this test starts Sprint 3 before Sprint 2. That
-    # task decides whether the test or the rule is wrong; not filed as a
-    # bug (qa-s19-tidy).
+    # --out-of-order, and this test starts Sprint 3 before Sprint 2. The
+    # rule is what is wrong, not this test: that task's fix (not yet on
+    # main at 73c66b0) applies --out-of-order only when a roadmap goal's
+    # sprint is involved, and this test passes unchanged with it. Remove
+    # this marker when it merges (qa-s19-tidy run 2).
     @unittest.expectedFailure
     def test_sprints_progress_status_and_duplicates(self):
         self.pm("milestone", "add", "Launch", "--target", "2020-01-01")
@@ -1104,15 +1106,15 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
                                 r"localStorage|sessionStorage")
 
     def test_readme_settings_sections(self):
-        # Seven since Settings gained a section after Sprint 12 (Project,
-        # Milestones, Board, Models, Server, Data, Plugins; updated by
-        # qa-s15-tidy).
+        # Seven since Settings gained a section after Sprint 12 (updated by
+        # qa-s15-tidy); eight since Settings > Network (serve-lan-with-
+        # passcode, 6bb0ee6, merged 43032a9; updated by qa-s19-tidy).
         readme = read("README.md")
-        self.assertIn("has seven sections, each also at "
+        self.assertIn("has eight sections, each also at "
                       "`/settings/<section>`: Project, Milestones, Board, "
-                      "Models, Server, Data and Plugins", readme)
-        self.assertNotIn("four sections", readme)
-        self.assertNotIn("six sections", readme)
+                      "Models, Server, Network, Data and Plugins", readme)
+        for old in ("four", "six", "seven"):
+            self.assertNotIn(old + " sections", readme)
 
 
 # ================================================= tablet-header-leftovers
@@ -1335,8 +1337,12 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         self.assertEqual((st["running"], st["answering"], st["stale"],
                           st["pid"]), (True, True, False, d["pid"]))
         self.assertTrue(st["build"])
+        # A second line says whether the network listener is on, since
+        # pm serve --lan (serve-lan-with-passcode, e495a0c, merged
+        # 43032a9); this server is loopback only (qa-s19-tidy).
         self.assertEqual(self.pm("serve", "--status").strip(),
-                         "pm: board server running at %s (pid %d)"
+                         "pm: board server running at %s (pid %d)\n"
+                         "pm: not reachable from your network (loopback only)"
                          % (d["url"], d["pid"]))
         # The token: in the page only; not in /api/info, serve.json or the
         # log; GETs need none, writes do.
