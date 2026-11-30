@@ -119,7 +119,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm update [--check] [--dry-run] [--to vX.Y.Z]` | move the install to the newest release (or the one named): `--check` says what is installed and what it would do. Run `pm update` itself only when the user asks: it runs new code on their machine; it refuses, changing nothing, while workers, squad leads or a merge run (say so and stop) |
 | `pm task add ... --label L` / `pm task update SLUG [--labels a,b] [--add-label L] [--remove-label L]` / `pm task list --label L` / `pm next --label L` | label tasks (lowercase, up to 32 characters of a-z, 0-9, space, `-`, `_`; at most 8 per task; `--labels ""` clears) and filter by label (repeatable: all of them) |
 
-Not for the PM (the user's board tools; don't run them unless the user asks): `pm inbox`, `pm prefs`, `pm view`. `pm prefs set|unset` refuses agents the `hosts.*` keys (who is the PM: the user's, with `pm pm set` or the board) and `launch.*` (pm's own launch claims).
+Not for the PM (the user's board tools; don't run them unless the user asks): `pm inbox`, `pm lan`, `pm prefs`, `pm view` (`pm lan passcode` and `pm serve --lan` refuse agents: only the user opens the board to the network). `pm prefs set|unset` refuses agents the `hosts.*` keys (who is the PM: the user's, with `pm pm set` or the board) and `launch.*` (pm's own launch claims).
 
 `pm` works out the project from the repo's directory name (also from inside a worker's worktree); pass `-p NAME` if needed. Statuses: `backlog`, `in_progress`, `review`, `blocked`, `done`. Priorities: `P0` (blocking/urgent), `P1` (this round), `P2` (later). Owners: `pm`, `worker`, `you` (needs the user).
 
