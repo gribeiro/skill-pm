@@ -697,13 +697,13 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 73a8dd28 -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 8f345ccc -->
 | command | does |
 |---|---|
-| `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M]` | add a squad |
+| `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) (default `build`) |
 | `pm squad list [--archived]` | list squads (archived ones only with `--archived`, marked; otherwise a line says how many were left out) |
-| `pm squad show NAME` | a squad, its tasks and counts |
-| `pm squad update NAME` | edit a squad's fields |
+| `pm squad show NAME` | a squad, its type, its tasks and counts (`--json`: `type`, as in `pm squad list --json` and `pm squad ps --json`) |
+| `pm squad update NAME [--type TYPE]` | edit a squad's fields; `--type` changes its type (a built-in one; the lead gets it at its next launch or resume) |
 | `pm squad remove NAME [--force]` | delete a squad |
 | `pm squad archive NAME [--yes]` / `pm squad restore NAME` | hide a squad from the lists, history kept (refused with what is still open unless `--yes`, which stops a running lead first) / bring it back. You or the PM only ([Archiving a squad](#archiving-a-squad)) |
 | `pm squad assign SLUG NAME\|-` | put a task in a squad (`-`: supervisor-level) |
@@ -724,6 +724,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad type list` | the squad types: name, where from (`built-in`, `user`, `project`), built in or not, what it delivers, how it is reviewed, its description; a name whose file pm won't use is listed as broken, with the sentence saying why ([docs/squad-types.md](docs/squad-types.md)) |
 | `pm squad type show NAME` | a squad type's whole file as pm read it, with its path and `sha256:` digest (fenced as reference data for agents); refused with the file's line when the file is broken |
 | `pm squad type new NAME [--from TYPE] [--in-repo]` | copy a type's file byte for byte (default: NAME when built in, else `build`) to `<pm home>/templates/squads/` (or the repository's `.pm/templates/squads/`) to edit; never overwrites; may override a built-in by name |
+| `pm squad type brief --task SLUG` | the worker text of the task's squad type, framed, for the lead to put in the worker's prompt (`--json`: `text`, `chars`, `type`); nothing for no squad or `build`; `pm worker launch` adds it by itself |
 
 The details are under [Squads](#squads) below.
 
@@ -877,7 +878,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 02b2183d -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, e6784522 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -908,6 +909,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squads/<project>/<name>` | one such row (an archived squad's too) |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `liveness`, `lead` | in each squad row: `liveness` `alive`, `dead` or `unknown` (`ps` failed: never dead); `lead` `{state, since, was}`, from one function in a fixed order ([The lead's state](#the-leads-state)); both null on the supervisor row |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `sprint`, `ready_titles`, `last_active`, `spend` | the active sprint's `{name, counts, total, done, ready, in_progress, empty}` (name null: none active), up to 5 ready `{slug, title}`, `last_active`, and `spend` `{cost_usd, runs, sessions, turns, denials, denied, run_cost_usd, budget}` summed over the lead's runs |
+| `GET /api/squads` / `GET /api/squads/<project>/<name>`: `type` | each squad row's type: `{name, origin, built_in, path, digest, description, delivers, review, check, needs, scope, template, default, usable, problem}` (`path` null for a built-in); null on the supervisor row |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `lead_action`, `lead_controls` | in each squad row: last board start, stop or resume (`{action, state, ok, pid, was_running, reason, why, text, fix, current, ...}`, or null) and `{liveness, can_start, can_resume, can_stop, budget, budget_text, cap}` ([from the board](#starting-stopping-and-resuming-a-lead-from-the-board)) |
 | `GET /api/squads/<project>/<name>/archive` | what archiving the squad would meet, without doing it: `{squad, archived, archived_at, refused: {reason, message}\|null, open: [{kind, text, ...}]}` ([Archiving a squad](#archiving-a-squad)) |
 | `POST /api/squads/<project>/<name>/archive` / `POST /api/squads/<project>/<name>/restore` | `{confirm?}`: archive it as you; 409 `{error, reason: "open", open}` unless `confirm` (stops a running lead); 200 `{squad, archived_at, open, stopped}` / `{}`: restore it; 409 `{error, reason: "scope", conflicts}`; 200 `{squad, overlaps}`. Refusals: [Archiving a squad](#archiving-a-squad) |

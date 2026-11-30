@@ -333,7 +333,11 @@ def build(root):
     w.must("user", "sprint", "update", "S21", "--health", "at-risk",
            "--text", hostile("MKSPRUPDATE"))
     w.must(pm, "squad", "add", "web", "--goal", hostile("MKSQGOAL"),
-           "--scope", "web/**")
+           "--scope", "web/**", "--type", "writing")
+    # A squad type stored behind pm's back (pm prefs): hostile, never used.
+    w.must(pm, "squad", "add", "ops", "--goal", "Operations")
+    w.must("user", "prefs", "set", "squad.ops.type",
+           hostile("MKSQTYPE", one=True))
     w.must(pm, "task", "add", "t-ready", hostile("MKTITLE"), "--detail",
            hostile("MKDETAIL"), "--label", "ui", "--squad", "web")
     w.must(pm, "task", "update", "t-ready", "--notes", hostile("MKNOTES"),
