@@ -182,10 +182,12 @@ def quoted(value, indent="  "):
     return "\n".join((indent + "> " + ln).rstrip() for ln in lines)
 
 
-def _value(label, value):
+def _value(label, value, sep=": "):
+    """``label: `value``` or, when the value can't be a code span, the
+    label and the value as quoted lines."""
     c = code(value)
     if c:
-        return "%s %s" % (label, c)
+        return "%s%s%s" % (label, sep, c)
     return "%s (quoted as stored):\n%s" % (label, quoted(value))
 
 
@@ -202,12 +204,12 @@ def lines(f, first=None, versions=()):
     test can check that every line has one."""
     out = []
     if f["root"]:
-        out.append(("root", _value("- Repository:", _tilde(f["root"]))))
+        out.append(("root", _value("- Repository", _tilde(f["root"]))))
     else:
         out.append(("root", "- Repository: not known yet (run `pm project "
                             "set` inside the repository)."))
     if f["base"]:
-        out.append(("base", _value("- Base branch:", f["base"])))
+        out.append(("base", _value("- Base branch", f["base"])))
     else:
         out.append(("base", "- Base branch: not set%s; set it with `pm "
                             "project set --base BRANCH`." % (
@@ -215,7 +217,7 @@ def lines(f, first=None, versions=()):
                                 % code(f["default_branch"])
                                 if code(f["default_branch"]) else "")))
     if f["test_cmd"]:
-        out.append(("test_cmd", _value("- Test command:", f["test_cmd"])))
+        out.append(("test_cmd", _value("- Test command", f["test_cmd"])))
     else:
         out.append(("test_cmd", "- Test command: not set; set it with `pm "
                                 "project set --test-cmd \"...\"`."))
@@ -226,8 +228,8 @@ def lines(f, first=None, versions=()):
         out.append(("conventions", "- Conventions: not set; set them with "
                                    "`pm project set --conventions \"...\"`."))
     out.append(("worktrees", _value(
-        "- Workers: each task in its own worktree", _tilde(f["worktrees"]))
-        + " on branch `pm/<slug>`, never in the main checkout."))
+        "- Workers: each task in its own worktree", _tilde(f["worktrees"]),
+        " ") + " on branch `pm/<slug>`, never in the main checkout."))
     r = f["runs_from"]
     where = ("the installed app, %s" % code(_tilde(r["link"])) if
              r["kind"] == "installed" else "a checkout that is not the "
@@ -235,7 +237,7 @@ def lines(f, first=None, versions=()):
     out.append(("runs_from", "- pm runs from %s: %s." % (
         where, code(_tilde(r["path"])) or "(a path with a backtick)")))
     if f["home"]:
-        out.append(("home", _value("- pm's data:", _tilde(f["home"])) + (
+        out.append(("home", _value("- pm's data", _tilde(f["home"])) + (
             " (database %s)" % code(_tilde(f["db"])) if code(f["db"])
             else "")))
     if f["host"]:
@@ -319,13 +321,15 @@ def _free_slug(conn, project):
     return None
 
 
-def _prov(conn, project, environ=None):
+def _prov(conn, project, environ=None, host=None):
     """pm's own provenance: author :data:`kb.FACTS_AUTHOR`, written as an
-    agent's (masked), in the host this process runs in."""
+    agent's (masked), in the host this process runs in (``board`` for the
+    board's Settings)."""
     env = os.environ if environ is None else environ
     return kb.clean_provenance(conn, project, {
         "writer": text_mask.AGENT, "author": kb.FACTS_AUTHOR,
-        "host": kb.detect_host(text_mask.AGENT, env)})
+        "host": host if host == "board" else
+        kb.detect_host(text_mask.AGENT, env)})
 
 
 # ---------------------------------------------------------------- writing
@@ -394,7 +398,7 @@ def _add(conn, project, repo, host, env, out):
     state = _state(f, text, [])
     kb.add_entry(conn, project, slug, TITLE, kind="page", summary=SUMMARY,
                  body=text + "\n\n" + NOTES, tags=[TAG],
-                 writer=text_mask.AGENT, prov=_prov(conn, project, env),
+                 writer=text_mask.AGENT, prov=_prov(conn, project, env, host),
                  event={OWNER_KEY: state})
     out.update(entry=slug, action="add",
                text="knowledge base: added pm's page %s (how pm is set up on "
