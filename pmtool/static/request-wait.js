@@ -7,9 +7,10 @@
 //   - "The PM last checked 2 min ago" (pm_checked: when the PM session last
 //     ran pm status, pm orient or pm request list --open) or "No PM session
 //     has checked since you sent this";
-//   - whether a PM session is running at all (pm_session, from the PM role
-//     holder's heartbeat, pmtool/hosts.py): running, quiet (it may be
-//     waiting on long work) or gone, said as an alert with what to do.
+//   - whether a PM is there (pm_session, pmtool/pm_presence.py): waiting
+//     (a live pm request wait: within a minute), running (no wait, but it
+//     ran a pm command in the last 10 min: between waits), quiet (it may
+//     be on long work) or gone (nobody), said as an alert with what to do.
 // Once the PM replies: "The PM replied after 6 min" (pm_reply_wait).
 // Roadmap goals you approved wait on the PM too (roadmap-rows.js): with
 // `goals` (how many) on the object, the same lines speak of the goals
@@ -56,11 +57,13 @@ export function isWaiting(r) { return !!r && r.pm_heard === "waiting" && !!waitS
 function words(n) {
   if (!n) return { nocheck: "No PM session has checked since you sent this",
                    nobody: "No PM session is running, so nobody will read this until you start one: ",
-                   ifso: "If it has, nobody will read this until you start one: ", reads: "reads this" };
+                   ifso: "If it has, nobody will read this until you start one: ", reads: "reads this",
+                   soon: "picks this up" };
   var it = n === 1 ? "this goal" : "these goals";
   return { nocheck: "No PM session has checked since you approved " + it,
            nobody: "No PM session is running, so nobody will see " + it + " until you start one: ",
-           ifso: "If it has, nobody will see " + it + " until you start one: ", reads: "sees " + it };
+           ifso: "If it has, nobody will see " + it + " until you start one: ", reads: "sees " + it,
+           soon: "sees " + it };
 }
 
 // The lines for a request waiting on the PM: {wait, check, note, alert}
@@ -81,11 +84,15 @@ export function waitTexts(r, now) {
     out.note = s.why === "stale"
       ? "The PM session hasn't run a pm command for " + span(now - ms(s.last_seen)) + ": it may have stopped. " + w.ifso + START
       : w.nobody + START;
+  } else if (!seen && s.state === "waiting") {
+    out.note = "A PM session is running and waiting for requests: it " + w.soon + " within a minute";
   } else if (!seen && s.state === "running") {
-    out.note = "A PM session is running (active " + since(s.last_seen, now) + ") and " + w.reads + " at its next check";
+    // Between waits: handling what woke it (pmtool/pm_presence.py).
+    out.note = "A PM session is running (it last ran a pm command " + since(s.last_seen, now) + ") and " +
+               w.reads + " at its next check";
   } else if (!seen) {
-    out.note = "The PM session was last active " + since(s.last_seen, now) +
-               ": it may be waiting on long work, and " + w.reads + " when it next checks";
+    out.note = "The PM session last ran a pm command " + since(s.last_seen, now) +
+               ": it may be on long work, and " + w.reads + " when it next checks";
   }
   return out;
 }
