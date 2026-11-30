@@ -79,15 +79,16 @@ after all, it appends v8; it never edits v7.
   the user name may be empty, `redis://:pw@host`, or an e-mail address),
   `?token=`-style query values, `curl -u user:password`, `.netrc` lines
   (`login u password p`), `password=`/`secret:`/`"token": "..."`
-  assignments whose value looks random, in the forms `--password=v`,
+  assignments whose value is a secret (12+ characters and not plainly
+  something else: `mask_rules.secret_value`), in the forms `--password=v`,
   `--password v`, `-storepass v` (one dash), `name := v`,
-  `'name' => 'v'`, `` name=`v` ``, aligned (`name:` and up to 32
-  spaces), `name<TAB>v`, a subscript (`os.environ["NAME"] = v`), a comma
+  `'name' => 'v'`, `` name=`v` ``, aligned (`name:` and any number of
+  blanks), `name<TAB>v`, a subscript (`os.environ["NAME"] = v`), a comma
   or a blank before a quoted value (`define('NAME', 'v')`,
   `#define NAME "v"`, `WITH PASSWORD 'v'`), `<password>v</password>` and
   `<add key="DbPassword" value="v"/>`, also inside escaped JSON
-  (`{\"password\":\"v\"}`, up to three levels: a JSON string inside
-  JSON, AWS `SecretString`). A quoted value is read to its closing quote,
+  (`{\"password\":\"v\"}`, up to 15 backslashes before a quote, four
+  levels: a JSON string inside JSON, AWS `SecretString`). A quoted value is read to its closing quote,
   escapes honoured (`\"` inside `"..."` is part of it), so it may hold
   `&`, `;`, `,`, brackets or a blank (quoted words such as `"see the
   vault"` are kept); triple quotes, `r""`/`b''`/`f""`, `$'...'`,
@@ -99,8 +100,10 @@ after all, it appends v8; it never edits v7.
   before and after it joined by `_`, `.`, `-` or in camelCase, and a
   number after it (`PASSWORD2`, `passwordValue`, `apiKeyProd`). A value
   is judged as the second look reads it (an invisible character inside a
-  date doesn't make it random). Random-looking: 12+ characters of three character classes, or
-  letters with digits; not a path, a word, a dotted or `UPPER_CASE` name,
+  date doesn't make it random). A secret: 12+ characters that are not
+  plainly something else (`mask_rules.plain`; letters only in mixed case
+  are a secret too), or random-looking: 12+ characters of three
+  character classes, or letters with digits; not a path, a word, a dotted or `UPPER_CASE` name,
   `$VAR`, `<placeholder>`, an example word such as `changeme`, an ISO
   date or time, or a hex string under 16 (an abbreviated SHA). A hex
   string or UUID is masked only when the name ends with the secret word
@@ -147,105 +150,21 @@ after all, it appends v8; it never edits v7.
   joined to words, and usage errors.
 - **What masking can't catch.** Masking is a safety net against
   accidents (an agent pasting what it read), not a barrier against an
-  agent hiding a secret on purpose. Every run of 16 or more key
-  characters (letters, digits, `- _ . ~`) that looks generated is masked
-  wherever it stands, whatever prefix, name or separator is next to it
-  (`mask_rules.standing`: letters outside words, two of lower case, upper
-  case and digits; about 99% of random runs of 24 characters, 93% of
-  16, fewer of one case), so the limits below that name a form (a flag,
-  a separator, a name, a look-alike prefix, an encoding) hold only for
-  values that this judge doesn't catch: under 16 characters, or a
-  generated password holding other symbols (it splits into short runs).
-  Left to context, and kept without it: hex strings and UUIDs (a hex
-  string is a key joined to a word that does not name a hash, as a URL
-  path segment outside a code host and after no commit or object
-  segment, or after a name ending in key, token, secret, password or
-  auth unless a word of it says lookup or hash: `cache_key`), base64
-  holding `+` or `/` (encoded data: a picture, a hash, a certificate; a
-  private key's body is found by its lines, whatever their prefix),
-  base64 of text, a run next to a base64 line or a PEM marker, a run
-  assigned to an id's name (`client_id=`, `username:`), ids with a known
-  prefix (`session_`, `msg_`, `req_`, `toolu_`), hashes after `sha256:`,
-  `sha512-`, `h1:`, `base64,`. Out of reach: a key encoded (base64,
-  hex, HTML entities such as `&#45;`, ROT13, reversed) when the encoded
-  form doesn't itself look generated, split across two
-  fields, two writes or two commits, spelled with look-alike letters
-  (a Cyrillic `А` in `AKIA`) and a short rest, cut into pieces shorter
-  than a rule needs, or with no fixed prefix and no telling name and
-  under 16 characters or holding symbols (a bare random password); a
-  continuation line under 4 characters or after a line under 40 wide; a
-  key split by a visible blank (a space, NBSP, U+3000, the
-  Braille blank, U+2028: it reads as two words) or by a character shown
-  as a box (U+FFFC, U+FFFD); a YAML value two lines or more after its
-  name, a `-p` value (`mysql -pVALUE`, `docker login
-  -p v`) without upper and lower case and a digit (`-p` is also `pm -p
-  PROJECT` and `ssh -p PORT`), a flag whose
-  name holds no secret word (other than `gh secret set --body`,
-  `redis-cli -a`), a type
-  between the name and `=` (`PASSWORD string = "v"`), an unquoted value
-  after a blank other than in `ENV NAME v` and prose (`the password is
-  v`), or a backquoted
-  one (`` password `v` ``, as Markdown writes code), generic names such
-  as `session_key=`, `bearer=`, `pin=` or a cookie name, an `auth` value
-  that is not base64 (`auth: scram-sha-256` names a method),
-  names that run words together in upper case (`DBPASS`) or have
-  more than 8 words before the secret word (or a word over 40
-  characters); an unquoted value holding a blank, or `&name=` / `;name=`
-  / `,name=` that reads as the next setting (`?token=v&next=x`: a name
-  that is a word, or UID, PWD...; a value after its `=`; and no bracket,
-  quote, `# | ^ ? ! * ~` in the values on either side), one that reads
-  as code (`getpass()`, `os.environ["X"]`, `getSecret('db', 'prod')`:
-  names that are code's, `mask_rules.code_name`, and a call that closes
-  on its line and ends the value) or as a regex
-  (`whsec_[A-Za-z0-9]{24,}`: classes whose ranges go up, and neither what
-  is left without its classes, quantifiers and escapes nor any piece
-  between them is a secret), a value with one `.` that reads as a dotted
-  name of code (`settings.SECRET_KEY`, not `eMWbyo.NrUk`), one
-  starting with `/`, with `.` or `~` as a path does (`./x`, `.env`,
-  `~/x`), with `$` or `%` before a name, brace or parenthesis
-  (`$DB_PASS`, `${X}`, `%(x)s`), or with `{` or `<` (a path or a
-  template, also in a URL password; `PWD={v}`, ODBC's braces, is read
-  inside when they close the value), a relative or Windows path whose
-  names are words or short, holding an example word written as one
-  (`example`, `your-token`, `ChangeMe`), under 12 characters (also with
-  the closing punctuation it ends on; a quoted value inside its quotes:
-  a generated 12-character value that opens and closes with a quote,
-  `"XTv9kCBhGd"`, is read as the 10-character password inside and kept),
-  a closing quote followed by closing punctuation, a method call or the
-  next item, or plainly not a secret (`mask_rules.plain`: words of one
-  case or capitalised that can be words, numbers and the punctuation
-  between them, an e-mail address, a slug, or symbols and letters of one
-  case that are mostly words, as code and regexes are: a generated value
-  of one case reads so about 1 time in 100); a hex or
-  UUID secret, or ordinary words run together (`MinLength12Chars`,
-  `CorrectHorseBattery`),
-  under a name that describes it (Vault's AppRole `secret_id: <uuid>`
-  and `passwordPolicy: MinLength12Chars` are kept, as such names
-  usually hold an id or a setting; a generated value of letters and
-  digits reads as words about 1 time in 400 at 16 characters, 1 in
-  30,000 at 24); a URL password with no scheme (`app:pw@host`), over
-  1024 characters, holding a quote, `<`, `>` or a backquote and not
-  looking generated unless it ends at a dotted host and a port (then it
-  is judged as a value after a name), or holding `@` and a host-like
-  word right before a quote or the end (`a@b"c@host`: cut there).
-  Measured with QA's generator (Sprint 15's forms x five alphabets) on
-  seeds the rules were never tuned on: 0 of 14,128 values kept after a
-  known name; of 93,590 full-ASCII values 15 (0.016%): 9 the quoted
-  value under 12 above, the rest a value that holds by chance what
-  reads as the next setting (`ab12;IKM=x`), the next flag (`--name=`),
-  a URL (`cGxQS6://`) or words of one case
-  (qa-bug-generated-full-ascii-values-kept-round-8; round 8 kept 12 of
-  14,103); a key joined to a letter
-  or digit (`OLDghp_...`; `_`, `-`, `.` and other joiners are fine), a
-  lowercased AWS key id in free text (only identifiers catch it), or one
-  in an identifier, joined to other characters, whose 16 characters
-  after the prefix hold no digit (about 4% of real ids; so that
-  `asiapacificrollout` stays a slug); an argument in a usage error that
-  argparse rewrites beyond quoting it (`pm` masks by position the
-  arguments as typed); file names in a branch's diff;
-  other files in the repo. `pm doctor secrets` finds what got in
-  before (it scans text and identifier columns; `--fix` masks text and
-  leaves identifiers, which it tells you to rename).
+  agent hiding a secret on purpose. What it promises, its documented
+  limits with their measured rates, what it promises not to mask, what is
+  out of scope (text the user types, files in the repo, git history, the
+  hosts' own transcript files, `--json` output showing what is stored)
+  and how a kept secret is judged are in **`docs/masking-contract.md`**;
+  `tests/test_masking_contract.py` is its executable form. In short:
+  every run of 16+ key characters the judge reads as generated is masked
+  wherever it stands (`mask_rules.standing`); a value after a secret's
+  name from 12 characters; hex, UUIDs and base64 by their context. The
+  main limits are values under 12 after a name, runs under 16 or holding
+  symbols with no name, bare hex, base64 (also of a key) and ids that
+  look generated, which are masked rather than kept. `pm doctor secrets`
+  finds what got in before (it scans text and identifier columns;
+  `--fix` masks text and leaves identifiers, which it tells you to
+  rename).
 - Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ` (`db.now()`).
 - `pm task drop` (`db.delete_task`) removes the task's comments, task
   favourites and inbox rows; its `task_delete` event counts them
