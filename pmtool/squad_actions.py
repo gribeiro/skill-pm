@@ -562,10 +562,14 @@ def controls(sq, row, project):
     """``lead_controls``: which of start, stop and resume apply now, the
     lead's liveness and its stored budget (and a cap it stopped at)."""
     from pmtool import squad_reach, squad_runtime as sr
-    alive, known = squads.lead_check(sq, ttl=squads.LIVENESS_TTL)
+    # One source: the row's liveness, from board_rows' one ps for every
+    # lead (pmtool/squad_state.py); checked here only for a row without it.
+    liveness, alive = row.get("liveness"), row.get("alive")
+    if liveness is None:
+        alive, known = squads.lead_check(sq, ttl=squads.LIVENESS_TTL)
+        liveness = "unknown" if not known else ("alive" if alive else "dead")
     st = sr.read_state(project, sq["name"])
     archived = bool(sq.get("archived"))
-    liveness = "unknown" if not known else ("alive" if alive else "dead")
     out = {"liveness": liveness, "archived": archived,
            "can_start": not archived and liveness == "dead",
            "can_resume": (not archived and liveness == "dead"
