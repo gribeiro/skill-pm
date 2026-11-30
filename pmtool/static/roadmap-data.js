@@ -53,10 +53,13 @@ function take(project, d) {
 
 // A write: method and path under /api/roadmap/<project>; resolves to the
 // response (the roadmap is taken from it), rejects with the API's error.
-export function write(method, suffix, body) {
+// `before(res)`, if given, runs first: a goal's move puts the board's
+// sprints in their new order before the page paints (roadmap-move.js).
+export function write(method, suffix, body, before) {
   var p = state.project;
   seq++; // a read already on its way is older than this write
   return api(method, base(p) + suffix, body).then(function (res) {
+    if (before && state.project === p) before(res);
     if (state.project === p) take(p, res && res.roadmap ? res.roadmap : res);
     return res;
   });
