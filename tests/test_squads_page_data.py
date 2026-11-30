@@ -359,6 +359,19 @@ class EveryStateTest(PageDataCase):
         self.assertEqual((sup["lead"], sup["liveness"], sup["spend"]),
                          (None, None, None))
 
+    def test_the_thread_says_the_same(self):
+        # "Can't be woken" and "Waking up" are what the squad's thread
+        # (squad-thread-data.js reads its ``lead``) says.
+        rows = self.api_rows()
+        for name, thread in (("far", "unreachable"), ("wake", "waking"),
+                             ("again", "stopped"), ("run", "running")):
+            sq = squads.get_squad(self.conn, P, name)
+            self.assertEqual(squad_reach.lead_state(self.conn, P, sq),
+                             thread, name)
+            self.assertEqual(rows[name]["lead"]["state"] in (
+                "unreachable", "waking"), thread in ("unreachable",
+                                                     "waking"), name)
+
     def test_one_ps_for_every_lead(self):
         self.lead("again", alive=True, kind="squad_resume")
         self.procs.calls = 0

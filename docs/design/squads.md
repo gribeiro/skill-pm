@@ -449,8 +449,8 @@ rows also carry `sprint.ready`, `sprint.in_progress` and `sprint.empty`;
 `ready_titles` are `{slug, title}`; `spend` adds `sessions`. Because
 the order puts steps 5 and 6 above step 7, a Resume pressed on a row in
 those states keeps that state until the lead is recorded running (about
-a second; the button's own "Resuming…" covers it), and "Starting" shows
-for a Start or a stop, and for a wake.
+a second; the button's own "Resuming…" covers it). Step 7 shows for a
+Start, a Stop, a wake, and a Resume of a lead with nothing left to do.
 
 ## 12. What stays the same (muscle memory)
 
