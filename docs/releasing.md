@@ -101,12 +101,25 @@ pm update             # for real
 pm update --to v0.4.0 # a named release instead of the newest
 ```
 
-**What it does.** It asks `origin` for its tags (`git ls-remote`, then a
-fetch of the chosen tag and origin's default branch into
-`refs/skillpm-update/`, so local tags and branches are never overwritten).
-Only annotated `vX.Y.Z` tags count, compared as numbers (`v0.10.0` is
-newer than `v0.9.0`); lightweight tags, pre-releases (`v1.0.0-rc1`) and
-other forms are ignored. When HEAD is behind the newest release:
+**What it does.** It asks `origin` for its tags (`git ls-remote`), then
+fetches origin's default branch into `refs/skillpm-update/`, so local tags
+and branches are never overwritten. Only annotated `vX.Y.Z` tags count,
+compared as numbers (`v0.10.0` is newer than `v0.9.0`); lightweight tags,
+pre-releases (`v1.0.0-rc1`) and other forms are ignored. The newest
+release is the highest of those tags whose commit is on the default
+branch's history. A higher tag that is not (one pushed from a side branch,
+by mistake or not) is ignored, not a reason to refuse: `pm update --check`
+says so on its own line ("Ignored vX.Y.Z on origin: it is not on the
+history of origin's default branch (main), so it is not a release pm
+update installs."), `--json` lists it under `ignored`, and the automatic
+update's line on Settings names it, so one stray tag never stops anyone's
+updates. Deciding this fetches nothing more: the default branch's history
+is already fetched, a tag whose commit isn't in it is not on it, and git
+runs a fixed number of times however many tags origin has (300 tags cost
+about as much as one). Then the chosen tag is fetched into the same place
+and checked: an annotated tag object of that name, pointing where
+`ls-remote` said, on the default branch. When HEAD is behind the newest
+release:
 
 1. it backs up the database with SQLite's backup API to
    `<home>/backups/pm-before-update-<from>-to-<to>-<time>.db` (always: a
@@ -150,9 +163,10 @@ is running; origin can't be reached or the fetch takes more than 120
 seconds (`PM_UPDATE_FETCH_TIMEOUT_S`; git's own last line is quoted;
 `GIT_TERMINAL_PROMPT=0` and ssh's `BatchMode` keep it from waiting for a
 password, so check your credentials with `git fetch origin` in the
-checkout); origin has no release tag; the tag is not on origin, is not
-an annotated tag object of that name, or is not on the history of
-origin's default branch; `--to` goes back past a database migration (the
+checkout); origin has no release tag, or none on the history of its
+default branch (it names the tags it ignored); the tag is not on origin
+or is not an annotated tag object of that name; `--to` names a tag that
+is not on the history of origin's default branch; `--to` goes back past a database migration (the
 older code cannot open the newer database: it names the backup `pm update`
 took before that migration). `--to` may go back only from a released
 commit, and always detaches.

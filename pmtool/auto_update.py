@@ -243,7 +243,25 @@ def not_here(env=None):
 
 def classify(r):
     """``(kind, reason)`` for a :func:`pmtool.update.run` result: a kind
-    from :data:`DAILY_KINDS` or :data:`BUSY`, and one plain sentence."""
+    from :data:`DAILY_KINDS` or :data:`BUSY`, and one plain sentence (then
+    one more per higher release tag pm update ignored because it is not on
+    origin's default branch, so Settings says why it was not installed)."""
+    kind, reason = _classify(r)
+    return kind, reason + ignored_note(r)
+
+
+def ignored_note(r):
+    """`` Ignored vX.Y.Z: not on origin's default branch (main).`` for the
+    higher tags a non-refused result ignored, else ``""``."""
+    ignored = [i for i in r.get("ignored") or () if isinstance(i, dict)]
+    if not ignored or r.get("state") == "refused":
+        return ""
+    return " Ignored %s: not on origin's default branch%s." % (
+        ", ".join(str(i.get("tag")) for i in ignored),
+        " (%s)" % r["default_branch"] if r.get("default_branch") else "")
+
+
+def _classify(r):
     st = r.get("state")
     if st == "current":
         return "current", "SkillPM %s is the newest release." % (
@@ -291,6 +309,12 @@ def classify(r):
                              "is nowhere to get a release from.")
     if "has no release yet" in text:
         return "no_release", "The repository has no release yet."
+    if "has no release on its default" in text:
+        return "no_release", (
+            "The repository has no release on its default branch: its "
+            "release tags (%s) are not on that branch, so pm ignores them."
+            % ", ".join(str(i.get("tag")) for i in r.get("ignored") or ()
+                        if isinstance(i, dict)))
     if "not from the install" in text or "not a link to a source" in text \
             or "not the top of a git checkout" in text:
         return "not_install", ("This board does not run the installed app, "
@@ -455,6 +479,8 @@ class Scheduler:
                 "newest": r.get("newest"), "by": forced or "timer"}
         if r.get("refused"):
             last["detail"] = r["refused"]
+        if r.get("ignored"):
+            last["ignored"] = r["ignored"]
         if extra:
             last.update(extra)
         _update_state(self.home, last_check=last, next_check=t,
@@ -493,8 +519,8 @@ class Scheduler:
             done = {"from": rec.get("from"), "to": rec.get("to"),
                     "at": rec.get("at") or _iso(now),
                     "by": applying.get("by")}
-            kind, reason = "updated", "Updated from %s to %s." % (
-                done["from"], done["to"])
+            kind, reason = "updated", "Updated from %s to %s.%s" % (
+                done["from"], done["to"], ignored_note(data))
             prune_backups(self.home)
             self._record(now, kind, reason, data, applying.get("by"))
             _update_state(self.home, applying=None, last_auto=done)
