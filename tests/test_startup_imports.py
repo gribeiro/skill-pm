@@ -69,7 +69,9 @@ EVERY = ("pmtool.server", "pmtool.routes", "http.server", "http.client",
          "pmtool.plugins.kernel", "pmtool.plugins.hooks", "_colorize",
          # pm's setup page compares versions only where the knowledge base
          # is read or written anyway (pmtool/kb_setup.py).
-         "pmtool.kb_setup")
+         "pmtool.kb_setup",
+         # Squad types are read only by the commands that use them.
+         "pmtool.squad_types", "pmtool.squad_types_cli")
 
 # pm --version answers in bin/pm, before the CLI loads.
 VERSION = EVERY + MASKER + ("pmtool.cli", "pmtool.db", "argparse", "sqlite3",

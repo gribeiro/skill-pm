@@ -697,7 +697,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, b2673950 -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 73a8dd28 -->
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M]` | add a squad |
@@ -721,6 +721,9 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
 | `pm squad resume NAME [--message TEXT] [--budget USD\|--no-budget]` | relaunch a stopped lead with `--resume <session>` |
 | `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve] [--no-triage] [--wait [SECONDS]]` | review a squad's integration branch and merge it into the base (holds the squad's and the base's merge locks; `--wait` as for `pm merge`) |
+| `pm squad type list` | the squad types: name, where from (`built-in`, `user`, `project`), built in or not, what it delivers, how it is reviewed, its description; a name whose file pm won't use is listed as broken, with the sentence saying why ([docs/squad-types.md](docs/squad-types.md)) |
+| `pm squad type show NAME` | a squad type's whole file as pm read it, with its path and `sha256:` digest (fenced as reference data for agents); refused with the file's line when the file is broken |
+| `pm squad type new NAME [--from TYPE] [--in-repo]` | copy a type's file byte for byte (default: NAME when built in, else `build`) to `<pm home>/templates/squads/` (or the repository's `.pm/templates/squads/`) to edit; never overwrites; may override a built-in by name |
 
 The details are under [Squads](#squads) below.
 
@@ -1226,7 +1229,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, eafc798c -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, 9dc678fe -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1237,6 +1240,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `scripts/spike/db_bench.py`: that spike's throwaway benchmark (store sizes, board and `pm status` query costs, write contention, claim races); it refuses the real database.
 - `docs/spikes/tech-stack.md`: spike on whether the stack needs architecture changes, a library or parts in Rust (decision: keep the stack, no dependency and no Rust; four targeted architecture tasks), with the measurements.
 - `docs/spikes/squad-types.md`: spike on what a squad type is and what stops a squad running in a project with no code (decision: a type is a Markdown file of lead and worker text, a done checklist and how it delivers and is reviewed; keep git as the delivery path, and offer to make a plain folder a repository), with the 36 places that assume git and the follow-up tasks.
+- `docs/squad-types.md`: squad types for users: what a type is, the five built-in types, how to make your own with `pm squad type new`, the file format and its refusals, and what is not built yet.
 - `scripts/spike/bench_serve.py` and `scripts/spike/bench_cpu.py`: that spike's benchmarks. `bench_serve.py build DIR` makes a synthetic board of 5,000 tasks and 50,000 events (and the demo story), `time DB PROJECT` times the board's reads on it (wall, CPU, size, statements, with the load average), `compare DB PROJECT` checks `pm stats` against the reads it replaced; `bench_cpu.py N DB PROJECT` times `pm` commands. Both refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB` (`scripts/spike/bench_guard.py`, through `pmtool/install_guard.py`).
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the SkillPM home and its migration), and how to make a claim atomic (current, unlike the records above).
 - `docs/masking-contract.md`: what the secret masker promises (by position after a secret's name, provider key shapes, private keys, URL passwords, random-looking runs and the judge's exact conditions, hex and UUIDs by context, wrapped forms), its documented limits with their measured rates, what it promises not to mask, what is out of scope, and how the contract changes; `tests/test_masking_contract.py` is its executable form and `scripts/mask/` the measurements a proposal carries (they refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB`) (current).
