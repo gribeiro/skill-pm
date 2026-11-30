@@ -1071,7 +1071,7 @@ def _launch(ctx, sq, args, goal):
     from pmtool import squad_messages, squad_reach, squad_type_use
     # The squad's type, checked by cmd_launch before anything is claimed
     # or started (pmtool/squad_type_use.py, pmtool/squad_grants.py).
-    typed = args.typed
+    typed = getattr(args, "typed", None) or _typed(ctx, sq, args)
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
     opts["type"] = squad_type_use.record(typed)
@@ -1129,7 +1129,9 @@ def cmd_resume(ctx, args):
 
 def _resume(ctx, sq, args, sid):
     from pmtool import squad_type_use
-    typed = args.typed  # checked by cmd_resume, before any claim
+    # Checked by cmd_resume before any claim; a wake (pmtool.squad_reach)
+    # calls this directly, so it is checked here then.
+    typed = getattr(args, "typed", None) or _typed(ctx, sq, args)
     st = read_state(ctx.project, sq["name"])
     opts, allowed, notes = _opts(ctx, sq, args, base=st)
     now = opts["type"] = squad_type_use.record(typed)

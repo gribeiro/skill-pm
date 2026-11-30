@@ -22,6 +22,7 @@ from unittest import mock
 
 from pmtool import db, squad_grants, squads
 from tests.test_server import ServerTestCase
+from tests.test_squad_reach import Base as WakeBase
 from tests.test_squad_type_on_squads import TypeCase, plain
 
 USER = {"PM_PLUGIN_TRUST": "1"}
@@ -392,3 +393,28 @@ class AgentCannotGrantOverHttpTest(ServerTestCase):
         finally:
             conn.close()
         self.assertEqual(n, 0)
+
+
+class SquadGrantWakeTest(WakeBase):
+    """A message to a stopped research lead with no grant: the wake is
+    refused with the grant sentence, the message stays unread, and the
+    refusal is an event."""
+
+    def test_wake_of_an_ungranted_research_lead_says_why(self):
+        self.plan([[]])
+        self.launch()
+        self.wait_settled()
+        self.user("squad", "ps")  # marks it stopped
+        self.user("squad", "update", "api", "--type", "research")
+        self.user("squad", "say", "api", "Are you there?")
+        self.wait_for(lambda: self.events("squad_wake"), what="the wake")
+        self.wait_settled()
+        v = json.loads(self.user("--json", "squad", "thread", "api",
+                                 "--no-mark"))
+        self.assertEqual(v["unread"]["lead"], 1)
+        self.assertEqual(v["notices"][0]["kind"], "wake_failed")
+        self.assertIn("asks for web access (WebFetch, WebSearch), which you "
+                      "haven't granted to this squad: run `pm squad grant "
+                      "api web`", v["notices"][0]["text"])
+        self.assertEqual(len(self.records()), 1)  # no second lead
+        self.assertTrue(self.events("squad_launch_refused"))
