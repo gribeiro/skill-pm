@@ -1,6 +1,6 @@
 # Prior work: notes for "a harness within a harness"
 
-Task `theory-prior-work`. Written 2026-11-30 from web searches and page reads made on 2026-11-29 and 2026-11-30.
+Task `theory-prior-work`. Written 2026-11-30 from web searches and page reads made on 2026-11-29 and 2026-11-30. *Corrected in review: these dates appear to be UTC. The notes were committed in `0debda6` at 2026-11-29 22:15 -0300 (01:15 UTC on the 30th), so in the repo's own time zone everything happened on 2026-11-29; no page read can be later than that commit.*
 
 ## How to read these notes
 
@@ -9,7 +9,7 @@ Task `theory-prior-work`. Written 2026-11-30 from web searches and page reads ma
 - **About the quotes.** The fetch tool turns a page into text and a small model extracts what I ask for; I asked for word-for-word quotes each time. The tool cuts quotes at about 125 characters, so several quotes are the first part of a sentence. Three PDFs (the OpenAI guide, the contract net paper, the Brooks chapter) I converted to text myself with `pdftotext` and copied from that text. **Before any quote goes into the paper, someone should open the page and check it character by character.**
 - **"Not shown on the page"** means the page I opened did not show that field. I did not fill it from memory.
 - **Date range searched.** The searches ran on 2026-11-29 and 2026-11-30. I searched for 2025 and 2026 work explicitly (the extended-mode searches below, and the phrase searches in group 9). The sources found range from 1968 to November 2026. The youngest are from November 2026 (BOBA, 1 Nov 2026; SIM, 13 Nov 2026).
-- **Count.** 41 sources in the main list, 15 more in "Also opened" (checked, but not central), and 21 items under "Not verified". The brief asked for about 30; I kept more because group 9, which decides the novelty question, turned up many close projects, and dropping them would hide what exists.
+- **Count.** 41 sources in the main list, 15 more in "Also opened" (checked, but not central), and 21 items under "Not verified". *Corrected in review: the main list has 42 numbered entries (1.1 to 9.4; 9.1 covers two Omnigent pages), and "Not verified" has 19 rows, four of which name several projects or papers each (34 items in all).* The brief asked for about 30; I kept more because group 9, which decides the novelty question, turned up many close projects, and dropping them would hide what exists.
 
 ---
 
