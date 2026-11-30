@@ -52,6 +52,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -59,20 +60,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 RUN_TESTS = ROOT / "scripts" / "run_tests.py"
-CLASS_TIMEOUT = 1200   # run_tests.py's own unit timeout is 900 s
+# Seconds a class may take (--timeout): run_tests.py stops it then
+# (PM_TEST_UNIT_TIMEOUT), printing where it waited; 900 is its own default.
+CLASS_TIMEOUT = 900
+# --jobs by default: a third of the cores, at most this many (Chrome under
+# load is what makes the browser tests flaky; the machine is shared).
+DEFAULT_JOBS_CAP = 3
+SLOWEST = 10
 SUMMARY_RE = re.compile(r"^Ran (\d+) tests in .*: (OK|FAILED)(?: \((.*)\))?$")
+TIMEOUT_RE = re.compile(r"\[(run_tests|browser_sweep)\] timed out after (\d+)s")
 
 PASS, FAIL, FLAKY, SKIPPED, EARLIER = (
     "pass", "fail", "flaky", "skipped", "passed earlier")
 
 
+_LOAD_LOCK = threading.Lock()   # jobs' threads load these at once
+
+
 def _load(name, path):
-    mod = sys.modules.get(name)
-    if mod is None:
-        spec = importlib.util.spec_from_file_location(name, path)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
-        spec.loader.exec_module(mod)
+    with _LOAD_LOCK:
+        mod = sys.modules.get(name)
+        if mod is None:
+            spec = importlib.util.spec_from_file_location(name, path)
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[name] = mod
+            spec.loader.exec_module(mod)
     return mod
 
 
@@ -247,33 +259,66 @@ def make_env(caller_env):
 
 # --- running -----------------------------------------------------------------
 
+class Interrupted(Exception):
+    """The sweep is stopping (Ctrl-C, SIGTERM): no more classes start."""
+
+
 class Runner:
-    """Runs one class per ``scripts/run_tests.py`` call; remembers the
-    running process so :meth:`stop` can end it (and its Chromes)."""
+    """Runs one class per ``scripts/run_tests.py`` call with the temp
+    environment ``env`` (one per job: nothing is shared between jobs);
+    remembers the running process so :meth:`stop` can end it (and its
+    Chromes). After a call, :attr:`counts` holds the Chrome launches and
+    page loads it made and :attr:`left` the processes it left behind."""
 
-    def __init__(self, env):
+    def __init__(self, env, timeout=CLASS_TIMEOUT, shots_dir=None):
         self.env = env
+        self.timeout = timeout
+        self.shots_dir = shots_dir
         self.proc = None
+        self.stopped = False
+        self.counts = {"launch": 0, "load": 0}
+        self.left = 0
+        self.shots = None
+        self._lock = threading.Lock()
 
-    def __call__(self, name):
-        """(return code, output) of running test class ``name``; the
-        Chrome launches and page loads it made are in :attr:`counts`."""
+    def retry(self, name):
+        """Run ``name`` again (alone), keeping the screenshots its tests
+        take (PM_SHOTS_DIR) in a folder of its own under shots_dir."""
+        return self(name, keep_shots=True)
+
+    def __call__(self, name, keep_shots=False):
+        """(return code, output) of running test class ``name``."""
         counts_file = os.path.join(self.env["TMPDIR"], "counts.txt")
         with contextlib.suppress(OSError):
             os.unlink(counts_file)
         self.counts = {"launch": 0, "load": 0}
-        self.proc = subprocess.Popen(
-            [sys.executable, str(RUN_TESTS), name], cwd=str(ROOT),
-            env=dict(self.env, PM_SWEEP_COUNTS=counts_file), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, text=True, errors="replace",
-            start_new_session=True)
+        self.left = 0
+        self.shots = None
+        env = dict(self.env, PM_SWEEP_COUNTS=counts_file,
+                   PM_TEST_UNIT_TIMEOUT=str(self.timeout))
+        if keep_shots and self.shots_dir:
+            self.shots = os.path.join(self.shots_dir, name)
+            shutil.rmtree(self.shots, ignore_errors=True)
+            os.makedirs(self.shots, exist_ok=True)
+            env["PM_SHOTS_DIR"] = self.shots
+        with self._lock:
+            if self.stopped:
+                raise Interrupted
+            self.proc = subprocess.Popen(
+                [sys.executable, str(RUN_TESTS), name], cwd=str(ROOT),
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, text=True, errors="replace",
+                start_new_session=True)
+        # run_tests.py stops the class at self.timeout itself (printing
+        # where it waited); this is the backstop if that does not happen.
+        backstop = self.timeout + 60
         try:
-            out, _ = self.proc.communicate(timeout=CLASS_TIMEOUT)
+            out, _ = self.proc.communicate(timeout=backstop)
             rc = self.proc.returncode
         except subprocess.TimeoutExpired:
             self.stop()
             out, _ = self.proc.communicate()
-            out = (out or "") + f"\n[browser_sweep] timed out after {CLASS_TIMEOUT}s"
+            out = (out or "") + f"\n[browser_sweep] timed out after {backstop}s"
             rc = -1
         except BaseException:   # Ctrl-C, SIGTERM: end the test process first
             self.stop()
@@ -281,11 +326,15 @@ class Runner:
         finally:
             self.proc = None
             stop_chromes(self.env)
+            self.left = len(stop_leftovers(self.env))
             self.counts = read_counts(counts_file)
         return rc, out or ""
 
     def stop(self):
-        proc = self.proc
+        """End the running class (its process group), and start no more."""
+        with self._lock:
+            self.stopped = True
+            proc = self.proc
         if proc is None or proc.poll() is not None:
             return
         for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
@@ -343,6 +392,66 @@ def stop_chromes(env):
     return n
 
 
+def _cwds():
+    """{pid: cwd} of this user's processes (lsof), {} if it can't tell."""
+    try:
+        out = subprocess.run(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()),
+                              "-Fpn"], capture_output=True, text=True,
+                             timeout=30, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    cwds, pid = {}, None
+    for line in out.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            cwds[pid] = line[1:]
+    return cwds
+
+
+def leftovers(env, procs=None, cwds=None):
+    """[(pid, command)] of processes still running inside a job's temp
+    folder (the parent of its PM_CHROME_ROOT): its path in their command
+    line or their working directory. Matched by that path, never by
+    name; this process is never listed."""
+    root = env.get("PM_CHROME_ROOT")
+    if not root:
+        return []
+    top = os.path.dirname(root.rstrip(os.sep))
+    tops = {top + os.sep, os.path.realpath(top) + os.sep}
+    procs = chrome_procs().processes() if procs is None else procs
+    cwds = _cwds() if cwds is None else cwds
+    me = os.getpid()
+    out = []
+    for pid, cmd in procs:
+        if pid == me:
+            continue
+        cwd = cwds.get(pid, "")
+        if any(t in cmd for t in tops) or any(
+                (cwd + os.sep).startswith(t) for t in tops):
+            out.append((pid, cmd))
+    return out
+
+
+def stop_leftovers(env):
+    """SIGTERM, then SIGKILL, every process :func:`leftovers` lists; their
+    [(pid, command)]. Only called when no class of that job runs."""
+    found = leftovers(env)
+    if not found:
+        return []
+    cp = chrome_procs()
+    for pid, _ in found:
+        cp._signal(pid, signal.SIGTERM)
+    end = time.monotonic() + 3
+    while time.monotonic() < end and any(cp.pid_alive(p) for p, _ in found):
+        time.sleep(0.1)
+    still = {p for p, _ in leftovers(env)}
+    for pid, _ in found:
+        if pid in still:
+            cp._signal(pid, signal.SIGKILL)
+    return found
+
+
 def parse(rc, output):
     """(status, tests run, first failing line) of one run_tests.py call."""
     run = skipped = 0
@@ -355,7 +464,50 @@ def parse(rc, output):
             break
     if rc == 0 and run > 0:
         return (SKIPPED if skipped >= run else PASS), run, ""
+    hung = TIMEOUT_RE.search(output)
+    if hung:
+        return FAIL, run, (f"timed out after {hung.group(2)}s"
+                           + (f", waiting in {where_waiting(output)}"
+                              if where_waiting(output) else ""))[:300]
     return FAIL, run, first_failure(output)
+
+
+def where_waiting(output):
+    """Where a class that timed out was waiting, from the tracebacks
+    run_tests.py has its child print first (faulthandler): "<test file>:
+    <line> in <function>: <source line>" of the innermost frame in a test
+    file of the thread running the test, and the innermost frame of that
+    thread when it is elsewhere (a CDP read, a sleep). "" if none."""
+    blocks, cur = [], None
+    for line in output.splitlines():
+        if re.match(r"^(Current thread|Thread) 0x[0-9a-f]+", line):
+            cur = []
+            blocks.append(cur)
+            continue
+        m = re.match(r'^\s+File "([^"]+)", line (\d+) in (\S+)', line)
+        if m and cur is not None:
+            cur.append((m.group(1), int(m.group(2)), m.group(3)))
+        elif cur is not None and line.strip():
+            cur = None
+    tests_dir = str(TESTS) + os.sep
+    for frames in blocks:   # most recent call first
+        mine = [f for f in frames if f[0].startswith(tests_dir)
+                and os.path.basename(f[0]).startswith("test")]
+        if not mine:
+            continue
+        path, line, func = mine[0]
+        text = ""
+        with contextlib.suppress(OSError, IndexError):
+            text = Path(path).read_text(errors="replace").splitlines()[line - 1].strip()
+        where = f"{os.path.relpath(path, ROOT)}:{line} in {func}"
+        if text:
+            where += f": {text}"
+        inner = frames[0]
+        if inner[0] != path or inner[1] != line:
+            where += (f" (innermost: {os.path.basename(inner[0])}:{inner[1]}"
+                      f" in {inner[2]})")
+        return where
+    return ""
 
 
 def first_failure(output):
@@ -375,11 +527,50 @@ def first_failure(output):
     return tail[-1].strip()[:200] if tail else "no output"
 
 
+def _result(name, status, seconds, run, first, runner):
+    used = dict(getattr(runner, "counts", None) or {})
+    res = {"class": name, "status": status, "seconds": round(seconds, 1),
+           "tests": run, "first_failure": first,
+           "launches": used.get("launch", 0), "loads": used.get("load", 0)}
+    if getattr(runner, "left", 0):
+        res["left_behind"] = runner.left
+    return res
+
+
+def _retry(runner, name):
+    """Run a failed class again; with :meth:`Runner.retry` when the runner
+    has one (it keeps the class's screenshots)."""
+    again = getattr(runner, "retry", None) or runner
+    out = again(name)
+    shots = getattr(runner, "shots", None)
+    return out, shots
+
+
+def _settle_retry(res, out, shots, runner):
+    """Fold a retry's outcome into ``res`` (the first run's result)."""
+    status2, run2, retry = parse(*out)
+    if status2 in (PASS, SKIPPED):
+        res["status"], res["tests"] = FLAKY, run2
+        if shots:
+            shutil.rmtree(shots, ignore_errors=True)
+    else:
+        res["tests"] = run2 or res["tests"]
+        res["retry_failure"] = retry
+        files = sorted(str(p) for p in Path(shots).glob("*.png")) if shots else []
+        if files:
+            res["shots"] = files
+        elif shots:
+            shutil.rmtree(shots, ignore_errors=True)
+    if getattr(runner, "left", 0):
+        res["left_behind"] = res.get("left_behind", 0) + runner.left
+
+
 def sweep(classes, runner, state=None, skip=(), log=None, clock=time.monotonic):
-    """Run each class with ``runner(name) -> (rc, output)``, retrying a
-    failure once; [{"class", "status", "seconds", "tests", "first_failure",
-    "retry_failure"}]. ``skip`` are classes reported as passed earlier;
-    ``state(results)`` is called after each class."""
+    """Run each class with ``runner(name) -> (rc, output)``, one after
+    another, retrying a failure once right away; [{"class", "status",
+    "seconds", "tests", "first_failure", "retry_failure"}]. ``skip`` are
+    classes reported as passed earlier; ``state(results)`` is called after
+    each class. This is ``--jobs 1``."""
     results = []
     for i, name in enumerate(classes, 1):
         if name in skip:
@@ -390,28 +581,117 @@ def sweep(classes, runner, state=None, skip=(), log=None, clock=time.monotonic):
             log(f"[{i}/{len(classes)}] {name} ...")
         t0 = clock()
         status, run, first = parse(*runner(name))
-        used = dict(getattr(runner, "counts", None) or {})
-        retry = ""
+        res = _result(name, status, 0, run, first, runner)
         if status == FAIL:
             if log:
                 log(f"    failed ({first}); retrying once")
-            status2, run2, retry = parse(*runner(name))
-            if status2 in (PASS, SKIPPED):
-                status, run = FLAKY, run2
-            else:
-                run = run2 or run
-        res = {"class": name, "status": status,
-               "seconds": round(clock() - t0, 1), "tests": run,
-               "first_failure": first,
-               "launches": used.get("launch", 0), "loads": used.get("load", 0)}
-        if status == FAIL:
-            res["retry_failure"] = retry
+            _settle_retry(res, *_retry(runner, name), runner)
+        res["seconds"] = round(clock() - t0, 1)
         results.append(res)
         if log:
-            log(f"    {status} in {res['seconds']:.0f}s")
+            log(f"    {res['status']} in {res['seconds']:.0f}s"
+                + left_note(res))
         if state:
             state(results)
     return results
+
+
+def left_note(res):
+    n = res.get("left_behind")
+    return f" (left {n} process{'es' if n != 1 else ''} behind: stopped)" if n else ""
+
+
+def schedule(classes, known):
+    """``classes`` in the order a parallel sweep starts them: the longest
+    first by the seconds ``known`` remembers (one not known yet first of
+    all, as it may be long), so a long class does not start last."""
+    return sorted(classes, key=lambda c: (c in known, -known.get(c, 0.0), c))
+
+
+def sweep_parallel(classes, runners, state=None, skip=(), log=None,
+                   clock=time.monotonic, known=None, stop=None):
+    """Run the classes on ``len(runners)`` jobs at once, each job a thread
+    with its own runner (its own temp environment, so its own Chromes,
+    servers and database), the longest first (:func:`schedule`); then
+    retry each failure once, alone, one after another, on the first
+    runner (a class that then passes is flaky). The results are in
+    ``classes`` order, as :func:`sweep`'s. ``stop`` (a threading.Event) is
+    set on an interrupt: no class starts after it."""
+    stop = stop or threading.Event()
+    todo = schedule([c for c in classes if c not in skip], known or {})
+    pending = list(todo)
+    lock = threading.Lock()
+    done = {}
+
+    def finished():
+        return [done[c] for c in classes if c in done]
+
+    def work(runner, job):
+        while not stop.is_set():
+            with lock:
+                if not pending:
+                    return
+                name = pending.pop(0)
+            t0 = clock()
+            try:
+                out = runner(name)
+            except Interrupted:
+                return
+            if stop.is_set():
+                return   # stopped mid-class: not a result
+            status, run, first = parse(*out)
+            res = _result(name, status, clock() - t0, run, first, runner)
+            with lock:
+                done[name] = res
+                if log:
+                    log(f"[{len(done)}/{len(todo)}] "
+                        f"{name}: {status} in {res['seconds']:.0f}s (job {job})"
+                        + (f": {first}" if status == FAIL else "")
+                        + left_note(res))
+                if state:
+                    state(finished())
+
+    threads = [threading.Thread(target=work, args=(r, i), daemon=True,
+                                name=f"sweep-job-{i}")
+               for i, r in enumerate(runners, 1)]
+    for t in threads:
+        t.start()
+    try:
+        while any(t.is_alive() for t in threads):
+            for t in threads:
+                t.join(0.2)
+    except BaseException:
+        stop.set()
+        for r in runners:
+            stop_runner(r)
+        for t in threads:
+            t.join(30)
+        raise
+    failed = [c for c in classes if c in done and done[c]["status"] == FAIL]
+    if failed and log:
+        log(f"retrying {len(failed)} failed class(es) once, each alone")
+    for name in failed:
+        if stop.is_set():
+            break
+        res = done[name]
+        if log:
+            log(f"    retry {name} (alone)")
+        t0 = clock()
+        _settle_retry(res, *_retry(runners[0], name), runners[0])
+        res["seconds"] = round(res["seconds"] + clock() - t0, 1)
+        if log:
+            log(f"    {res['status']}" + left_note(res))
+        if state:
+            state(finished())
+    return [done.get(c) or {"class": c, "status": EARLIER, "seconds": 0.0,
+                            "tests": 0, "first_failure": ""}
+            for c in classes if c in done or c in skip]
+
+
+def stop_runner(runner):
+    stop = getattr(runner, "stop", None)
+    if stop:
+        stop()
 
 
 def exit_code(results):
@@ -426,8 +706,10 @@ def counts(results):
     return out
 
 
-def summary(results, wall):
-    """The summary table, failures and flaky classes last, as text."""
+def summary(results, wall, jobs=1, slowest=SLOWEST):
+    """The summary table, failures and flaky classes, the slowest classes,
+    and the last line (whose form scripts and the sprint-close convention
+    read), as text."""
     width = max([len(r["class"]) for r in results] + [5])
     lines = ["-" * 70, f"{'class':<{width}}  {'result':<14} {'seconds':>7}"]
     for r in results:
@@ -443,7 +725,25 @@ def summary(results, wall):
             lines.append(f"    {r['first_failure']}")
             if r.get("retry_failure") and r["retry_failure"] != r["first_failure"]:
                 lines.append(f"    retry: {r['retry_failure']}")
+            for p in r.get("shots") or ():
+                lines.append(f"    screenshot: {p}")
         lines.append("File each in triage (pm triage add ...).")
+    ran = [r for r in results if r["status"] != EARLIER]
+    left = [r for r in ran if r.get("left_behind")]
+    if left:
+        lines.append("-" * 70)
+        for r in left:
+            lines.append(f"LEFT BEHIND: {r['class']} left {r['left_behind']} "
+                         "process(es) running after it ended (stopped)")
+    if slowest and ran:
+        lines.append("-" * 70)
+        lines.append(f"slowest {min(slowest, len(ran))} classes "
+                     f"({'serial' if jobs == 1 else f'{jobs} jobs'}; "
+                     f"{sum(r.get('launches', 0) for r in ran)} Chrome launches, "
+                     f"{sum(r.get('loads', 0) for r in ran)} page loads in all):")
+        for r in sorted(ran, key=lambda r: -r["seconds"])[:slowest]:
+            lines.append(f"  {r['seconds']:7.1f}s  {r['class']}  "
+                         f"({r.get('loads', 0)} loads)")
     lines.append("-" * 70)
     parts = [f"{c.get(k, 0)} {k}" for k in (PASS, FAIL, FLAKY, SKIPPED, EARLIER)
              if c.get(k)]
@@ -490,6 +790,20 @@ def passed_in(state):
 
 # --- main --------------------------------------------------------------------
 
+def default_jobs(cpus=None):
+    """--jobs by default: a third of the cores, at least 1 and at most
+    DEFAULT_JOBS_CAP (3 on a 10-core machine)."""
+    cpus = cpus or os.cpu_count() or 1
+    return max(1, min(DEFAULT_JOBS_CAP, cpus // 3))
+
+
+def known_seconds(state):
+    """{class: seconds} the state file remembers (for the order)."""
+    out = state.get("seconds") or {}
+    return {k: float(v) for k, v in out.items()
+            if isinstance(v, (int, float))} if isinstance(out, dict) else {}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--only", action="append", metavar="PATTERN",
@@ -499,6 +813,15 @@ def main(argv=None):
                     help="skip the classes that passed in the last run")
     ap.add_argument("--state", metavar="FILE",
                     help="the state file (default: in the system temp folder)")
+    ap.add_argument("-j", "--jobs", type=int, default=None, metavar="N",
+                    help="classes run at once, each with its own Chrome, "
+                         "server and temp home (default: a third of the "
+                         f"cores, at most {DEFAULT_JOBS_CAP}: "
+                         f"{default_jobs()} here); 1 runs them one after "
+                         "another")
+    ap.add_argument("--timeout", type=int, default=CLASS_TIMEOUT, metavar="S",
+                    help="seconds a class may take before it is stopped, "
+                         "with its Chrome, and fails (default %(default)s)")
     ap.add_argument("--list", action="store_true",
                     help="print the Chrome classes and exit")
     ap.add_argument("--json", action="store_true",
@@ -509,14 +832,32 @@ def main(argv=None):
     if args.inventory:
         json.dump(inventory(args.inventory), sys.stdout)
         return 0
+    jobs = default_jobs() if args.jobs is None else args.jobs
+    if jobs < 1:
+        ap.error("--jobs must be 1 or more")
+    if args.timeout < 1:
+        ap.error("--timeout must be 1 or more")
 
     state_path = Path(os.path.abspath(args.state)) if args.state else default_state()
     if _under(str(state_path), str(ROOT)):
         ap.error("--state must be outside the repo")
+    shots_dir = str(state_path.with_suffix("")) + ".shots"
 
-    env, tmp = make_env(dict(os.environ))
-    runner = Runner(env)
-    results = []
+    # One temp environment per job (jobs share nothing): HOME, PM_HOME,
+    # PM_DB, TMPDIR and PM_CHROME_ROOT of its own.
+    envs = []
+    try:
+        for _ in range(1 if args.list else jobs):
+            envs.append(make_env(dict(os.environ)))
+    except BaseException:
+        for _, tmp in envs:
+            shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    env = envs[0][0]
+    runners = [Runner(e, timeout=args.timeout, shots_dir=shots_dir)
+               for e, _ in envs]
+    stop = threading.Event()
+    results, latest = [], []
     t0 = time.monotonic()
 
     def on_term(signum, frame):
@@ -537,41 +878,63 @@ def main(argv=None):
                 print("\n".join(classes))
                 print(f"{len(classes)} Chrome test classes", file=sys.stderr)
             return 1 if errors else 0
-        prior = read_state(state_path) if args.resume else {}
+        prior = read_state(state_path)
+        known = known_seconds(prior)
+        if not args.resume:
+            prior = {}
         skip = passed_in(prior) & set(classes)
         record = dict(prior.get("results") or {}) if args.resume else {}
 
         def save(done):
+            latest[:] = done   # what an interrupt still reports
             for r in done:
                 if r["status"] != EARLIER:
                     record[r["class"]] = r["status"]
+                    if r["status"] in (PASS, SKIPPED, FLAKY):
+                        known[r["class"]] = r["seconds"]
             write_state(state_path, {"root": str(ROOT), "results": record,
+                                     "seconds": known,
                                      "updated": time.strftime("%Y-%m-%dT%H:%M:%S")})
 
         log = (lambda s: print(s, file=sys.stderr, flush=True))
-        results = sweep(classes, runner, state=save, skip=skip, log=log)
+        if jobs == 1:
+            results = sweep(classes, runners[0], state=save, skip=skip, log=log)
+        else:
+            log(f"browser_sweep: {len(classes) - len(skip)} classes, "
+                f"{jobs} at a time")
+            results = sweep_parallel(classes, runners, state=save, skip=skip,
+                                     log=log, known=known, stop=stop)
         # a module that does not import is a failure too
         for mod, err in errors:
             results.append({"class": mod, "status": FAIL, "seconds": 0.0,
                             "tests": 0, "first_failure": f"import: {err}"[:200]})
     except KeyboardInterrupt:
         interrupted = True
+        results = list(latest)
         print("\nbrowser_sweep: interrupted; stopping the tests and Chrome",
               file=sys.stderr)
     finally:
-        runner.stop()
-        stop_chromes(env)
+        stop.set()
+        for r in runners:
+            r.stop()
+        for e, tmp in envs:
+            stop_chromes(e)
+            stop_leftovers(e)
         signal.signal(signal.SIGTERM, old_term)
-        shutil.rmtree(tmp, ignore_errors=True)
+        for _, tmp in envs:
+            shutil.rmtree(tmp, ignore_errors=True)
     wall = time.monotonic() - t0
     if args.json:
         json.dump({"classes": results, "counts": counts(results),
-                   "minutes": round(wall / 60, 1), "interrupted": interrupted,
+                   "minutes": round(wall / 60, 1), "jobs": jobs,
+                   "launches": sum(r.get("launches", 0) for r in results),
+                   "loads": sum(r.get("loads", 0) for r in results),
+                   "interrupted": interrupted,
                    "state": str(state_path), "exit": 1 if interrupted
                    else exit_code(results)}, sys.stdout, indent=1)
         print()
     else:
-        print(summary(results, wall))
+        print(summary(results, wall, jobs))
         if interrupted:
             print("Interrupted: the classes above are all that ran.")
         print(f"state: {state_path} (--resume skips what passed)")
