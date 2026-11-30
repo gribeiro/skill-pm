@@ -25,17 +25,21 @@ are what the file *claims*, recorded as such and shown as "imported":
   out);
 - an outcome's author is its ``author`` (or ``checked_by``, the older
   name: who the file says recorded or checked it: ``pm``, ``lead``,
-  ``qa``...) or ``agent`` when the file doesn't say. Whether it was
-  claimed or observed follows from those columns as for any outcome
-  (``kb.outcome_basis``), so it reads "the file says it was observed by
-  qa" or "the file says it was claimed"; its provenance says "imported".
+  ``qa``...) or ``agent`` when the file doesn't say. What the file says
+  about who saw it follows from those columns as for any outcome
+  (``kb.stated_basis``) and is shown as the file's statement: "the file
+  says it was observed by qa" or "the file says it was claimed"; its
+  provenance says "imported". The outcome itself is a claim here
+  (``kb.outcome_basis``): anyone can write a file, so pm counts it as
+  observed only once someone observes it here (a later outcome, ``pm kb
+  confirm``).
   An attempt carries one ``outcome`` or, to keep a claim and the
   observations after it, ``outcomes`` (oldest first: the first is the
   outcome, each later one corrects the one before). An outcome's
   ``basis`` (``claimed`` or ``observed``, as ``pm kb export --format
-  import`` writes it) is checked, not stored: when the columns make it
-  read otherwise here, the import says so (a file can't speak for the
-  user, so the user's observations come in as an agent's);
+  import`` writes it) is checked, not stored: when it reads otherwise
+  here (``observed`` always does), the import says so (and a file can't
+  speak for the user: the user's observations come in as an agent's);
 - an entry's ``add`` history row is likewise ``agent``, host ``import``.
 
 Who actually ran the import (the writer, author and host of the ``pm``
@@ -518,8 +522,11 @@ def _basis_notes(notes, where, attempt, stored, new):
                                len(chain) - 1)[0]
         if o.get("basis") and o["basis"] != got:
             notes.append("%s: the file says the outcome %s was %s; it reads "
-                         "%s here (who saw it comes from its author and "
-                         "task, and a file can't speak for the user)"
+                         "%s here (an imported outcome is what its file "
+                         "says, and anyone can write a file: it is shown as "
+                         "the file's statement and counts as observed only "
+                         "once QA, you or a later task observes it here, "
+                         "with pm kb confirm)"
                          % (where, o["status"], o["basis"], got))
 
 
@@ -600,7 +607,8 @@ def _first(text, n=72):
 def _claim_text(c, checked=False):
     bits = []
     if checked:
-        bits.append("recorded by %s" % (c.get("author") or "agent"))
+        bits.append("the file says recorded by %s"
+                    % (c.get("author") or "agent"))
     elif c.get("author"):
         bits.append(c["author"])
     if c.get("task"):
@@ -611,6 +619,13 @@ def _claim_text(c, checked=False):
     if c.get("date"):
         bits.append(c["date"])
     return ", ".join(bits)
+
+
+# Said once under the entries of any import that adds outcomes.
+OUTCOMES_NOTE = (
+    "  Imported outcomes are claims here: who the file says recorded or saw "
+    "each one is shown as the file's statement, and it counts as observed "
+    "only once QA, you or a later task observes it here (pm kb confirm).")
 
 
 def report(planned, project, path, dry_run):
@@ -653,6 +668,8 @@ def report(planned, project, path, dry_run):
             lines.append("    outcome for attempt %d [%s]: %s (imported; %s)"
                          % (o["seq"], o["key"], o["status"],
                             _claim_text(o["claim"], checked=True)))
+    if planned["counts"]["outcomes"]:
+        lines.append(OUTCOMES_NOTE)
     if planned["notes"]:
         lines.append("Notes:")
         lines.extend("  - " + n for n in planned["notes"])
@@ -712,8 +729,11 @@ def export(conn, project, slugs=None):
     """The live entries (or ``slugs``) as an import file (``pm kb export
     --format import``): every attempt with all its outcomes, oldest first,
     each with its author, task, run, model, commit, date and ``basis``
-    (claimed or observed, as read here), so importing it elsewhere keeps
-    who saw what (:func:`plan` says where it can't)."""
+    (claimed or observed, as read here: an outcome imported here is a
+    claim). Importing it elsewhere keeps who recorded what as the file's
+    statement and makes every outcome a claim there (:func:`plan` notes
+    each observation that comes in as a claim): a round trip never turns
+    a claim into an observation."""
     if not slugs:
         slugs = [e["slug"] for e in kb.list_entries(conn, project)]
     entries = []
