@@ -58,6 +58,14 @@ DECISION_RE = re.compile(r"(?i)^[ \t>*_-]*(decision|recommendation)[*_]*"
 _DECISION_HEAD_RE = re.compile(r"(?i)^#{1,6}[ \t]+(decision)"
                                r"[ \t#]*$")
 SOURCE_PREFIX = "Source: "
+# A page saved while its spike is in review (not merged yet) says so at the
+# start of its summary and of its body, so a worker reading it in a brief
+# knows the decision may still change; the merge's save drops it. A dropped
+# spike's page keeps its text with the second mark (kb-starts-from-empty).
+REVIEW_MARK = "In review, not merged yet"
+DROPPED_MARK = "From a spike that was not merged"
+_MARK_RE = re.compile(r"\A> \*\*(%s|%s)\.\*\*[^\n]*\n\n" % (
+    re.escape(REVIEW_MARK), re.escape(DROPPED_MARK)))
 
 
 # ---------------------------------------------------------------- the task
@@ -338,9 +346,37 @@ def page_body(text, path, sha, task_slug):
                               source_line(path, sha, task_slug))
 
 
+def mark_of(entry):
+    """:data:`REVIEW_MARK` or :data:`DROPPED_MARK` when the page ``entry``
+    carries one, else None."""
+    m = _MARK_RE.match((entry or {}).get("body") or "")
+    return m.group(1) if m else None
+
+
+def bare_summary(summary):
+    """A page's summary without the mark :func:`save` puts before it."""
+    s = summary or ""
+    for mark in (REVIEW_MARK, DROPPED_MARK):
+        if s.startswith(mark + " (") and "): " in s:
+            return s.split("): ", 1)[1]
+    return s
+
+
+def _marked(mark, why, summary, text):
+    """``(summary, body)`` with ``mark`` and its ``why`` in front."""
+    note = "%s (%s)" % (mark, why)
+    summary = (note + ": " + bare_summary(summary))
+    if len(summary) > kb.MAX_SUMMARY:
+        summary = summary[:kb.MAX_SUMMARY - 1].rstrip() + "…"
+    return summary, "> **%s.** %s.\n\n%s" % (
+        mark, why[0].upper() + why[1:], _MARK_RE.sub("", text, count=1))
+
+
 def write_up(body):
     """A page body without the closing ``Source:`` line :func:`page_body`
-    adds (what is compared to tell whether the write-up changed)."""
+    adds, nor the mark of a spike in review (what is compared to tell
+    whether the write-up changed)."""
+    body = _MARK_RE.sub("", body or "", count=1)
     head, sep, tail = (body or "").rpartition("\n\n---\n" + SOURCE_PREFIX)
     if sep and "\n" not in tail.strip():
         return head.strip()
@@ -353,9 +389,14 @@ def hand_command(task_slug, path=None, project=None):
             + ' --decision "<the decision in one paragraph>"')
 
 
+def _author(writer):
+    return ("you" if writer == text_mask.USER else
+            "worker" if os.environ.get("PM_WORKER_TASK") else "pm")
+
+
 def save(conn, project, task, text, path, sha, decision_text=None,
          entry=None, writer=None, author=None, run=None, dry_run=False,
-         force=False, replace=False):
+         force=False, replace=False, review=None):
     """Create or update the spike's page from write-up ``text`` (read from
     ``path`` at commit ``sha``). Returns ``{task, entry, action, path,
     commit, title, summary, chars, changed, warn, text}``: ``action`` is
@@ -365,12 +406,16 @@ def save(conn, project, task, text, path, sha, decision_text=None,
     task's page (:func:`conflict`; ``reason`` and ``suggest``, the command
     that saves it as a new page). ``replace`` overwrites such a page
     anyway (never an entry that isn't a page); ``replaced`` then says what
-    it held. ``dry_run`` writes nothing and says what it would do."""
+    it held. ``dry_run`` writes nothing and says what it would do.
+    ``review`` (``{source}``: where the text was read, e.g. "branch
+    `pm/x` at abc1234"): the spike is in review, not merged, so the page
+    is marked :data:`REVIEW_MARK` with who saved it and when
+    (``in_review`` in the result); a later save without it (the merge)
+    drops the mark."""
     slug = task["slug"]
     writer = text_mask.check_writer(writer or text_mask.cli_writer())
     if author is None:
-        author = ("you" if writer == text_mask.USER else
-                  "worker" if os.environ.get("PM_WORKER_TASK") else "pm")
+        author = _author(writer)
     text = text_mask.mask_text(text or "")
     summary = text_mask.mask_text(decision_text) if decision_text else \
         decision(text)
@@ -409,14 +454,24 @@ def save(conn, project, task, text, path, sha, decision_text=None,
         # backfill can be rerun without a warning for it.
         if e is not None and not e["removed"] and not why and \
                 e["summary"]:
-            summary = e["summary"]
+            summary = bare_summary(e["summary"])
     if not summary:
         return skip("%s has no 'Decision:' line (the answer in one "
                     "paragraph). Add one to the doc, or add the page by "
                     "hand: %s" % (path, hand_command(slug, path)))
     summary = " ".join(summary.split())[:kb.MAX_SUMMARY]
-    out["summary"] = summary
     body = page_body(text, path, sha, slug)
+    new_mark = None
+    if review:
+        new_mark = REVIEW_MARK
+        summary, body = _marked(REVIEW_MARK, "saved %s by %s from %s, "
+                                "before the merge; the decision may still "
+                                "change, and the merge replaces this page"
+                                % (db.now()[:16].replace("T", " "), author,
+                                   review.get("source") or path),
+                                summary, body)
+    out["summary"] = summary
+    out["in_review"] = bool(review)
     out["chars"] = len(body)
     if len(body) > kb.MAX_PAGE_BODY:
         return skip("%s is %d characters and a page holds at most %d. "
@@ -448,9 +503,14 @@ def save(conn, project, task, text, path, sha, decision_text=None,
     else:
         # The write-up itself decides: the same text read at another
         # commit (only the Source line differs) is no change.
-        changed = [k for k, v in (("title", title), ("summary", summary))
-                   if e[k] != v]
-        if write_up(e["body"]) != write_up(body):
+        # The mark's own date is no change either: only whether there is
+        # one (in review, merged).
+        same_mark = mark_of(e) == new_mark
+        changed = ["title"] if e["title"] != title else []
+        if bare_summary(e["summary"]) != bare_summary(summary) or \
+                not same_mark:
+            changed.append("summary")
+        if write_up(e["body"]) != write_up(body) or not same_mark:
             changed.append("body")
         if TAG not in e["tags"]:
             changed.append("tags")
@@ -485,12 +545,17 @@ def save(conn, project, task, text, path, sha, decision_text=None,
     prov = kb.provenance(conn, project, writer=writer, author=author,
                          task=slug, run=run, commit=sha)
     mark = {OWNER_KEY: slug}
+    if review:
+        mark["in_review"] = True
+    marked = (" (marked \"%s\": the spike is not merged)" % REVIEW_MARK
+              if review else "")
     if e is None:
         kb.add_entry(conn, project, eslug, title, kind="page",
                      summary=summary, body=body, tags=[TAG], tasks=[slug],
                      writer=writer, prov=prov, event=mark)
         out["text"] = ("knowledge base: saved spike %s's write-up (%s) as "
-                       "page %s: pm kb show %s" % (slug, where, eslug, eslug))
+                       "page %s%s: pm kb show %s" % (slug, where, eslug,
+                                                     marked, eslug))
     else:
         kb.edit_entry(conn, project, eslug,
                       title=title if "title" in changed else None,
@@ -508,8 +573,11 @@ def save(conn, project, task, text, path, sha, decision_text=None,
         else:
             out["text"] = ("knowledge base: updated page %s from spike %s's "
                            "write-up (%s; changed %s; the old text is in `pm "
-                           "kb show %s --history`)" % (
-                               eslug, slug, where, ", ".join(changed), eslug))
+                           "kb show %s --history`)%s" % (
+                               eslug, slug, where, ", ".join(changed), eslug,
+                               marked or (" (no longer marked \"%s\")"
+                                          % REVIEW_MARK
+                                          if mark_of(e) else "")))
     return out
 
 
@@ -549,31 +617,60 @@ def missing(task, path, tried, dry_run=False):
                     "by hand: %s" % (slug, why, hand_command(slug, path))}
 
 
-def sync(conn, project, task, root, revs, dry_run=False, writer=None):
+def sync(conn, project, task, root, revs, dry_run=False, writer=None,
+         review=False):
     """Find the deliverable in ``revs`` and :func:`save` it, or say
-    plainly that there is none (:func:`missing`)."""
+    plainly that there is none (:func:`missing`). ``review``: the spike is
+    in review and ``revs`` is its branch (the page is marked)."""
     text, path, sha, tried = locate(root, task, revs)
     if text is None:
         return missing(task, path, tried, dry_run)
     return save(conn, project, task, text, path, sha, dry_run=dry_run,
-                writer=writer)
+                writer=writer, review=_review_info(revs, sha)
+                if review else None)
+
+
+def waits_in_review(conn, project):
+    """Does a spike moved to review wait there (``auto_merge`` off)? Then
+    the move saves its page from its branch: nothing else would until the
+    user merges it. With ``auto_merge`` on the merge follows and saves it
+    (``pm kb spike SLUG`` saves it in review either way)."""
+    p = db.get_project(conn, project) or {}
+    return not p.get("auto_merge", True)
+
+
+def branch_of(task):
+    return task.get("branch") or "pm/" + task["slug"]
+
+
+def _review_info(revs, sha):
+    return {"source": "branch `%s`%s" % (
+        revs[0], " at %s" % sha[:7] if sha else "")}
 
 
 def after_finish(ctx, task, revs, data, lines):
-    """For ``pm merge`` and ``pm task move ... done``: save a finished
-    spike's page. Sets ``data["kb_spike"]`` (only for a spike, while the
-    knowledge base is on) and appends a line (``warning:`` when there is
-    no page). Never raises: a merge or a move must not fail for this."""
+    """For ``pm merge``, ``pm task move ... done`` and ``pm task move ...
+    review``: save a finished spike's page, or a spike's in review from
+    its branch, marked :data:`REVIEW_MARK` (``revs`` is then ignored).
+    Sets ``data["kb_spike"]`` (only for a spike, while the knowledge base
+    is on) and appends a line (``warning:`` when there is no page). Never
+    raises: a merge or a move must not fail for this."""
     try:
         t = db.get_task(ctx.conn, ctx.project, task["slug"]) or task
-        if not is_spike(t) or t.get("status") != "done" or \
+        status = t.get("status")
+        if not is_spike(t) or status not in ("done", "review") or \
                 not kb.enabled(ctx.conn, ctx.project):
+            return None
+        if status == "review" and not waits_in_review(ctx.conn, ctx.project):
             return None
         try:
             root = ctx.repo_root()
         except Exception:  # noqa: BLE001 - no repo: say so below
             root = None
-        res = sync(ctx.conn, ctx.project, t, root, revs)
+        if status == "review":
+            revs = [branch_of(t)]
+        res = sync(ctx.conn, ctx.project, t, root, revs,
+                   review=status == "review")
     except Exception as e:  # noqa: BLE001 - reported, never fatal
         res = {"task": task["slug"], "action": "error", "warn": True,
                "text": "knowledge base: couldn't save spike %s's page: %s. "
@@ -582,6 +679,36 @@ def after_finish(ctx, task, revs, data, lines):
     data["kb_spike"] = res
     lines.append(("warning: " if res.get("warn") else "") + res["text"])
     return res
+
+
+def after_drop(conn, project, task, writer=None):
+    """For ``pm task drop``, before the task is deleted: a spike's page
+    saved while it was in review is kept (never deleted with the task),
+    its mark changed to :data:`DROPPED_MARK` so no reader takes its
+    decision for the project's. Returns ``{entry, text}`` or None (not a
+    spike, no marked page, the knowledge base off). Never raises."""
+    try:
+        if not is_spike(task) or not kb.enabled(conn, project):
+            return None
+        eslug, e = find_page(conn, project, task["slug"])
+        if e is None or e["removed"] or mark_of(e) != REVIEW_MARK:
+            return None
+        writer = text_mask.check_writer(writer or text_mask.cli_writer())
+        summary, body = _marked(
+            DROPPED_MARK, "task %s was dropped on %s, before it was merged; "
+            "its decision was never adopted" % (task["slug"], db.now()[:10]),
+            e["summary"], e["body"])
+        prov = kb.provenance(conn, project, writer=writer,
+                             author=_author(writer), task=task["slug"])
+        kb.edit_entry(conn, project, eslug, summary=summary, body=body,
+                      writer=writer, prov=prov,
+                      event={OWNER_KEY: task["slug"]})
+        return {"entry": eslug, "text": "knowledge base: kept page %s of "
+                "the dropped spike %s, marked \"%s\" (`pm kb remove %s` "
+                "is the user's)" % (eslug, task["slug"], DROPPED_MARK, eslug)}
+    except Exception as e:  # noqa: BLE001 - never stops a drop
+        return {"entry": None, "text": "warning: knowledge base: couldn't "
+                "mark spike %s's page as not merged: %s" % (task["slug"], e)}
 
 
 class _BoardCtx:
@@ -598,13 +725,16 @@ class _BoardCtx:
 
 
 def after_board_move(conn, project, task, was, repo_hint=None):
-    """For a board move (the task route, a drag to Done): when ``task``
-    (the moved task) is a spike that just became done (``was`` its status
-    before), save its page as ``pm task move SLUG done`` does and return
+    """For a board move (the task route, a drag to Done or Review): when
+    ``task`` (the moved task) is a spike that just became done or review
+    (``was`` its status before; not from done; review only while
+    ``auto_merge`` is off, :func:`waits_in_review`), save its page as ``pm
+    task move SLUG done|review`` does and return
     the result (what ``kb_spike`` holds in the answer), else None. Never
     raises: the move has already succeeded."""
-    if was == "done" or (task or {}).get("status") != "done" or \
-            not is_spike(task):
+    status = (task or {}).get("status")
+    if was == "done" or was == status or status not in ("done", "review") \
+            or not is_spike(task):
         return None
     try:
         from pmtool import gitlinks
@@ -665,10 +795,14 @@ def cmd_spike(ctx, args):
                 "first (`pm task update %s --add-label %s`), or add a page "
                 "with `pm kb add SLUG TITLE --kind page`"
                 % (t["slug"], LABEL, t["slug"], LABEL))
-        if t["status"] != "done":
+        if t["status"] not in ("done", "review"):
             raise ValueError(
-                "spike %s isn't finished (status %s): its page is saved when "
-                "it is merged or moved to done" % (t["slug"], t["status"]))
+                "spike %s isn't finished (status %s): its page can be saved "
+                "once it is in review (marked \"%s\") and is saved when it "
+                "is merged or moved to done. When its write-up is committed "
+                "on %s, move it to review (`pm task move %s review`), then "
+                "run this again" % (t["slug"], t["status"], REVIEW_MARK,
+                                    branch_of(t), t["slug"]))
         tasks = [t]
     try:
         root = ctx.repo_root()
@@ -678,8 +812,29 @@ def cmd_spike(ctx, args):
         if args.decision else None
     results = []
     for t in tasks:
+        review = None
         if args.from_file:
             text, path, sha = read_file(args.from_file)
+            if t["status"] == "review":
+                review = {"source": "`%s`%s, given by hand" % (
+                    path, " at %s" % sha[:7] if sha else "")}
+        elif t["status"] == "review":
+            # Not merged: its write-up is on its branch, not on the base
+            # (read at the branch head, never from a checkout).
+            revs = [branch_of(t)]
+            text, path, sha, tried = locate(root, t, revs) if root else \
+                (None, deliverable(t.get("detail")), None, [])
+            if text is None:
+                raise ValueError(
+                    "spike %s is in review, but %s: commit it on %s, or pass "
+                    "the file: `%s`" % (
+                        t["slug"], "its detail names no deliverable (a "
+                        "'Deliverable: path/to/doc.md' line)" if path is None
+                        else "its deliverable %s isn't on %s" % (
+                            path, revs[0]) if root else
+                        "there is no repository to read %s from" % revs[0],
+                        revs[0], hand_command(t["slug"], path)))
+            review = _review_info(revs, sha)
         else:
             revs = move_revs(ctx, t) if root else []
             text, path, sha, tried = locate(root, t, revs)
@@ -707,7 +862,7 @@ def cmd_spike(ctx, args):
                             decision_text=decision_text, entry=args.entry,
                             writer=kb_cli._writer(args), author=args.author,
                             dry_run=args.dry_run, force=args.force,
-                            replace=args.replace))
+                            replace=args.replace, review=review))
         r = results[-1]
         if r["action"] == "refused" and not args.all:
             # By hand, a refusal is an error (pm merge only warns).
@@ -730,15 +885,15 @@ def register(sub):
     """``pm kb spike`` (called by :func:`pmtool.kb_cli.register`)."""
     from pmtool import cli
     s = cli.add_command(sub, "spike", cmd_spike,
-                        "save a finished spike's write-up as its knowledge "
-                        "base page (pm merge does it; this is by hand and "
-                        "the backfill)")
+                        "save a spike's write-up as its knowledge base page "
+                        "(pm merge does it; in review the page is marked "
+                        "not merged yet; this is by hand and the backfill)")
     s.add_argument("slug", nargs="?", metavar="SLUG",
                    help="the spike task")
     s.add_argument("--from", dest="from_file", metavar="FILE",
                    help="the write-up to save (default: the task's "
                         "'Deliverable:' file on the base branch, then on "
-                        "its branch)")
+                        "its branch; for a spike in review, on its branch)")
     s.add_argument("--decision", metavar="TEXT",
                    help="the decision in one paragraph, when the doc has no "
                         "'Decision:' line (@PATH reads a file)")

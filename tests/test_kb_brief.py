@@ -152,14 +152,16 @@ class TestSelection(BriefCase):
         self.assertEqual(self.events("kb_brief"), [])
 
     def test_empty_and_off(self):
+        # Empty: no entries, but how to record (kb-starts-from-empty).
         b = self.brief()
-        self.assertEqual((b["mode"], b["text"], b["entries"]),
-                         ("empty", "", []))
+        self.assertEqual((b["mode"], b["entries"]), ("empty", []))
+        self.assertIn(kb_brief.EMPTY_LINE, b["text"])
+        self.assertIn("pm kb attempt ENTRY", b["text"])
         self.assertIn("no knowledge base entries yet",
                       self.pm("kb", "brief"))
         self.assertEqual(self.events("kb_brief"), [])
         self.assertEqual(kb_brief.for_prompt(self.conn, "demo", "worker",
-                                             task="merge-retry"), "")
+                                             task="merge-retry"), b["text"])
         self.seed()
         self.assertTrue(kb_brief.for_prompt(self.conn, "demo", "worker",
                                             task="merge-retry"))
@@ -347,9 +349,13 @@ class TestStatusAndReminders(BriefCase):
         self.assertIn("--task merge-retry --run 1", rem["text"])
         self.assertEqual(runs.list_runs(self.conn, "demo",
                                         "merge-retry")[0]["outcome"], "ok")
+        # A run that recorded nothing gets the question instead
+        # (kb-starts-from-empty; tests/test_kb_starts_from_empty.py).
         runs.start_run(self.conn, "demo", "flaky", model="opus")
-        self.assertIsNone(self.pj("run", "finish", "flaky", "--outcome",
-                                  "failed")["kb_reminder"])
+        rem = self.pj("run", "finish", "flaky", "--outcome",
+                      "failed")["kb_reminder"]
+        self.assertEqual((rem["pending"], rem["nothing_recorded"]),
+                         ([], True))
 
     def test_merge_reminds_and_merges(self):
         repo = self.make_repo("demo")
@@ -447,9 +453,10 @@ class TestWorkerLaunch(WorkerCase):
         self.assertEqual(len(self.events("kb_brief")), 1)
 
     def test_nothing_when_off_or_empty(self):
+        # Empty: only how to record (kb-starts-from-empty); off: nothing.
         d = self.launch()
-        self.assertNotIn("Knowledge base", self.brief_text(d))
-        self.assertEqual(d["kb_chars"], 0)
+        self.assertIn(kb_brief.EMPTY_LINE, self.brief_text(d))
+        self.assertIn("--task t1 --run 1 --author worker", self.brief_text(d))
         self.wait_ended()
         self.pm("run", "finish", "t1", "--outcome", "ok")
         conn = db.connect()
@@ -488,8 +495,10 @@ class TestSquadLead(SquadRuntimeCase):
                           if e["kind"] == "kb_brief"], [])
 
     def test_no_brief_when_empty_or_off(self):
+        # Empty: how to record only (kb-starts-from-empty); off: nothing.
         d = self.pj("squad", "launch", "api", "--dry-run")
-        self.assertNotIn("Knowledge base", self.rules(d))
+        self.assertIn(kb_brief.EMPTY_LINE, self.rules(d))
+        self.assertIn("did it find a cause that will come back", self.rules(d))
         conn = db.connect()
         self.addCleanup(conn.close)
         add_entry(conn, "auth-flaky")
@@ -524,13 +533,20 @@ class TestQABrief(QATestCase):
         self.assertEqual(detail.count(kb_brief.HEADING), 1)
 
     def test_no_section_when_empty(self):
+        # Empty: the section says so and how to record
+        # (kb-starts-from-empty); no entries, no fence.
         self.ok("-p", "demo", "project", "set", "--qa")
         self.sprint_with_work()
         d = self.pm_j("sprint", "close")
         detail = self.pm_j("task", "show", d["qa"]["task"])["detail"]
-        self.assertNotIn("Knowledge base", detail)
-        self.assertEqual(qa.kb_section(db.connect(), "demo", {}, [], "x"),
-                         "x")
+        self.assertIn(kb_brief.EMPTY_LINE, detail)
+        self.assertNotIn("```text", detail)
+        conn = db.connect()
+        self.addCleanup(conn.close)
+        self.assertIn(kb_brief.EMPTY_LINE,
+                      qa.kb_section(conn, "demo", {}, [], "x"))
+        state_mod.disable(conn, "kb", "demo")
+        self.assertEqual(qa.kb_section(conn, "demo", {}, [], "x"), "x")
 
 
 class TestAssistant(AssistantCase):

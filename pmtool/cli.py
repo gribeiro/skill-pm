@@ -674,9 +674,11 @@ def cmd_task_move(ctx, args):
     _note(ctx, t, note)
     text_mask.cli_warn(writer, note)
     lines = ["moved " + fmt_task(t, status=True)]
-    if args.status == "done" and was != "done":
+    if args.status in ("done", "review") and was not in ("done",
+                                                         args.status):
         # A spike moved to done saves its write-up as its knowledge base
-        # page (pmtool.kb_spike; adds t["kb_spike"] for spikes only).
+        # page; moved to review, from its branch, marked not merged yet
+        # (pmtool.kb_spike; adds t["kb_spike"] for spikes only).
         from pmtool import kb_spike
         if kb_spike.is_spike(t):
             t = dict(t)
@@ -750,9 +752,17 @@ def cmd_task_drop(ctx, args):
     t = _get_task(ctx, args.slug)
     if not args.yes:
         raise PMError("refusing to drop task %r without --yes" % t["slug"])
+    # A spike's page saved in review stays, marked as never merged
+    # (pmtool.kb_spike.after_drop); before the delete, while the task is.
+    from pmtool import kb_spike
+    page = kb_spike.after_drop(ctx.conn, ctx.project, t)
     db.delete_task(ctx.conn, ctx.project, t["slug"])
-    return ({"dropped": True, "task": t},
-            "dropped %s (branch is left alone)" % t["slug"])
+    out = {"dropped": True, "task": t}
+    text = "dropped %s (branch is left alone)" % t["slug"]
+    if page:
+        out["kb_spike"] = page
+        text += "\n" + page["text"]
+    return out, text
 
 
 def register_task(sub):
@@ -1908,11 +1918,17 @@ def _close_run_after_merge(ctx, t, data, lines):
                      % (closed["run"], t["slug"]))
     data["run_closed"] = closed
     # A reminder, never a refusal: attempts this task's runs recorded in
-    # the knowledge base with no outcome yet (pmtool.kb_brief.reminder).
+    # the knowledge base with no outcome yet (pmtool.kb_brief.reminder),
+    # or the question when the task recorded nothing, unless `pm run
+    # finish` already asked it for the run this merge lands.
     from pmtool import kb_brief
-    data["kb_reminder"] = kb_brief.reminder(ctx.conn, ctx.project, t["slug"])
+    data["kb_reminder"] = kb_brief.reminder(
+        ctx.conn, ctx.project, t["slug"],
+        ask=closed is not None or not runs.list_runs(ctx.conn, ctx.project,
+                                                     t["slug"]))
     if data["kb_reminder"]:
-        lines.append("warning: " + data["kb_reminder"]["text"])
+        lines.append(("" if data["kb_reminder"].get("nothing_recorded")
+                      else "warning: ") + data["kb_reminder"]["text"])
     # A finished spike's write-up becomes its knowledge base page, read
     # from the merged tree (pmtool.kb_spike; never refuses the merge).
     from pmtool import kb_spike

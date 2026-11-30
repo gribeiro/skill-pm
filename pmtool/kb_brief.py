@@ -5,7 +5,8 @@ QA task, the request assistant). Design: ``docs/kb/design.md`` section 7.
 **Selection.** While the whole knowledge base fits in
 :data:`SMALL_BASE_CHARS` (and the caller's limit) the brief gives every
 live entry, as the paper did with its ~10 entries. Past that it selects,
-in this order: entries linked to the task (``linked``), entries with a tag
+in this order: entries linked to the task (``linked``), the spike pages
+of the tasks it depends on (``dep``), entries with a tag
 equal to one of the task's labels (``tag``), entries whose words overlap
 the task's title and detail (``text``, score at least
 :data:`TEXT_MIN_SCORE`), then project-wide pages (``page``: kind page
@@ -65,7 +66,9 @@ KIND_TAGS = ("spike",)
 TEXT_MIN_SCORE = 8
 MAX_TERMS = 40
 HEADING = "## Knowledge base (pm kb brief)"
-REASONS = {"linked": "linked to this task", "tag": "tag matches a label",
+REASONS = {"linked": "linked to this task",
+           "dep": "a spike this task depends on",
+           "tag": "tag matches a label",
            "text": "matches the task's words", "page": "project-wide page",
            "all": "the whole knowledge base fits"}
 _STOP = frozenset("""
@@ -90,16 +93,19 @@ def task_context(conn, project, slug):
     if t is None:
         raise KeyError("no task %r in project %r" % (slug, project))
     return context(tasks=[slug], labels=t.get("labels") or [],
-                   title=t.get("title") or "", text=t.get("detail") or "")
+                   title=t.get("title") or "", text=t.get("detail") or "",
+                   deps=t.get("depends_on") or [])
 
 
-def context(tasks=(), labels=(), title="", text=""):
+def context(tasks=(), labels=(), title="", text="", deps=()):
     """A brief's context from parts (a squad's tasks and goal, a QA run's
-    delivered tasks, a request's text)."""
+    delivered tasks, a request's text). ``deps``: the tasks it depends on,
+    whose spike pages it gets (``dep``)."""
     return {"tasks": sorted({db._clean_slug(t) for t in tasks or ()}),
             "labels": sorted({str(x).strip().lower() for x in labels or ()
                               if str(x).strip()}),
-            "title": title or "", "text": text or ""}
+            "title": title or "", "text": text or "",
+            "deps": sorted({db._clean_slug(t) for t in deps or ()})}
 
 
 def _stem(w):
@@ -188,13 +194,26 @@ def rank(conn, project, ctx):
         linked = {r[0] for r in conn.execute(
             "SELECT entry_id FROM kb_links WHERE task IN (%s)" % qs,
             ctx["tasks"])}
+    # The spike pages of the tasks this one depends on: their decision is
+    # what it builds on, merged or still in review (kb-starts-from-empty).
+    dep_linked = set()
+    deps = [d for d in ctx.get("deps") or () if d not in ctx["tasks"]]
+    if deps:
+        qs = ",".join("?" * len(deps))
+        dep_linked = {r[0] for r in conn.execute(
+            "SELECT entry_id FROM kb_links WHERE task IN (%s)" % qs, deps)}
     labels = set(ctx["labels"]) - set(KIND_TAGS)
     terms = _terms(ctx)
-    tiers = {"linked": [], "tag": [], "text": [], "page": [], None: []}
+    tiers = {"linked": [], "dep": [], "tag": [], "text": [], "page": [],
+             None: []}
     for r in rows:
         tags = set(json.loads(r["tags"]))
         if r["id"] in linked:
             tiers["linked"].append((r, "linked", 0))
+            continue
+        if r["id"] in dep_linked and r["kind"] == "page" and \
+                set(KIND_TAGS) & tags:
+            tiers["dep"].append((r, "dep", 0))
             continue
         common = len(tags & labels)
         if common:
@@ -213,7 +232,7 @@ def rank(conn, project, ctx):
     out = []
     # Rows come most recently updated first; sort is stable, so ties keep
     # that order.
-    for name in ("linked", "tag", "text", "page", None):
+    for name in ("linked", "dep", "tag", "text", "page", None):
         group = tiers[name]
         if name in ("tag", "text"):
             group.sort(key=lambda x: x[2], reverse=True)
@@ -238,15 +257,23 @@ def _flags(task, run, author):
     return " " + " ".join(bits)
 
 
-def instructions(role, task=None, run=None, project=None):
-    """The "how to use it" lines for ``role`` (who the brief is for)."""
+# What is worth recording, said once per role (an empty knowledge base too:
+# without it nobody writes the first entry; request 28, kb-starts-from-empty).
+WORTH = ("Worth an entry: a cause that will come back (the next worker "
+         "would hit it too), not a one-off.")
+
+
+def instructions(role, task=None, run=None, project=None, empty=False):
+    """The "how to use it" lines for ``role`` (who the brief is for).
+    ``empty``: the knowledge base has no entries yet (or none matched and
+    none is in the brief), so the lines about reading entries are left
+    out and only how to record stays: a few lines, not noise."""
     p = "pm -p %s" % project if project else "pm"
     t = task or "SLUG"
+    link = " --link %s" % task if task else ""
     if role == "worker":
         f = _flags(task, run, "worker")
-        return [
-            "How to use it (you are changing the project; the PM reviews "
-            "your work):",
+        read = [] if empty else [
             "- Weigh each attempt by where it comes from (task, run, model, "
             "date) and who saw its outcome: \"claimed\" is the change's "
             "author or merger, from its own tests, so a claimed \"worked\" "
@@ -255,33 +282,45 @@ def instructions(role, task=None, run=None, project=None):
             "- Start from an entry whose diagnosis explains your problem. "
             "Don't repeat an attempt that failed unless you have new "
             "evidence, and say what it is.",
-            "- Before you change anything for a problem listed here, or one "
+        ]
+        return [
+            "How to use it (you are changing the project; the PM reviews "
+            "your work):",
+        ] + read + [
+            "- " + WORTH + " Add it when you find it: `%s kb add SLUG "
+            "\"<title>\" --summary \"<the diagnosis>\"%s%s`." % (p, link, f),
+            "- Before you change anything for a problem %s, or one "
             "that keeps coming back, record the attempt with a prediction "
             "someone can check, written before you check it: `%s kb attempt "
             "ENTRY --change \"<what you change>\" --rationale \"<why>\" "
             "--predicted \"<a test and its expected result, e.g. "
             "test_merge_lock passes 20 of 20; or a behaviour you can "
-            "measure>\"%s`. If no entry fits, add one first: `%s kb add "
-            "SLUG \"<title>\" --summary \"<the diagnosis>\"%s%s`."
-            % (p, f, p, " --link %s" % task if task else "", f),
+            "measure>\"%s`. If no entry fits, add one first (above)."
+            % ("you found" if empty else "listed here", p, f),
             "- After checking, record what you observed, also when it "
             "failed: `%s kb outcome ENTRY N worked|failed|mixed|unknown "
             "--observed \"<the command you ran and its result>\"%s`. It "
-            "is a claim until someone else observes it. When your work shows "
-            "an earlier claim held or not: `%s kb confirm ENTRY N --observed "
-            "\"...\"` (`--status failed` if not)." % (p, f, p),
+            "is a claim until someone else observes it.%s" % (
+                p, f, "" if empty else
+                " When your work shows an earlier claim held or not: `%s kb "
+                "confirm ENTRY N --observed \"...\"` (`--status failed` if "
+                "not)." % p),
             "- Name the entry and attempt number in your final report.",
         ]
     if role in ("lead", "pm"):
         f = _flags(task, run, role)
-        return [
-            "How to use it (you plan, review and decide rework; workers "
-            "make the changes):",
+        read = [] if empty else [
             "- Weigh each attempt by its task, run, model and date, and "
             "whether its outcome is claimed (its author or merger) or "
             "observed (someone else).",
+        ]
+        return [
+            "How to use it (you plan, review and decide rework; workers "
+            "make the changes):",
+        ] + read + [
             "- Put `%s kb brief --task %s` in each worker's prompt: it "
-            "carries these entries and the worker's instructions." % (p, t),
+            "carries %sthe worker's instructions." % (
+                p, t, "" if empty else "these entries and "),
             "- After `pm review` (and `pm merge`), record or confirm the "
             "outcome of each attempt the run recorded (`%s kb list --task "
             "%s`; `pm merge --json` lists them as `kb_reminder`): `%s kb "
@@ -292,6 +331,14 @@ def instructions(role, task=None, run=None, project=None):
             "run reports on it, `%s kb confirm ENTRY N --observed \"...\" "
             "--observed-by TASK --author %s` (`--status failed` if it "
             "didn't hold; `kb list --claimed`)." % (p, t, p, f, p, role),
+            "- Ask of every run, also one that recorded nothing: did it find "
+            "a cause that will come back (%s)? If so: `%s kb add SLUG "
+            "\"<title>\" --summary \"<the diagnosis>\" --link %s%s`. A task "
+            "that ends in findings and no branch (an investigation, a "
+            "read-only audit) records them the same way, or as a page: "
+            "`%s kb add SLUG \"<title>\" --kind page --summary \"<the "
+            "finding>\" --body @FILE --link %s%s`."
+            % ("not a one-off", p, t, f, p, t, f),
             "- When you send work back, record why: the attempt's outcome "
             "`failed` with the review finding, or a new attempt on the "
             "entry for the cause (`%s kb attempt ENTRY --change \"<what the "
@@ -300,16 +347,22 @@ def instructions(role, task=None, run=None, project=None):
             % (p, f),
         ]
     if role == "qa":
+        f = _flags(task, None, "qa")
         return [
             "How to use it (you test what the sprint delivered):",
+        ] + ([] if empty else [
             "- A delivered task whose change touches a problem listed here "
             "is worth testing harder; say so in the report.",
+        ]) + [
             "- A claimed outcome (by the change's author or at merge, from "
             "its own tests) waits for you: test it (`%s kb list --claimed`) "
             "and record what you saw, `%s kb confirm ENTRY N --observed "
             "\"<test and result>\" --author qa` (`--status failed` when it "
             "didn't hold). No outcome yet: `%s kb outcome ENTRY N STATUS "
             "--observed ... --author qa`." % (p, p, p),
+            "- " + WORTH + " A cause you find that will come back: `%s kb "
+            "add SLUG \"<title>\" --summary \"<the diagnosis>\"%s`."
+            % (p, f),
         ]
     return [
         "How to use it (you file tasks; you change no code, so you record "
@@ -376,6 +429,12 @@ def _frame(included, total, mode, task, body, left, how):
     if mode == "all":
         head.append("All %d entr%s (the whole knowledge base fits):" % (
             total, "y" if total == 1 else "ies"))
+    elif not included:
+        # None matched: no empty fence and no "0 of N" list.
+        head += ["None of the %d entr%s matches %s." % (
+            total, "y" if total == 1 else "ies",
+            "task " + task if task else "this work"), "", left, ""]
+        return "\n".join(head + how).rstrip() + "\n"
     else:
         head.append("%d of %d entries, chosen for %s:" % (
             len(included), total, "task " + task if task else "this work"))
@@ -389,6 +448,19 @@ def _frame(included, total, mode, task, body, left, how):
     return "\n".join(out + how).rstrip() + "\n"
 
 
+EMPTY_LINE = ("This project has no knowledge base entries yet (nothing to "
+              "brief): what you record is what the next worker starts with.")
+
+
+def _empty_text(role, task, run, project):
+    """The brief of an empty knowledge base: one line, then how to record
+    (``""`` for the request assistant, which records nothing)."""
+    if role == "assistant":
+        return ""
+    how = instructions(role, task, run, None, empty=True)
+    return "\n".join([HEADING, "", EMPTY_LINE, ""] + how) + "\n"
+
+
 # ---------------------------------------------------------------- build
 
 def build(conn, project, task=None, run=None, role="worker", max_chars=None,
@@ -396,11 +468,14 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
     """The brief for ``task`` (or an explicit ``ctx``). Returns ``{project,
     task, run, role, mode, total, max_chars, chars, entries, left_out,
     unmatched, text}``: ``mode`` is ``all`` (everything fit), ``selected``
-    or ``empty`` (no live entries: ``text`` is ``""``); ``entries`` are
+    or ``empty`` (no live entries: ``text`` is one line saying so and how
+    to record, for every role but the assistant, whose ``text`` is ``""``;
+    kb-starts-from-empty); ``entries`` are
     ``{slug, kind, title, reason, chars}`` in the brief's order;
     ``left_out`` the matching entries that didn't fit (``{slug, title,
     reason, chars}``); ``unmatched`` how many entries didn't match. With
-    ``log``, records a quiet ``kb_brief`` event (not for an empty base)."""
+    ``log``, records a quiet ``kb_brief`` event (not for an empty base,
+    which gives no entry)."""
     if role not in ROLES:
         raise ValueError("role must be one of: %s" % ", ".join(ROLES))
     if max_chars is None:
@@ -416,6 +491,14 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
            "entries": [], "left_out": [], "unmatched": 0, "text": ""}
     ranked = rank(conn, project, ctx)
     if not ranked:
+        # No entries yet: still say how to record, or nobody writes the
+        # first one (kb-starts-from-empty). Not logged: it gives no entry.
+        text = _empty_text(role, task, run, project)
+        if len(text) > max_chars:
+            raise ValueError("--max-chars %d is too small for this brief: "
+                             "its instructions alone take %d characters"
+                             % (max_chars, len(text)))
+        out.update(text=text, chars=len(text))
         return out
     out["total"] = len(ranked)
     how = instructions(role, task, run, project if role == "assistant"
@@ -437,6 +520,11 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
             return out
     matching = [(r, reason) for r, reason, _ in ranked if reason]
     unmatched = len(ranked) - len(matching)
+    if not matching:
+        # Entries, none for this task: the brief lists none, so only how
+        # to record stays (kb-starts-from-empty).
+        how = instructions(role, task, run, project if role == "assistant"
+                           else None, empty=True)
     # Room for the entries: the frame with every matching entry listed and
     # the longest left-out line it could need, measured, not guessed.
     convs = _convention_order(matching, role)
@@ -529,7 +617,8 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
 def for_prompt(conn, project, role, task=None, run=None, ctx=None,
                max_chars=None, no_plugins=False, log=True):
     """The brief's text for a prompt pm builds, or ``""`` when the
-    knowledge base is off or empty. Never raises: a broken brief must not
+    knowledge base is off (empty: how to record, :func:`build`; ``""`` for
+    the assistant). Never raises: a broken brief must not
     stop a launch (the problem goes to stderr)."""
     try:
         if not kb.enabled(conn, project, no_plugins=no_plugins):
@@ -650,17 +739,69 @@ def summary_line(s):
     return line + " (pm kb list; pm kb brief --task SLUG)"
 
 
-def reminder(conn, project, slug, run=None):
+def recorded(conn, project, slug, run=None):
+    """Did task ``slug`` (run ``run``, if given) write anything to the
+    knowledge base: an entry added, edited or linked, an attempt or an
+    outcome recorded with it as the task? With ``run``, a write of that run
+    or one with no run made since the run started (a worker that left out
+    ``--run``)."""
+    since = None
+    if run is not None:
+        from pmtool import runs
+        for r in runs.list_runs(conn, project, slug):
+            if r["run"] == run:
+                since = r["started"]
+    for table, join in (("kb_history", "h.entry_id"),
+                        ("kb_attempts", "h.entry_id"),
+                        ("kb_outcomes", None)):
+        if join:
+            sql = ("SELECT 1 FROM %s h JOIN kb_entries e ON e.id = %s WHERE"
+                   " e.project = ? AND h.task = ?" % (table, join))
+        else:
+            sql = ("SELECT 1 FROM kb_outcomes h JOIN kb_attempts a ON a.id ="
+                   " h.attempt_id JOIN kb_entries e ON e.id = a.entry_id"
+                   " WHERE e.project = ? AND h.task = ?")
+        args = [project, slug]
+        if run is not None:
+            sql += " AND (h.run = ? OR (h.run IS NULL AND h.created >= ?))"
+            args += [run, since or ""]
+        if conn.execute(sql + " LIMIT 1", args).fetchone():
+            return True
+    return False
+
+
+def question(slug, run=None):
+    """The one line for a run (or task) that recorded nothing."""
+    return ("knowledge base: %s recorded nothing. Did it find a cause that "
+            "will come back? If so: pm kb add SLUG \"<title>\" --summary "
+            "\"<the diagnosis>\" --link %s --task %s%s --author pm (findings "
+            "with no fix are an entry too; a write-up: --kind page --body "
+            "@FILE)" % ("run #%d of %s" % (run, slug) if run else
+                         "task %s" % slug, slug, slug,
+                         " --run %d" % run if run else ""))
+
+
+def reminder(conn, project, slug, run=None, ask=True):
     """For ``pm merge`` / ``pm run finish``: None, or ``{pending, text}``
     when attempts recorded for the task (that run, if given) have no
-    outcome. A reminder only: it never blocks, and errors are swallowed."""
+    outcome, or, with ``ask``, ``{pending: [], nothing_recorded: True,
+    text, question}`` when it wrote nothing to the knowledge base at all
+    (:func:`recorded`; not for a spike, whose write-up becomes its page).
+    A reminder only: it never blocks, and errors are swallowed."""
     try:
         if not kb.enabled(conn, project):
             return None
         rows = pending(conn, project, task=slug, run=run)
+        if not rows:
+            if not ask or recorded(conn, project, slug, run):
+                return None
+            t = db.get_task(conn, project, slug)
+            if "spike" in ((t or {}).get("labels") or []):
+                return None
+            q = question(slug, run)
+            return {"pending": [], "nothing_recorded": True, "text": q,
+                    "question": q}
     except Exception:  # noqa: BLE001 - a reminder must not break a merge
-        return None
-    if not rows:
         return None
     names = ", ".join("%s #%d" % (r["entry"], r["attempt"]) for r in rows[:5])
     if len(rows) > 5:
