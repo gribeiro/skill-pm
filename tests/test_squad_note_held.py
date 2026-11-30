@@ -275,6 +275,8 @@ class HeldNoteChromeTest(SquadThreadChrome):
             b.js("[...document.querySelectorAll('#sq-msgs .sq-msg')].pop()"
                  ".querySelector('.sq-held').textContent"),
             squad_reach.HELD_NOTE)
+        b.wait("document.getElementById('announcer').textContent"
+               ".indexOf('stays stopped') >= 0", 5)
         self.assertEqual(b.js("document.getElementById('announcer')"
                               ".textContent"),
                          "Sent to squad core: stored; the lead was stopped "
