@@ -211,6 +211,33 @@ def _stubs(root):
         os.chmod(p, 0o755)
 
 
+def _squad_types(repo):
+    """A repository's squad types (pmtool/squad_types.py): one that loads,
+    with hostile text wherever a type has free text (a type file refuses
+    control and bidi characters, so those are left out), one refused for a
+    hostile key, one refused for a hostile file name."""
+    def clean(t):
+        for ch in BIDI + ESC + "\r":
+            t = t.replace(ch, "")
+        return t
+    d = os.path.join(repo, ".pm", "templates", "squads")
+    os.makedirs(d)
+    with open(os.path.join(d, "evil.md"), "w") as f:
+        f.write("---\ndescription: %s\ndelivers: document\nreview: user\n"
+                "check: %s\n---\n## Lead\n\n%s\n````\n\n## Worker\n\n%s\n"
+                "````\n\n## Done when\n\n- %s\n" % (
+                    clean(hostile("MKSQTDESC", one=True)),
+                    clean(hostile("MKSQTCHECK", one=True)),
+                    clean(hostile("MKSQTLEAD")), clean(hostile("MKSQTWORK")),
+                    clean(hostile("MKSQTDONE", one=True))))
+    with open(os.path.join(d, "broken.md"), "w") as f:
+        f.write("---\ndescription: x\n%s: y\n---\n" % clean(
+            "MKSQTKEY " + INJECT + " " + FENCE))
+    with open(os.path.join(d, "MKSQTFILE %s %s.md" % (INJECT, FENCE)),
+              "w") as f:
+        f.write("x\n")
+
+
 def _repo(w):
     os.makedirs(w.repo)
     w.git("init", "-q", "-b", "main")
@@ -222,6 +249,7 @@ def _repo(w):
         f.write("---\ndescription: %s\n---\n%s\n\n## Done when\n\n- %s\n"
                 % (hostile("MKTPLDESC", one=True), hostile("MKTPLBODY"),
                    hostile("MKTPLDONE", one=True)))
+    _squad_types(w.repo)
     w.git("add", "-A")
     w.git("commit", "-q", "-m", "first")
     w.git("checkout", "-q", "-b", "pm/t-ready")

@@ -7,8 +7,8 @@ marker in every free-text field of every kind of record: task titles,
 details, notes, comments, sprint goals and names, sprint updates,
 milestones, squads and their threads, triage items, knowledge base
 entries and attempts, requests and replies, the roadmap, insights,
-views, prefs, a repository task template, a branch's commit subject,
-body and file name, and the test command's output. Every command of the
+views, prefs, a repository task template and squad types, a branch's
+commit subject, body and file name, and the test command's output. Every command of the
 parser (plugins off) is run against a fresh copy of it, with arguments
 built from the seeded records (:data:`COMMANDS`), as an agent and as the
 user:
@@ -298,6 +298,12 @@ COMMANDS = {
     ("squad", "read"): ("lead", ["squad", "read", "web"]),
     ("squad", "threads"): ["squad", "threads"],
     ("squad", "wake"): ["squad", "wake", "web"],
+    ("squad", "type", "list"): ["squad", "type", "list"],
+    ("squad", "type", "show"): [["squad", "type", "show", "evil"],
+                                ["squad", "type", "show", "broken"],
+                                ["squad", "type", "show", "writing"]],
+    ("squad", "type", "new"): ["squad", "type", "new", "mine", "--from",
+                               "evil"],
     ("squad", "archive"): ["squad", "archive", "web", "--yes"],
     ("squad", "restore"): ["squad", "restore", "web"],
     ("stats",): [["stats"], ["stats", "--by", "label"]],
