@@ -429,8 +429,10 @@ def _frame(included, total, mode, task, body, left, how):
     if mode == "all":
         head.append("All %d entr%s (the whole knowledge base fits):" % (
             total, "y" if total == 1 else "ies"))
-    elif not included:
-        # None matched: no empty fence and no "0 of N" list.
+    elif mode == "none":
+        # None matched: no empty fence and no "0 of N" list. (Matching
+        # entries that are all over the size limit keep the fence: the
+        # left-out line names them.)
         head += ["None of the %d entr%s matches %s." % (
             total, "y" if total == 1 else "ies",
             "task " + task if task else "this work"), "", left, ""]
@@ -578,8 +580,8 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
     def render(inc, docs, left):
         index = _conventions_line([x for x in left
                                    if x["slug"] in conv_slugs])
-        return _frame(inc, len(ranked), "selected", task,
-                      "\n---\n\n".join(docs),
+        return _frame(inc, len(ranked), "selected" if matching else "none",
+                      task, "\n---\n\n".join(docs),
                       _left_out_line([x["slug"] for x in left], unmatched)
                       + ("\n" + index if index else ""), how)
     # The room above was the worst case; with the real frame measured,

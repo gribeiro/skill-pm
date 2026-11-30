@@ -122,6 +122,16 @@ class TestEmptyBrief(Base):
         self.assertIn("Left out: 1 that doesn't match this task.", b["text"])
         self.assertIn("pm kb attempt ENTRY", b["text"])
         self.assertIn("pm kb add SLUG", b["text"])
+        # Matching entries that are all over the size limit are not "none
+        # matches": the left-out line names them.
+        self.pj("kb", "add", "csv-big", "CSV export", "--summary",
+                "y" * 3000, "--link", "widget")
+        with mock.patch.object(kb_brief, "SMALL_BASE_CHARS", 10):
+            b = self.pj("kb", "brief", "--task", "widget", "--max-chars",
+                        "3000")
+        self.assertEqual([x["slug"] for x in b["left_out"]], ["csv-big"])
+        self.assertNotIn("None of", b["text"])
+        self.assertIn("0 of 2 entries, chosen for task widget:", b["text"])
 
 
 # ---------------------------------------------------------------- the question
