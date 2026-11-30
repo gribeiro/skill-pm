@@ -143,6 +143,13 @@ reason (`cli._merge_guard`):
 
 Only the owner `you` sentence says the user is holding it.
 
+A task of a squad whose type is reviewed by the user (`review: user`, the
+built-in `design` and `writing`) is also refused, `--force` or not, until
+the user's answer said to merge its branch at the commit it points at now,
+less than 24 hours ago (the rule of 3.2): "task X can't be merged yet:
+squad S's type T is reviewed by the user (review: user), and ..." with
+what to do (docs/squad-types.md, "Your acceptance").
+
 ## 4. How the answer reaches whoever asked
 
 - **The PM** (every question the PM asked, and the built-in ones on tasks

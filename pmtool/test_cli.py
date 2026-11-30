@@ -10,6 +10,11 @@ Flaky tests the run reports (``FLAKY: <id> :: <error>`` lines, see
 there are any) and a warning line each; they are not filed in triage
 (``pm merge`` does that).
 
+Work of a squad (PATH has a task's branch checked out, or ``squad/NAME``)
+whose type has a ``check`` runs that command instead, the same way, and
+the output says which check it is and where it came from; a squad whose
+type pm can't use is refused (:mod:`pmtool.squad_checks`).
+
 Read-only: no event is logged. Exit code 0 when the tests pass, 1 when
 they fail or time out (rc -1), 2 for pm's own errors.
 """
@@ -39,6 +44,31 @@ def _tail(output, lines=TAIL_LINES):
             % (len(rows) - lines)] + rows[-lines:]
 
 
+def _repo(ctx):
+    try:
+        return ctx.repo_root()
+    except Exception:  # noqa: BLE001 - checked below with its own message
+        return None
+
+
+def _squad_of(ctx, path_root):
+    """The squad of the work checked out at ``path_root``: the squad of
+    the task whose branch it is, or ``squad/NAME``'s; None for anything
+    else (the base, a detached head, a task in no squad)."""
+    try:
+        branch = gitops.run_git(path_root, "rev-parse", "--abbrev-ref",
+                                "HEAD")
+    except GitError:
+        return None
+    if branch.startswith("squad/") and len(branch) > len("squad/"):
+        return branch[len("squad/"):]
+    from pmtool import db
+    for t in db.list_tasks(ctx.conn, ctx.project):
+        if (t.get("branch") or "pm/" + t["slug"]) == branch:
+            return t.get("squad")
+    return None
+
+
 def cmd_test(ctx, args):
     if args.timeout is not None and args.timeout <= 0:
         raise ValueError("--timeout must be a positive number of seconds")
@@ -54,8 +84,17 @@ def cmd_test(ctx, args):
     if explicit_repo is None and gitops.repo_root(os.getcwd()) is None:
         ctx.repo = path
     proj = ctx.require_project()
-    test_cmd = (proj.get("test_cmd") or "").strip()
+    # The work's squad (the task whose branch PATH has checked out, or the
+    # squad branch): its type's check runs instead of test_cmd
+    # (pmtool/squad_checks.py); pm refuses a type it can't use.
+    from pmtool import squad_checks
+    squad = _squad_of(ctx, path_root)
+    p = squad_checks.plan(ctx.conn, ctx.project, squad, _repo(ctx),
+                          proj.get("test_cmd"), "pm test")
+    test_cmd = p["cmd"]
     if not test_cmd:
+        if p["source"] == squad_checks.NONE:
+            raise ValueError(p["nothing"])
         raise ValueError(
             "project %r has no test_cmd (set one with `pm project set "
             "--test-cmd CMD`)" % ctx.project)
@@ -83,6 +122,10 @@ def cmd_test(ctx, args):
     ctx.exit_code = 0 if rc == 0 else 1
     verdict = "PASS" if rc == 0 else "FAIL (rc %s)" % rc
     lines = ["$ %s" % test_cmd, "in %s" % path, ""]
+    if p["shown"]:  # a type's check: which one, and where it came from
+        data["check"] = squad_checks.public(p)
+        lines = ["$ %s" % ref_fence.quote(test_cmd, 300, plain="%s"),
+                 "in %s" % path, squad_checks.source_line(p), ""]
     tail = _tail(r["output"])
     if tail and not ref_fence.for_user():  # the tests' words: fenced
         tail = [ref_fence.wrap("The output (last %d lines)" % TAIL_LINES,
