@@ -7,7 +7,7 @@ import pathlib
 import re
 import unittest
 
-from tests import board_files
+from tests import board_files, width_bands
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_board_leftovers_4 import BIG_COUNTS, HEADER_ROWS, Browser
 
@@ -142,12 +142,30 @@ class TestTabletHeaderInChrome(unittest.TestCase):
         b.js(BIG_COUNTS)
         b.js(WORST)
 
+    def resize(self, w):
+        """The loaded page at another width of the same JavaScript band
+        (tests/width_bands.py), then the same content as load() sets: the
+        counts and the extra link are already there (WORST adds it once),
+        and nav-room.js refits on the row's changes and on resize alike."""
+        width_bands.resize(self.b, w)
+        self.b.js(BIG_COUNTS)
+        self.b.js(WORST)
+
+    def step(self, w, fresh, path, touch):
+        if fresh:
+            self.load(w, path, touch)
+        else:
+            self.resize(w)
+
     def test_one_row_at_every_width(self):
+        # A fresh load at the first width of each JavaScript band (641,
+        # 768, 861: phone.js, filters-order.js, triage.js) and a resize for
+        # the other widths in it: 36 loads instead of 156.
         for touch in (False, True):
-            for w in WIDTHS:
-                for path in PAGES:
+            for path in PAGES:
+                for w, fresh in width_bands.steps(WIDTHS):
                     with self.subTest(touch=touch, width=w, path=path):
-                        self.load(w, path, touch)
+                        self.step(w, fresh, path, touch)
                         self.assertEqual(self.b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
                         self.assertTrue(self.b.js("!document.getElementById('filters-toggle').hidden"))
                         self.assertEqual(self.b.js(NAMELESS), [])
@@ -231,14 +249,22 @@ class TestTabletHeaderInChrome(unittest.TestCase):
         b = self.b
         links = """[...document.querySelectorAll('header.top nav.views > a[data-nav-fit]')].map(a =>
           [a.id || a.textContent.trim(), a.getClientRects().length ? Math.round(a.getBoundingClientRect().left) : null])"""
+        # Each page once per JavaScript band, resized through its other
+        # widths (tests/width_bands.py): the Board's row at every width
+        # first, then /insights' compared with it. 12 loads instead of 32.
+        widths = (641, 700, 767, 768, 799, 800, 900, 1023)
         for touch in (False, True):
-            for w in (641, 700, 767, 768, 799, 800, 900, 1023):
-                with self.subTest(touch=touch, width=w):
-                    self.load(w, "/", touch)
-                    board = b.js(links)
+            boards = {}
+            for w, fresh in width_bands.steps(widths):
+                with self.subTest(touch=touch, width=w, path="/"):
+                    self.step(w, fresh, "/", touch)
+                    board = boards[w] = b.js(links)
                     self.assertEqual(board[-1][0], "nav-insights")
                     self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
-                    self.load(w, "/insights", touch)
+            for w, fresh in width_bands.steps(widths):
+                with self.subTest(touch=touch, width=w):
+                    self.step(w, fresh, "/insights", touch)
+                    board = boards.get(w) or []
                     here = dict(b.js(links))
                     self.assertIsNotNone(here["nav-insights"])
                     self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
