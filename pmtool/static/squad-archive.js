@@ -61,6 +61,11 @@ function noteNode(name) {
   return box;
 }
 
+// Squad `name`'s Archive button and, in f.node, its note and confirm: one
+// per squad, placed in its row here and in its page's head by
+// squad-page-head.js.
+export function archiveFoot(name) { return foot(name); }
+
 function foot(name) {
   if (feet[name]) return feet[name];
   var f = { node: el("div", "sq-arch-foot"), btn: el("button", "quiet sq-arch-btn", "Archive") };
@@ -106,6 +111,13 @@ function archived(name, res, items) {
 // After a card left: the next card's Archive button, else the toggle.
 function landFocus(name) {
   if (document.activeElement && document.activeElement !== document.body) return;
+  // Archived from its own page: the page stays (now with the archived
+  // banner); focus goes to its Messages button.
+  if (state.view !== "squads") {
+    var m = document.querySelector("#crumb .sq-crumb-btn");
+    if (m && !m.hidden) m.focus();
+    return;
+  }
   var f = name && feet[name];
   if (f && f.btn.isConnected) f.btn.focus();
   else if (head && !head.hidden) head.querySelector("input").focus();

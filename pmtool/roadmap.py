@@ -324,7 +324,7 @@ def _task_count(conn, project, slugs):
                                       for s in slugs) if t)["total"]
 
 
-def _item(conn, row, tasks=None, acks=None):
+def _item(conn, row, tasks=None, acks=None, shared=None):
     d = dict(row)
     d.pop("project", None)
     if d["state"] == "removed" or not d["position"]:
@@ -337,6 +337,10 @@ def _item(conn, row, tasks=None, acks=None):
         tasks = linked_tasks(conn, row["project"], row["id"])
     d["tasks"] = list(tasks.get(row["id"], ()))
     d["task_count"] = _task_count(conn, row["project"], d["tasks"])
+    # What the card counts: with one goal per sprint, the sprint's tasks
+    # too, each once (pmtool/roadmap_one_goal.py).
+    from pmtool import roadmap_one_goal
+    d["progress"] = roadmap_one_goal.progress(conn, row["project"], d, shared)
     d["pm_ack"] = d["pm_waiting"] = None
     if d["state"] == "approved":
         if acks is None:
@@ -347,7 +351,7 @@ def _item(conn, row, tasks=None, acks=None):
         d["pm_waiting"] = {"since": since} if since else None
     keys = ("id", "position", "title", "goal", "rationale", "proposed_by",
             "edited_by", "state", "sprint", "sprint_status", "tasks",
-            "task_count", "pm_ack", "pm_waiting", "approved_at",
+            "task_count", "progress", "pm_ack", "pm_waiting", "approved_at",
             "planned_at", "created", "updated")
     return {k: d[k] for k in keys}
 
@@ -362,7 +366,9 @@ def list_items(conn, project, states=None):
     linked = linked_tasks(conn, project) if rows else {}
     acks = pm_acks(conn, project) if any(
         r["state"] == "approved" for r in rows) else {}
-    out = [_item(conn, r, linked, acks) for r in rows]
+    from pmtool import roadmap_one_goal
+    shared = roadmap_one_goal.sharers(conn, project) if rows else {}
+    out = [_item(conn, r, linked, acks, shared) for r in rows]
     if states is not None:
         out = [i for i in out if i["state"] in states]
     return out
@@ -409,8 +415,8 @@ def pending_questions(msgs):
 
 def view(conn, project):
     """The whole roadmap: ``{project, vision, vision_updated, messages,
-    questions, items, counts, pm_order, created, updated}`` (docs/roadmap.md,
-    "The roadmap")."""
+    questions, items, counts, pm_order, shared_sprints, created, updated}``
+    (docs/roadmap.md, "The roadmap")."""
     require_project(conn, project)
     with db.read_tx(conn):
         row = conn.execute("SELECT * FROM roadmaps WHERE project = ?",
@@ -419,6 +425,8 @@ def view(conn, project):
         items = list_items(conn, project)
         from pmtool import roadmap_order_pm  # section 16: has the PM seen
         pm_order = roadmap_order_pm.state(conn, project)  # the new order?
+        from pmtool import roadmap_one_goal  # section 17: old rows only
+        shared = roadmap_one_goal.shared_sprints(conn, project)
     counts = {s: sum(1 for i in items if i["state"] == s) for s in STATES}
     return {"project": project,
             "vision": row["vision"] if row else "",
@@ -428,6 +436,7 @@ def view(conn, project):
             "items": items,
             "counts": counts,
             "pm_order": pm_order,
+            "shared_sprints": shared,
             "created": row["created"] if row else None,
             "updated": row["updated"] if row else None}
 
@@ -812,6 +821,8 @@ def mark_planned(conn, project, iid, sprint, by=PM):
     if s["status"] == "closed":
         raise ValueError("sprint %r is closed: plan the goal into an open "
                          "sprint" % s["name"])
+    from pmtool import roadmap_one_goal  # one roadmap goal per sprint
+    roadmap_one_goal.refuse_second(conn, project, item["id"], s["name"])
     _set_state(conn, project, item, "planned", "planned", by,
                {"sprint": s["name"]}, sprint=s["name"], planned_at=db.now())
     # Its sprint now runs in the goal's roadmap place (or, planned into a

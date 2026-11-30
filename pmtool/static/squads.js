@@ -77,7 +77,9 @@ function fill(node, sig, build) {
   }
 }
 
-function sayParts(parts) {
+// A sentence's parts (squad-state.js) as nodes: task links, the quoted
+// question, code. The squad's page head uses it too (squad-page-head.js).
+export function sayParts(parts) {
   return parts.map(function (p) {
     if (typeof p === "string") return document.createTextNode(p);
     if (p.task) return taskButton(p.task.slug, p.task.title);

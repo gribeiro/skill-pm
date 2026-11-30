@@ -55,10 +55,10 @@ RULES = {
     "Roadmap label (`roadmap.js`)": {
         "gone": [("roadmap", None, r"(?m)^\s*(Vision|VISION|Future sprints|FUTURE SPRINTS)\s*$")]},
     "Run chip (`runs.js`)": {
-        # Lower case, as the other chips ("last run failed", "rework 1"):
-        # pass-2.md section 5 leaves chip casing to the PM.
+        # Sentence case, as the other chips ("Last run failed", "Rework 1"):
+        # decided in pass-2.md ("Run chip casing").
         "gone": [(p, None, r"run \d+ · |<1m") for p in ("board", "squad")],
-        "shown": [("board", ".run-chip.running", r"^(?i:running), run \d+, (under a minute|\d+[mhd]\b)")]},
+        "shown": [("board", ".run-chip.running", r"^Running, run \d+, (under a minute|\d+[mhd]\b)")]},
     "Request meta (`requests.js`, `ask-view.js`)": {
         "gone": [("requests", None, r"#\d+ · ")],
         "shown": [("requests", ".req-meta", r"^#\d+, \S")]},

@@ -332,7 +332,8 @@ class Wordings(unittest.TestCase):
             "wait": "Waiting for the PM for 4 min",
             "check": "The PM last checked 2 min ago", "note": "",
             "alert": False})
-        self.assertEqual(o["row"]["check"], "The PM last checked just now")
+        # Under the once-a-minute write limit (roadmap-goal-per-sprint-and-leftovers).
+        self.assertEqual(o["row"]["check"], "The PM checked in the last minute")
         self.assertEqual(o["not_yet"], {
             "wait": "Waiting for the PM for 4 min",
             "check": "No PM session has checked since you sent this",

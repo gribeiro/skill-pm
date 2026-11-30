@@ -370,9 +370,7 @@ Left as they are (for the PM to file or decide):
 
 - The header link says "Knowledge", the page, the command menu ("Go to
   Knowledge base") and README say "Knowledge base".
-- Chip casing: run chips are lower case ("running, run 1, 12m", "last
-  run failed", "rework 1"), status badges sentence case ("Review",
-  "Assigned to you").
+- ~~Chip casing~~: decided below ("Run chip casing").
 - Which page action is primary: Roadmap's "Plan future sprints" is a
   filled primary in the head, the Knowledge base's "New entry" a primary
   in its toolbar, Inbox's "Mark all read" a default button. A rule ("the
@@ -384,3 +382,15 @@ Left as they are (for the PM to file or decide):
 - The Squads empty state's "No squads in this project" is an `h2` under
   the page's `h2`.
 - A failed tool call's label reads "Failed: Bash: scripts/check.sh".
+
+Run chip casing (decided, `roadmap-goal-per-sprint-and-leftovers`):
+**sentence case**, as the status badges ("Review", "Assigned to you") and
+the copy sheet's own row: "Running, run 1, under a minute", "Last run
+failed", "Rework 1". The git chips of the gitlinks plugin ("3 commits",
+"merged 1a2b3c4") stay as written: a count and a commit id, not words.
+Inside a sentence (the card's description for screen readers, ", running
+run 2 for 12m") the words stay lower case. On a card narrower than the
+whole chip (1024 px, five lanes: about 120 px of text for about 170 px of
+words) each phrase is one unbroken box (`css/812-run-chip-fit.css`), so
+the time moves under "Running, run 1," whole instead of breaking as
+"under / a minute"; nothing is shortened or hidden.
