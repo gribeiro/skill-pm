@@ -3,8 +3,9 @@
    full-width row per squad, the lead's state first, one action per state.
    From the mock's docs/design/mocks/squads/squads.css, tokens only. The
    tests' classes are kept: .squad-card[data-squad], .sq-card-btn,
-   .sq-arch-btn, #squads-grid. The phone layout under 640 px is a plain
-   stack here; its own pass is the squads-phone task. */
+   .sq-arch-btn, #squads-grid. Under 640 px one column, in the mock's
+   phone order (section 3.4), the state's action growing to the free width;
+   44 px controls on phones and touch screens. */
 
 /* contrast: fg on card text: a row's name, sentence and task links */
 /* contrast: muted on card text: goal, since, meta line, sprint label and figures */
@@ -144,9 +145,12 @@
   }
   .sq-state { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
   .sq-say { margin-top: var(--space-0); }
+  /* The state's action grows to the row's free width (the mock's phone
+     row); Messages, Stop and Archive keep their own width beside it. */
+  .sq-acts > .sq-act { flex: 1 1 auto; }
 }
 @media (pointer: coarse), (max-width: 640px) {
-  .sq-acts > button, .sq-stop, .sq-copy { min-height: 44px; }
+  .sq-acts > button, .sq-stop, .sq-copy, #squads-ask { min-height: 44px; }
   .sq-name a { display: inline-block; min-height: 24px; }
   .sq-needs { display: inline-flex; align-items: center; min-height: 24px; }
 }

@@ -7,8 +7,8 @@
 // (squad-archive.js's). Under the head, the lead panel: "Lead" and since
 // when, the state's sentence (task titles open their sheet, the lead's
 // question in its words) and the facts line (last active, spend, turns,
-// budget, refused commands). The Stop and Archive confirms and what came of
-// an action open inside the panel. The words are squad-state.js's, the
+// budget, refused commands: their names a tap away). The Stop and Archive
+// confirms and what came of an action open inside the panel. The words are squad-state.js's, the
 // actions squad-lead-actions.js's: nothing is copied from the list. An
 // archived squad keeps its banner (squad-archive-page.js) in the panel's
 // place; the board below is unchanged. Updated in place on every render,
@@ -22,6 +22,7 @@ import { archiveFoot } from "/squad-archive.js";
 import { sayParts } from "/squads.js";
 
 var h = null;   // the head's nodes, made once
+var refusedOpen = false;   // the refused commands' names shown (a tap)
 
 function current() {
   var n = state.squad;
@@ -55,8 +56,11 @@ function build() {
   h.say.id = "sq-head-say";
   h.panel.setAttribute("aria-describedby", "sq-head-word sq-head-say");
   h.facts = el("p", "sq-meta meta-line sq-head-facts");
+  h.refused = el("p", "sq-refused-list");
+  h.refused.id = "sq-refused-list";
+  h.refused.hidden = true;
   h.conf = el("div", "sq-conf sq-head-conf");
-  h.panel.append(top, h.say, h.facts, h.conf);
+  h.panel.append(top, h.say, h.facts, h.refused, h.conf);
   $("goal").after(h.panel);
 }
 
@@ -64,11 +68,11 @@ function build() {
 // inside gets its focus back.
 function fill(node, sig, build) {
   if (node.dataset.sig === sig) return;
-  var a = document.activeElement, k = a && node.contains(a) ? a.dataset.slug || "" : null;
+  var a = document.activeElement, k = a && node.contains(a) ? a.dataset.slug || a.dataset.key || "" : null;
   node.dataset.sig = sig;
   node.replaceChildren.apply(node, build());
   if (k) {
-    var back = node.querySelector('[data-slug="' + CSS.escape(k) + '"]');
+    var back = node.querySelector('[data-slug="' + CSS.escape(k) + '"], [data-key="' + CSS.escape(k) + '"]');
     if (back) back.focus({ preventScroll: true });
   }
 }
@@ -77,11 +81,26 @@ function factParts(list) {
   var out = [];
   list.forEach(function (f) {
     if (out.length) out.push(el("span", "sr-only", ", "));
-    var s = el("span", null, f.text);
-    if (f.title) s.title = f.title;
-    out.push(s);
+    out.push(f.title ? refusedButton(f) : el("span", null, f.text));
   });
   return out;
+}
+
+// "2 commands refused": the names were only in a tooltip, out of reach of
+// a finger; a tap (or Enter) shows them on a line under the facts.
+function refusedButton(f) {
+  var b = el("button", "sq-refused", f.text);
+  b.type = "button";
+  b.title = f.title;
+  b.dataset.key = "sq-refused";
+  b.setAttribute("aria-controls", "sq-refused-list");
+  b.setAttribute("aria-expanded", String(refusedOpen));
+  b.addEventListener("click", function () {
+    refusedOpen = !refusedOpen;
+    b.setAttribute("aria-expanded", String(refusedOpen));
+    h.refused.hidden = !refusedOpen;
+  });
+  return b;
 }
 
 // Another squad's page (the Squad filter): its buttons and lines go.
@@ -90,6 +109,7 @@ function forget() {
     .forEach(function (n) { n.remove(); });
   h.conf.replaceChildren();
   h.say.dataset.sig = h.facts.dataset.sig = "";
+  refusedOpen = false;
 }
 
 // Messages first (the state's action goes before it), Archive last.
@@ -139,6 +159,9 @@ export function paintHead() {
   fill(h.say, JSON.stringify(v.sentence), function () { return sayParts(v.sentence); });
   var list = facts(r, v.key, now);
   fill(h.facts, JSON.stringify(list), function () { return factParts(list); });
+  var names = list.filter(function (f) { return f.title; }).map(function (f) { return f.title; })[0] || "";
+  if (h.refused.textContent !== names) h.refused.textContent = names;
+  h.refused.hidden = !(names && refusedOpen);
   place(name);
   paintActions(r, v, { acts: h.acts, conf: h.conf });
   // A state change took the focused button away: Messages, never the page.
