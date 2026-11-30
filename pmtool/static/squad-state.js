@@ -235,6 +235,9 @@ export function leadView(row, question, now) {
   var act = t[4] ? Object.assign({ kind: t[4] }, ACTIONS[t[4]]) : null;
   if (act && act.post) {
     act.enabled = !c || (act.post === "start" ? !!c.can_start : !!c.can_resume);
+    // Its type stops it (lead_controls.type_refusal): shown, disabled, with
+    // the type's line under the actions as the reason (squad-type.js).
+    act.refused = !!(c && c.type_refusal);
   }
   var transit = key === "starting" || key === "stopping" || key === "waking" || key === "unknown";
   var alive = (c ? c.liveness : row.liveness) === "alive";

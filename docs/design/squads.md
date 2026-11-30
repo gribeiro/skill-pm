@@ -713,3 +713,21 @@ note:
   type only the repository has gets a muted line (the board can't see it)
   with `pm squad type show NAME`. The disclosure is on the squad's page
   only (the spike's follow-up 7), not on the list.
+- **Start and Resume know the type** (`lead-controls-know-the-type`): when
+  the type would make the launch refuse (not accepted, changed, broken, a
+  grant missing; not a type the board can't see, which the launch from
+  the checkout may find), `lead_controls.type_refusal` `{reason, why,
+  missing}` says so (from the row's `type`: its `problem` and
+  `grants.missing`, no read of its own) and `can_start`/`can_resume` are
+  false. The state and its action stay (a refused action is shown, not
+  removed: section 7): Start or Resume is drawn disabled (`aria-disabled`),
+  its title "Its type stops it: the line under the actions says what to
+  run in a terminal", and `aria-describedby` points at the type's first
+  line in `--error` (its command and Copy), so there is no second line. A
+  click or Enter posts nothing and announces that line. Messages and Stop
+  are not about the type. The routes keep their own refusal. A message to
+  such a stopped lead: the wake is refused the same way (a `squad_wake`
+  that failed, its `why` naming the grant), and "Can't be woken" says it.
+- **Not done here:** a repository's file that overrides a built-in type's
+  name is still not seen by the board (it has no checkout), which shows
+  the built-in as usable and offers Start; the launch then refuses it.
