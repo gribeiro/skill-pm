@@ -939,7 +939,11 @@ def _spawn(addr, port, dbfile, repo=None, extra=()):
     ``extra``: more ``pm serve`` options (``pm serve --ensure --lan``'s)."""
     log = os.path.join(state_dir(), LOG_FILE)
     os.makedirs(os.path.dirname(log), exist_ok=True)
+    # PM_DB makes the server use the database resolved here; the launch
+    # record says what the user set, for /api/home's reason (home.py).
+    from pmtool import home
     env = dict(os.environ, PM_DB=dbfile)
+    env[home.LAUNCH_ENV] = home.launch_record(os.environ, dbfile)
     with open(log, "w") as logf:
         proc = subprocess.Popen(
             [sys.executable, BIN_PM]
