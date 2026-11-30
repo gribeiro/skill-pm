@@ -1,19 +1,20 @@
 // PM local board: archiving squads on the Squads page (README_AGENTS.md
 // "Archiving a squad"; the data and words are squad-archive-data.js, the
 // confirm squad-archive-confirm.js).
-//   - each squad's card ends with a row: "Open board" and a quiet Archive
-//     button; Archive opens the confirm in place under it. After archiving,
+//   - each squad's row ends its action group with a quiet Archive button;
+//     Archive opens the confirm in place under the row. After archiving,
 //     the toast says so with Undo (which restores the squad);
 //   - the page head says how many squads are archived, with a "Show
 //     archived" checkbox (remembered by this browser). With it on, the
-//     archived squads list after the live ones under "Archived", each
-//     marked "Archived <when>", with Messages (the thread stays readable),
-//     Open board and Restore. A restore that another squad's scope blocks
-//     says which squad owns which glob and what to do, in the card;
+//     archived squads list after the live ones under "Archived", as rows
+//     like the live ones (squads.js): the state "Archived", "Archived
+//     <when>", what that means, and Restore then Messages (the thread stays
+//     readable); the name opens its board. A restore that another squad's
+//     scope blocks says which squad owns which glob and what to do, in the row;
 //   - when every squad is archived the page says so, not "No squads".
-// The cards are rebuilt by squads.js on every render; the nodes added here
-// are kept and put back after it (render order 832, after the Messages
-// button of squad-thread-entry.js), and focus inside them comes back.
+// squads.js updates its rows in place; the nodes added here are kept and
+// put back after each render (render order 832, after the Messages button
+// of squad-thread-entry.js), and focus inside them comes back.
 import { $, ALL, ago, el, feature, hasSquads, refresh, routeUrl, state, ui, when } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
@@ -62,7 +63,7 @@ function noteNode(name) {
 
 function foot(name) {
   if (feet[name]) return feet[name];
-  var f = { node: el("div", "sq-arch-foot"), row: el("div", "sq-arch-row"), btn: el("button", "quiet sq-arch-btn", "Archive") };
+  var f = { node: el("div", "sq-arch-foot"), btn: el("button", "quiet sq-arch-btn", "Archive") };
   f.btn.type = "button";
   f.btn.dataset.squad = name;
   f.btn.setAttribute("aria-label", "Archive squad " + name);
@@ -78,8 +79,7 @@ function foot(name) {
     f.btn.setAttribute("aria-expanded", "true");
     f.confirm.open();
   });
-  f.row.append(f.btn);
-  f.node.append(f.row, f.note, f.confirm.node);
+  f.node.append(f.note, f.confirm.node);
   feet[name] = f;
   return f;
 }
@@ -115,14 +115,12 @@ function landFocus(name) {
 function paintLive() {
   var seen = {};
   document.querySelectorAll("#squads-grid .squad-card[data-squad]:not(.supervisor)").forEach(function (card) {
-    var name = card.dataset.squad, f = foot(name), open = card.querySelector(":scope > .open-board");
+    var name = card.dataset.squad, f = foot(name);
+    var acts = card.querySelector(":scope > .sq-acts") || card, under = card.querySelector(":scope > .sq-conf") || card;
     seen[name] = true;
-    if (open) {
-      var old = f.row.querySelector(".open-board");
-      if (old) old.remove();
-      f.row.prepend(open);
-    }
-    if (f.node.parentNode !== card) card.append(f.node);
+    // Archive last in the action group; its note and confirm under the row.
+    if (f.btn.parentNode !== acts || acts.lastElementChild !== f.btn) acts.append(f.btn);
+    if (f.node.parentNode !== under) under.append(f.node);
     f.note.hidden = !notes[name];
     f.note.firstChild.textContent = notes[name] || "";
   });
@@ -136,30 +134,41 @@ function archivedCard(r) {
   var c = cards[name];
   if (c && c.sig === sig) return c.node;
   if (c) { c.sig = sig; fillCard(c, r); return c.node; }
-  c = cards[name] = { sig: sig, node: el("article", "squad-card sq-arch-card") };
+  // A row like the live ones (squads.js, css/876-squads-list.css).
+  c = cards[name] = { sig: sig, node: el("article", "squad-card sq-row sq-archived sq-arch-card") };
   c.node.dataset.archivedSquad = name;
-  var h = el("h2"), hd = el("div", "squad-head");
-  h.append(routeLink(name, routeUrl("board", name)));
-  c.when = el("span", "squad-status sq-arch-status");
-  hd.append(h, c.when);
-  c.goal = el("p", "squad-goal");
-  c.done = el("p", "sq-arch-done");
-  var row = el("div", "sq-arch-row");
+  c.node.dataset.state = "archived";
+  var id = name.replace(/[^\w-]/g, "_"), h = el("h3", "sq-name"), a = routeLink(name, routeUrl("board", name));
+  a.id = "sq-arch-name-" + id;
+  h.append(a);
+  c.node.setAttribute("aria-labelledby", a.id);
+  var st = el("div", "sq-state"), word = el("span", "badge sq-word", "Archived");
+  word.dataset.tone = "neutral";
+  c.when = el("span", "sq-since sq-arch-status");
+  st.append(word, c.when);
+  c.goal = el("p", "sq-goal");
+  var said = el("p", "sq-say", "Its tasks, runs and thread stay readable. Its lead isn't started or woken until you restore it.");
+  said.id = "sq-arch-said-" + id;
+  c.node.setAttribute("aria-describedby", said.id);
+  c.done = el("p", "sq-meta meta-line sq-arch-done");
+  var row = el("div", "sq-acts");
   var msgs = el("button", "sq-btn sq-arch-msgs", "Messages");
   msgs.type = "button";
   msgs.setAttribute("aria-label", "Messages with squad " + name + " (archived: read only)");
   msgs.setAttribute("aria-haspopup", "dialog");
   msgs.addEventListener("click", function () { openThread(name, { from: msgs }); });
-  c.restore = el("button", "sq-arch-restore", "Restore");
+  c.restore = el("button", "sq-act sq-arch-restore", "Restore");
   c.restore.type = "button";
   c.restore.setAttribute("aria-label", "Restore squad " + name);
   c.problem = el("p", "sq-arch-problem");
-  c.problem.id = "sq-arch-problem-" + name.replace(/[^\w-]/g, "_");
+  c.problem.id = "sq-arch-problem-" + id;
   c.problem.hidden = true;
   c.restore.setAttribute("aria-describedby", c.problem.id);
   c.restore.addEventListener("click", function () { restoreCard(name, c); });
-  row.append(msgs, routeLink("Open board", routeUrl("board", name), "open-board sq-arch-open"), c.restore);
-  c.node.append(hd, c.goal, c.done, row, c.problem);
+  row.append(c.restore, msgs);
+  var under = el("div", "sq-conf");
+  under.append(c.problem);
+  c.node.append(h, st, c.goal, said, c.done, row, under);
   fillCard(c, r);
   return c.node;
 }
@@ -168,7 +177,7 @@ function fillCard(c, r) {
   c.when.replaceChildren(stamp(r.archived_at));
   c.goal.textContent = r.goal || "No goal set";
   c.goal.classList.toggle("muted", !r.goal);
-  c.done.textContent = (r.done || 0) + "/" + (r.total || 0) + " tasks done";
+  c.done.textContent = (r.done || 0) + " of " + (r.total || 0) + " tasks done";
 }
 
 function restoreCard(name, c) {
@@ -189,7 +198,7 @@ function restoreCard(name, c) {
     if (r.note) notes[name] = r.note;
     ui.render();
     var f = feet[name] || null;
-    var link = document.querySelector('#squads-grid .squad-card[data-squad="' + CSS.escape(name) + '"] h2 a');
+    var link = document.querySelector('#squads-grid .squad-card[data-squad="' + CSS.escape(name) + '"] .sq-name a');
     if (f && f.note && !f.note.hidden) f.btn.focus();
     else if (link) link.focus();
   });
