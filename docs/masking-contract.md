@@ -107,29 +107,7 @@ it is shorter).
 | P9 | **Invisible characters and escapes.** Every rule also reads the text with format and default-ignorable characters, control characters (other than tab and line breaks) and combining marks on key characters removed, NFKC folding (full-width letters), `\uXXXX`, `\xXX` and `%XX` escapes of key characters and quotes decoded, and HTML entities of quotes read as quotes. The span is masked whole in the original text. | `PromiseInvisible` |
 | P10 | **What a masked span looks like.** The secret becomes `[masked]`, once per span. The name, separator, quotes, the URL's user and host stay (`DB_PASSWORD="[masked]"`, `postgres://app:[masked]@db/app`). Masking masked text changes nothing. A dict key that is masked and clashes with another becomes `[masked]2`. | `PromiseMaskedSpan` |
 
-**The forms of P1** (`mask_rules.ASSIGN` and its siblings; one reader,
-`mask_rules.Values`, reads every value):
-
-- `name=v`, `name: v` (aligned with any number of blanks), `name := v`,
-  `'name' => 'v'`, `name -> v`, any 2 to 4 marks holding `=` or `:` (`?=`,
-  `+=`, `||=`, `??=`, `==>`), R's `<-` and `<<-`, one mark outside ASCII
-  (`≔`, `↦`), `name<TAB>v`.
-- A subscript (`os.environ["NAME"] = v`). A comma or blank before a quoted
-  value (`define('NAME', 'v')`, `#define NAME "v"`, `WITH PASSWORD 'v'`).
-- `--name=v`, `--name v`, `-name v`. `ENV NAME v`. SQL `IDENTIFIED BY v`.
-  `gh secret set N --body v`. `redis-cli -a v`. `curl -u user:v`.
-  `mysql -pV`, which also needs upper case, lower case and a digit
-  (`-p` is also `pm -p PROJECT`).
-- `.netrc`'s `login u password v`. `<password>v</password>` and
-  `<add key="DbPassword" value="v"/>`.
-- YAML tags and anchors (`password: !!str v`), block scalars.
-- Prose: `the password is v`, `was`, `has been set to`.
-- JSON, also escaped up to 15 backslashes before a quote (four levels,
-  AWS `SecretString`).
-- A quoted value is read to its closing quote, escapes honoured, on its
-  line. Triple quotes, `r""`, `b''`, `f""`, `$'...'`, `@"..."` and
-  `("...")` count as quotes. An unquoted value is read to the next blank,
-  before a following `&name=` or `;name=` that reads as the next setting.
+**The forms of P1** are listed in Appendix C.
 
 **Which names** (the rule, not a list to memorise; the words are in
 Appendix A): a name holds a secret when one of its words is a secret
@@ -181,27 +159,15 @@ change the test.
 | **`@` inside a URL password** followed by what reads as a host and an end (`pw@b\|c@host`), before a host with no port: cut at that `@`, the rest kept | 4.0%, 3.75%, 2.25% of 400 | 1-9% | `user@host` inside a URL is how e-mail users and paths are written | `LimitUrlAtInsidePassword` |
 | **Words run together after a describing name** (`passwordPolicy: <16 letters and digits>`): about 1 in 400 generated values read as words (`word_value`), and the judge masks most of those | 0%, 0%, 0.25% of 400 | 0-2% | `passwordPolicy: MinLength12Chars` is a setting | `LimitWordsAfterDescribingName` |
 
-**Other limits in the code, not measured here** (each is kept, unless the
-standing judge catches the value, so they bite for values under 16 or
-holding symbols):
+Other limits in the code, not measured here, are listed in Appendix D.
 
-- An `auth` value that is not base64.
-- An unquoted value after a blank, other than `ENV NAME v` and prose
-  (`set -gx DB_PASSWORD v`).
-- A backquoted value (`` password `v` ``).
-- Generic names: `session_key=`, `bearer=`, `pin=`, a cookie's name.
-- Names that run words together in upper case (`DBPASS`), or with more
-  than 8 words before the secret word.
-- A `-p` value without upper case, lower case and a digit.
-- A YAML value two lines after its name, or on a block scalar's second
-  line.
-- A URL password with no scheme (`app:pw@host`), over 1024 characters,
-  or holding a quote or `<>` and not looking generated.
-- `?token=` values under 12 characters that look random (or under 16
-  otherwise).
-- A lowercased AWS key id in free text (identifiers catch it).
-- A secret split by a visible blank: each piece is judged alone.
-- A continuation line under 4 characters, or after a line under 40 wide.
+**What this file can't tell.** Appendix D was read from the code
+and `docs/storage.md` and checked with one sample each, not measured.
+The rarest rates (full-ASCII values, the quoted limit over the whole
+generator, words after a describing name) can only be checked from
+above at this test's size: a closed one would not show. The P0/P1 split
+by stored and shown is this document's rule (the code has no notion of
+priority), for the user to keep or change.
 
 ### What over-masking costs: why limits stay limits
 
@@ -393,3 +359,52 @@ Both maskers (`transcript_mask.TOKEN_KINDS` + `mask_rules.TOKEN_KINDS`):
   `doo_v1_` `dor_v1_` + 64 hex. Hugging Face `hf_` + 34 or more.
 
 Any other provider: P3 (the judge), no new prefix.
+
+## Appendix C: the forms of P1
+
+The forms of P1 (`mask_rules.ASSIGN` and its siblings; one reader,
+`mask_rules.Values`, reads every value):
+
+- `name=v`, `name: v` (aligned with any number of blanks), `name := v`,
+  `'name' => 'v'`, `name -> v`, any 2 to 4 marks holding `=` or `:` (`?=`,
+  `+=`, `||=`, `??=`, `==>`), R's `<-` and `<<-`, one mark outside ASCII
+  (`≔`, `↦`), `name<TAB>v`.
+- A subscript (`os.environ["NAME"] = v`). A comma or blank before a quoted
+  value (`define('NAME', 'v')`, `#define NAME "v"`, `WITH PASSWORD 'v'`).
+- `--name=v`, `--name v`, `-name v`. `ENV NAME v`. SQL `IDENTIFIED BY v`.
+  `gh secret set N --body v`. `redis-cli -a v`. `curl -u user:v`.
+  `mysql -pV`, which also needs upper case, lower case and a digit
+  (`-p` is also `pm -p PROJECT`).
+- `.netrc`'s `login u password v`. `<password>v</password>` and
+  `<add key="DbPassword" value="v"/>`.
+- YAML tags and anchors (`password: !!str v`), block scalars.
+- Prose: `the password is v`, `was`, `has been set to`.
+- JSON, also escaped up to 15 backslashes before a quote (four levels,
+  AWS `SecretString`).
+- A quoted value is read to its closing quote, escapes honoured, on its
+  line. Triple quotes, `r""`, `b''`, `f""`, `$'...'`, `@"..."` and
+  `("...")` count as quotes. An unquoted value is read to the next blank,
+  before a following `&name=` or `;name=` that reads as the next setting.
+
+## Appendix D: limits not measured here
+
+Each of these is kept unless the standing judge catches the value, so
+they bite for values under 16 characters or holding symbols:
+
+- An `auth` value that is not base64.
+- An unquoted value after a blank, other than `ENV NAME v` and prose
+  (`set -gx DB_PASSWORD v`).
+- A backquoted value (`` password `v` ``).
+- Generic names: `session_key=`, `bearer=`, `pin=`, a cookie's name.
+- Names that run words together in upper case (`DBPASS`), or with more
+  than 8 words before the secret word.
+- A `-p` value without upper case, lower case and a digit.
+- A YAML value two lines after its name, or on a block scalar's second
+  line.
+- A URL password with no scheme (`app:pw@host`), over 1024 characters,
+  or holding a quote or `<>` and not looking generated.
+- `?token=` values under 12 characters that look random (or under 16
+  otherwise).
+- A lowercased AWS key id in free text (identifiers catch it).
+- A secret split by a visible blank: each piece is judged alone.
+- A continuation line under 4 characters, or after a line under 40 wide.
