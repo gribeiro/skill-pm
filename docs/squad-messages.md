@@ -749,7 +749,24 @@ The board's `POST .../messages` and `POST .../answers` answer `lead:
 "held"` and `held`, the line the thread shows under the message: `Stored.
 The lead was stopped by you and stays stopped. Resume it to have it read
 this.` (`static/squad-thread.js`; the line stays while the page is open).
-The Resume button is the list row's and the squad page head's. A network
+The Resume button is the list row's and the squad page head's.
+
+**What the board says about such a lead** (thread-header-for-held-lead):
+the thread view (`GET .../messages`, `pm squad thread --json`) carries
+`held`, that same line, while the lead (stopped, or unreachable from an
+older wake) was stopped on purpose, else null. The thread's top line
+then says "Stopped" and "The lead was stopped by you and stays stopped:
+your messages are stored; resume it to have it read them." instead of
+"your next message wakes it up", and every message of yours or the PM's
+that the lead hasn't read shows the line, after a reload too (it goes
+once the lead's read mark passes it). The squads rows carry `held` (from
+the events the read already loads), and the Stopped sentence ends "You
+stopped the lead, so a message is stored and doesn't wake it." Needs you:
+an answer that goes to such a lead (a lead's question on a task, a
+squad's round) answers `held` too, announced instead of "reads your
+answer and goes on", and the answer's receipt under the list says the
+line instead of "Not read yet" (`answered[].held`; one statement per
+squad, only for such unread answers). A network
 device's message to such a lead starts nothing, so it logs no
 `lan_action`.
 
@@ -773,7 +790,9 @@ message, fenced and claimed as in 12.1. A resume with its own
 other command of 12.1.
 
 Tests: `tests/test_squad_note_held.py` (the fake lead's record shows that
-no process started; the resume's `pm recover` output holds the notes).
+no process started; the resume's `pm recover` output holds the notes),
+`tests/test_squad_thread_held.py` (the views' `held`, Needs you, the top
+line and the lines after a reload in Chrome).
 
 ## 13. An archived squad's thread (squad-archive-core)
 

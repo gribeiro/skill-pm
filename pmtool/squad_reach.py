@@ -189,16 +189,25 @@ def lead_state(conn, project, sq, events=None, ttl=5):
 
 
 def extend(conn, project, view):
-    """``view`` (a thread, section 3) with ``lead`` and ``notices``."""
+    """``view`` (a thread, section 3) with ``lead``, ``notices`` and
+    ``held`` (:data:`HELD_NOTE` while the lead, stopped or unreachable, was
+    stopped on purpose: :func:`stopped_on_purpose`; else None)."""
     try:
         sq = sm.get(conn, project, view["squad"])
         settle(conn, project, sq)
         events = _wake_events(conn, project, sq)
         view["lead"] = lead_state(conn, project, sq, events)
         view["notices"] = notices(conn, project, sq, events)
+        # Stopped by you (12.9): a message is stored and wakes nobody; the
+        # board says so in the thread's top line and under the messages
+        # the lead hasn't read.
+        view["held"] = HELD_NOTE if view["lead"] in (
+            "stopped", "unreachable") and stopped_on_purpose(
+                conn, project, sq["name"]) else None
     except Exception:  # noqa: BLE001 - the thread still shows
         view.setdefault("lead", None)
         view.setdefault("notices", [])
+        view.setdefault("held", None)
     return view
 
 

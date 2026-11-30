@@ -140,6 +140,9 @@ export function leadOf(d, name) {
 }
 
 var WAKE_MS = 90000, woke = {};
+// The top line for a lead stopped by you, in the words of the line under a
+// message sent to it ("Stored. The lead was stopped by you and stays stopped.").
+export var HELD_HEAD = "The lead was stopped by you and stays stopped: your messages are stored; resume it to have it read them.";
 // Why a wake failed for good (squad_reach.py notices()' cause).
 var CAUSE = { folder_gone: "the folder its last run worked in is gone",
               folder_unknown: "pm has no record of the folder its last run worked in",
@@ -159,7 +162,13 @@ export function noteWrite(project, name, lead, thread) {
 export function deliveryTexts(d, name, now) {
   now = now === undefined ? Date.now() : now;
   var lead = leadOf(d, name), t = d.thread, out = { state: lead.state, head: "", detail: "", wait: "", check: "", alert: false };
-  if (lead.state === "running") {
+  // Stopped by you (the thread's `held`): a message is stored and wakes
+  // nobody until you resume it (squad_reach.py stopped_on_purpose()).
+  if (lead.own && t.held && (lead.state === "stopped" || lead.state === "unreachable")) {
+    out.state = "stopped";
+    out.head = "Stopped";
+    out.detail = HELD_HEAD;
+  } else if (lead.state === "running") {
     out.head = "Running";
     out.detail = "The lead is running and reads new messages between tasks.";
   } else if (lead.state === "waking") {

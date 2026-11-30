@@ -113,10 +113,12 @@ class ProjectTest(CLITestCase):
 
 class DetectionTest(CLITestCase):
     def test_no_project_errors(self):
-        out, err = self.pm_fail("task", "list")
-        self.assertIn("no project", err)
-        out, err = self.pm_fail("--json", "status")
-        self.assertIn("no project", json.loads(out)["error"])
+        # A plain folder gives its name; the home folder gives none.
+        with mock.patch.dict(os.environ, {"HOME": self.plain}):
+            out, err = self.pm_fail("task", "list")
+            self.assertIn("no project", err)
+            out, err = self.pm_fail("--json", "status")
+            self.assertIn("no project", json.loads(out)["error"])
 
     def test_detect_from_repo_dir(self):
         repo = self.make_repo("My Repo!")
@@ -332,8 +334,12 @@ class GitCommandsTest(CLITestCase):
         self.assertIn("project proj: 2 open", self.ok(*self.G, "orient"))
 
     def test_orient_not_a_repo(self):
-        out, err = self.pm_fail("--json", "-p", "x", "orient")
-        self.assertIn("not a git repository", json.loads(out)["error"])
+        # A plain folder: git is null and the folder says what is missing
+        # (tests/test_folder_init_repo.py has the rest).
+        d = self.j("-p", "x", "orient")
+        self.assertIsNone(d["git"])
+        self.assertIn("not a git repository",
+                      d["no_repository"]["message"])
 
     def test_review(self):
         self.ok(*self.G, "project", "set", "--test-cmd", "test -f f.txt")
