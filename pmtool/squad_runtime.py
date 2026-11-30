@@ -984,13 +984,20 @@ def _type_line(typed):
                           tools)
 
 
-def _budget(args, base):
+QA_CAP_NOTE = "the project's QA cap, pm project set --qa-budget"
+
+
+def _budget(args, base, qa_cap=None):
     """``(budget, notes)``: the cap for this run (None = uncapped) and
     messages about it. ``--no-budget`` or ``--budget 0`` clears it; no
-    flag keeps the stored one (the launch's, or the last resume's)."""
+    flag gives the QA squad the project's QA cap (``qa_cap``,
+    ``pmtool.qa.lead_budget``) on every launch and resume, and any other
+    squad the stored one (the launch's, or the last resume's)."""
     if getattr(args, "no_budget", False):
         return None, ["no cost cap"]
     if args.budget is None:
+        if qa_cap is not None:
+            return qa_cap, [QA_CAP_NOTE]
         return base.get("budget"), []
     if args.budget < 0:
         raise ValueError("--budget must be a positive amount in USD, or 0 "
@@ -1010,7 +1017,9 @@ def _opts(ctx, sq, args, base=None):
         base.get("max_turns", DEFAULT_MAX_TURNS)
     if max_turns < 1:
         raise ValueError("--max-turns must be at least 1")
-    budget, notes = _budget(args, base)
+    from pmtool import qa
+    budget, notes = _budget(args, base, qa.lead_budget(ctx.conn, ctx.project,
+                                                       sq["name"]))
     allowed = allow_list(trust, proj.get("test_cmd"), allow)
     return {"trust": trust, "allow": allow, "model": model,
             "max_turns": max_turns, "budget": budget}, allowed, notes

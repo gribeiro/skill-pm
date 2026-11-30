@@ -6,7 +6,7 @@ the QA task ``pm sprint close`` generates.
 
 import os
 
-from pmtool import cli, db, qa, ref_fence
+from pmtool import cli, db, gitops, qa, ref_fence
 
 
 def cmd_qa_checklist(ctx, args):
@@ -27,20 +27,24 @@ def cmd_qa_status(ctx, args):
     for s in db.list_sprints(ctx.conn, ctx.project):
         slug = qa.task_slug(s["name"])
         t = tasks.get(slug)
+        full = tasks.get(qa.full_slug(s["name"]))
         rows.append({"sprint": s["name"], "sprint_status": s["status"],
                      "task": slug if t else None,
                      "task_status": t["status"] if t else None,
                      "task_sprint": t["sprint"] if t else None,
-                     "report": qa.report_path(s["name"])})
+                     "report": qa.report_path(s["name"]),
+                     "full_task": full["slug"] if full else None,
+                     "full_task_status": full["status"] if full else None})
     bugs = [t for t in tasks.values()
             if db.has_labels(t, [qa.LABEL, "bug"])]
     bugs.sort(key=lambda t: (t["priority"], t["slug"]))
-    data = {"project": ctx.project, "qa": cfg,
+    cap = qa.budget(ctx.conn, ctx.project)
+    data = {"project": ctx.project, "qa": cfg, "qa_budget": cap,
             "sprints": rows,
             "bugs": {"open": [_bug(t) for t in bugs if t["status"] != "done"],
                      "closed": [_bug(t) for t in bugs
                                 if t["status"] == "done"]}}
-    lines = [qa.fmt_settings(cfg)]
+    lines = [qa.fmt_settings(cfg), qa.fmt_budget(cap)]
     for r in rows:
         if r["task"]:
             state = "%s %s" % (r["task"], r["task_status"])
@@ -48,6 +52,9 @@ def cmd_qa_status(ctx, args):
             state = "no QA task"
         else:
             state = "-"
+        if r["full_task"]:
+            state += "; full regression %s %s" % (r["full_task"],
+                                                  r["full_task_status"])
         lines.append("  %s (%s): %s" % (ref_fence.name(r["sprint"]),
                                         r["sprint_status"], state))
     ob, cb = data["bugs"]["open"], data["bugs"]["closed"]
@@ -84,7 +91,8 @@ def cmd_qa_plan(ctx, args):
         name = max(closed, key=lambda s: (s["closed"] or "", s["id"]))["name"]
     else:
         name = " ".join(args.sprint.split())
-    q = qa.plan_after_close(ctx.conn, ctx.project, name)
+    plan = qa.plan_full if args.full else qa.plan_after_close
+    q = plan(ctx.conn, ctx.project, name, repo=gitops.repo_root(ctx.repo))
     if q is None:
         raise cli.PMError("QA is off for project %r; turn it on with "
                           "`pm project set --qa`" % ctx.project)
@@ -110,3 +118,7 @@ def register(subparsers):
                          "`pm sprint close` does with QA on (idempotent)")
     pl.add_argument("sprint", nargs="?", metavar="SPRINT",
                     help="default: the most recently closed sprint")
+    pl.add_argument("--full", action="store_true",
+                    help="add the full regression task qa-full-<sprint> "
+                         "(every suite) instead, for a release; a sprint "
+                         "close never adds it (idempotent)")

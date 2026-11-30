@@ -445,6 +445,8 @@ def fmt_project(p, user=None):
     if p.get("qa") is not None:
         from pmtool import qa
         lines.append("  " + qa.fmt_settings(p["qa"]))
+        if p.get("qa_budget") is not None:
+            lines.append("  " + qa.fmt_budget(p["qa_budget"]))
     lines.append("  updated: %s" % p["updated"])
     return "\n".join(lines)
 
@@ -471,6 +473,9 @@ def cmd_project_set(ctx, args):
                                  squad=args.qa_squad, scope=args.qa_scope)
     else:
         row["qa"] = qa.settings(ctx.conn, ctx.project)
+    if args.qa_budget is not None:
+        qa.set_budget(ctx.conn, ctx.project, _qa_budget_arg(args.qa_budget))
+    row["qa_budget"] = qa.budget(ctx.conn, ctx.project)
     text = fmt_project(row)
     if row["qa"].get("created_squad"):
         text += "\ncreated QA squad %s" % row["qa"]["squad"]
@@ -499,10 +504,23 @@ def _kb_setup(ctx, before, after):
                                         changed=changed, repo=ctx.repo)
 
 
+def _qa_budget_arg(v):
+    """``--qa-budget``'s value: a positive USD amount, or ``-`` (None:
+    clear the cap)."""
+    if v.strip() == "-":
+        return None
+    try:
+        return float(v)
+    except ValueError:
+        raise ValueError("--qa-budget must be an amount in USD, or - to "
+                         "clear it")
+
+
 def cmd_project_show(ctx, args):
     from pmtool import qa
     row = _project_out(ctx.require_project())
     row["qa"] = qa.settings(ctx.conn, ctx.project)
+    row["qa_budget"] = qa.budget(ctx.conn, ctx.project)
     return row, fmt_project(row)
 
 
@@ -557,6 +575,10 @@ def register_project(sub):
     s.add_argument("--qa-scope", dest="qa_scope", nargs="+", metavar="GLOB",
                    help="the QA squad's path globs (default tests/qa/** "
                         "docs/qa/** scripts/qa/**)")
+    s.add_argument("--qa-budget", dest="qa_budget", metavar="USD",
+                   help="cost cap of each launch and resume of the QA "
+                        "squad's lead, unless one passes --budget or "
+                        "--no-budget (default none; - clears it)")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 
@@ -1051,7 +1073,8 @@ def cmd_sprint_close(ctx, args):
     retro = db.close_sprint(ctx.conn, ctx.project, s["name"],
                             carry_to=args.carry_to)
     from pmtool import qa
-    q = qa.plan_after_close(ctx.conn, ctx.project, s["name"])
+    q = qa.plan_after_close(ctx.conn, ctx.project, s["name"],
+                            repo=gitops.repo_root(ctx.repo))
     text = fmt_retro(retro)
     if q is not None:
         retro["qa"] = q
