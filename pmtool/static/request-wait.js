@@ -14,7 +14,9 @@
 // Once the PM replies: "The PM replied after 6 min" (pm_reply_wait).
 // Roadmap goals you approved wait on the PM too (roadmap-rows.js): with
 // `goals` (how many) on the object, the same lines speak of the goals
-// ("No PM session has checked since you approved these goals"). For both,
+// ("No PM session has checked since you approved these goals"); `words`
+// (an object like words()'s) gives other words: the roadmap's new run
+// order (roadmap-pm-order.js). For all,
 // the check line is left out while no session runs and none has checked
 // since (the alert says it).
 // The lines are plain text (no live region: the minutes tick without being
@@ -74,7 +76,7 @@ export function waitTexts(r, now) {
   var start = ms(waitSince(r)), out = { wait: "", check: "", note: "", alert: false };
   if (start === null) return out;
   out.wait = "Waiting for the PM for " + span(now - start);
-  var s = r.pm_session, w = words(r.goals);
+  var s = r.pm_session, w = r.words || words(r.goals);
   if (!s) return out;  // hosts are off: nobody is recorded
   var checked = ms(r.pm_checked), seen = checked !== null && checked >= start;
   out.check = seen ? "The PM last checked " + since(r.pm_checked, now) : w.nocheck;
