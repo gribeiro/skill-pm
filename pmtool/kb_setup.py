@@ -38,8 +38,11 @@ nothing is written: the page comes with the next ``pm project set`` (or
 version, when the page was first written, and one line per version change
 pm saw since (the last :data:`VERSIONS_KEPT`). :func:`notice` compares the
 version where the knowledge base is read anyway (a brief), never in ``pm
-status``, ``pm next`` or ``pm --version``; :func:`record_version` is for
-``pm update`` to call for each project. Standard library only.
+status``, ``pm next`` or ``pm --version``. ``pm update`` doesn't call it:
+its process must import nothing of the new version after the switch
+(pmtool/update.py), so the first brief after an update, in a process
+running the new code, writes the line; :func:`record_version` is for a
+caller that runs the new code. Standard library only.
 """
 
 import hashlib
@@ -506,7 +509,8 @@ def notice(conn, project):
 
 
 def record_version(conn, project):
-    """For ``pm update`` (each project) and :func:`notice`: write the
+    """For :func:`notice` (and any caller running the new code after an
+    update, once per project): write the
     version change on pm's page (nothing when there is no page, it was
     edited by hand, or the knowledge base is off). Returns the
     :func:`ensure` result or None."""

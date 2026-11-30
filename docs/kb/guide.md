@@ -200,7 +200,7 @@ tagged `setup`. It is in the first worker's brief like any entry.
 - **pm on this machine.** The block's last line names pm's version and
   when the page was first written; each version change pm sees adds a
   line ("1.2.0 to 1.3.0, seen DATE"; the last three are kept). pm checks
-  where it reads the knowledge base anyway (a brief), not in `pm status`.
+  where it reads the knowledge base anyway (a brief), not in `pm status`; after `pm update` the first brief on the new version writes the line.
 - **Existing projects.** A project whose knowledge base is empty gets the
   page on its next `pm project set`; any project gets it with `pm kb
   setup` (run it again: "is up to date"). A project with entries gets it

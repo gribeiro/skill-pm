@@ -1035,6 +1035,13 @@ looks like.
   brief is built and logged (one indexed read of the page; nothing in `pm
   status`, `pm next` or `pm --version`, pinned by
   `tests/test_startup_imports.py`). A change adds "OLD to NEW, seen DATE"
-  (the last three kept). `kb_setup.record_version(conn, project)` is the
-  hook for `pm update` to call per project.
+  (the last three kept). `pm update` does not write it: after the
+  checkout moves, the updating process may import nothing of the new
+  version and exits right after its report (`pmtool/update.py`), and a
+  write there with the old code's idea of the version is what that rule
+  is for. So the line is written by the first brief after the update (a
+  worker launch, `pm kb brief`), in a process running the new code.
+  `kb_setup.record_version(conn, project)` stays for a caller that runs
+  the new code (the automatic update's follow-up process, if it wants
+  the line at once).
 
