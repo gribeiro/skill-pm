@@ -270,7 +270,7 @@ def _claimed_rows(rows):
     lines = []
     for r in rows:
         bits = ["%s #%d" % (r["entry"], r["attempt"]), r["status"],
-                "claimed by %s" % r["author"], r["created"]]
+                kb.claimer_words(r), r["created"]]
         task = r["attempt_task"] or r["task"]
         if task:
             bits.append("task %s%s" % (task, " run %d" % r["run"]
