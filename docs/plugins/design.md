@@ -1109,7 +1109,7 @@ Three independent version numbers:
    the meaning of an existing field bumps it, and the kernel keeps reading
    the old one.
 2. **pm version range** (`"pm": ">=0.2.0,<0.4"`), checked against
-   `pmtool.__version__` (currently `0.2.0`). Grammar: comma-separated
+   `pmtool.__version__` (`pm --version`). Grammar: comma-separated
    clauses, each an operator in `>= > <= < == !=` followed by a dotted
    number (`1`, `1.2`, `1.2.3`; missing parts are 0). No pre-release tags.
    Out of range: state `incompatible`, not mounted. The same grammar is used

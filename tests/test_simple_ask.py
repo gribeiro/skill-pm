@@ -80,9 +80,8 @@ class TestWiring(unittest.TestCase):
         self.assertNotIn("ask-head", read("css/660-simple-view.css"))
 
     def test_changelog_fragment(self):
-        path = os.path.join(os.path.dirname(os.path.dirname(board_files.STATIC)), "changes", "simple-view-ask-button.md")
-        with open(path, encoding="utf-8") as f:
-            self.assertIn("Ask the PM", f.read())
+        from tests.changelog_entry import entry
+        self.assertIn("Ask the PM", entry("simple-view-ask-button"))
 
 
 SHOWN = "(s => { const n = document.querySelector(s); return !!n && n.getClientRects().length > 0; })(%s)"

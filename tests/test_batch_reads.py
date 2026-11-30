@@ -180,8 +180,10 @@ class TestStatementBudget(BoardCase):
     # What a read may take beyond the board's refresh budget: none grows
     # with the tasks, but these do more than list them.
     # pm status: +2 for squad messages (open lead questions, and the lead
-    # messages waiting on the PM: one statement each, whatever the size).
-    LOOSE = {"pm status": 52, "pm status --archived": 52,
+    # messages waiting on the PM: one statement each, whatever the size);
+    # +1 for a change of the roadmap's order waiting on the PM (needs_pm's
+    # roadmap_order: one statement when nothing moved).
+    LOOSE = {"pm status": 53, "pm status --archived": 53,
              # Per project and per sprint lookup, not per task:
              "GET /api/tasks (all projects)": 20,
              "GET /api/tasks?squad=web": 20,

@@ -221,7 +221,8 @@ class CloseTest(QATestCase):
                          "planned")
         # Unnumbered name.
         self.ok(*P, "sprint", "add", "Alpha")
-        self.ok(*P, "sprint", "start", "Alpha")
+        # Sprint 2 is next in the run order: start Alpha ahead of it.
+        self.ok(*P, "sprint", "start", "Alpha", "--out-of-order")
         self.ok(*P, "task", "add", "x", "X", "--sprint", "Alpha")
         self.ok(*P, "task", "move", "x", "done")
         # Alpha was added after Sprint 2, so the next planned sprint wraps
