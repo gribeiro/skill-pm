@@ -1,6 +1,6 @@
 ## keyboard-shortcuts.list
 
-115 - **Roadmap dialogue width** (from 1024 px, the divider between the goals and the dialogue): `←`/`→` make the dialogue 16 px wider or narrower (with `Shift`, 64 px), `End` as wide as it goes, `Home` or `Enter` back to the default; a double-click on the divider resets it too.
+115 - **Roadmap dialogue width** (from 1024 px, on the divider between the goals and the dialogue): `←`/`→` make the dialogue wider or narrower by 16 px (with `Shift`, 64 px); `Home` or `Enter` put the dialogue back to its default width (so does a double-click on the divider); `End` makes the dialogue as wide as it goes.
 
 ## what-it-shows.list
 
