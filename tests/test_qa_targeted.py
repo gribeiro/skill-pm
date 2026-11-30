@@ -315,13 +315,20 @@ class QALeadRulesTest(QATargetedCase):
         "The report says what was not run, and why.",
     )
 
-    def test_type_and_skill_say_the_same(self):
+    def test_the_lead_reads_each_rule_once_from_its_type(self):
+        """The rules moved out of SKILL.md into the qa type: the skill no
+        longer says them, the type does, and the QA lead's system prompt
+        carries each exactly once."""
         with open(os.path.join(ROOT, "skills", "pm", "SKILL.md")) as f:
-            para = next(x for x in f if x.startswith("- **QA lead**"))
+            skill = " ".join(f.read().split())
         lead = " ".join(squad_types.get("qa")["lead"].split())
+        argv = self.pj("squad", "launch", "qa", "--dry-run")["argv"]
+        prompt = " ".join(
+            argv[argv.index("--append-system-prompt") + 1].split())
         for s in self.SENTENCES:
-            self.assertIn(s, para)
+            self.assertNotIn(s, skill)
             self.assertIn(s, lead)
+            self.assertEqual(prompt.count(s), 1, s)
         worker = " ".join(squad_types.get("qa")["worker"].split())
         self.assertIn("say in the report what you did not run, and why",
                       worker)
